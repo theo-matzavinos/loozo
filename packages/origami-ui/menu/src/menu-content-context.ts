@@ -245,7 +245,9 @@ export class MenuContentContext {
    * root within Content, which the event's target only names by its shadow host; keys from a
    * nested menu's items are that menu's. Tab and Shift+Tab focus the root's Trigger and close the
    * tree, without preventing the native move; in a submenu, the back arrow, ArrowLeft or in right
-   * to left ArrowRight, closes it and focuses its sub-trigger; arrows, Home and End move focus (the
+   * to left ArrowRight, closes it and focuses its sub-trigger; in a menu whose root is linked to a
+   * menubar, the back arrow in the top-level menu and the forward arrow on Content or an item that
+   * isn't a sub-trigger move to the bar's neighbouring menu; arrows, Home and End move focus (the
    * roving focus); Enter on an enabled checkable item activates it; a character searches.
    */
   keydown(event: KeyboardEvent): void {
@@ -282,16 +284,33 @@ export class MenuContentContext {
       return;
     }
 
-    if (this.#menu.parent !== null) {
+    if (key === "ArrowLeft" || key === "ArrowRight") {
       let back = "ArrowLeft";
 
       if (rtl(target)) {
         back = "ArrowRight";
       }
 
-      if (key === back) {
+      if (key === back && this.#menu.parent !== null) {
         event.preventDefault();
         this.#menu.back();
+
+        return;
+      }
+
+      // In a menubar's menu, the back arrow in the top-level menu and the forward arrow on Content or
+      // an item that isn't a sub-trigger, at any depth, move to the bar's neighbouring menu. An
+      // enabled sub-trigger took its forward arrow already; a disabled one's does nothing.
+      const isBack = key === back;
+      const isPlain = self || this.#items.get(target)?.sub === null;
+      let direction: "next" | "previous" = "next";
+
+      if (isBack) {
+        direction = "previous";
+      }
+
+      if ((isBack || isPlain) && this.#menu.step(direction)) {
+        event.preventDefault();
 
         return;
       }

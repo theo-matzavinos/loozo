@@ -197,11 +197,13 @@ In a horizontal writing mode, a submenu beside its sub-trigger that's taller tha
 
 The sub-trigger has no `(select)`: opening a submenu isn't an activation. Its `state` and `ogMenuSub`'s are the submenu's own `OrigamiMenuState`, which the items inside it inject too.
 
-## Inside a Toolbar, a Dialog or a Popover
+## Inside a Toolbar, a Menubar, a Dialog or a Popover
 
 Inside a [Dialog](../dialog/README.md) or Popover Content, the first Escape closes only the innermost open menu, a click elsewhere in it closes only the menu and its submenus, and activating an item keeps the enclosing layer open. A [Tooltip](../tooltip/README.md) Trigger can share the button with `ogMenuTrigger`; the Tooltip closes when the menu takes focus.
 
 A menu's items have their own focus, separate from an `ogToolbar`'s arrows. Inside a Toolbar, use [`ogToolbarMenuTrigger`](../toolbar/README.md#toolbar-menu-trigger) instead of `ogMenuTrigger`: it's one of the Toolbar's controls and keeps the Toolbar's tab stop while focus is in the menu, and in a vertical Toolbar ArrowDown and ArrowUp move between the controls instead of opening the menu.
+
+For a desktop-style bar of menus, put each `ogMenu` in an [`ogMenubar`](../menubar/README.md) and use `ogMenubarTrigger` as its Trigger: the bar opens one menu at a time, and ArrowLeft and ArrowRight in a menu, the mouse and Enter or Space on an open trigger switch between its menus.
 
 ## Items that come and go
 
@@ -253,4 +255,4 @@ What holds for every primitive is in [Server rendering and hydration](../README.
 
 ## Not included
 
-No mixed checkbox state, no `disabled` on a radio group, no menubar, context menu, press-drag-release, shortcut or indicator parts, `closeOnSelect`, `loop` or `modal` options, and no disabled links.
+No mixed checkbox state, no `disabled` on a radio group, no context menu, press-drag-release, shortcut or indicator parts, `closeOnSelect`, `loop` or `modal` options, and no disabled links.

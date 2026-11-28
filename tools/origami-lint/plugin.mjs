@@ -96,6 +96,13 @@ export const indirectButtonParts = new Map([
     },
   ],
   [
+    "OrigamiMenubarTrigger",
+    {
+      through: "OrigamiMenuTrigger",
+      fix: "Pass disabled policy through OrigamiMenuTrigger's Options.",
+    },
+  ],
+  [
     "OrigamiToolbarMenuTrigger",
     {
       through: "OrigamiMenuTrigger",

@@ -47,7 +47,8 @@
       "@loozo/origami-ui/scroll-area": ["./scroll-area/src/public-api.ts"],
       "@loozo/origami-ui/meter": ["./meter/src/public-api.ts"],
       "@loozo/origami-ui/query-field": ["./query-field/src/public-api.ts"],
-      "@loozo/origami-ui/pagination": ["./pagination/src/public-api.ts"]
+      "@loozo/origami-ui/pagination": ["./pagination/src/public-api.ts"],
+      "@loozo/origami-ui/menubar": ["./menubar/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -90,6 +91,7 @@
     "scroll-area/src/**/*.ts",
     "meter/src/**/*.ts",
     "query-field/src/**/*.ts",
-    "pagination/src/**/*.ts"
+    "pagination/src/**/*.ts",
+    "menubar/src/**/*.ts"
   ]
 }

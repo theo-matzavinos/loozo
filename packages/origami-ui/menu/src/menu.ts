@@ -11,6 +11,7 @@ import {
 import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
 import { MenuContext, MenuRootOptions } from "./menu-context";
+import { ɵOrigamiMenuRoot } from "./menu-root";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
 export abstract class OrigamiMenuOptions {
@@ -105,6 +106,8 @@ export class OrigamiMenuState {
     OrigamiMenuOptions.provideExisting(() => OrigamiMenu),
     MenuRootOptions.provideFactory(() => inject(OrigamiMenuOptions)),
     MenuContext,
+    // The package-private handle `/menubar` links through; a Sub provides none.
+    ɵOrigamiMenuRoot,
     OrigamiMenuState,
     // Popover's `open` writes, its Trigger's click opening and the dismissals, go through the
     // Context.

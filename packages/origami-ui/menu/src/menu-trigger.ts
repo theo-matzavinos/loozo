@@ -72,7 +72,8 @@ export abstract class OrigamiMenuTriggerOptions {
  * a menu it opens focuses its first item once it is shown; the click also focuses the Trigger
  * when the engine doesn't (macOS Safari). While an opening hasn't reached its item yet, Enter and
  * Space do nothing, so the menu keeps opening. While the menu is open, ArrowDown and ArrowUp focus
- * its first or last item again, and Enter or Space close it through the click. Escape on the
+ * its first or last item again, and Enter or Space close it through the click, except on an
+ * `ogMenubarTrigger`, where they focus its first item again, as ArrowDown does. Escape on the
  * Trigger before the menu is shown, as right after an opening key, closes it and is consumed
  * there.
  *
@@ -84,8 +85,8 @@ export abstract class OrigamiMenuTriggerOptions {
  * name is also the menu's.
  *
  * Inside an `ogToolbar`, use `ogToolbarMenuTrigger` from `@loozo/origami-ui/toolbar`, a Menu
- * Trigger that is one Toolbar control, instead; don't apply another button primitive to the same
- * button.
+ * Trigger that is one Toolbar control, and inside an `ogMenubar` `ogMenubarTrigger` from
+ * `@loozo/origami-ui/menubar`, instead; don't apply another button primitive to the same button.
  */
 @Directive({
   selector: "button[ogMenuTrigger]",
@@ -219,7 +220,8 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
       edge = "first";
     } else if (key === "ArrowUp") {
       edge = "last";
-    } else if (activating && !this.#context.open()) {
+    } else if (activating && (!this.#context.open() || this.#context.linked())) {
+      // A menubar's open menu, as after a hover switch, is entered, never toggled closed by the key.
       edge = "first";
     }
 
@@ -257,10 +259,15 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
   /**
    * @internal Runs after the composed Popover Trigger toggled the menu. A click that opened it went
    * through the menu's opening, which requests the first item. One that closed it focuses the
-   * Trigger when the engine didn't (macOS Safari), unless focus went elsewhere.
+   * Trigger when the engine didn't (macOS Safari), unless focus went elsewhere; an `ogMenubarTrigger`'s
+   * bar owns that focus instead.
    */
   protected clicked(): void {
-    if (this.#destroyed || this.#effectiveDisabled() || this.#context.open()) {
+    // A menubar's trigger owns its click focus: the bar focuses it for a closing click and the
+    // switch makes the opening's one focus attempt, which a refused switch doesn't repeat.
+    const isLinked = this.#context.linked();
+
+    if (this.#destroyed || this.#effectiveDisabled() || this.#context.open() || isLinked) {
       return;
     }
 
