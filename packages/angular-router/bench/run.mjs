@@ -2,7 +2,8 @@
 // [--workload router|remembered|launch] plus the shared flags ([--scenarios 100,300,1000]
 // [--out <dir>] [--samples <name>=<count>,…] [--timeout <seconds>] [--check [file]]
 // [--deterministic]). The router workload's samples are
-// generate=3,edits=3,build=1,ngc=3,tsc=1,boot=10,cold=10,warm=30, the Launch workload's
+// generate=3,edits=3,build=1,ngc=3,tsc=1,boot=10,cold=10,warm=30,screens=30,commits=30, the
+// remembered workload's the same without edits, the Launch workload's
 // generate=3,build=1,ngc=3,tsc=1,ssr=1000,rpc=1000. The bench script runs it under the machine-wide
 // gate lock; a raw node bench/run.mjs refuses to start. See bench/README.md for what each number
 // means and tools/bench/README.md for the shared contract.
@@ -24,7 +25,7 @@ import {
   readWorkspace,
   setCache,
 } from "./consumer.mjs";
-import { blockSize, editedRoute, screens, writeFixture } from "./fixture.mjs";
+import { blockSize, commitPages, editedRoute, screens, writeFixture } from "./fixture.mjs";
 import { createLaunchConsumer, launchDirectory } from "./launch-consumer.mjs";
 import { writeLaunchFixture } from "./launch-fixture.mjs";
 import { metrics } from "./metrics.mjs";
@@ -64,6 +65,7 @@ const workloads = {
       cold: 10,
       warm: 30,
       screens: 30,
+      commits: 30,
     },
     runtime: measureRouterRuntime,
     // Only the runtime phase needs a browser, so a deterministic run doesn't check for one.
@@ -85,7 +87,7 @@ const workloads = {
       serveCache: cachePolicy.serve,
       build:
         "ng build through the router application target (generator preflight included): browser build, scripts and styles optimization, fonts off, statsJson, no source maps, outputHashing all.",
-      runtime: `${runtimeConditions.router} ${runtimeConditions.bound}`,
+      runtime: `${runtimeConditions.router} ${runtimeConditions.bound} ${runtimeConditions.commits}`,
     },
   },
   // The router workload with a retained and a remembered key on every block root and session
@@ -98,7 +100,17 @@ const workloads = {
     generator: "generate.mjs",
     budgets: "remembered-budgets.json",
     serve: false,
-    samples: { generate: 3, build: 1, ngc: 3, tsc: 1, boot: 10, cold: 10, warm: 30, screens: 30 },
+    samples: {
+      generate: 3,
+      build: 1,
+      ngc: 3,
+      tsc: 1,
+      boot: 10,
+      cold: 10,
+      warm: 30,
+      screens: 30,
+      commits: 30,
+    },
     runtime: (options) => measureRouterRuntime(options, { bootSearch: "?pageSize=50" }),
     setup: async ({ deterministic }) => {
       if (!deterministic) {
@@ -114,7 +126,7 @@ const workloads = {
         "Fresh Node process per sample with generated files removed and route.ts files preauthored; times the awaited internal generate() without persistent compiler state.",
       build:
         "ng build through the router application target (generator preflight included): browser build, scripts and styles optimization, fonts off, statsJson, no source maps, outputHashing all.",
-      runtime: `${runtimeConditions.router} ${runtimeConditions.bound} The remembered workload boots at ?pageSize=50, its warm links carry pageSize=50, and its cold navigation enters another block root without it, which restores it from sessionStorage.`,
+      runtime: `${runtimeConditions.router} ${runtimeConditions.bound} ${runtimeConditions.commits} The remembered workload boots at ?pageSize=50, its warm and commit links carry pageSize=50, and its cold navigation enters another block root without it, which restores it from sessionStorage.`,
     },
   },
   launch: {
@@ -300,14 +312,20 @@ async function measureRouterRuntime({ consumer, run }, { bootSearch = "" } = {})
     record(`runtime.${screen.metric}`, values[screen.metric]);
   }
 
+  for (const { metrics } of commitPages) {
+    record(`runtime.${metrics.cpu}`, values[metrics.cpu]);
+    record(`runtime.${metrics.navigationEnd}`, values[metrics.navigationEnd]);
+  }
+
   result.runtime = {
     chromium: navigation.chromium,
     coldTarget: navigation.coldTarget,
     documentToBootstrapMs: values.documentToBootstrapMs,
     screens: navigation.screens,
+    commits: navigation.commits,
   };
   progress(
-    `  bootstrap ${duration(result.metrics["runtime.bootstrapMs"])}, cold ${singleBlock ? "not sampled (one block)" : duration(result.metrics["runtime.navigateColdMs"])}, warm ${duration(result.metrics["runtime.navigateWarmMs"])}, bound ${duration(result.metrics["runtime.navigateBoundMs"])}, links ${duration(result.metrics["runtime.linksNavigateMs"])}, readers ${duration(result.metrics["runtime.readersNavigateMs"])}, active readers ${duration(result.metrics["runtime.activeReadersNavigateMs"])} (medians)`,
+    `  bootstrap ${duration(result.metrics["runtime.bootstrapMs"])}, cold ${singleBlock ? "not sampled (one block)" : duration(result.metrics["runtime.navigateColdMs"])}, warm ${duration(result.metrics["runtime.navigateWarmMs"])}, bound ${duration(result.metrics["runtime.navigateBoundMs"])}, links ${duration(result.metrics["runtime.linksNavigateMs"])}, readers ${duration(result.metrics["runtime.readersNavigateMs"])}, active readers ${duration(result.metrics["runtime.activeReadersNavigateMs"])}; mounted-reader commit CPU ${commitPages.map(({ name, metrics }) => `${name} ${duration(result.metrics[`runtime.${metrics.cpu}`])}`).join(", ")} (medians)`,
   );
 }
 

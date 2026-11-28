@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { packageDirectory } from "./consumer.mjs";
-import { screens } from "./fixture.mjs";
+import { commitPages, screens } from "./fixture.mjs";
 import { makeRow, rowCount } from "./launch-fixture.mjs";
 
 const require = createRequire(join(packageDirectory, "package.json"));
@@ -18,10 +18,16 @@ const { chromium } = require("playwright");
 // Discarded before sampling: warm round trips (two navigations each) on the warm page, and
 // requests per endpoint per server start.
 const warmRoundTrips = 3;
+// Discarded commits before a commit page's timed ones: an even count, so the first timed commit
+// goes to page 2 as the first discarded one does.
+const commitWarmups = 8;
 const warmupRequests = 20;
 // How long a failed navigation's diagnostic read of the page may take before the failure is
 // reported without it.
 const diagnosticTimeoutMs = 5000;
+// How long a commit page context's cleanup waits on its CDP session and its close before moving on;
+// the browser's close in measureNavigation ends whatever is left.
+const cleanupTimeoutMs = 5000;
 
 // The large endpoints' payloads: the query's response and the mutation's request must each hold at
 // least this many UTF-8 bytes.
@@ -37,7 +43,8 @@ const ssrRoute = "g0000/$id";
 export const runtimeConditions = {
   router: `Headless Chromium through Playwright, one browser process per route count; a static loopback server for dist/proof/browser (no-store, index.html for every other path). Bootstrap: a fresh context per sample, goto /${bootRoute}, from performance.mark("bench:bootstrap") just before bootstrapApplication to the first MutationObserver observation of the page's [data-bench-page] marker; router init, the initial navigation and its lazy chunks are in, HTML/JS transfer and parse aren't (kept as documentToBootstrapMs). Cold: the same page clicks the shell's cold link to the last block's static/l1, an unvisited branch. Warm: one more context, ${warmRoundTrips} discarded round trips, then alternating clicks between g0000/static/l0 and static/l1. Navigations run from a capture-phase click listener's performance.now() to the destination marker's first observation: DOM-committed, not painted. A fresh context isn't a cold OS, disk or JIT; the browser process is warm. Chromium coarsens performance.now() to 0.1 ms.`,
   launch: `The built server (dist/proof/server/server.mjs from the example's server.ts: request scope, RPC dispatch and abort handling, plus one pathname comparison and one String.replace on each page's HTML), PORT=0, ready on LAUNCH_READY. Requests go over keep-alive loopback at concurrency 1 with x-bench-user: bench, each timed from just before fetch to the body read in full, then validated. In order: 1. Cold starts, on the middleware build, after a discarded GET and JSON POST to a throwaway loopback listener start the runner's fetch client: per trial, one fresh server whose only request is GET /g0000/1 and another whose only request is POST /_rpc/g0000/read, no discarded requests; each timed from just before spawn to LAUNCH_READY and to that request's body read in full, then stopped and joined. 2. One warm middleware server; per endpoint ${warmupRequests} discarded requests, then the timed ones: SSR GET /g0000/1 (200 and the page marker); query POST /_rpc/g0000/read and mutation POST /_rpc/g0000/write, with a JSON envelope and the server's origin; the large query POST /_rpc/g0000/large (${rowCount} rows; its first, discarded response holds at least ${largePayloadBytes} UTF-8 bytes, every timed one has its exact length, ${rowCount} rows and rows 0, ${rowCount / 2} and ${rowCount - 1} as generated); the large mutation POST /_rpc/g0000/largeWrite (those rows, serialized once before timing, at least ${largePayloadBytes} UTF-8 bytes; every reply exactly ${largeMutationReply}). 3. The bare server: the same route count built without the block roots' .use(timing) (consumer-bare, an untimed build made before step 1), after the warm server stops; ${warmupRequests} discarded SSR requests, then timed SSR only. The with/without SSR pair bounds end-to-end latency with and without the middleware chain; it doesn't isolate the middleware's cost.`,
-  bound: `After warm navigation, the control and screens each start at l0, discard ${warmRoundTrips} round trips, and time only forward legs. Arrival waits for l1's bound sibling href, the expected count and last bound href or search on l3 and l4, or 100 true destination bindings on l5.`,
+  bound: `After warm navigation, the control and screens each start at l0, discard ${warmRoundTrips} round trips, and time only forward legs. Arrival waits for l1's bound sibling href, the expected count and last bound href or search on l3 and l4, or ${screens[2].size} true destination bindings on l5.`,
+  commits: `Commits under mounted readers, after the screens: per page (l6 with one injectRoute() reader as the reference, l4 with ${commitPages[1].size} injectRoute() readers, l5 with ${commitPages[2].size} injectActiveRoute() readers) a fresh context boots at l0 and clicks the shell's page 1 link untimed until every reader shows it, then disconnects the document-wide observer the other rows use; then ${commitWarmups} discarded and the timed search-only commits alternate page 2 and page 1 underneath the same mounted readers, clicked at saved coordinates. Each commit's CPU is the renderer's CDP TaskDuration (Performance domain, threadTicks) from just before the click to just after a per-commit MutationObserver on the last reader's search span saw the new page, so it includes layout and other renderer tasks before the second read; its NavigationEnd time runs from the capture-phase click to a NavigationEnd listener subscribed after every reader's, so it includes the whole navigation through earlier subscribers. After the second read every commit is checked: the same reader nodes, every reader at the new page, the committed URL, and exactly one navigation start and success since the previous commit.`,
 };
 
 // The runtime phase's browser: Playwright's headless Chromium (the headless shell).
@@ -186,8 +193,9 @@ function observe({ bootPage, screenSizes }) {
     return `${state.cutoff} cutoff for /${state.target}: ${parts.join(", ")}`;
   };
 
-  // Fixed reader views can bind their text after creation without inserting any more nodes.
-  new MutationObserver(() => {
+  // Fixed reader views can bind their text after creation without inserting any more nodes. The
+  // commit pages disconnect it (commitProbe), so their commits don't queue a record per reader.
+  state.observer = new MutationObserver(() => {
     if (state.bootstrapMs === null) {
       const [mark] = performance.getEntriesByName("bench:bootstrap");
       const booted = document.querySelector(`[data-bench-page="${bootPage}"]`) !== null;
@@ -233,6 +241,11 @@ function observe({ bootPage, screenSizes }) {
             const active = [...content.querySelectorAll('[data-bench-active="true"]')];
             proof.activeCount = active.length;
             proof.title = [...new Set(active.map((element) => element.textContent))];
+            proof.search = [
+              ...new Set(
+                children.map((child) => child.querySelector("[data-bench-search]")?.textContent),
+              ),
+            ];
           }
 
           if (screenSize !== undefined) {
@@ -244,7 +257,13 @@ function observe({ bootPage, screenSizes }) {
         }
       }
     }
-  }).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  });
+  state.observer.observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    characterData: true,
+  });
 
   document.addEventListener(
     "click",
@@ -252,6 +271,14 @@ function observe({ bootPage, screenSizes }) {
       const link = event.target.closest("a[data-bench]");
 
       if (link === null) {
+        return;
+      }
+
+      // A commit under mounted readers has its own probe (commitProbe below), installed once its
+      // page mounts.
+      if (window.__benchCommit && link.dataset.bench.startsWith("commit-")) {
+        window.__benchCommit.click = performance.now();
+
         return;
       }
 
@@ -377,8 +404,8 @@ async function navigate(
 }
 
 // Fails the run unless the first timed visits saw the bound control's sibling link, all 500 typed
-// links with their expected hrefs, the readers' title, params and search, and 100 readers whose
-// active route is l5.
+// links with their expected hrefs, the route readers' title, params and search, and 1,000 active
+// readers whose active route is l5, with its title and search.
 function checkScreenProof(proof, bootSearch) {
   const control = proof.proofs["g0000/static/l1"];
 
@@ -418,15 +445,408 @@ function checkScreenProof(proof, bootSearch) {
     isDeepStrictEqual(readers.params.map(JSON.parse), [{}]) &&
     isDeepStrictEqual(readers.search.map(JSON.parse), [search]) &&
     activeReaders.activeCount === activeReaders.count &&
-    isDeepStrictEqual(activeReaders.title, ["g0000"]);
+    isDeepStrictEqual(activeReaders.title, ["g0000"]) &&
+    isDeepStrictEqual(activeReaders.search.map(JSON.parse), [search]);
 
   if (!expected) {
     throw new Error(`Unexpected screen values: ${JSON.stringify(proof)}`);
   }
 }
 
+// Runs in a commit page once its readers have mounted: saves them, subscribes the shell's late
+// NavigationEnd listener (after every reader's), stops the legacy observer's pending sample and
+// installs the per-commit probe. Returns the setup proof.
+function commitProbe({ target }) {
+  const content = document.querySelector(`[data-bench-page="${target}"]`).previousElementSibling;
+  const readers = [...content.children];
+  const last = readers.at(-1).querySelector("[data-bench-search]");
+  const router = window.__benchRouter;
+
+  function pageOf(reader) {
+    return JSON.parse(reader.querySelector("[data-bench-search]")?.textContent || "null")?.page;
+  }
+
+  router.listenLate();
+  window.__bench.start = null;
+  // The bootstrap and screen observer watches the whole document: left connected, every reader's
+  // text update in a commit would queue a record for it inside the CPU interval.
+  window.__bench.observer.disconnect();
+  window.__benchCommit = {
+    click: null,
+    done: null,
+    // Disconnects the armed observer when the runner abandons a commit.
+    cancel() {},
+    // A fresh observer per commit, on the last reader's search span only; it resolves when that
+    // reader shows `expected`.
+    arm(expected) {
+      this.click = null;
+      this.done = new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (pageOf(readers.at(-1)) === expected) {
+            const cutoff = performance.now();
+
+            observer.disconnect();
+            resolve({ click: this.click, late: router.late, cutoff });
+          }
+        });
+
+        this.cancel = () => {
+          observer.disconnect();
+          resolve(null);
+        };
+        observer.observe(last, { subtree: true, childList: true, characterData: true });
+      });
+    },
+    lastText: () => last.textContent,
+    // Read after the second CDP read, outside the interval.
+    proof() {
+      const current = [...content.children];
+
+      return {
+        count: current.length,
+        same:
+          content.isConnected &&
+          current.length === readers.length &&
+          readers.every((reader, index) => reader.isConnected && current[index] === reader),
+        pages: [...new Set(current.map(pageOf))],
+        starts: router.starts,
+        id: router.id,
+        url: router.url,
+        location: location.pathname + location.search,
+      };
+    },
+  };
+
+  return window.__benchCommit.proof();
+}
+
+// Fails the run unless every reader is one mounted at setup and shows `expected`, the URL is the
+// page's with that value (and the remembered workload's page size), and, after setup, exactly one
+// navigation started and succeeded since the previous commit.
+function checkCommit(proof, { target, size, expected, bootSearch, previous }) {
+  const url = new URL(proof.url, "http://bench.invalid");
+  // Compared as entries, so a repeated key fails instead of keeping its last value.
+  const search = [`page=${expected}`];
+  const problems = [];
+
+  if (bootSearch) {
+    search.push("pageSize=50");
+  }
+
+  if (proof.count !== size || !proof.same) {
+    problems.push(
+      `${proof.count} of ${size} readers, ${proof.same ? "all" : "not all"} mounted at setup`,
+    );
+  }
+
+  if (!isDeepStrictEqual(proof.pages, [expected])) {
+    problems.push(`readers show page ${JSON.stringify(proof.pages)}`);
+  }
+
+  if (
+    proof.location !== proof.url ||
+    url.pathname !== `/${target}` ||
+    !isDeepStrictEqual(
+      [...url.searchParams].map(([key, value]) => `${key}=${value}`).sort(),
+      search.sort(),
+    )
+  ) {
+    problems.push(`committed ${proof.url} at ${proof.location}`);
+  }
+
+  if (previous && (proof.starts !== previous.starts + 1 || proof.id !== previous.id + 1)) {
+    problems.push(
+      `${proof.starts - previous.starts} navigation starts and success ${previous.id} → ${proof.id}`,
+    );
+  }
+
+  if (problems.length > 0) {
+    throw new Error(`Unexpected commit on /${target} to page ${expected}: ${problems.join("; ")}`);
+  }
+}
+
+// Settles with the promise's value, or `fallback` when it fails or doesn't settle within `ms`.
+async function bounded(promise, ms, fallback) {
+  let timer;
+
+  try {
+    return await Promise.race([
+      promise.catch(() => fallback),
+      new Promise((resolvePromise) => {
+        timer = setTimeout(() => resolvePromise(fallback), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Runs `steps(step)` against one host timer and the page's error promise. `step()` throws once the
+// race is decided, so a losing continuation stops before its next await.
+async function withDeadline(timeoutMs, failed, steps) {
+  let timer;
+  let decided = false;
+  const run = steps(() => {
+    if (decided) {
+      throw new Error("abandoned after the deadline");
+    }
+  });
+
+  run.catch(() => {});
+
+  try {
+    return await Promise.race([
+      run,
+      failed,
+      new Promise((resolvePromise, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`no answer within ${timeoutMs / 1000} s`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    decided = true;
+    clearTimeout(timer);
+  }
+}
+
+// The renderer's TaskDuration, in seconds of main-thread CPU (threadTicks), and the command's
+// host round trip.
+async function taskDuration(cdp) {
+  const start = performance.now();
+  const { metrics } = await cdp.send("Performance.getMetrics");
+
+  return {
+    seconds: metrics.find(({ name }) => name === "TaskDuration")?.value,
+    roundTripMs: performance.now() - start,
+  };
+}
+
+// One commit page in a fresh context: mount its readers at page 1, then commitWarmups
+// discarded and `samples` timed search-only commits alternating page 2 and page 1, each timed by
+// main-thread CPU from just before the click to just after the last reader's cutoff, and by the
+// click to the late NavigationEnd listener. Every commit's proof runs after the second CPU read.
+async function measureCommits(browser, origin, { leaf, size }, options) {
+  const { samples, timeoutMs, bootSearch } = options;
+  const target = `g0000/static/l${leaf}`;
+  const link = (page) => `a[data-bench="commit-l${leaf}-${page}"]`;
+  let booted;
+
+  // Creating the context and its page waits without a timeout in Playwright, so the boot gets the
+  // same deadline as the rest of the setup; a context it leaves behind ends with the browser.
+  try {
+    booted = await withDeadline(timeoutMs, new Promise(() => {}), () =>
+      boot(browser, origin, timeoutMs, bootSearch),
+    );
+  } catch (error) {
+    throw new Error(
+      `Runtime commit setup under mounted readers on /${target} failed to boot: ${error.message}`,
+      {
+        cause: error,
+      },
+    );
+  }
+
+  const { context, page, failed } = booted;
+  let cdp;
+
+  // The run's failure for `what`, with the last reader's search text when the page still answers.
+  // It disconnects an armed cutoff observer first, so nothing in the page waits on the leg.
+  async function failure(what, error) {
+    const last = await bounded(
+      page.evaluate(() => {
+        window.__benchCommit?.cancel();
+
+        return window.__benchCommit?.lastText() ?? "not mounted";
+      }),
+      diagnosticTimeoutMs,
+      `the page didn't answer within ${diagnosticTimeoutMs / 1000} s`,
+    );
+
+    return new Error(
+      `Runtime ${what} under mounted readers on /${target} failed: ${error.message} (last reader's search: ${last})`,
+      { cause: error },
+    );
+  }
+
+  // Mounts the readers at page 1 and installs the probe and the CPU counters, all inside one
+  // deadline: Playwright's evaluations and CDP commands wait without one.
+  async function mount() {
+    const coordinates = {};
+    const setup = await withDeadline(timeoutMs, failed, async (step) => {
+      await page.locator(link(1)).click({ timeout: timeoutMs });
+      step();
+      await waitInPage(
+        page,
+        failed,
+        `/${target} didn't mount its ${size} readers at page 1`,
+        timeoutMs,
+        ({ target, size }) => {
+          const content = document.querySelector(
+            `[data-bench-page="${target}"]`,
+          )?.previousElementSibling;
+          const text = content?.lastElementChild?.querySelector("[data-bench-search]")?.textContent;
+
+          return (
+            content?.childElementCount === size && Boolean(text) && JSON.parse(text).page === 1
+          );
+        },
+        { target, size },
+      );
+      step();
+      const proof = await page.evaluate(commitProbe, { target });
+
+      for (const value of [1, 2]) {
+        step();
+        const box = await page.locator(link(value)).boundingBox({ timeout: timeoutMs });
+
+        if (box === null) {
+          throw new Error(`the commit-l${leaf}-${value} link isn't visible`);
+        }
+
+        coordinates[value] = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }
+
+      step();
+      cdp = await context.newCDPSession(page);
+      step();
+      await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+
+      return proof;
+    });
+
+    checkCommit(setup, { target, size, expected: 1, bootSearch });
+
+    return { setup, coordinates };
+  }
+
+  // One commit to `expected`: the CPU read, click, cutoff and second read inside one deadline,
+  // then the proof and the timing checks. Returns the proof and the commit's two values.
+  async function commit(expected, { x, y }, previous) {
+    const { before, after, stamps, proof } = await withDeadline(timeoutMs, failed, async (step) => {
+      await page.evaluate((value) => window.__benchCommit.arm(value), expected);
+      step();
+      const before = await taskDuration(cdp);
+      step();
+      await page.mouse.click(x, y);
+      step();
+      const stamps = await page.evaluate(() => window.__benchCommit.done);
+      step();
+      const after = await taskDuration(cdp);
+      step();
+      const proof = await page.evaluate(() => window.__benchCommit.proof());
+
+      return { before, after, stamps, proof };
+    });
+
+    checkCommit(proof, { target, size, expected, bootSearch, previous });
+
+    const { click, late, cutoff } = stamps;
+    const cpuMs = (after.seconds - before.seconds) * 1000;
+    const problems = [];
+
+    if (![click, late?.at, cutoff, cpuMs].every(Number.isFinite)) {
+      problems.push("a missing or non-finite value");
+    } else if (late.id !== proof.id) {
+      problems.push(`a late NavigationEnd from navigation ${late.id}, not ${proof.id}`);
+    } else if (!(click <= late.at && late.at <= cutoff)) {
+      problems.push("a late NavigationEnd outside click … cutoff");
+    } else if (cpuMs < 0) {
+      problems.push("a negative CPU delta");
+    }
+
+    if (problems.length > 0) {
+      throw new Error(
+        `unexpected commit timing, ${problems[0]}: ${JSON.stringify({ stamps, id: proof.id, cpuMs })}`,
+      );
+    }
+
+    return {
+      proof,
+      leg: {
+        page: expected,
+        cpuMs,
+        navigationEndMs: late.at - click,
+        beforeRoundTripMs: before.roundTripMs,
+        afterRoundTripMs: after.roundTripMs,
+      },
+    };
+  }
+
+  async function run() {
+    let mounted;
+
+    try {
+      mounted = await mount();
+    } catch (error) {
+      throw await failure("commit setup", error);
+    }
+
+    const legs = [];
+    let first;
+    let previous = mounted.setup;
+    let current = 1;
+
+    for (let leg = 0; leg < commitWarmups + samples; leg++) {
+      const expected = 3 - current;
+      let measured;
+
+      try {
+        measured = await commit(expected, mounted.coordinates[expected], previous);
+      } catch (error) {
+        throw await failure(`commit ${leg + 1} to page ${expected}`, error);
+      }
+
+      if (leg >= commitWarmups) {
+        first ??= measured.proof;
+        legs.push(measured.leg);
+      }
+
+      previous = measured.proof;
+      current = expected;
+    }
+
+    return { setup: mounted.setup, first, legs, lastId: previous.id };
+  }
+
+  let result;
+  let runError;
+
+  try {
+    result = await run();
+  } catch (error) {
+    runError = error;
+  }
+
+  if (cdp) {
+    await bounded(cdp.send("Performance.disable"), cleanupTimeoutMs);
+  }
+
+  // A context that may still be alive would share the browser with the next page's
+  // measurement, so an unconfirmed close fails a run that otherwise succeeded.
+  const closed = await bounded(
+    context.close().then(() => true),
+    cleanupTimeoutMs,
+    false,
+  );
+
+  if (runError) {
+    throw runError;
+  }
+
+  if (!closed) {
+    throw new Error(
+      `The /${target} commit page's context didn't confirm its close within ${cleanupTimeoutMs / 1000} s`,
+    );
+  }
+
+  return result;
+}
+
 // Bootstrap and cold navigation on fresh contexts, then warm navigation, the bound control and the
-// screens on one page, all in one browser process. samples: { boot, cold, warm, screens }.
+// screens on one page, then each commit page on a fresh context, all in one browser process.
+// samples: { boot, cold, warm, screens, commits }.
 // `bootSearch` is the boot URL's query, such as the remembered workload's page size.
 export async function measureNavigation(browserDirectory, { samples, timeoutMs, bootSearch = "" }) {
   const server = await serveBrowser(browserDirectory);
@@ -440,6 +860,7 @@ export async function measureNavigation(browserDirectory, { samples, timeoutMs, 
     readersNavigateMs: [],
     activeReadersNavigateMs: [],
   };
+  const commitEvidence = {};
   let browser;
   let coldTarget;
   let screenProof;
@@ -540,7 +961,27 @@ export async function measureNavigation(browserDirectory, { samples, timeoutMs, 
       await session.context.close();
     }
 
-    return { values, chromium: browser.version(), coldTarget, screens: screenProof };
+    for (const descriptor of commitPages) {
+      const measured = await measureCommits(browser, server.origin, descriptor, {
+        samples: samples.commits,
+        timeoutMs,
+        bootSearch,
+      });
+
+      values[descriptor.metrics.cpu] = measured.legs.map(({ cpuMs }) => cpuMs);
+      values[descriptor.metrics.navigationEnd] = measured.legs.map(
+        ({ navigationEndMs }) => navigationEndMs,
+      );
+      commitEvidence[descriptor.name] = measured;
+    }
+
+    return {
+      values,
+      chromium: browser.version(),
+      coldTarget,
+      screens: screenProof,
+      commits: commitEvidence,
+    };
   } finally {
     await browser?.close();
     await server.close();
