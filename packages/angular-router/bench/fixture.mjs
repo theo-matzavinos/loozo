@@ -7,8 +7,8 @@
 //     $id/            numberParam, layout page
 //       detail/       leaf with the inherited id
 //
-// g0000's static/l3, l4 and l5 are the runtime phase's screens (see screens below), the same size
-// at every route count.
+// g0000's static/l3, l4 and l5 are the runtime phase's screens and l4, l5 and l6 its commit pages
+// (see screens and commitPages below), the same size at every route count.
 //
 // static/ keeps the leaves from overlapping $id (/gNNNN/$id would otherwise match /gNNNN/l0).
 // gNNNN and gNNNN/$id have children, so both load their children's records lazily from their
@@ -22,13 +22,39 @@ export const blockSize = 10;
 // each reached from the shell's bench link. `metric` is the runtime key its navigation records.
 export const screens = [
   { name: "links", leaf: 3, link: "screen-links", metric: "linksNavigateMs", size: 500 },
-  { name: "readers", leaf: 4, link: "screen-readers", metric: "readersNavigateMs", size: 100 },
+  { name: "readers", leaf: 4, link: "screen-readers", metric: "readersNavigateMs", size: 1000 },
   {
     name: "activeReaders",
     leaf: 5,
     link: "screen-active",
     metric: "activeReadersNavigateMs",
-    size: 100,
+    size: 1000,
+  },
+];
+// The runtime phase's commit pages: each mounts once in its own context, then search-only commits
+// (?page=1 <-> ?page=2) run underneath the same readers. l6 is the one-reader reference; l4 and l5
+// are the reader screens above. `metrics` are the runtime keys a commit records.
+export const commitPages = [
+  {
+    name: "reference",
+    leaf: 6,
+    size: 1,
+    metrics: { cpu: "commitReferenceCpuMs", navigationEnd: "commitReferenceNavigationEndMs" },
+  },
+  {
+    name: "readers",
+    leaf: 4,
+    size: 1000,
+    metrics: { cpu: "commitReadersCpuMs", navigationEnd: "commitReadersNavigationEndMs" },
+  },
+  {
+    name: "activeReaders",
+    leaf: 5,
+    size: 1000,
+    metrics: {
+      cpu: "commitActiveReadersCpuMs",
+      navigationEnd: "commitActiveReadersNavigationEndMs",
+    },
   },
 ];
 const leaves = 7;
@@ -44,7 +70,8 @@ function blockName(block) {
   return `g${String(block).padStart(4, "0")}`;
 }
 
-function leafRouteSource(leaf, { title = false, resolve = false } = {}) {
+// `page` declares the commit pages' numeric search key.
+function leafRouteSource(leaf, { title = false, resolve = false, page = false } = {}) {
   let steps = "";
 
   if (title) {
@@ -55,10 +82,18 @@ function leafRouteSource(leaf, { title = false, resolve = false } = {}) {
     steps += ".resolve({ value: () => 42 })";
   }
 
-  return `import { defineRoute } from "@loozo/angular-router";
+  let codecs = "";
+  let facts = "{ parent }";
+
+  if (page) {
+    codecs = ", numberParam";
+    facts = "{ parent, search: { page: numberParam } }";
+  }
+
+  return `import { defineRoute${codecs} } from "@loozo/angular-router";
 import parent from "../../route.js";
 
-export default defineRoute("static/l${leaf}", { parent })${steps};
+export default defineRoute("static/l${leaf}", ${facts})${steps};
 `;
 }
 
@@ -142,8 +177,9 @@ export default class Page {
 `;
 }
 
-// g0000/static/l4: injectRoute() readers rendering the route's title, params and search. A local
-// JSON.stringify formats them: JsonPipe shares a module with eager directives.
+// g0000/static/l4: injectRoute() readers rendering the route's title, params and search; also l6,
+// the commit pages' reference, with one reader. A local JSON.stringify formats them: JsonPipe shares a
+// module with eager directives.
 function readersPageSource(route, { size }) {
   const template = screenTemplate(route, () => "<bench-reader />", size);
 
@@ -169,8 +205,8 @@ export default class Page {
 `;
 }
 
-// g0000/static/l5: injectActiveRoute() readers, each binding whether the active route is l5 and
-// rendering its title.
+// g0000/static/l5: injectActiveRoute() readers rendering the active route's title, params and search
+// in the same spans as l4's readers, and binding whether the active route is l5.
 function activeReadersPageSource(route, { size }) {
   const template = screenTemplate(route, () => "<bench-active-reader />", size);
 
@@ -181,11 +217,12 @@ import { destination } from "./destination.generated.js";
 
 @Component({
   selector: "bench-active-reader",
-  template: \`<span [attr.data-bench-active]="active()?.is(destination) ? 'true' : null">{{ active()?.title() ?? "(untitled)" }}</span>\`,
+  template: \`<span data-bench-title [attr.data-bench-active]="active()?.is(destination) ? 'true' : null">{{ active()?.title() ?? "(untitled)" }}</span><span data-bench-params>{{ json(active()?.params()) }}</span><span data-bench-search>{{ json(active()?.search()) }}</span>\`,
 })
 class ActiveReader {
   readonly active = injectActiveRoute();
   readonly destination = destination;
+  readonly json = JSON.stringify;
 }
 
 @Component({
@@ -202,7 +239,8 @@ const screenPages = { 3: linksPageSource, 4: readersPageSource, 5: activeReaders
 
 // The shell reads the deepest active route and narrows it to g0000/$id with is(). Its bench links
 // are the runtime phase's navigations: cold to the last block's static/l1, an unvisited branch,
-// warm between g0000's static/l0 and static/l1, and one to each screen.
+// warm between g0000's static/l0 and static/l1, one to each screen, and two per commit page,
+// one for each page value. It also keeps the router events each commit's proof reads.
 function shellSource(lastBlock, { remembered = false } = {}) {
   // The remembered workload's warm links carry a page size, so each warm commit writes it.
   let warmQuery = "";
@@ -217,15 +255,33 @@ function shellSource(lastBlock, { remembered = false } = {}) {
     screenLinks += `<a data-bench="${link}" routerLink="/g0000/static/l${leaf}"${warmQuery}>${link}</a>`;
   }
 
-  return `import { Component, computed } from "@angular/core";
-import { RouterLink, RouterOutlet } from "@angular/router";
+  // The remembered workload's commit links keep its page size, so a commit stays a search-only
+  // change inside the owner that stored it.
+  let pageSize = "";
+
+  if (remembered) {
+    pageSize = ", pageSize: 50";
+  }
+
+  let commitLinks = "";
+
+  for (const { leaf } of commitPages) {
+    for (const page of [1, 2]) {
+      const link = `commit-l${leaf}-${page}`;
+
+      commitLinks += `<a data-bench="${link}" routerLink="/g0000/static/l${leaf}" [queryParams]="{ page: ${page}${pageSize} }">${link}</a>`;
+    }
+  }
+
+  return `import { Component, computed, inject } from "@angular/core";
+import { NavigationEnd, NavigationStart, Router, RouterLink, RouterOutlet } from "@angular/router";
 import { injectActiveRoute } from "../generated/routes.generated.js";
 import { destination as selected } from "./routes/g0000/$id/destination.generated.js";
 
 @Component({
   selector: "proof-app",
   imports: [RouterLink, RouterOutlet],
-  template: \`<p>{{ id() }} {{ title() }}</p><button (click)="next()">Next</button><a data-bench="cold" routerLink="/${lastBlock}/static/l1">Cold</a><a data-bench="warm-a" routerLink="/g0000/static/l0"${warmQuery}>Warm A</a><a data-bench="warm-b" routerLink="/g0000/static/l1"${warmQuery}>Warm B</a>${screenLinks}<router-outlet />\`,
+  template: \`<p>{{ id() }} {{ title() }}</p><button (click)="next()">Next</button><a data-bench="cold" routerLink="/${lastBlock}/static/l1">Cold</a><a data-bench="warm-a" routerLink="/g0000/static/l0"${warmQuery}>Warm A</a><a data-bench="warm-b" routerLink="/g0000/static/l1"${warmQuery}>Warm B</a>${screenLinks}${commitLinks}<router-outlet />\`,
 })
 export default class Shell {
   readonly active = injectActiveRoute();
@@ -239,6 +295,36 @@ export default class Shell {
 
     return undefined;
   });
+
+  constructor() {
+    // Read by the runtime phase's commits under mounted readers: each navigation's start, the last
+    // success, and a NavigationEnd listener the runner subscribes once the readers have mounted, so it
+    // runs after theirs.
+    const router = inject(Router);
+    const bench = {
+      starts: 0,
+      id: 0,
+      url: "",
+      late: null as { id: number; at: number } | null,
+      listenLate() {
+        router.events.subscribe((event) => {
+          if (event instanceof NavigationEnd) {
+            bench.late = { id: event.id, at: performance.now() };
+          }
+        });
+      },
+    };
+
+    (globalThis as any).__benchRouter = bench;
+    router.events.subscribe((event) => {
+      if (event instanceof NavigationStart) {
+        bench.starts++;
+      } else if (event instanceof NavigationEnd) {
+        bench.id = event.id;
+        bench.url = event.urlAfterRedirects;
+      }
+    });
+  }
 
   next() {
     const route = this.active();
@@ -349,11 +435,19 @@ export default defineRoute("${name}", ${facts})
             page = screenPages[leaf](route, screen);
           }
         }
+
+        if (leaf === commitPages[0].leaf) {
+          page = readersPageSource(route, commitPages[0]);
+        }
       }
 
       await write(
         `${root}/static/l${leaf}/route.ts`,
-        leafRouteSource(leaf, { title: leaf === 1, resolve }),
+        leafRouteSource(leaf, {
+          title: leaf === 1,
+          resolve,
+          page: block === 0 && commitPages.some((page) => page.leaf === leaf),
+        }),
       );
       await write(`${root}/static/l${leaf}/page.ts`, page);
     }
@@ -410,5 +504,8 @@ export default defineRoute("detail", { parent });
     maxDepth: 3,
     rememberedOwners: remembered ? blocks : 0,
     screens: screenSizes,
+    commitPages: Object.fromEntries(
+      commitPages.map(({ name, leaf, size }) => [name, { leaf, size }]),
+    ),
   };
 }

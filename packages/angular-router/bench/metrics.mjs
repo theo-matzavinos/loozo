@@ -208,18 +208,41 @@ export const metrics = [
   },
   {
     key: "runtime.readersNavigateMs",
-    label: "Runtime: → 100 route readers",
+    label: "Runtime: → 1,000 route readers",
     unit: "ms",
     deterministic: false,
     budget: [2, 0.1],
   },
   {
     key: "runtime.activeReadersNavigateMs",
-    label: "Runtime: → 100 active readers",
+    label: "Runtime: → 1,000 active readers",
     unit: "ms",
     deterministic: false,
     budget: [2, 0.1],
   },
+  // Commits under mounted readers: search-only commits under readers that stay mounted
+  // (bench/README.md "Commits under mounted readers"). CPU is the renderer's main-thread time for the commit; NavigationEnd the
+  // elapsed time from the click to a listener subscribed after every reader's.
+  ...[
+    ["Reference", "1 route reader (reference)"],
+    ["Readers", "1,000 route readers"],
+    ["ActiveReaders", "1,000 active readers"],
+  ].flatMap(([name, label]) => [
+    {
+      key: `runtime.commit${name}CpuMs`,
+      label: `Runtime: commit CPU, ${label}`,
+      unit: "ms",
+      deterministic: false,
+      budget: [2, 0.1],
+    },
+    {
+      key: `runtime.commit${name}NavigationEndMs`,
+      label: `Runtime: commit → late NavigationEnd, ${label}`,
+      unit: "ms",
+      deterministic: false,
+      budget: [2, 0.1],
+    },
+  ]),
   {
     key: "ssr.p50Ms",
     label: "SSR: GET /g0000/1",
