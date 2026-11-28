@@ -475,6 +475,8 @@ void sliderPercent;
 sliderState.value.set(40);
 // @ts-expect-error Slider State dragging is readonly
 sliderState.dragging.set(true);
+const sliderCommits: Observable<number> = sliderState.valueCommit;
+void sliderCommits;
 // @ts-expect-error a Slider factory must supply step
 OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), disabled: signal(false)}));
 // @ts-expect-error a Slider's value is a number
@@ -1510,6 +1512,7 @@ class TypedToasts extends OrigamiToaster<TypedToast> {}`,
   slider: {
     imports: `import { FormField, form, max, min } from "@angular/forms/signals";
 import { OrigamiSlider, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiSliderState } from "@loozo/origami-ui/slider";
+import type { Observable } from "rxjs";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
       "FormField, OrigamiSlider, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiField, OrigamiFieldLabel",
@@ -1522,6 +1525,7 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   numberOutput(value: number): void { void value; }
   stringOutput(value: string): void { void value; }
   observeState(state: OrigamiSliderState): void { void state; }
+  observeCommits(commits: Observable<number>): void { void commits; }
   observeBoolean(value: boolean): void { void value; }`,
   },
   select: {
@@ -2580,7 +2584,7 @@ const templates = [
   {
     name: "slider-positive",
     family: "slider",
-    template: `<div ogSlider #volumeSlider="ogSlider" [(value)]="volume" (valueChange)="numberOutput($event)" [min]="0" [max]="100" [step]="5" disabled (touch)="touched()"><div ogSliderTrack><div ogSliderThumb aria-label="Volume" (click)="numberOutput(volumeSlider.state.value()); numberOutput(volumeSlider.state.percent()); observeBoolean(volumeSlider.state.dragging()); observeState(volumeSlider.state); volumeSlider.focus()"></div></div></div><div ogField><span ogFieldLabel>Zoom</span><div ogSlider [formField]="form.zoom" [step]="10" (touch)="touched()"><div ogSliderTrack><div ogSliderThumb></div></div></div></div><div ogSlider [min]="undefined" [max]="null"></div><div ogSlider min="20" max="180" step="10"></div>`,
+    template: `<div ogSlider #volumeSlider="ogSlider" [(value)]="volume" (valueChange)="numberOutput($event)" (valueCommit)="numberOutput($event)" [min]="0" [max]="100" [step]="5" disabled (touch)="touched()"><div ogSliderTrack><div ogSliderThumb aria-label="Volume" (click)="numberOutput(volumeSlider.state.value()); numberOutput(volumeSlider.state.percent()); observeBoolean(volumeSlider.state.dragging()); observeState(volumeSlider.state); observeCommits(volumeSlider.state.valueCommit); volumeSlider.focus()"></div></div></div><div ogField><span ogFieldLabel>Zoom</span><div ogSlider [formField]="form.zoom" [step]="10" (touch)="touched()"><div ogSliderTrack><div ogSliderThumb></div></div></div></div><div ogSlider [min]="undefined" [max]="null"></div><div ogSlider min="20" max="180" step="10"></div>`,
   },
   {
     name: "slider-model",
@@ -2600,6 +2604,26 @@ const templates = [
       code: 2345,
       span: "$event",
       message: /Argument of type 'number' is not assignable to parameter of type 'string'/,
+    },
+  },
+  {
+    name: "slider-commit-output",
+    family: "slider",
+    template: `<div ogSlider (valueCommit)="stringOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /Argument of type 'number' is not assignable to parameter of type 'string'/,
+    },
+  },
+  {
+    name: "slider-state-commit",
+    family: "slider",
+    template: `<div ogSlider #volumeSlider="ogSlider" (click)="volumeSlider.state.valueCommit.next(40)"></div>`,
+    expected: {
+      code: 2339,
+      span: "next",
+      message: /Property 'next' does not exist on type 'Observable<number>'/,
     },
   },
   {

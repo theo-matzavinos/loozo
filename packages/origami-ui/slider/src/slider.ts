@@ -47,6 +47,10 @@ function boundAttribute(value: unknown): number | undefined {
  * unsupported: both write the same input. The Thumb joins the nearest `ogField`. It has no
  * `name` or native form value.
  *
+ * With its own model, `valueChange` emits every user write, each step of a drag included;
+ * `valueCommit` emits once per finished edit, also with replaced Options, for callers that save on
+ * change.
+ *
  * @example
  * ```html
  * <div ogSlider [(value)]="zoom" min="20" max="180" step="10">
@@ -106,6 +110,20 @@ export class OrigamiSlider implements OrigamiSliderOptions, FormValueControl<num
 
   /** Emits when focus leaves the Thumb; `[formField]` marks its field touched. */
   readonly touch = outputFromObservable(this.#context.touches);
+  /**
+   * Emits the value once a user edit is finished: after each key that writes, after a Track press
+   * replayed before hydration that writes, and when a pointer drag that wrote ends (release,
+   * browser cancel, lost capture, or the slider becoming disabled, readonly or invalidly
+   * configured); never when the slider or a part is destroyed, and never for external writes. A
+   * key or drag writes only when its value differs from the current one; replaced Options whose
+   * `value` signal ignores such a write still commit the unchanged value once. The payload is the
+   * effective value at that moment, as State `value()` reads it: not clamped, so an out-of-range or
+   * `NaN` value written from outside during a drag is committed as it is. It's emitted after the
+   * write's `valueChange` handlers ran, without waiting for parent bindings, so a `[(value)]`
+   * setter or `valueChange` handler that normalizes the value is reflected only once that value has
+   * reached the slider; such a caller saves its own value.
+   */
+  readonly valueCommit = outputFromObservable(this.#context.commits);
 
   /** @internal The clamped value's position, a percentage the consumer's CSS reads. */
   protected readonly percentProperty = computed(() => `${this.#context.percent()}%`);

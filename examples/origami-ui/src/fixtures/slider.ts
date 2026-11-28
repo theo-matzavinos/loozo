@@ -1,4 +1,16 @@
-import { Component, Directive, inject, signal } from "@angular/core";
+import {
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  Directive,
+  ElementRef,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from "@angular/core";
+import type { WritableSignal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormField, disabled, form, max, min, readonly } from "@angular/forms/signals";
 import {
   OrigamiField,
@@ -14,7 +26,10 @@ import {
   OrigamiSliderTrack,
 } from "@loozo/origami-ui/slider";
 
-/** A descendant of the Thumb reading its Slider State through DI. */
+/**
+ * A descendant of the Thumb reading its Slider State through DI; it logs each State commit as
+ * `payload/value/dragging`, read inside the subscriber.
+ */
 @Directive({
   selector: "[sliderStateProbe]",
   host: {
@@ -22,10 +37,20 @@ import {
     "[attr.data-percent-state]": "state.percent()",
     "[attr.data-disabled-state]": "state.disabled()",
     "[attr.data-dragging-state]": "state.dragging()",
+    "[attr.data-commits-state]": "commits().join(' ')",
   },
 })
 export class SliderStateProbe {
   readonly state = inject(OrigamiSliderState);
+  readonly commits = signal<string[]>([]);
+
+  constructor() {
+    this.state.valueCommit.pipe(takeUntilDestroyed()).subscribe((payload) => {
+      const entry = `${payload}/${this.state.value()}/${this.state.dragging()}`;
+
+      this.commits.update((entries) => [...entries, entry]);
+    });
+  }
 }
 
 /**
@@ -39,7 +64,7 @@ export class SliderStateProbe {
     {
       directive: OrigamiSlider,
       inputs: ["value", "min", "max", "step", "disabled"],
-      outputs: ["valueChange", "touch"],
+      outputs: ["valueChange", "touch", "valueCommit"],
     },
   ],
 })
@@ -70,7 +95,7 @@ export class SliderSettings {
     {
       directive: OrigamiSlider,
       inputs: ["value", "min", "max", "step", "disabled"],
-      outputs: ["valueChange"],
+      outputs: ["valueChange", "valueCommit"],
     },
   ],
   providers: [
@@ -140,6 +165,7 @@ export class ExistingSlider implements OrigamiSliderOptions {
         [step]="mainStep()"
         [disabled]="mainDisabled()"
         (valueChange)="mainWrites.update(increment)"
+        (valueCommit)="log(mainCommits, $event, mainValue(), main.state.value())"
       >
         <div class="track" ogSliderTrack data-testid="main-track">
           <span class="track-text">Volume track</span>
@@ -153,12 +179,17 @@ export class ExistingSlider implements OrigamiSliderOptions {
       </div>
       <output data-testid="main-value">{{ mainValue() }}</output>
       <output data-testid="main-writes">{{ mainWrites() }}</output>
+      <output data-testid="main-commits">{{ mainCommits().join(" ") }}</output>
       <output data-testid="main-state"
         >{{ main.state.value() }} {{ main.state.percent() }} {{ main.state.disabled() }}
         {{ main.state.dragging() }}</output
       >
       <div class="controls">
-        <button type="button" data-testid="main-config-default" (click)="configure(undefined, undefined, 1)">
+        <button
+          type="button"
+          data-testid="main-config-default"
+          (click)="configure(undefined, undefined, 1)"
+        >
           Default range
         </button>
         <button type="button" data-testid="main-config-zoom" (click)="configure(20, 185, 10)">
@@ -174,7 +205,11 @@ export class ExistingSlider implements OrigamiSliderOptions {
           Zero step
         </button>
         @for (value of writes; track $index) {
-          <button type="button" [attr.data-testid]="'main-write-' + value" (click)="mainValue.set(value)">
+          <button
+            type="button"
+            [attr.data-testid]="'main-write-' + value"
+            (click)="mainValue.set(value)"
+          >
             Write {{ value }}
           </button>
         }
@@ -205,19 +240,30 @@ export class ExistingSlider implements OrigamiSliderOptions {
         <div
           class="slider"
           ogSlider
+          #lifetime="ogSlider"
           data-testid="lifetime"
           [(value)]="lifetimeValue"
-          (valueChange)="lifetimeWrites.update(increment)"
+          [disabled]="lifetimeDisabled()"
+          (valueChange)="lifetimeChanged($event)"
+          (valueCommit)="lifetimeCommitted($event)"
         >
           <div class="track" ogSliderTrack data-testid="lifetime-track">
             @if (lifetimeThumb()) {
-              <div class="thumb" ogSliderThumb data-testid="lifetime-thumb" aria-label="Lifetime"></div>
+              <div
+                #lifetimeThumbElement
+                class="thumb"
+                ogSliderThumb
+                data-testid="lifetime-thumb"
+                aria-label="Lifetime"
+              ></div>
             }
           </div>
         </div>
       }
       <output data-testid="lifetime-value">{{ lifetimeValue() }}</output>
       <output data-testid="lifetime-writes">{{ lifetimeWrites() }}</output>
+      <output data-testid="lifetime-log">{{ lifetimeLog().join(" ") }}</output>
+      <output data-testid="lifetime-parent-commits">{{ lifetimeParentLog().join(" ") }}</output>
       <button type="button" data-testid="lifetime-remove-thumb" (click)="lifetimeThumb.set(false)">
         Remove the Thumb
       </button>
@@ -227,13 +273,68 @@ export class ExistingSlider implements OrigamiSliderOptions {
       <button type="button" data-testid="lifetime-restore" (click)="restoreLifetime()">
         Restore
       </button>
+      <button type="button" data-testid="lifetime-reset" (click)="resetLifetime()">Reset</button>
+      <button
+        type="button"
+        data-testid="lifetime-destroy-on-change"
+        (click)="lifetimeDestroyOnChange.set(true)"
+      >
+        Destroy on change
+      </button>
+      <button
+        type="button"
+        data-testid="lifetime-disable-on-change"
+        (click)="lifetimeDisableOnChange.set(true)"
+      >
+        Disable on change
+      </button>
+      <button
+        type="button"
+        data-testid="lifetime-nest-on-change"
+        (click)="lifetimeNestOnChange.set(true)"
+      >
+        Press a key on change
+      </button>
+      <button
+        type="button"
+        data-testid="lifetime-destroy-on-commit"
+        (click)="lifetimeDestroyOnCommit.set(true)"
+      >
+        Destroy on commit
+      </button>
+    </section>
+
+    <section>
+      <h2>Normalizing caller</h2>
+      <div
+        class="slider"
+        ogSlider
+        #capped="ogSlider"
+        data-testid="capped"
+        [(value)]="cappedValue"
+        (valueCommit)="log(cappedCommits, $event, capped.state.value(), cappedValue)"
+      >
+        <div class="track" ogSliderTrack data-testid="capped-track">
+          <div class="range"></div>
+          <div class="thumb" ogSliderThumb data-testid="capped-thumb" aria-label="Capped"></div>
+        </div>
+      </div>
+      <output data-testid="capped-commits">{{ cappedCommits().join(" ") }}</output>
     </section>
 
     <section>
       <h2>Signal Forms</h2>
       <div ogField #zoomField="ogField" data-testid="zoom-field">
         <span ogFieldLabel id="zoom-label">Zoom</span>
-        <div class="slider" ogSlider #zoom="ogSlider" data-testid="zoom" [formField]="settings.zoom" step="10">
+        <div
+          class="slider"
+          ogSlider
+          #zoom="ogSlider"
+          data-testid="zoom"
+          [formField]="settings.zoom"
+          step="10"
+          (valueCommit)="log(zoomCommits, $event, zoom.state.value())"
+        >
           <div class="track" ogSliderTrack data-testid="zoom-track">
             <div class="range"></div>
             <div
@@ -251,6 +352,7 @@ export class ExistingSlider implements OrigamiSliderOptions {
       </div>
       <output data-testid="zoom-value">{{ model().zoom }}</output>
       <output data-testid="zoom-touched">{{ settings.zoom().touched() }}</output>
+      <output data-testid="zoom-commits">{{ zoomCommits().join(" ") }}</output>
       <button type="button" data-testid="zoom-write" (click)="writeZoom(250)">Write 250</button>
       <button type="button" data-testid="zoom-min" (click)="zoomMin.set(50)">Minimum 50</button>
       <button type="button" data-testid="zoom-readonly" (click)="zoomReadonly.update(flip)">
@@ -265,7 +367,13 @@ export class ExistingSlider implements OrigamiSliderOptions {
 
       <div ogField data-testid="composed-field">
         <span ogFieldLabel>Opacity</span>
-        <div class="slider" composedSlider data-testid="composed" [formField]="settings.opacity">
+        <div
+          class="slider"
+          composedSlider
+          data-testid="composed"
+          [formField]="settings.opacity"
+          (valueCommit)="log(composedCommits, $event)"
+        >
           <div class="track" ogSliderTrack data-testid="composed-track">
             <div class="range"></div>
             <div class="thumb" ogSliderThumb data-testid="composed-thumb"></div>
@@ -274,7 +382,12 @@ export class ExistingSlider implements OrigamiSliderOptions {
       </div>
       <output data-testid="composed-value">{{ model().opacity }}</output>
       <output data-testid="composed-touched">{{ settings.opacity().touched() }}</output>
-      <button type="button" data-testid="composed-focus" (click)="settings.opacity().focusBoundControl()">
+      <output data-testid="composed-commits">{{ composedCommits().join(" ") }}</output>
+      <button
+        type="button"
+        data-testid="composed-focus"
+        (click)="settings.opacity().focusBoundControl()"
+      >
         Focus the opacity control
       </button>
       <button type="button" data-testid="composed-readonly" (click)="opacityReadonly.update(flip)">
@@ -293,6 +406,7 @@ export class ExistingSlider implements OrigamiSliderOptions {
         [max]="1000"
         [step]="1"
         (valueChange)="factoryOutputs.update(increment)"
+        (valueCommit)="log(factoryCommits, $event, replaced.value())"
       >
         <div class="track" ogSliderTrack data-testid="factory-track">
           <div class="range"></div>
@@ -309,17 +423,24 @@ export class ExistingSlider implements OrigamiSliderOptions {
       </div>
       <output data-testid="factory-value">{{ replaced.value() }}</output>
       <output data-testid="factory-outputs">{{ factoryOutputs() }}</output>
+      <output data-testid="factory-commits">{{ factoryCommits().join(" ") }}</output>
       <button type="button" data-testid="factory-disable" (click)="replaced.disabled.update(flip)">
         Toggle disabled
       </button>
-      <button type="button" data-testid="factory-readonly-on-focus" (click)="replaced.disableOnFocus.set(true)">
+      <button
+        type="button"
+        data-testid="factory-readonly-on-focus"
+        (click)="replaced.disableOnFocus.set(true)"
+      >
         Disable on focus
       </button>
 
       <div class="slider" existingSlider #existing="existingSlider" data-testid="existing">
         <div class="track" ogSliderTrack data-testid="existing-track">
           <div class="range"></div>
-          <div class="thumb" ogSliderThumb data-testid="existing-thumb" aria-label="Existing"></div>
+          <div class="thumb" ogSliderThumb data-testid="existing-thumb" aria-label="Existing">
+            <span sliderStateProbe data-testid="existing-probe"></span>
+          </div>
         </div>
       </div>
       <output data-testid="existing-value">{{ existing.value() }}</output>
@@ -419,11 +540,25 @@ export class SliderFixture {
   readonly mainDisabled = signal(false);
   readonly mainThumb = signal(true);
   readonly mainWrites = signal(0);
+  readonly mainCommits = signal<string[]>([]);
   readonly rtlValue = signal(40);
   readonly lifetimeRoot = signal(true);
   readonly lifetimeThumb = signal(true);
   readonly lifetimeValue = signal(40);
   readonly lifetimeWrites = signal(0);
+  readonly lifetimeDisabled = signal(false);
+  /** `change:<value>`, `handled:<value>` and `commit:<value>` from lifetime's own handlers, in order. */
+  readonly lifetimeLog = signal<string[]>([]);
+  /** Lifetime's State commits through a subscription the fixture owns, so it outlives the root. */
+  readonly lifetimeParentLog = signal<string[]>([]);
+  readonly lifetimeDestroyOnChange = signal(false);
+  readonly lifetimeDisableOnChange = signal(false);
+  readonly lifetimeNestOnChange = signal(false);
+  readonly lifetimeDestroyOnCommit = signal(false);
+  readonly cappedCommits = signal<string[]>([]);
+  readonly zoomCommits = signal<string[]>([]);
+  readonly composedCommits = signal<string[]>([]);
+  readonly factoryCommits = signal<string[]>([]);
   readonly zoomMin = signal(20);
   readonly zoomReadonly = signal(false);
   readonly zoomDisabled = signal(false);
@@ -439,6 +574,116 @@ export class SliderFixture {
     disabled(path.zoom, () => this.zoomDisabled());
     readonly(path.opacity, () => this.opacityReadonly());
   });
+
+  readonly #changeDetector = inject(ChangeDetectorRef);
+  readonly #host: HTMLElement = inject(ElementRef).nativeElement;
+  private readonly lifetime = viewChild<OrigamiSlider>("lifetime");
+  private readonly lifetimeThumbElement = viewChild("lifetimeThumbElement", { read: ElementRef });
+  /** A normalizing caller: its setter keeps at most 40, and an unchanged value never feeds back. */
+  #capped = 40;
+  /** How many of lifetime's change handlers are running; only the outermost acts. */
+  #lifetimeChanges = 0;
+
+  get cappedValue(): number {
+    return this.#capped;
+  }
+
+  set cappedValue(value: number) {
+    this.#capped = Math.min(value, 40);
+  }
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    let subscribed: OrigamiSlider | undefined;
+
+    // Subscribes once per mounted lifetime root, for the fixture's lifetime, not the root's.
+    effect(() => {
+      const slider = this.lifetime();
+
+      if (slider === undefined || slider === subscribed) {
+        return;
+      }
+
+      subscribed = slider;
+      slider.state.valueCommit.pipe(takeUntilDestroyed(destroyRef)).subscribe({
+        next: (payload) =>
+          this.lifetimeParentLog.update((entries) => [...entries, `commit:${payload}`]),
+        complete: () => this.lifetimeParentLog.update((entries) => [...entries, "complete"]),
+      });
+    });
+  }
+
+  /** Appends the commit's payload and the values given, `/`-separated, read inside the handler. */
+  log(entries: WritableSignal<string[]>, ...parts: unknown[]): void {
+    const entry = parts.join("/");
+
+    entries.update((list) => [...list, entry]);
+    // Written synchronously, so a case can tell when a commit ran without waiting for a render.
+    this.#host.setAttribute("data-last-commit", entry);
+  }
+
+  lifetimeChanged(value: number): void {
+    this.lifetimeWrites.update((count) => count + 1);
+    this.#append(`change:${value}`);
+
+    if (this.#lifetimeChanges > 0) {
+      return;
+    }
+
+    this.#lifetimeChanges++;
+
+    try {
+      if (this.lifetimeNestOnChange()) {
+        this.lifetimeNestOnChange.set(false);
+        this.lifetimeThumbElement()?.nativeElement.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+        );
+      }
+
+      if (this.lifetimeDestroyOnChange()) {
+        this.lifetimeDestroyOnChange.set(false);
+        this.lifetimeRoot.set(false);
+        this.#changeDetector.detectChanges();
+        this.#append(`handled:${value}`);
+      }
+
+      if (this.lifetimeDisableOnChange()) {
+        this.lifetimeDisableOnChange.set(false);
+        this.lifetimeDisabled.set(true);
+        this.#changeDetector.detectChanges();
+        this.#append(`handled:${value}`);
+      }
+    } finally {
+      this.#lifetimeChanges--;
+    }
+  }
+
+  lifetimeCommitted(value: number): void {
+    this.#append(`commit:${value}`);
+
+    if (this.lifetimeDestroyOnCommit()) {
+      this.lifetimeDestroyOnCommit.set(false);
+      this.lifetimeRoot.set(false);
+      this.#changeDetector.detectChanges();
+    }
+  }
+
+  resetLifetime(): void {
+    this.lifetimeRoot.set(true);
+    this.lifetimeThumb.set(true);
+    this.lifetimeDisabled.set(false);
+    this.lifetimeValue.set(40);
+    this.lifetimeDestroyOnChange.set(false);
+    this.lifetimeDisableOnChange.set(false);
+    this.lifetimeNestOnChange.set(false);
+    this.lifetimeDestroyOnCommit.set(false);
+    this.lifetimeLog.set([]);
+    this.lifetimeParentLog.set([]);
+  }
+
+  #append(entry: string): void {
+    this.lifetimeLog.update((entries) => [...entries, entry]);
+  }
 
   flip(value: boolean): boolean {
     return !value;

@@ -1,5 +1,6 @@
 import { Service, inject } from "@angular/core";
 import type { Signal } from "@angular/core";
+import type { Observable } from "rxjs";
 import { SliderContext } from "./slider-context";
 
 /** Locally provided readonly facade for the nearest Slider root; nested roots have independent owners. */
@@ -27,4 +28,12 @@ export class OrigamiSliderState {
    * detection after that. Always false on the server and for a press replayed before hydration.
    */
   readonly dragging: Signal<boolean> = this.#context.dragging;
+  /**
+   * The root's `valueCommit` commits: the effective value once a user edit is finished, after each
+   * key or replayed Track press that writes and when a pointer drag that wrote ends other than by
+   * destruction; never for external writes. The value is as State `value()` reads it, not
+   * clamped. Completes when the root is destroyed, also during a delivery: once completion
+   * succeeds, no later subscriber receives that commit.
+   */
+  readonly valueCommit: Observable<number> = this.#context.commits;
 }
