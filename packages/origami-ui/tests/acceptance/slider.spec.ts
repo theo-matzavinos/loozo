@@ -1184,7 +1184,7 @@ test("SL14: a drag commits once at its end when it wrote, a press or a drag back
   );
 });
 
-test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb commits nothing, and one from the Track commits the press point when the browser cancels it", async ({
+test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb commits nothing, and one from the Track commits the press point when the browser cancels it; a touch press during a mouse drag is ignored, and the mouse release commits once", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -1213,6 +1213,30 @@ test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb 
     await page.mouse.up();
     await expect(value(page, "main")).toHaveText("25");
     await commits(page, "main", ["25/25/25"]);
+
+    // A touch press on the Thumb while a mouse drag that wrote still holds its capture.
+    const late = await point(page, "main", 0.75);
+
+    await press(page, late);
+    await expect(value(page, "main")).toHaveText("75");
+    await thumb(page, "main").evaluate((element) => {
+      for (const type of ["pointerdown", "pointerup"]) {
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 99,
+            pointerType: "touch",
+            isPrimary: true,
+            button: 0,
+            bubbles: true,
+          }),
+        );
+      }
+    });
+    await expect(root(page, "main")).toHaveAttribute("data-dragging", "");
+    await commits(page, "main", ["25/25/25"]);
+    await page.mouse.up();
+    await expect(value(page, "main")).toHaveText("75");
+    await commits(page, "main", ["25/25/25", "75/75/75"]);
 
     return;
   }
@@ -1279,6 +1303,23 @@ test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb 
 
   expect(vertical).toEqual(["pointercancel"]);
   await commits(page, "main", ["70/70/70", "25/25/25"]);
+
+  // A trusted touch tap on the Thumb while a mouse drag that wrote still holds its capture: the
+  // tap is ignored, the drag goes on, and the mouse release commits once.
+  const late = await point(page, "main", 0.75);
+
+  await press(page, late);
+  await expect(value(page, "main")).toHaveText("75");
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: late.x, y: late.y }],
+  });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(root(page, "main")).toHaveAttribute("data-dragging", "");
+  await commits(page, "main", ["70/70/70", "25/25/25"]);
+  await page.mouse.up();
+  await expect(value(page, "main")).toHaveText("75");
+  await commits(page, "main", ["70/70/70", "25/25/25", "75/75/75"]);
 });
 
 test("SL16: a caller whose [(value)] setter normalizes the value doesn't change the commit's payload, which stays the Slider's value", async ({

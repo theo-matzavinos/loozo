@@ -41,7 +41,7 @@ Keys act from the rendered value: from 150 on a 0–100 slider, ArrowLeft writes
 
 ## Pointer
 
-- A primary press on the Track focuses the Thumb and starts a drag: on the Track it moves the value to the pointer at once, on the Thumb it keeps the distance between the pointer and the value's position, so grabbing the Thumb off-center doesn't make it jump. Other mouse buttons are ignored.
+- A primary press on the Track focuses the Thumb and starts a drag: on the Track it moves the value to the pointer at once, on the Thumb it keeps the distance between the pointer and the value's position, so grabbing the Thumb off-center doesn't make it jump. Other mouse buttons are ignored, and so is a press from another pointer, such as a touch tap, while a drag's pointer is still down.
 - While the button is held, every move writes the allowed value nearest to the pointer, measured over the Track's border box and clamped at the ends, also when the pointer leaves the Track: the Track captures it. In right-to-left text, from the Track's computed `direction` at the press, positions run from its right edge.
 - The drag ends when the button is released, the browser cancels the pointer or the Track loses its capture, at the next pointer event or change detection after the slider becomes disabled or readonly, and when the slider, its Track or its Thumb is removed. A drag that ended never writes again.
 - While readonly a press only focuses the Thumb; while disabled it does nothing.

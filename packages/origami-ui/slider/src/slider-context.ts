@@ -297,8 +297,10 @@ export class SliderContext {
   /**
    * A press on a Track. A live primary press focuses the Thumb and, while writes apply, captures
    * the pointer for a drag; on the Track it moves the value to the pointer, on the Thumb it keeps
-   * the grab offset. A replayed press is applied once, without a drag: it focuses the Thumb and
-   * moves the value to the press point unless it was on the Thumb.
+   * the grab offset. While another pointer's drag still holds its capture, a press is ignored, so
+   * that drag goes on and commits at its own end; a drag whose capture is already gone ends first.
+   * A replayed press is applied once, without a drag: it focuses the Thumb and moves the value to
+   * the press point unless it was on the Thumb.
    */
   press(event: PointerEvent, track: SliderPart): void {
     if (
@@ -312,6 +314,19 @@ export class SliderContext {
     }
 
     const live = !replayed(event);
+    const current = this.#gesture();
+
+    if (live && current !== null && current.pointerId !== event.pointerId) {
+      const held = current.track.element.hasPointerCapture(current.pointerId);
+
+      if (held) {
+        return;
+      }
+
+      // The drag's pointer lost its capture without its `lostpointercapture` yet, as Firefox may
+      // deliver it only before that pointer's next event.
+      this.#end(true);
+    }
 
     if (live) {
       event.preventDefault();
