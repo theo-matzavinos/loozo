@@ -295,7 +295,7 @@ if (isMainModule(import.meta.url)) {
 export const reqHandler = createNodeRequestHandler(app);
 ```
 
-Angular's dev server and build use the exported `reqHandler`; `listen` only runs when you start the built server yourself (see [Deploying](#deploying)). The server must serve the `browser` build output itself: Angular's engine doesn't serve script or style files. Express isn't required; see [Other server frameworks](#other-server-frameworks). The upgrade handler only matters if you define [channels](#channels); `ng serve` uses it too. See [Channels on Node](#channels-on-node).
+Angular's dev server and build use the exported `reqHandler`; `listen` only runs when you start the built server yourself (see [Deploying](#deploying)). The server must serve the `browser` build output itself: Angular's engine doesn't serve script or style files. Express isn't required; see [Other server frameworks](#other-server-frameworks). For endpoints of your own that need the request's user, see [Endpoints outside Launch](#endpoints-outside-launch). The upgrade handler only matters if you define [channels](#channels); `ng serve` uses it too. See [Channels on Node](#channels-on-node).
 
 Launch sets no limit on request size, time or connections: it reads an RPC's whole body before any stage runs. In production, limit request bodies (bytes and read time), request targets, concurrent connections and concurrent requests, open streams and channels included, in your host or a proxy in front of this server; a body-parsing middleware such as `express.json()` isn't the place, since it consumes the body `handleRequest` reads. See [Deploying](#deploying) and the [threat model](SPEC.md#threat-model).
 
@@ -346,6 +346,8 @@ defineRoute("todos", { parent })
   ```
 
   A stage function shared by two routes still runs once per route.
+
+- **Outside Launch,** such as in an upload endpoint of your server, no stage runs. Share the root stage's work with it through a plain function both call; see [Endpoints outside Launch](#endpoints-outside-launch).
 
 ### Procedures
 
@@ -531,6 +533,50 @@ complete: mutation({
 ```
 
 Each error needs an identifier code, an integer literal `status` from 400 to 599, a non-empty literal `message` and a `data` schema; use a `Schema<null>` for errors without data. The error map must be written inline. The server validates the data with the schema before sending it.
+
+The options object, the error map and each error must be written inline, since generation reads their keys, codes, statuses and messages. The values of `input`, `data` and `handler` are ordinary expressions: a schema shared by several procedures, or a function declared beside the route. Type a named handler's argument with `CallArgs` from `@loozo/angular-launch/server`, given the context it reads and its input, and its `errors` with `ErrorFactories` of the codes it throws. This is `complete` from above with a named handler:
+
+```ts
+// src/routes/+authenticated/todos/route.ts, with Setup's `list`, `add` and resolver left out
+import { defineRoute } from "@loozo/angular-launch";
+import type {
+  CallArgs,
+  ErrorDefinition,
+  ErrorFactories,
+  OutputOf,
+} from "@loozo/angular-launch/server";
+import type { Context } from "../route.generated";
+import { idSchema } from "../../../todo-input.server";
+import parent from "../route";
+
+type CompleteArgs = CallArgs<Context, OutputOf<typeof idSchema>> & {
+  readonly errors: ErrorFactories<{ NOT_FOUND: ErrorDefinition<typeof idSchema> }>;
+};
+
+async function completeTodo({ input, context, errors }: CompleteArgs) {
+  const todo = await context.db.todos.completeForUser(context.user.id, input.id);
+
+  if (todo === null) {
+    throw errors.NOT_FOUND({ id: input.id });
+  }
+
+  return todo;
+}
+
+export default defineRoute("todos", { parent }).remote(({ mutation }) => ({
+  todos: {
+    complete: mutation({
+      input: idSchema,
+      errors: {
+        NOT_FOUND: { status: 404, message: "Todo does not exist", data: idSchema },
+      },
+      handler: completeTodo,
+    }),
+  },
+}));
+```
+
+`Context` comes from the parent's `route.generated.ts`, since `todos` adds no stage of its own. `errors: sharedErrors`, `NOT_FOUND: notFoundError` and `message: TODO_MISSING` fail generation. What only server steps use is left out of the route's browser copy. Give a server helper or schema a declaration of its own: `const input = idSchema, label = "Todos"`, with `label` in a `.title()`, keeps the whole declaration in the copy, and generation then refuses its `*.server.*` import (see the router's [Importing routes](../angular-router/README.md#importing-routes)).
 
 Launch itself uses four codes, which you can't declare:
 
@@ -760,6 +806,49 @@ When a guard or resolver's call rejects with `RpcRedirect`, the navigation goes 
 - The 404 needs the route's `RenderMode.Server`. While Angular prerenders a page, an outcome fails the build instead; see [Prerendering](#prerendering).
 - When the navigation restored a [remembered search value](#remembered-search-keys), a not-found may be that value's fault, such as a filter that no longer exists. The handler then forgets the values the navigation restored and navigates again to the URL from before the restore, keeping the navigation's `state`, so the page renders with its fallbacks. It retries once: a page missing anyway gets the not-found page after the retry. A redirect keeps remembered values. The retry runs the navigation's guards, resolvers and procedures again, and in the browser each retried call is a second RPC.
 
+The router suggests a [root catchall](../angular-router/README.md#paths) as the not-found page, since it also answers URLs no route matches. It serves both kinds of 404, but only the outcome sets the status for you, so the page sets it too:
+
+```ts
+// src/routes/$segments[]/route.ts
+import { defineRoute } from "@loozo/angular-launch";
+import { stringParam } from "@loozo/angular-router";
+import parent from "../route";
+
+export default defineRoute("$segments[]", { parent, params: { segments: stringParam } });
+```
+
+```ts
+// src/routes/$segments[]/page.ts
+import { Component, inject, RESPONSE_INIT } from "@angular/core";
+
+@Component({ selector: "app-not-found", template: `<h1>Not found</h1>` })
+export default class NotFound {
+  constructor() {
+    // Null in the browser, which has no response to set.
+    const response = inject(RESPONSE_INIT, { optional: true });
+
+    if (response !== null) {
+      response.status = 404;
+    }
+  }
+}
+```
+
+```ts
+// src/config.ts
+import { destination as notFound } from "./routes/$segments[]/destination.generated";
+
+provideRouter(
+  routes,
+  withNavigationErrorHandler(
+    rpcNavigationErrors({ notFound: createUrl(notFound, { params: { segments: ["not-found"] } }) }),
+  ),
+);
+```
+
+- **A URL no route matches**, such as `/nope`, renders the catchall directly. No procedure is involved, so `rpcNavigationErrors` doesn't run, and without the page's own status the server answers 200, unless the server route that matches it, such as `**`, sets one.
+- **A procedure's `notFound()`** in a guard or resolver makes `rpcNavigationErrors` set 404 and render the `notFound` URL at the requested one. Any segment no other route matches works: `["not-found"]` gives `/not-found`, while `[]` gives `/`, which your index page answers if you have one.
+
 ### Calling streams
 
 In a component, follow a stream with [`connect()`](#following-streams-and-channels-with-connect), which handles rendering, reconnecting on input changes and cleanup. Underneath, a stream's callable returns an async iterable instead of a promise, and takes only `signal` as an option:
@@ -888,13 +977,13 @@ During server rendering, calls run directly on the server with the context creat
 
 The reuse has limits, all of them Angular's transfer cache behaving as designed:
 
-- Only successful responses transfer. A query that fails during server rendering, with a declared error or a framework code, runs again over HTTP during hydration, with a fresh context. The handler runs twice, and the browser shows whatever the second call returns.
+- Only successful responses transfer. A query that fails during server rendering, with a declared error or a framework code, can still leave a rendered page when its caller handles the failure, such as a resolver that turns it into a value. When the browser then calls it again during hydration, as a resolver does that runs on both, it's a new call over HTTP with a fresh context, and the page shows whatever it returns. Each call reaches the handler only when its stages and middleware let it through: a handler both calls reach runs twice, and a stage that refuses both, such as a signed-out check that throws `forbidden()`, keeps it from running at all. A guard or resolver failure that nothing handles renders no page, so nothing hydrates; see the last bullet below.
 - The cache serves calls made before the app first becomes stable. RPCs called later, for example from a `@defer` block that hydrates on interaction or when it enters the viewport, go over HTTP.
 - Launch relies on your app's transfer cache settings. `withNoHttpTransferCache()`, or a `withHttpTransferCacheOptions` `filter` that rejects `/_rpc/` requests, turns reuse off without any error, and every query runs again in the browser.
 
 Outcomes in a guard or resolver become a redirect or a 404 page with [`rpcNavigationErrors`](#navigating-on-outcomes), and both have caveats:
 
-- A server-rendered not-found page calls the procedure again over HTTP during hydration, because only successes transfer, so its handler runs twice. A redirect answered as a redirect doesn't: the browser follows it. A redirect followed by a not-found is part of the rendered page's navigation, so hydration calls both procedures again.
+- A server-rendered not-found page has no transferred response, because only successes transfer, so when hydration calls the procedure again, as a resolver that runs on both does, the call goes over HTTP. As for a failed query, each call reaches the handler only when its stages let it through: a handler that threw `notFound()` on both calls runs twice, a stage that refuses both keeps it from running at all, and a stage that refused only the server's call, as after the remembered-value retry below, lets it run once. A redirect answered as a redirect renders nothing to hydrate: the browser follows it. A redirect followed by a not-found is part of the rendered page's navigation, so hydration makes both calls again when its guards and resolvers do.
 - With `urlUpdateStrategy: "eager"` behind a trusted `X-Forwarded-Prefix`, a request that percent-encodes the start of the prefixed path, such as `/moved/m%69ssing` behind prefix `/moved/missing`, still gets Angular's redirect with the 404 instead of its not-found page: an empty 404 with a `Location` header in production, which browsers don't follow, and an error in development. Angular checks the prefix against the raw request, but the router has already rewritten the location.
 - After a [remembered value](#remembered-search-keys) caused a not-found, the retry with fallbacks renders in the same request: the response is 200 at the requested URL, with the cookie's deletion, and a page missing anyway still answers 404. A handler that sets a cookie and runs on both attempts sets it twice on the page.
 - The retry repeats the navigation, not the request's context. A stage runs once per render and keeps its failure, so a `.context()` stage that refuses because of a remembered value it reads from the request refuses the retry too: that render answers the not-found page with 404. Hydration then calls with a fresh context, after the cookie's deletion, so the browser may show the page with its fallbacks while the status stays 404, and the next visit answers 200. Pass the remembered value to the procedure as input instead, and check it in the handler, as below.
@@ -1219,6 +1308,82 @@ const rpc = await handleRequest(web, { allowedHosts, allowedOrigins: ["https://a
 ```
 
 List a sibling site's origin the same way to pass Launch's check. For HTTP RPCs and streams that isn't enough on its own: the browser sends a CORS preflight before the JSON `POST`, which Launch refuses, so your host must answer it and add CORS headers to responses. Channels need no CORS. Only HTTP requests are checked: calls made during server rendering carry the page request, whose `Sec-Fetch-Site` is `cross-site` or `none` on an ordinary navigation, and run without these checks.
+
+### Endpoints outside Launch
+
+Some requests aren't RPCs, such as an upload whose body your server streams on to storage. Give such an endpoint its own route in your server, and share what the root stage knows about the request through a plain function both call:
+
+```ts
+// src/request-context.server.ts
+import { db } from "./database.server";
+import { sessions } from "./sessions.server";
+
+// Read only headers here, so an endpoint that calls it can still read the body.
+export async function requestContext(request: Request) {
+  return { db, user: await sessions.authenticate(request) };
+}
+```
+
+```ts
+// src/routes/route.ts
+import { defineRoute } from "@loozo/angular-launch";
+import { requestContext } from "../request-context.server";
+
+export default defineRoute("", {}).context(({ request }) => requestContext(request));
+```
+
+```ts
+// src/server.ts, before the Launch middleware
+import { requestContext } from "./request-context.server";
+
+// Same-origin only, by Launch's rule for RPCs, which covers /_rpc/ alone.
+function sameOrigin(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+
+  if (site !== null) {
+    return site === "same-origin";
+  }
+
+  return request.headers.get("origin") === new URL(request.url).origin;
+}
+
+app.post("/uploads", async (request, response, next) => {
+  try {
+    const web = createWebRequestFromNodeRequest(request);
+
+    // Exact names only: `*` and `*.example.com` entries match nothing here.
+    if (!allowedHosts.includes(new URL(web.url).hostname)) {
+      response.status(400).end();
+
+      return;
+    }
+
+    if (!sameOrigin(web)) {
+      response.status(403).end();
+
+      return;
+    }
+
+    const { db, user } = await requestContext(web);
+
+    if (user === null) {
+      response.status(403).end();
+
+      return;
+    }
+
+    const upload = await db.uploads.save(user.id, web.body);
+
+    response.status(201).json(upload);
+  } catch (error) {
+    next(error);
+  }
+});
+```
+
+- **The endpoint owns its checks.** Launch's [host](#hosts) and [origin](#cross-origin-requests) checks, its status codes and body handling apply to `/_rpc/` only, so the endpoint does each itself, as above. Its trusted origins are its own: an origin you list in `allowedOrigins` for RPCs isn't trusted here unless you add it. Limit its body size and read time like any other request (see [Deploying](#deploying)).
+- **No stage runs for it.** The endpoint isn't an RPC call, so Launch runs none of your stages: it gets only what the shared function returns. Repeat what a stage below the root checks, as the `user === null` check above repeats `+authenticated`'s, or share that stage's function the same way. Launch has no API that runs a route's stages outside a call.
+- **Each caller runs the function.** The root stage calls it at most once per request scope, as for any stage, and the endpoint once per request.
 
 ### Deno and Cloudflare Workers
 
