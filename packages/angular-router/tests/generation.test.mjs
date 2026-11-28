@@ -4635,9 +4635,9 @@ test("0.0.x leftovers: the shared destinations file is stale, never validated, a
   assert.equal(await exists(resolve(project.root, "generated/destinations.generated.ts")), false);
 });
 
-// On Windows and macOS, TypeScript reaches the shared file under its include's spelling, which
-// needn't match the output directory's. Linux CI skips this; the router's Windows and macOS jobs
-// run it.
+// On Windows and macOS, TypeScript keeps a `files` root as written, so it can reach the shared file
+// under another spelling than the output directory's (an include glob takes the on-disk casing).
+// Linux CI skips this; the router's Windows and macOS jobs run it.
 test(
   "0.0.x leftovers: on a case-insensitive file system the shared file is stale under any spelling",
   { skip: ts.sys.useCaseSensitiveFileNames && "needs a case-insensitive file system" },
@@ -4646,7 +4646,7 @@ test(
     const tsconfig = JSON.parse(await project.read("tsconfig.json"));
 
     await project.generate();
-    tsconfig.include = ["src/**/*.ts", "GENERATED/**/*.ts"];
+    tsconfig.files = ["GENERATED/destinations.generated.ts"];
     await project.write("tsconfig.json", JSON.stringify(tsconfig));
     await project.write("generated/destinations.generated.ts", legacyDestinations("a", "b"));
     await assert.rejects(
