@@ -591,7 +591,12 @@ export function createValidationProgram(
   host.directoryExists = (directory) =>
     holdsGenerated(directory) || originalDirectoryExists(directory);
 
-  const obsolete = new Set(stale);
+  // Keyed like the authored overlay: on a case-insensitive host, TypeScript can reach a stale file
+  // under another spelling than the planner's, such as an include spelled unlike its directory.
+  const obsoleteKeys = new Set(stale.map((file) => host.getCanonicalFileName(resolve(file))));
+  const obsolete = {
+    has: (file: string) => obsoleteKeys.has(host.getCanonicalFileName(resolve(file))),
+  };
 
   host.readFile = (file) => {
     const path = resolve(file);
@@ -626,7 +631,7 @@ export function createValidationProgram(
   };
 
   const rootNames = [
-    ...sources.parsed.fileNames.filter((file) => !obsolete.has(resolve(file))),
+    ...sources.parsed.fileNames.filter((file) => !obsolete.has(file)),
     sources.factoryEntry,
   ];
 
@@ -1187,7 +1192,7 @@ export async function validateRoutes(
       const { resolved, candidates } = resolution;
       const file = resolved?.resolvedFileName;
 
-      if (file && obsolete.has(resolve(file))) {
+      if (file && obsolete.has(file)) {
         fail(specifier, `Generated import is not a retained owned target: ${name}`);
       }
 

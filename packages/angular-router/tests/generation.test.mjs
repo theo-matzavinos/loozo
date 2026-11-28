@@ -4635,6 +4635,30 @@ test("0.0.x leftovers: the shared destinations file is stale, never validated, a
   assert.equal(await exists(resolve(project.root, "generated/destinations.generated.ts")), false);
 });
 
+// On Windows and macOS, TypeScript reaches the shared file under its include's spelling, which
+// needn't match the output directory's. Linux CI skips this; the router's Windows and macOS jobs
+// run it.
+test(
+  "0.0.x leftovers: on a case-insensitive file system the shared file is stale under any spelling",
+  { skip: ts.sys.useCaseSensitiveFileNames && "needs a case-insensitive file system" },
+  async () => {
+    const project = await legacyProject({});
+    const tsconfig = JSON.parse(await project.read("tsconfig.json"));
+
+    await project.generate();
+    tsconfig.include = ["src/**/*.ts", "GENERATED/**/*.ts"];
+    await project.write("tsconfig.json", JSON.stringify(tsconfig));
+    await project.write("generated/destinations.generated.ts", legacyDestinations("a", "b"));
+    await assert.rejects(
+      project.generate({ check: true }),
+      /^Error: Generated artifacts stale:\n.*generated[\\/]destinations\.generated\.ts\n/,
+    );
+
+    await project.generate();
+    assert.equal(await exists(resolve(project.root, "generated/destinations.generated.ts")), false);
+  },
+);
+
 test("0.0.x leftovers: an unmarked file or a directory at the shared file's path is left alone", async () => {
   const project = await legacyProject({});
 
