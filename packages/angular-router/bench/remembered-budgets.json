@@ -2,7 +2,7 @@
   "100": {
     "generate.ms": 6000,
     "build.ms": 15000,
-    "typecheck.ngcMs": 6000,
+    "typecheck.ngcMs": 7000,
     "typecheck.instantiations": 268000,
     "bundle.initial.raw": 259000,
     "bundle.initial.gzip": 79000,
@@ -12,19 +12,19 @@
     "bundle.lazy.raw": 181000,
     "bundle.lazy.gzip": 71000,
     "bundle.lazy.brotli": 57000,
-    "runtime.bootstrapMs": 90.1,
-    "runtime.navigateColdMs": 38.9,
+    "runtime.bootstrapMs": 90.4,
+    "runtime.navigateColdMs": 38.4,
     "runtime.navigateWarmMs": 4.8,
-    "runtime.navigateBoundMs": 29.7,
-    "runtime.linksNavigateMs": 51.3,
-    "runtime.readersNavigateMs": 56.4,
-    "runtime.activeReadersNavigateMs": 76.4,
+    "runtime.navigateBoundMs": 29.8,
+    "runtime.linksNavigateMs": 50.6,
+    "runtime.readersNavigateMs": 51.9,
+    "runtime.activeReadersNavigateMs": 74.3,
     "runtime.commitReferenceCpuMs": 7.4,
     "runtime.commitReferenceNavigationEndMs": 3,
-    "runtime.commitReadersCpuMs": 35.6,
-    "runtime.commitReadersNavigationEndMs": 4.7,
+    "runtime.commitReadersCpuMs": 35.4,
+    "runtime.commitReadersNavigationEndMs": 5,
     "runtime.commitActiveReadersCpuMs": 54.7,
-    "runtime.commitActiveReadersNavigationEndMs": 20.2
+    "runtime.commitActiveReadersNavigationEndMs": 20.9
   },
   "bench": "angular-router-remembered"
 }

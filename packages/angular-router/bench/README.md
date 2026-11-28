@@ -55,6 +55,7 @@ The timing budgets are recorded in a container built from `bench/Dockerfile`: Pl
 
 ```sh
 docker build -t loozo-router-bench -f packages/angular-router/bench/Dockerfile packages/angular-router/bench
+mkdir -p "$HOME/bench-home" /tmp/bench-out   # as yourself: a missing bind-mount source is created as root
 docker run --rm --cpuset-cpus=3-5,9-11 --ipc=host --user "$(id -u):$(id -g)" \
   -e HOME=/home/bench -v "$HOME/bench-home:/home/bench" \
   -e XDG_RUNTIME_DIR="/run/user/$(id -u)" -v "/run/user/$(id -u):/run/user/$(id -u)" \
@@ -194,7 +195,7 @@ The screens above mount their readers on every leg. These rows keep readers moun
 
 `…CpuMs` is the renderer's main-thread CPU for the commit: the Chrome DevTools Protocol's `Performance.getMetrics` `TaskDuration` in the `threadTicks` time domain, read just before the click and again just after the cutoff. Idle time waiting for the next frame isn't in it, which is why it's CPU and not elapsed time: an elapsed click-to-render time hides reader work behind the frame wait (1,000 route readers measured faster than one when this was designed). `…NavigationEndMs` is the elapsed time from the capture-phase click to a `NavigationEnd` listener the runner subscribes after every reader's own subscription, so it includes the readers' synchronous work on each router event and the rest of the navigation before that listener (`RouterLink`, guards, the remembered workload's storage write).
 
-Per page, in its own fresh context booted at l0: one untimed click to the page's `?page=1` link mounts its readers, and the page saves them once every reader shows page 1; then 8 discarded and `commits` (30) timed commits alternate page 2 and page 1, clicked with the mouse at the links' saved coordinates. A commit's cutoff is a `MutationObserver` armed before the first CPU read on the last reader's search span, which resolves when it parses to the new page. After the second CPU read every commit is checked: the same reader nodes as at setup, every reader at the new page, the committed URL (and `pageSize=50` in the remembered workload), exactly one navigation start and one success since the previous commit, and click ≤ late `NavigationEnd` ≤ cutoff for this commit's navigation. `runtime.commits` in `results.json` keeps, per page, the setup and first timed commit's proof, every timed commit's page, CPU, `NavigationEnd` time and both CDP commands' round trips, and the last navigation id. Each commit, from arming to its proof, has `--timeout` to finish; a commit that doesn't fails the run with the page, the commit number, the expected page and the last reader's text. Cleanup waits a bounded time for the context to confirm its close; when it doesn't, a run that otherwise succeeded fails, and the browser's close ends whatever is left.
+Per page, in its own fresh context booted at l0: one untimed click to the page's `?page=1` link mounts its readers, and the page saves them once every reader shows page 1 and disconnects the document-wide observer the other rows' cutoffs use, so a commit queues no mutation records for it; then 8 discarded and `commits` (30) timed commits alternate page 2 and page 1, clicked with the mouse at the links' saved coordinates. A commit's cutoff is a `MutationObserver` armed before the first CPU read on the last reader's search span, which resolves when it parses to the new page. After the second CPU read every commit is checked: the same reader nodes as at setup, every reader at the new page, the committed URL (and `pageSize=50` in the remembered workload), exactly one navigation start and one success since the previous commit, and click ≤ late `NavigationEnd` ≤ cutoff for this commit's navigation. `runtime.commits` in `results.json` keeps, per page, the setup and first timed commit's proof, every timed commit's page, CPU, `NavigationEnd` time and both CDP commands' round trips, and the last navigation id. Each commit, from arming to its proof, has `--timeout` to finish; a commit that doesn't fails the run with the page, the commit number, the expected page and the last reader's text. Cleanup waits a bounded time for the context to confirm its close; when it doesn't, a run that otherwise succeeded fails, and the browser's close ends whatever is left.
 
 What these rows are and aren't:
 
@@ -264,25 +265,25 @@ What it shows:
 
 ### Mounted-reader commit results
 
-Recorded 2026-11-28 at `aeec7b5` with this change's bench, in the bench container on the recording desktop ([Budgets](#budgets)), from 4 default-sample runs per workload, one-minute load average 1.3 to 2.5; Node 24.21.0, Angular 22.3.0, Playwright 1.63.0, router 0.1.0. Each cell is the lowest and highest of the 4 runs' medians. The reader screens now mount 1,000 readers, not the 100 the table above measured.
+Recorded 2026-11-29 at `aeec7b5` with this change's bench, in the bench container on the recording desktop ([Budgets](#budgets)), from 4 default-sample runs per workload, one-minute load average 1.5 to 2.7; Node 24.21.0, Angular 22.3.0, Playwright 1.63.0, router 0.1.0. Each cell is the lowest and highest of the 4 runs' medians. The reader screens now mount 1,000 readers, not the 100 the table above measured.
 
 | Metric                                            | 100 routes     | 300 routes     | 1000 routes    |
 | ------------------------------------------------- | -------------- | -------------- | -------------- |
-| Runtime: → l1, bound content (control)            | 14.70 ms       | 14.70–14.80 ms | 14.70–14.80 ms |
-| Runtime: → 1,000 route readers                    | 25.70–29.45 ms | 27.10–29.15 ms | 27.25–29.05 ms |
-| Runtime: → 1,000 active readers                   | 35.55–37.00 ms | 35.35–36.95 ms | 36.50–37.55 ms |
-| Commit CPU, 1 route reader (reference)            | 3.53–3.61 ms   | 3.41–3.51 ms   | 3.45–3.58 ms   |
-| Commit CPU, 1,000 route readers                   | 16.76–17.70 ms | 16.79–17.54 ms | 16.70–17.28 ms |
-| Commit CPU, 1,000 active readers                  | 24.90–26.16 ms | 25.10–25.77 ms | 25.32–26.47 ms |
-| Commit → late NavigationEnd, 1 route reader       | 1.40–1.50 ms   | 1.40 ms        | 1.40–1.45 ms   |
-| Commit → late NavigationEnd, 1,000 route readers  | 2.30–2.40 ms   | 2.30–2.40 ms   | 2.20–2.40 ms   |
-| Commit → late NavigationEnd, 1,000 active readers | 8.90–9.70 ms   | 9.15–9.30 ms   | 9.10–9.40 ms   |
+| Runtime: → l1, bound content (control)            | 14.70 ms       | 14.80 ms       | 14.70–14.80 ms |
+| Runtime: → 1,000 route readers                    | 24.85–29.10 ms | 26.55–29.15 ms | 26.10–29.75 ms |
+| Runtime: → 1,000 active readers                   | 36.20–36.60 ms | 36.25–36.90 ms | 36.70–37.95 ms |
+| Commit CPU, 1 route reader (reference)            | 3.45–3.57 ms   | 3.43–3.50 ms   | 3.38–3.56 ms   |
+| Commit CPU, 1,000 route readers                   | 16.59–16.96 ms | 16.50–16.81 ms | 16.56–16.95 ms |
+| Commit CPU, 1,000 active readers                  | 24.52–25.31 ms | 25.08–25.63 ms | 24.85–25.62 ms |
+| Commit → late NavigationEnd, 1 route reader       | 1.40 ms        | 1.40 ms        | 1.30–1.50 ms   |
+| Commit → late NavigationEnd, 1,000 route readers  | 2.20–2.50 ms   | 2.10–2.50 ms   | 2.40–2.50 ms   |
+| Commit → late NavigationEnd, 1,000 active readers | 8.80–9.50 ms   | 9.10–9.45 ms   | 9.15–9.45 ms   |
 
-The remembered workload at 100 routes: commit CPU 3.65–3.81 ms (reference), 17.80–18.43 ms (route readers), 27.00–27.55 ms (active readers); late `NavigationEnd` 1.50–1.60, 2.35–2.60 and 9.90–10.15 ms.
+The remembered workload at 100 routes: commit CPU 3.64–3.75 ms (reference), 17.65–17.82 ms (route readers), 26.68–27.33 ms (active readers); late `NavigationEnd` 1.50–1.60, 2.40–2.60 and 9.75–10.40 ms.
 
 What it shows:
 
-- A search-only commit under 1,000 mounted readers costs about 13 ms more main-thread CPU than under one route reader, and about 22 ms more under 1,000 active readers: roughly 13 µs per route reader and 22 µs per active reader, views and layout included. None of it grows with the route count.
+- A search-only commit under 1,000 mounted readers costs about 13 ms more main-thread CPU than under one route reader, and about 21.6 ms more under 1,000 active readers: roughly 13 µs per route reader and 22 µs per active reader, views and layout included. None of it grows with the route count.
 - About a third of the active readers' extra cost lands before `NavigationEnd`: about 7.8 ms per commit, against about 0.9 ms for 1,000 route readers. Each active reader re-runs its committed-chain check, which serializes the successful URL, on every commit; route readers only take the router's events.
 - The rows were designed to show such a fix: in a prototype on the laptop, serializing the URL once per navigation instead of once per active reader cut the remembered workload's active-reader commit by about 24 ms CPU and 15 ms to `NavigationEnd`, beyond the run-to-run spread.
 
@@ -312,19 +313,19 @@ node ../../tools/bench/budgets.mjs record /tmp/new-dir/results.json bench/budget
 
 The timing budgets are recorded in the bench container ([Recording the timing budgets](#recording-the-timing-budgets)) on a desktop that runs little else: a 6-core AMD Ryzen 5 3600 (12 logical CPUs, one core type), the container pinned to one 3-core cluster with both hyperthreads, Debian 13, Linux 6.12, the image's Chromium. They hold there, not on another machine: a run elsewhere checks its deterministic budgets only (`--deterministic --check`), which is what CI does.
 
-On that desktop, on 2026-11-28 at `aeec7b5` with this change's bench, 4 default-sample runs per workload (router and Launch at 100, 300 and 1,000 routes, remembered at 100), one-minute load average 1.3 to 2.5, spread this much between the slowest and the fastest run of a route count:
+On that desktop, at `aeec7b5` with this change's bench, 4 default-sample runs per workload (router and Launch at 100, 300 and 1,000 routes, remembered at 100; Launch on 2026-11-28, router and remembered again on 2026-11-29 after the commit pages stopped observing the whole document), one-minute load average 1.3 to 2.7, spread this much between the slowest and the fastest run of a route count:
 
 | Metrics                                                                                                          | Slowest / fastest |
 | ---------------------------------------------------------------------------------------------------------------- | ----------------: |
 | `generate.ms`, `serve.generatedMs`, `serve.servedMs`, `build.ms`, `typecheck.ngcMs`                              |    1.00× to 1.04× |
-| `runtime.bootstrapMs`, `runtime.navigateWarmMs`, `runtime.navigateColdMs`, the bound control and the link screen |    1.00× to 1.04× |
-| the reader screens                                                                                               |    1.03× to 1.15× |
-| the commits under mounted readers                                                                                |    1.00× to 1.11× |
+| `runtime.bootstrapMs`, `runtime.navigateWarmMs`, `runtime.navigateColdMs`, the bound control and the link screen |    1.00× to 1.05× |
+| the reader screens                                                                                               |    1.01× to 1.17× |
+| the commits under mounted readers                                                                                |    1.00× to 1.19× |
 | `ssr.p50Ms`, `ssr.bareP50Ms`, the large RPCs and the cold starts                                                 |    1.00× to 1.05× |
 | `rpc.queryP50Ms`, `rpc.mutationP50Ms`                                                                            |    1.01× to 1.89× |
 | p95s                                                                                                             |    1.01× to 1.84× |
 
-The factors stay the ones set on the laptop that recorded the budgets before (below), wider than the desktop needs: with them, budgets recorded from any of the 4 runs of a workload passed the other 3 (36 of 36 ordered pairs), and the committed budgets come from the fastest run overall of each workload (router 4, remembered 4, Launch 3). The commits under mounted readers take the screens' plus 100%, far above their desktop spread. The laptop (a 13th Gen Intel Core i7-13620H with performance and efficiency cores, which runs other work next to the bench) stopped holding them: 4 runs per workload there on 2026-11-28, at one-minute load 4.5 to 27, spread up to 5.3× on generation, 2.9× on warm navigation and 6.9× on the new commit rows, beyond every factor.
+The factors stay the ones set on the laptop that recorded the budgets before (below), wider than the desktop needs: with them, budgets recorded from any of the 4 runs of a workload passed the other 3 (36 of 36 ordered pairs), and the committed budgets come from the fastest run overall of each workload (router 4, remembered 2, Launch 3). The commits under mounted readers take the screens' plus 100%, far above their desktop spread (at most 1.19×). The laptop (a 13th Gen Intel Core i7-13620H with performance and efficiency cores, which runs other work next to the bench) stopped holding them: 4 runs per workload there on 2026-11-28, at one-minute load 4.5 to 27, spread up to 5.3× on generation, 2.9× on warm navigation and 6.9× on the new commit rows, beyond every factor.
 
 The factors come from the spread between ordinary runs on that laptop, which runs other work next to the bench (the gate lock keeps out only other benches and acceptance runs). On 2026-11-26, at `bf52a7d`, 11 router and 11 Launch runs at 100, 300 and 1,000 routes and 6 remembered runs at 100, one-minute load average 0.9 to 16.4, spread this much between the slowest and the fastest run of a route count (the range over keys and route counts; generation, serve and `ngc` compared only across runs with their default samples):
 

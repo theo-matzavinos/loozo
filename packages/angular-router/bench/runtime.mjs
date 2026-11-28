@@ -44,7 +44,7 @@ export const runtimeConditions = {
   router: `Headless Chromium through Playwright, one browser process per route count; a static loopback server for dist/proof/browser (no-store, index.html for every other path). Bootstrap: a fresh context per sample, goto /${bootRoute}, from performance.mark("bench:bootstrap") just before bootstrapApplication to the first MutationObserver observation of the page's [data-bench-page] marker; router init, the initial navigation and its lazy chunks are in, HTML/JS transfer and parse aren't (kept as documentToBootstrapMs). Cold: the same page clicks the shell's cold link to the last block's static/l1, an unvisited branch. Warm: one more context, ${warmRoundTrips} discarded round trips, then alternating clicks between g0000/static/l0 and static/l1. Navigations run from a capture-phase click listener's performance.now() to the destination marker's first observation: DOM-committed, not painted. A fresh context isn't a cold OS, disk or JIT; the browser process is warm. Chromium coarsens performance.now() to 0.1 ms.`,
   launch: `The built server (dist/proof/server/server.mjs from the example's server.ts: request scope, RPC dispatch and abort handling, plus one pathname comparison and one String.replace on each page's HTML), PORT=0, ready on LAUNCH_READY. Requests go over keep-alive loopback at concurrency 1 with x-bench-user: bench, each timed from just before fetch to the body read in full, then validated. In order: 1. Cold starts, on the middleware build, after a discarded GET and JSON POST to a throwaway loopback listener start the runner's fetch client: per trial, one fresh server whose only request is GET /g0000/1 and another whose only request is POST /_rpc/g0000/read, no discarded requests; each timed from just before spawn to LAUNCH_READY and to that request's body read in full, then stopped and joined. 2. One warm middleware server; per endpoint ${warmupRequests} discarded requests, then the timed ones: SSR GET /g0000/1 (200 and the page marker); query POST /_rpc/g0000/read and mutation POST /_rpc/g0000/write, with a JSON envelope and the server's origin; the large query POST /_rpc/g0000/large (${rowCount} rows; its first, discarded response holds at least ${largePayloadBytes} UTF-8 bytes, every timed one has its exact length, ${rowCount} rows and rows 0, ${rowCount / 2} and ${rowCount - 1} as generated); the large mutation POST /_rpc/g0000/largeWrite (those rows, serialized once before timing, at least ${largePayloadBytes} UTF-8 bytes; every reply exactly ${largeMutationReply}). 3. The bare server: the same route count built without the block roots' .use(timing) (consumer-bare, an untimed build made before step 1), after the warm server stops; ${warmupRequests} discarded SSR requests, then timed SSR only. The with/without SSR pair bounds end-to-end latency with and without the middleware chain; it doesn't isolate the middleware's cost.`,
   bound: `After warm navigation, the control and screens each start at l0, discard ${warmRoundTrips} round trips, and time only forward legs. Arrival waits for l1's bound sibling href, the expected count and last bound href or search on l3 and l4, or ${screens[2].size} true destination bindings on l5.`,
-  commits: `Commits under mounted readers, after the screens: per page (l6 with one injectRoute() reader as the reference, l4 with ${commitPages[1].size} injectRoute() readers, l5 with ${commitPages[2].size} injectActiveRoute() readers) a fresh context boots at l0 and clicks the shell's page 1 link untimed until every reader shows it; then ${commitWarmups} discarded and the timed search-only commits alternate page 2 and page 1 underneath the same mounted readers, clicked at saved coordinates. Each commit's CPU is the renderer's CDP TaskDuration (Performance domain, threadTicks) from just before the click to just after a per-commit MutationObserver on the last reader's search span saw the new page, so it includes layout and other renderer tasks before the second read; its NavigationEnd time runs from the capture-phase click to a NavigationEnd listener subscribed after every reader's, so it includes the whole navigation through earlier subscribers. After the second read every commit is checked: the same reader nodes, every reader at the new page, the committed URL, and exactly one navigation start and success since the previous commit.`,
+  commits: `Commits under mounted readers, after the screens: per page (l6 with one injectRoute() reader as the reference, l4 with ${commitPages[1].size} injectRoute() readers, l5 with ${commitPages[2].size} injectActiveRoute() readers) a fresh context boots at l0 and clicks the shell's page 1 link untimed until every reader shows it, then disconnects the document-wide observer the other rows use; then ${commitWarmups} discarded and the timed search-only commits alternate page 2 and page 1 underneath the same mounted readers, clicked at saved coordinates. Each commit's CPU is the renderer's CDP TaskDuration (Performance domain, threadTicks) from just before the click to just after a per-commit MutationObserver on the last reader's search span saw the new page, so it includes layout and other renderer tasks before the second read; its NavigationEnd time runs from the capture-phase click to a NavigationEnd listener subscribed after every reader's, so it includes the whole navigation through earlier subscribers. After the second read every commit is checked: the same reader nodes, every reader at the new page, the committed URL, and exactly one navigation start and success since the previous commit.`,
 };
 
 // The runtime phase's browser: Playwright's headless Chromium (the headless shell).
@@ -193,8 +193,9 @@ function observe({ bootPage, screenSizes }) {
     return `${state.cutoff} cutoff for /${state.target}: ${parts.join(", ")}`;
   };
 
-  // Fixed reader views can bind their text after creation without inserting any more nodes.
-  new MutationObserver(() => {
+  // Fixed reader views can bind their text after creation without inserting any more nodes. The
+  // commit pages disconnect it (commitProbe), so their commits don't queue a record per reader.
+  state.observer = new MutationObserver(() => {
     if (state.bootstrapMs === null) {
       const [mark] = performance.getEntriesByName("bench:bootstrap");
       const booted = document.querySelector(`[data-bench-page="${bootPage}"]`) !== null;
@@ -256,7 +257,13 @@ function observe({ bootPage, screenSizes }) {
         }
       }
     }
-  }).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  });
+  state.observer.observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    characterData: true,
+  });
 
   document.addEventListener(
     "click",
@@ -461,6 +468,9 @@ function commitProbe({ target }) {
 
   router.listenLate();
   window.__bench.start = null;
+  // The bootstrap and screen observer watches the whole document: left connected, every reader's
+  // text update in a commit would queue a record for it inside the CPU interval.
+  window.__bench.observer.disconnect();
   window.__benchCommit = {
     click: null,
     done: null,
