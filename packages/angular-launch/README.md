@@ -1606,7 +1606,7 @@ if (isMainModule(import.meta.url)) {
 export const reqHandler = createRequestHandler(app.fetch);
 ```
 
-Export the handler as `reqHandler`; Angular's dev server and build don't look for a default export. [Channels](#channels-on-node) need their own upgrade wiring with Hono, which isn't covered here. Whether `@hono/node-server` aborts `c.req.raw.signal` when a client disconnects is unverified, so don't rely on handlers seeing an abort there. Under `ng serve`, `serveStatic` logs that the `browser` directory doesn't exist. That's expected: the dev server serves those files itself.
+Export the handler as `reqHandler`; Angular's dev server and build don't look for a default export. Keep `serve`'s `overrideGlobalObjects` at its default: with `false`, `c.req.raw` is Hono's lightweight stand-in rather than a web `Request`, and `handleRequest` answers every RPC with `INTERNAL`. [Channels](#channels-on-node) need their own upgrade wiring with Hono, which isn't covered here. Whether `@hono/node-server` aborts `c.req.raw.signal` when a client disconnects is unverified, so don't rely on handlers seeing an abort there. Under `ng serve`, `serveStatic` logs that the `browser` directory doesn't exist. That's expected: the dev server serves those files itself.
 
 ## Generation
 

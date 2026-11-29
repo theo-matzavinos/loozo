@@ -132,6 +132,17 @@ test("over HTTP, the stage, both middleware and the handler run once each, in or
   assert.equal(status, 200);
 });
 
+test("over HTTP, the dispatch reads the incoming request's own streamed body, leaving no unread copy", async () => {
+  const { app } = observedApplication(() => ({}));
+  const request = post("read", twoChunks());
+  const reply = await handleRpc(app, request, options);
+
+  assert.deepEqual(
+    { status: reply.status, bodyUsed: request.bodyUsed },
+    { status: 200, bodyUsed: true },
+  );
+});
+
 test("over HTTP, every callback gets the same scope request", async () => {
   const { log } = await call(() => ({}));
   const [first, ...rest] = log;
