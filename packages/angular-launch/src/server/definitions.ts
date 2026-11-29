@@ -190,8 +190,10 @@ type InputContract<Input> = Input extends Schema ? JsonContract<InputOf<Input>> 
  * `File | null` and `(File | string)[]` pass while `Blob`, `File & { checksum: string }` or a
  * subclass with its own members don't: the wire carries a file's bytes, `name`, `type` and
  * `lastModified` only. An object member's shape also refuses the `File` members it doesn't
- * declare ({@link NotAFile}), so a refused `File` subtype can't pass as another member of
- * its union, such as `(File & { checksum: string }) | { checksum: string }`, at any depth.
+ * declare ({@link NotAFile}), so a refused `File` subtype can't pass as a plain object member
+ * of its union, such as `(File & { checksum: string }) | { checksum: string }`. The check is
+ * structural and catches common cases only: other unions can still hold a subtype, which is
+ * why declaring one is unsupported (SPEC §Validation).
  */
 type FileInputShape<Value> = Value extends File
   ? [File] extends [Value]
@@ -568,10 +570,12 @@ export interface ProcedureOptions<
  * type may hold `File` values anywhere: top-level, nested or in arrays.
  *
  * @remarks
- * A leaf must be exactly `File`: `Blob`, `File & { checksum: string }` or a `File`
- * subclass with its own members isn't, since a file crosses the wire as its bytes, `name`,
- * `type` and `lastModified` only. The input schema checks each file like any other value
- * (`instanceof File`, size, type): `name`, `type` and `lastModified` are the caller's claims.
+ * A leaf must be exactly `File`; a `Blob` isn't one. Declaring a `File` subtype (a `File`
+ * with members of its own, such as `File & { checksum: string }` or a subclass) anywhere in
+ * the input is unsupported: a file crosses the wire as its bytes, `name`, `type` and
+ * `lastModified` only and always arrives as a base `File`, and the type check catches common
+ * cases only. The input schema checks each file like any other value (`instanceof File`,
+ * size, type): `name`, `type` and `lastModified` are the caller's claims.
  *
  * @typeParam ContextValue - The context the declaring route's stages build.
  * @typeParam Input - The input schema, or `undefined` without input.

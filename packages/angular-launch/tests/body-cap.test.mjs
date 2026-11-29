@@ -332,7 +332,8 @@ const envelopeBytes = () => new TextEncoder().encode('{"input":"x"}');
 for (const [label, chunk] of /** @type {[string, () => unknown][]} */ ([
   ["an ArrayBuffer", () => envelopeBytes().buffer],
   ["a DataView", () => new DataView(envelopeBytes().buffer)],
-  ["a Uint16Array", () => new Uint16Array(envelopeBytes().buffer.slice(0, 12))],
+  // Complete JSON of an even length, so only the chunk's kind refuses it.
+  ["a Uint16Array", () => new Uint16Array(new TextEncoder().encode('{"input":"xy"}').buffer)],
 ])) {
   test(`a body that streams ${label} is INVALID_INPUT before any stage, as text() refuses it`, async () => {
     const { app, seen, options } = counted();
@@ -366,42 +367,20 @@ test("a body that fails while it's read is INVALID_INPUT before any stage", asyn
   assertRefusedBeforeStages(response, seen);
 });
 
-test("the host, method, media type and origin checks come before the size check", async () => {
-  const { app, seen, options } = counted();
-  const big = envelopeOf(200);
-  const declared = { "content-length": "200" };
-  const cases = [
-    [
-      "an unlisted cross-site origin",
-      post(big, { ...declared, "sec-fetch-site": "cross-site", origin: "https://evil.test" }),
-      403,
-      forbidden,
-    ],
-    [
-      "a text/plain body",
-      post(big, { ...declared, "content-type": "text/plain" }),
-      400,
-      invalidInput,
-    ],
-    [
-      "a GET",
-      new Request(`${origin}/_rpc/cap/read`, { headers: { origin, ...declared } }),
-      400,
-      invalidInput,
-    ],
-  ];
+// Each check that refuses a request comes before the size check: an oversized request it
+// refuses gets its own refusal, not the 413. One test per check, so each has its own control.
+const big = envelopeOf(200);
+const declared = { "content-length": "200" };
 
-  for (const [label, request, status, body] of cases) {
-    const response = await quietly(() => handleRpc(app, request, options({ maxBodyBytes: 100 })));
-
-    assert.equal(response.status, status, label);
-    assert.deepEqual(await response.json(), body, label);
-  }
-
-  // A host that isn't allowed gets the plain-text refusal, not the size one.
-  const foreignHost = await quietly(() =>
-    handleRpc(
-      app,
+for (const [
+  label,
+  request,
+  status,
+  body,
+] of /** @type {[string, () => Request, number, unknown][]} */ ([
+  [
+    "a host that isn't allowed",
+    () =>
       new Request("http://elsewhere.test/_rpc/cap/read", {
         method: "POST",
         headers: {
@@ -411,16 +390,86 @@ test("the host, method, media type and origin checks come before the size check"
         },
         body: big,
       }),
-      options({ maxBodyBytes: 100 }),
-    ),
+    400,
+    "Host not allowed",
+  ],
+  [
+    "a GET",
+    () =>
+      new Request(`${origin}/_rpc/cap/read`, {
+        headers: { "content-type": "application/json", origin, ...declared },
+      }),
+    400,
+    invalidInput,
+  ],
+  [
+    "a text/plain body",
+    () => post(big, { ...declared, "content-type": "text/plain" }),
+    400,
+    invalidInput,
+  ],
+  [
+    "an unlisted cross-site origin",
+    () => post(big, { ...declared, "sec-fetch-site": "cross-site", origin: "https://evil.test" }),
+    403,
+    forbidden,
+  ],
+])) {
+  test(`the size check comes after the refusal of ${label}`, async () => {
+    const { app, seen, options } = counted();
+    const response = await quietly(() => handleRpc(app, request(), options({ maxBodyBytes: 100 })));
+
+    assert.equal(response.status, status);
+
+    if (typeof body === "string") {
+      assert.equal(await response.text(), body);
+    } else {
+      assert.deepEqual(await response.json(), body);
+    }
+
+    assertRefusedBeforeStages(response, seen);
+  });
+}
+
+test("the size check comes before parsing: an oversized body that isn't JSON is 413", async () => {
+  const { app, seen, options } = counted();
+  const response = await handleRpc(app, post("x".repeat(200)), options({ maxBodyBytes: 100 }));
+
+  assert.equal(response.status, 413);
+  assertRefusedBeforeStages(response, seen);
+});
+
+// A Uint8Array subclass whose own `byteLength` isn't its real length.
+function misreported(bytes, byteLength) {
+  class Misreported extends Uint8Array {
+    get byteLength() {
+      return byteLength;
+    }
+  }
+
+  return Misreported.from(bytes);
+}
+
+test("the cap counts a chunk's real bytes, not a subclass's byteLength: an overstated one is read", async () => {
+  const { app, options } = counted();
+  const response = await handleRpc(
+    app,
+    post(oneChunk(misreported(envelopeBytes(), 1_000_000))),
+    options({ maxBodyBytes: 100 }),
   );
 
-  assert.equal(foreignHost.status, 400);
-  assert.equal(await foreignHost.text(), "Host not allowed");
+  assert.equal(response.status, 200);
+  assert.equal(await response.json(), "x");
+});
 
-  // The size check comes before parsing: an oversized body that isn't JSON is still 413.
-  const notJson = await handleRpc(app, post("x".repeat(200)), options({ maxBodyBytes: 100 }));
+test("the cap counts a chunk's real bytes, not a subclass's byteLength: an understated one is refused", async () => {
+  const { app, seen, options } = counted();
+  const response = await handleRpc(
+    app,
+    post(oneChunk(misreported(new TextEncoder().encode(envelopeOf(200)), 1))),
+    options({ maxBodyBytes: 100 }),
+  );
 
-  assert.equal(notJson.status, 413);
-  assertRefusedBeforeStages(notJson, seen);
+  assert.equal(response.status, 413);
+  assertRefusedBeforeStages(response, seen);
 });

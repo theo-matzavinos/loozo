@@ -436,6 +436,29 @@ const refusals = [
       fileForm({ files: [null] }, [entry(["files", 0], file([1])), entry(["files"], file([2]))]),
   ],
   ["a path that isn't an array", () => fileForm(null, [entry("file", file([1]))])],
+  // A string path would walk its characters: here they lead to a null.
+  [
+    "a path that's a string its characters could walk",
+    () => fileForm({ f: { i: { l: { e: null } } } }, [entry("file", file([1]))]),
+  ],
+  ["a type that isn't a string", () => fileForm(null, [entry([], file([1]), { type: 5 })])],
+  [
+    "the envelope under another name",
+    () => {
+      const form = new FormData();
+
+      form.append(
+        "meta",
+        JSON.stringify({
+          input: null,
+          files: [{ path: [], name: "", type: "", lastModified: 0 }],
+        }),
+      );
+      form.append("file", file([1]), "blob");
+
+      return form;
+    },
+  ],
 ];
 
 for (const [label, build] of /** @type {[string, () => FormData][]} */ (refusals)) {

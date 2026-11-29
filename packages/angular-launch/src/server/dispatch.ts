@@ -941,6 +941,16 @@ function isUint8Array(value: unknown): value is Uint8Array {
   return Reflect.get(typedArrayPrototype, Symbol.toStringTag, value) === "Uint8Array";
 }
 
+// A plain view of the chunk's real bytes, from the same native prototype's accessors: a
+// subclass's own `byteLength`, `byteOffset` or `buffer` is neither counted nor decoded.
+function nativeView(chunk: Uint8Array): Uint8Array {
+  const buffer = Reflect.get(typedArrayPrototype, "buffer", chunk) as ArrayBufferLike;
+  const byteOffset = Number(Reflect.get(typedArrayPrototype, "byteOffset", chunk));
+  const byteLength = Number(Reflect.get(typedArrayPrototype, "byteLength", chunk));
+
+  return new Uint8Array(buffer, byteOffset, byteLength);
+}
+
 /**
  * Reads `request`'s body, or returns `null` once it has more than `maxBodyBytes` bytes: the
  * chunk that crosses the cap is dropped and the body cancelled without waiting, so a cancel
@@ -973,7 +983,9 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
       throw new TypeError("RPC request bodies must stream Uint8Array chunks");
     }
 
-    size += value.byteLength;
+    const chunk = nativeView(value);
+
+    size += chunk.byteLength;
 
     if (size > maxBodyBytes) {
       reader.cancel().catch(() => undefined);
@@ -981,7 +993,7 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
       return null;
     }
 
-    chunks.push(value);
+    chunks.push(chunk);
   }
 }
 
