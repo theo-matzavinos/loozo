@@ -11,7 +11,7 @@ import {
 } from "@angular/ssr/node";
 import { createUpgradeHandler } from "@loozo/angular-launch/node";
 import { createRequestScope, handleRequest, handleUpgrade } from "../generated/server.generated";
-import { stats } from "./database.server";
+import { countReply, stats } from "./database.server";
 
 // Loopback-only proof server. One list for pages and RPCs; angular.json's
 // security.allowedHosts covers pages only.
@@ -45,6 +45,14 @@ export const reqHandler = createNodeRequestHandler(async (request, response) => 
     const rpc = await handleRequest(web, { allowedHosts });
 
     if (rpc) {
+      countReply(rpc.status);
+
+      // The browser is still uploading the body Launch refused: close, or it waits for the
+      // keep-alive timeout to see the 413.
+      if (rpc.status === 413) {
+        response.setHeader("connection", "close");
+      }
+
       await writeResponseToNodeResponse(rpc, response);
 
       return;

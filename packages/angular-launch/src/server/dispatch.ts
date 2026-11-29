@@ -1,11 +1,12 @@
 import { frameworkFailures, type FrameworkCode } from "../client.js";
-import { parseJson, serializeJson } from "../json.js";
+import { normalizeEnvelope, parseJson, serializeJson } from "../json.js";
 import { inputIssues, type InputIssue } from "../input-issues.js";
 import type { ApplicationBinding, ChainMiddleware, RuntimeProcedure } from "./application.js";
 import { channelMessages, MessageRefused, type ChannelInbox } from "./channel-messages.js";
 import { declaredFailures } from "./errors.js";
 import type { DeclaredFailure } from "./errors.js";
 import { eventStream, settleStopped, type StreamStart } from "./event-stream.js";
+import { decodeFileForm } from "./file-envelope.js";
 import { callSettlement, holdCall } from "./hold-call.js";
 import { outcomeOf, type Outcome } from "./outcomes.js";
 import {
@@ -421,8 +422,11 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * (`RPC_NOT_FOUND`); a mutation, stream or channel in `"rendering"` mode is refused
  * (`FORBIDDEN`); a channel in `"http"` mode, or any other kind in `"socket"` mode, is
  * `RPC_NOT_FOUND`; the
- * envelope must be strict JSON (`INTERNAL` otherwise, such as for `{ input: undefined }`,
- * a cycle or an accessor), and exactly `{ input }` (`INVALID_INPUT` with no issues);
+ * envelope must be strict JSON with optional `File` leaves (`INTERNAL` otherwise, such as
+ * for `{ input: undefined }`, a cycle or an accessor), and exactly `{ input }`, with `File`
+ * leaves only for a mutation (`INVALID_INPUT` with no issues); each `File`, subclasses
+ * included, reaches the schema as a base `File` with the same bytes, `name` and `type`, and
+ * `lastModified` truncated to an integer as a browser's `File` holds it;
  * the owning route's stages run, root first, each at most once per scope (a stage that
  * throws `forbidden()`, `notFound()` or `redirect()` answers with that outcome, and any
  * other failure gives `INTERNAL` with the reply's `failedStage` naming it); the owning
@@ -517,8 +521,8 @@ export async function runProcedure(
       return failure("RPC_NOT_FOUND");
     }
 
-    // Even direct transport crosses the exact same strict JSON boundary.
-    const normalized: unknown = JSON.parse(serializeJson(envelope));
+    // Even direct transport crosses the exact same strict JSON boundary, files included.
+    const { value: normalized, hasFiles } = normalizeEnvelope(envelope);
 
     if (
       typeof normalized !== "object" ||
@@ -527,6 +531,11 @@ export async function runProcedure(
       !("input" in normalized) ||
       Object.keys(normalized).length !== 1
     ) {
+      return invalidInput();
+    }
+
+    // Only a mutation takes file inputs.
+    if (hasFiles && procedure.kind !== "mutation") {
       return invalidInput();
     }
 
@@ -673,6 +682,14 @@ export interface HandleOptions {
    */
   readonly allowedOrigins?: readonly string[];
   /**
+   * The most bytes `handleRequest` reads of an RPC request's body, a positive safe integer.
+   * Defaults to 10 MiB (10,485,760). A larger body is refused with `PAYLOAD_TOO_LARGE`
+   * before any stage runs: at once when its `Content-Length` says so, otherwise as soon as
+   * the bytes read pass the cap, and the read stops there. It covers every RPC body, JSON or
+   * multipart; `handleUpgrade` ignores it, since an upgrade has no body.
+   */
+  readonly maxBodyBytes?: number;
+  /**
    * Keeps each call's work alive after its client leaves, on hosts that may otherwise cancel
    * it, such as Cloudflare Workers: pass `ctx.waitUntil.bind(ctx)`. Called once, as the call
    * starts, for every request that passed the checks before dispatch, with a promise that
@@ -686,6 +703,8 @@ export interface HandleOptions {
    */
   readonly waitUntil?: (settled: Promise<void>) => void;
 }
+
+const defaultMaxBodyBytes = 10 * 1024 * 1024;
 
 /** The plain-text 400 for an RPC to a host that isn't allowed, logged. */
 export function hostRefusal(hostname: string): Response {
@@ -752,16 +771,22 @@ export function crossSiteReason(
  * `handleRequest` in `server.generated.ts`; call that instead.
  * Any path starting with `/_rpc/` is treated as an RPC request. Its URL's hostname must
  * be in `allowedHosts`, otherwise the reply is a plain-text 400 `Host not allowed`. It
- * must then be a `POST` with an `application/json` content type and no query string,
- * otherwise the reply is `INVALID_INPUT` with no issues. It must then come from the
- * app's own origin or one listed in `allowedOrigins`, otherwise the reply is `FORBIDDEN`: an
- * `Origin` listed in `allowedOrigins` passes; otherwise `Sec-Fetch-Site`, when sent, must be `same-origin`; otherwise
- * `Origin`, when sent, must equal the request URL's origin; a request with neither
- * header is refused. No stage runs for any of these refusals. A fresh request scope is
+ * must then be a `POST` with an `application/json` or `multipart/form-data` content type
+ * and no query string, otherwise the reply is `INVALID_INPUT` with no issues. It must then
+ * come from the app's own origin or one listed in `allowedOrigins`, otherwise the reply is
+ * `FORBIDDEN`: an `Origin` listed in `allowedOrigins` passes; otherwise `Sec-Fetch-Site`,
+ * when sent, must be `same-origin`; otherwise `Origin`, when sent, must equal the request
+ * URL's origin; a request with neither header is refused. A `Content-Length` of digits
+ * only that exceeds `maxBodyBytes` is then refused with `PAYLOAD_TOO_LARGE`, without
+ * touching the body. No stage runs for any of these refusals. A fresh request scope is
  * then created, which runs nothing and takes over the request's body (`INTERNAL` when the
- * body is disturbed or locked), and the body is read from the scope's request: one that
- * can't be read or isn't JSON gives `INVALID_INPUT` with no issues before any stage runs.
- * Stages, middleware and handlers therefore get a request whose body was read.
+ * body is disturbed or locked), and the body is read from the scope's request, counting
+ * its bytes: once they exceed `maxBodyBytes`, the read stops, the body is cancelled
+ * without waiting for it, and the reply is `PAYLOAD_TOO_LARGE`. A body that can't be read,
+ * or isn't JSON or the multipart form a mutation with files sends, gives `INVALID_INPUT`
+ * with no issues. No stage runs before the body was read and parsed, so stages,
+ * middleware and handlers get a request whose body was read, and a mutation's files only
+ * through its input.
  * JSON responses carry `Cache-Control: private, no-store`, `Vary: Cookie` and
  * `X-Content-Type-Options: nosniff`.
  *
@@ -779,14 +804,27 @@ export function crossSiteReason(
  *
  * @param application - The application binding.
  * @param request - The incoming server request.
- * @param options - The allowed hosts and further allowed origins.
+ * @param options - The allowed hosts, further allowed origins, body cap and `waitUntil`.
  * @returns The RPC response, or `null` when the path doesn't start with `/_rpc/`.
+ * @throws RangeError when `maxBodyBytes` isn't a positive safe integer, on any request.
  */
 export async function handleRpc(
   application: ApplicationBinding,
   request: Request,
-  { allowedHosts, allowedOrigins = [], waitUntil }: HandleOptions,
+  {
+    allowedHosts,
+    allowedOrigins = [],
+    maxBodyBytes = defaultMaxBodyBytes,
+    waitUntil,
+  }: HandleOptions,
 ): Promise<Response | null> {
+  // Checked on every request, so a misconfigured host fails at once instead of running uncapped.
+  const isValidCap = Number.isSafeInteger(maxBodyBytes) && maxBodyBytes > 0;
+
+  if (!isValidCap) {
+    throw new RangeError("maxBodyBytes must be a positive safe integer");
+  }
+
   const url = new URL(request.url);
 
   if (!url.pathname.startsWith("/_rpc/")) {
@@ -797,9 +835,12 @@ export async function handleRpc(
     return hostRefusal(url.hostname);
   }
 
+  const contentType = request.headers.get("content-type");
+  const isMultipart = contentType?.split(";", 1)[0].trim().toLowerCase() === "multipart/form-data";
+
   if (
     request.method !== "POST" ||
-    !isJsonMediaType(request.headers.get("content-type")) ||
+    (!isMultipart && !isJsonMediaType(contentType)) ||
     url.search !== ""
   ) {
     return response(invalidInput());
@@ -813,6 +854,17 @@ export async function handleRpc(
     return response(failure("FORBIDDEN"));
   }
 
+  // Other values, such as a list the host joined, are left to the host and the capped read.
+  const declaredLength = request.headers.get("content-length");
+  const declaresTooMuch =
+    declaredLength !== null &&
+    /^\d+$/.test(declaredLength) &&
+    Number(declaredLength) > maxBodyBytes;
+
+  if (declaresTooMuch) {
+    return response(failure("PAYLOAD_TOO_LARGE"));
+  }
+
   const effects = createResponseEffects();
   let reply: Reply;
 
@@ -821,9 +873,13 @@ export async function handleRpc(
     let envelope: unknown;
 
     try {
-      const body = await scope.request.text();
+      const chunks = await readBody(scope.request, maxBodyBytes);
 
-      envelope = parseJson(body);
+      if (chunks === null) {
+        return response(failure("PAYLOAD_TOO_LARGE"));
+      }
+
+      envelope = await parseBody(chunks, contentType, isMultipart);
     } catch {
       return response(invalidInput());
     }
@@ -873,6 +929,72 @@ export async function handleRpc(
   effects.commit();
 
   return response(reply, effects);
+}
+
+/**
+ * Reads `request`'s body, or returns `null` once it has more than `maxBodyBytes` bytes: the
+ * chunk that crosses the cap is dropped and the body cancelled without waiting, so a cancel
+ * that rejects or never settles can't hold back the refusal.
+ */
+async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Array[] | null> {
+  const chunks: Uint8Array[] = [];
+
+  if (request.body === null) {
+    return chunks;
+  }
+
+  const reader = request.body.getReader();
+  let size = 0;
+
+  while (true) {
+    const { value, done } = await reader.read();
+
+    if (done) {
+      return chunks;
+    }
+
+    size += value.byteLength;
+
+    if (size > maxBodyBytes) {
+      reader.cancel().catch(() => undefined);
+
+      return null;
+    }
+
+    chunks.push(value);
+  }
+}
+
+/** The envelope a read body holds: JSON, or the multipart form of a mutation with files. */
+async function parseBody(
+  chunks: readonly Uint8Array[],
+  contentType: string | null,
+  isMultipart: boolean,
+): Promise<unknown> {
+  if (isMultipart) {
+    // The pinned DOM lib lacks this static method, which every supported runtime has.
+    const streams = ReadableStream as typeof ReadableStream & {
+      from<Chunk>(chunks: Iterable<Chunk>): ReadableStream<Chunk>;
+    };
+    const body = new Response(streams.from(chunks), {
+      headers: { "content-type": contentType ?? "" },
+    });
+    const form = await body.formData();
+
+    return decodeFileForm(form);
+  }
+
+  // Decodes as `text()` does: UTF-8, a leading BOM dropped.
+  const decoder = new TextDecoder();
+  let text = "";
+
+  for (const chunk of chunks) {
+    text += decoder.decode(chunk, { stream: true });
+  }
+
+  text += decoder.decode();
+
+  return parseJson(text);
 }
 
 /** The call's headers, then Launch's own over them, then the call's cookies. */

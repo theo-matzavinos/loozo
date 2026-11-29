@@ -15,6 +15,7 @@ import { Observable } from "rxjs";
 import { RPC_CALL } from "../remote-client.js";
 import { parseJson } from "../json.js";
 import type { ApplicationBinding } from "./application.js";
+import { decodeFileForm } from "./file-envelope.js";
 import {
   runRenderingCall,
   failure,
@@ -54,7 +55,10 @@ const renderFaults = new InjectionToken<{ fault?: Error }>("Launch render faults
  * `INVALID_INPUT` with no issues, as does any intercepted call with a query string,
  * fragment, URL credentials, a method other than `POST`, a non-JSON content type, its own
  * `Authorization`, `Proxy-Authorization` or `Cookie` header, or its own credentials
- * setting.
+ * setting. A `FormData` body without an explicit `Content-Type`, as a generated mutation
+ * with files sends, is decoded as the multipart form `handleRequest` reads (and is
+ * `INVALID_INPUT` when it isn't one), so that mutation is refused with `FORBIDDEN` like any
+ * other; with an explicit `Content-Type`, the JSON rule applies.
  *
  * Cookies an intercepted call sets are appended to `RESPONSE_INIT`'s headers when the
  * call settles, whatever its outcome, so they reach the page response; its other headers
@@ -168,6 +172,9 @@ export function provideRenderingBackend(application: ApplicationBinding): Enviro
                 request.headers.has("cookie") ||
                 request.withCredentials ||
                 request.credentials !== undefined;
+              // What a generated mutation with files sends: its form, with no type of its own.
+              const isFileForm =
+                request.body instanceof FormData && !request.headers.has("content-type");
               const contentType =
                 request.headers.get("content-type") ?? request.detectContentTypeHeader();
 
@@ -178,7 +185,7 @@ export function provideRenderingBackend(application: ApplicationBinding): Enviro
                 target.username !== "" ||
                 target.password !== "" ||
                 request.method !== "POST" ||
-                !isJsonMediaType(contentType) ||
+                (!isFileForm && !isJsonMediaType(contentType)) ||
                 authOverride
               ) {
                 deliver(invalidInput());
@@ -189,15 +196,19 @@ export function provideRenderingBackend(application: ApplicationBinding): Enviro
               let envelope: unknown;
 
               try {
-                const body = request.serializeBody();
+                if (isFileForm) {
+                  envelope = decodeFileForm(request.body);
+                } else {
+                  const body = request.serializeBody();
 
-                if (typeof body !== "string") {
-                  deliver(invalidInput());
+                  if (typeof body !== "string") {
+                    deliver(invalidInput());
 
-                  return;
+                    return;
+                  }
+
+                  envelope = parseJson(body);
                 }
-
-                envelope = parseJson(body);
               } catch {
                 deliver(invalidInput());
 

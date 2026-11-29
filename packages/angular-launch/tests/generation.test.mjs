@@ -1489,7 +1489,13 @@ test("declared error static DSL and schema/type/provenance failures reject cold,
     "...otherErrors",
   ];
 
-  for (const code of ["INVALID_INPUT", "FORBIDDEN", "INTERNAL", "RPC_NOT_FOUND"]) {
+  for (const code of [
+    "INVALID_INPUT",
+    "FORBIDDEN",
+    "INTERNAL",
+    "RPC_NOT_FOUND",
+    "PAYLOAD_TOO_LARGE",
+  ]) {
     cases.push(`${code}: { status: 404, message: 'Missing', data: schema }`);
   }
 

@@ -1,7 +1,7 @@
 import { AngularAppEngine, createRequestHandler } from "@angular/ssr";
 import type { HandleOptions } from "@loozo/angular-launch/server";
 import { createRequestScope, handleRequest, handleUpgrade } from "../generated/server.generated";
-import { stats } from "./database.server";
+import { countReply, stats } from "./database.server";
 
 // The platform-neutral server entry that runtimes/ hosts on Deno and workerd. Loopback-only, like
 // server.ts: one list for pages and RPCs.
@@ -20,6 +20,8 @@ export async function handle(request: Request, waitUntil?: WaitUntil): Promise<R
   const rpc = await handleRequest(request, { allowedHosts, waitUntil });
 
   if (rpc) {
+    countReply(rpc.status);
+
     return rpc;
   }
 

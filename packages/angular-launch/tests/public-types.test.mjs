@@ -895,3 +895,89 @@ await test("the route-seam and bookkeeping types aren't importable, and a reques
     assert.ok(message.includes(text) && message.includes(`'${name}'`), message);
   }
 });
+
+// A mutation's input may hold File leaves; no other kind's may, and only exactly File.
+const fileInputs = `
+import { defineRoute, type RemoteOf } from "@loozo/angular-launch";
+import type { MutationOptions, Schema } from "@loozo/angular-launch/server";
+
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+function expect<T extends true>(): T | void {}
+
+declare const topLevel: Schema<File>;
+declare const nested: Schema<{ label: string; upload: { file: File } }>;
+declare const listed: Schema<{ files: File[] }>;
+declare const optional: Schema<{ file: File | null }>;
+declare const mixed: Schema<(File | string)[]>;
+declare const blob: Schema<{ file: Blob }>;
+declare const checked: Schema<{ file: File & { checksum: string } }>;
+declare const either: Schema<{ file: (File & { checksum: string }) | null }>;
+declare class Upload extends File {
+  checksum: string;
+}
+declare const subclass: Schema<{ file: Upload }>;
+declare const message: Schema<string>;
+
+export const uploads = defineRoute("uploads", {}).remote(({ mutation }) => ({
+  uploads: {
+    top: mutation({ input: topLevel, handler: ({ input }) => input.size }),
+    nested: mutation({ input: nested, handler: ({ input }) => input.upload.file.name }),
+    listed: mutation({ input: listed, handler: ({ input }) => input.files.length }),
+    optional: mutation({ input: optional, handler: ({ input }) => input.file?.type ?? null }),
+    mixed: mutation({ input: mixed, handler: ({ input }) => input.length }),
+  },
+}));
+
+type Remote = RemoteOf<typeof uploads>["uploads"];
+
+expect<Equal<Parameters<Remote["top"]>[0], File>>();
+expect<Equal<Parameters<Remote["listed"]>[0], { files: File[] }>>();
+expect<Equal<Parameters<Remote["optional"]>[0], { file: File | null }>>();
+
+export function send(file: File) {
+  const remote = {} as Remote;
+
+  void remote.top(file);
+  void remote.nested({ label: "Q3", upload: { file } });
+  void remote.mixed([file, "note"]);
+}
+
+type Options = MutationOptions<{}, typeof topLevel, [], number, {}>;
+expect<Equal<Options["input"] extends infer Input ? Input extends undefined ? never : true : never, true>>();
+
+export const refused = defineRoute("refused", {}).remote(({ query, mutation, stream, channel }) => ({
+  refused: {
+    query: query({ input: topLevel, handler: () => 1 }),
+    stream: stream({ input: topLevel, handler: async function* () {} }),
+    channel: channel({ input: nested, message, handler: async function* () {} }),
+    blob: mutation({ input: blob, handler: () => 1 }),
+    checked: mutation({ input: checked, handler: () => 1 }),
+    either: mutation({ input: either, handler: () => 1 }),
+    subclass: mutation({ input: subclass, handler: () => 1 }),
+  },
+}));
+`;
+
+await test("a mutation's input takes exactly File leaves anywhere; other kinds and other leaves are refused", () => {
+  const { messages } = program({ "files.ts": fileInputs });
+  const lines = fileInputs.split("\n");
+  const refusedAt = (label) =>
+    lines.findIndex(
+      (line) => line.trimStart().startsWith(`${label}: `) && line.includes("input:"),
+    ) + 1;
+  const expected = ["query", "stream", "channel", "blob", "checked", "either", "subclass"].map(
+    (label) => `files.ts:${refusedAt(label)} TS2322`,
+  );
+
+  assert.deepEqual(
+    messages.map((message) =>
+      message
+        .split(":")
+        .slice(0, 2)
+        .join(":")
+        .replace(/ TS(\d+)$/, " TS$1"),
+    ),
+    expected,
+    messages.join("\n"),
+  );
+});

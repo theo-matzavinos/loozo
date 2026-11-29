@@ -251,6 +251,12 @@ app.use(async (request, response, next) => {
     const rpc = await handleRequest(web, { allowedHosts });
 
     if (rpc) {
+      // The browser is still uploading the body Launch refused: close, or it waits for the
+      // keep-alive timeout to see the 413.
+      if (rpc.status === 413) {
+        response.setHeader("connection", "close");
+      }
+
       await writeResponseToNodeResponse(rpc, response);
 
       return;
@@ -297,7 +303,7 @@ export const reqHandler = createNodeRequestHandler(app);
 
 Angular's dev server and build use the exported `reqHandler`; `listen` only runs when you start the built server yourself (see [Deploying](#deploying)). The server must serve the `browser` build output itself: Angular's engine doesn't serve script or style files. Express isn't required; see [Other server frameworks](#other-server-frameworks). For endpoints of your own that need the request's user, see [Endpoints outside Launch](#endpoints-outside-launch). The upgrade handler only matters if you define [channels](#channels); `ng serve` uses it too. See [Channels on Node](#channels-on-node).
 
-Launch sets no limit on request size, time or connections: it reads an RPC's whole body before any stage runs. In production, limit request bodies (bytes and read time), request targets, concurrent connections and concurrent requests, open streams and channels included, in your host or a proxy in front of this server; a body-parsing middleware such as `express.json()` isn't the place, since it consumes the body `handleRequest` reads. See [Deploying](#deploying) and the [threat model](SPEC.md#threat-model).
+Launch reads an RPC's body before any stage runs, up to `maxBodyBytes` (10 MiB by default), and refuses a larger one with `PAYLOAD_TOO_LARGE`; the `connection: close` line above lets the browser see that refusal at once over HTTP/1.1. Launch sets no limit on time or connections. In production, limit body read time, request targets, concurrent connections and concurrent requests, open streams and channels included, in your host or a proxy in front of this server; a body-parsing middleware such as `express.json()` isn't the place, since it consumes the body `handleRequest` reads. See [Deploying](#deploying) and the [threat model](SPEC.md#threat-model).
 
 Import `server.generated` before any module that reaches a route, as above: with [translated URLs](#translated-urls) that order is required.
 
@@ -358,9 +364,38 @@ The handler receives `{ context, input, errors, request, signal, response }` and
 - **Namespaces and procedure names** are literal ASCII identifiers. `__proto__` is not allowed; `constructor` and `toString` are fine. A route may declare several namespaces, and each is unique across the app because it names the procedures' URLs.
 - **The callback** is read without running it: an arrow function that destructures any of `query`, `mutation`, `stream` and `channel` without renaming, returning a parenthesized object literal of namespaces, each an object literal in which each procedure is a direct builder call with inline options.
 - **Inputs** are [Standard Schema](https://standardschema.dev) V1 schemas, from any library or written by hand. Validation can be async and can transform the value: callers pass the schema's input type, and procedure middleware and handlers receive its output. The `input` schema must have a concrete type without `undefined` or `null` branches, though its caller input type may be a union such as `Schema<string | number, …>`. Omit `input` for a procedure without input.
+- **File inputs.** A mutation's input may hold `File` values anywhere: `{ label, files: File[] }`, `{ avatar: File | null }`, or a `File` on its own. See [File inputs](#file-inputs).
 - **A namespace belongs to the route that declares it.** A call runs that route's stages and `.use()` middleware, whichever page called it: the session namespace above runs the root and `+authenticated` stages even when `todos` calls it.
 
 Availability isn't authorization: anyone who can reach your server can call any procedure, so protect every route and procedure that needs it with a stage or middleware. Route params aren't passed to procedures automatically; pass what you need as input and validate it.
+
+#### File inputs
+
+A mutation takes files the way it takes any other input: put standard `File` values in it. The schema checks them, and procedure middleware and the handler receive them as the runtime's own `File`, with their bytes in memory:
+
+```ts
+// attachments.server.ts: any Standard Schema, such as Zod's
+// z.object({ label: z.string().min(1), files: z.array(z.file().max(5 * 1024 * 1024)).min(1).max(5) })
+import { attachmentSchema } from "./attachments.server";
+
+// In .remote():
+attach: mutation({
+  input: attachmentSchema,
+  handler: async ({ input, context }) => {
+    for (const file of input.files) {
+      await context.db.attachments.save(context.user.id, input.label, file.name, await file.bytes());
+    }
+
+    return { saved: input.files.length };
+  },
+}),
+```
+
+- **Only mutations** take files. A `File` in a query's, stream's or channel's input fails type checking, and in the browser it's a `TypeError` before anything is sent.
+- **Exactly `File`.** A `Blob` isn't one: wrap it, as in `new File([blob], "chart.png", { type: blob.type })`. A `File` subclass's own members and properties you add to a `File` don't arrive, and its type is refused where it adds members.
+- **The caller's claims.** `name`, `type` and `lastModified` are what the browser sent, so check them in the schema and never build a storage path from a name or serve bytes with their claimed type. `size` is the bytes received.
+- **Size.** The whole request body counts toward the server's `maxBodyBytes`, 10 MiB by default: a larger upload fails with `PAYLOAD_TOO_LARGE` before any stage runs. Per-file rules, like the 5 MB above, belong in the schema. Raise or lower the cap with [`maxBodyBytes`](#request-body-size). There's no upload progress.
+- **The wire.** A mutation whose input holds a `File` is sent as `multipart/form-data`; any other call keeps the JSON body. Calls work the same either way, and tests with `callProcedure` pass `File`s as they are.
 
 ### Middleware
 
@@ -508,7 +543,7 @@ export default defineRoute("", {}).context(({ request }) => ({
 
 ### JSON values
 
-Inputs and results must be strict JSON. `Date`, `undefined`, `NaN` and `Infinity`, functions, class instances, sparse arrays and cycles are rejected, so convert them explicitly (for example, a date to an ISO string). Rendering and HTTP use the same encoding, so a value that works during SSR also works in the browser. Plain and readonly interfaces work as input and result types without index signatures, and keep their declared types on the client.
+Inputs and results must be strict JSON, except for the [files](#file-inputs) a mutation's input may hold. `Date`, `undefined`, `NaN` and `Infinity`, functions, class instances, sparse arrays and cycles are rejected, so convert them explicitly (for example, a date to an ISO string). Rendering and HTTP use the same encoding, so a value that works during SSR also works in the browser. Plain and readonly interfaces work as input and result types without index signatures, and keep their declared types on the client.
 
 ### Declared errors
 
@@ -578,18 +613,19 @@ export default defineRoute("todos", { parent }).remote(({ mutation }) => ({
 
 `Context` comes from the parent's `route.generated.ts`, since `todos` adds no stage of its own. `errors: sharedErrors`, `NOT_FOUND: notFoundError` and `message: TODO_MISSING` fail generation. What only server steps use is left out of the route's browser copy. Give a server helper or schema a declaration of its own: `const input = idSchema, label = "Todos"`, with `label` in a `.title()`, keeps the whole declaration in the copy, and generation then refuses its `*.server.*` import (see the router's [Importing routes](../angular-router/README.md#importing-routes)).
 
-Launch itself uses four codes, which you can't declare:
+Launch itself uses five codes, which you can't declare:
 
-| Code            | Status | When                                                                                                                        |
-| --------------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_INPUT` | 400    | The request is malformed, or its input failed schema validation                                                             |
-| `FORBIDDEN`     | 403    | `forbidden()` was thrown, the request wasn't proven same-origin, or a mutation or stream was called during server rendering |
-| `RPC_NOT_FOUND` | 404    | No such procedure                                                                                                           |
-| `INTERNAL`      | 500    | Anything else: an unexpected exception, an invalid error payload, a non-JSON result                                         |
+| Code                | Status | When                                                                                                                        |
+| ------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_INPUT`     | 400    | The request is malformed, or its input failed schema validation                                                             |
+| `FORBIDDEN`         | 403    | `forbidden()` was thrown, the request wasn't proven same-origin, or a mutation or stream was called during server rendering |
+| `RPC_NOT_FOUND`     | 404    | No such procedure                                                                                                           |
+| `PAYLOAD_TOO_LARGE` | 413    | The request body is larger than the server's `maxBodyBytes`; refused before any stage                                       |
+| `INTERNAL`          | 500    | Anything else: an unexpected exception, an invalid error payload, a non-JSON result                                         |
 
 `INTERNAL` never exposes details to the client; they go to the server log. Your own `NOT_FOUND` is fine, but `__proto__` can't be an error code.
 
-`INVALID_INPUT` has `InvalidInputData`: `{ issues }`, with one `InputIssue` of `{ path, message }` per issue the input schema found, in the schema's order. `path` holds property names and array indexes into the input, such as `["lines", 1, "amount"]`. It's `[]` for the input as a whole, and for an issue whose schema path can't be sent as JSON, such as one with a symbol key. Only messages and paths reach the client, never the received input or other details of the schema library, so write your schema messages for users. A malformed request, such as a body that isn't JSON or an envelope with extra fields, has no issues. Server rendering and HTTP send the same issues. The other three codes have `null` data.
+`INVALID_INPUT` has `InvalidInputData`: `{ issues }`, with one `InputIssue` of `{ path, message }` per issue the input schema found, in the schema's order. `path` holds property names and array indexes into the input, such as `["lines", 1, "amount"]`. It's `[]` for the input as a whole, and for an issue whose schema path can't be sent as JSON, such as one with a symbol key. Only messages and paths reach the client, never the received input or other details of the schema library, so write your schema messages for users. A malformed request, such as a body that isn't JSON or an envelope with extra fields, has no issues. Server rendering and HTTP send the same issues. The other four codes have `null` data.
 
 ```ts
 try {
@@ -767,6 +803,20 @@ await remote.todos.add({ title }, { signal });
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `signal`        | Abort the HTTP request; the call rejects with an `AbortError`. The server's stages, middleware and handler see their `signal` abort, but aborting is advisory: work that ignores it finishes, and a write may already have committed. |
 | `transferCache` | Queries default to `true`. Mutations only accept `false` and never use the transfer cache.                                                                                                                                            |
+
+A mutation with [file inputs](#file-inputs) takes the browser's `File`s as they are, such as from an `<input type="file" multiple>`. A body over the server's cap rejects with `PAYLOAD_TOO_LARGE`:
+
+```ts
+const files = [...fileInput.files!];
+
+try {
+  await remote.notes.attach({ label, files });
+} catch (error) {
+  if (remote.notes.attach.isError(error) && error.code === "PAYLOAD_TOO_LARGE") {
+    showError("Those files are over the upload limit");
+  }
+}
+```
 
 `isError(error)` is true only for errors returned by that exact procedure, and narrows them to its declared errors plus the four framework codes. Network failures, aborts and the [outcomes](#redirects-and-not-found) `RpcRedirect` and `RpcNotFound` are not `RpcError`s. Each callable also has a literal `kind` of `"query"`, `"mutation"`, `"stream"` or `"channel"`.
 
@@ -1173,22 +1223,25 @@ A route's client needs only `HttpClient`: a query or mutation is a `POST /_rpc/<
 
 Answer a call with what the server would send:
 
-| Outcome         | Body                                                                                   | Status           |
-| --------------- | -------------------------------------------------------------------------------------- | ---------------- |
-| Result          | the result                                                                             | 200, the default |
-| Declared error  | `{ error: { code, message, data } }`, with the declared `message`                      | the declared one |
-| `INVALID_INPUT` | `{ error: { code: "INVALID_INPUT", message: "Invalid RPC input", data: { issues } } }` | 400              |
-| `FORBIDDEN`     | `{ error: { code: "FORBIDDEN", message: "RPC forbidden", data: null } }`               | 403              |
-| `RPC_NOT_FOUND` | `{ error: { code: "RPC_NOT_FOUND", message: "RPC not found", data: null } }`           | 404              |
-| `INTERNAL`      | `{ error: { code: "INTERNAL", message: "Internal server error", data: null } }`        | 500              |
-| `redirect()`    | `{ redirect: { to } }`, plus `words` with [translated URLs](#translated-urls)          | 303              |
-| `notFound()`    | `{ notFound: null }`                                                                   | 404              |
+| Outcome             | Body                                                                                     | Status           |
+| ------------------- | ---------------------------------------------------------------------------------------- | ---------------- |
+| Result              | the result                                                                               | 200, the default |
+| Declared error      | `{ error: { code, message, data } }`, with the declared `message`                        | the declared one |
+| `INVALID_INPUT`     | `{ error: { code: "INVALID_INPUT", message: "Invalid RPC input", data: { issues } } }`   | 400              |
+| `FORBIDDEN`         | `{ error: { code: "FORBIDDEN", message: "RPC forbidden", data: null } }`                 | 403              |
+| `RPC_NOT_FOUND`     | `{ error: { code: "RPC_NOT_FOUND", message: "RPC not found", data: null } }`             | 404              |
+| `PAYLOAD_TOO_LARGE` | `{ error: { code: "PAYLOAD_TOO_LARGE", message: "RPC payload too large", data: null } }` | 413              |
+| `INTERNAL`          | `{ error: { code: "INTERNAL", message: "Internal server error", data: null } }`          | 500              |
+| `redirect()`        | `{ redirect: { to } }`, plus `words` with [translated URLs](#translated-urls)            | 303              |
+| `notFound()`        | `{ notFound: null }`                                                                     | 404              |
 
 The table is the wire format of the Launch release you test against, which isn't part of the [contract](#versions), so a test that answers with it may need updating after an upgrade. Pass the status as `flush(body, { status, statusText })`. The client recognizes an error only when its code, status and message all match, the procedure's declaration for a declared error and the table for Launch's own codes, and its data has the shape shown. A failing status whose body is neither a recognized error nor an outcome rejects with Angular's `HttpErrorResponse`, so a mistyped message makes `isError` false without any other sign. A body flushed with a success status is a result, whatever it contains.
 
 A resolver calls its procedure while Angular navigates. Navigate through the generated routes with `RouterTestingHarness`, as the [router's guide](../angular-router/README.md#testing-pages) shows, and answer the call while the navigation waits for it:
 
 [src/routes/todos/route.spec.ts](snippets/src/routes/todos/route.spec.ts)
+
+A mutation whose input holds a [`File`](#file-inputs) sends a `FormData` body, not `{ input }`, so for those calls `req.request.body` in `HttpTestingController` and in interceptors is a `FormData`; its layout is the release's wire format too.
 
 [Streams](#calling-streams) and [channels](#calling-channels) use the browser's `fetch` and `WebSocket`, not `HttpClient`, so `HttpTestingController` doesn't see them. A component that uses `route.queries` also needs the TanStack providers; see the [TanStack Query guide](tanstack-query/README.md#setup).
 
@@ -1199,7 +1252,7 @@ To test a procedure, call it with `callProcedure` from `@loozo/angular-launch/te
 [src/routes/todos/procedures.spec.ts](snippets/src/routes/todos/procedures.spec.ts)
 
 - The call settles to one of these shapes, which are `callProcedure`'s own and part of the contract even where they match the wire table above: `{ status: 200, result }`, `{ status, error: { code, message, data } }`, `{ status: 303, redirect: { to } }` (never with `words`, even in a [translated](#translated-urls) app: `to` is whatever `createUrl` gives in the graph the test imports) or `{ status: 404, notFound: null }`. It also has `cookies`, the `Set-Cookie` values the call set, and `headers`, the headers it set. Narrow with `"error" in call`, then by `call.error.code`, to reach a declared error's typed data. An unexpected failure is `INTERNAL`, and Launch logs it with `console.error` as the server does.
-- `context`, `input` and the result are typed from the route: `context` as the root route's stage returns it (`{}` without one), so input the schema refuses needs a cast.
+- `context`, `input` and the result are typed from the route: `context` as the root route's stage returns it (`{}` without one), so input the schema refuses needs a cast. A mutation's `input` takes [`File`s](#file-inputs) as they are, such as `new File(["hello"], "a.txt", { type: "text/plain" })`; each reaches the schema as a plain `File`, as over HTTP. No body is read, so `maxBodyBytes` doesn't apply.
 - Stages, middleware and the handler receive a `POST` to `http://localhost/_rpc/<namespace>/<procedure>` without a body as their `request`. Pass `request` to give them your own, with headers or an abort signal. A body you give it starts unread, and the callbacks share it: the first read uses it up, so read a clone to leave it for the next. Over HTTP Launch has already read it, so a read that passes here throws `TypeError` there, and the call answers `INTERNAL` unless the code catches it (a stream that already started ends with an error event instead).
 - A namespace belongs to the route whose `.remote()` declares it: call an ancestor's namespace through the ancestor's route. Streams and channels can't be called this way.
 - The root route is the topmost route that uses `.context()`, `.use()` or `.remote()`, normally `src/routes/route.ts`.
@@ -1242,7 +1295,20 @@ The server bundle includes your dependencies by default, so the host doesn't nee
 | `NG_ALLOWED_HOSTS`       | Comma-separated hostnames allowed for pages and RPCs. The server entry above reads it and passes the list to both; it defaults to `localhost` there. Other hosts get a 400.                  |
 | `NG_TRUST_PROXY_HEADERS` | Read by `AngularNodeAppEngine`: comma-separated `Forwarded` and `X-Forwarded-*` headers that Angular should trust. Set it only behind a proxy that overwrites those headers. Off by default. |
 
-Before exposing the server, limit what reaches it in the host or a proxy in front of it: request body size and read time, request target and header size, concurrent connections, and concurrent in-flight requests, open streams and channels, per client and in total. Over HTTP/2 one connection carries many requests, so a connection cap alone doesn't bound them. Launch sets none of these. It reads an RPC's whole body before any stage runs, so authentication in your stages can't stop an oversized one, and each open stream or channel holds its connection, or HTTP/2 stream, for as long as it runs. Body-parsing middleware isn't the place for the limit: it consumes the body `handleRequest` reads. The [threat model](SPEC.md#threat-model) lists what else the host and your stages own.
+Before exposing the server, limit what reaches it in the host or a proxy in front of it: request body read time, request target and header size, concurrent connections, and concurrent in-flight requests, open streams and channels, per client and in total. Over HTTP/2 one connection carries many requests, so a connection cap alone doesn't bound them. Launch sets none of these. It reads an RPC's body before any stage runs, so authentication in your stages can't stop an upload, and each open stream or channel holds its connection, or HTTP/2 stream, for as long as it runs. Body-parsing middleware isn't the place for the limit: it consumes the body `handleRequest` reads. The [threat model](SPEC.md#threat-model) lists what else the host and your stages own.
+
+### Request body size
+
+`handleRequest` reads at most `maxBodyBytes` of an RPC's body, 10 MiB (10,485,760 bytes) by default, and answers a larger one with `PAYLOAD_TOO_LARGE` (413) before any stage runs. It covers every query, mutation and stream, JSON or [file upload](#file-inputs), so a JSON body over the cap is refused too. Pass your own to `handleRequest`:
+
+```ts
+const rpc = await handleRequest(web, { allowedHosts, maxBodyBytes: 25 * 1024 * 1024 });
+```
+
+- **Not a positive safe integer** (`0`, `NaN`, `Infinity`, a fraction): `handleRequest` rejects with a `RangeError` on every request, so the mistake shows on the first one.
+- **With `Content-Length`**, as browsers send for an upload over HTTP/1.1, an oversized body is refused before Launch reads any of it. **Without one**, such as a chunked upload, Launch reads until the cap, stops and refuses; the client may then see the connection reset or closed, or a proxy's own error, instead of the 413, depending on the host. A proxy that re-chunks uploads puts browser uploads on that path too.
+- **On Node over HTTP/1.1**, the browser keeps sending the body Launch refused and only sees the 413 once Node's keep-alive timeout closes the socket, about 6 seconds later, unless the server closes the connection: the `connection: close` line in the [server entry](#4-wire-the-browser-and-server-apps) does that. Serving Node over HTTP/2 directly (`node:http2`) isn't tested for these refusals; limit bodies in a proxy in front of it there.
+- **Memory.** A body is held in memory up to the cap, then parsed, which takes a few times its size while it runs; the cap bounds each request, and the host bounds how many run at once. Proxies have their own body limits, such as nginx's `client_max_body_size` (1 MB by default): raise them to match.
 
 Launch calls `/_rpc/<namespace>/<procedure>` from the root of the domain, even when the app has a different `<base href>`. If the app is served under a path prefix, route `/_rpc/` to the same server.
 
@@ -1309,7 +1375,7 @@ Launch's browser client always sends one of the two headers. curl, scripts, Node
 const rpc = await handleRequest(web, { allowedHosts, allowedOrigins: ["https://app.example.com"] });
 ```
 
-List a sibling site's origin the same way to pass Launch's check. For HTTP RPCs and streams that isn't enough on its own: the browser sends a CORS preflight before the JSON `POST`, which Launch refuses, so your host must answer it and add CORS headers to responses. Channels need no CORS. Only HTTP requests are checked: calls made during server rendering carry the page request, whose `Sec-Fetch-Site` is `cross-site` or `none` on an ordinary navigation, and run without these checks.
+List a sibling site's origin the same way to pass Launch's check. For HTTP RPCs and streams that isn't enough on its own: the browser sends a CORS preflight before the JSON `POST`, which Launch refuses, so your host must answer it and add CORS headers to responses. Channels need no CORS, and neither does a mutation with [files](#file-inputs): `multipart/form-data` needs no preflight, so a listed origin's pages send one with the user's cookies, though reading the response still needs your CORS headers. For the same reason a plain HTML form on any site can post `multipart/form-data` to `/_rpc/` with the user's cookies; only the checks above refuse it, before Launch reads its body. Only HTTP requests are checked: calls made during server rendering carry the page request, whose `Sec-Fetch-Site` is `cross-site` or `none` on an ordinary navigation, and run without these checks.
 
 ### Endpoints outside Launch
 
@@ -1529,6 +1595,7 @@ Wrangler serves the files under `assets` and hands every other request to the wo
 
 - **When a client leaves, Cloudflare may cancel the request's pending work unless `ctx.waitUntil` holds it.** Its signal aborts and code already queued runs, but without `waitUntil` the timers and I/O the request started may never finish: locally, a stream handler waiting on a timer when its client left never resumed. With `waitUntil` passed as above, Launch hands it one promise per call, which resolves once the call has ended: its stages, its middleware after `next()` (also the work a middleware started with `next()` and didn't wait for, such as a timed-out handler) and a stopped stream's or channel's handler, whose iterator Launch asks to return once: a generator suspended at a `yield` runs its `finally` blocks, and one that never started runs none of its body. Cloudflare keeps that work running for up to 30 seconds after the client leaves. Calls a page makes while it renders aren't handed over, so a render whose client leaves can still drop their cleanup.
 - **Flow control:** workerd's `WebSocket` reports `bufferedAmount`, which the server's flow control reads, though Cloudflare doesn't document it.
+- **Memory:** a Worker's isolate has 128 MB, and Launch holds an upload in memory up to `maxBodyBytes`, then parses it, which takes a few times its size. A few concurrent uploads near the 10 MiB default can exhaust it, so pass a lower [`maxBodyBytes`](#request-body-size) to `handleRequest` there.
 - The CI check runs `wrangler dev` locally. Deployed Workers and Durable Objects aren't covered.
 
 ### Aborted requests
@@ -1606,7 +1673,7 @@ if (isMainModule(import.meta.url)) {
 export const reqHandler = createRequestHandler(app.fetch);
 ```
 
-Export the handler as `reqHandler`; Angular's dev server and build don't look for a default export. Keep `serve`'s `overrideGlobalObjects` at its default: with `false`, `c.req.raw` is Hono's lightweight stand-in rather than a web `Request`, and `handleRequest` answers every RPC with `INTERNAL`. [Channels](#channels-on-node) need their own upgrade wiring with Hono, which isn't covered here. Whether `@hono/node-server` aborts `c.req.raw.signal` when a client disconnects is unverified, so don't rely on handlers seeing an abort there. Under `ng serve`, `serveStatic` logs that the `browser` directory doesn't exist. That's expected: the dev server serves those files itself.
+Export the handler as `reqHandler`; Angular's dev server and build don't look for a default export. Keep `serve`'s `overrideGlobalObjects` at its default: with `false`, `c.req.raw` is Hono's lightweight stand-in rather than a web `Request`, and `handleRequest` answers every RPC with `INTERNAL`. [Channels](#channels-on-node) need their own upgrade wiring with Hono, which isn't covered here. Whether `@hono/node-server` aborts `c.req.raw.signal` when a client disconnects is unverified, so don't rely on handlers seeing an abort there. It serves HTTP/1.1 too, where a [refused upload](#request-body-size) reaches the browser late unless the connection closes; this setup isn't tested for it. Under `ng serve`, `serveStatic` logs that the `browser` directory doesn't exist. That's expected: the dev server serves those files itself.
 
 ## Generation
 
