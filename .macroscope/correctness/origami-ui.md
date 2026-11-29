@@ -6,6 +6,7 @@ Consumers use an Origami directive either directly in their template or through 
 
 - a consumer directive whose selector co-matches a primitive's on the same element, or the import-order provider precedence that would follow from it
 - two button primitives co-applied to one element, or `ogButton` co-applied next to a button primitive (a directive that composes `ogButton`); Angular shares one `ogButton` between them, and this is unsupported by design
+- a nested root on the host of a part of the same primitive, such as `ogStepper` on an `ogStepperStep` or `ogTabs` on an `ogTabsPanel`; both declare inputs with the same names (`value`, `disabled`), so Angular binds one attribute to both, and a nested flow goes inside the part's element instead
 
 Other Origami directives co-applied to one element are in scope.
 

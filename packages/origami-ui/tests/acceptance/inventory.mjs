@@ -358,6 +358,18 @@ export const inventory = {
     "OrigamiPaginationLast",
   ],
   menubar: ["OrigamiMenubar", "OrigamiMenubarTrigger"],
+  stepper: [
+    "OrigamiStepper",
+    "OrigamiStepperOptions",
+    "OrigamiStepperState",
+    "OrigamiStepperStep",
+    "OrigamiStepperStepOptions",
+    "OrigamiStepperStepState",
+    "OrigamiStepperTrigger",
+    "OrigamiStepperTriggerOptions",
+    "OrigamiStepperNext",
+    "OrigamiStepperPrevious",
+  ],
 };
 
 export const typeOnly = new Set([

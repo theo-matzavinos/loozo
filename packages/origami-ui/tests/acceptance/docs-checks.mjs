@@ -74,6 +74,7 @@ for (const directory of [
   "query-field/src",
   "pagination/src",
   "menubar/src",
+  "stepper/src",
 ]) {
   await collect(directory);
 }
@@ -381,6 +382,15 @@ const directiveDefaults = {
   "OrigamiQueryFieldSuggestion.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiQueryFieldMessage.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiQueryFieldErrors.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiStepper.value": ["null", /\bnull\b/i],
+  "OrigamiStepper.linear": ["false", /\bfalse\b/i],
+  "OrigamiStepper.disabled": ["false", /\bfalse\b/i],
+  "OrigamiStepperStep.value": ["required", /required/i],
+  "OrigamiStepperStep.field": ["undefined", /\bundefined\b/i],
+  "OrigamiStepperStep.disabled": ["false", /\bfalse\b/i],
+  "OrigamiStepperTrigger.value": ["required", /required/i],
+  "OrigamiStepperTrigger.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiStepperTrigger.focusableWhenDisabled": ["false", /\bfalse\b/i],
   "OrigamiScrollAreaScrollbar.orientation": ["vertical", /"vertical"/],
   "OrigamiCombobox.value": ["null", /\bnull\b/i],
   "OrigamiCombobox.query": ["empty string", /""|empty/i],

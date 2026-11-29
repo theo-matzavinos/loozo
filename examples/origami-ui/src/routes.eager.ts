@@ -234,6 +234,15 @@ export const routes: Routes = [
       import("./fixtures/menubar-split.js").then((module) => module.MenubarSplitFixture),
   },
   {
+    path: "stepper",
+    loadComponent: () => import("./fixtures/stepper.js").then((module) => module.StepperFixture),
+  },
+  {
+    path: "stepper-split",
+    loadComponent: () =>
+      import("./fixtures/stepper-split.js").then((module) => module.StepperSplitFixture),
+  },
+  {
     path: "toast-speech",
     loadComponent: () =>
       import("./fixtures/toast-speech.js").then((module) => module.ToastSpeechFixture),
