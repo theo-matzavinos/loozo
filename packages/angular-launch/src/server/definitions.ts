@@ -282,7 +282,8 @@ export interface CallArgs<ContextValue, Input> {
    * The live request the call runs in, bound to its request scope: the scope's copy of
    * the RPC HTTP request, or, during server rendering, the page request given to Angular.
    * When Angular prerenders a page, it's a cookie-less `GET` of the page's URL. Over HTTP
-   * its body was already read: the call's input is `input`.
+   * its body was already read: procedure middleware and the handler get the call's
+   * validated input as `input`.
    */
   readonly request: Request;
   /**

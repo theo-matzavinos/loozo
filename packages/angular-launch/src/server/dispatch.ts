@@ -153,8 +153,8 @@ export function createRequestScope(
 }
 
 /**
- * Binds `request` itself into a {@link RequestScope}: its body moves into the scope's
- * request, so `request` can't be read afterwards.
+ * Binds `request` itself into a {@link RequestScope}: its body, if it has one, moves into
+ * the scope's request, so `request` can't read it afterwards.
  *
  * @remarks
  * {@link handleRpc} binds the incoming request this way and reads the body from the
@@ -821,7 +821,9 @@ export async function handleRpc(
     let envelope: unknown;
 
     try {
-      envelope = parseJson(await scope.request.text());
+      const body = await scope.request.text();
+
+      envelope = parseJson(body);
     } catch {
       return response(invalidInput());
     }

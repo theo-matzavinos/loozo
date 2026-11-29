@@ -70,7 +70,8 @@ export type CallProcedureOptions<Route, Value> = {
    * The request stages, middleware and the handler receive as `request` (a clone of it),
    * and whose signal they receive as `signal`. Defaults to a `POST` to
    * `http://localhost/_rpc/<namespace>/<procedure>` without a body. A body you give it
-   * stays unread for the callbacks, which share it, while over HTTP it's already read.
+   * starts unread and the callbacks share it, so the first read uses it up; over HTTP
+   * it's already read.
    */
   readonly request?: Request;
 } & InputOption<Value>;
@@ -168,10 +169,11 @@ export type ProcedureCall<Value> =
  * Launch step.
  *
  * The call isn't an HTTP request: there's no host, origin, method or content-type check
- * and no server rendering. Test those through the generated `handleRequest`. The scope's
- * request is a clone of `options.request`, whose body Launch doesn't read (the envelope is
- * built from `input`), so the callbacks share one unread copy of it; over HTTP they get the
- * body already read.
+ * and no server rendering. Test the checks through the generated `handleRequest`, and
+ * rendering through the generated `createRequestScope` and Angular. The scope's request is
+ * a clone of `options.request`, whose body Launch doesn't read (the envelope is built from
+ * `input`): it starts unread and the callbacks share it, so the first read uses it up.
+ * Over HTTP they get the body already read.
  *
  * Every outcome settles to a value: a result, an error, a redirect or a not-found. An
  * unexpected failure settles to `INTERNAL`, logged with `console.error` as the server logs

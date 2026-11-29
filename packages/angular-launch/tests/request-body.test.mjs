@@ -206,9 +206,9 @@ test("over HTTP, reading the request's body in a handler rejects with TypeError"
     },
   });
   const reply = await handleRpc(reading, post("read", '{"input":"7"}'), options);
+  const result = await reply.json();
 
-  assert.equal(reply.status, 200);
-  assert.equal(await reply.json(), "TypeError");
+  assert.deepEqual({ status: reply.status, result }, { status: 200, result: "TypeError" });
 });
 
 test("over HTTP, a stage that clones the request fails the call with INTERNAL after it ran", async (t) => {
@@ -217,11 +217,9 @@ test("over HTTP, a stage that clones the request fails the call with INTERNAL af
   const { log, status, body } = await call(() => ({}), { stageFails: true });
 
   assert.deepEqual(
-    log.map(({ name }) => name),
-    ["stage"],
+    { trace: log.map(({ name }) => name), status, code: body.error?.code },
+    { trace: ["stage"], status: 500, code: "INTERNAL" },
   );
-  assert.equal(status, 500);
-  assert.equal(body.error.code, "INTERNAL");
 });
 
 const unusable = [
@@ -285,8 +283,9 @@ for (const { name, prepare, state } of unusable) {
     const reply = await handleRpc(app, request, options);
     const body = await reply.json();
 
-    assert.equal(reply.status, 500);
-    assert.equal(body.error.code, "INTERNAL");
-    assert.deepEqual(log, []);
+    assert.deepEqual(
+      { status: reply.status, code: body.error?.code, stages: log.length },
+      { status: 500, code: "INTERNAL", stages: 0 },
+    );
   });
 }
