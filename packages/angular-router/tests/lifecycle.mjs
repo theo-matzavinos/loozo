@@ -3586,19 +3586,32 @@ import parent from '../route.js';
 export default defineRoute('bare', { parent });
 `,
   "src/routes/shell/area/bare/page.ts": launchPage("bare"),
-  "src/routes/shell/area/todos/route.ts": `import { defineRoute } from '@fixture/route-extension';
+  // todos overrides the shell's label, so members built in a caller's injector inside it see
+  // the override.
+  "src/routes/shell/area/todos/route.ts": `import { defineRoute, remoteLabel } from '@fixture/route-extension';
 import parent from '../route.js';
 
-export default defineRoute('todos', { parent }).remote(({ query }) => ({
-  todos: { list: query(() => [] as string[]) },
-}));
+export default defineRoute('todos', { parent })
+  .remote(({ query }) => ({ todos: { list: query(() => [] as string[]) } }))
+  .providers([{ provide: remoteLabel, useValue: 'todos route' }]);
 `,
-  "src/routes/shell/area/todos/page.ts": `import { Component } from '@angular/core';
+  // A component inside todos that reads the page-less shell's handle.
+  "src/shell-reader.ts": `import { Component } from '@angular/core';
+import { injectRoute } from './routes/shell/route.generated.js';
+
+@Component({ selector: 'shell-reader', template: '' })
+export class ShellReader {
+  readonly route = injectRoute();
+}
+`,
+  "src/routes/shell/area/todos/page.ts": `import { Component, viewChild } from '@angular/core';
+import { ShellReader } from '../../../../shell-reader.js';
 import { injectRoute } from './route.generated.js';
 
-@Component({ template: '<p id="todos">todos</p>' })
+@Component({ imports: [ShellReader], template: '<p id="todos">todos</p><shell-reader />' })
 export default class Todos {
   readonly route = injectRoute();
+  readonly reader = viewChild.required(ShellReader);
 
   constructor() {
     (window as any).todosPage = this;
@@ -3730,7 +3743,15 @@ export default class App {
       active: current?.is(todos) ? [current.remote.todos.list(), current.remote.session.current()] : null,
     };
 
-    return { local: { ...local, navigated }, active: { ...active, rebuilt, later }, own };
+    // The shell's handle read from inside todos: the shell's contribution chain, built in the
+    // reader's injector, so todos' label override applies.
+    const labelsBefore = probe.labels.length;
+    const ancestor = {
+      keys: Object.keys(todosPage.reader().route.remote),
+      labels: probe.labels.slice(labelsBefore),
+    };
+
+    return { local: { ...local, navigated }, active: { ...active, rebuilt, later }, own, ancestor };
   }
 }
 `,
@@ -3930,6 +3951,7 @@ try {
       local: ["todos.list()", "session.current()"],
       active: ["todos.list()", "session.current()"],
     },
+    ancestor: { keys: ["session"], labels: ["todos route"] },
   });
 } finally {
   await launchBrowser?.close();

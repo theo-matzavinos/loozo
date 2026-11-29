@@ -753,6 +753,8 @@ export default class Todos {
 }
 ```
 
+A parent route's handle works below it too: `injectRoute()` binds its route from the component's `ActivatedRoute` when that's the route's record or one below it ([the router's lookup](../angular-router/README.md#reading-inputs-and-navigating)). So a component that the pages of `schedule/new/$kind` and `schedule/$itemId` both render calls `injectRoute()` from `routes/schedule/route.generated` and gets `schedule`'s `remote`, with `schedule`'s namespaces and its ancestors', even when `schedule` has no page of its own. Members are built in the calling component's injector, so what a route between `schedule` and that component provides in its `.providers()` is what they use: its own `HttpClient` (`provideHttpClient(…)` with that route's interceptors) for `remote`'s queries and mutations (streams use `fetch` and channels a `WebSocket`, as their sections say), its `QueryClient` for `queries`. An interceptor alone, without the route's own `HttpClient`, doesn't apply, since Angular builds the interceptor chain where the `HttpClient` is provided.
+
 Every query and mutation call returns a promise; [streams](#calling-streams) return an async iterable and [channels](#calling-channels) an open channel, and both can be followed as signals with [`connect()`](#following-streams-and-channels-with-connect). Procedures with input take the input first and options second; procedures without input take only options:
 
 ```ts
@@ -1165,7 +1167,7 @@ The specs below run in this package's CI against the [snippets app](snippets/), 
 
 ### Testing components and resolvers
 
-A route's client needs only `HttpClient`: a query or mutation is a `POST /_rpc/<namespace>/<procedure>` with the body `{ "input": … }`, `null` for a procedure without input. So Angular's HTTP testing providers work, and `HttpTestingController` answers the calls. `injectRoute()` needs its route's activated record, so test a page, or a component inside one, through the router: navigate with `RouterTestingHarness` over the generated routes, answer the resolver's calls, then use the page's `route.remote` or the component it rendered:
+A route's client needs only `HttpClient`: a query or mutation is a `POST /_rpc/<namespace>/<procedure>` with the body `{ "input": … }`, `null` for a procedure without input. So Angular's HTTP testing providers work, and `HttpTestingController` answers the calls. `injectRoute()` needs its route's record at or above the component's `ActivatedRoute`, so test a page, or a component inside one, through the router: navigate with `RouterTestingHarness` over the generated routes, answer the resolver's calls, then use the page's `route.remote` or the component it rendered:
 
 [src/routes/todos/todo-item.spec.ts](snippets/src/routes/todos/todo-item.spec.ts)
 
