@@ -51,13 +51,7 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--text);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    "Helvetica Neue",
-    sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -768,11 +762,15 @@ h4 {
   color: var(--text);
 }
 
-/* Weight, not only color, marks it: forced colors replace both colors with the same one. */
+/*
+ * An underline, not only color, marks it: forced colors replace both colors with the same one.
+ * It keeps the entry's size: above 75rem a weight takes its place, but under it the list sits in
+ * the flow above the headings, where a heavier entry that wraps would move them and unmark itself.
+ */
 .toc-list a[aria-current] {
   border-left-color: var(--link);
   color: var(--link);
-  font-weight: 600;
+  text-decoration: underline;
 }
 
 .toc-list .nested a {
@@ -824,6 +822,12 @@ h4 {
   .toc-list {
     display: block;
     margin: 0;
+  }
+
+  /* In the sticky column the list's size moves no heading, so the weight marks it here. */
+  .toc-list a[aria-current] {
+    font-weight: 600;
+    text-decoration: none;
   }
 }
 

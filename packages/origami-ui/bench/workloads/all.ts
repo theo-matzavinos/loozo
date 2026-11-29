@@ -34,6 +34,7 @@ import { Workload as QueryField } from "./query-field";
 import { Workload as Pagination } from "./pagination";
 import { Workload as Menubar } from "./menubar";
 import { Workload as Stepper } from "./stepper";
+import { Workload as Toc } from "./toc";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -75,6 +76,7 @@ import { Workload as Utils } from "./utils";
     Pagination,
     Menubar,
     Stepper,
+    Toc,
     Utils,
   ],
   template: `
@@ -113,6 +115,7 @@ import { Workload as Utils } from "./utils";
     <bench-pagination />
     <bench-menubar />
     <bench-stepper />
+    <bench-toc />
     <bench-utils />
   `,
 })

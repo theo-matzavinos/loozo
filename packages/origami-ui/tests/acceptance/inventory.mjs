@@ -370,6 +370,7 @@ export const inventory = {
     "OrigamiStepperNext",
     "OrigamiStepperPrevious",
   ],
+  toc: ["OrigamiToc", "OrigamiTocState", "OrigamiTocLink", "OrigamiTocLinkOptions"],
 };
 
 export const typeOnly = new Set([

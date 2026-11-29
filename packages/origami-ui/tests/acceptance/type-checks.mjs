@@ -150,6 +150,8 @@ import { OrigamiAvatarImageOptions, type OrigamiAvatarState, type OrigamiAvatarS
 import { OrigamiScrollAreaOptions, OrigamiScrollAreaScrollbarOptions, type OrigamiScrollAreaState, type OrigamiScrollAreaOrientation } from '@loozo/origami-ui/scroll-area';
 import { OrigamiMeterOptions, type OrigamiMeterState } from '@loozo/origami-ui/meter';
 import { OrigamiPaginationOptions, OrigamiPaginationItemOptions, type OrigamiPaginationState, type OrigamiPaginationRecord } from '@loozo/origami-ui/pagination';
+import { OrigamiTocLinkOptions, type OrigamiTocState } from '@loozo/origami-ui/toc';
+import * as tocEntry from '@loozo/origami-ui/toc';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -768,6 +770,25 @@ void stepperIndex;
 void stepperHasNext;
 void stepComplete;
 void stepReachable;
+// Positive: whole table of contents link factories, with a plain or computed heading.
+OrigamiTocLinkOptions.provideFactory(() => ({heading: signal('install')}));
+OrigamiTocLinkOptions.provideFactory(() => ({heading: computed(() => 'install')}));
+// @ts-expect-error a table of contents link factory must supply heading
+OrigamiTocLinkOptions.provideFactory(() => ({}));
+// @ts-expect-error a table of contents link heading is a string, never a number
+OrigamiTocLinkOptions.provideFactory(() => ({heading: signal(1)}));
+// @ts-expect-error a table of contents link heading is never null
+OrigamiTocLinkOptions.provideFactory(() => ({heading: signal<string | null>(null)}));
+declare const tocState: OrigamiTocState;
+// @ts-expect-error table of contents State current is readonly
+tocState.current.set('install');
+const tocCurrent: string | null = tocState.current();
+// @ts-expect-error table of contents State current is null above the first heading
+const tocCurrentString: string = tocState.current();
+// @ts-expect-error the table of contents root has no inputs, so no Options token
+void tocEntry.OrigamiTocOptions;
+void tocCurrent;
+void tocCurrentString;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1263,6 +1284,9 @@ abstract class AbstractStepperTrigger {
   abstract readonly id: Signal<string>;
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 }
+abstract class AbstractTocLink {
+  abstract readonly heading: Signal<string>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1392,6 +1416,8 @@ export const providers: Provider[] = [
   OrigamiStepperOptions.provideExisting(() => AbstractStepper),
   OrigamiStepperStepOptions.provideExisting(() => AbstractStepperStep),
   OrigamiStepperTriggerOptions.provideExisting(() => AbstractStepperTrigger),
+  OrigamiTocLinkOptions.provideFactory(() => ({heading: signal('install')})),
+  OrigamiTocLinkOptions.provideExisting(() => AbstractTocLink),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1817,6 +1843,32 @@ import { OrigamiStepper, OrigamiStepperStep, OrigamiStepperTrigger, OrigamiStepp
   textOutput(value: string | null): void { void value; }
   numberOutput(value: number): void { void value; }
   observeState(state: OrigamiStepperState): void { void state; }`,
+  },
+  toc: {
+    imports: `import { OrigamiToc, OrigamiTocLink, OrigamiTocState } from "@loozo/origami-ui/toc";`,
+    directives: "OrigamiToc, OrigamiTocLink",
+    members: `
+  readonly heading = signal("install");
+  readonly maybe = signal<string | undefined>("install");
+  readonly count = signal(1);
+  textOutput(value: string | null): void { void value; }
+  observeState(state: OrigamiTocState): void { void state; }`,
+  },
+  "toc-link-exposed": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiToc, OrigamiTocLink } from "@loozo/origami-ui/toc";
+@Directive({ selector: "a[appTocEntry]", hostDirectives: [{ directive: OrigamiTocLink, inputs: ["ogTocLink"] }] })
+export class AppTocEntry {}`,
+    directives: "OrigamiToc, AppTocEntry",
+    members: "",
+  },
+  "toc-link-composer": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiToc, OrigamiTocLink } from "@loozo/origami-ui/toc";
+@Directive({ selector: "a[appTocEntry]", hostDirectives: [OrigamiTocLink] })
+export class AppTocEntry {}`,
+    directives: "OrigamiToc, AppTocEntry",
+    members: "",
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -3158,6 +3210,67 @@ const templates = [
       code: -992019,
       span: "OrigamiPaginationItem",
       message: /Required input 'page' from host directive OrigamiPaginationItem must be exposed/,
+      inImports: true,
+    },
+  },
+  {
+    name: "toc-positive",
+    family: "toc",
+    template: `<nav ogToc #toc="ogToc" aria-label="On this page"><a ogTocLink="install" href="#install">Install</a><a [ogTocLink]="heading()" [href]="'#' + heading()">Dynamic</a><span (click)="textOutput(toc.state.current()); observeState(toc.state)"></span></nav>`,
+  },
+  {
+    name: "toc-link-exposed-positive",
+    family: "toc-link-exposed",
+    template: `<nav ogToc><a appTocEntry ogTocLink="install" href="#install">Install</a></nav>`,
+  },
+  {
+    name: "toc-link-missing",
+    family: "toc-link-exposed",
+    template: `<nav ogToc><a appTocEntry href="#install">Install</a></nav>`,
+    expected: {
+      code: -998008,
+      span: "a",
+      message: /Required input 'ogTocLink' from directive OrigamiTocLink must be specified/,
+    },
+  },
+  {
+    name: "toc-link-null",
+    family: "toc",
+    template: `<nav ogToc><a [ogTocLink]="null">Install</a></nav>`,
+    expected: {
+      code: 2322,
+      span: "ogTocLink",
+      message: /null.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "toc-link-undefined",
+    family: "toc",
+    template: `<nav ogToc><a [ogTocLink]="maybe()">Install</a></nav>`,
+    expected: {
+      code: 2322,
+      span: "ogTocLink",
+      message: /undefined.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "toc-link-number",
+    family: "toc",
+    template: `<nav ogToc><a [ogTocLink]="count()">Install</a></nav>`,
+    expected: {
+      code: 2322,
+      span: "ogTocLink",
+      message: /number.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "toc-link-composer-unexposed",
+    family: "toc-link-composer",
+    template: `<nav ogToc><a appTocEntry href="#install">Install</a></nav>`,
+    expected: {
+      code: -992019,
+      span: "OrigamiTocLink",
+      message: /Required input 'ogTocLink' from host directive OrigamiTocLink must be exposed/,
       inImports: true,
     },
   },

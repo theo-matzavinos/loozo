@@ -51,12 +51,13 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // HTML (PG2), its click held before hydration (PG11), its step replayed against a page that changed
 // while its block was dehydrated (PG12) and its link activated before its block hydrates (PG13),
 // the Menubar's server HTML (MB2), its replaced Options after hydration (MB5), its split
-// boundaries (MB16) and its replayed trigger click (MB26), and the Stepper's server HTML
-// (SP2), its clicks before hydration (SP18) and its Trigger in a dehydrated block (SP19), check what
-// hydration keeps, so they run there too.
+// boundaries (MB16) and its replayed trigger click (MB26), the Stepper's server HTML (SP2), its
+// clicks before hydration (SP18) and its Trigger in a dehydrated block (SP19), and the table of
+// contents' server HTML and hydration (TC2) and its split hydrate boundaries with fragment clicks
+// held before hydration (TC11), check what hydration keeps, so they run there too.
 const presenceSpecs = /\b(?:core|composition|popover|tooltip|lifetimes|hydration)\.spec\.ts\b/;
 const hydrationAndErrorCases =
-  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12)\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b/;
+  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12)\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b/;
 
 let browsers = browserNames;
 

@@ -238,6 +238,14 @@ export const routes: Routes = [
       import("./fixtures/pagination-block.js").then((module) => module.PaginationBlockFixture),
   },
   {
+    path: "toc",
+    loadComponent: () => import("./fixtures/toc-deferred.js").then((module) => module.TocDeferred),
+  },
+  {
+    path: "toc-block",
+    loadComponent: () => import("./fixtures/toc-block.js").then((module) => module.TocBlockFixture),
+  },
+  {
     path: "query-field",
     loadComponent: () =>
       import("./fixtures/query-field-deferred.js").then((module) => module.QueryFieldDeferred),
