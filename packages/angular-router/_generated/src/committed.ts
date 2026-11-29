@@ -4,7 +4,11 @@ import {
   type ActivatedRouteSnapshot,
   type Navigation,
   type Router,
+  type UrlTree,
 } from "@angular/router";
+
+/** Each successful navigation's serialized final URL, so its readers serialize it once. */
+const successUrls = new WeakMap<Navigation, { readonly tree: UrlTree; readonly url: string }>();
 
 /**
  * The live primary chain, root first, when it is the committed tree; otherwise undefined.
@@ -43,11 +47,33 @@ export function committedChain(
     return live;
   }
 
-  if (success?.finalUrl && router.serializeUrl(success.finalUrl) === state.snapshot.url) {
+  if (success?.finalUrl && successUrl(router, success, success.finalUrl) === state.snapshot.url) {
     return live;
   }
 
   return undefined;
+}
+
+/**
+ * The navigation's final URL serialized, computed once per navigation and tree.
+ *
+ * @remarks
+ * Angular reassigns a navigation's finalUrl while it runs, so the cached string counts
+ * only while finalUrl is still the tree it was computed from.
+ */
+function successUrl(router: Router, success: Navigation, tree: UrlTree): string {
+  const cached = successUrls.get(success);
+  const isSameTree = cached?.tree === tree;
+
+  if (isSameTree) {
+    return cached.url;
+  }
+
+  const url = router.serializeUrl(tree);
+
+  successUrls.set(success, { tree, url });
+
+  return url;
 }
 
 function primaryChild<Node extends { readonly outlet: string }>(

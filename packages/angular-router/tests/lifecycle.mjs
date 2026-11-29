@@ -2178,7 +2178,7 @@ export default class Shell {
 await write(
   "src/active-proof.ts",
   `import { ApplicationRef, Injector, inject, provideEnvironmentInitializer, runInInjectionContext } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router, type UrlTree } from '@angular/router';
 import { injectActiveRoute } from '../generated/routes.generated.js';
 import {
   constructed, crashFirst, crashReader, describe, destinations, gatePending, holdTask, idle, openGate,
@@ -2248,6 +2248,62 @@ export const activeProofProvider = provideEnvironmentInitializer(() => {
       atEnd: shell.atEnd,
       constructed: constructed.map(({ name, during, first, reader }) => ({ name, during, first, settled: describe(reader()) })),
     };
+  };
+
+  // Every reader reconciles in its own NavigationEnd listener, while the navigation is still
+  // current. Counts the serializations of the navigation's final URL from its start through
+  // a NavigationEnd listener registered after the shell's and the readers'.
+  (window as any).activeSerializeProof = async () => {
+    await until(() => router.lastSuccessfulNavigation() !== null && router.currentNavigation() === null, 'initial navigation');
+    await app.whenStable();
+
+    const readers = Array.from({ length: 5 }, () => reader());
+    const commits: { url: string; current: boolean; serialized: number; read: unknown[] }[] = [];
+    const serializeUrl = router.serializeUrl;
+    let serializing: UrlTree[] = [];
+
+    for (const { read } of readers) {
+      read();
+    }
+
+    const listener = router.events.subscribe((event) => {
+      if (!(event instanceof NavigationEnd)) {
+        return;
+      }
+
+      const finalUrl = router.lastSuccessfulNavigation()!.finalUrl;
+      const serialized = serializing.filter((url) => url === finalUrl).length;
+
+      router.serializeUrl = serializeUrl;
+      commits.push({
+        url: event.urlAfterRedirects,
+        current: router.currentNavigation() !== null,
+        serialized,
+        read: readers.map(({ read }) => describe(read())),
+      });
+    });
+
+    for (const url of ['/goods/1', '/crews/8/tasks/9']) {
+      serializing = [];
+      router.serializeUrl = (tree) => {
+        serializing.push(tree);
+
+        return serializeUrl.call(router, tree);
+      };
+
+      const navigated = await router.navigateByUrl(url);
+
+      check(navigated, 'navigated ' + url);
+      await app.whenStable();
+    }
+
+    listener.unsubscribe();
+
+    for (const { destroy } of readers) {
+      destroy();
+    }
+
+    return commits;
   };
 
   (window as any).activeProof = async () => {
@@ -3013,6 +3069,7 @@ try {
   for (const [name, path, proof] of [
     ["shell", "crews/7", "activeProof"],
     ["direct", "crews/7/tasks/9", "activeDirectProof"],
+    ["serialize", "crews/7", "activeSerializeProof"],
   ]) {
     const page = await browser.newPage();
 
@@ -3357,7 +3414,7 @@ try {
     chain: ["crew", "task"],
   });
   const crew = (crewId) => ({ route: "crew", params: { crewId }, chain: ["crew"] });
-  const { shell, direct } = active;
+  const { shell, direct, serialize } = active;
 
   // Each settled step: the deepest route and an ancestor's params, one emission when the
   // deepest handle changes, and the same values for a NavigationEnd listener registered
@@ -3490,6 +3547,18 @@ try {
   assert.deepEqual(shell.failSeen, [
     [8, { crewId: 7, taskId: 9 }],
     [undefined, { goodId: 3 }],
+  ]);
+
+  // The shell's reader and five more reconcile at each NavigationEnd, while the navigation is
+  // still current, and serialize its final URL once between them.
+  assert.deepEqual(serialize, [
+    {
+      url: "/goods/1",
+      current: true,
+      serialized: 1,
+      read: Array(5).fill({ route: "good", params: { goodId: 1 }, chain: ["good"] }),
+    },
+    { url: "/crews/8/tasks/9", current: true, serialized: 1, read: Array(5).fill(task(8, 9)) },
   ]);
 
   // A direct load: the shell reads undefined before the initial navigation, the parent page's
