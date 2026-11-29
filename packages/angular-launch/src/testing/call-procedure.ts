@@ -67,9 +67,11 @@ export type CallProcedureOptions<Route, Value> = {
    */
   readonly context: RootContext<Route>;
   /**
-   * The request stages, middleware and the handler receive as `request`, and whose signal
-   * they receive as `signal`. Defaults to a `POST` to
-   * `http://localhost/_rpc/<namespace>/<procedure>`.
+   * The request stages, middleware and the handler receive as `request` (a clone of it),
+   * and whose signal they receive as `signal`. Defaults to a `POST` to
+   * `http://localhost/_rpc/<namespace>/<procedure>` without a body. A body you give it
+   * starts unread and the callbacks share it, so the first read uses it up; over HTTP
+   * it's already read.
    */
   readonly request?: Request;
 } & InputOption<Value>;
@@ -166,9 +168,13 @@ export type ProcedureCall<Value> =
  * what that stage provides. The root route is the first route of the chain that uses a
  * Launch step.
  *
- * The call isn't an HTTP request: there's no host, origin, method or content-type check,
- * no `createRequestScope` and no server rendering. Test those through the generated
- * `handleRequest`.
+ * The call isn't an HTTP request: there's no host, origin, method or content-type check
+ * and no server rendering. Test the checks through the generated `handleRequest`, and
+ * rendering through the generated `createRequestScope` and Angular. The scope's request is
+ * a clone of `options.request`, or of the default `POST`, which has no body. Launch doesn't
+ * read a supplied body (the envelope is built from `input`): it starts unread and the
+ * callbacks share it, so the first read uses it up. Over HTTP they get the body already
+ * read.
  *
  * Every outcome settles to a value: a result, an error, a redirect or a not-found. An
  * unexpected failure settles to `INTERNAL`, logged with `console.error` as the server logs
@@ -194,8 +200,9 @@ export type ProcedureCall<Value> =
  * @param options - The root context, the input and the request.
  * @returns How the call settled, with the cookies and headers it set.
  * @throws TypeError for a route Launch's `defineRoute` didn't make, a namespace the route
- * doesn't declare, an unknown procedure, a stream or a channel. Rejects when
- * `options.request`'s body was already read.
+ * doesn't declare, an unknown procedure, a stream or a channel. Rejects when the runtime
+ * can't clone `options.request`: on Node and Deno, when its body is disturbed (read from
+ * or cancelled) or locked.
  */
 export async function callProcedure<
   Route extends AnyRoute,

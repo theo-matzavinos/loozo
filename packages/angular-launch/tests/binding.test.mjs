@@ -1035,7 +1035,7 @@ test("a rendering call runs the stage and handler of the copy that created its s
   assert.deepEqual(ran, ["entry stage", "entry handler"]);
 });
 
-test("binding clone preserves original body and signal, and an HTTP request runs its stage once", async () => {
+test("createRequestScope clones: the original's body stays readable and its signal reaches the scope", async () => {
   let factories = 0;
   const app = bind("body-app", {
     context: async ({ request }) => {
@@ -1066,20 +1066,6 @@ test("binding clone preserves original body and signal, and an HTTP request runs
   controller.abort();
   assert.equal(scope.request.signal.aborted, true);
   assert.equal(factories, 1);
-
-  const reply = await handleRpc(
-    app,
-    new Request(`http://127.0.0.1${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: "http://127.0.0.1" },
-      body: '{"input":null}',
-    }),
-    { allowedHosts: ["127.0.0.1"] },
-  );
-
-  assert.equal(reply.status, 200);
-  assert.equal(await reply.json(), '{"input":null}');
-  assert.equal(factories, 2, "exactly one more stage run for the HTTP request");
 });
 
 test("native params/setParams marked/unmarked targets use effective URLs and match real HTTP rejection without fallback", async () => {

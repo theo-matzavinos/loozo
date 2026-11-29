@@ -407,6 +407,49 @@ test("a custom request's headers and signal reach the stages, middleware and the
   ]);
 });
 
+test("a supplied body stays unread for the callbacks, apart from the test's own request", async () => {
+  const request = new Request("http://localhost/todos", { method: "POST", body: "payload" });
+  const root = defineRoute("", {}).context(() => ({}));
+  const route = defineRoute("todos", { parent: root })
+    .context(async ({ request }) => {
+      const staged = await request.clone().text();
+
+      return { staged };
+    })
+    .remote(({ mutation }) => ({
+      todos: {
+        add: mutation({
+          input: idSchema,
+          handler: async ({ context, input, request }) => {
+            const handled = await request.text();
+
+            return { staged: context.staged, handled, input };
+          },
+        }),
+      },
+    }));
+
+  const call = await callProcedure(route, "todos", "add", {
+    context: {},
+    input: { id: "2" },
+    request,
+  });
+  const own = await request.text();
+
+  assert.deepEqual(call.result, { staged: "payload", handled: "payload", input: { id: "2" } });
+  assert.equal(own, "payload");
+});
+
+test("a request whose body was already read rejects the call", async () => {
+  const request = new Request("http://localhost/todos", { method: "POST", body: "payload" });
+  const route = defineRoute("", {}).remote(({ query }) => ({
+    todos: { list: query({ handler: () => null }) },
+  }));
+
+  await request.text();
+  await assert.rejects(callProcedure(route, "todos", "list", { context: {}, request }), TypeError);
+});
+
 test("the default request is a POST to the procedure's path", async () => {
   const route = defineRoute("", {}).remote(({ query }) => ({
     todos: { list: query({ handler: ({ request }) => `${request.method} ${request.url}` }) },

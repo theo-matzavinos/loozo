@@ -246,7 +246,8 @@ export interface StageArgs<ContextValue> {
   readonly context: Readonly<ContextValue>;
   /**
    * The request scope's request: the scope's copy of the RPC HTTP request or of the page
-   * request, or, when Angular prerenders a page, a cookie-less `GET` of its URL.
+   * request, or, when Angular prerenders a page, a cookie-less `GET` of its URL. Over HTTP
+   * its body was already read: read its URL, method and headers, not its body.
    */
   readonly request: Request;
   /**
@@ -280,7 +281,9 @@ export interface CallArgs<ContextValue, Input> {
   /**
    * The live request the call runs in, bound to its request scope: the scope's copy of
    * the RPC HTTP request, or, during server rendering, the page request given to Angular.
-   * When Angular prerenders a page, it's a cookie-less `GET` of the page's URL.
+   * When Angular prerenders a page, it's a cookie-less `GET` of the page's URL. Over HTTP
+   * its body was already read: procedure middleware and the handler get the call's
+   * validated input as `input`.
    */
   readonly request: Request;
   /**
