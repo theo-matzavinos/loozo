@@ -73,6 +73,7 @@ for (const directory of [
   "meter/src",
   "query-field/src",
   "pagination/src",
+  "menubar/src",
 ]) {
   await collect(directory);
 }
@@ -164,6 +165,9 @@ const directiveDefaults = {
   "OrigamiToolbarMenuTrigger.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiToolbarMenuTrigger.disabled": ["false", /\bfalse\b/i],
   "OrigamiToolbarMenuTrigger.focusableWhenDisabled": ["false", /\bfalse\b/i],
+  "OrigamiMenubarTrigger.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiMenubarTrigger.disabled": ["false", /\bfalse\b/i],
+  "OrigamiMenubarTrigger.focusableWhenDisabled": ["false", /\bfalse\b/i],
   "OrigamiRadioGroup.value": ["null", /\bnull\b/i],
   "OrigamiRadioGroup.disabled": ["false", /\bfalse\b/i],
   "OrigamiRadioGroupItem.value": ["required", /required/i],

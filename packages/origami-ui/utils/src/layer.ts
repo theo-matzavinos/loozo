@@ -129,10 +129,11 @@ export class ɵOrigamiLayer {
    * tree: runs `focus`, the one focus move, then, while the branch captured before it is still
    * current and its owner requested open, writes every requested-open member closed, descendants
    * before ancestor, as an accepted dismissal does. Nothing vetoes it and nothing restores focus
-   * afterwards.
+   * afterwards. `proceed`, when given, is asked before each remaining write: false stops the close
+   * there, leaving the members not yet written open, as a menubar's cancelled switch needs.
    */
-  closeBranch(focus: () => void): void {
-    this.#layers.closeBranch(this.captureBranch(), focus);
+  closeBranch(focus: () => void, proceed?: () => boolean): void {
+    this.#layers.closeBranch(this.captureBranch(), focus, proceed);
   }
 
   /**
@@ -776,7 +777,7 @@ export class ɵOrigamiLayers {
   }
 
   /** See `ɵOrigamiLayer.closeBranch`. */
-  closeBranch(branch: Branch, focus: () => void): void {
+  closeBranch(branch: Branch, focus: () => void, proceed?: () => boolean): void {
     focus();
 
     // Focus handlers ran inside: one may have closed, changed or destroyed a member.
@@ -784,17 +785,22 @@ export class ɵOrigamiLayers {
       return;
     }
 
-    this.#close(branch);
+    this.#close(branch, proceed);
   }
 
   /**
    * Writes every requested-open member of `branch` closed, descendants before ancestor, while it
-   * stays the one captured; false once a listener changed it or kept a member open.
+   * stays the one captured; false once a listener changed it or kept a member open, or `proceed`
+   * returns false before a write.
    */
-  #close(branch: Branch): boolean {
+  #close(branch: Branch, proceed: () => boolean = () => true): boolean {
     // The snapshot is already postorder: descendants before ancestor.
     for (const member of branch.members) {
       if (!this.#fresh(branch)) {
+        return false;
+      }
+
+      if (member.intent.open && !proceed()) {
         return false;
       }
 

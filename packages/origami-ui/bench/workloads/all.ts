@@ -32,6 +32,7 @@ import { Workload as ScrollArea } from "./scroll-area";
 import { Workload as Meter } from "./meter";
 import { Workload as QueryField } from "./query-field";
 import { Workload as Pagination } from "./pagination";
+import { Workload as Menubar } from "./menubar";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -71,6 +72,7 @@ import { Workload as Utils } from "./utils";
     Meter,
     QueryField,
     Pagination,
+    Menubar,
     Utils,
   ],
   template: `
@@ -107,6 +109,7 @@ import { Workload as Utils } from "./utils";
     <bench-meter />
     <bench-query-field />
     <bench-pagination />
+    <bench-menubar />
     <bench-utils />
   `,
 })

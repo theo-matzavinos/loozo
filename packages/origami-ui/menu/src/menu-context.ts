@@ -14,6 +14,7 @@ import {
 import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
 import { injectDeferred, ɵOrigamiLayer, ɵflatTreeContains } from "@loozo/origami-ui/utils";
+import type { ɵOrigamiMenuBarLink, ɵOrigamiMenuRoot } from "./menu-root";
 
 /** Where opening puts focus: the first or the last item. */
 export type MenuEdge = "first" | "last";
@@ -29,6 +30,9 @@ export type MenuEntry = { readonly edge: MenuEdge; readonly intent: MenuIntent }
 
 /** A user's opening while its `open` write runs: a focus move elsewhere during the write cancels it. */
 type Opening = { cancelled: boolean };
+
+/** A root Menu's link to a menubar: the bar and the root's handle it passes back. */
+export type MenuBarLink = { readonly bar: ɵOrigamiMenuBarLink; readonly root: ɵOrigamiMenuRoot };
 
 /** A Sub's open decision and the parent's open decision it holds under. */
 type Bound = { readonly intent: MenuIntent; readonly under: MenuIntent };
@@ -92,6 +96,8 @@ export class MenuContext {
   /** The last request; `entry` tells whether it's still pending. */
   readonly #requested = signal<MenuEntry | null>(null);
   #destroyed = false;
+  /** The menubar a root Menu is linked to by its `ogMenubarTrigger`, null for every other menu. */
+  #bar: MenuBarLink | null = null;
   /** Whether the keyboard was used since the pointer last moved; hover then doesn't move focus. */
   #keyboard = false;
   /** A `focusin`, read at the focused element itself, not the shadow host the document sees. */
@@ -264,9 +270,10 @@ export class MenuContext {
   /**
    * A user's request from the Trigger's keys, which has applied its own disabled policy: opens
    * the menu if it's closed and makes `edge` the pending entry under the resulting open decision,
-   * replacing any other.
+   * replacing any other; null makes none, so focus stays on the Trigger. A menubar runs it through
+   * `ɵOrigamiMenuRoot` with the same transaction.
    */
-  enter(edge: MenuEdge): void {
+  enter(edge: MenuEdge | null): void {
     this.#open(edge);
   }
 
@@ -285,6 +292,11 @@ export class MenuContext {
    * and reopens it keeps the opening, whose request then belongs to the reopened menu. A sibling
    * whose `openChange` listener reopens it while it closes is the newest decision: the opening ends
    * before its write.
+   *
+   * A root linked to a menubar lets the bar close its other open menus inside the transaction, after
+   * the focus watch starts and before the write: a focus move elsewhere, the menu's destruction or a
+   * listener's write of its `open` meanwhile ends the opening without writing, as does the bar's
+   * refusal or the root becoming disabled.
    */
   #open(edge: MenuEdge | null): void {
     if (this.#destroyed || this.disabled()) {
@@ -308,10 +320,23 @@ export class MenuContext {
     }
 
     const opening: Opening = { cancelled: false };
+    const bar = this.#bar;
 
     this.#openings.add(opening);
 
     try {
+      if (bar !== null) {
+        const decision = untracked(this.#intent);
+        const live = (): boolean => {
+          return !opening.cancelled && !this.#destroyed && untracked(this.#intent) === decision;
+        };
+        const admitted = bar.bar.opening(bar.root, live);
+
+        if (!admitted || !live() || untracked(this.disabled)) {
+          return;
+        }
+      }
+
       root.open.set(true);
     } finally {
       this.#openings.delete(opening);
@@ -391,7 +416,7 @@ export class MenuContext {
 
     const root = this.#outermost();
 
-    root.#closeTree();
+    root.closeTree();
 
     // Focus handlers run inside focus() and `openChange` listeners inside the writes: once one has
     // destroyed the menu, its `open` may be a replacement's, so nothing was written and nothing is
@@ -403,19 +428,73 @@ export class MenuContext {
 
   /**
    * Tab or Shift+Tab from inside the menu or a submenu: focuses the root Menu's Trigger and closes
-   * the whole tree, so the key's native move continues from the Trigger's place in the page.
+   * the whole tree, so the key's native move continues from the Trigger's place in the page. A root
+   * linked to a menubar then closes the bar's other open menus too.
    */
   exit(): void {
-    if (!this.#destroyed) {
-      this.#outermost().#closeTree();
+    if (this.#destroyed) {
+      return;
+    }
+
+    const root = this.#outermost();
+    // Read before the close: a close listener that removes the root or its trigger clears the link,
+    // and the bar's other menus still close.
+    const bar = root.#bar;
+
+    root.closeTree();
+
+    // A root linked to a menubar leaves no menu of the bar open either.
+    if (bar !== null) {
+      bar.bar.exited(bar.root);
     }
   }
 
   /** A Sub's back arrow: focuses its sub-trigger and closes it with its own submenus. */
   back(): void {
     if (!this.#destroyed) {
-      this.#closeTree();
+      this.closeTree();
     }
+  }
+
+  /**
+   * An arrow in this menu's tree that Menu doesn't use, from Content's keydown: hands it to the
+   * menubar the root Menu is linked to, if any.
+   * @returns Whether a bar took it.
+   */
+  step(direction: "next" | "previous"): boolean {
+    const bar = this.#outermost().#bar;
+
+    if (bar === null) {
+      return false;
+    }
+
+    bar.bar.step(bar.root, direction);
+
+    return true;
+  }
+
+  /** Whether this is a root Menu linked to a menubar. */
+  linked(): boolean {
+    return this.#bar !== null;
+  }
+
+  /** Links a root Menu to a menubar until `destroyRef` ends; see `ɵOrigamiMenuRoot.link`. */
+  link(bar: MenuBarLink, destroyRef: DestroyRef): void {
+    if (destroyRef.destroyed) {
+      return;
+    }
+
+    this.#bar = bar;
+    destroyRef.onDestroy(() => {
+      if (this.#bar === bar) {
+        this.#bar = null;
+      }
+    });
+  }
+
+  /** The registered Trigger's element, null until it registers. */
+  triggerElement(): HTMLElement | null {
+    return untracked(this.#trigger)?.element ?? null;
   }
 
   /**
@@ -482,12 +561,16 @@ export class MenuContext {
   }
 
   /**
-   * Focuses this menu's Trigger, then closes it and its open Subs, descendants first, through the
-   * composed Popover's layer, which stops once a listener changed the tree.
+   * Runs `focus`, by default focusing this menu's Trigger, then closes it and its open Subs,
+   * descendants first, through the composed Popover's layer, which stops once a listener changed
+   * the tree or, before a write, `proceed` returns false.
    */
-  #closeTree(): void {
+  closeTree(
+    focus: () => void = () => untracked(this.#trigger)?.element.focus(),
+    proceed?: () => boolean,
+  ): void {
     if (!this.#destroyed) {
-      this.#layer.closeBranch(() => this.#trigger()?.element.focus());
+      this.#layer.closeBranch(focus, proceed);
     }
   }
 
@@ -539,19 +622,27 @@ export class MenuContext {
    * cancels the pending entry, or the one being requested, for good, even if focus comes back
    * before it would be fulfilled.
    */
+  /**
+   * Whether `target` is where this menu holds focus: the registered Trigger, or inside the
+   * registered Content in the flat tree. An opening's focus watch and a menubar's switch read it.
+   */
+  holds(target: EventTarget | null): boolean {
+    const trigger = untracked(this.#trigger);
+    const content = untracked(this.#content);
+
+    return (
+      target instanceof Node &&
+      (target === trigger?.element ||
+        (content !== null && ɵflatTreeContains(content.element, target)))
+    );
+  }
+
   #moved(target: EventTarget | null): void {
     if (this.#openings.size === 0 && untracked(this.entry) === null) {
       return;
     }
 
-    const trigger = untracked(this.#trigger);
-    const content = untracked(this.#content);
-    const held =
-      target instanceof Node &&
-      (target === trigger?.element ||
-        (content !== null && ɵflatTreeContains(content.element, target)));
-
-    if (!held) {
+    if (!this.holds(target)) {
       this.#requested.set(null);
 
       for (const opening of this.#openings) {

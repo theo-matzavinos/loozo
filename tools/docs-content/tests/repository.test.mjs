@@ -353,6 +353,7 @@ test("origami's empty root is left out and its secondary entry points list the p
     "@loozo/origami-ui/meter",
     "@loozo/origami-ui/query-field",
     "@loozo/origami-ui/pagination",
+    "@loozo/origami-ui/menubar",
     "@loozo/origami-ui/utils",
   ]);
   assert.deepEqual(names["@loozo/origami-ui/utils"], [
@@ -408,6 +409,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/meter"].length, 3);
   assert.equal(names["@loozo/origami-ui/query-field"].length, 16);
   assert.equal(names["@loozo/origami-ui/pagination"].length, 11);
+  assert.equal(names["@loozo/origami-ui/menubar"].length, 2);
   assert.deepEqual(origami.generatedApi, []);
 });
 
@@ -465,6 +467,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
     "meter:Meter",
     "query-field:Query field",
     "pagination:Pagination",
+    "menubar:Menubar",
     "utils:Utilities",
   ]);
 

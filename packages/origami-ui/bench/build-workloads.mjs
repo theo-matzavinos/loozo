@@ -11,6 +11,8 @@ import { exists } from "../../../tools/bench/process.mjs";
 export const companions = {
   // date-picker/README.md: "Inside the popup you author an ordinary ogCalendar"; the picker binds it.
   "date-picker": ["calendar"],
+  // menubar/README.md: "Each top-level item is an ordinary ogMenu whose Trigger is ogMenubarTrigger".
+  menubar: ["menu"],
 };
 
 const origami = "@loozo/origami-ui/";

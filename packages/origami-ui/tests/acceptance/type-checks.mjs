@@ -857,6 +857,8 @@ dateTimePickerState.value.set('2026-10-27T09:30');
 // Positive: whole Menu factories, with ordinary signals.
 OrigamiMenuOptions.provideFactory(() => ({open: signal(false), disabled: computed(() => false)}));
 OrigamiMenuTriggerOptions.provideFactory(() => ({id: signal('actions'), disabled: signal(false), focusableWhenDisabled: signal(false)}));
+// @ts-expect-error a Menu Trigger factory, also ogMenubarTrigger's, must supply focusableWhenDisabled
+OrigamiMenuTriggerOptions.provideFactory(() => ({id: signal('file'), disabled: signal(false)}));
 OrigamiMenuItemOptions.provideFactory(() => ({disabled: signal(false), label: signal<string | null>('Delete')}));
 OrigamiMenuLinkOptions.provideFactory(() => ({label: signal<string | null>(null)}));
 OrigamiMenuGroupLabelOptions.provideFactory(() => ({id: signal('sort-label')}));
@@ -1337,6 +1339,18 @@ export function deferredCollapsible(): () => OrigamiCollapsibleOptions { return 
 await writeFile(providerFile, providerSource);
 negativeEvidence.push(...(await verifyExpectedErrors(providerFile, providerSource)));
 
+// MB1: the Menu Trigger factory without `focusableWhenDisabled` fails for that member alone.
+const triggerFactoryCase = negativeEvidence.find((entry) =>
+  entry.assertion.includes("a Menu Trigger factory, also ogMenubarTrigger's"),
+);
+
+assert.ok(triggerFactoryCase, "MB1's Menu Trigger factory case is missing");
+assert.deepEqual(
+  triggerFactoryCase.diagnostics.map((diagnostic) => diagnostic.code),
+  [2741],
+  "MB1's Menu Trigger factory case must fail with TS2741 (missing focusableWhenDisabled)",
+);
+
 // Each negative template holds exactly one intended mismatch; a valid control per family
 // proves the same imports/members compile, so a missing package cannot pass as a negative.
 const families = {
@@ -1412,6 +1426,16 @@ import { OrigamiToggleGroupMultiple, OrigamiToggleGroupItem } from "@loozo/origa
   readonly wrongChecked = signal("pressed");
   readonly marks = signal<readonly string[]>([]);
   observeToggle(state: OrigamiToggleState): void { void state; }
+  observeMenu(state: OrigamiMenuState): void { void state; }
+  observeString(value: string): void { void value; }`,
+  },
+  menubar: {
+    imports: `import { OrigamiMenubar, OrigamiMenubarTrigger } from "@loozo/origami-ui/menubar";
+import { OrigamiMenu, OrigamiMenuContent, OrigamiMenuItem, OrigamiMenuState } from "@loozo/origami-ui/menu";`,
+    directives:
+      "OrigamiMenubar, OrigamiMenubarTrigger, OrigamiMenu, OrigamiMenuContent, OrigamiMenuItem",
+    members: `
+  readonly locked = signal(false);
   observeMenu(state: OrigamiMenuState): void { void state; }
   observeString(value: string): void { void value; }`,
   },
@@ -2053,6 +2077,31 @@ const templates = [
     name: "toolbar-menu-trigger-state",
     family: "toolbar",
     template: `<div ogToolbar aria-label="Editing"><div ogMenu><button ogToolbarMenuTrigger #more="ogToolbarMenuTrigger" (click)="observeString(more.state)">More</button></div></div>`,
+    expected: {
+      code: 2345,
+      span: "state",
+      message: /'OrigamiMenuState' is not assignable to parameter of type 'string'/,
+    },
+  },
+  {
+    name: "menubar-positive",
+    family: "menubar",
+    template: `<div ogMenubar #bar="ogMenubar" aria-label="Editor"><div ogMenu><button ogMenubarTrigger #file="ogMenubarTrigger" id="file" [disabled]="locked()" focusableWhenDisabled (click)="observeMenu(file.state)">File</button><div ogMenuContent><button ogMenuItem>New</button></div></div></div>`,
+  },
+  {
+    name: "menubar-trigger-id",
+    family: "menubar",
+    template: `<div ogMenubar aria-label="Editor"><div ogMenu><button ogMenubarTrigger [id]="4">File</button></div></div>`,
+    expected: {
+      code: 2322,
+      span: "id",
+      message: /Type 'number' is not assignable to type 'string'/,
+    },
+  },
+  {
+    name: "menubar-trigger-state",
+    family: "menubar",
+    template: `<div ogMenubar aria-label="Editor"><div ogMenu><button ogMenubarTrigger #file="ogMenubarTrigger" (click)="observeString(file.state)">File</button></div></div>`,
     expected: {
       code: 2345,
       span: "state",

@@ -225,6 +225,15 @@ export const routes: Routes = [
       import("./fixtures/query-field-split.js").then((module) => module.QueryFieldSplitFixture),
   },
   {
+    path: "menubar",
+    loadComponent: () => import("./fixtures/menubar.js").then((module) => module.MenubarFixture),
+  },
+  {
+    path: "menubar-split",
+    loadComponent: () =>
+      import("./fixtures/menubar-split.js").then((module) => module.MenubarSplitFixture),
+  },
+  {
     path: "toast-speech",
     loadComponent: () =>
       import("./fixtures/toast-speech.js").then((module) => module.ToastSpeechFixture),

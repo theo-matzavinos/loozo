@@ -101,6 +101,24 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
 
   assert.deepEqual(runtimeNames, valueNames.sort(), `${name} runtime exports`);
 
+  // The Menubar's internal surface is exact, in declarations and at runtime: the control its
+  // trigger composes, and Menu's handle and link class, all values.
+  const exactInternal = {
+    menubar: ["ɵOrigamiMenubarControl"],
+    menu: ["ɵOrigamiMenuBarLink", "ɵOrigamiMenuRoot"],
+  };
+
+  if (Object.hasOwn(exactInternal, entrypoint)) {
+    const expectedInternal = exactInternal[entrypoint];
+    const declared = actual.filter((symbol) => symbol.startsWith("ɵ")).sort();
+    const runtime = Object.keys(module)
+      .filter((symbol) => symbol.startsWith("ɵ"))
+      .sort();
+
+    assert.deepEqual(declared, expectedInternal, `${name} internal declaration exports`);
+    assert.deepEqual(runtime, expectedInternal, `${name} internal runtime exports`);
+  }
+
   for (const target of new Set([exports.types, exports.default, exports.import])) {
     if (typeof target !== "string") {
       continue;

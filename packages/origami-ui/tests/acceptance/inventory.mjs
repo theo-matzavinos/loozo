@@ -357,6 +357,7 @@ export const inventory = {
     "OrigamiPaginationNext",
     "OrigamiPaginationLast",
   ],
+  menubar: ["OrigamiMenubar", "OrigamiMenubarTrigger"],
 };
 
 export const typeOnly = new Set([
