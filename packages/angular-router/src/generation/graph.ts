@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { extname, resolve, sep } from "node:path";
+import { extname, resolve } from "node:path";
 
 /** How a module reference names its module. */
 export type ReferenceForm =
@@ -204,13 +204,19 @@ export class RuntimeGraph {
   readonly #program: ts.Program;
   readonly #options: ts.CompilerOptions;
   readonly #host: ts.ModuleResolutionHost;
+  readonly #inDependency: (file: string) => boolean;
   readonly #verbatim: boolean;
   readonly #edges = new Map<string, Edge[]>();
 
-  constructor(program: ts.Program, host: ts.ModuleResolutionHost) {
+  constructor(
+    program: ts.Program,
+    host: ts.ModuleResolutionHost,
+    inDependency: (file: string) => boolean,
+  ) {
     this.#program = program;
     this.#options = program.getCompilerOptions();
     this.#host = host;
+    this.#inDependency = inDependency;
     this.#verbatim = this.#options.verbatimModuleSyntax === true;
   }
 
@@ -265,7 +271,8 @@ export class RuntimeGraph {
 
   /**
    * A resolved module's application file and the implementation files it runs: the file
-   * itself, or a declaration's runtime siblings. Package entries are leaves.
+   * itself, or a declaration's runtime siblings. Package entries and files under
+   * node_modules, by `inDependency`, are leaves.
    */
   runs(resolved: ts.ResolvedModuleFull | undefined): {
     readonly name?: string;
@@ -279,7 +286,7 @@ export class RuntimeGraph {
     }
 
     // `.d.<ext>.ts` describes a non-JavaScript asset: a leaf, like a package entry.
-    if (name && !name.split(sep).includes("node_modules") && !/\.d\.[^.]+\.ts$/.test(name)) {
+    if (name && !this.#inDependency(name) && !/\.d\.[^.]+\.ts$/.test(name)) {
       const declaration = siblings.find(([extension]) => name.endsWith(extension));
 
       if (declaration) {

@@ -4853,21 +4853,41 @@ test(
   },
 );
 
+// TypeScript marks a relative import external only under node_modules' own spelling, so these
+// dependencies reached under NODE_MODULES must still be exempt from the application checks: the
+// source scan (a computed import), the path audit (a package linked in as pnpm does) and the
+// runtime walk (a declaration's runtime sibling, which would otherwise be walked as application
+// code and fail the import rule).
 test(
   "on a case-insensitive file system a dependency file named like a copy stays a dependency under another spelling",
   insensitive,
   async () => {
     const project = await copyProject();
 
+    await project.write("store/linked/index.ts", "export const linked = 1;\n");
+    await project.write("store/linked/runtime.d.ts", "export declare const runtime: number;\n");
+    await project.write(
+      "store/linked/runtime.js",
+      'import "../../src/routes/a/route.js";\nexport const runtime = 1;\n',
+    );
+    await symlink(
+      resolve(project.root, "store/linked"),
+      resolve(project.root, "node_modules/linked"),
+      "dir",
+    );
     await project.analyze(
       {
         a: 'import { defineRoute } from "@loozo/angular-router";\n\nexport default defineRoute("a", {});\n',
       },
       {
         files: {
-          "src/routes/node_modules/vendor/route.generated.ts": "export const vendor = 1;\n",
-          "src/app.ts":
-            'export { vendor } from "./routes/NODE_MODULES/vendor/ROUTE.generated.js";\n',
+          "src/routes/node_modules/vendor/route.generated.ts":
+            'export const vendor = 1;\nconst name = "./extra.js";\nexport const load = () => import(name);\n',
+          "src/app.ts": [
+            'export { vendor } from "./routes/NODE_MODULES/vendor/ROUTE.generated.js";',
+            'export { linked } from "../NODE_MODULES/linked/index.js";',
+            'export { runtime } from "../NODE_MODULES/linked/runtime.js";\n',
+          ].join("\n"),
         },
       },
     );
