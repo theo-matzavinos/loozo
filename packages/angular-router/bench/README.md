@@ -43,7 +43,7 @@ Sample names and defaults:
 
 - router: `generate=3,edits=3,build=1,ngc=3,tsc=1,boot=10,cold=10,warm=30,screens=30,commits=30`;
 - remembered: `generate=3,build=1,ngc=3,tsc=1,boot=10,cold=10,warm=30,screens=30,commits=30`;
-- Launch: `generate=3,build=1,ngc=3,tsc=1,ssr=1000,rpc=1000,large=100,starts=10` (`starts` counts trials of two fresh servers each).
+- Launch: `generate=3,build=1,ngc=3,tsc=1,ssr=1000,rpc=1000,large=100,starts=10,memory=30` (`starts` counts trials of two fresh servers each, `memory` recorded pairs; see [Server memory under a large RPC](#server-memory-under-a-large-rpc)).
 
 A name the workload doesn't have is a usage error.
 
@@ -135,7 +135,7 @@ Boundaries worth keeping in mind:
 
 ## Runtime
 
-The `runtime` phase runs last, at each route count, on the production build the `build` phase left. It's timing only, so `--deterministic` skips it, and it runs inside the bench's one gate lock: it launches Chromium through Playwright's library and the Launch server with Node, never through a `pnpm run` script. `conditions.runtime` in `results.json` restates the setup below.
+The `runtime` phase runs last, at each route count, on the production build the `build` phase left. It measures timings and, for Launch, the server's memory, neither deterministic, so `--deterministic` skips it, and it runs inside the bench's one gate lock: it launches Chromium through Playwright's library and the Launch server with Node, never through a `pnpm run` script. `conditions.runtime` in `results.json` restates the setup below.
 
 Router workload, in headless Chromium, one browser process per route count, against a static loopback server for `dist/proof/browser` (no caching, `index.html` for every path that isn't a `.js` or `.css` file):
 
@@ -164,7 +164,7 @@ Launch workload, against the built server `dist/proof/server/server.mjs` (the ex
 | `server.readyMs`                                   | Cold start: per trial (`starts`, 10), two fresh servers of the middleware build, each from just before `spawn` to its `LAUNCH_READY` line (20 samples). Node's own startup is included.                                                                                                                                                                                                                                                                                                                                                      |
 | `server.firstSsrMs`, `server.firstRpcMs`           | From the same `spawn` to the first response's body read in full: one server of each trial sends `GET /g0000/1` first, the other `POST /_rpc/g0000/read` (10 samples each). Before the first trial the runner starts its own `fetch` client against a throwaway loopback listener, so the first trial's SSR doesn't pay for it and no measured server gets an extra request. Each server stops and is joined after that request, also when it fails; `runtime.coldStarts` in `results.json` lists each process's PID, first request and exit. |
 
-The cold starts run first. Then the middleware server runs SSR, query, mutation, the large query and the large mutation, in that order; then it stops and the bare server runs SSR. RPC isn't measured without middleware. `runtime.largePayloadBytes` in `results.json` records the large query's response, the large mutation's request and its reply in UTF-8 bytes.
+The cold starts run first. Then the middleware server runs SSR, query, mutation, the large query and the large mutation, in that order; then it stops and the bare server runs SSR. RPC isn't measured without middleware. Last, a fresh middleware server started with `--expose-gc` takes the [memory pairs](#server-memory-under-a-large-rpc); no timed request runs on it. `runtime.largePayloadBytes` in `results.json` records the large query's response, the large mutation's request and its reply in UTF-8 bytes.
 
 A sample that fails fails the run; none is dropped. A request fails on a status other than 200, an answer without the expected marker or JSON (or, for the large endpoints, the size and rows above), or an answer that doesn't arrive in full within `--timeout`; a failed request stops the server it ran against. A navigation fails on a page error or when its cutoff isn't reached within `--timeout`, which is how a cancelled or failed navigation shows; the message lists each part of the cutoff and whether it held when the wait ended (the marker, the item count, the last item's binding or the `is(l5)` matches).
 
@@ -177,7 +177,7 @@ What these numbers are and aren't:
 - The screens measure whole-screen work: DOM, bindings, change detection scheduled by Angular, the links or readers, and the cutoff's own checks inside the interval (on l5, all 1,000 `is(l5)` reads). A screen minus the control is descriptive, not a per-link or per-reader API cost; a reader-side change smaller than the run's noise doesn't show.
 - Each screen leg mounts the screen's readers and the way back destroys them, so work that a fix saves across later commits, while the same readers stay mounted, doesn't show there; the [mounted-reader commits](#commits-under-mounted-readers) measure that.
 - The screens' templates are written out, so Angular's `@for` reconciliation isn't measured.
-- The large RPC rows measure the HTTP server path: loopback, Node's `fetch` and text decoding are included, Launch's Angular caller (`remote-client.ts`) and in-process SSR calls aren't, so a client-side JSON change doesn't show. They measure time, not allocation. The checks miss a same-length change to an unsampled row, or a field dropped from the warmup on while the response stays above 1 MB and the sampled rows hold; nothing in the fixture's serialization path produces either.
+- The large RPC rows measure the HTTP server path: loopback, Node's `fetch` and text decoding are included, Launch's Angular caller (`remote-client.ts`) and in-process SSR calls aren't, so a client-side JSON change doesn't show. They measure time; the [memory rows](#server-memory-under-a-large-rpc) measure what a large request holds. The checks miss a same-length change to an unsampled row, or a field dropped from the warmup on while the response stays above 1 MB and the sampled rows hold; nothing in the fixture's serialization path produces either.
 - A cold start is a fresh process, not a cold disk: the OS file cache is warm.
 - Chromium coarsens `performance.now()` to 0.1 ms, so a warm navigation of about 1.2 ms is a dozen ticks.
 - Another load profile can move the tails. Read the numbers next to the load averages recorded per phase.
@@ -204,6 +204,32 @@ What these rows are and aren't:
 - The cutoff watches only the last reader. The proof shows every reader reached the new page, but not that an earlier reader did so before the second CPU read; Angular refreshes the page's views in one pass, so on this fixture they do.
 - The rows move with host load more than the screens do (see [Budgets](#budgets)). A small router change shows only in a quiet, back-to-back before/after on one machine.
 - One fixture shape: a two-record active chain and a numeric search key. Active-reader cost grows with the committed chain's depth and the URL's size.
+
+### Server memory under a large RPC
+
+The last Launch measurement shows what a 1.0 MB request keeps alive while its handler runs, so a change to how Launch holds request bodies can be judged by bytes. A fresh middleware server of the same build is started with `node --expose-gc` after the bare server stops. After 20 discarded pairs, `memory` (30) pairs follow, each sequential at concurrency 1 over keep-alive loopback:
+
+1. `POST /_rpc/g0000/memory` with `{"input":null}` (14 B).
+2. `POST /_rpc/g0000/largeMemory` with the large mutation's 14,000 rows (1,006,980 B), validated by its schema; the answer also carries `count`, which must be 14,000.
+
+Each handler calls `memoryReading()` from `bench.server.ts`: two synchronous major GCs, a `setImmediate` turn, a third, then one `process.memoryUsage()` reading of `arrayBuffers` (backing stores, Node `Buffer`s included) and `heapUsed`, taken while its request, and the request scope Launch made for it, are still live. Every reading must be a non-negative safe integer. One GC isn't enough: in the measurements behind this design, single-GC deltas ranged from −326 B to 3,021,221 B, consistent with backing stores freed earlier still being counted.
+
+| Key                                | What it measures                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `memory.largeMutationBuffersBytes` | Median over the pairs of the large reading's `arrayBuffers` minus the small one's. |
+| `memory.largeMutationHeapBytes`    | Median over the pairs of the large reading's `heapUsed` minus the small one's.     |
+
+`runtime.memory` in `results.json` keeps `discardedPairs`, every recorded pair's small and large readings, and `medians` of those four absolute readings.
+
+What these rows are and aren't:
+
+- Process-wide deltas, not an attribution to any one object: they move with the request body Launch keeps, the parsed input the handler holds, transport buffering, and anything still alive during the small probe. Memory alive during both probes cancels in the deltas and shows only in the absolute medians.
+- On Node 24.21.0 the buffer row is byte-exact between pairs, processes and route counts. A throwaway build whose request scope didn't clone the body measured 0 B, so today's 1,006,966 B (the large body minus the small one) is the scope's cloned body branch on this Node. A Node or Undici upgrade can move it without a Launch change.
+- The heap row includes the parsed rows the handler holds and spreads by tens of kilobytes within one process. How much the absolute heap medians move between unchanged runs depends on the environment: on the laptop more than the paired row, in the bench container less ([Server memory results](#server-memory-results)).
+- Serial requests on a warm process: not memory under concurrency, allocation peaks, allocation churn or RSS.
+- Recorded, never budgeted: see [Budgets](#budgets).
+
+To judge a change: run the same command (the one under [Server memory results](#server-memory-results)), with a fresh `--out` each time, before and after it, in the same environment, and compare both rows and all four `runtime.memory.medians` every time, not only when a row moves. Before reading a shift in an absolute heap median as an effect, repeat the unchanged run at the same route count in the same environment and compare the shift with the spread between those unchanged runs. A change to how Launch keeps the body still owes its own check that the scope's request body stays readable.
 
 ### Runtime results
 
@@ -287,13 +313,39 @@ What it shows:
 - About a third of the active readers' extra cost lands before `NavigationEnd`: about 7.8 ms per commit, against about 0.9 ms for 1,000 route readers. Each active reader re-runs its committed-chain check, which serializes the successful URL, on every commit; route readers only take the router's events.
 - The rows were designed to show such a fix: in a prototype on the laptop, serializing the URL once per navigation instead of once per active reader cut the remembered workload's active-reader commit by about 24 ms CPU and 15 ms to `NavigationEnd`, beyond the run-to-run spread.
 
+### Server memory results
+
+Recorded 2026-11-29 at `c67e9a7` with this change's bench, in the bench container on the recording desktop ([Budgets](#budgets)), from 2 runs of this command, the default 30 memory pairs with the timing samples cut, which the memory phase doesn't depend on; one-minute load average 0.4 to 3.2 over the runs, 0.9 to 3.2 in their runtime phases; Node 24.21.0, Angular 22.3.0, router 0.1.0, Launch 0.1.0:
+
+```sh
+pnpm --dir packages/angular-router run bench -- --workload launch \
+  --samples generate=1,ngc=1,ssr=50,rpc=50,large=10,starts=1 --out /out/launch-1
+```
+
+The second run used `--out /out/launch-2`. Each cell is the lowest and highest of the 2 runs' medians.
+
+| Metric                                                | 100 routes            | 300 routes              | 1000 routes           |
+| ----------------------------------------------------- | --------------------- | ----------------------- | --------------------- |
+| Server memory: buffers, 1.0 MB mutation − small query | 1,006,966 B           | 1,006,966 B             | 1,006,966 B           |
+| Server memory: V8 heap, 1.0 MB mutation − small query | 4,411,404–4,411,412 B | 4,410,760–4,411,412 B   | 4,410,668–4,411,412 B |
+| Absolute, small query: `arrayBuffers`                 | 146,573 B             | 146,573 B               | 146,573 B             |
+| Absolute, large mutation: `arrayBuffers`              | 1,153,539 B           | 1,153,539 B             | 1,153,539 B           |
+| Absolute, small query: `heapUsed`                     | 10,870,440 B          | 11,090,816–11,090,840 B | 11,867,928 B          |
+| Absolute, large mutation: `heapUsed`                  | 15,281,120 B          | 15,501,496–15,501,520 B | 16,278,608 B          |
+
+What it shows:
+
+- The buffer row is the large body minus the small one (1,006,980 − 14 B) in every pair of both runs at every route count, and the absolute buffer readings are the same bytes on the laptop. In throwaway builds whose request scope didn't clone the body, it read 0 B (300 pairs at 10 and 100 routes on the laptop) and the heap row about 5 to 7 kB less: today the scope's unread cloned body branch keeps the whole request body alive in backing stores while the handler runs. They're the same chunks the original read, not a copy, so removing a byte copy wouldn't change the row.
+- The heap row is about 4.41 MB of process heap live in the large handler and not in the small one. The 14,000 parsed rows the handler holds are expected to be most of it, but no run isolates their size. It doesn't grow with the route count; across both runs its pairs spread from 4,404,672 B to 4,443,784 B.
+- The absolute heap grows by about 1 MB from 100 to 1,000 routes, with the server bundle. Between unchanged runs it moved by at most 24 B in these two container runs (less than the paired heap row, up to 744 B), but on the laptop by up to 7.4 to 7.7 kB between fresh processes at 100 routes and about 22 kB between two 10-route runs (more than the paired row). That spread is the environment's, so measure it there before reading an absolute heap shift as an effect.
+
 ## results.json
 
 The shape is the shared harness's ([results.json](../../../tools/bench/README.md#resultsjson)); scenarios are route counts. What the router adds:
 
 - `options`: the workload, poll interval and settle time next to the shared flags; `conditions`: each phase's setup, including the serve and build cache policies.
 - `machine.packages`: the router and Launch versions. `machine.environment` holds inherited `NG_*` variables and `NODE_OPTIONS`, which can change Angular's workers, type checking or output; run without them for comparable numbers.
-- `scenarios["<routes>"]`: besides `metrics`, `samples` and `load` (per phase: `generate`, `serve`, `build`, `ngc`, `tsc`, `bundle`, `runtime`), `routes`, `consumer`, `fixture` (declaration counts), `generated` (hash of first generation's files), `serve` (each title edit's timings, before/after hashes and generation passes, and each template edit's build time and generation passes), `tscDiagnostics`, `bundle` (totals plus a per-file manifest: path, initial or lazy, whether it holds the generated route tables, raw, gzip and Brotli bytes; for Launch also `server`, the server output's bytes and file count) and `runtime`: for the router workload the Chromium version, the cold link's destination, each bootstrap sample's `documentToBootstrapMs`, `screens`, the screens' first-visit proof, and `commits`, the commits under mounted readers' per-page proof and per-commit values ([Commits under mounted readers](#commits-under-mounted-readers)); for Launch the bare consumer's path and its build time, `coldStarts` (each process's trial, PID, first request and exit), `largePayloadBytes` and `largeWallMs`.
+- `scenarios["<routes>"]`: besides `metrics`, `samples` and `load` (per phase: `generate`, `serve`, `build`, `ngc`, `tsc`, `bundle`, `runtime`), `routes`, `consumer`, `fixture` (declaration counts), `generated` (hash of first generation's files), `serve` (each title edit's timings, before/after hashes and generation passes, and each template edit's build time and generation passes), `tscDiagnostics`, `bundle` (totals plus a per-file manifest: path, initial or lazy, whether it holds the generated route tables, raw, gzip and Brotli bytes; for Launch also `server`, the server output's bytes and file count) and `runtime`: for the router workload the Chromium version, the cold link's destination, each bootstrap sample's `documentToBootstrapMs`, `screens`, the screens' first-visit proof, and `commits`, the commits under mounted readers' per-page proof and per-commit values ([Commits under mounted readers](#commits-under-mounted-readers)); for Launch the bare consumer's path and its build time, `coldStarts` (each process's trial, PID, first request and exit), `largePayloadBytes`, `largeWallMs` and `memory` (its discarded pair count, every recorded pair's readings and their medians; [Server memory under a large RPC](#server-memory-under-a-large-rpc)).
 
 ## Budgets
 
@@ -309,6 +361,7 @@ node ../../tools/bench/budgets.mjs record /tmp/new-dir/results.json bench/budget
 - initial and lazy bytes, and the Launch server's `bundle.server.raw`: plus 2%, rounded up to the thousand;
 - `bundle.initial.files` and `bundle.initial.routeCopies`: their measured counts, so a change that adds an initial file or keeps one more copy in `main` re-records them in the same change;
 - runtime medians, rounded up to 0.1 ms: `runtime.bootstrapMs`, `runtime.navigateWarmMs`, the bound control and the screens (`runtime.navigateBoundMs`, `runtime.linksNavigateMs`, `runtime.readersNavigateMs`, `runtime.activeReadersNavigateMs`), the [commits under mounted readers](#commits-under-mounted-readers) (`runtime.commit*CpuMs`, `runtime.commit*NavigationEndMs`) and the cold starts (`server.readyMs`, `server.firstSsrMs`, `server.firstRpcMs`) plus 100%, `runtime.navigateColdMs`, `ssr.p50Ms` and `ssr.bareP50Ms` plus 50%, and the RPC medians (`rpc.queryP50Ms`, `rpc.mutationP50Ms`, `rpc.largeQueryP50Ms`, `rpc.largeMutationP50Ms`) plus 150%;
+- the Launch server's memory rows (`memory.largeMutationBuffersBytes`, `memory.largeMutationHeapBytes`): recorded, never budgeted. They exist to compare one change's before and after; the deterministic run that CI checks doesn't start a server, and the buffer row measures a value a planned change is meant to remove.
 - p95s: recorded, never budgeted. They spread between runs as much as the medians do (1.26× to 2.29×, below), so a budget on them would need the same wide factors and add a second chance of a false failure per key. The cost: a slowdown confined to the slowest few percent of samples, which raises the p95 but not the median, isn't caught; read the p95 rows next to the medians when judging a change.
 
 The timing budgets are recorded in the bench container ([Recording the timing budgets](#recording-the-timing-budgets)) on a desktop that runs little else: a 6-core AMD Ryzen 5 3600 (12 logical CPUs, one core type), the container pinned to one 3-core cluster with both hyperthreads, Debian 13, Linux 6.12, the image's Chromium. They hold there, not on another machine: a run elsewhere checks its deterministic budgets only (`--deterministic --check`), which is what CI does.
@@ -476,14 +529,15 @@ The fixture repeats the router fixture's block of ten declarations (see [Fixture
 ```text
 src/routes/gNNNN/            context stage that refuses a call without a user header and narrows the
                              user to a string, .use(timing), and the gNNNN namespace (one query, one
-                             mutation; g0000's also has large and largeWrite); then the router
+                             mutation; g0000's also has large, largeWrite, memory and
+                             largeMemory); then the router
                              fixture's canMatch, resolve and title
   static/l0 … static/l6      no server steps; l1 has a title, as in the router fixture
   $id/                       the gNNNNItem namespace (one query, one mutation), and a canActivate,
                              resolve and title that call its query through remote
     detail/                  no server steps
-src/bench.server.ts          the timing middleware, three hand-written Standard Schemas and the large
-                             query's rows
+src/bench.server.ts          the timing middleware, three hand-written Standard Schemas, the large
+                             query's rows and the memory procedures' reading
 ```
 
 The block root is the top-level route, as in the router fixture, so its stage is the first of its chain. Only `g0000` has the large procedures, so they're the same at every route count; SSR pages read `route.queries`, whose metadata for `g0000` carries them too. The router fixture's screens aren't in this fixture. Every page reads its block's query through `injectRoute().queries` with `injectQuery` and calls its block's mutation through `remote`; the pages under `$id` do the same with the item namespace. The shell narrows `injectActiveRoute()` to `g0000/$id` with `is()` and calls that route's mutation through `remote`.

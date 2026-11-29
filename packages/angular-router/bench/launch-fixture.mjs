@@ -3,7 +3,8 @@
 //
 //   gNNNN/            layout page; a context stage that refuses a call without a user and
 //                     narrows it to a string, .use(timing), and the gNNNN namespace (a query
-//                     and a mutation; g0000's also has the large query and mutation);
+//                     and a mutation; g0000's also has the large query and mutation, and
+//                     the memory query and large memory mutation);
 //                     canMatch, resolve and title from two helper modules
 //     static/l0..l6   seven static leaves under a transparent directory; l1 has a title
 //     $id/            numberParam, layout page; the gNNNNItem namespace (a query and a
@@ -27,10 +28,29 @@ export function makeRow(id) {
 }
 
 // Built on the first call, so module load, readiness and the small requests don't include it. The
-// schema only checks that rows is an array.
+// schema only checks that rows is an array. memoryReading() is the memory phase's in-handler
+// reading: three synchronous major GCs, the last after an event-loop turn, then the process's
+// backing-store bytes and V8 heap; one GC leaves stale backing stores behind.
 const largeServerModule = `
 type Row = { id: number; name: string; tags: string[]; score: number };
 let rows: Row[] | undefined;
+
+export async function memoryReading(): Promise<{ arrayBuffers: number; heapUsed: number }> {
+  const gc = (globalThis as { gc?: (options?: object) => void }).gc;
+
+  if (gc === undefined) {
+    throw new Error("memoryReading needs node --expose-gc");
+  }
+
+  gc({ type: "major", execution: "sync" });
+  gc({ type: "major", execution: "sync" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  gc({ type: "major", execution: "sync" });
+
+  const { arrayBuffers, heapUsed } = process.memoryUsage();
+
+  return { arrayBuffers, heapUsed };
+}
 
 export function largeRows(): Row[] {
   if (rows === undefined) {
@@ -257,12 +277,17 @@ export async function writeLaunchFixture(consumer, routes, { middleware = true }
     let largeProcedures = "";
 
     if (block === 0) {
-      imports += ", largeRows, rowsSchema";
+      imports += ", largeRows, memoryReading, rowsSchema";
       largeProcedures = `
       large: query({ handler: () => largeRows() }),
       largeWrite: mutation({
         input: rowsSchema,
         handler: ({ input }) => ({ count: input.rows.length }),
+      }),
+      memory: query({ handler: () => memoryReading() }),
+      largeMemory: mutation({
+        input: rowsSchema,
+        handler: async ({ input }) => ({ ...(await memoryReading()), count: input.rows.length }),
       }),`;
     }
 
@@ -406,7 +431,7 @@ export default defineRoute("detail", { parent });
     contextStages: blocks,
     middleware: middlewareCount,
     namespaces: blocks * 2,
-    procedures: blocks * 4 + 2,
+    procedures: blocks * 4 + 4,
     maxDepth: 3,
   };
 }
