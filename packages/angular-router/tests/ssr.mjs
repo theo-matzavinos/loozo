@@ -942,7 +942,36 @@ export default class Roster {
   readonly route = injectRoute();
   readonly activated = inject(ActivatedRoute);
   readonly firstParent = this.activated.parent;
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      (window as { proofRoster?: Roster }).proofRoster = this;
+    }
+  }
 }
+`,
+  ],
+  [
+    "routes/squads/$squadId/route.ts",
+    `import { defineRoute, numberParam } from "@loozo/angular-router";
+
+export default defineRoute("squads/$squadId", { params: { squadId: numberParam } });
+`,
+  ],
+  [
+    "routes/squads/$squadId/other/route.ts",
+    `import { defineRoute } from "@loozo/angular-router";
+import parent from "../route.js";
+
+export default defineRoute("other", { parent });
+`,
+  ],
+  [
+    "routes/squads/$squadId/other/page.ts",
+    `import { Component } from "@angular/core";
+
+@Component({ template: '<p id="squad-other">Squad page</p>' })
+export default class SquadOther {}
 `,
   ],
   [
@@ -956,6 +985,12 @@ import { injectRoute } from "./routes/crews/$crewId/route.generated.js";
 })
 export class CrewReader {
   readonly route = injectRoute();
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      (window as { proofCrewReaderComponent?: CrewReader }).proofCrewReaderComponent = this;
+    }
+  }
 }
 `,
   ],
@@ -969,10 +1004,25 @@ import {
   type Route,
 } from "@angular/router";
 
-/** Stores a roster page when the router leaves it and reattaches it on its next match. */
+/**
+ * Stores a roster page when the router leaves it and reattaches it on its next match. A crews
+ * record and a squads record are reused for each other, so a stored roster's crews record can
+ * carry a squads snapshot.
+ */
 @Injectable()
 export class RosterReuse extends BaseRouteReuseStrategy {
   private readonly stored = new Map<Route, DetachedRouteHandle>();
+
+  private static readonly shared = new Set(["crews/:crewId", "squads/:squadId"]);
+
+  override shouldReuseRoute(future: ActivatedRouteSnapshot, current: ActivatedRouteSnapshot): boolean {
+    const futurePath = future.routeConfig?.path ?? "";
+    const currentPath = current.routeConfig?.path ?? "";
+    const exchanged =
+      futurePath !== currentPath && RosterReuse.shared.has(futurePath) && RosterReuse.shared.has(currentPath);
+
+    return exchanged || super.shouldReuseRoute(future, current);
+  }
 
   private static isRoster(route: ActivatedRouteSnapshot): boolean {
     return route.routeConfig?.path === "roster" && route.parent?.routeConfig?.path === "crews/:crewId";
@@ -2355,6 +2405,59 @@ try {
     "reattach: crews' handle follows the page to the new crew record",
   );
   assert.deepEqual(reattached.errors, []);
+
+  // A stored roster page's crews record handed to squads by the reuse strategy (SPEC §7): the
+  // detached reader's crews handle keeps its last values, then follows again once the page is
+  // reattached under a crews record.
+  const repurposed = await agendaVisit("crew-repurposed", async (target) => {
+    await target.goto(baseUrl + "/");
+    await settled(target);
+    await clientVisit(target, "/crews/1/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "1");
+    await clientVisit(target, "/squads/2/other");
+    await target.waitForSelector("#squad-other");
+
+    const stored = await target.evaluate(() => {
+      const roster = window.proofRoster;
+      const read = () => {
+        try {
+          return String(window.proofCrewReaderComponent.route.params().crewId);
+        } catch (error) {
+          return String(error);
+        }
+      };
+
+      return {
+        rendered: document.getElementById("crew-ancestor") !== null,
+        exchanged:
+          window.proofApp.router.routerState.root.firstChild === roster.firstParent &&
+          roster.firstParent.snapshot.routeConfig?.path === "squads/:squadId",
+        crewId: read(),
+      };
+    });
+
+    await clientVisit(target, "/crews/3/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "3");
+
+    return { stored, reattached: await crewView(target) };
+  });
+
+  assert.deepEqual(
+    { rendered: repurposed.stored.rendered, exchanged: repurposed.stored.exchanged },
+    { rendered: false, exchanged: true },
+    "the stored roster's crews record now carries squads' snapshot",
+  );
+  assert.equal(
+    repurposed.stored.crewId,
+    "1",
+    "a stored page's crews handle keeps its last values while its record carries another route",
+  );
+  assert.deepEqual(
+    { ancestor: repurposed.reattached.ancestor, own: repurposed.reattached.own },
+    { ancestor: "3", own: "3" },
+    "reattached under a crews record, the crews handle follows again",
+  );
+  assert.deepEqual(repurposed.errors, []);
 
   const context = await browser.newContext({ recordVideo: { dir: join(evidence, "videos") } });
   const page = await context.newPage();

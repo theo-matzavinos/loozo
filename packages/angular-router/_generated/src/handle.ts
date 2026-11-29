@@ -143,7 +143,11 @@ export function observeRecord(
         bound.next(found);
       }
 
-      snapshot.set(bound.value.snapshot);
+      // A reuse strategy can hand the bound record another route's snapshot while the caller
+      // sits detached; the handle keeps its last values until a record of its route is back.
+      if (routeIdentity(bound.value.snapshot) === destination) {
+        snapshot.set(bound.value.snapshot);
+      }
     });
   }
 
