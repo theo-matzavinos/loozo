@@ -50,6 +50,7 @@ export type MenubarScenario =
   | "remove-file-trigger"
   | "bounce-focus"
   | "write-edit"
+  | "blur-edit"
   | "reopen-file";
 
 /** The hooks the browser tests drive, on `window.menubarFixture`. */
@@ -57,6 +58,8 @@ export interface MenubarHooks {
   scenario: MenubarScenario;
   /** Export's close listener reopens Export once. */
   reopenExport: boolean;
+  /** Export's close listener focuses the outside field once. */
+  exportFocusOutside: boolean;
   /** Edit's trigger moves its next focus to the outside field, once. */
   redirectEditFocus: boolean;
   /** Edit's trigger writes View open on its next focus, once, without moving focus. */
@@ -414,6 +417,7 @@ export class MenubarFixture {
   readonly #hooks: MenubarHooks = {
     scenario: "none",
     reopenExport: false,
+    exportFocusOutside: false,
     redirectEditFocus: false,
     writeViewOnEditFocus: false,
     bounceEditFocus: false,
@@ -531,6 +535,8 @@ export class MenubarFixture {
     } else if (scenario === "bounce-focus") {
       element.ownerDocument.querySelector<HTMLElement>("[data-testid='outside']")?.focus();
       element.querySelector<HTMLElement>("[data-testid='edit-trigger']")?.focus();
+    } else if (scenario === "blur-edit") {
+      element.querySelector<HTMLElement>("[data-testid='edit-trigger']")?.blur();
     } else if (scenario === "write-edit") {
       this.editMenu().open.set(true);
     } else if (scenario === "reopen-file") {
@@ -540,6 +546,11 @@ export class MenubarFixture {
 
   protected exportChanged(open: boolean): void {
     this.record("export", open);
+
+    if (!open && this.#hooks.exportFocusOutside) {
+      this.#hooks.exportFocusOutside = false;
+      this.bar().nativeElement.ownerDocument.querySelector("[data-testid='outside']")?.focus();
+    }
 
     if (!open && this.#hooks.reopenExport) {
       this.#hooks.reopenExport = false;

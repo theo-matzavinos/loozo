@@ -28,11 +28,13 @@ type Scenario =
   | "remove-file-trigger"
   | "bounce-focus"
   | "write-edit"
+  | "blur-edit"
   | "reopen-file";
 
 type Hooks = {
   scenario: Scenario;
   reopenExport: boolean;
+  exportFocusOutside: boolean;
   redirectEditFocus: boolean;
   writeViewOnEditFocus: boolean;
   bounceEditFocus: boolean;
@@ -421,6 +423,7 @@ async function reset(page: Page): Promise<void> {
 
     hooks.scenario = "none";
     hooks.reopenExport = false;
+    hooks.exportFocusOutside = false;
     hooks.redirectEditFocus = false;
     hooks.writeViewOnEditFocus = false;
     hooks.bounceEditFocus = false;
@@ -872,7 +875,7 @@ async function takeWritesPeek(page: Page): Promise<string[]> {
   return page.evaluate(() => [...window.menubarFixture!.writes]);
 }
 
-test("MB12 a File submenu's close listener that reopens it keeps File open and refuses Edit's opening", async ({
+test("MB12 a File submenu's close listener that reopens it keeps File open and refuses Edit's opening, and one that focuses outside stops the switch inside File's tree, before File's own write", async ({
   page,
 }, info) => {
   await fixture(page, "menubar", info);
@@ -894,6 +897,39 @@ test("MB12 a File submenu's close listener that reopens it keeps File open and r
   await page.keyboard.press("ArrowRight");
   await expectSettled(page, "edit-trigger", ["file-content", "export-content"], "edit-trigger");
   expect((await takeWrites(page)).writes).toEqual(["format:false", "export:false", "export:true"]);
+
+  // Export's close listener focuses outside: the switch is cancelled inside File's tree, so File's
+  // own write never happens, for an enabled Edit and for a focusable disabled one.
+  for (const disabled of [false, true]) {
+    await reset(page);
+
+    if (disabled) {
+      await setEdit(page, { disabled: true, focusable: true });
+      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
+    }
+
+    await openFile(page);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await expectState(page, "format-trigger", ["file-content", "export-content"], "file-trigger");
+    await page.keyboard.press("ArrowRight");
+    await expectState(
+      page,
+      "format-pdf",
+      ["file-content", "export-content", "format-content"],
+      "file-trigger",
+    );
+    await takeWrites(page);
+    await page.evaluate(() => {
+      window.menubarFixture!.exportFocusOutside = true;
+    });
+    await page.keyboard.press("ArrowRight");
+    await expectSettled(page, "outside", ["file-content"], "file-trigger");
+    expect((await takeWrites(page)).writes, String(disabled)).toEqual([
+      "format:false",
+      "export:false",
+    ]);
+  }
 });
 
 test("MB13 menus opened by writes through a model and through replaced Options both stay open; a user's opening closes them in order, stops at a focus move, skips a newer decision and leaves a menu opened after its capture", async ({
@@ -1805,5 +1841,56 @@ test("MB31 a write of a focusable disabled destination's own open, before or bet
         expect(writes, label).toEqual(["file:false", "edit:true"]);
       }
     }
+  }
+});
+
+test("MB32 a close listener that blurs the destination trigger, firing no focusin, stops the switch: nothing more closes and nothing focuses again, for an enabled and a focusable disabled destination", async ({
+  page,
+}, info) => {
+  await fixture(page, "menubar", info);
+  // One recorder for the whole case; each variant clears what it saw.
+  await page.evaluate(() => {
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        const target = event.target;
+
+        window.menubarFocus?.push(
+          target instanceof HTMLElement ? (target.dataset["testid"] ?? "") : "",
+        );
+      },
+      true,
+    );
+  });
+
+  for (const disabled of [false, true]) {
+    const label = disabled ? "disabled" : "enabled";
+
+    await reset(page);
+
+    if (disabled) {
+      await setEdit(page, { disabled: true, focusable: true });
+      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
+    }
+
+    await openFile(page);
+    await writeOpen(page, "view", true);
+    await expect
+      .poll(async () => (await snapshot(page)).open)
+      .toEqual(["file-content", "view-content"]);
+    await setScenario(page, "blur-edit");
+    await takeWrites(page);
+    await page.evaluate(() => {
+      window.menubarFocus = [];
+    });
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(300);
+
+    const state = await snapshot(page);
+
+    expect(state.focus, label).toBe(null);
+    expect(state.open, label).toEqual(["view-content"]);
+    expect((await takeWrites(page)).writes, label).toEqual(["file:false"]);
+    expect(await page.evaluate(() => window.menubarFocus), label).toEqual(["edit-trigger"]);
   }
 });

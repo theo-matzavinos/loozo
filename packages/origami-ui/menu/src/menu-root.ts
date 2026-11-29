@@ -70,10 +70,11 @@ export class ɵOrigamiMenuRoot {
 
   /**
    * Runs `focus`, then closes the whole tree, innermost first, through the composed Popover's layer,
-   * as an activation does; it stops where a listener changed the tree.
+   * as an activation does; it stops where a listener changed the tree, or before a write once
+   * `proceed` returns false, as when a switch was cancelled inside the tree.
    */
-  closeTree(focus: () => void): void {
-    this.#menu.closeTree(focus);
+  closeTree(focus: () => void, proceed?: () => boolean): void {
+    this.#menu.closeTree(focus, proceed);
   }
 
   /** Links this Menu to `bar` until `destroyRef` ends: its openings and arrows then reach the bar. */

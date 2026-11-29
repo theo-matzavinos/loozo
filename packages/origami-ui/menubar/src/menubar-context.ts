@@ -77,7 +77,11 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
       return false;
     }
 
-    if (!this.#close(captured, live)) {
+    // From the one focus move on, the switch stays live only while focus stays on the destination
+    // trigger: a listener's blur to the page fires no `focusin` for the opening to see.
+    const isLive = (): boolean => live() && destination.triggerFocused();
+
+    if (!this.#close(captured, isLive)) {
       return false;
     }
 
@@ -88,7 +92,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
       }
     }
 
-    return this.#controls.has(target) && !untracked(target.disabled);
+    return this.#controls.has(target) && !untracked(target.disabled) && isLive();
   }
 
   /**
@@ -365,8 +369,9 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
       const isOwned = this.#controls.has(control);
 
+      // `live` is asked again before each write inside the tree, submenus first.
       if (isOwned && untracked(control.menu.decision) === decision) {
-        control.menu.closeTree(() => {});
+        control.menu.closeTree(() => {}, live);
       }
     }
 

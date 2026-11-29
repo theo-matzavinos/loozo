@@ -563,11 +563,14 @@ export class MenuContext {
   /**
    * Runs `focus`, by default focusing this menu's Trigger, then closes it and its open Subs,
    * descendants first, through the composed Popover's layer, which stops once a listener changed
-   * the tree.
+   * the tree or, before a write, `proceed` returns false.
    */
-  closeTree(focus: () => void = () => untracked(this.#trigger)?.element.focus()): void {
+  closeTree(
+    focus: () => void = () => untracked(this.#trigger)?.element.focus(),
+    proceed?: () => boolean,
+  ): void {
     if (!this.#destroyed) {
-      this.#layer.closeBranch(focus);
+      this.#layer.closeBranch(focus, proceed);
     }
   }
 
