@@ -31,6 +31,7 @@ import { writeLaunchFixture } from "./launch-fixture.mjs";
 import { metrics } from "./metrics.mjs";
 import {
   measureColdStarts,
+  measureMemory,
   measureNavigation,
   measureRequests,
   requireChromium,
@@ -145,6 +146,7 @@ const workloads = {
       rpc: 1000,
       large: 100,
       starts: 10,
+      memory: 30,
     },
     runtime: measureLaunchRuntime,
     built: [
@@ -276,6 +278,10 @@ function duration(ms) {
   return format({ unit: "ms" }, ms);
 }
 
+function bytes(value) {
+  return format({ unit: "bytes" }, value);
+}
+
 // The production build's output directory, as the build phase left it.
 async function buildOutput(consumer) {
   const workspace = await readWorkspace(consumer);
@@ -331,7 +337,7 @@ async function measureRouterRuntime({ consumer, run }, { bootSearch = "" } = {})
 
 // Cold starts of the built server, then SSR, query, mutation and the large query and mutation
 // against one server, then SSR against the same route count built without the block roots'
-// middleware.
+// middleware, then the memory pairs on a fresh server that exposes gc.
 async function measureLaunchRuntime({ consumer, routes, run }) {
   const { directory, logs, samples, timeoutMs, record, result } = run;
   const bare = join(directory, "consumer-bare");
@@ -432,8 +438,30 @@ async function measureLaunchRuntime({ consumer, routes, run }) {
     await withoutMiddleware.stop();
   }
 
+  // Its forced GCs run only after every timed request's server has stopped.
+  const memoryServer = await startServer(entry, {
+    cwd: consumer,
+    log: join(logs, "server-memory.log"),
+    timeoutMs,
+    nodeArgs: ["--expose-gc"],
+  });
+
+  try {
+    const memory = await measureMemory(memoryServer.origin, { pairs: samples.memory, timeoutMs });
+
+    record("memory.largeMutationBuffersBytes", memory.buffersBytes);
+    record("memory.largeMutationHeapBytes", memory.heapBytes);
+    result.runtime.memory = {
+      discardedPairs: memory.discardedPairs,
+      pairs: memory.pairs,
+      medians: memory.medians,
+    };
+  } finally {
+    await memoryServer.stop();
+  }
+
   progress(
-    `  SSR ${duration(result.metrics["ssr.p50Ms"])}, without middleware ${duration(result.metrics["ssr.bareP50Ms"])}, query ${duration(result.metrics["rpc.queryP50Ms"])}, mutation ${duration(result.metrics["rpc.mutationP50Ms"])}, large query ${duration(result.metrics["rpc.largeQueryP50Ms"])}, large mutation ${duration(result.metrics["rpc.largeMutationP50Ms"])}, ready ${duration(result.metrics["server.readyMs"])} (medians)`,
+    `  SSR ${duration(result.metrics["ssr.p50Ms"])}, without middleware ${duration(result.metrics["ssr.bareP50Ms"])}, query ${duration(result.metrics["rpc.queryP50Ms"])}, mutation ${duration(result.metrics["rpc.mutationP50Ms"])}, large query ${duration(result.metrics["rpc.largeQueryP50Ms"])}, large mutation ${duration(result.metrics["rpc.largeMutationP50Ms"])}, ready ${duration(result.metrics["server.readyMs"])}, large mutation − small query ${bytes(result.metrics["memory.largeMutationBuffersBytes"])} buffers and ${bytes(result.metrics["memory.largeMutationHeapBytes"])} heap (medians)`,
   );
 }
 
@@ -677,7 +705,8 @@ async function measure(scenario, run, workload) {
     { deterministic: true },
   );
 
-  // Timing only, so --deterministic skips it. It reuses the build phase's production output.
+  // Timings, and the Launch server's memory: neither deterministic, so --deterministic skips it. It
+  // reuses the build phase's production output.
   await phase("runtime", () => workload.runtime({ consumer, routes, run }));
 }
 

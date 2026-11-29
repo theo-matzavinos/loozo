@@ -1,5 +1,6 @@
 // The router and Launch metric registry: each key's label, unit, class and budget rule. Times are
-// milliseconds, sizes bytes, memory kilobytes. See tools/bench/README.md for what the fields mean.
+// milliseconds, sizes and the Launch server's memory bytes, type-check memory kilobytes. See
+// tools/bench/README.md for what the fields mean.
 //
 // Timing factors cover the spread measured between ordinary runs on the shared recording machine
 // (bench/README.md "Budgets"), so a re-recording from any of them passes the others. Only medians
@@ -331,6 +332,20 @@ export const metrics = [
     unit: "ms",
     deterministic: false,
     statistic: "p95",
+    budget: null,
+  },
+  {
+    key: "memory.largeMutationBuffersBytes",
+    label: "Server memory: buffers, 1.0 MB mutation − small query",
+    unit: "bytes",
+    deterministic: false,
+    budget: null,
+  },
+  {
+    key: "memory.largeMutationHeapBytes",
+    label: "Server memory: V8 heap, 1.0 MB mutation − small query",
+    unit: "bytes",
+    deterministic: false,
     budget: null,
   },
   {

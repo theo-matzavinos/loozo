@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { median } from "../../../tools/bench/statistics.mjs";
 import { packageDirectory } from "./consumer.mjs";
 import { commitPages, screens } from "./fixture.mjs";
 import { makeRow, rowCount } from "./launch-fixture.mjs";
@@ -22,6 +23,8 @@ const warmRoundTrips = 3;
 // goes to page 2 as the first discarded one does.
 const commitWarmups = 8;
 const warmupRequests = 20;
+// Discarded memory pairs per memory server, before the recorded ones.
+const memoryWarmupPairs = 20;
 // How long a failed navigation's diagnostic read of the page may take before the failure is
 // reported without it.
 const diagnosticTimeoutMs = 5000;
@@ -42,7 +45,7 @@ const ssrRoute = "g0000/$id";
 
 export const runtimeConditions = {
   router: `Headless Chromium through Playwright, one browser process per route count; a static loopback server for dist/proof/browser (no-store, index.html for every other path). Bootstrap: a fresh context per sample, goto /${bootRoute}, from performance.mark("bench:bootstrap") just before bootstrapApplication to the first MutationObserver observation of the page's [data-bench-page] marker; router init, the initial navigation and its lazy chunks are in, HTML/JS transfer and parse aren't (kept as documentToBootstrapMs). Cold: the same page clicks the shell's cold link to the last block's static/l1, an unvisited branch. Warm: one more context, ${warmRoundTrips} discarded round trips, then alternating clicks between g0000/static/l0 and static/l1. Navigations run from a capture-phase click listener's performance.now() to the destination marker's first observation: DOM-committed, not painted. A fresh context isn't a cold OS, disk or JIT; the browser process is warm. Chromium coarsens performance.now() to 0.1 ms.`,
-  launch: `The built server (dist/proof/server/server.mjs from the example's server.ts: request scope, RPC dispatch and abort handling, plus one pathname comparison and one String.replace on each page's HTML), PORT=0, ready on LAUNCH_READY. Requests go over keep-alive loopback at concurrency 1 with x-bench-user: bench, each timed from just before fetch to the body read in full, then validated. In order: 1. Cold starts, on the middleware build, after a discarded GET and JSON POST to a throwaway loopback listener start the runner's fetch client: per trial, one fresh server whose only request is GET /g0000/1 and another whose only request is POST /_rpc/g0000/read, no discarded requests; each timed from just before spawn to LAUNCH_READY and to that request's body read in full, then stopped and joined. 2. One warm middleware server; per endpoint ${warmupRequests} discarded requests, then the timed ones: SSR GET /g0000/1 (200 and the page marker); query POST /_rpc/g0000/read and mutation POST /_rpc/g0000/write, with a JSON envelope and the server's origin; the large query POST /_rpc/g0000/large (${rowCount} rows; its first, discarded response holds at least ${largePayloadBytes} UTF-8 bytes, every timed one has its exact length, ${rowCount} rows and rows 0, ${rowCount / 2} and ${rowCount - 1} as generated); the large mutation POST /_rpc/g0000/largeWrite (those rows, serialized once before timing, at least ${largePayloadBytes} UTF-8 bytes; every reply exactly ${largeMutationReply}). 3. The bare server: the same route count built without the block roots' .use(timing) (consumer-bare, an untimed build made before step 1), after the warm server stops; ${warmupRequests} discarded SSR requests, then timed SSR only. The with/without SSR pair bounds end-to-end latency with and without the middleware chain; it doesn't isolate the middleware's cost.`,
+  launch: `The built server (dist/proof/server/server.mjs from the example's server.ts: request scope, RPC dispatch and abort handling, plus one pathname comparison and one String.replace on each page's HTML), PORT=0, ready on LAUNCH_READY. Requests go over keep-alive loopback at concurrency 1 with x-bench-user: bench and are validated; the latency samples are each timed from just before fetch to the body read in full. In order: 1. Cold starts, on the middleware build, after a discarded GET and JSON POST to a throwaway loopback listener start the runner's fetch client: per trial, one fresh server whose only request is GET /g0000/1 and another whose only request is POST /_rpc/g0000/read, no discarded requests; each timed from just before spawn to LAUNCH_READY and to that request's body read in full, then stopped and joined. 2. One warm middleware server; per endpoint ${warmupRequests} discarded requests, then the timed ones: SSR GET /g0000/1 (200 and the page marker); query POST /_rpc/g0000/read and mutation POST /_rpc/g0000/write, with a JSON envelope and the server's origin; the large query POST /_rpc/g0000/large (${rowCount} rows; its first, discarded response holds at least ${largePayloadBytes} UTF-8 bytes, every timed one has its exact length, ${rowCount} rows and rows 0, ${rowCount / 2} and ${rowCount - 1} as generated); the large mutation POST /_rpc/g0000/largeWrite (those rows, serialized once before timing, at least ${largePayloadBytes} UTF-8 bytes; every reply exactly ${largeMutationReply}). 3. The bare server: the same route count built without the block roots' .use(timing) (consumer-bare, an untimed build made before step 1), after the warm server stops; ${warmupRequests} discarded SSR requests, then timed SSR only. The with/without SSR pair bounds end-to-end latency with and without the middleware chain; it doesn't isolate the middleware's cost. 4. Memory: after the bare server stops, a fresh middleware server started with node --expose-gc; ${memoryWarmupPairs} discarded pairs, then the recorded ones. Each pair is POST /_rpc/g0000/memory (an empty input) then POST /_rpc/g0000/largeMemory (the large mutation's rows); each handler runs three synchronous major GCs, the last after a setImmediate turn, and answers process.memoryUsage()'s arrayBuffers and heapUsed while its request, and the request scope Launch made for it, are still live. Every reading must be a non-negative safe integer and largeMemory's count ${rowCount}. A pair's values are large minus small: process-wide deltas, not an attribution to any one object. No timed request runs on this server.`,
   bound: `After warm navigation, the control and screens each start at l0, discard ${warmRoundTrips} round trips, and time only forward legs. Arrival waits for l1's bound sibling href, the expected count and last bound href or search on l3 and l4, or ${screens[2].size} true destination bindings on l5.`,
   commits: `Commits under mounted readers, after the screens: per page (l6 with one injectRoute() reader as the reference, l4 with ${commitPages[1].size} injectRoute() readers, l5 with ${commitPages[2].size} injectActiveRoute() readers) a fresh context boots at l0 and clicks the shell's page 1 link untimed until every reader shows it, then disconnects the document-wide observer the other rows use; then ${commitWarmups} discarded and the timed search-only commits alternate page 2 and page 1 underneath the same mounted readers, clicked at saved coordinates. Each commit's CPU is the renderer's CDP TaskDuration (Performance domain, threadTicks) from just before the click to just after a per-commit MutationObserver on the last reader's search span saw the new page, so it includes layout and other renderer tasks before the second read; its NavigationEnd time runs from the capture-phase click to a NavigationEnd listener subscribed after every reader's, so it includes the whole navigation through earlier subscribers. After the second read every commit is checked: the same reader nodes, every reader at the new page, the committed URL, and exactly one navigation start and success since the previous commit.`,
 };
@@ -990,9 +993,9 @@ export async function measureNavigation(browserDirectory, { samples, timeoutMs, 
 
 // Starts a built Launch server on a free loopback port and waits for its LAUNCH_READY line. Its
 // output goes to log when it stops.
-export async function startServer(entry, { cwd, log, timeoutMs }) {
+export async function startServer(entry, { cwd, log, timeoutMs, nodeArgs = [] }) {
   const started = performance.now();
-  const child = spawn(process.execPath, [entry], {
+  const child = spawn(process.execPath, [...nodeArgs, entry], {
     cwd,
     env: { ...process.env, PORT: "0" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -1184,7 +1187,32 @@ const endpoints = {
     init: (origin) => ({ ...rpc(origin, null), body: largeMutationRequest() }),
     check: (body) => body === largeMutationReply,
   },
+  memory: {
+    path: "/_rpc/g0000/memory",
+    init: (origin) => rpc(origin, null),
+    check: (body) => isMemoryReading(JSON.parse(body)),
+  },
+  largeMemory: {
+    path: "/_rpc/g0000/largeMemory",
+    init: (origin) => ({ ...rpc(origin, null), body: largeMutationRequest() }),
+    check: (body) => {
+      const reply = JSON.parse(body);
+
+      return isMemoryReading(reply) && reply.count === rowCount;
+    },
+  },
 };
+
+// memoryReading()'s answer: process.memoryUsage() byte counts, which can't be negative.
+function isMemoryReading(reply) {
+  if (typeof reply !== "object" || reply === null) {
+    return false;
+  }
+
+  const isByteCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+  return isByteCount(reply.arrayBuffers) && isByteCount(reply.heapUsed);
+}
 
 function rpc(origin, input) {
   return {
@@ -1291,4 +1319,53 @@ export async function measureRequests(origin, name, { count, timeoutMs, payloadB
   }
 
   return values;
+}
+
+// The memory phase on a server started with --expose-gc: the discarded pairs, then `pairs` recorded
+// ones, each a small memory query then the large memory mutation, sequential, each request limited
+// to timeoutMs. A pair's values are its large reading minus its small one.
+export async function measureMemory(origin, { pairs, timeoutMs }) {
+  largeMutationRequest();
+
+  for (let warmup = 0; warmup < memoryWarmupPairs; warmup++) {
+    await request(origin, "memory", timeoutMs);
+    await request(origin, "largeMemory", timeoutMs);
+  }
+
+  const buffersBytes = [];
+  const heapBytes = [];
+  const recorded = [];
+
+  for (let pair = 0; pair < pairs; pair++) {
+    const smallReply = await request(origin, "memory", timeoutMs);
+    const largeReply = await request(origin, "largeMemory", timeoutMs);
+    const small = JSON.parse(smallReply.body);
+    const large = JSON.parse(largeReply.body);
+
+    buffersBytes.push(large.arrayBuffers - small.arrayBuffers);
+    heapBytes.push(large.heapUsed - small.heapUsed);
+    recorded.push({
+      small: { arrayBuffers: small.arrayBuffers, heapUsed: small.heapUsed },
+      large: { arrayBuffers: large.arrayBuffers, heapUsed: large.heapUsed },
+    });
+  }
+
+  const medians = {
+    small: {
+      arrayBuffers: median(recorded.map((reading) => reading.small.arrayBuffers)),
+      heapUsed: median(recorded.map((reading) => reading.small.heapUsed)),
+    },
+    large: {
+      arrayBuffers: median(recorded.map((reading) => reading.large.arrayBuffers)),
+      heapUsed: median(recorded.map((reading) => reading.large.heapUsed)),
+    },
+  };
+
+  return {
+    buffersBytes,
+    heapBytes,
+    discardedPairs: memoryWarmupPairs,
+    pairs: recorded,
+    medians,
+  };
 }
