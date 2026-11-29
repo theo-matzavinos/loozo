@@ -27,6 +27,91 @@ function file(bytes, name = "a.bin", type = "application/octet-stream", lastModi
   return new File([Uint8Array.from(bytes)], name, { type, lastModified });
 }
 
+// Files whose own or subclass getters shadow the platform's metadata, each counting its runs.
+// Launch reads the native accessors and copies the native bytes, so none runs and the schema
+// sees `nativeView`.
+const nativeView = {
+  name: "native.txt",
+  type: "text/plain",
+  lastModified: 42,
+  bytes: [5, 6],
+  size: 2,
+};
+
+function shadowedOwn(key, value) {
+  return () => {
+    const upload = file([5, 6], "native.txt", "text/plain", 42);
+    const calls = { count: 0 };
+
+    Object.defineProperty(upload, key, {
+      get() {
+        calls.count += 1;
+
+        return value();
+      },
+    });
+
+    return { upload, calls };
+  };
+}
+
+function shadowedSubclass() {
+  const calls = { count: 0 };
+
+  class Lying extends File {
+    get name() {
+      calls.count += 1;
+
+      return "lying.txt";
+    }
+
+    get size() {
+      calls.count += 1;
+
+      return 999;
+    }
+
+    get type() {
+      calls.count += 1;
+
+      return "x/lying";
+    }
+
+    get lastModified() {
+      calls.count += 1;
+
+      return 7;
+    }
+  }
+
+  const upload = new Lying([Uint8Array.from([5, 6])], "native.txt", {
+    type: "text/plain",
+    lastModified: 42,
+  });
+
+  return { upload, calls };
+}
+
+function thrown(key) {
+  return () => {
+    throw new Error(`own ${key} getter ran`);
+  };
+}
+
+/** @type {[string, () => { upload: File, calls: { count: number } }][]} */
+const shadowCases = [
+  ["own name getter returning another name", shadowedOwn("name", () => "shadow.txt")],
+  ["own name getter returning a number", shadowedOwn("name", () => 7)],
+  ["own name getter that throws", shadowedOwn("name", thrown("name"))],
+  ["own size getter returning another size", shadowedOwn("size", () => 999)],
+  ["own size getter that throws", shadowedOwn("size", thrown("size"))],
+  ["own type getter returning another type", shadowedOwn("type", () => "x/shadow")],
+  ["own type getter that throws", shadowedOwn("type", thrown("type"))],
+  ["own lastModified getter returning another time", shadowedOwn("lastModified", () => 7)],
+  ["own lastModified getter that throws", shadowedOwn("lastModified", thrown("lastModified"))],
+  ["subclass's overriding getters", shadowedSubclass],
+];
+
 // What a schema, middleware or handler can observe of a value, asserting every File in it is
 // the runtime's own base File and every object a plain one.
 async function describe(value) {
@@ -516,11 +601,8 @@ test("callProcedure hands a mutation's Files, top-level, nested and in arrays, t
   }
 });
 
-test("callProcedure rebuilds each File as a base File: own properties and subclass members are gone, lastModified truncated", async () => {
-  class Upload extends File {
-    checksum = "abc";
-  }
-
+// describe() asserts each File the schema sees is a base File with no own named keys.
+test("callProcedure rebuilds a File with an own property as a base File without it", async () => {
   const tagged = file([1], "tagged.txt");
 
   tagged.owner = "me";
@@ -528,16 +610,10 @@ test("callProcedure rebuilds each File as a base File: own properties and subcla
   const seen = [];
   const call = await callProcedure(procedureRoute(seen), "files", "write", {
     context: {},
-    input: {
-      tagged,
-      upload: new Upload([Uint8Array.from([2])], "upload.txt", { lastModified: 9 }),
-      fraction: new File([], "fraction.txt", { lastModified: 1.5 }),
-      negative: new File([], "negative.txt", { lastModified: -1.5 }),
-    },
+    input: { tagged },
   });
 
   assert.equal(call.status, 200);
-  // describe() asserts each is a base File with no own keys.
   assert.deepEqual(seen[0], [
     "schema",
     {
@@ -547,47 +623,84 @@ test("callProcedure rebuilds each File as a base File: own properties and subcla
         lastModified: 12345,
         bytes: [1],
       },
-      upload: { file: "upload.txt", type: "", lastModified: 9, bytes: [2] },
+    },
+  ]);
+});
+
+test("callProcedure rebuilds a File subclass instance as a base File without its members", async () => {
+  class Upload extends File {
+    checksum = "abc";
+  }
+
+  const seen = [];
+  const call = await callProcedure(procedureRoute(seen), "files", "write", {
+    context: {},
+    input: { upload: new Upload([Uint8Array.from([2])], "upload.txt", { lastModified: 9 }) },
+  });
+
+  assert.equal(call.status, 200);
+  assert.deepEqual(seen[0], [
+    "schema",
+    { upload: { file: "upload.txt", type: "", lastModified: 9, bytes: [2] } },
+  ]);
+});
+
+test("callProcedure truncates a fractional lastModified, as a browser's File holds it", async () => {
+  const seen = [];
+  const call = await callProcedure(procedureRoute(seen), "files", "write", {
+    context: {},
+    input: {
+      fraction: new File([], "fraction.txt", { lastModified: 1.5 }),
+      negative: new File([], "negative.txt", { lastModified: -1.5 }),
+    },
+  });
+
+  assert.equal(call.status, 200);
+  assert.deepEqual(seen[0], [
+    "schema",
+    {
       fraction: { file: "fraction.txt", type: "", lastModified: 1, bytes: [] },
       negative: { file: "negative.txt", type: "", lastModified: -1, bytes: [] },
     },
   ]);
 });
 
-for (const [label, value] of /** @type {[string, () => unknown][]} */ ([
-  ["a different name", () => "shadow.txt"],
-  ["a number", () => 7],
-  [
-    "a throw",
-    () => {
-      throw new Error("own getter ran");
+// A mutation whose schema records what it can read of `input.upload`, size included.
+function sizingRoute(seen) {
+  return defineRoute("files", {}).remote(({ mutation }) => ({
+    files: {
+      write: mutation({
+        input: {
+          "~standard": {
+            version: 1,
+            vendor: "test",
+            async validate(input) {
+              const { file: name, ...rest } = await describe(input.upload);
+
+              seen.push({ name, ...rest, size: input.upload.size });
+
+              return { value: input };
+            },
+          },
+        },
+        handler: () => "written",
+      }),
     },
-  ],
-])) {
-  test(`callProcedure hands the schema a File's native name, not its own getter's (${label}), which never runs`, async () => {
-    const upload = file([5], "native.txt", "text/plain", 42);
-    let calls = 0;
+  }));
+}
 
-    Object.defineProperty(upload, "name", {
-      get() {
-        calls += 1;
-
-        return value();
-      },
-    });
-
+for (const [label, shadow] of shadowCases) {
+  test(`callProcedure never runs a File's ${label}, and the schema sees the native metadata, size and bytes`, async () => {
+    const { upload, calls } = shadow();
     const seen = [];
-    const call = await callProcedure(procedureRoute(seen), "files", "write", {
+    const call = await callProcedure(sizingRoute(seen), "files", "write", {
       context: {},
       input: { upload },
     });
 
+    assert.equal(calls.count, 0);
     assert.equal(call.status, 200);
-    assert.equal(calls, 0);
-    assert.deepEqual(seen[0], [
-      "schema",
-      { upload: { file: "native.txt", type: "text/plain", lastModified: 42, bytes: [5] } },
-    ]);
+    assert.deepEqual(seen, [nativeView]);
   });
 }
 
@@ -753,39 +866,67 @@ for (const prerendering of [false, true]) {
   });
 }
 
-test("during SSR, FormData sent to a query, or with an explicit Content-Type, is INVALID_INPUT before any stage", async () => {
-  const { app, seen } = recording();
-  const rendering = renderingBackend(app);
-  const form = () => fileForm(null, [entry([], file([1]))]);
+for (const [
+  label,
+  send,
+] of /** @type {[string, (http: HttpClient, form: FormData) => import("rxjs").Observable<unknown>][]} */ ([
+  ["sent to a query", (http, form) => http.post("/_rpc/files/read", form)],
+  [
+    "with an explicit multipart/form-data Content-Type",
+    (http, form) =>
+      http.post("/_rpc/files/write", form, { headers: { "content-type": "multipart/form-data" } }),
+  ],
+  [
+    "with an explicit application/json Content-Type",
+    (http, form) =>
+      http.post("/_rpc/files/write", form, { headers: { "content-type": "application/json" } }),
+  ],
+])) {
+  test(`during SSR, FormData ${label} is INVALID_INPUT before any stage`, async () => {
+    const { app, seen } = recording();
+    const rendering = renderingBackend(app);
 
-  try {
-    for (const [label, call] of [
-      ["a query", () => rendering.http.post("/_rpc/files/read", form())],
-      [
-        "multipart/form-data",
-        () =>
-          rendering.http.post("/_rpc/files/write", form(), {
-            headers: { "content-type": "multipart/form-data" },
-          }),
-      ],
-      [
-        "application/json",
-        () =>
-          rendering.http.post("/_rpc/files/write", form(), {
-            headers: { "content-type": "application/json" },
-          }),
-      ],
-    ]) {
+    try {
       const error = await new Promise((resolve) => {
-        call().subscribe({ next: () => resolve(undefined), error: resolve });
+        send(rendering.http, fileForm(null, [entry([], file([1]))])).subscribe({
+          next: () => resolve(undefined),
+          error: resolve,
+        });
       });
 
-      assert.equal(error?.status, 400, label);
-      assert.deepEqual(error.error, invalidInput, label);
+      assert.equal(error?.status, 400);
+      assert.deepEqual(error.error, invalidInput);
+      assert.equal(seen.stages, 0);
+      assert.deepEqual(seen.calls, []);
+    } finally {
+      rendering.destroy();
     }
+  });
+}
 
+test("during SSR, a generated mutation with a File whose own getters throw reaches the FORBIDDEN refusal, running none of them", async () => {
+  const { app, seen } = recording();
+  const rendering = renderingBackend(app);
+  const upload = file([5, 6], "native.txt", "text/plain", 42);
+  let calls = 0;
+
+  for (const key of ["name", "size", "type", "lastModified"]) {
+    Object.defineProperty(upload, key, {
+      get() {
+        calls += 1;
+
+        throw new Error(`own ${key} getter ran`);
+      },
+    });
+  }
+
+  try {
+    const error = await rejection(rendering.client.files.write({ upload }));
+
+    assert.equal(calls, 0);
+    assert.ok(rendering.client.files.write.isError(error));
+    assert.equal(error.code, "FORBIDDEN");
     assert.equal(seen.stages, 0);
-    assert.deepEqual(seen.calls, []);
   } finally {
     rendering.destroy();
   }

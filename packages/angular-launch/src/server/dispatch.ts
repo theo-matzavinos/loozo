@@ -683,10 +683,11 @@ export interface HandleOptions {
    */
   readonly allowedOrigins?: readonly string[];
   /**
-   * The most bytes `handleRequest` reads of an RPC request's body, a positive safe integer.
+   * The most bytes `handleRequest` keeps of an RPC request's body, a positive safe integer.
    * Defaults to 10 MiB (10,485,760). A larger body is refused with `PAYLOAD_TOO_LARGE`
    * before any stage runs: at once when its `Content-Length` says so, otherwise as soon as
-   * the bytes read pass the cap, and the read stops there. It covers every RPC body, JSON or
+   * the bytes read pass the cap; the read stops at the chunk that crosses it, which is
+   * dropped. Whether the 413 reaches the client is the host's. It covers every RPC body, JSON or
    * multipart; `handleUpgrade` ignores it, since an upgrade has no body.
    */
   readonly maxBodyBytes?: number;
@@ -932,12 +933,21 @@ export async function handleRpc(
   return response(reply, effects);
 }
 
+// `%TypedArray%.prototype[@@toStringTag]` reads the internal slot of its receiver:
+// "Uint8Array" for one from any realm, `undefined` for anything that isn't a typed array.
+const typedArrayPrototype: object = Object.getPrototypeOf(Uint8Array.prototype);
+
+function isUint8Array(value: unknown): value is Uint8Array {
+  return Reflect.get(typedArrayPrototype, Symbol.toStringTag, value) === "Uint8Array";
+}
+
 /**
  * Reads `request`'s body, or returns `null` once it has more than `maxBodyBytes` bytes: the
  * chunk that crosses the cap is dropped and the body cancelled without waiting, so a cancel
  * that rejects or never settles can't hold back the refusal.
  *
- * @throws TypeError when a chunk isn't a `Uint8Array`, as `text()` rejects; the read stops.
+ * @throws TypeError when a chunk isn't a `Uint8Array` (from any realm), as `text()` rejects;
+ * the read stops.
  */
 async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Array[] | null> {
   const chunks: Uint8Array[] = [];
@@ -956,8 +966,8 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
       return chunks;
     }
 
-    // As `text()` does: a body stream must yield bytes.
-    if (!(value instanceof Uint8Array)) {
+    // As `text()` does: a body stream must yield bytes, a `Uint8Array` from any realm.
+    if (!isUint8Array(value)) {
       reader.cancel().catch(() => undefined);
 
       throw new TypeError("RPC request bodies must stream Uint8Array chunks");

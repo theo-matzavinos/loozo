@@ -149,19 +149,22 @@ export default class Uploads {
     if (error.code === "INVALID_INPUT") {
       const messages: string[] = [];
 
-      for (const { path, message } of error.data.issues) {
+      for (const issue of error.data.issues) {
+        const message = issue.message.trim();
+
+        // A blank message would leave the status blank.
         if (message === "") {
           continue;
         }
 
-        if (path.length === 0) {
+        if (issue.path.length === 0) {
           messages.push(message);
         } else {
-          messages.push(`${path.join(".")}: ${message}`);
+          messages.push(`${issue.path.join(".")}: ${message}`);
         }
       }
 
-      // A malformed request has no issues to show.
+      // A malformed request has no issues to show, and blank ones show nothing.
       if (messages.length === 0) {
         return "Upload failed. Try again.";
       }

@@ -12,7 +12,13 @@ import {
   type StreamCallOptions,
 } from "./client.js";
 import { connect, type Opener } from "./connect.js";
-import { fileMetadata, serializeJson, type FileMetadata, type FilePath } from "./json.js";
+import {
+  fileMetadata,
+  nativeFile,
+  serializeJson,
+  type FileMetadata,
+  type FilePath,
+} from "./json.js";
 import { recognizedOutcome } from "./outcomes.js";
 import { REDIRECT_TRANSLATOR, type TranslateRedirect } from "./redirect-translation.js";
 import { openStream } from "./stream.js";
@@ -33,7 +39,9 @@ const errorOwners = new WeakMap<object, { group: string; method: string }>();
  * input holds files, a multipart form: an `envelope` part `{ input, files }`, each file's
  * place `null` in `input` and its path (relative to `input`) and metadata in `files`, then
  * one `file` part per file, in walk order. The part's own file name is a constant, since
- * hosts rewrite or refuse some names; the envelope carries the real one.
+ * hosts rewrite or refuse some names; the envelope carries the real one. Each part is a base
+ * `File` cut from the native bytes with the native metadata ({@link nativeFile}), so no
+ * getter the caller's `File` defines runs while `FormData` builds it.
  */
 function mutationBody(input: unknown): unknown {
   const parts: File[] = [];
@@ -42,9 +50,11 @@ function mutationBody(input: unknown): unknown {
     { input },
     {
       file(file, path) {
-        parts.push(file);
+        const metadata = fileMetadata(file);
+
+        parts.push(nativeFile(file, { ...metadata, name: "blob" }));
         // The walk starts at the envelope: drop its "input" segment.
-        files.push({ path: path.slice(1), ...fileMetadata(file) });
+        files.push({ path: path.slice(1), ...metadata });
 
         return null;
       },

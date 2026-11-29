@@ -60,6 +60,17 @@ export function fileMetadata(file: File): FileMetadata {
   return { name, type, lastModified };
 }
 
+/**
+ * A base `File` with `file`'s bytes and the given metadata, cut by the platform from the file's
+ * own data: the native `slice` reads neither an own nor a subclass's `size` or `type`, and the
+ * copy is what a `File` constructor or `FormData` reads from then on.
+ */
+export function nativeFile(file: File, { name, type, lastModified }: FileMetadata): File {
+  const bytes = Blob.prototype.slice.call(file);
+
+  return new File([bytes], name, { type, lastModified });
+}
+
 // Deliberately strict wire subset: no toJSON hooks, Date, undefined, holes,
 // nonfinite numbers, symbols, cycles or custom prototypes on either transport.
 // With `file`, each `File` leaf is written as what `file` returns for it, in the same walk.
@@ -73,7 +84,8 @@ export function serializeJson(value: unknown, { file }: { file?: FileLeaf } = {}
  *
  * @remarks
  * The copy is what `JSON.parse(serializeJson(envelope))` returns, except that each `File`
- * (subclasses included) becomes a base `File` with the same bytes and {@link fileMetadata},
+ * (subclasses included) becomes a base `File` with its native bytes and {@link fileMetadata}
+ * ({@link nativeFile}),
  * so an own property or subclass member a caller attached is gone, as it would be on the wire.
  * A `File` whose timestamp is outside the safe integers, which the wire can't carry, isn't
  * rebuilt: it's reported, for the caller to refuse as the HTTP decoder does.
@@ -92,15 +104,15 @@ export function normalizeEnvelope(envelope: unknown): {
   const value = visitJson(envelope, (file) => {
     hasFiles = true;
 
-    const { name, type, lastModified } = fileMetadata(file);
+    const metadata = fileMetadata(file);
 
-    if (!Number.isSafeInteger(lastModified)) {
+    if (!Number.isSafeInteger(metadata.lastModified)) {
       hasUnsafeTimestamp = true;
 
       return null;
     }
 
-    return new File([file], name, { type, lastModified });
+    return nativeFile(file, metadata);
   });
 
   return { value, hasFiles, hasUnsafeTimestamp };

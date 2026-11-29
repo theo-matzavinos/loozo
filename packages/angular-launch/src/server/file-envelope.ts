@@ -28,8 +28,11 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
  *
  * @remarks
  * Internal. The form must be exactly one `envelope` string, then one `file` entry per
- * entry of its `files`, and nothing else; so a truncated body that still parses into its
- * complete parts (Deno) is refused by the count. `envelope` is strict JSON, exactly
+ * entry of its `files`, and nothing else. The count is over the entries the host's parser
+ * returned: it refuses an expected part that's missing, not broken multipart framing, which
+ * is the parser's (Deno returns the complete parts of a truncated body and drops an
+ * incomplete trailing one, so a body cut after its last expected part still decodes whole).
+ * `envelope` is strict JSON, exactly
  * `{ input, files }`, with `files` a non-empty array of exactly
  * `{ path, name, type, lastModified }`: `name` and `type` strings, `lastModified` a safe
  * integer. Each `path` is relative to `input` (`[]` is `input` itself) and walks own

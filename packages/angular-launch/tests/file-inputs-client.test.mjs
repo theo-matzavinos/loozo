@@ -391,50 +391,114 @@ test("a Blob that isn't a File in a mutation's input is a local TypeError and no
   }
 });
 
-// A File whose own `name` getter counts its calls and answers `value()`: the platform's
-// accessor is what's read, so the getter never runs and its value never travels.
-function shadowed(value) {
-  const upload = file([5], "native.txt", "text/plain", 42);
+// Files whose own or subclass getters shadow the platform's metadata, each counting its runs.
+// Launch reads the native accessors and copies the native bytes, so none runs.
+
+function shadowedOwn(key, value) {
+  return () => {
+    const upload = file([5, 6], "native.txt", "text/plain", 42);
+    const calls = { count: 0 };
+
+    Object.defineProperty(upload, key, {
+      get() {
+        calls.count += 1;
+
+        return value();
+      },
+    });
+
+    return { upload, calls };
+  };
+}
+
+function shadowedSubclass() {
   const calls = { count: 0 };
 
-  Object.defineProperty(upload, "name", {
-    get() {
+  class Lying extends File {
+    get name() {
       calls.count += 1;
 
-      return value();
-    },
+      return "lying.txt";
+    }
+
+    get size() {
+      calls.count += 1;
+
+      return 999;
+    }
+
+    get type() {
+      calls.count += 1;
+
+      return "x/lying";
+    }
+
+    get lastModified() {
+      calls.count += 1;
+
+      return 7;
+    }
+  }
+
+  const upload = new Lying([Uint8Array.from([5, 6])], "native.txt", {
+    type: "text/plain",
+    lastModified: 42,
   });
 
   return { upload, calls };
 }
 
-const shadows = [
-  ["a different name", () => "shadow.txt"],
-  ["a number", () => 7],
-  [
-    "a throw",
-    () => {
-      throw new Error("own getter ran");
-    },
-  ],
+function thrown(key) {
+  return () => {
+    throw new Error(`own ${key} getter ran`);
+  };
+}
+
+/** @type {[string, () => { upload: File, calls: { count: number } }][]} */
+const shadowCases = [
+  ["own name getter returning another name", shadowedOwn("name", () => "shadow.txt")],
+  ["own name getter returning a number", shadowedOwn("name", () => 7)],
+  ["own name getter that throws", shadowedOwn("name", thrown("name"))],
+  ["own size getter returning another size", shadowedOwn("size", () => 999)],
+  ["own size getter that throws", shadowedOwn("size", thrown("size"))],
+  ["own type getter returning another type", shadowedOwn("type", () => "x/shadow")],
+  ["own type getter that throws", shadowedOwn("type", thrown("type"))],
+  ["own lastModified getter returning another time", shadowedOwn("lastModified", () => 7)],
+  ["own lastModified getter that throws", shadowedOwn("lastModified", thrown("lastModified"))],
+  ["subclass's overriding getters", shadowedSubclass],
 ];
 
-for (const [label, value] of /** @type {[string, () => unknown][]} */ (shadows)) {
-  test(`the client sends a File's native name, not its own getter's (${label}), which never runs`, async () => {
+for (const [label, shadow] of shadowCases) {
+  test(`the client never runs a File's ${label}: it sends the native metadata and bytes, which reach the handler`, async () => {
     const client = setup();
-    const { upload, calls } = shadowed(value);
+    const { upload, calls } = shadow();
+    const handled = [];
 
     try {
       const pending = client.route.remote.uploads.add({ upload });
-      const { request, original } = sent(client.http);
-      const envelope = JSON.parse(original.body.get("envelope"));
 
       assert.equal(calls.count, 0);
+
+      const { request, original, web } = sent(client.http);
+      const envelope = JSON.parse(original.body.get("envelope"));
+      const part = original.body.get("file");
+
       assert.deepEqual(envelope.files, [
         { path: ["upload"], name: "native.txt", type: "text/plain", lastModified: 42 },
       ]);
-      request.flush("ok");
-      assert.equal(await pending, "ok");
+      assert.deepEqual(
+        { type: part.type, size: part.size, bytes: [...new Uint8Array(await part.arrayBuffer())] },
+        { type: "text/plain", size: 2, bytes: [5, 6] },
+      );
+
+      const reply = await handleRpc(binding(handled), web, { allowedHosts: ["test"] });
+
+      assert.equal(reply.status, 200);
+      request.flush(await reply.json());
+      assert.deepEqual(await pending, {
+        upload: { name: "native.txt", type: "text/plain", lastModified: 42, bytes: [5, 6] },
+      });
+      assert.equal(calls.count, 0);
     } finally {
       client.destroy();
     }

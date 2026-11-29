@@ -336,6 +336,17 @@ export async function verifyUploads({
           ),
       ],
       [
+        "INVALID_INPUT whose only issue is blank",
+        (route) =>
+          route.fulfill(
+            frame(400, {
+              code: "INVALID_INPUT",
+              message: "Invalid RPC input",
+              data: { issues: [{ path: [], message: " " }] },
+            }),
+          ),
+      ],
+      [
         "FORBIDDEN",
         (route) =>
           route.fulfill(frame(403, { code: "FORBIDDEN", message: "RPC forbidden", data: null })),
@@ -348,7 +359,7 @@ export async function verifyUploads({
     }
 
     checks.push(
-      "an INVALID_INPUT without issues, a FORBIDDEN and a reset connection each show the generic failure text",
+      "an INVALID_INPUT without issues or with only a blank one, a FORBIDDEN and a reset connection each show the generic failure text",
     );
     checks.push("every upload state fits a 320 px viewport without scrolling sideways");
 

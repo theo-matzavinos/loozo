@@ -3,6 +3,7 @@
 import "@angular/compiler";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { handleRpc } from "../dist/server/generated.js";
 import { application } from "./fixtures/application.mjs";
 
@@ -316,24 +317,43 @@ test("a cancel that rejects still answers 413, with no unhandled rejection", asy
   }
 });
 
-test("a body that streams chunks other than Uint8Array is INVALID_INPUT before any stage, as text() refuses them", async () => {
-  for (const [label, chunk] of [
-    ["an ArrayBuffer", new TextEncoder().encode('{"input":"x"}').buffer],
-    ["a DataView", new DataView(new TextEncoder().encode('{"input":"x"}').buffer)],
-  ]) {
-    const { app, seen, options } = counted();
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue(chunk);
-        controller.close();
-      },
-    });
-    const response = await handleRpc(app, post(stream), options());
+// A body whose stream yields `chunk` and ends.
+function oneChunk(chunk) {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+}
 
-    assert.equal(response.status, 400, label);
-    assert.deepEqual(await response.json(), invalidInput, label);
+const envelopeBytes = () => new TextEncoder().encode('{"input":"x"}');
+
+for (const [label, chunk] of /** @type {[string, () => unknown][]} */ ([
+  ["an ArrayBuffer", () => envelopeBytes().buffer],
+  ["a DataView", () => new DataView(envelopeBytes().buffer)],
+  ["a Uint16Array", () => new Uint16Array(envelopeBytes().buffer.slice(0, 12))],
+])) {
+  test(`a body that streams ${label} is INVALID_INPUT before any stage, as text() refuses it`, async () => {
+    const { app, seen, options } = counted();
+    const response = await handleRpc(app, post(oneChunk(chunk())), options());
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), invalidInput);
     assertRefusedBeforeStages(response, seen);
-  }
+  });
+}
+
+test("a body that streams a Uint8Array from another realm is read, as text() reads it", async () => {
+  const { app, options } = counted();
+  const foreign = runInNewContext("new Uint8Array(bytes)", { bytes: [...envelopeBytes()] });
+
+  assert.equal(foreign instanceof Uint8Array, false);
+
+  const response = await handleRpc(app, post(oneChunk(foreign)), options());
+
+  assert.equal(response.status, 200);
+  assert.equal(await response.json(), "x");
 });
 
 test("a body that fails while it's read is INVALID_INPUT before any stage", async () => {
