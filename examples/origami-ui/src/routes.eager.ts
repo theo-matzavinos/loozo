@@ -1,3 +1,4 @@
+import { Injector, inject } from "@angular/core";
 import type { Routes } from "@angular/router";
 
 export const routes: Routes = [
@@ -249,6 +250,31 @@ export const routes: Routes = [
     path: "stepper-split",
     loadComponent: () =>
       import("./fixtures/stepper-split.js").then((module) => module.StepperSplitFixture),
+  },
+  {
+    path: "sort",
+    loadComponent: () => import("./fixtures/sort.js").then((module) => module.SortFixture),
+  },
+  {
+    path: "sort-links",
+    // SH8: the guard reruns on every query change, so a fixture switch can refuse a navigation.
+    runGuardsAndResolvers: "always",
+    canActivate: [
+      () => {
+        const injector = inject(Injector);
+
+        return import("./fixtures/sort-gate.js").then((module) =>
+          module.allowSortNavigation(injector),
+        );
+      },
+    ],
+    loadComponent: () =>
+      import("./fixtures/sort-links.js").then((module) => module.SortLinksFixture),
+  },
+  {
+    path: "sort-block",
+    loadComponent: () =>
+      import("./fixtures/sort-block.js").then((module) => module.SortBlockFixture),
   },
   {
     path: "toast-speech",

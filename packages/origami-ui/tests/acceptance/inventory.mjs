@@ -371,11 +371,24 @@ export const inventory = {
     "OrigamiStepperPrevious",
   ],
   toc: ["OrigamiToc", "OrigamiTocState", "OrigamiTocLink", "OrigamiTocLinkOptions"],
+  sort: [
+    "OrigamiSort",
+    "OrigamiSortOptions",
+    "OrigamiSortState",
+    "OrigamiSortDescriptor",
+    "OrigamiSortDirection",
+    "OrigamiSortHeader",
+    "OrigamiSortHeaderOptions",
+    "OrigamiSortHeaderState",
+    "OrigamiSortButton",
+  ],
 };
 
 export const typeOnly = new Set([
   "OrigamiCollectionRecord",
   "OrigamiPaginationRecord",
+  "OrigamiSortDescriptor",
+  "OrigamiSortDirection",
   "OrigamiPresencePhase",
   "OrigamiCollapsibleHiding",
   "OrigamiPopoverSide",

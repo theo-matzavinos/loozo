@@ -36,6 +36,7 @@ export const directButtonParts = new Set([
   "OrigamiPaginationPrevious",
   "OrigamiPopoverTrigger",
   "OrigamiRadioGroupItem",
+  "OrigamiSortButton",
   "OrigamiStepperNext",
   "OrigamiStepperPrevious",
   "OrigamiStepperTrigger",
@@ -167,6 +168,10 @@ const directPartFixes = new Map([
   [
     "OrigamiPaginationPrevious",
     "Add this condition both to the OrigamiButtonOptions OrigamiPaginationPrevious provides, which follow the write rule (pagination-math.ts writes), and to its click, which writes through PaginationContext.write under the same rule, instead of binding {{attribute}}.",
+  ],
+  [
+    "OrigamiSortButton",
+    "Add this condition to OrigamiSortOptions.disabled, which both the OrigamiButtonOptions OrigamiSortButton provides (through its header's SortHeaderContext.root) and its click guard in SortContext.activate read, instead of binding {{attribute}}. A per-button disabled is outside the contract (SPEC section 43).",
   ],
   [
     "OrigamiToolbarItem",

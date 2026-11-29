@@ -76,6 +76,7 @@ for (const directory of [
   "menubar/src",
   "stepper/src",
   "toc/src",
+  "sort/src",
 ]) {
   await collect(directory);
 }
@@ -372,6 +373,11 @@ const directiveDefaults = {
   "OrigamiPaginationItem.page": ["required", /required/i],
   "OrigamiPaginationLink.page": ["required", /required/i],
   "OrigamiTocLink.heading": ["required", /required/i],
+  "OrigamiSort.sort": ["null", /\bnull\b/i],
+  "OrigamiSort.start": ['"ascending"', /`"ascending"`/],
+  "OrigamiSort.clearable": ["false", /\bfalse\b/i],
+  "OrigamiSort.disabled": ["false", /\bfalse\b/i],
+  "OrigamiSortHeader.column": ["required", /required/i],
   "OrigamiQueryField.query": ["empty string", /""|empty/i],
   "OrigamiQueryField.analysis": ["null", /\bnull\b/i],
   "OrigamiQueryField.disabled": ["false", /\bfalse\b/i],
