@@ -217,7 +217,7 @@ test("over HTTP, a stage that clones the request fails the call with INTERNAL af
   const { log, status, body } = await call(() => ({}), { stageFails: true });
 
   assert.deepEqual(
-    { trace: log.map(({ name }) => name), status, code: body.error?.code },
+    { trace: log.map(({ name }) => name), status, code: body?.error?.code },
     { trace: ["stage"], status: 500, code: "INTERNAL" },
   );
 });
@@ -284,7 +284,7 @@ for (const { name, prepare, state } of unusable) {
     const body = await reply.json();
 
     assert.deepEqual(
-      { status: reply.status, code: body.error?.code, stages: log.length },
+      { status: reply.status, code: body?.error?.code, stages: log.length },
       { status: 500, code: "INTERNAL", stages: 0 },
     );
   });

@@ -225,7 +225,7 @@ What these rows are and aren't:
 
 - Process-wide deltas, not an attribution to any one object: they move with the request body Launch keeps, the parsed input the handler holds, transport buffering, and anything still alive during the small probe. Memory alive during both probes cancels in the deltas and shows only in the absolute medians.
 - On Node 24.21.0 the buffer row is byte-exact between pairs, processes and route counts. Before Launch moved an HTTP RPC's body into its request scope ([ADR 0009](../../../docs/adr/0009-launch-moves-an-http-rpc-body-into-its-request-scope.md)) it read 1,006,966 B (the large body minus the small one): the request scope's cloned, unread body branch. Since then it reads 0 B ([Server memory results](#server-memory-results)). A Node or Undici upgrade can move it without a Launch change.
-- The heap row includes the parsed rows the handler holds and spreads by tens of kilobytes within one process. How much the absolute heap medians move between unchanged runs depends on the environment: on the laptop more than the paired row, in the bench container less ([Server memory results](#server-memory-results)).
+- The heap row includes the parsed rows the handler holds and spreads by tens of kilobytes within one process. How much the absolute heap medians move between unchanged runs depends on the environment: on the laptop more than the paired row; in the bench container less in the `c67e9a7` runs, but up to 8,008 B at 100 routes in the ADR 0009 after runs, more than their paired row ([Server memory results](#server-memory-results)).
 - Serial requests on a warm process: not memory under concurrency, allocation peaks, allocation churn or RSS.
 - Recorded, never budgeted: see [Budgets](#budgets).
 
@@ -315,7 +315,7 @@ What it shows:
 
 ### Server memory results
 
-Before and after Launch stopped cloning an HTTP RPC's body ([ADR 0009](../../../docs/adr/0009-launch-moves-an-http-rpc-body-into-its-request-scope.md); its base `a5526a62` and the change on it, recorded 2026-11-29 in the bench container on the recording desktop): 2 runs of each, interleaved (before, after, before, after), with the command below and fresh `--out` directories; one-minute load average 0.4 to 2.8 at the runs' starts and ends; Node 24.21.0, Angular 22.3.0, router 0.1.0, Launch 0.1.0. Each cell is the lowest and highest of the 2 runs' medians, before → after.
+Before and after Launch stopped cloning an HTTP RPC's body ([ADR 0009](../../../docs/adr/0009-launch-moves-an-http-rpc-body-into-its-request-scope.md); its base `a5526a62` and the change on it, measured at the branch's commit `cba8b875` before the squash merge; recorded 2026-11-29 in the bench container on the recording desktop): 2 runs of each, interleaved (before, after, before, after), with the command below and fresh `--out` directories; one-minute load average 0.4 to 2.8 at the runs' starts and ends; Node 24.21.0, Angular 22.3.0, router 0.1.0, Launch 0.1.0. Each cell is the lowest and highest of the 2 runs' medians, before → after.
 
 | Metric                                                | 100 routes                                      | 300 routes                                      | 1000 routes                                     |
 | ----------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
@@ -326,9 +326,9 @@ Before and after Launch stopped cloning an HTTP RPC's body ([ADR 0009](../../../
 | Absolute, small query: `heapUsed`                     | 10,870,632–10,870,648 → 10,754,084–10,762,092 B | 11,091,096–11,091,192 → 10,982,476–10,982,668 B | 11,868,136–11,872,492 → 11,759,756–11,759,804 B |
 | Absolute, large mutation: `heapUsed`                  | 15,281,312–15,281,320 → 15,159,880–15,167,872 B | 15,501,768–15,501,856 → 15,388,464–15,388,496 B | 16,278,808–16,278,816 → 16,165,352–16,165,600 B |
 
-- The buffer row is 0 B in every after pair of both runs at every route count, as in the laptop's throwaway clone-free builds, and the large mutation's absolute `arrayBuffers` equals the small query's: nothing of the 1 MB body is left in backing stores while the handler runs. The small query's reading also lost its own 14 B body.
-- The heap row is 5.0 to 6.3 kB lower (pairs spread from 4,401,776 B to 4,427,248 B after, 4,176,280 B to 4,444,248 B before); the parsed rows remain most of it.
-- Both absolute heap medians are 108 to 122 kB lower after at every route count, while unchanged runs moved by at most 4.4 kB before and 8 kB after. That shift is beyond this environment's spread, but no run isolates which objects it was.
+- The buffer row is 0 B in every after pair of both runs at every route count, as in the laptop's throwaway clone-free builds, and the large mutation's absolute `arrayBuffers` reading equals the small query's in every pair. The absolute readings fell by exactly 1,006,980 B and 14 B, the two bodies' sizes, which matches the removal of the unread branch in these runs; a process-wide count can't show that no other body bytes stay alive.
+- The heap row is 5.0 to 6.3 kB lower (pairs spread from 4,401,776 B to 4,427,248 B after, 4,176,280 B to 4,444,248 B before); the parsed rows are still expected to be most of it, but no run isolates their size.
+- Both absolute heap medians are 108 to 122 kB lower after at every route count, while unchanged runs moved by at most 4,356 B before and 8,008 B after. That shift is beyond this environment's spread, but no run isolates which objects it was.
 
 Recorded 2026-11-29 at `c67e9a7` with this change's bench, in the bench container on the recording desktop ([Budgets](#budgets)), from 2 runs of this command, the default 30 memory pairs with the timing samples cut, which the memory phase doesn't depend on; one-minute load average 0.4 to 3.2 over the runs, 0.9 to 3.2 in their runtime phases; Node 24.21.0, Angular 22.3.0, router 0.1.0, Launch 0.1.0:
 

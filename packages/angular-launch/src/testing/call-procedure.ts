@@ -171,9 +171,10 @@ export type ProcedureCall<Value> =
  * The call isn't an HTTP request: there's no host, origin, method or content-type check
  * and no server rendering. Test the checks through the generated `handleRequest`, and
  * rendering through the generated `createRequestScope` and Angular. The scope's request is
- * a clone of `options.request`, whose body Launch doesn't read (the envelope is built from
- * `input`): it starts unread and the callbacks share it, so the first read uses it up.
- * Over HTTP they get the body already read.
+ * a clone of `options.request`, or of the default `POST`, which has no body. Launch doesn't
+ * read a supplied body (the envelope is built from `input`): it starts unread and the
+ * callbacks share it, so the first read uses it up. Over HTTP they get the body already
+ * read.
  *
  * Every outcome settles to a value: a result, an error, a redirect or a not-found. An
  * unexpected failure settles to `INTERNAL`, logged with `console.error` as the server logs
