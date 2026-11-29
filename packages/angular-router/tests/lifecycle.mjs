@@ -2399,10 +2399,30 @@ export const activeProofProvider = provideEnvironmentInitializer(() => {
     await wait();
     check(router.currentNavigation() !== null, 'the resolver navigation is pending');
     const resolverReader = reader();
+    const shellWhileResolving = describe(shell.active());
+
+    // The success's NavigationEnd delivery is over, so its serialization isn't shared any
+    // more: the fresh reader's first read serializes the committed URL itself.
+    const serializeUrl = router.serializeUrl;
+    let previousSerialized = 0;
+
+    router.serializeUrl = (tree) => {
+      if (tree === success!.finalUrl) {
+        previousSerialized += 1;
+      }
+
+      return serializeUrl.call(router, tree);
+    };
+
+    const freshWhileResolving = describe(resolverReader.read());
+
+    router.serializeUrl = serializeUrl;
+
     const whileResolving = {
-      shell: describe(shell.active()),
-      fresh: describe(resolverReader.read()),
+      shell: shellWhileResolving,
+      fresh: freshWhileResolving,
       success: router.lastSuccessfulNavigation() === success,
+      previousSerialized,
     };
     const resolverHandle = resolverReader.read();
 
@@ -3492,7 +3512,12 @@ try {
   // first read while a resolver or guard is pending reads the committed route.
   assert.deepEqual(shell.pending, {
     committed: task(9, 10),
-    whileResolving: { shell: task(9, 10), fresh: task(9, 10), success: true },
+    whileResolving: {
+      shell: task(9, 10),
+      fresh: task(9, 10),
+      success: true,
+      previousSerialized: 1,
+    },
     afterResolving: { shell: task(9, 11), fresh: task(9, 11) },
     resolverReused: true,
   });
