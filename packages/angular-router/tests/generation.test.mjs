@@ -4727,6 +4727,208 @@ test(
   },
 );
 
+// TypeScript keeps the spelling an import uses, so these reach a generated file or a declaration
+// under other capitals than the planner's; validation must treat it as that file. Linux CI skips
+// them; the router's Windows and macOS jobs run them.
+const insensitive = {
+  skip: ts.sys.useCaseSensitiveFileNames && "needs a case-insensitive file system",
+};
+
+test(
+  "on a case-insensitive file system a route copy can't reach a route module under another spelling",
+  insensitive,
+  async (t) => {
+    const project = await copyProject();
+    const header = 'import { defineRoute } from "@loozo/angular-router";\n';
+    const routes = {
+      a: `${header}import { guard } from "../../guard.js";\n\nexport default defineRoute("a", {}).canActivate([guard]);\n`,
+    };
+    const cycle =
+      'import { route } from "./routes/a/ROUTE.generated.js";\n\nexport const guard = () => route !== undefined;\n';
+    const rejected =
+      /a[\\/]route\.ts:\d+:\d+: Route copy import reaches a generated route module: src\/routes\/a\/route\.ts:\d+ \(value import\) → src\/guard\.ts:1 \(value import\) → src\/routes\/a\/ROUTE\.generated\.ts\./;
+
+    // Subtests, so each pass fails on its own.
+    await t.test("case-insensitive first pass: the copy exists only in the overlay", async () => {
+      await project.author(routes, { files: { "src/guard.ts": cycle } });
+      await assert.rejects(project.generate(), rejected);
+    });
+
+    await t.test("case-insensitive later pass: the copy is on disk", async (later) => {
+      await project.author(routes, {
+        files: { "src/guard.ts": "export const guard = () => true;\n" },
+      });
+      await project.generate();
+
+      if (!(await exists(resolve(project.root, "src/routes/a/ROUTE.generated.ts")))) {
+        later.skip("needs a case-insensitive fixture directory");
+
+        return;
+      }
+
+      await project.write("src/guard.ts", cycle);
+      await assert.rejects(project.generate(), rejected);
+    });
+  },
+);
+
+test(
+  "on a case-insensitive file system an import of a retained destination is owned under another spelling",
+  insensitive,
+  async () => {
+    const project = await copyProject();
+    const author = (compilerOptions) =>
+      project.author(
+        {
+          a: 'import { defineRoute } from "@loozo/angular-router";\n\nexport default defineRoute("a", {});\n',
+        },
+        {
+          files: {
+            "src/app.ts": 'export { destination } from "./routes/A/destination.generated.js";\n',
+          },
+          compilerOptions,
+        },
+      );
+
+    // TypeScript's own casing rule reports the two spellings, not the ownership check.
+    await author({});
+    await assert.rejects(project.generate(), (error) => {
+      assert.match(error.message, /TS1149: File name .* differs from already included file name/);
+      assert.doesNotMatch(error.message, /not a retained owned target/);
+
+      return true;
+    });
+
+    // Without it, a first pass, then a later one with the copies on disk.
+    await author({ forceConsistentCasingInFileNames: false });
+    await project.generate();
+    await project.generate();
+    await project.generate({ check: true });
+  },
+);
+
+test(
+  "on a case-insensitive file system an import of a route declaration is refused under another spelling",
+  insensitive,
+  async () => {
+    const project = await copyProject();
+
+    await assert.rejects(
+      project.analyze(
+        {
+          a: 'import { defineRoute } from "@loozo/angular-router";\n\nexport default defineRoute("a", {});\n',
+        },
+        { files: { "src/app.ts": 'import a from "./routes/A/route.js";\n\nvoid a;\n' } },
+      ),
+      /app\.ts:\d+:\d+: Import of a route declaration: \.\/routes\/A\/route\.js\. Import its destination from \.\/routes\/a\/destination\.generated\.js instead\.$/,
+    );
+  },
+);
+
+test(
+  "on a case-insensitive file system lazy imports resolve to their targets under another spelling",
+  insensitive,
+  async () => {
+    const project = await copyProject();
+    const header = 'import { defineRoute } from "@loozo/angular-router";\n';
+    const { sources, desired } = await project.analyze(
+      {
+        a: `${header}\nexport default defineRoute("a", {});\n`,
+        p: `${header}\nexport default defineRoute("p", {});\n`,
+        "p/c": `${header}import parent from "../route.js";\n\nexport default defineRoute("c", { parent });\n`,
+      },
+      { componentless: ["p"] },
+    );
+    const table = resolve(project.root, "generated/routes.generated.ts");
+    const text = desired.get(table);
+    // Windows' path.relative ignores case, so an outDirectory under other capitals than the scan
+    // root's ancestor emits specifiers like these.
+    const aliased = text.replaceAll('import("../src/routes/', 'import("../SRC/routes/');
+    const map = new Map(desired);
+
+    assert.ok(aliased.includes('import("../SRC/routes/a/page")'), aliased);
+    assert.ok(aliased.includes('import("../SRC/routes/p/children.generated.js")'), aliased);
+    map.set(table, aliased);
+    await validateRoutes(sources, map, createValidationProgram(sources, map, []));
+  },
+);
+
+test(
+  "on a case-insensitive file system a dependency file named like a copy stays a dependency under another spelling",
+  insensitive,
+  async () => {
+    const project = await copyProject();
+
+    await project.analyze(
+      {
+        a: 'import { defineRoute } from "@loozo/angular-router";\n\nexport default defineRoute("a", {});\n',
+      },
+      {
+        files: {
+          "src/routes/node_modules/vendor/route.generated.ts": "export const vendor = 1;\n",
+          "src/app.ts":
+            'export { vendor } from "./routes/NODE_MODULES/vendor/ROUTE.generated.js";\n',
+        },
+      },
+    );
+  },
+);
+
+// Windows' path.relative ignores case, so with the output under other capitals than the scan
+// root's ancestor the root table imports `../routes/…`, which resolves under the output's capitals.
+// macOS computes `../../src/routes/…` and passes either way; the test above covers the validator
+// there. The root table here loads only a children table: emit refuses a root page import in this
+// layout on Windows before validation runs.
+test(
+  "on a case-insensitive file system a children loader passes with the output under other capitals than its scan root",
+  insensitive,
+  async () => {
+    const project = await copyProject();
+    const header = 'import { defineRoute } from "@loozo/angular-router";\n';
+
+    await project.author(
+      {
+        p: `${header}\nexport default defineRoute("p", {});\n`,
+        "p/c": `${header}import parent from "../route.js";\n\nexport default defineRoute("c", { parent });\n`,
+      },
+      { componentless: ["p"] },
+    );
+    await project.generate({ outDirectory: "SRC/generated" });
+    assert.match(
+      await project.read("src/generated/routes.generated.ts"),
+      /import\("\.\.\/[^"]*routes\/p\/children\.generated\.js"\)/,
+    );
+    await project.generate({ outDirectory: "SRC/generated" });
+    await project.generate({ outDirectory: "SRC/generated", check: true });
+  },
+);
+
+test(
+  "on a case-insensitive file system Launch's server aggregate keeps its import exception under another spelling",
+  insensitive,
+  async () => {
+    const { project, sources, launch } = await launchProject();
+    const desired = emitLaunchRoutes(sources, launch);
+    const aggregate = resolve(project.root, "generated/server.generated.ts");
+    const entry = resolve(project.root, "src/server.ts");
+
+    desired.set(
+      aggregate,
+      '// @loozo/angular-launch: owned server.generated.ts\nimport route_0 from "../src/routes/app/route.js";\nexport const routes = [route_0];\n',
+    );
+    // Listed first, so the program reaches the aggregate through this spelling.
+    await project.write(entry, 'export { routes } from "../GENERATED/server.generated.js";\n');
+
+    const variant = {
+      ...sources,
+      launch: true,
+      parsed: { ...sources.parsed, fileNames: [entry, ...sources.parsed.fileNames] },
+    };
+
+    await validateRoutes(variant, desired, createValidationProgram(variant, desired, []));
+  },
+);
+
 test("0.0.x leftovers: an unmarked file or a directory at the shared file's path is left alone", async () => {
   const project = await legacyProject({});
 

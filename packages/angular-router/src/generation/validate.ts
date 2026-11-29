@@ -657,7 +657,7 @@ export function createValidationProgram(
       host,
     );
 
-    return { program, host, obsolete, semanticDiagnostics };
+    return { program, host, key, obsolete, semanticDiagnostics };
   }
 
   const program = ts.createProgram({ rootNames, options, host });
@@ -665,6 +665,7 @@ export function createValidationProgram(
   return {
     program,
     host,
+    key,
     obsolete,
     semanticDiagnostics: (source: ts.SourceFile) => program.getSemanticDiagnostics(source),
   };
@@ -893,7 +894,12 @@ export async function validateRoutes(
   validation: ReturnType<typeof createValidationProgram>,
   canonical?: AnchorState,
 ): Promise<void> {
-  const { program, host, obsolete, semanticDiagnostics } = validation;
+  const { program, host, key, obsolete, semanticDiagnostics } = validation;
+  // A file's identity is its key: on a case-insensitive host, TypeScript keeps the spelling an
+  // import uses, so a generated file or a declaration reached under other capitals than the
+  // planner's is still that file.
+  const generatedKeys = new Set([...generated.keys()].map(key));
+  const isGenerated = (file: string) => generatedKeys.has(key(file));
 
   if (sources.filesystem) {
     const diagnostics: ts.Diagnostic[] = [];
@@ -1005,16 +1011,16 @@ export async function validateRoutes(
     }
   }
 
-  const globalTargets = new Set([resolve(sources.output, "routes.generated.ts")]);
+  const globalTargets = new Set([key(resolve(sources.output, "routes.generated.ts"))]);
 
   if (sources.launch) {
-    globalTargets.add(resolve(sources.output, "server.generated.ts"));
+    globalTargets.add(key(resolve(sources.output, "server.generated.ts")));
   }
 
   const declarations = new Map<string, Declaration>();
 
   for (const declaration of sources.declarations) {
-    declarations.set(declaration.file, declaration);
+    declarations.set(key(declaration.file), declaration);
   }
 
   // A declaration module has exactly its default export.
@@ -1046,25 +1052,22 @@ export async function validateRoutes(
 
   // Authored files first, so an authored import is reported at the author's line rather
   // than through the copy that repeats it.
-  scanned.sort(
-    (a, b) =>
-      Number(generated.has(resolve(a.fileName))) - Number(generated.has(resolve(b.fileName))),
-  );
+  scanned.sort((a, b) => Number(isGenerated(a.fileName)) - Number(isGenerated(b.fileName)));
 
-  const serverAggregate = resolve(sources.output, "server.generated.ts");
+  const serverAggregate = key(resolve(sources.output, "server.generated.ts"));
 
   // The import rule: a declaration module is imported only by its child, as that child's
   // parent default import; nothing else in the program may reference it in any form, except
   // an extension route's own copy, by an erased default import, and, in Launch mode, the
   // server aggregate, by a default import of a route with a server-only step.
   function importRule(source: ts.SourceFile, reference: ModuleReference, target: string): void {
-    const declaration = declarations.get(target);
+    const declaration = declarations.get(key(target));
 
     if (!declaration) {
       return;
     }
 
-    const file = resolve(source.fileName);
+    const file = key(source.fileName);
     const importer = declarations.get(file);
     const statement = reference.specifier?.parent;
     const clause = statement && ts.isImportDeclaration(statement) && statement.importClause;
@@ -1072,8 +1075,8 @@ export async function validateRoutes(
     const serverSteps = declaration.steps.some((step) => step.serverOnly);
 
     if (
-      generated.has(file) &&
-      file === resolve(dirname(declaration.file), "route.generated.ts") &&
+      generatedKeys.has(file) &&
+      file === key(resolve(dirname(declaration.file), "route.generated.ts")) &&
       seedsCopy(declaration) &&
       defaultOnly &&
       clause.isTypeOnly
@@ -1083,7 +1086,7 @@ export async function validateRoutes(
 
     if (
       sources.launch &&
-      generated.has(file) &&
+      generatedKeys.has(file) &&
       file === serverAggregate &&
       serverSteps &&
       defaultOnly &&
@@ -1105,7 +1108,7 @@ export async function validateRoutes(
       return;
     }
 
-    if (generated.has(resolve(source.fileName))) {
+    if (generatedKeys.has(file)) {
       failAt(
         source,
         reference.position,
@@ -1115,7 +1118,7 @@ export async function validateRoutes(
 
     const destination = importSpecifier(
       source.fileName,
-      resolve(dirname(target), "destination.generated.ts"),
+      resolve(dirname(declaration.file), "destination.generated.ts"),
     );
 
     failAt(
@@ -1125,6 +1128,7 @@ export async function validateRoutes(
     );
   }
 
+  const rootKeys = sources.roots.map(key);
   // Resolution depends only on the mode, the containing directory and the name (TypeScript's
   // own cache key), so this pass resolves each once and replays its probed candidates.
   const resolutions = new Map<
@@ -1133,7 +1137,7 @@ export async function validateRoutes(
   >();
 
   for (const source of scanned) {
-    if (!generated.has(resolve(source.fileName))) {
+    if (!isGenerated(source.fileName)) {
       await auditPath(source.fileName);
     }
 
@@ -1156,8 +1160,8 @@ export async function validateRoutes(
         mode = ts.ModuleKind.CommonJS;
       }
 
-      const key = JSON.stringify([mode, dirname(source.fileName), name]);
-      let resolution = resolutions.get(key);
+      const cacheKey = JSON.stringify([mode, dirname(source.fileName), name]);
+      let resolution = resolutions.get(cacheKey);
 
       if (!resolution) {
         const probed = new Set<string>();
@@ -1189,7 +1193,7 @@ export async function validateRoutes(
         }
 
         resolution = { resolved: found, candidates: probed };
-        resolutions.set(key, resolution);
+        resolutions.set(cacheKey, resolution);
       }
 
       const { resolved, candidates } = resolution;
@@ -1200,12 +1204,13 @@ export async function validateRoutes(
       }
 
       for (const candidate of candidates) {
+        const id = key(candidate);
         const facadeTarget =
-          colocatedFiles.has(basename(candidate)) &&
-          !candidate.split(sep).includes("node_modules") &&
-          sources.roots.some((root) => contains(root, candidate));
+          colocatedFiles.has(basename(id)) &&
+          !id.split(sep).includes("node_modules") &&
+          rootKeys.some((root) => contains(root, id));
 
-        if ((facadeTarget || globalTargets.has(candidate)) && !generated.has(candidate)) {
+        if ((facadeTarget || globalTargets.has(id)) && !generatedKeys.has(id)) {
           fail(specifier, `Generated import is not a retained owned target: ${name}`);
         }
       }
@@ -1229,7 +1234,7 @@ export async function validateRoutes(
         importRule(source, reference, resolve(file));
       }
 
-      if (file && !file.includes("/node_modules/") && !generated.has(resolve(file))) {
+      if (file && !file.includes("/node_modules/") && !isGenerated(file)) {
         await auditPath(file);
       }
 
@@ -1463,11 +1468,11 @@ export async function validateRoutes(
 
   for (const declaration of sources.declarations) {
     if (declaration.page) {
-      pages.add(declaration.page);
+      pages.add(key(declaration.page));
     }
 
     if (declaration.target && declaration.parent) {
-      lazyTargets.add(resolve(dirname(declaration.file), "route.generated.ts"));
+      lazyTargets.add(key(resolve(dirname(declaration.file), "route.generated.ts")));
     }
   }
 
@@ -1475,7 +1480,7 @@ export async function validateRoutes(
 
   for (const file of generated.keys()) {
     if (basename(file) === "children.generated.ts") {
-      lazyTargets.add(file);
+      lazyTargets.add(key(file));
       tables.push(file);
     }
   }
@@ -1503,17 +1508,19 @@ export async function validateRoutes(
       ) {
         const name = node.arguments[0].text;
         const resolved = resolveModule(name, table, sources.parsed.options, host);
-        const named = resolve(dirname(table), name).replace(/\.js$/, ".ts");
+        // On Windows, path.relative ignores case, so a generated specifier can spell the target
+        // under the table's capitals rather than the planner's.
+        const named = key(resolve(dirname(table), name).replace(/\.js$/, ".ts"));
 
         if (lazyTargets.has(named)) {
-          if (resolved !== named) {
+          if (!resolved || key(resolved) !== named) {
             fail(node, `Lazy import does not resolve to its generated target: ${name}`);
           }
 
           return;
         }
 
-        if (!resolved || !pages.has(resolved)) {
+        if (!resolved || !pages.has(key(resolved))) {
           fail(node, `Lazy page import does not resolve to its discovered component: ${name}`);
         }
 
@@ -1528,7 +1535,7 @@ export async function validateRoutes(
 
   await Promise.all(promises);
 
-  validateCopies(sources, generated, validation, globalTargets, runtime);
+  validateCopies(sources, generatedKeys, validation, globalTargets, runtime);
 }
 
 // Any export other than the default one: named exports (value or type), `export *`,
@@ -1570,18 +1577,18 @@ function exportsBesidesDefault(statement: ts.Statement): boolean {
  * runtime import of a server module; nothing a destination copy imports reaches a generated
  * file or a declaration module; nothing a route copy imports reaches a route copy, a shared
  * file or a declaration module. Then every copy must type-check; its diagnostics point at
- * the declaration's line.
+ * the declaration's line. `generated` and `shared` hold the validation host's keys.
  */
 function validateCopies(
   sources: Sources,
-  generated: ReadonlyMap<string, string>,
+  generated: ReadonlySet<string>,
   validation: ReturnType<typeof createValidationProgram>,
   shared: ReadonlySet<string>,
   graph: RuntimeGraph,
 ): void {
-  const { program, semanticDiagnostics } = validation;
+  const { program, key, semanticDiagnostics } = validation;
   const base = dirname(sources.configFile);
-  const declared = new Set(sources.declarations.map((declaration) => declaration.file));
+  const declared = new Set(sources.declarations.map((declaration) => key(declaration.file)));
 
   function label(file: string): string {
     return relative(base, file).split(sep).join("/");
@@ -1649,7 +1656,7 @@ function validateCopies(
   // one would be a cycle.
   const routeModules = new Set<string>();
 
-  for (const file of generated.keys()) {
+  for (const file of generated) {
     if (basename(file) === "route.generated.ts" || basename(file) === "children.generated.ts") {
       routeModules.add(file);
     }
@@ -1663,8 +1670,10 @@ function validateCopies(
     let parentCopy: string | undefined;
 
     if (declaration.parent) {
-      parentDestination = resolve(dirname(declaration.parent.file), "destination.generated.ts");
-      parentCopy = resolve(dirname(declaration.parent.file), "route.generated.ts");
+      parentDestination = key(
+        resolve(dirname(declaration.parent.file), "destination.generated.ts"),
+      );
+      parentCopy = key(resolve(dirname(declaration.parent.file), "route.generated.ts"));
     }
 
     // Server modules (D5): the copies are browser code.
@@ -1685,13 +1694,17 @@ function validateCopies(
 
     // URL facts modules reach no generated file and no declaration module.
     for (const edge of graph.edges(destinationCopy)) {
-      if (edge.targets.length === 1 && edge.targets[0] === parentDestination) {
+      if (edge.targets.length === 1 && key(edge.targets[0]) === parentDestination) {
         continue;
       }
 
       const found = graph.path(
         edge,
-        (file) => generated.has(file) || shared.has(file) || declared.has(file),
+        (file) => {
+          const id = key(file);
+
+          return generated.has(id) || shared.has(id) || declared.has(id);
+        },
         () => false,
       );
 
@@ -1708,14 +1721,22 @@ function validateCopies(
     // back, so the walk stops there. Its parent's copy is the one route module it may import;
     // no authored declaration is reachable.
     for (const edge of graph.edges(routeCopy)) {
-      if (edge.targets.length === 1 && edge.targets[0] === parentCopy) {
+      if (edge.targets.length === 1 && key(edge.targets[0]) === parentCopy) {
         continue;
       }
 
       const found = graph.path(
         edge,
-        (file) => routeModules.has(file) || shared.has(file) || declared.has(file),
-        (file) => basename(file) === "destination.generated.ts" && generated.has(file),
+        (file) => {
+          const id = key(file);
+
+          return routeModules.has(id) || shared.has(id) || declared.has(id);
+        },
+        (file) => {
+          const id = key(file);
+
+          return basename(id) === "destination.generated.ts" && generated.has(id);
+        },
       );
 
       if (found) {
