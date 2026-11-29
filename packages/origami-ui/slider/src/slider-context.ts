@@ -119,19 +119,26 @@ function keyTarget(action: SliderKeyAction, grid: SliderGrid, current: number): 
 
 /**
  * @internal The Slider's private owner: the effective range, the registered Track and Thumb, the
- * live drag and the guarded user write. It also owns the root's Signal Forms binding (`FORM_FIELD`
- * on the root's element), whose readonly state drops user writes and which the Thumb's Field
- * membership reads.
+ * live drag, the guarded user write and the commit that ends a user edit. It also owns the root's
+ * Signal Forms binding (`FORM_FIELD` on the root's element), whose readonly state drops user
+ * writes and which the Thumb's Field membership reads.
  */
 @Service({ autoProvided: false })
 export class SliderContext {
   readonly #options = injectDeferred(OrigamiSliderOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #touches = new Subject<void>();
+  readonly #commits = new Subject<number>();
   readonly #track = signal<SliderPart | null>(null);
   readonly #thumb = signal<SliderPart | null>(null);
   readonly #gesture = signal<SliderGesture | null>(null);
   #destroyed = false;
+  /** Whether the live drag made a user write; marked before the write's handlers run. */
+  #gestureWrote = false;
+  /** How many user writes are running their `valueChange` handlers, nested ones included. */
+  #writeDepth = 0;
+  /** A drag that wrote ended inside a write's handlers; the outermost write commits it. */
+  #endedInWrite = false;
 
   readonly value = computed(() => this.#options().value());
   readonly min = computed(() => this.#options().min() ?? 0);
@@ -168,17 +175,25 @@ export class SliderContext {
   readonly dragging = computed(() => this.#gesture() !== null && this.#writable());
   /** Emits synchronously when focus leaves the Thumb; only `OrigamiSlider` reports it. */
   readonly touches = this.#touches.asObservable();
+  /**
+   * Emits the effective value synchronously when a user edit ends: after each key or replayed
+   * press that wrote, and when a drag that wrote ends other than by destruction. Completes when
+   * the root is destroyed. Only the root and State expose it.
+   */
+  readonly commits = this.#commits.asObservable();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
-      this.#end();
+      this.#end(false);
+      // Stops a delivery already under way, such as one whose handler destroyed the root.
+      this.#commits.complete();
     });
     // Becoming disabled, readonly or invalid ends a drag at the first change detection; moves
     // check the policy themselves. A change reverted before either isn't observed.
     effect(() => {
       if (this.#gesture() !== null && !this.#writable()) {
-        untracked(() => this.#end());
+        untracked(() => this.#end(true));
       }
     });
   }
@@ -213,7 +228,7 @@ export class SliderContext {
       if (slot() === part) {
         slot.set(null);
         // A drag never outlives the Track it captured on or the Thumb it moves.
-        this.#end();
+        this.#end(false);
       }
     });
   }
@@ -274,16 +289,18 @@ export class SliderContext {
 
     const target = keyTarget(action, grid, renderedValue(grid, this.value()));
 
-    if (target !== null) {
-      this.#write(target);
+    if (target !== null && this.#write(target, false)) {
+      this.#commit();
     }
   }
 
   /**
    * A press on a Track. A live primary press focuses the Thumb and, while writes apply, captures
    * the pointer for a drag; on the Track it moves the value to the pointer, on the Thumb it keeps
-   * the grab offset. A replayed press is applied once, without a drag: it focuses the Thumb and
-   * moves the value to the press point unless it was on the Thumb.
+   * the grab offset. While another pointer's drag still holds its capture, a press is ignored, so
+   * that drag goes on and commits at its own end; a drag whose capture is already gone ends first.
+   * A replayed press is applied once, without a drag: it focuses the Thumb and moves the value to
+   * the press point unless it was on the Thumb.
    */
   press(event: PointerEvent, track: SliderPart): void {
     if (
@@ -297,6 +314,19 @@ export class SliderContext {
     }
 
     const live = !replayed(event);
+    const current = this.#gesture();
+
+    if (live && current !== null && current.pointerId !== event.pointerId) {
+      const held = current.track.element.hasPointerCapture(current.pointerId);
+
+      if (held) {
+        return;
+      }
+
+      // The drag's pointer lost its capture without its `lostpointercapture` yet, as Firefox may
+      // deliver it only before that pointer's next event.
+      this.#end(true);
+    }
 
     if (live) {
       event.preventDefault();
@@ -317,8 +347,9 @@ export class SliderContext {
     const direction = rtl(track.element);
 
     if (!live) {
-      if (!onThumb) {
-        this.#write(this.#pointerValue(event.clientX, track, direction));
+      // The replayed press is the whole gesture: its write is a finished edit.
+      if (!onThumb && this.#write(this.#pointerValue(event.clientX, track, direction), false)) {
+        this.#commit();
       }
 
       return;
@@ -331,10 +362,11 @@ export class SliderContext {
     }
 
     track.element.setPointerCapture(event.pointerId);
+    this.#gestureWrote = false;
     this.#gesture.set({ track, pointerId: event.pointerId, offset, rtl: direction });
 
     if (!onThumb) {
-      this.#write(this.#pointerValue(event.clientX, track, direction));
+      this.#write(this.#pointerValue(event.clientX, track, direction), true);
     }
   }
 
@@ -352,12 +384,12 @@ export class SliderContext {
     }
 
     if (this.#destroyed || !this.#writable()) {
-      this.#end();
+      this.#end(true);
 
       return;
     }
 
-    this.#write(this.#pointerValue(event.clientX - gesture.offset, track, gesture.rtl));
+    this.#write(this.#pointerValue(event.clientX - gesture.offset, track, gesture.rtl), true);
   }
 
   /** `pointerup`, `pointercancel` or `lostpointercapture` on a Track: the drag's pointer ends it. */
@@ -373,20 +405,44 @@ export class SliderContext {
       return;
     }
 
-    this.#end();
+    this.#end(true);
   }
 
-  #end(): void {
+  /**
+   * Ends the live drag; with `commit`, a drag that wrote commits, after the handlers of a write in
+   * progress if it ends inside them. Destruction ends it without a commit.
+   */
+  #end(commit: boolean): void {
     const gesture = this.#gesture();
 
     if (gesture === null) {
       return;
     }
 
+    const wrote = this.#gestureWrote;
+
+    this.#gestureWrote = false;
     this.#gesture.set(null);
 
     if (gesture.track.element.hasPointerCapture(gesture.pointerId)) {
       gesture.track.element.releasePointerCapture(gesture.pointerId);
+    }
+
+    if (!commit || !wrote) {
+      return;
+    }
+
+    if (this.#writeDepth > 0) {
+      this.#endedInWrite = true;
+    } else {
+      this.#commit();
+    }
+  }
+
+  /** Emits the effective value as it is, unless the root is destroyed. */
+  #commit(): void {
+    if (!this.#destroyed) {
+      this.#commits.next(this.value());
     }
   }
 
@@ -427,19 +483,47 @@ export class SliderContext {
 
   /**
    * A user write: dropped after destruction, while disabled, while the root's `[formField]` is
-   * readonly and under an invalid configuration, and when it equals the current value.
+   * readonly and under an invalid configuration, and when it equals the current value. Returns
+   * whether it was admitted. A pointer write marks the drag as written before the write's
+   * synchronous `valueChange` handlers run, so a drag they end still commits, once they return.
+   * A write whose handlers throw out of the set drops that deferred commit.
    */
-  #write(value: number | null): void {
+  #write(value: number | null, pointer: boolean): boolean {
     if (value === null || this.#destroyed || !this.#writable()) {
-      return;
+      return false;
     }
 
     const options = this.#options();
 
     if (options.value() === value) {
-      return;
+      return false;
     }
 
-    options.value.set(value);
+    if (pointer) {
+      this.#gestureWrote = true;
+    }
+
+    let returned = false;
+
+    this.#writeDepth++;
+
+    try {
+      options.value.set(value);
+      returned = true;
+    } finally {
+      this.#writeDepth--;
+
+      const outermost = this.#writeDepth === 0;
+
+      if (outermost && this.#endedInWrite) {
+        this.#endedInWrite = false;
+
+        if (returned) {
+          this.#commit();
+        }
+      }
+    }
+
+    return true;
   }
 }

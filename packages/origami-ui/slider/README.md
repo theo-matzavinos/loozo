@@ -4,11 +4,11 @@ Slider picks one number on a horizontal range by dragging a thumb or with the ke
 
 [src/slider/zoom-setting.ts](../snippets/src/slider/zoom-setting.ts "both")
 
-| Directive       | Configuration                                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ogSlider`      | `value: number` model (default `0`), `min` (default `undefined`, which means `0`), `max` (default `undefined`, which means `100`), `step` (default `1`), `disabled` (default `false`) |
-| `ogSliderTrack` | none; the pointer surface                                                                                                                                                             |
-| `ogSliderThumb` | none; the focusable `role="slider"`, inside the Track                                                                                                                                 |
+| Directive       | Configuration                                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ogSlider`      | `value: number` model (default `0`), `min` (default `undefined`, which means `0`), `max` (default `undefined`, which means `100`), `step` (default `1`), `disabled` (default `false`); `valueCommit` output |
+| `ogSliderTrack` | none; the pointer surface                                                                                                                                                                                   |
+| `ogSliderThumb` | none; the focusable `role="slider"`, inside the Track                                                                                                                                                       |
 
 Without a form, bind the value yourself:
 
@@ -37,17 +37,37 @@ Without a form, bind the value yourself:
 | PageUp / PageDown     | a tenth of the range, rounded to whole steps and at least one step: 0–100 by 1 moves 10   |
 | Home / End            | `min` / the last allowed value                                                            |
 
-Keys act from the rendered value: from 150 on a 0–100 slider, ArrowLeft writes 99. Handled keys prevent their default, such as scrolling the page, even when they write nothing: at a bound, while readonly or under an invalid configuration. Keys with Alt, Ctrl, Meta or Shift, keys already `defaultPrevented` and keys during IME composition are ignored; there's no larger Shift step. Direction comes from the Thumb's computed `direction` when the key is pressed; ArrowUp and ArrowDown ignore it.
+Keys act from the rendered value: from 150 on a 0–100 slider, ArrowLeft writes 99. Handled keys prevent their default, such as scrolling the page, even when they write nothing: at a bound, while readonly or under an invalid configuration. Keys with Alt, Ctrl, Meta or Shift, keys already `defaultPrevented` and keys during IME composition are ignored; there's no larger Shift step. Direction comes from the Thumb's computed `direction` when the key is pressed; ArrowUp and ArrowDown ignore it. Each key that writes emits `valueCommit` too; holding a key commits each step.
 
 ## Pointer
 
-- A primary press on the Track focuses the Thumb and starts a drag: on the Track it moves the value to the pointer at once, on the Thumb it keeps the distance between the pointer and the value's position, so grabbing the Thumb off-center doesn't make it jump. Other mouse buttons are ignored.
+- A primary press on the Track focuses the Thumb and starts a drag: on the Track it moves the value to the pointer at once, on the Thumb it keeps the distance between the pointer and the value's position, so grabbing the Thumb off-center doesn't make it jump. Other mouse buttons are ignored, and so is a press from another pointer, such as a touch tap, while a drag's pointer is still down.
 - While the button is held, every move writes the allowed value nearest to the pointer, measured over the Track's border box and clamped at the ends, also when the pointer leaves the Track: the Track captures it. In right-to-left text, from the Track's computed `direction` at the press, positions run from its right edge.
 - The drag ends when the button is released, the browser cancels the pointer or the Track loses its capture, at the next pointer event or change detection after the slider becomes disabled or readonly, and when the slider, its Track or its Thumb is removed. A drag that ended never writes again.
 - While readonly a press only focuses the Thumb; while disabled it does nothing.
 - The press prevents its default, so it neither selects text nor moves focus elsewhere.
+- The end of a drag that wrote emits `valueCommit` ([Saving on commit](#saving-on-commit)).
 
 Put the Thumb inside the Track: a Thumb outside it can't be grabbed and is keyboard-only. Origami doesn't measure the Thumb.
+
+## Saving on commit
+
+`valueChange` fires on every step of a drag (with replaced Options, the Options' `value` signal changes instead). If you save on change, to a server for example, listen to `valueCommit` instead: it fires once per finished edit.
+
+```html
+<div ogSlider [(value)]="volume" (valueCommit)="save($event)">
+  <div ogSliderTrack class="track">
+    <div ogSliderThumb class="thumb" aria-label="Volume"></div>
+  </div>
+</div>
+```
+
+- Each key that changes the value commits, right after its `valueChange`, so holding an arrow key commits every step; debounce your save if it's expensive.
+- A drag commits once when it ends: on release, when the browser cancels the pointer or the Track loses its capture, and when the slider becomes disabled, readonly or invalidly configured (such as `step` 0 or `max` equal to `min`) mid-drag: at the drag's next pointer event, its release included, or the next change detection, whichever comes first. A Track click commits at its release. A drag that returns to where it started still commits.
+- No commit when a key or a drag doesn't change the value (with replaced Options, see SPEC section 29), when the slider, its Track or its Thumb is removed mid-drag, or for your own writes.
+- The payload is the value the slider holds when the edit ends, as `state.value()` reads it. A value you wrote during the drag is committed as it is, also one out of range or `NaN`, which the Thumb renders clamped; validate or clamp it before saving if that matters.
+- If your `[(value)]` setter or `valueChange` handler changes the value it's given, clamping or rounding it, the payload is still the slider's value; save your own instead, `(valueCommit)="save(volume)"`, and prefer `min`, `max`, `step` or `[formField]` rules for bounds.
+- Don't edit the slider synchronously from a commit handler, such as by dispatching a key: later handlers would receive the commits out of order.
 
 ## Styling
 
@@ -92,7 +112,7 @@ The percentage depends only on the value, so server HTML already carries it and 
 
 There's no hidden native input, `name` or native form submission.
 
-To wrap the slider in your own component through `hostDirectives`, expose `value`, `valueChange`, `min`, `max`, `disabled` and `touch`, so `[formField]` on your component finds them, and give your component a `focus(options?: FocusOptions)` method that calls the injected `OrigamiSlider`'s `focus(options)`: Signal Forms calls `focus()` on your component, not on the slider.
+To wrap the slider in your own component through `hostDirectives`, expose `value`, `valueChange`, `min`, `max`, `disabled` and `touch`, so `[formField]` on your component finds them, and `valueCommit` if your users save on commit (`[formField]` doesn't need it), and give your component a `focus(options?: FocusOptions)` method that calls the injected `OrigamiSlider`'s `focus(options)`: Signal Forms calls `focus()` on your component, not on the slider.
 
 ## Replacing Options
 
@@ -123,7 +143,7 @@ A root replacement owns the value, so `[formField]` doesn't bind it. See [How th
 
 ## State and attributes
 
-`OrigamiSliderState` has `value()`, the effective value as it is, `percent()`, the clamped position from 0 to 100, `disabled()` and `dragging()`. The root exposes it as `state`, and descendants can inject it. The Track and the Thumb have no State.
+`OrigamiSliderState` has `value()`, the effective value as it is, `percent()`, the clamped position from 0 to 100, `disabled()`, `dragging()` and `valueCommit`, an Observable of the same commits as the output, which completes when the slider is destroyed. The root exposes it as `state`, and descendants can inject it. The Track and the Thumb have no State.
 
 | Element | Attributes                                                                                                                                                                                                                                                              |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -139,8 +159,8 @@ One Track and one Thumb per slider; a second one fails with an error that Angula
 
 Server HTML carries `--og-slider-percent`, `data-disabled` and the Thumb's role, tab stop, value attributes and, inside a Field, its associations; hydration keeps the elements and those attributes. Nothing reads layout before a pointer event.
 
-Input before the slider hydrates is replayed once when it does. A key moves the value once; its default, such as scrolling, already happened. A press on the Track moves the value to the press point once (a press on the Thumb moves nothing) and focuses the Thumb, but no drag continues: movement before hydration isn't replayed, and holding the button across hydration doesn't drag. Press again to drag.
+Input before the slider hydrates is replayed once when it does. A key moves the value once and commits as a live key does; its default, such as scrolling, already happened. A press on the Track moves the value to the press point once (a press on the Thumb moves nothing) and, when that write is made, commits at once as a finished edit, since its release is ignored; it also focuses the Thumb, but no drag continues: movement before hydration isn't replayed, and holding the button across hydration doesn't drag. Press again to drag.
 
 ## Not included
 
-One thumb only: no range or multi-thumb slider. Horizontal only: no vertical orientation. No Shift or large-step option, marks or ticks, value formatter or output part, range or indicator part (use `--og-slider-percent`), commit event, edge alignment that keeps the Thumb inside the Track, `focusableWhenDisabled`, `readonly` input or hidden native input.
+One thumb only: no range or multi-thumb slider. Horizontal only: no vertical orientation. No Shift or large-step option, marks or ticks, value formatter or output part, range or indicator part (use `--og-slider-percent`), a commit reason or a commit on blur, edge alignment that keeps the Thumb inside the Track, `focusableWhenDisabled`, `readonly` input or hidden native input.

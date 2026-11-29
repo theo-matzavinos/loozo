@@ -95,6 +95,44 @@ async function recordPointer(page: Page, name: string): Promise<void> {
   });
 }
 
+/** Expects a root's commit log, one entry per `valueCommit`, read inside its handler. */
+async function commits(page: Page, name: string, entries: string[]): Promise<void> {
+  await expect(page.getByTestId(`${name}-commits`), `${name} commits`).toHaveText(
+    entries.join(" "),
+  );
+}
+
+/** Expects a State probe's commit log: `payload/value/dragging` per State commit. */
+async function stateCommits(page: Page, probe: string, entries: string[]): Promise<void> {
+  await expect(page.getByTestId(probe), `${probe} commits`).toHaveAttribute(
+    "data-commits-state",
+    entries.join(" "),
+  );
+}
+
+/**
+ * Resets lifetime (mounted, enabled, 40, every toggle off, logs cleared) and proves both commit
+ * subscriptions are live on this instance with one unarmed key, then resets again.
+ */
+async function lifetimeBaseline(page: Page): Promise<void> {
+  for (const phase of ["baseline", "reset"]) {
+    await page.getByTestId("lifetime-reset").click();
+    await expect(thumb(page, "lifetime"), phase).toHaveAttribute("aria-valuenow", "40");
+    await expect(thumb(page, "lifetime"), phase).not.toHaveAttribute("aria-disabled");
+    await expect(page.getByTestId("lifetime-log"), phase).toHaveText("");
+    await expect(page.getByTestId("lifetime-parent-commits"), phase).toHaveText("");
+
+    if (phase === "reset") {
+      return;
+    }
+
+    await thumb(page, "lifetime").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("lifetime-log")).toHaveText("change:41 commit:41");
+    await expect(page.getByTestId("lifetime-parent-commits")).toHaveText("commit:41");
+  }
+}
+
 /** Clicks a fixture control from script, so the mouse stays where it is. */
 async function scriptClick(page: Page, testId: string): Promise<void> {
   await page.getByTestId(testId).evaluate((element: HTMLElement) => element.click());
@@ -244,6 +282,15 @@ test("SL2: keys move to the next and previous allowed values, PageUp and PageDow
   await expect(root(page, "main")).toHaveCSS("--og-slider-percent", "100%");
   await expect(page.getByTestId("main-writes")).toHaveText("7");
 
+  const written = ["41", "42", "41", "40", "50", "40", "100"];
+
+  // One commit per key that writes, after its valueChange: the bound value already holds it.
+  await commits(
+    page,
+    "main",
+    written.map((entry) => `${entry}/${entry}/${entry}`),
+  );
+
   // At a bound the key is still handled, and writes nothing.
   await key(page, "main", "ArrowRight", "100", true);
   await key(page, "main", "PageUp", "100", true);
@@ -264,6 +311,11 @@ test("SL2: keys move to the next and previous allowed values, PageUp and PageDow
 
   await key(page, "main", "a", "0", false);
   await expect(page.getByTestId("main-writes")).toHaveText("8");
+  await commits(
+    page,
+    "main",
+    [...written, "0"].map((entry) => `${entry}/${entry}/${entry}`),
+  );
   await expect(thumb(page, "main")).toBeFocused();
 
   await thumb(page, "rtl").focus();
@@ -378,20 +430,42 @@ test("SL4: an invalid configuration renders at 0% and drops every user write; a 
   }
 
   await expect(writes).toHaveText("0");
+  await commits(page, "main", []);
 
   // Equality gate: Home on min, or a press on the current value, writes nothing.
   await page.getByTestId("main-config-default").click();
   await page.getByTestId("main-write-40").click();
   await expect(root(page, "main")).toHaveCSS("--og-slider-percent", "40%");
 
-  const at = await point(page, "main", 0.4);
+  // 11 px above the Track's middle: the Track's 2 px gutter above the Thumb, on the value's
+  // position; the target is the Track or its text, not the Thumb.
+  const at = await point(page, "main", 0.4, -11);
 
+  await track(page, "main").evaluate((element) => {
+    element.addEventListener(
+      "pointerdown",
+      (event) => {
+        const target = event.target as HTMLElement;
+        let pressed = "track";
+
+        if (target.closest('[data-testid="main-thumb"]') !== null) {
+          pressed = "thumb";
+        }
+
+        element.setAttribute("data-press-target", pressed);
+      },
+      { capture: true, once: true },
+    );
+  });
   await press(page, at);
   await page.mouse.up();
+  await expect(track(page, "main")).toHaveAttribute("data-press-target", "track");
   await expect(thumb(page, "main")).toBeFocused();
+  await commits(page, "main", []);
   await key(page, "main", "Home", "0", true);
   await key(page, "main", "Home", "0", true);
   await expect(writes).toHaveText("1");
+  await commits(page, "main", ["0/0/0"]);
 });
 
 test("SL5: a primary press on the Track focuses the Thumb and jumps to the pointer, a drag follows it and clamps outside the Track, the release ends it; nothing is selected and other buttons are ignored", async ({
@@ -418,8 +492,11 @@ test("SL5: a primary press on the Track focuses the Thumb and jumps to the point
   await page.mouse.move(at.box.x - 50, at.y + 90, { steps: 6 });
   await expect(value(page, "main")).toHaveText("0");
   expect(await selection(page)).toBe("");
+  // Neither the press nor the moves commit; the release does, once.
+  await commits(page, "main", []);
   await page.mouse.up();
   await expect(main).not.toHaveAttribute("data-dragging");
+  await commits(page, "main", ["0/0/0"]);
 
   const count = await writes.textContent();
 
@@ -436,6 +513,7 @@ test("SL5: a primary press on the Track focuses the Thumb and jumps to the point
   await expect(main).not.toHaveAttribute("data-dragging");
   await expect(writes).toHaveText(count ?? "");
   expect(await selection(page)).toBe("");
+  await commits(page, "main", ["0/0/0"]);
 });
 
 test("SL6: a press on the Thumb keeps its grab offset and moves from there; in right-to-left text positions run from the Track's right edge", async ({
@@ -477,7 +555,7 @@ test("SL6: a press on the Thumb keeps its grab offset and moves from there; in r
   expect(await focusedTestId(page)).toBe("rtl-thumb");
 });
 
-test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled or readonly, and when the Thumb or the root is destroyed, and a stale drag never writes", async ({
+test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled or readonly, and when the Thumb or the root is destroyed, and a stale drag never writes; each end commits a drag that wrote once, after the write's handlers, except destruction", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -502,6 +580,7 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await expect(main).not.toHaveAttribute("data-dragging");
   await expect(value(page, "main")).toHaveText("26");
   await page.mouse.up();
+  await commits(page, "main", ["26/26/26"]);
 
   // Disabled mid-drag, then enabled again before the next move. Each press lands on the Track,
   // away from the Thumb.
@@ -512,6 +591,7 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await scriptClick(page, "main-disable");
   await expect(main).toHaveAttribute("data-disabled", "");
   await expect(main).not.toHaveAttribute("data-dragging");
+  await commits(page, "main", ["26/26/26", "50/50/50"]);
   await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
   await scriptClick(page, "main-disable");
   await expect(main).not.toHaveAttribute("data-disabled");
@@ -533,6 +613,7 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await expect(value(page, "main")).toHaveText("76");
   await expect(main).not.toHaveAttribute("data-dragging");
   await page.mouse.up();
+  await commits(page, "main", ["26/26/26", "50/50/50", "76/76/76"]);
 
   // Readonly mid-drag through the form.
   const zoom = await point(page, "zoom", 0.25);
@@ -547,9 +628,71 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await page.mouse.move(zoom.box.x + zoom.box.width * 0.8, zoom.y, { steps: 3 });
   await expect(value(page, "zoom")).toHaveText("60");
   await page.mouse.up();
+  await commits(page, "zoom", ["60/60"]);
 
-  // The Thumb destroyed mid-drag.
   const lifetime = await point(page, "lifetime", 0.25);
+  const log = page.getByTestId("lifetime-log");
+  const parent = page.getByTestId("lifetime-parent-commits");
+
+  // A valueChange handler that destroys the root synchronously: the write happens, and no
+  // subscriber, the parent's State subscription that outlives the root included, gets a commit.
+  await lifetimeBaseline(page);
+  await page.getByTestId("lifetime-destroy-on-change").click();
+  await thumb(page, "lifetime").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(root(page, "lifetime")).toHaveCount(0);
+  await expect(value(page, "lifetime")).toHaveText("41");
+  await expect(log).toHaveText("change:41 handled:41");
+  await expect(parent).not.toContainText("commit");
+
+  // Read now, checked after the next part, so a missing completion doesn't hide that part's commit.
+  const afterChangeDestroy = await parent.textContent();
+
+  // A commit handler that destroys the root stops the delivery: the parent's later subscription
+  // gets no commit.
+  await lifetimeBaseline(page);
+  await page.getByTestId("lifetime-destroy-on-commit").click();
+  await thumb(page, "lifetime").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(root(page, "lifetime")).toHaveCount(0);
+  await expect(log).toHaveText("change:41 commit:41");
+  await expect(parent).not.toContainText("commit");
+
+  const afterCommitDestroy = await parent.textContent();
+
+  // Both synchronous destructions completed State's commits.
+  expect(afterChangeDestroy).toBe("complete");
+  expect(afterCommitDestroy).toBe("complete");
+
+  // A valueChange handler that disables the slider and runs change detection ends the drag inside
+  // the write: one commit, after the handler returned, and none at the release.
+  await lifetimeBaseline(page);
+  await page.getByTestId("lifetime-disable-on-change").click();
+  await press(page, { x: lifetime.box.x + lifetime.box.width * 0.75, y: lifetime.y });
+  await expect(log).toHaveText("change:75 handled:75 commit:75");
+  await expect(parent).toHaveText("commit:75");
+  await expect(root(page, "lifetime")).toHaveAttribute("data-disabled", "");
+  await page.mouse.up();
+  await expect(value(page, "lifetime")).toHaveText("75");
+  await expect(log).toHaveText("change:75 handled:75 commit:75");
+  await expect(parent).toHaveText("commit:75");
+
+  // The same handler first presses a key on the Thumb: the nested key commits its own write, and
+  // the drag's commit waits for the outer handler.
+  await lifetimeBaseline(page);
+  await page.getByTestId("lifetime-disable-on-change").click();
+  await page.getByTestId("lifetime-nest-on-change").click();
+  await press(page, { x: lifetime.box.x + lifetime.box.width * 0.75, y: lifetime.y });
+  await expect(log).toHaveText("change:75 change:76 commit:76 handled:75 commit:76");
+  await expect(parent).toHaveText("commit:76 commit:76");
+  await page.mouse.up();
+  await expect(value(page, "lifetime")).toHaveText("76");
+  await expect(parent).toHaveText("commit:76 commit:76");
+
+  // The Thumb destroyed mid-drag: no commit.
+  await lifetimeBaseline(page);
+
+  const writes = Number(await page.getByTestId("lifetime-writes").textContent());
 
   await press(page, lifetime);
   await expect(value(page, "lifetime")).toHaveText("25");
@@ -559,12 +702,14 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await page.mouse.move(lifetime.box.x + lifetime.box.width * 0.8, lifetime.y, { steps: 3 });
   await expect(value(page, "lifetime")).toHaveText("25");
   await page.mouse.up();
-  // Without a Thumb a press still writes, without focusing.
+  await expect(log).toHaveText("change:25");
+  // Without a Thumb a press still writes, without focusing, and commits at its release.
   await press(page, { x: lifetime.box.x + lifetime.box.width * 0.5, y: lifetime.y });
   await expect(value(page, "lifetime")).toHaveText("50");
   await page.mouse.up();
+  await expect(log).toHaveText("change:25 change:50 commit:50");
 
-  // The root destroyed mid-drag.
+  // The root destroyed mid-drag: no commit, and State's commits complete.
   await page.getByTestId("lifetime-restore").click();
   await press(page, lifetime);
   await expect(value(page, "lifetime")).toHaveText("25");
@@ -573,7 +718,61 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await page.mouse.move(lifetime.box.x + lifetime.box.width * 0.8, lifetime.y, { steps: 3 });
   await page.mouse.up();
   await expect(value(page, "lifetime")).toHaveText("25");
-  await expect(page.getByTestId("lifetime-writes")).toHaveText("3");
+  await expect(page.getByTestId("lifetime-writes")).toHaveText(String(writes + 3));
+  await expect(log).toHaveText("change:25 change:50 commit:50 change:25");
+  await expect(parent).toHaveText("commit:50 complete");
+
+  // The policy observed by the drag's next move, before any change detection: replacement
+  // Options disabled and the drag's pointer dispatched in one script call. The move ends the drag
+  // and commits once; the later change detection and the release add nothing.
+  info.annotations.push({
+    type: "handler-check",
+    description: "the move that observes the disabled policy is a dispatched pointermove",
+  });
+  await recordPointer(page, "factory");
+
+  const factory = await point(page, "factory", 0.5);
+
+  await press(page, factory);
+  await expect(value(page, "factory")).toHaveText("100");
+  await page.mouse.move(factory.x + 40, factory.y, { steps: 2 });
+  await expect(value(page, "factory")).toHaveText("120");
+  await commits(page, "factory", []);
+
+  const synchronous = await track(page, "factory").evaluate((element, y) => {
+    const id = Number(element.getAttribute("data-pointer-id"));
+    const box = element.getBoundingClientRect();
+    const host = document.querySelector("acceptance-slider-fixture") as HTMLElement;
+
+    host.setAttribute("data-last-commit", "");
+    (document.querySelector('[data-testid="factory-disable"]') as HTMLElement).click();
+    element.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: id,
+        isPrimary: true,
+        bubbles: true,
+        clientX: box.left + box.width * 0.8,
+        clientY: y,
+      }),
+    );
+
+    // Read before this task ends, so before any change detection: the move itself committed.
+    return host.getAttribute("data-last-commit");
+  }, factory.y);
+
+  expect(synchronous).toBe("120/120");
+
+  await commits(page, "factory", ["120/120"]);
+  await stateCommits(page, "factory-probe", ["120/120/false"]);
+  await expect(root(page, "factory")).toHaveAttribute("data-disabled", "");
+  await commits(page, "factory", ["120/120"]);
+  await scriptClick(page, "factory-disable");
+  await expect(root(page, "factory")).not.toHaveAttribute("data-disabled");
+  await page.mouse.move(factory.box.x + factory.box.width * 0.9, factory.y, { steps: 3 });
+  await page.mouse.up();
+  await expect(value(page, "factory")).toHaveText("120");
+  await commits(page, "factory", ["120/120"]);
+  await expect(page.getByTestId("factory-outputs")).toHaveText("0");
 });
 
 test("SL8: while disabled the Thumb has no tab stop and aria-disabled, and keys, presses and focus() do nothing while external writes apply; a focus listener that disables the slider during a press stops it", async ({
@@ -636,6 +835,7 @@ test("SL9: with [formField] the Slider shows the value, takes min() and max() ru
   await expect(zoom).toHaveAttribute("aria-valuetext", "110%");
   await key(page, "zoom", "End", "180", true);
   await key(page, "zoom", "Home", "20", true);
+  await commits(page, "zoom", ["110/110", "180/180", "20/20"]);
   await expect(page.getByTestId("zoom-touched")).toHaveText("false");
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("zoom-touched")).toHaveText("true");
@@ -675,6 +875,8 @@ test("SL9: with [formField] the Slider shows the value, takes min() and max() ru
   await page.mouse.up();
   await expect(value(page, "zoom")).toHaveText("250");
   await expect(zoom).toBeFocused();
+  // The drag from 120 to 50 and ArrowRight committed; Home at 50 and readonly edits didn't.
+  await commits(page, "zoom", ["110/110", "180/180", "20/20", "50/50", "60/60"]);
   await page.getByTestId("zoom-readonly").click();
   await expect(zoom).not.toHaveAttribute("aria-readonly");
 
@@ -695,6 +897,8 @@ test("SL9: with [formField] the Slider shows the value, takes min() and max() ru
   await page.getByTestId("composed-focus").click();
   await expect(composed).toBeFocused();
   await key(page, "composed", "ArrowRight", "31", true);
+  // Through the output the consumer directive exposes.
+  await commits(page, "composed", ["31"]);
   await expect(page.getByTestId("composed-touched")).toHaveText("false");
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("composed-touched")).toHaveText("true");
@@ -702,6 +906,7 @@ test("SL9: with [formField] the Slider shows the value, takes min() and max() ru
   await expect(composed).toHaveAttribute("aria-readonly", "true");
   await composed.focus();
   await key(page, "composed", "ArrowRight", "31", true);
+  await commits(page, "composed", ["31"]);
 });
 
 test("SL10: factory and existing Slider Options replace the exposed own inputs and model through hostDirectives without emitting the unused model's output", async ({
@@ -721,6 +926,9 @@ test("SL10: factory and existing Slider Options replace the exposed own inputs a
   await key(page, "factory", "PageUp", "75", true);
   await expect(page.getByTestId("factory-probe")).toHaveAttribute("data-value-state", "75");
   await expect(page.getByTestId("factory-outputs")).toHaveText("0");
+  // Commits through the exposed output and State, from the replacement Options.
+  await commits(page, "factory", ["55/55", "75/75"]);
+  await stateCommits(page, "factory-probe", ["55/55/false", "75/75/false"]);
   await page.getByTestId("factory-disable").click();
   await expect(factory).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("factory-probe")).toHaveAttribute("data-disabled-state", "true");
@@ -733,10 +941,12 @@ test("SL10: factory and existing Slider Options replace the exposed own inputs a
   const at = await point(page, "existing", 0.8);
 
   await press(page, at);
+  await stateCommits(page, "existing-probe", []);
   await page.mouse.up();
   await expect(value(page, "existing")).toHaveText("8");
   await expect(existing).toBeFocused();
   await key(page, "existing", "End", "10", true);
+  await stateCommits(page, "existing-probe", ["8/8/false", "10/10/false"]);
   await page.getByTestId("existing-disable").click();
   await expect(existing).not.toHaveAttribute("tabindex");
 });
@@ -832,6 +1042,7 @@ test("SL12 replay: a key and a Track press before hydration are applied once whe
   });
   await expect(value(page, "main")).toHaveText("41");
   await expect(page.getByTestId("main-writes")).toHaveText("1");
+  await commits(page, "main", ["41/41/41"]);
   await expect(thumb(page, "main")).toBeFocused();
 });
 
@@ -846,6 +1057,8 @@ test("SL12 replay: a Track press before hydration jumps once and focuses the Thu
   });
   await expect(value(page, "main")).toHaveText("75");
   await expect(page.getByTestId("main-writes")).toHaveText("1");
+  // The replayed press is the whole gesture: its write commits at once.
+  await commits(page, "main", ["75/75/75"]);
   await expect(thumb(page, "main")).toBeFocused();
   await expect(root(page, "main")).not.toHaveAttribute("data-dragging");
 });
@@ -864,9 +1077,262 @@ test("SL12 replay: a press dragged and released outside the Track before hydrati
   });
   await expect(value(page, "main")).toHaveText("25");
   await expect(page.getByTestId("main-writes")).toHaveText("1");
+  await commits(page, "main", ["25/25/25"]);
   await expect(root(page, "main")).not.toHaveAttribute("data-dragging");
   await page.mouse.move(at.box.x + at.box.width * 0.5, at.y, { steps: 4 });
   await page.mouse.move(at.box.x + at.box.width * 0.8, at.y, { steps: 4 });
   await expect(value(page, "main")).toHaveText("25");
   await expect(page.getByTestId("main-writes")).toHaveText("1");
+  await commits(page, "main", ["25/25/25"]);
+});
+
+test("SL14: a drag commits once at its end when it wrote, a press or a drag back to the start included, and never without a write; each key that writes commits, auto-repeat included; the commit carries the value as it is, also after an external write during the drag", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+
+  const written: number[] = [];
+  const expectAll = async (): Promise<void> => {
+    await commits(
+      page,
+      "main",
+      written.map((entry) => `${entry}/${entry}/${entry}`),
+    );
+  };
+
+  // Held ArrowRight: one keydown, then three auto-repeated ones.
+  await thumb(page, "main").focus();
+  await page.evaluate(() => {
+    const record = window as unknown as { sliderRepeats: boolean[] };
+
+    record.sliderRepeats = [];
+    window.addEventListener("keydown", (event) => {
+      record.sliderRepeats.push(event.repeat);
+    });
+  });
+
+  // Each keydown commits while the key is still held; the keyup adds nothing.
+  for (const next of [41, 42, 43, 44]) {
+    await page.keyboard.down("ArrowRight");
+    written.push(next);
+    await expectAll();
+  }
+
+  await page.keyboard.up("ArrowRight");
+  expect(
+    await page.evaluate(() => (window as unknown as { sliderRepeats: boolean[] }).sliderRepeats),
+  ).toEqual([false, true, true, true]);
+  await expectAll();
+
+  await page.getByTestId("main-write-40").click();
+  await expect(thumb(page, "main")).toHaveAttribute("aria-valuenow", "40");
+
+  // A Thumb press without a move writes nothing and commits nothing.
+  const anchor = await point(page, "main", 0.4);
+
+  await press(page, anchor);
+  await page.mouse.up();
+  await expect(page.getByTestId("main-writes")).toHaveText("4");
+  await expectAll();
+
+  // A drag away and back to the start wrote, so it commits the start value once.
+  await press(page, anchor);
+  await page.mouse.move(anchor.x + 120, anchor.y, { steps: 4 });
+  await expect(value(page, "main")).toHaveText("70");
+  await page.mouse.move(anchor.x, anchor.y, { steps: 4 });
+  await expect(value(page, "main")).toHaveText("40");
+  await expectAll();
+  await page.mouse.up();
+  written.push(40);
+  await expectAll();
+
+  // A Track press held, then released: the commit comes at the release.
+  const late = await point(page, "main", 0.75);
+
+  await press(page, late);
+  await expect(value(page, "main")).toHaveText("75");
+  await expectAll();
+  await page.mouse.up();
+  written.push(75);
+  await expectAll();
+
+  // An external write during the drag: the release commits the value as it is.
+  const sixty = await point(page, "main", 0.6);
+
+  await press(page, sixty);
+  await expect(value(page, "main")).toHaveText("60");
+  await scriptClick(page, "main-write-40");
+  await expect(value(page, "main")).toHaveText("40");
+  await page.mouse.up();
+  written.push(40);
+  await expectAll();
+
+  await press(page, sixty);
+  await expect(value(page, "main")).toHaveText("60");
+  await scriptClick(page, "main-write-150");
+  await expect(thumb(page, "main")).toHaveAttribute("aria-valuenow", "100");
+  await expect(page.getByTestId("main-state")).toHaveText(/^150 100 /);
+  await page.mouse.up();
+  written.push(150);
+  await expectAll();
+
+  // State delivers the same commits, the drag already over inside the subscriber.
+  await stateCommits(
+    page,
+    "main-probe",
+    written.map((entry) => `${entry}/${entry}/false`),
+  );
+});
+
+test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb commits nothing, and one from the Track commits the press point when the browser cancels it; a touch press during a mouse drag is ignored, and the mouse release commits once", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+
+  if (info.project.use.browserName !== "chromium") {
+    info.annotations.push({
+      type: "handler-check",
+      description:
+        "Playwright has no dragged trusted touch in Firefox or WebKit; the cancel is a dispatched pointercancel",
+    });
+    await recordPointer(page, "main");
+
+    const at = await point(page, "main", 0.25);
+
+    await press(page, at);
+    await expect(value(page, "main")).toHaveText("25");
+    await track(page, "main").evaluate((element) => {
+      const id = Number(element.getAttribute("data-pointer-id"));
+
+      element.dispatchEvent(
+        new PointerEvent("pointercancel", { pointerId: id, isPrimary: true, bubbles: true }),
+      );
+    });
+    await commits(page, "main", ["25/25/25"]);
+    await page.mouse.move(at.box.x + at.box.width * 0.8, at.y, { steps: 3 });
+    await page.mouse.up();
+    await expect(value(page, "main")).toHaveText("25");
+    await commits(page, "main", ["25/25/25"]);
+
+    // A touch press on the Thumb while a mouse drag that wrote still holds its capture.
+    const late = await point(page, "main", 0.75);
+
+    await press(page, late);
+    await expect(value(page, "main")).toHaveText("75");
+    await thumb(page, "main").evaluate((element) => {
+      for (const type of ["pointerdown", "pointerup"]) {
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 99,
+            pointerType: "touch",
+            isPrimary: true,
+            button: 0,
+            bubbles: true,
+          }),
+        );
+      }
+    });
+    await expect(root(page, "main")).toHaveAttribute("data-dragging", "");
+    await commits(page, "main", ["25/25/25"]);
+    await page.mouse.up();
+    await expect(value(page, "main")).toHaveText("75");
+    await commits(page, "main", ["25/25/25", "75/75/75"]);
+
+    return;
+  }
+
+  const session = await page.context().newCDPSession(page);
+  const touch = async (
+    from: { x: number; y: number },
+    dx: number,
+    dy: number,
+    held: () => Promise<void>,
+  ): Promise<string[]> => {
+    await track(page, "main").evaluate((element) => {
+      const record = element as HTMLElement & { endings?: string[] };
+
+      if (record.endings === undefined) {
+        for (const type of ["pointerup", "pointercancel"]) {
+          element.addEventListener(type, (event) => {
+            if (event.isTrusted) {
+              record.endings?.push(type);
+            }
+          });
+        }
+      }
+
+      record.endings = [];
+    });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+
+    for (let step = 1; step <= 4; step++) {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: from.x + (dx * step) / 4, y: from.y + (dy * step) / 4 }],
+      });
+    }
+
+    await held();
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    return track(page, "main").evaluate(
+      (element) => (element as HTMLElement & { endings?: string[] }).endings ?? [],
+    );
+  };
+
+  // Horizontal from the Thumb, at 40%: 120 px is 30; nothing commits until the finger lifts.
+  const horizontal = await touch(await point(page, "main", 0.4), 120, 0, async () => {
+    await expect(value(page, "main")).toHaveText("70");
+    await commits(page, "main", []);
+  });
+
+  expect(horizontal).toEqual(["pointerup"]);
+  await commits(page, "main", ["70/70/70"]);
+
+  // Vertical from the Thumb, now at 70%: the browser pans, nothing is written or committed.
+  await touch(await point(page, "main", 0.7), 0, 120, async () => {});
+  await expect(value(page, "main")).toHaveText("70");
+  await commits(page, "main", ["70/70/70"]);
+
+  // Vertical from the Track at 25%: the press writes 25, the browser cancels the pointer, and
+  // that cancel commits once, before the finger lifts.
+  const vertical = await touch(await point(page, "main", 0.25), 0, 120, async () => {
+    await expect(value(page, "main")).toHaveText("25");
+    await commits(page, "main", ["70/70/70", "25/25/25"]);
+  });
+
+  expect(vertical).toEqual(["pointercancel"]);
+  await commits(page, "main", ["70/70/70", "25/25/25"]);
+
+  // A trusted touch tap on the Thumb while a mouse drag that wrote still holds its capture: the
+  // tap is ignored, the drag goes on, and the mouse release commits once.
+  const late = await point(page, "main", 0.75);
+
+  await press(page, late);
+  await expect(value(page, "main")).toHaveText("75");
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: late.x, y: late.y }],
+  });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(root(page, "main")).toHaveAttribute("data-dragging", "");
+  await commits(page, "main", ["70/70/70", "25/25/25"]);
+  await page.mouse.up();
+  await expect(value(page, "main")).toHaveText("75");
+  await commits(page, "main", ["70/70/70", "25/25/25", "75/75/75"]);
+});
+
+test("SL16: a caller whose [(value)] setter normalizes the value doesn't change the commit's payload, which stays the Slider's value", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await thumb(page, "capped").focus();
+
+  // Entries are payload/State/caller, read inside the handler; the caller keeps at most 40.
+  await page.keyboard.press("ArrowRight");
+  await commits(page, "capped", ["41/41/40"]);
+  await expect(thumb(page, "capped")).toHaveAttribute("aria-valuenow", "41");
+  await page.keyboard.press("ArrowRight");
+  await commits(page, "capped", ["41/41/40", "42/42/40"]);
+  await expect(thumb(page, "capped")).toHaveAttribute("aria-valuenow", "42");
 });
