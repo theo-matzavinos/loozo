@@ -17,6 +17,7 @@ const fixtures = [
   "server-identity",
   "server-roving",
   "server-opener",
+  "stepper-server",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -334,3 +335,49 @@ assert.match(
 assert.doesNotMatch(opener.html, /<server-opened-dialog\b/);
 assert.doesNotMatch(opener.html, /<dialog\b/);
 console.log("Y21: the dialog opener threw on the server before mounting anything.");
+
+// SP2: Steps sort by DOM order, not registration order: Step "one", in a child component,
+// registers after Step "two" yet is the fallback current Step. Triggers from a later `@for` name
+// their Steps with their server IDs, a Step without a Trigger keeps its static `aria-labelledby`
+// or has none, and the State read before any Step registered is complete in server HTML.
+const { ServerStepperConsumer } = await fixture("stepper-server");
+const stepper = await render(ServerStepperConsumer, "server-stepper-app", []);
+
+assert.deepEqual(stepper.errors, []);
+assert.match(stepper.html, /data-testid="server-stepper-state"[^>]*>one\|0\|4<\/output>/);
+
+const serverTriggers = {};
+
+for (const value of ["one", "two"]) {
+  const trigger = attributesOf(stepper.html, `server-trigger-${value}`);
+
+  assert.match(trigger.get("id"), /^og-stepper-trigger-s\d+$/);
+  serverTriggers[value] = trigger;
+}
+
+assert.notEqual(serverTriggers.one.get("id"), serverTriggers.two.get("id"));
+assert.equal(serverTriggers.one.get("aria-current"), "step");
+assert.equal(serverTriggers.two.has("aria-current"), false);
+
+const serverSteps = {};
+
+for (const value of ["one", "two", "three", "four"]) {
+  serverSteps[value] = attributesOf(stepper.html, `server-step-${value}`);
+  assert.equal(serverSteps[value].get("role"), "group");
+  assert.equal(serverSteps[value].get("tabindex"), "-1");
+}
+
+assert.equal(serverSteps.one.get("aria-labelledby"), serverTriggers.one.get("id"));
+assert.equal(serverSteps.two.get("aria-labelledby"), serverTriggers.two.get("id"));
+assert.equal(serverSteps.three.get("aria-labelledby"), "server-three-heading");
+assert.equal(serverSteps.four.has("aria-labelledby"), false);
+assert.equal(serverSteps.one.has("hidden"), false);
+assert.equal(serverSteps.one.get("data-current"), "");
+
+for (const value of ["two", "three", "four"]) {
+  assert.equal(serverSteps[value].get("hidden"), "", `${value} is hidden`);
+}
+
+console.log(
+  "SP2: server Steps sorted by DOM order over registration order; later Triggers named their Steps; static and absent label fallbacks.",
+);

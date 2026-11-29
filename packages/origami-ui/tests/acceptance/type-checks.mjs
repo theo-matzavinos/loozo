@@ -87,6 +87,19 @@ async function verifyExpectedErrors(file, source) {
 
   for (const [statementLine, found] of markers) {
     assert.ok(found.length > 0, `Marker at line ${statementLine} suppresses no error of its own`);
+
+    // A marker that names its code, `[TS2741]`, pins it: an unrelated error can't stand in.
+    const pinned = lines[statementLine - 1].match(/\[TS(\d+)\]/);
+
+    if (pinned) {
+      const codes = found.map((diagnostic) => diagnostic.code);
+
+      assert.ok(
+        codes.includes(Number(pinned[1])),
+        `Marker at line ${statementLine} expects TS${pinned[1]}, got ${codes.join(", ")}`,
+      );
+    }
+
     evidence.push({
       file,
       line: statementLine,
@@ -140,6 +153,8 @@ import { OrigamiPaginationOptions, OrigamiPaginationItemOptions, type OrigamiPag
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
+import { OrigamiStepperOptions, OrigamiStepperStepOptions, OrigamiStepperTriggerOptions, type OrigamiStepperState, type OrigamiStepperStepState } from '@loozo/origami-ui/stepper';
+import { form, type FieldTree } from '@angular/forms/signals';
 declare const contentState: OrigamiPopoverContentState;
 // @ts-expect-error Content State has no public Presence phase alias
 void contentState.phase;
@@ -719,6 +734,40 @@ void paginationTo;
 void paginationPrevious;
 void paginationNext;
 void paginationPreviousNumber;
+// Positive: whole Stepper factories with plain and computed signals; a Step's field takes a declared tree and an inferred branch.
+interface StepperShipping { name: string; address: string }
+declare const declaredShipping: FieldTree<StepperShipping>;
+const stepperForm = form(signal({shipping: {name: '', address: ''}, payment: {card: ''}}));
+OrigamiStepperOptions.provideFactory(() => ({value: signal<string | null>(null), linear: signal(true), disabled: computed(() => false)}));
+OrigamiStepperStepOptions.provideFactory(() => ({value: signal('shipping'), field: signal<FieldTree<unknown> | undefined>(declaredShipping), disabled: signal(false)}));
+OrigamiStepperStepOptions.provideFactory(() => ({value: computed(() => 'shipping'), field: computed(() => stepperForm.shipping), disabled: computed(() => false)}));
+OrigamiStepperTriggerOptions.provideFactory(() => ({value: signal('shipping'), id: signal('shipping-trigger'), focusableWhenDisabled: signal(false)}));
+// @ts-expect-error a Stepper factory must supply linear [TS2741]
+OrigamiStepperOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false)}));
+// @ts-expect-error a Stepper value is writable: user moves write it [TS2739]
+OrigamiStepperOptions.provideFactory(() => ({value: computed(() => null), linear: signal(false), disabled: signal(false)}));
+// @ts-expect-error a Step factory must supply field [TS2741]
+OrigamiStepperStepOptions.provideFactory(() => ({value: signal('shipping'), disabled: signal(false)}));
+// @ts-expect-error a Step field is a Signal Forms tree, not a value [TS2322]
+OrigamiStepperStepOptions.provideFactory(() => ({value: signal('shipping'), field: signal({name: ''}), disabled: signal(false)}));
+// @ts-expect-error a Trigger factory must supply id [TS2741]
+OrigamiStepperTriggerOptions.provideFactory(() => ({value: signal('shipping'), focusableWhenDisabled: signal(false)}));
+declare const stepperState: OrigamiStepperState;
+declare const stepperStepState: OrigamiStepperStepState;
+// @ts-expect-error Stepper State value is readonly [TS2339]
+stepperState.value.set('payment');
+// @ts-expect-error Step State current is readonly [TS2339]
+stepperStepState.current.set(true);
+const stepperValue: string | null = stepperState.value();
+const stepperIndex: number = stepperState.index();
+const stepperHasNext: boolean = stepperState.hasNext();
+const stepComplete: boolean = stepperStepState.complete();
+const stepReachable: boolean = stepperStepState.reachable();
+void stepperValue;
+void stepperIndex;
+void stepperHasNext;
+void stepComplete;
+void stepReachable;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1199,6 +1248,21 @@ abstract class AbstractPagination {
 abstract class AbstractPaginationItem {
   abstract readonly page: Signal<number>;
 }
+abstract class AbstractStepper {
+  abstract readonly value: WritableSignal<string | null>;
+  abstract readonly linear: Signal<boolean>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractStepperStep {
+  abstract readonly value: Signal<string>;
+  abstract readonly field: Signal<FieldTree<unknown> | undefined>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractStepperTrigger {
+  abstract readonly value: Signal<string>;
+  abstract readonly id: Signal<string>;
+  abstract readonly focusableWhenDisabled: Signal<boolean>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1325,6 +1389,9 @@ export const providers: Provider[] = [
   OrigamiPaginationOptions.provideExisting(() => AbstractPagination),
   OrigamiPaginationItemOptions.provideFactory(() => ({page: signal(3)})),
   OrigamiPaginationItemOptions.provideExisting(() => AbstractPaginationItem),
+  OrigamiStepperOptions.provideExisting(() => AbstractStepper),
+  OrigamiStepperStepOptions.provideExisting(() => AbstractStepperStep),
+  OrigamiStepperTriggerOptions.provideExisting(() => AbstractStepperTrigger),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1736,6 +1803,20 @@ import { OrigamiPagination, OrigamiPaginationItem } from "@loozo/origami-ui/pagi
 export class AppPageButton {}`,
     directives: "OrigamiPagination, AppPageButton",
     members: "",
+  },
+  stepper: {
+    imports: `import { FormField, form, required } from "@angular/forms/signals";
+import { OrigamiStepper, OrigamiStepperStep, OrigamiStepperTrigger, OrigamiStepperNext, OrigamiStepperPrevious, OrigamiStepperState } from "@loozo/origami-ui/stepper";`,
+    directives:
+      "FormField, OrigamiStepper, OrigamiStepperStep, OrigamiStepperTrigger, OrigamiStepperNext, OrigamiStepperPrevious",
+    members: `
+  readonly step = signal<string | null>(null);
+  readonly model = signal({ shipping: { name: "" }, notes: "" });
+  readonly checkout = form(this.model, (path) => { required(path.shipping.name); });
+  readonly plain = signal({ name: "" });
+  textOutput(value: string | null): void { void value; }
+  numberOutput(value: number): void { void value; }
+  observeState(state: OrigamiStepperState): void { void state; }`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -2870,6 +2951,51 @@ const templates = [
       code: 2345,
       span: "$event",
       message: /number \| null.*not assignable to parameter of type 'string'/s,
+    },
+  },
+  {
+    name: "stepper-positive",
+    family: "stepper",
+    template: `<div ogStepper #s="ogStepper" linear [(value)]="step" [disabled]="false" (valueChange)="textOutput($event)"><ol aria-label="Progress"><li><button ogStepperTrigger value="shipping" id="shipping-trigger" focusableWhenDisabled>Shipping</button></li></ol><section ogStepperStep value="shipping" #shipping="ogStepperStep" [field]="checkout.shipping" [disabled]="false">@if (shipping.state.current()) {<input [formField]="checkout.shipping.name" /><button ogStepperNext (click)="textOutput(s.state.value()); numberOutput(s.state.index()); observeState(s.state)">Continue</button>}</section><section ogStepperStep value="notes" [field]="checkout"><button ogStepperPrevious>Back</button></section></div>`,
+  },
+  {
+    name: "stepper-step-value-missing",
+    family: "stepper",
+    template: `<div ogStepper><section ogStepperStep></section></div>`,
+    expected: {
+      code: -998008,
+      span: "section",
+      message: /Required input 'value' from directive OrigamiStepperStep must be specified/,
+    },
+  },
+  {
+    name: "stepper-trigger-value-missing",
+    family: "stepper",
+    template: `<div ogStepper><button ogStepperTrigger>Shipping</button></div>`,
+    expected: {
+      code: -998008,
+      span: "button",
+      message: /Required input 'value' from directive OrigamiStepperTrigger must be specified/,
+    },
+  },
+  {
+    name: "stepper-step-field-not-a-tree",
+    family: "stepper",
+    template: `<div ogStepper><section ogStepperStep value="shipping" [field]="plain()"></section></div>`,
+    expected: {
+      code: 2322,
+      span: "field",
+      message: /not assignable to type 'FieldTree<unknown>/s,
+    },
+  },
+  {
+    name: "stepper-state-value-typed",
+    family: "stepper",
+    template: `<div ogStepper #s="ogStepper" (click)="numberOutput(s.state.value())"></div>`,
+    expected: {
+      code: 2345,
+      span: "value",
+      message: /string \| null.*not assignable to parameter of type 'number'/s,
     },
   },
   {
