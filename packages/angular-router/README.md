@@ -215,13 +215,34 @@ A destination isn't a route: it has no steps and can't be a `parent`, and `Param
 Every route gets two generated files beside its declaration:
 
 - `destination.generated.ts` exports `destination`, an inert reference to the route that holds only its URL facts. Import it wherever you build a URL, link, navigate, redirect or test the active route.
-- `route.generated.ts` exports `route`, the browser copy of the declaration that the generated configuration reads, and, for a route that has a page or descendants with pages, `injectRoute()`. Call `injectRoute()` in an injection context (a field initializer or constructor) to get the handle for this route. A page imports it from its own `./route.generated.js`.
+- `route.generated.ts` exports `route`, the browser copy of the declaration that the generated configuration reads, and, for a route that has a page or descendants with pages, `injectRoute()`. Call `injectRoute()` in an injection context (a field initializer or constructor) to get the handle for this route. It finds the route from the `ActivatedRoute` your component's injector provides: that record, when it's this route, or the nearest one above it that is. A page imports it from its own `./route.generated.js`; a page below the route, or a component such a page creates, imports the route's `route.generated.js` and gets the same route's handle.
 
 [src/routes/teams/$teamId/items/$id/inputs.ts](snippets/src/routes/teams/$teamId/items/$id/inputs.ts#inputs)
 
+A component shared by the pages below a route, even one without a page of its own, reads that route's handle the same way:
+
+```ts
+// item-editor.ts, rendered by the pages of schedule/new/$kind and schedule/$itemId
+import { Component, computed } from "@angular/core";
+import { RouterLink } from "@angular/router";
+import { injectRoute } from "./routes/schedule/route.generated.js";
+
+@Component({
+  selector: "app-item-editor",
+  imports: [RouterLink],
+  template: `<a [routerLink]="back()">Back to the schedule</a>`,
+})
+export class ItemEditor {
+  readonly schedule = injectRoute(); // schedule's params, data, links and navigation
+  readonly back = computed(() => this.schedule.link({})); // /schedule, not the child page's URL
+}
+```
+
+Its `link` and `navigate` stay relative to that route: no `to` is the route itself and `..` its parent, wherever the component sits. Which route a component is in comes from injection, not from where it renders: a template declared in a shell and rendered inside a page keeps the shell's `ActivatedRoute`, unless you pass the page's injector with it (`ngTemplateOutletInjector`). Outside the route (a sibling route, a shell, a component created without the router), `injectRoute()` throws at once, naming the route and the nearest generated route the caller is in: `Cannot inject route src/routes/schedule/route.ts: nearest generated record is none`.
+
 `params`, `search`, `data` and `title` are read-only Angular signals holding the activated route's values. They have a value from the first read, even in the page's constructor, so there's no loading state to check. While a navigation is in progress they keep the values of the page that's still on screen. When a navigation reuses this route with new values (a new id, or new search params), they change together. When a navigation is cancelled or fails before activation (in matching, a guard or a resolver), they keep their values. When a routed component's constructor throws during activation, the pages above it that stay on screen already have the new values, and keep them until the next navigation completes. Without Angular's `withErrorBoundaries` (developer preview), handle the error where Angular reports it: the rejected `navigate` promise, the `NavigationError` event or `withNavigationErrorHandler`. The exception is a page whose outlet the same navigation creates, because the page holding that outlet is new too: then the navigation completes with the pages above on screen, and the error reaches Angular's `ErrorHandler`. With `withErrorBoundaries`, when the throwing route has its own `.errorComponent` or you set a `defaultErrorComponent`, that component renders in the page's place and the navigation completes. When neither exists, Angular behaves as without the feature, except that the error from a page in a new outlet goes to the nearest page above with its own `.errorComponent`, if there is one, which replaces that page ([Error components](#error-components)). To show that a navigation is pending, read Angular's `Router.currentNavigation()` signal.
 
-`data` holds the resolver results of this route and its ancestors, pathless and page-less ones included: the outermost ancestor's first, then nearer ones, then this route's own. As in Angular's own data inheritance, a nearer route's key hides an ancestor's key of the same name, and the hidden value isn't reachable through the handle. The merge is the same whatever `paramsInheritanceStrategy` you set, so under `'emptyOnly'` a route below a parent with a page still has that parent's resolver results, which Angular's own `snapshot.data` leaves out. Static `data` and the title aren't included; to read a static value through the handle, return it from a resolver, such as `.resolve({ label: () => "Teams" })`.
+`data` holds the resolver results of this route and its ancestors, pathless and page-less ones included: the outermost ancestor's first, then nearer ones, then this route's own. As in Angular's own data inheritance, a nearer route's key hides an ancestor's key of the same name, and the hidden value isn't reachable through this route's handle; the ancestor's own `injectRoute()` handle, used below it, has it. The merge is the same whatever `paramsInheritanceStrategy` you set, so under `'emptyOnly'` a route below a parent with a page still has that parent's resolver results, which Angular's own `snapshot.data` leaves out. Static `data` and the title aren't included; to read a static value through the handle, return it from a resolver, such as `.resolve({ label: () => "Teams" })`.
 
 `title` is the resolved title of this route, or of its nearest ancestor that has one, and changes with the other signals. It's typed `string` when this route or an ancestor uses `.title`, and `undefined` otherwise. Like resolver data, it only changes when Angular reruns the title: with the default `runGuardsAndResolvers`, a navigation that changes only search params keeps the old title, so a title that reads search needs `'paramsOrQueryParamsChange'`. Only generated routes count; a hand-written Angular route above them with its own title isn't read.
 
@@ -740,24 +761,24 @@ The rest is the usual Angular setup. Give specs their own `tsconfig.spec.json` w
 
 ### Testing pages
 
-`injectRoute()` throws unless the component's `ActivatedRoute` is the route it was generated for, so `TestBed.createComponent` on a page fails with `Generated route wiring identity mismatch`. Navigate to the page through the generated routes instead, with Angular's `RouterTestingHarness`:
+`injectRoute()` throws unless the component's `ActivatedRoute`, or one above it, is the route it was generated for, so `TestBed.createComponent` on a page fails with `Cannot inject route …: nearest generated record is none`. Navigate to the page through the generated routes instead, with Angular's `RouterTestingHarness`:
 
 [src/routes/teams/$teamId/items/$id/page.spec.ts](snippets/src/routes/teams/$teamId/items/$id/page.spec.ts)
 
 The navigation runs the real codecs, guards and resolvers. `navigateByUrl` resolves once the page is on screen, with its instance, so the handle already holds the parsed values. Replace what a resolver injects with a provider, as `ItemCatalog` is here. `data` includes the ancestors' resolver results: `team` comes from the `teams/$teamId` route's resolver. With `vitest/globals`, the import from `vitest` is optional.
 
-A component inside the page's template gets the page's `ActivatedRoute`, so the same applies to it: render it through the page's route.
+A component inside the page's template gets the page's `ActivatedRoute`, so the same applies to it: render it through the page's route, or through any page below the route whose handle it reads.
 
 A component that calls `injectActiveRoute()`, such as a shell, doesn't need a route of its own: `TestBed.createComponent` works, and the active route is `undefined` until a navigation, such as the harness's, completes.
 
 ## What gets generated
 
-| File                                                    | Contents                                                                                                                                                                              |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<outDirectory>/routes.generated.ts`                    | `routes: Routes` for `provideRouter`, `injectActiveRoute()`, the `RouteTypes` it's typed with, `provideActiveRouteHydration()`, `provideSearchStorage()` and `currentSearchRestore()` |
-| `destination.generated.ts` beside each route            | `destination`: the route's URL facts                                                                                                                                                  |
-| `route.generated.ts` beside each route                  | `route`, the declaration's browser copy, and `injectRoute()` for a route that has a page or descendants with pages                                                                    |
-| `children.generated.ts` beside each route with children | `routes`: its children's records, which its own record loads with `loadChildren`; nothing else imports it                                                                             |
+| File                                                    | Contents                                                                                                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<outDirectory>/routes.generated.ts`                    | `routes: Routes` for `provideRouter`, `injectActiveRoute()`, the `RouteTypes` it's typed with, `provideActiveRouteHydration()`, `provideSearchStorage()` and `currentSearchRestore()`  |
+| `destination.generated.ts` beside each route            | `destination`: the route's URL facts                                                                                                                                                   |
+| `route.generated.ts` beside each route                  | `route`, the declaration's browser copy, and `injectRoute()` for a route that has a page or descendants with pages, callable in that page, a page below it, or a component they create |
+| `children.generated.ts` beside each route with children | `routes`: its children's records, which its own record loads with `loadChildren`; nothing else imports it                                                                              |
 
 The two files beside a route are copies of its declaration with the same line numbers, so a stack trace or a type error in either points at the matching line of the declaration. `destination.generated.ts` keeps only the path and URL facts, and the imports and top-level code they use. `route.generated.ts` takes its URL facts from the destination and keeps the steps, minus any that a route extension marks server-only; imports and top-level helpers that only the removed parts used go too, and other top-level code stays as you wrote it. Generation type-checks both copies and reports their errors at the declaration's line. Redirect routes get both files too, without `injectRoute()`.
 
@@ -771,7 +792,7 @@ Generation checks route structure, not your whole program. Type errors elsewhere
 
 ### Importing routes
 
-Nothing imports a `route.ts` except its child routes' `route.ts`, as their `parent` default import. Everything else, server code included, imports the route's `destination` from `destination.generated.ts`, and a page imports `injectRoute` from its own `route.generated.ts`. Any other import of a route module, in any form (`import`, `import type`, `export … from`, `import()`, `require`), fails generation. That covers every file in the program of the `tsconfig` option, and the JavaScript files those files run that the program doesn't hold, such as a `helper.js` behind its `helper.d.ts` without `allowJs`:
+Nothing imports a `route.ts` except its child routes' `route.ts`, as their `parent` default import. Everything else, server code included, imports the route's `destination` from `destination.generated.ts`, and a page, or a component below the route, imports `injectRoute` from that route's `route.generated.ts`. Any other import of a route module, in any form (`import`, `import type`, `export … from`, `import()`, `require`), fails generation. That covers every file in the program of the `tsconfig` option, and the JavaScript files those files run that the program doesn't hold, such as a `helper.js` behind its `helper.d.ts` without `allowJs`:
 
 ```text
 /workspace/src/config.ts:3:21: Import of a route declaration: ./routes/not-found/route.js. Import its destination from ./routes/not-found/destination.generated.js instead.

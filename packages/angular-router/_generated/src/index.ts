@@ -44,7 +44,7 @@ import {
 } from "@loozo/angular-router/_core";
 import { injectNavigationState, type NavigationState } from "./base.js";
 import { compose, type Composition } from "./compose.js";
-import { observeRecord, type RouteView } from "./handle.js";
+import { observeRecord, ownRecord, type RouteView } from "./handle.js";
 import { destinationOf } from "./inputs.js";
 import { retainedSearch } from "./retain.js";
 
@@ -180,9 +180,12 @@ export interface DestinationNavigation {
  * The noncallable typed handle returned by a colocated `injectRoute()` facade.
  *
  * @remarks
- * Obtain it in an Angular injection context for the exact generated activated
- * record. Params, search and data are readonly Angular Signals of the route's
- * committed snapshot, with values from the first read. Data holds the resolver
+ * Obtain it in an Angular injection context whose `ActivatedRoute` is the
+ * route's generated record or a record below it (the route's page, a page below
+ * it, or a component they create); it binds that route's record and follows it
+ * as the router reuses or reattaches records. Params, search and data are
+ * readonly Angular Signals of the route's committed snapshot, with values from
+ * the first read. Data holds the resolver
  * results of the route's whole chain, ancestors first, a nearer key hiding an
  * ancestor's key of the same name; native static data and the title stay out.
  * Title is the resolved title of the nearest route in the chain that declares
@@ -333,7 +336,9 @@ export function nativeOptions(route: AnyRoute): Record<string, unknown> {
 }
 
 /**
- * The typed handle of a route copy's activated record. `up` is the destination of
+ * The typed handle of a route copy's activated record, found from the caller: its own
+ * ActivatedRoute when that carries the copy's destination, else the nearest record above it
+ * in the caller's router state that does. `up` is the destination of
  * the copy's `..` target, as generation resolved it; omitted when there is none.
  * `Members` is what generation says the route's extension adds; for a route an
  * extension's factory made, the handle gets them from the extension's `handle`.
@@ -343,13 +348,34 @@ export function injectGeneratedRoute<
   Parent extends Destination<AnyRoute> = never,
   Members extends object = {},
 >(route: Target, up?: Parent): Handle<Target, Parent> & Members {
+  const own = destinationOf(route);
+  // Optional and first: a component created without the router, or outside the route, gets
+  // this route's diagnostic instead of Angular's missing-provider error.
+  const caller = inject(ActivatedRoute, { optional: true });
+  const binding = ownRecord(own, caller);
+
+  if (binding.record === null) {
+    throw new Error(
+      `Cannot inject route ${destinationRecord(own).id}: nearest generated record is ${
+        binding.nearest === undefined ? "none" : destinationRecord(binding.nearest).id
+      }`,
+    );
+  }
+
+  const activated = binding.record;
+
   const router = inject(Router);
   const destroy = inject(DestroyRef);
   const current = injectNavigationState();
-  const own = destinationOf(route);
-  const view = observeRecord(own, inject(ActivatedRoute), router, (release) => {
-    destroy.onDestroy(release);
-  });
+  const view = observeRecord(
+    own,
+    activated,
+    router,
+    (release) => {
+      destroy.onDestroy(release);
+    },
+    caller ?? undefined,
+  );
   const handle = createDestinationHandle(own, up, router, view, current);
   const slot = routeMetadata(route).extension;
 

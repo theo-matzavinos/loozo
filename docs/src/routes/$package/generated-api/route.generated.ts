@@ -20,10 +20,12 @@ import { destination as routegen$destination } from "./destination.generated.js"
 import { destination as routegen$up } from "../+overview/destination.generated.js";
 export { routegen$route as route };
 /**
- * Injects a typed handle bound to this exact generated activated route record.
+ * Injects a typed handle bound to this route's activated record.
  *
  * @remarks
- * Call in an Angular injection context. The handle exposes readonly native
+ * Call in an Angular injection context whose ActivatedRoute is this route's
+ * record or one below it: this route's page, a page below it, or a component
+ * they create; the handle binds this route's record from there. The handle exposes readonly native
  * params/search/data/title Signals and destination-typed link/navigate methods.
  * Data holds the resolver results of this route and its ancestors, a nearer
  * key hiding an ancestor's; native static data and the title stay out. Title
@@ -33,8 +35,9 @@ export { routegen$route as route };
  * navigation doesn't touch.
  *
  * @returns A noncallable handle for this declaration.
- * @throws A synchronous wiring error outside an injection context or when the
- * activated record does not carry this declaration's own generated identity.
+ * @throws A synchronous wiring error outside an injection context, or when
+ * neither the caller's ActivatedRoute nor a record above it carries this
+ * declaration's own generated identity.
  */
 function routegen$injectRoute(): routegen$Handle<typeof routegen$route, typeof routegen$up> { return routegen$injectGeneratedRoute(routegen$route, routegen$up); }
 export { routegen$injectRoute as injectRoute };

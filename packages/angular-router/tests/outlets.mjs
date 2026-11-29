@@ -139,9 +139,11 @@ const views = [
   "list-page",
   "item",
   "item-id",
+  "item-products-sort",
   "item-static",
   "chat",
   "chat-id",
+  "chat-products",
   "settings",
   "chat-rest",
   "chat-rest-path",
@@ -226,6 +228,27 @@ const ssr = [];
 
       assert.ok(Date.now() < deadline, "Node SSR server did not start: " + stderr);
       await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    // Handles created below their route (SPEC §6): the detail branch page reads its anchor
+    // products' handle; products' injectRoute() in the root chat branch beside products throws,
+    // naming chat's record.
+    {
+      const url = "/products/(list//detail:item/3)(chat:chat/7)?sort=price";
+      const response = await request(origin + url);
+      const shown = rendered(response.body);
+
+      ssr.push({ url, status: response.status, shown, handles: true });
+      assert.deepEqual(
+        { status: response.status, sort: shown["item-products-sort"] },
+        { status: 200, sort: "price" },
+        "the detail branch page reads its anchor products' handle",
+      );
+      assert.equal(
+        shown["chat-products"],
+        "Cannot inject route src/routes/products/route.ts: nearest generated record is src/routes/chat/$id/route.ts",
+        "products' handle from the root chat branch names chat's record",
+      );
     }
 
     for (const [url, expected] of [

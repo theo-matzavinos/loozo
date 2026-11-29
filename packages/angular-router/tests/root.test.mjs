@@ -1800,6 +1800,35 @@ test("generated callbacks and handles run on route copies without a route set", 
   }
 });
 
+test("injectRoute without the router names its route and no nearest record", async () => {
+  await import("@angular/compiler");
+
+  const { injectGeneratedRoute } = await import("@loozo/angular-router/_generated");
+  const {
+    Injector,
+    createEnvironmentInjector,
+    runInInjectionContext,
+    ɵINJECTOR_SCOPE: INJECTOR_SCOPE,
+  } = await import("@angular/core");
+  const schedule = defineDestination("schedule", {}, "src/routes/schedule/route.ts");
+  const copy = routeOf(defineRoute, schedule);
+  // A root injector without router providers: what TestBed.createComponent gives a component
+  // whose test configures no router.
+  const injector = createEnvironmentInjector(
+    [{ provide: INJECTOR_SCOPE, useValue: "root" }],
+    Injector.NULL,
+  );
+
+  try {
+    assert.throws(() => runInInjectionContext(injector, () => injectGeneratedRoute(copy)), {
+      name: "Error",
+      message: "Cannot inject route src/routes/schedule/route.ts: nearest generated record is none",
+    });
+  } finally {
+    injector.destroy();
+  }
+});
+
 test("retained wraps a search codec outermost and keeps its fallback and array behavior", () => {
   const { retained } = root;
   const tags = retained(arrayParam(enumParam(["a", "b"])));

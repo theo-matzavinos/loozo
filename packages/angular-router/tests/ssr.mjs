@@ -380,6 +380,7 @@ import {
   NavigationError,
   NavigationSkipped,
   PRIMARY_OUTLET,
+  RouteReuseStrategy,
   Router,
   UrlHandlingStrategy,
   provideRouter,
@@ -393,6 +394,7 @@ import {
   routes,
 } from "../generated/routes.generated.js";
 import { cookieSearchStorage } from "./search-cookies.js";
+import { RosterReuse } from "./roster-reuse.js";
 
 function race(): string | null {
   return new URLSearchParams(window.location.search).get("race");
@@ -491,6 +493,8 @@ export const config: ApplicationConfig = {
     }),
     provideClientHydration(withNoHttpTransferCache()),
     provideActiveRouteHydration(),
+    // Stores only crews/$crewId/roster pages, to reattach one under a new crew record.
+    { provide: RouteReuseStrategy, useClass: RosterReuse },
     // The committed workspace layout remembers its density.
     provideSearchStorage(cookieSearchStorage),
   ],
@@ -501,10 +505,21 @@ export const config: ApplicationConfig = {
 // The shell reads the active route, server-side and through hydration.
 await writeFile(
   join(fixture, "src/app.ts"),
-  `import { ApplicationRef, Component, PLATFORM_ID, afterNextRender, computed, inject } from "@angular/core";
+  `import {
+  ApplicationRef,
+  Component,
+  Injector,
+  PLATFORM_ID,
+  afterNextRender,
+  computed,
+  inject,
+  runInInjectionContext,
+} from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { ActivationEnd, RouteConfigLoadEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
 import { injectActiveRoute } from "../generated/routes.generated.js";
+import { injectRoute as injectAgenda } from "./routes/agenda/route.generated.js";
+import { synchronousResult } from "./synchronous-result.js";
 import { destination as team } from "./routes/teams/$teamId/destination.generated.js";
 import { destination as item } from "./routes/teams/$teamId/items/$id/destination.generated.js";
 import { destination as order } from "./routes/+workspace/orders/$id/destination.generated.js";
@@ -578,6 +593,13 @@ export default class App {
       order: this.router.serializeUrl(route.link({ to: order, params: { id: 7 } })),
       otherChild: this.router.serializeUrl(route.link({ to: otherChild })),
     };
+  }
+
+  readonly injector = inject(Injector);
+
+  /** agenda's injectRoute() called from the bootstrapped shell's own injector. */
+  agendaFromShell(): string {
+    return synchronousResult(() => runInInjectionContext(this.injector, injectAgenda));
   }
 
   markerB(): string | null {
@@ -729,6 +751,315 @@ export default class ExtensionConcurrent {
 }
 `,
 );
+
+// Handles created below their route (SPEC §6): a page-less agenda with two child pages that
+// both render one editor calling agenda's injectRoute(); agenda resolves heading and owner, and
+// each child page shadows owner. A sibling route's page and the shell call it outside agenda.
+// crews/$crewId's roster page renders a reader of crews' handle; RosterReuse stores only roster
+// pages, so one can be reattached under a new crew record.
+for (const [path, text] of [
+  [
+    "synchronous-result.ts",
+    `/** What a call threw, or "did not throw". */
+export function synchronousResult(run: () => unknown): string {
+  try {
+    run();
+
+    return "did not throw";
+  } catch (error) {
+    if (!(error instanceof Error)) {
+      throw error;
+    }
+
+    return error.message;
+  }
+}
+`,
+  ],
+  [
+    "routes/agenda/route.ts",
+    `import { defineRoute } from "@loozo/angular-router";
+
+export default defineRoute("agenda", {}).resolve({
+  heading: () => "Agenda",
+  owner: () => "agenda",
+});
+`,
+  ],
+  [
+    "routes/agenda/$entryId/route.ts",
+    `import { defineRoute, numberParam } from "@loozo/angular-router";
+import parent from "../route.js";
+
+export default defineRoute("$entryId", { parent, params: { entryId: numberParam } }).resolve({
+  owner: () => "entry",
+});
+`,
+  ],
+  [
+    "routes/agenda/$entryId/page.ts",
+    `import { Component } from "@angular/core";
+import { AgendaEditor } from "../../../agenda-editor.js";
+import { injectRoute } from "./route.generated.js";
+
+@Component({
+  imports: [AgendaEditor],
+  template: \`
+    <h2 id="agenda-leaf">Entry {{ route.params().entryId }}</h2>
+    <p id="agenda-page-heading">{{ route.data().heading }}</p>
+    <p id="agenda-page-owner">{{ route.data().owner }}</p>
+    <proof-agenda-editor />
+  \`,
+  host: { class: "agenda-entry" },
+})
+export default class Entry {
+  readonly route = injectRoute();
+}
+`,
+  ],
+  [
+    "routes/agenda/new/$kind/route.ts",
+    `import { defineRoute, stringParam } from "@loozo/angular-router";
+import parent from "../../route.js";
+
+export default defineRoute("new/$kind", { parent, params: { kind: stringParam } }).resolve({
+  owner: () => "new entry",
+});
+`,
+  ],
+  [
+    "routes/agenda/new/$kind/page.ts",
+    `import { Component } from "@angular/core";
+import { AgendaEditor } from "../../../../agenda-editor.js";
+import { injectRoute } from "./route.generated.js";
+
+@Component({
+  imports: [AgendaEditor],
+  template: \`
+    <h2 id="agenda-leaf">New {{ route.params().kind }}</h2>
+    <p id="agenda-page-heading">{{ route.data().heading }}</p>
+    <p id="agenda-page-owner">{{ route.data().owner }}</p>
+    <proof-agenda-editor />
+  \`,
+  host: { class: "agenda-new" },
+})
+export default class NewEntry {
+  readonly route = injectRoute();
+}
+`,
+  ],
+  [
+    "agenda-editor.ts",
+    `import { Component, afterNextRender, signal } from "@angular/core";
+import { RouterLink } from "@angular/router";
+import { destination as entry } from "./routes/agenda/$entryId/destination.generated.js";
+import { injectRoute } from "./routes/agenda/route.generated.js";
+
+// Rendered by both agenda pages: agenda's handle, from below it. data-client is set only once
+// the editor has rendered in the browser.
+@Component({
+  selector: "proof-agenda-editor",
+  imports: [RouterLink],
+  template: \`
+    <article id="agenda-editor" [attr.data-client]="client()">
+      <p id="agenda-heading">{{ route.data().heading }}</p>
+      <p id="agenda-owner">{{ route.data().owner }}</p>
+      <a id="agenda-own-link" [routerLink]="route.link({})">Agenda</a>
+      <a id="agenda-up-link" [routerLink]="route.link({ to: '..' })">Up</a>
+      <a id="agenda-to-link" [routerLink]="route.link({ to: entry, params: { entryId: 8 } })">Entry 8</a>
+      <button id="agenda-own-nav" (click)="route.navigate({})">Agenda</button>
+      <button id="agenda-up-nav" (click)="route.navigate({ to: '..' })">Up</button>
+      <button id="agenda-to-nav" (click)="route.navigate({ to: entry, params: { entryId: 8 } })">
+        Entry 8
+      </button>
+    </article>
+  \`,
+})
+export class AgendaEditor {
+  readonly route = injectRoute();
+  readonly entry = entry;
+  readonly client = signal<string | null>(null);
+
+  constructor() {
+    afterNextRender(() => {
+      this.client.set("ready");
+    });
+  }
+}
+`,
+  ],
+  [
+    "routes/sibling/route.ts",
+    `import { defineRoute } from "@loozo/angular-router";
+
+export default defineRoute("sibling", {});
+`,
+  ],
+  [
+    "routes/sibling/page.ts",
+    `import { Component } from "@angular/core";
+import { synchronousResult } from "../../synchronous-result.js";
+import { injectRoute } from "../agenda/route.generated.js";
+
+@Component({ template: '<p id="sibling-agenda">{{ result }}</p>' })
+export default class Sibling {
+  readonly result = synchronousResult(injectRoute);
+}
+`,
+  ],
+  [
+    "routes/crews/$crewId/route.ts",
+    `import { defineRoute, numberParam } from "@loozo/angular-router";
+
+export default defineRoute("crews/$crewId", { params: { crewId: numberParam } });
+`,
+  ],
+  [
+    "routes/crews/$crewId/roster/route.ts",
+    `import { defineRoute } from "@loozo/angular-router";
+import parent from "../route.js";
+
+export default defineRoute("roster", { parent });
+`,
+  ],
+  [
+    "routes/crews/$crewId/roster/page.ts",
+    `import { Component, inject } from "@angular/core";
+import { ActivatedRoute } from "@angular/router";
+import { CrewReader } from "../../../../crew-reader.js";
+import { injectRoute } from "./route.generated.js";
+
+@Component({
+  imports: [CrewReader],
+  template: \`
+    <proof-crew-reader />
+    <p id="crew-own">{{ route.params().crewId }}</p>
+    <p id="crew-parent">{{ activated.parent === firstParent }}</p>
+    <input id="crew-draft" />
+  \`,
+})
+export default class Roster {
+  readonly route = injectRoute();
+  readonly activated = inject(ActivatedRoute);
+  readonly firstParent = this.activated.parent;
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      (window as { proofRoster?: Roster }).proofRoster = this;
+    }
+  }
+}
+`,
+  ],
+  [
+    "routes/squads/$squadId/route.ts",
+    `import { defineRoute, numberParam } from "@loozo/angular-router";
+
+export default defineRoute("squads/$squadId", { params: { squadId: numberParam } });
+`,
+  ],
+  [
+    "routes/squads/$squadId/other/route.ts",
+    `import { defineRoute } from "@loozo/angular-router";
+import parent from "../route.js";
+
+export default defineRoute("other", { parent });
+`,
+  ],
+  [
+    "routes/squads/$squadId/other/page.ts",
+    `import { Component } from "@angular/core";
+
+@Component({ template: '<p id="squad-other">Squad page</p>' })
+export default class SquadOther {}
+`,
+  ],
+  [
+    "crew-reader.ts",
+    `import { Component } from "@angular/core";
+import { injectRoute } from "./routes/crews/$crewId/route.generated.js";
+
+@Component({
+  selector: "proof-crew-reader",
+  template: '<p id="crew-ancestor">{{ route.params().crewId }}</p>',
+})
+export class CrewReader {
+  readonly route = injectRoute();
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      (window as { proofCrewReaderComponent?: CrewReader }).proofCrewReaderComponent = this;
+    }
+  }
+}
+`,
+  ],
+  [
+    "roster-reuse.ts",
+    `import { Injectable } from "@angular/core";
+import {
+  BaseRouteReuseStrategy,
+  type ActivatedRouteSnapshot,
+  type DetachedRouteHandle,
+  type Route,
+} from "@angular/router";
+
+/**
+ * Stores a roster page when the router leaves it and reattaches it on its next match. A crews
+ * record and a squads record are reused for each other, so a stored roster's crews record can
+ * carry a squads snapshot.
+ */
+@Injectable()
+export class RosterReuse extends BaseRouteReuseStrategy {
+  private readonly stored = new Map<Route, DetachedRouteHandle>();
+
+  private static readonly shared = new Set(["crews/:crewId", "squads/:squadId"]);
+
+  override shouldReuseRoute(future: ActivatedRouteSnapshot, current: ActivatedRouteSnapshot): boolean {
+    const futurePath = future.routeConfig?.path ?? "";
+    const currentPath = current.routeConfig?.path ?? "";
+    const exchanged =
+      futurePath !== currentPath && RosterReuse.shared.has(futurePath) && RosterReuse.shared.has(currentPath);
+
+    return exchanged || super.shouldReuseRoute(future, current);
+  }
+
+  private static isRoster(route: ActivatedRouteSnapshot): boolean {
+    return route.routeConfig?.path === "roster" && route.parent?.routeConfig?.path === "crews/:crewId";
+  }
+
+  override shouldDetach(route: ActivatedRouteSnapshot): boolean {
+    return RosterReuse.isRoster(route);
+  }
+
+  override store(route: ActivatedRouteSnapshot, handle: DetachedRouteHandle | null): void {
+    if (handle === null) {
+      this.stored.delete(route.routeConfig!);
+
+      return;
+    }
+
+    this.stored.set(route.routeConfig!, handle);
+  }
+
+  override shouldAttach(route: ActivatedRouteSnapshot): boolean {
+    return RosterReuse.isRoster(route) && this.stored.has(route.routeConfig!);
+  }
+
+  override retrieve(route: ActivatedRouteSnapshot): DetachedRouteHandle | null {
+    if (!RosterReuse.isRoster(route)) {
+      return null;
+    }
+
+    return this.stored.get(route.routeConfig!) ?? null;
+  }
+}
+`,
+  ],
+]) {
+  await mkdir(dirname(join(fixture, "src", path)), { recursive: true });
+  await writeFile(join(fixture, "src", path), text);
+}
 
 const metadataText = await readFile(join(packageDirectory, "package.json"), "utf8");
 const metadata = JSON.parse(metadataText);
@@ -1208,6 +1539,12 @@ function itemSeed(url, teamId, id, score, offset = 0) {
 
 const proofSeed = itemSeed("/teams/7/items/7;teamId=999?score=42", 7, 7, 42);
 
+// agenda's two child pages, each rendering the shared editor that reads agenda's handle.
+const agendaPages = [
+  { path: "/agenda/7", file: "entry", leaf: "Entry 7", owner: "entry" },
+  { path: "/agenda/new/chore", file: "new", leaf: "New chore", owner: "new entry" },
+];
+
 const httpPort = await port();
 const origin = "http://127.0.0.1:" + httpPort;
 const nodeCommand = [join(fixture, "dist/proof/server/server.mjs")];
@@ -1241,6 +1578,72 @@ try {
     PORT: httpPort,
   });
   await ready(origin);
+
+  // Handles created below their route, server-rendered (SPEC §6): both agenda pages render the
+  // shared editor with agenda's values and links, and a sibling's call names agenda and the
+  // sibling. Every observation is saved before any assertion.
+  const agendaIds = [
+    "agenda-leaf",
+    "agenda-heading",
+    "agenda-owner",
+    "agenda-page-heading",
+    "agenda-page-owner",
+  ];
+  const agendaLinks = ["agenda-own-link", "agenda-up-link", "agenda-to-link"];
+  const agendaSsr = {};
+
+  for (const { path, file } of agendaPages) {
+    const response = await requestSsr(origin + path);
+
+    await writeFile(join(evidence, `http-agenda-${file}.html`), response.body);
+    agendaSsr[path] = {
+      status: response.status,
+      shown: inspectHtml(response.body, agendaIds),
+      links: hrefs(response.body, agendaLinks),
+    };
+  }
+
+  const siblingResponse = await requestSsr(origin + "/sibling");
+
+  agendaSsr["/sibling"] = {
+    status: siblingResponse.status,
+    shown: inspectHtml(siblingResponse.body, ["sibling-agenda"]),
+  };
+  await save("http-agenda.json", agendaSsr);
+
+  for (const { path, leaf, owner } of agendaPages) {
+    const { status, shown, links } = agendaSsr[path];
+
+    assert.deepEqual(
+      { status, leaf: shown["agenda-leaf"], heading: shown["agenda-heading"] },
+      { status: 200, leaf, heading: "Agenda" },
+      `${path}: the server-rendered editor shows agenda's values`,
+    );
+    assert.deepEqual(
+      {
+        page: shown["agenda-page-owner"],
+        agenda: shown["agenda-owner"],
+        pageHeading: shown["agenda-page-heading"],
+      },
+      { page: owner, agenda: "agenda", pageHeading: "Agenda" },
+      `${path}: the page's handle shows its own shadowing owner, agenda's handle agenda's; both read the unshadowed heading`,
+    );
+    assert.equal(links["agenda-own-link"], "/agenda", `${path}: agenda's own href`);
+    assert.equal(links["agenda-up-link"], "/", `${path}: agenda's '..' href`);
+    assert.equal(links["agenda-to-link"], "/agenda/8", `${path}: agenda's href to entry 8`);
+  }
+
+  assert.deepEqual(
+    agendaSsr["/sibling"],
+    {
+      status: 200,
+      shown: {
+        "sibling-agenda":
+          "Cannot inject route src/routes/agenda/route.ts: nearest generated record is src/routes/sibling/route.ts",
+      },
+    },
+    "a sibling page's call names agenda and the sibling's own record",
+  );
 
   const alias = await requestSsr(origin + "/teams/7/old-items/7?discard=1&score=42");
   const location = new URL(alias.headers.location, origin);
@@ -1646,6 +2049,415 @@ try {
     headless: true,
     args: ["--no-sandbox"],
   });
+
+  // Handles created below their route in the browser (SPEC §6, §7): cold hydration keeps the
+  // server's editor, client navigation into and between agenda's pages, agenda's navigation
+  // targets, calls from outside agenda, and crews' handle across a reused and a reattached
+  // roster page. Each flow gets its own page; its observations are saved before any assertion.
+  const agendaRecord = "src/routes/agenda/route.ts";
+  const agendaObservations = {};
+
+  async function agendaVisit(name, run) {
+    const visitContext = await browser.newContext({
+      recordVideo: { dir: join(evidence, "agenda-videos", name) },
+    });
+    const visitPage = await visitContext.newPage();
+    const pageErrors = [];
+    const warnings = [];
+    let pageDocuments = 0;
+
+    visitPage.setDefaultTimeout(15000);
+    visitPage.on("pageerror", (error) => pageErrors.push(error.message));
+    visitPage.on("console", (message) => {
+      if (message.type() === "error") {
+        pageErrors.push(message.text());
+      } else if (message.type() === "warning") {
+        warnings.push(message.text());
+      }
+    });
+    visitPage.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === visitPage.mainFrame()) {
+        pageDocuments += 1;
+      }
+    });
+
+    try {
+      const observed = await run(visitPage);
+
+      agendaObservations[name] = {
+        ...observed,
+        errors: pageErrors,
+        warnings,
+        documents: pageDocuments,
+      };
+    } finally {
+      await visitContext.close();
+      await save("agenda-browser.json", agendaObservations);
+    }
+
+    return agendaObservations[name];
+  }
+
+  async function settled(target) {
+    await target.waitForFunction(() => document.documentElement.dataset.proofStable === "true");
+  }
+
+  // A client navigation through the router, then the rendered result.
+  async function clientVisit(target, url) {
+    const navigated = await target.evaluate(
+      (next) => window.proofApp.router.navigateByUrl(next),
+      url,
+    );
+
+    assert.equal(navigated, true, "client navigation to " + url);
+  }
+
+  // Clicks a control that navigates and waits for the router to finish that navigation.
+  async function clickNavigation(target, id) {
+    const finished = target.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const subscription = window.proofApp.router.events.subscribe((event) => {
+            // NavigationEnd, NavigationCancel, NavigationError, NavigationSkipped.
+            if ([1, 2, 3, 16].includes(event.type)) {
+              subscription.unsubscribe();
+              resolve();
+            }
+          });
+
+          // A click that starts no navigation leaves the URL as it was.
+          setTimeout(() => {
+            subscription.unsubscribe();
+            resolve();
+          }, 10000);
+        }),
+    );
+
+    await target.click("#" + id);
+    await finished;
+
+    return target.evaluate(() => window.proofApp.router.url);
+  }
+
+  function agendaView(target) {
+    return target.evaluate(() => {
+      const text = (id) => document.getElementById(id)?.textContent.trim() ?? null;
+      const href = (id) => document.getElementById(id)?.getAttribute("href") ?? null;
+
+      return {
+        leaf: text("agenda-leaf"),
+        heading: text("agenda-heading"),
+        owner: text("agenda-owner"),
+        pageOwner: text("agenda-page-owner"),
+        links: [href("agenda-own-link"), href("agenda-up-link"), href("agenda-to-link")],
+      };
+    });
+  }
+
+  function crewView(target) {
+    return target.evaluate(() => ({
+      ancestor: document.getElementById("crew-ancestor")?.textContent ?? null,
+      own: document.getElementById("crew-own")?.textContent ?? null,
+      sameParent: document.getElementById("crew-parent")?.textContent ?? null,
+      draft: document.getElementById("crew-draft")?.value ?? null,
+      sameReader: window.proofCrewReader === document.getElementById("crew-ancestor"),
+    }));
+  }
+
+  for (const { path, file, leaf, owner } of agendaPages) {
+    const hydrated = await agendaVisit("hydrate-" + file, async (target) => {
+      let release;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+
+      await target.route("**/*", async (route) => {
+        if (route.request().resourceType() === "script") {
+          await held;
+        }
+
+        await route.continue();
+      });
+
+      try {
+        await target.goto(baseUrl + path, { waitUntil: "commit" });
+        await target.waitForSelector("#agenda-editor", { state: "attached" });
+        await target.evaluate(() => {
+          window.proofAgendaEditor = document.getElementById("agenda-editor");
+          window.proofServerMarker = window.proofAgendaEditor.dataset.client ?? null;
+        });
+      } finally {
+        release();
+      }
+
+      await settled(target);
+
+      return {
+        ...(await agendaView(target)),
+        ...(await target.evaluate(() => ({
+          serverMarker: window.proofServerMarker,
+          clientMarker: document.getElementById("agenda-editor")?.dataset.client ?? null,
+          sameEditor: window.proofAgendaEditor === document.getElementById("agenda-editor"),
+        }))),
+      };
+    });
+
+    assert.deepEqual(
+      {
+        leaf: hydrated.leaf,
+        heading: hydrated.heading,
+        serverMarker: hydrated.serverMarker,
+        clientMarker: hydrated.clientMarker,
+        errors: hydrated.errors,
+        documents: hydrated.documents,
+      },
+      {
+        leaf,
+        heading: "Agenda",
+        serverMarker: null,
+        clientMarker: "ready",
+        errors: [],
+        documents: 1,
+      },
+      `${path}: the editor rendered in the browser (its client-only marker), with no console error`,
+    );
+    assert.deepEqual(
+      { owner: hydrated.owner, pageOwner: hydrated.pageOwner },
+      { owner: "agenda", pageOwner: owner },
+      `${path}: after cold hydration, agenda's handle shows agenda's owner and the page's handle its own`,
+    );
+    assert.equal(hydrated.sameEditor, true, `${path}: hydration keeps the server's editor node`);
+  }
+
+  const agendaNavigation = await agendaVisit("client-navigation", async (target) => {
+    await target.goto(baseUrl + "/");
+    await settled(target);
+    await clientVisit(target, "/agenda/new/chore");
+    await target.waitForSelector("#agenda-editor");
+
+    const intoNew = await agendaView(target);
+
+    await clientVisit(target, "/agenda/7");
+    await target.waitForFunction(
+      () => document.getElementById("agenda-leaf")?.textContent.trim() === "Entry 7",
+    );
+
+    const between = await agendaView(target);
+
+    await clientVisit(target, "/agenda/new/chore");
+    await target.waitForSelector("#agenda-up-nav");
+
+    const up = await clickNavigation(target, "agenda-up-nav");
+
+    await clientVisit(target, "/agenda/7");
+    await target.waitForSelector("#agenda-to-nav");
+
+    const to = await clickNavigation(target, "agenda-to-nav");
+
+    // Each navigation starts from a page the editor renders, whatever the previous one reached.
+    if (to !== "/agenda/8") {
+      await clientVisit(target, "/agenda/8");
+    }
+
+    await target.waitForFunction(
+      () => document.getElementById("agenda-leaf")?.textContent.trim() === "Entry 8",
+    );
+
+    const own = await clickNavigation(target, "agenda-own-nav");
+    const editorAfterOwn = await target.evaluate(
+      () => document.getElementById("agenda-editor") !== null,
+    );
+
+    return { intoNew, between, up, to, own, editorAfterOwn };
+  });
+  const agendaLinkValues = ["/agenda", "/", "/agenda/8"];
+
+  assert.deepEqual(
+    agendaNavigation.intoNew,
+    {
+      leaf: "New chore",
+      heading: "Agenda",
+      owner: "agenda",
+      pageOwner: "new entry",
+      links: agendaLinkValues,
+    },
+    "client navigation into agenda/new/chore",
+  );
+  assert.deepEqual(
+    agendaNavigation.between,
+    {
+      leaf: "Entry 7",
+      heading: "Agenda",
+      owner: "agenda",
+      pageOwner: "entry",
+      links: agendaLinkValues,
+    },
+    "client navigation between agenda's pages",
+  );
+  assert.equal(agendaNavigation.up, "/", "agenda's '..' navigation");
+  assert.equal(agendaNavigation.to, "/agenda/8", "agenda's navigation to entry 8");
+  assert.equal(agendaNavigation.own, "/agenda", "agenda's own navigation");
+  // agenda has no page: its own URL renders an empty primary outlet.
+  assert.equal(agendaNavigation.editorAfterOwn, false);
+  assert.deepEqual(agendaNavigation.errors, []);
+
+  const outside = await agendaVisit("outside", async (target) => {
+    await target.goto(baseUrl + "/");
+    await settled(target);
+    await clientVisit(target, "/agenda/7");
+    await target.waitForSelector("#agenda-editor");
+
+    const shell = await target.evaluate(() => ({
+      url: window.proofApp.router.url,
+      result: window.proofApp.agendaFromShell(),
+    }));
+
+    await clientVisit(target, "/sibling");
+    await target.waitForSelector("#sibling-agenda");
+
+    const sibling = await target.evaluate(() =>
+      document.getElementById("sibling-agenda").textContent.trim(),
+    );
+
+    return { shell, sibling };
+  });
+
+  assert.deepEqual(
+    outside.shell,
+    {
+      url: "/agenda/7",
+      result: `Cannot inject route ${agendaRecord}: nearest generated record is none`,
+    },
+    "the bootstrapped shell's call, with an agenda page active, names no nearest record",
+  );
+  assert.equal(
+    outside.sibling,
+    `Cannot inject route ${agendaRecord}: nearest generated record is src/routes/sibling/route.ts`,
+    "a sibling page's call after client navigation",
+  );
+  assert.deepEqual(outside.errors, []);
+
+  const reused = await agendaVisit("crew-reuse", async (target) => {
+    await target.goto(baseUrl + "/");
+    await settled(target);
+    await clientVisit(target, "/crews/1/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "1");
+    await target.evaluate(() => {
+      window.proofCrewReader = document.getElementById("crew-ancestor");
+    });
+    await target.fill("#crew-draft", "kept on reuse");
+
+    const first = await crewView(target);
+
+    await clientVisit(target, "/crews/2/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "2");
+
+    return { first, second: await crewView(target) };
+  });
+
+  assert.deepEqual(reused.first, {
+    ancestor: "1",
+    own: "1",
+    sameParent: "true",
+    draft: "kept on reuse",
+    sameReader: true,
+  });
+  assert.deepEqual(
+    reused.second,
+    { ancestor: "2", own: "2", sameParent: "true", draft: "kept on reuse", sameReader: true },
+    "same-record reuse: crews' handle params() follows crew 1 → 2",
+  );
+  assert.deepEqual(reused.errors, []);
+
+  const reattached = await agendaVisit("crew-reattach", async (target) => {
+    await target.goto(baseUrl + "/");
+    await settled(target);
+    await clientVisit(target, "/crews/1/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "1");
+    await target.evaluate(() => {
+      window.proofCrewReader = document.getElementById("crew-ancestor");
+    });
+    await target.fill("#crew-draft", "kept while stored");
+
+    const first = await crewView(target);
+
+    await clientVisit(target, "/");
+
+    const stored = await target.evaluate(() => window.proofCrewReader.isConnected);
+
+    await clientVisit(target, "/crews/3/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "3");
+
+    return { first, stored, reattached: await crewView(target) };
+  });
+
+  assert.deepEqual(reattached.first, {
+    ancestor: "1",
+    own: "1",
+    sameParent: "true",
+    draft: "kept while stored",
+    sameReader: true,
+  });
+  assert.equal(reattached.stored, false, "the roster page is stored, not rendered, at /");
+  assert.deepEqual(
+    reattached.reattached,
+    { ancestor: "3", own: "3", sameParent: "false", draft: "kept while stored", sameReader: true },
+    "reattach: crews' handle follows the page to the new crew record",
+  );
+  assert.deepEqual(reattached.errors, []);
+
+  // A stored roster page's crews record handed to squads by the reuse strategy (SPEC §7): the
+  // detached reader's crews handle keeps its last values, then follows again once the page is
+  // reattached under a crews record.
+  const repurposed = await agendaVisit("crew-repurposed", async (target) => {
+    await target.goto(baseUrl + "/");
+    await settled(target);
+    await clientVisit(target, "/crews/1/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "1");
+    await clientVisit(target, "/squads/2/other");
+    await target.waitForSelector("#squad-other");
+
+    const stored = await target.evaluate(() => {
+      const roster = window.proofRoster;
+      const read = () => {
+        try {
+          return String(window.proofCrewReaderComponent.route.params().crewId);
+        } catch (error) {
+          return String(error);
+        }
+      };
+
+      return {
+        rendered: document.getElementById("crew-ancestor") !== null,
+        exchanged:
+          window.proofApp.router.routerState.root.firstChild === roster.firstParent &&
+          roster.firstParent.snapshot.routeConfig?.path === "squads/:squadId",
+        crewId: read(),
+      };
+    });
+
+    await clientVisit(target, "/crews/3/roster");
+    await target.waitForFunction(() => document.getElementById("crew-own")?.textContent === "3");
+
+    return { stored, reattached: await crewView(target) };
+  });
+
+  assert.deepEqual(
+    { rendered: repurposed.stored.rendered, exchanged: repurposed.stored.exchanged },
+    { rendered: false, exchanged: true },
+    "the stored roster's crews record now carries squads' snapshot",
+  );
+  assert.equal(
+    repurposed.stored.crewId,
+    "1",
+    "a stored page's crews handle keeps its last values while its record carries another route",
+  );
+  assert.deepEqual(
+    { ancestor: repurposed.reattached.ancestor, own: repurposed.reattached.own },
+    { ancestor: "3", own: "3" },
+    "reattached under a crews record, the crews handle follows again",
+  );
+  assert.deepEqual(repurposed.errors, []);
 
   const context = await browser.newContext({ recordVideo: { dir: join(evidence, "videos") } });
   const page = await context.newPage();

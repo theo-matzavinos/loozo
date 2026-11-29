@@ -134,10 +134,12 @@ const destinationDoc =
 const routeDoc =
   "/** This route's browser copy: its declaration without server-only steps, read by the generated route configuration. */";
 const injectDoc = `/**
- * Injects a typed handle bound to this exact generated activated route record.
+ * Injects a typed handle bound to this route's activated record.
  *
  * @remarks
- * Call in an Angular injection context. The handle exposes readonly native
+ * Call in an Angular injection context whose ActivatedRoute is this route's
+ * record or one below it: this route's page, a page below it, or a component
+ * they create; the handle binds this route's record from there. The handle exposes readonly native
  * params/search/data/title Signals and destination-typed link/navigate methods.
  * Data holds the resolver results of this route and its ancestors, a nearer
  * key hiding an ancestor's; native static data and the title stay out. Title
@@ -147,8 +149,9 @@ const injectDoc = `/**
  * navigation doesn't touch.
  *
  * @returns A noncallable handle for this declaration.
- * @throws A synchronous wiring error outside an injection context or when the
- * activated record does not carry this declaration's own generated identity.
+ * @throws A synchronous wiring error outside an injection context, or when
+ * neither the caller's ActivatedRoute nor a record above it carries this
+ * declaration's own generated identity.
  */`;
 
 // Every name a top-level statement binds, with the node to report it at.
