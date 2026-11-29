@@ -33,7 +33,11 @@ const bindingHeader = "x-loozo-launch-scope";
  * don't belong together.
  */
 export interface RequestScope {
-  /** A clone of the original request that carries the scope binding. */
+  /**
+   * A copy of the original request that carries the scope binding. The generated
+   * `createRequestScope` makes it from a clone, so the original stays usable; for an HTTP
+   * RPC, `handleRequest` moves the body into it and has read it before any stage runs.
+   */
   readonly request: Request;
   /** Internal: the scope's binding and state; not public API. */
   readonly [scopeMarker]: object;
@@ -138,19 +142,34 @@ export function isRequestScope(value: unknown): value is RequestScope {
  * @param application - The application binding.
  * @param request - The live server request.
  * @returns The request scope.
- * @throws TypeError when `request`'s body was already read and can't be cloned.
+ * @throws TypeError when the runtime can't clone `request`: on Node and Deno, when its
+ * body is disturbed (read from or cancelled) or locked.
  */
 export function createRequestScope(
   application: ApplicationBinding,
   request: Request,
 ): RequestScope {
+  return bindRequestScope(application, request.clone());
+}
+
+/**
+ * Binds `request` itself into a {@link RequestScope}: its body moves into the scope's
+ * request, so `request` can't be read afterwards.
+ *
+ * @remarks
+ * {@link handleRpc} binds the incoming request this way and reads the body from the
+ * scope's request, so no unread clone of it stays buffered for the call.
+ *
+ * @throws TypeError when `request`'s body is disturbed (read from or cancelled) or locked.
+ */
+function bindRequestScope(application: ApplicationBinding, request: Request): RequestScope {
   const binding = crypto.randomUUID();
   const headers = new Headers(request.headers);
 
   headers.set(bindingHeader, binding);
 
-  // Keep the caller's body usable and its signal linked via native Request clones.
-  const boundRequest = new Request(request.clone(), { headers });
+  // Takes over `request`'s body and follows its signal.
+  const boundRequest = new Request(request, { headers });
   const run = createStageRunner({ request: boundRequest, signal: boundRequest.signal });
   const scope: RequestScope = {
     request: boundRequest,
@@ -739,8 +758,10 @@ export function crossSiteReason(
  * `Origin` listed in `allowedOrigins` passes; otherwise `Sec-Fetch-Site`, when sent, must be `same-origin`; otherwise
  * `Origin`, when sent, must equal the request URL's origin; a request with neither
  * header is refused. No stage runs for any of these refusals. A fresh request scope is
- * then created, which runs nothing, and a body that isn't JSON gives `INVALID_INPUT` with
- * no issues before any stage runs.
+ * then created, which runs nothing and takes over the request's body (`INTERNAL` when the
+ * body is disturbed or locked), and the body is read from the scope's request: one that
+ * can't be read or isn't JSON gives `INVALID_INPUT` with no issues before any stage runs.
+ * Stages, middleware and handlers therefore get a request whose body was read.
  * JSON responses carry `Cache-Control: private, no-store`, `Vary: Cookie` and
  * `X-Content-Type-Options: nosniff`.
  *
@@ -796,11 +817,11 @@ export async function handleRpc(
   let reply: Reply;
 
   try {
-    const scope = createRequestScope(application, request);
+    const scope = bindRequestScope(application, request);
     let envelope: unknown;
 
     try {
-      envelope = parseJson(await request.text());
+      envelope = parseJson(await scope.request.text());
     } catch {
       return response(invalidInput());
     }
