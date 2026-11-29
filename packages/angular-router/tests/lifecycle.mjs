@@ -2251,8 +2251,8 @@ export const activeProofProvider = provideEnvironmentInitializer(() => {
   };
 
   // Every reader reconciles in its own NavigationEnd listener, while the navigation is still
-  // current. Counts the serializations of the navigation's final URL from its start through
-  // a NavigationEnd listener registered after the shell's and the readers'.
+  // current. Counts the serializations of the navigation's final URL from its start until
+  // Angular has delivered its NavigationEnd to every listener, the activated pages' included.
   (window as any).activeSerializeProof = async () => {
     await until(() => router.lastSuccessfulNavigation() !== null && router.currentNavigation() === null, 'initial navigation');
     await app.whenStable();
@@ -2272,14 +2272,16 @@ export const activeProofProvider = provideEnvironmentInitializer(() => {
       }
 
       const finalUrl = router.lastSuccessfulNavigation()!.finalUrl;
-      const serialized = serializing.filter((url) => url === finalUrl).length;
+      const url = event.urlAfterRedirects;
+      const current = router.currentNavigation() !== null;
+      const read = readers.map(({ read }) => describe(read()));
 
-      router.serializeUrl = serializeUrl;
-      commits.push({
-        url: event.urlAfterRedirects,
-        current: router.currentNavigation() !== null,
-        serialized,
-        read: readers.map(({ read }) => describe(read())),
+      // Runs once the listeners after this one, which delivery calls synchronously, are done.
+      queueMicrotask(() => {
+        const serialized = serializing.filter((tree) => tree === finalUrl).length;
+
+        router.serializeUrl = serializeUrl;
+        commits.push({ url, current, serialized, read });
       });
     });
 

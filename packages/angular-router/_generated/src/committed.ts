@@ -7,8 +7,8 @@ import {
   type UrlTree,
 } from "@angular/router";
 
-/** Each successful navigation's serialized final URL, so its readers serialize it once. */
-const successUrls = new WeakMap<Navigation, { readonly tree: UrlTree; readonly url: string }>();
+/** Each successful navigation's serialized final URL, shared by the reads during its NavigationEnd. */
+const dispatchedUrls = new WeakMap<Navigation, string>();
 
 /**
  * The live primary chain, root first, when it is the committed tree; otherwise undefined.
@@ -43,11 +43,22 @@ export function committedChain(
     return undefined;
   }
 
-  if (router.currentNavigation() === null) {
+  const current = router.currentNavigation();
+
+  if (current === null) {
     return live;
   }
 
-  if (success?.finalUrl && successUrl(router, success, success.finalUrl) === state.snapshot.url) {
+  const finalUrl = success?.finalUrl;
+
+  if (!success || !finalUrl) {
+    return undefined;
+  }
+
+  const url = successUrl(router, success, finalUrl, current);
+  const isCommittedUrl = url === state.snapshot.url;
+
+  if (isCommittedUrl) {
     return live;
   }
 
@@ -55,23 +66,31 @@ export function committedChain(
 }
 
 /**
- * The navigation's final URL serialized, computed once per navigation and tree.
+ * The successful navigation's final URL, serialized.
  *
  * @remarks
- * Angular reassigns a navigation's finalUrl while it runs, so the cached string counts
- * only while finalUrl is still the tree it was computed from.
+ * While the successful navigation is still the current one, which spans its NavigationEnd
+ * delivery where every reader reconciles, the reads share one serialization. Any other read,
+ * such as a constructor during a later navigation's activation, serializes the tree afresh.
  */
-function successUrl(router: Router, success: Navigation, tree: UrlTree): string {
-  const cached = successUrls.get(success);
-  const isSameTree = cached?.tree === tree;
+function successUrl(
+  router: Router,
+  success: Navigation,
+  finalUrl: UrlTree,
+  current: Navigation,
+): string {
+  const isDispatching = current === success;
 
-  if (isSameTree) {
-    return cached.url;
+  if (!isDispatching) {
+    return router.serializeUrl(finalUrl);
   }
 
-  const url = router.serializeUrl(tree);
+  let url = dispatchedUrls.get(success);
 
-  successUrls.set(success, { tree, url });
+  if (url === undefined) {
+    url = router.serializeUrl(finalUrl);
+    dispatchedUrls.set(success, url);
+  }
 
   return url;
 }
