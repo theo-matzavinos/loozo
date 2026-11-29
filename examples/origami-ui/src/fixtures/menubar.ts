@@ -60,6 +60,8 @@ export interface MenubarHooks {
   reopenExport: boolean;
   /** Export's close listener focuses the outside field once. */
   exportFocusOutside: boolean;
+  /** Export's close listener focuses Edit's Paste item once. */
+  exportFocusPaste: boolean;
   /** Edit's trigger moves its next focus to the outside field, once. */
   redirectEditFocus: boolean;
   /** Edit's trigger writes View open on its next focus, once, without moving focus. */
@@ -418,6 +420,7 @@ export class MenubarFixture {
     scenario: "none",
     reopenExport: false,
     exportFocusOutside: false,
+    exportFocusPaste: false,
     redirectEditFocus: false,
     writeViewOnEditFocus: false,
     bounceEditFocus: false,
@@ -546,6 +549,11 @@ export class MenubarFixture {
 
   protected exportChanged(open: boolean): void {
     this.record("export", open);
+
+    if (!open && this.#hooks.exportFocusPaste) {
+      this.#hooks.exportFocusPaste = false;
+      this.bar().nativeElement.ownerDocument.querySelector("[data-testid='edit-paste']")?.focus();
+    }
 
     if (!open && this.#hooks.exportFocusOutside) {
       this.#hooks.exportFocusOutside = false;

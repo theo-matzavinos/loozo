@@ -77,9 +77,10 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
       return false;
     }
 
-    // From the one focus move on, the switch stays live only while focus stays on the destination
-    // trigger: a listener's blur to the page fires no `focusin` for the opening to see.
-    const isLive = (): boolean => live() && destination.triggerFocused();
+    // From the one focus move on, the switch stays live only while the destination holds focus, on
+    // its trigger or inside its Content: a listener's blur to the page fires no `focusin` for the
+    // opening to see.
+    const isLive = (): boolean => live() && destination.focusHeld();
 
     if (!this.#close(captured, isLive)) {
       return false;
@@ -307,25 +308,23 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
   /**
    * A focusable disabled destination, the same sequence as an opening's switch: capture the other
    * menus open now, focus it once and require focus to land there, then close the captured menus
-   * without moving focus again. From the focus move on, a `focusin` anywhere but the destination
-   * cancels the switch for good, as Menu's opening transaction does, even if focus comes back, and
-   * a write of the destination's own `open` is a newer decision that stops it too.
+   * without moving focus again. From the focus move on, focus leaving the destination, its trigger
+   * or its Content, by a `focusin` elsewhere or a blur to the page, cancels the switch for good, as
+   * Menu's opening transaction does, even if focus comes back, and a write of the destination's own
+   * `open` is a newer decision that stops it too.
    */
   #settle(target: MenubarRegistration): void {
     const captured = this.#capture(target.menu);
     const decision = untracked(target.menu.decision);
     let cancelled = false;
-    const moved = (event: Event): void => {
-      const [focused = null] = event.composedPath();
-
-      if (focused !== target.element) {
+    // A `focusin` is dispatched once focus has moved, so the destination's hold is read there.
+    const moved = (): void => {
+      if (!target.menu.focusHeld()) {
         cancelled = true;
       }
     };
     const live = (): boolean => {
-      const isFocused = ɵdeepActiveElement(this.#document) === target.element;
-
-      return !cancelled && isFocused && untracked(target.menu.decision) === decision;
+      return !cancelled && target.menu.focusHeld() && untracked(target.menu.decision) === decision;
     };
 
     this.#document.addEventListener("focusin", moved, true);
@@ -335,7 +334,10 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
         target.element.focus();
       }
 
-      if (live()) {
+      // The one focus move must land on the trigger itself; from then on its Content holds too.
+      const landed = ɵdeepActiveElement(this.#document) === target.element;
+
+      if (landed && live()) {
         this.#close(captured, live);
       }
     } finally {

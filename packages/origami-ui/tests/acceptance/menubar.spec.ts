@@ -35,6 +35,7 @@ type Hooks = {
   scenario: Scenario;
   reopenExport: boolean;
   exportFocusOutside: boolean;
+  exportFocusPaste: boolean;
   redirectEditFocus: boolean;
   writeViewOnEditFocus: boolean;
   bounceEditFocus: boolean;
@@ -424,6 +425,7 @@ async function reset(page: Page): Promise<void> {
     hooks.scenario = "none";
     hooks.reopenExport = false;
     hooks.exportFocusOutside = false;
+    hooks.exportFocusPaste = false;
     hooks.redirectEditFocus = false;
     hooks.writeViewOnEditFocus = false;
     hooks.bounceEditFocus = false;
@@ -1892,5 +1894,70 @@ test("MB32 a close listener that blurs the destination trigger, firing no focusi
     expect(state.open, label).toEqual(["view-content"]);
     expect((await takeWrites(page)).writes, label).toEqual(["file:false"]);
     expect(await page.evaluate(() => window.menubarFocus), label).toEqual(["edit-trigger"]);
+  }
+});
+
+test("MB33 focus moved into the destination's own menu during the switch keeps it live: with Edit and View open by writes, Export's close listener focusing Edit's Paste lets File and View close; an enabled Edit then takes its first-item request, a focusable disabled one keeps Paste", async ({
+  page,
+}, info) => {
+  await fixture(page, "menubar", info);
+
+  for (const disabled of [false, true]) {
+    const label = disabled ? "disabled" : "enabled";
+
+    await reset(page);
+
+    if (disabled) {
+      await setEdit(page, { disabled: true, focusable: true });
+      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
+    }
+
+    await openFile(page);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await expectState(page, "format-trigger", ["file-content", "export-content"], "file-trigger");
+    await page.keyboard.press("ArrowRight");
+    await expectState(
+      page,
+      "format-pdf",
+      ["file-content", "export-content", "format-content"],
+      "file-trigger",
+    );
+    // Opened by writes after File's menus, so File's own opening didn't close them.
+    await writeOpen(page, "edit", true);
+    await writeOpen(page, "view", true);
+    await expect
+      .poll(async () => (await snapshot(page)).open)
+      .toEqual([
+        "file-content",
+        "export-content",
+        "format-content",
+        "edit-content",
+        "view-content",
+      ]);
+    await takeWrites(page);
+    await page.evaluate(() => {
+      window.menubarFixture!.exportFocusPaste = true;
+    });
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(300);
+
+    const state = await snapshot(page);
+
+    expect(state.open, label).toEqual(["edit-content"]);
+    expect((await takeWrites(page)).writes, label).toEqual([
+      "format:false",
+      "export:false",
+      "file:false",
+      "view:false",
+    ]);
+
+    if (disabled) {
+      // No opening and no request: focus stays where the listener put it.
+      expect(state.focus, label).toBe("edit-paste");
+    } else {
+      // The opening's first-item request runs once the switch is done (section 26).
+      expect(state.focus, label).toBe("edit-copy");
+    }
   }
 });
