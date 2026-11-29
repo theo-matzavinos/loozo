@@ -317,9 +317,12 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
     const captured = this.#capture(target.menu);
     const decision = untracked(target.menu.decision);
     let cancelled = false;
-    // A `focusin` is dispatched once focus has moved, so the destination's hold is read there.
-    const moved = (): void => {
-      if (!target.menu.focusHeld()) {
+    // A `focusin` decides by its own target, as Menu's focus watch does: a listener that moves
+    // focus back during its dispatch doesn't undo the move.
+    const moved = (event: Event): void => {
+      const [origin = null] = event.composedPath();
+
+      if (!target.menu.holds(origin)) {
         cancelled = true;
       }
     };

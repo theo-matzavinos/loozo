@@ -1,6 +1,6 @@
 import { DOCUMENT, Service, inject } from "@angular/core";
 import type { DestroyRef, Signal } from "@angular/core";
-import { ɵdeepActiveElement, ɵflatTreeContains } from "@loozo/origami-ui/utils";
+import { ɵdeepActiveElement } from "@loozo/origami-ui/utils";
 import { MenuContext } from "./menu-context";
 
 /**
@@ -53,23 +53,16 @@ export class ɵOrigamiMenuRoot {
   }
 
   /**
-   * Whether this menu holds focus now: the focused element itself is the registered Trigger or
-   * inside the registered Content in the flat tree, the places an opening's focus watch keeps.
+   * Whether `target` is where this menu holds focus: the registered Trigger, or inside the
+   * registered Content in the flat tree, the places an opening's focus watch keeps.
    */
+  holds(target: EventTarget | null): boolean {
+    return this.#menu.holds(target);
+  }
+
+  /** Whether this menu holds focus now: `holds` for the focused element itself. */
   focusHeld(): boolean {
-    const focused = ɵdeepActiveElement(this.#document);
-
-    if (focused === null) {
-      return false;
-    }
-
-    if (focused === this.#menu.triggerElement()) {
-      return true;
-    }
-
-    const content = this.#menu.contentElement();
-
-    return content !== null && ɵflatTreeContains(content, focused);
+    return this.#menu.holds(ɵdeepActiveElement(this.#document));
   }
 
   /**

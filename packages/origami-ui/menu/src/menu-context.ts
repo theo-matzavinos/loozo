@@ -622,19 +622,27 @@ export class MenuContext {
    * cancels the pending entry, or the one being requested, for good, even if focus comes back
    * before it would be fulfilled.
    */
+  /**
+   * Whether `target` is where this menu holds focus: the registered Trigger, or inside the
+   * registered Content in the flat tree. An opening's focus watch and a menubar's switch read it.
+   */
+  holds(target: EventTarget | null): boolean {
+    const trigger = untracked(this.#trigger);
+    const content = untracked(this.#content);
+
+    return (
+      target instanceof Node &&
+      (target === trigger?.element ||
+        (content !== null && ɵflatTreeContains(content.element, target)))
+    );
+  }
+
   #moved(target: EventTarget | null): void {
     if (this.#openings.size === 0 && untracked(this.entry) === null) {
       return;
     }
 
-    const trigger = untracked(this.#trigger);
-    const content = untracked(this.#content);
-    const held =
-      target instanceof Node &&
-      (target === trigger?.element ||
-        (content !== null && ɵflatTreeContains(content.element, target)));
-
-    if (!held) {
+    if (!this.holds(target)) {
       this.#requested.set(null);
 
       for (const opening of this.#openings) {

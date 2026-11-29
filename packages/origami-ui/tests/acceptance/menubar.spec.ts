@@ -1734,7 +1734,7 @@ test("MB29 Tab closes only the menus the bar still owns: a close listener that r
   }
 });
 
-test("MB30 an outside focusin after a switch's one focus move cancels it for good, even when focus comes back: for a focusable disabled and an enabled destination, from a trigger and from a menu, by the destination's focus handler or by a close listener", async ({
+test("MB30 an outside focusin after a switch's one focus move cancels it for good, even when focus comes back, also when a listener restores focus during that focusin's dispatch: for a focusable disabled and an enabled destination, from a trigger and from a menu, by the destination's focus handler or by a close listener", async ({
   page,
 }, info) => {
   await fixture(page, "menubar", info);
@@ -1789,6 +1789,56 @@ test("MB30 an outside focusin after a switch's one focus move cancels it for goo
         }
       }
     }
+  }
+  // A document capture listener installed before the switch restores Edit's focus while the
+  // outside `focusin` is dispatched: the outside move still cancels, decided by that event's own
+  // target, not by where focus is once the switch hears it.
+  await page.evaluate(() => {
+    const state = window as unknown as { restoreEdit?: boolean };
+
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        const isOutside =
+          event.target instanceof HTMLElement && event.target.dataset["testid"] === "outside";
+
+        if (isOutside && state.restoreEdit) {
+          state.restoreEdit = false;
+          document.querySelector<HTMLElement>('[data-testid="edit-trigger"]')!.focus();
+        }
+      },
+      true,
+    );
+  });
+
+  for (const disabled of [true, false]) {
+    const label = `${disabled ? "disabled" : "enabled"} restored during dispatch`;
+
+    await reset(page);
+
+    if (disabled) {
+      await setEdit(page, { disabled: true, focusable: true });
+      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
+    }
+
+    await openFile(page);
+    await writeOpen(page, "view", true);
+    await expect
+      .poll(async () => (await snapshot(page)).open)
+      .toEqual(["file-content", "view-content"]);
+    await setScenario(page, "focus-outside");
+    await page.evaluate(() => {
+      (window as unknown as { restoreEdit?: boolean }).restoreEdit = true;
+    });
+    await takeWrites(page);
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(300);
+
+    const state = await snapshot(page);
+
+    expect(state.focus, label).toBe("edit-trigger");
+    expect(state.open, label).toEqual(["view-content"]);
+    expect((await takeWrites(page)).writes, label).toEqual(["file:false"]);
   }
 });
 
