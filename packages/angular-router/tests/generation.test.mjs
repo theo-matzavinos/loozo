@@ -4856,8 +4856,9 @@ test(
 // TypeScript marks a relative import external only under node_modules' own spelling, so these
 // dependencies reached under NODE_MODULES must still be exempt from the application checks: the
 // source scan (a computed import), the path audit (a package linked in as pnpm does) and the
-// runtime walk (a declaration's runtime sibling, which would otherwise be walked as application
-// code and fail the import rule).
+// runtime graph (a declaration's runtime sibling, which would otherwise be walked as application
+// code and fail the import rule, and a route copy's import of a dependency's `.server.` file,
+// which is a package entry, not an application server module).
 test(
   "on a case-insensitive file system a dependency file named like a copy stays a dependency under another spelling",
   insensitive,
@@ -4865,6 +4866,7 @@ test(
     const project = await copyProject();
 
     await project.write("store/linked/index.ts", "export const linked = 1;\n");
+    await project.write("store/linked/adapter.server.ts", "export const adapter = 1;\n");
     await project.write("store/linked/runtime.d.ts", "export declare const runtime: number;\n");
     await project.write(
       "store/linked/runtime.js",
@@ -4877,7 +4879,7 @@ test(
     );
     await project.analyze(
       {
-        a: 'import { defineRoute } from "@loozo/angular-router";\n\nexport default defineRoute("a", {});\n',
+        a: 'import { defineRoute } from "@loozo/angular-router";\nimport "../../../NODE_MODULES/linked/adapter.server.js";\n\nexport default defineRoute("a", {});\n',
       },
       {
         files: {

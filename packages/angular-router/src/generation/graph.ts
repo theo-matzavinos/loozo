@@ -272,7 +272,7 @@ export class RuntimeGraph {
   /**
    * A resolved module's application file and the implementation files it runs: the file
    * itself, or a declaration's runtime siblings. Package entries and files under
-   * node_modules, by `inDependency`, are leaves.
+   * node_modules, by `inDependency`, are leaves without a name.
    */
   runs(resolved: ts.ResolvedModuleFull | undefined): {
     readonly name?: string;
@@ -281,12 +281,18 @@ export class RuntimeGraph {
     let name: string | undefined;
     const targets: string[] = [];
 
+    // A dependency file has no application name under any spelling, like a package entry
+    // TypeScript marks external.
     if (resolved && !resolved.isExternalLibraryImport) {
-      name = resolve(resolved.resolvedFileName);
+      const file = resolve(resolved.resolvedFileName);
+
+      if (!this.#inDependency(file)) {
+        name = file;
+      }
     }
 
     // `.d.<ext>.ts` describes a non-JavaScript asset: a leaf, like a package entry.
-    if (name && !this.#inDependency(name) && !/\.d\.[^.]+\.ts$/.test(name)) {
+    if (name && !/\.d\.[^.]+\.ts$/.test(name)) {
       const declaration = siblings.find(([extension]) => name.endsWith(extension));
 
       if (declaration) {
