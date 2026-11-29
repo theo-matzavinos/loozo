@@ -340,5 +340,14 @@
     "bundle.added.gzip": 31600,
     "bundle.added.brotli": 27500,
     "bundle.origami.raw": 12400
+  },
+  "toc": {
+    "bundle.initial.raw": 121600,
+    "bundle.initial.gzip": 41100,
+    "bundle.initial.brotli": 36800,
+    "bundle.added.raw": 29100,
+    "bundle.added.gzip": 10300,
+    "bundle.added.brotli": 9000,
+    "bundle.origami.raw": 4100
   }
 }

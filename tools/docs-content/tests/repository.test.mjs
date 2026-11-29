@@ -355,6 +355,7 @@ test("origami's empty root is left out and its secondary entry points list the p
     "@loozo/origami-ui/pagination",
     "@loozo/origami-ui/menubar",
     "@loozo/origami-ui/stepper",
+    "@loozo/origami-ui/toc",
     "@loozo/origami-ui/utils",
   ]);
   assert.deepEqual(names["@loozo/origami-ui/utils"], [
@@ -412,6 +413,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/pagination"].length, 11);
   assert.equal(names["@loozo/origami-ui/menubar"].length, 2);
   assert.equal(names["@loozo/origami-ui/stepper"].length, 10);
+  assert.equal(names["@loozo/origami-ui/toc"].length, 4);
   assert.deepEqual(origami.generatedApi, []);
 });
 
@@ -471,6 +473,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
     "pagination:Pagination",
     "menubar:Menubar",
     "stepper:Stepper",
+    "toc:Table of contents",
     "utils:Utilities",
   ]);
 
@@ -486,7 +489,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
   assert.match(toggle, /<figcaption><code>snippets\/src\/toggle\/bold-format.ts<\/code>/);
 });
 
-test("origami's guide pages run the 44 snippets that export one component", async () => {
+test("origami's guide pages run the 45 snippets that export one component", async () => {
   const loaders = await readFile(join(out, "content/demos.generated.ts"), "utf8");
   const ids = [];
 
@@ -494,7 +497,7 @@ test("origami's guide pages run the 44 snippets that export one component", asyn
     ids.push(match[1]);
   }
 
-  assert.equal(ids.length, 44);
+  assert.equal(ids.length, 45);
   assert.ok(ids.includes("origami-ui/snippets/src/toggle/mute.ts"));
 
   const kinds = [];
@@ -577,6 +580,7 @@ test("origami's playgrounds get a control for each input and model of their comp
     "query-field/report-search.ts": ["disabled:input:boolean"],
     "pagination/results-pager.ts": ["page:model:number", "total:model:number"],
     "stepper/checkout.ts": ["linear:input:boolean"],
+    "toc/guide-contents.ts": [],
   });
 });
 
