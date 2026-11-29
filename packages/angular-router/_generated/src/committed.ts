@@ -71,7 +71,9 @@ export function committedChain(
  * @remarks
  * While the successful navigation is still the current one, which spans its NavigationEnd
  * delivery where every reader reconciles, the reads share one serialization. Any other read,
- * such as a constructor during a later navigation's activation, serializes the tree afresh.
+ * such as a constructor during a later navigation's activation, serializes the tree afresh, so
+ * a tree changed in place after its commit still compares as it is then. Sharing assumes no
+ * code mutates the final tree in place during that delivery.
  */
 function successUrl(
   router: Router,

@@ -23,8 +23,8 @@
     "runtime.commitReferenceNavigationEndMs": 3,
     "runtime.commitReadersCpuMs": 35.4,
     "runtime.commitReadersNavigationEndMs": 5,
-    "runtime.commitActiveReadersCpuMs": 54.7,
-    "runtime.commitActiveReadersNavigationEndMs": 20.9
+    "runtime.commitActiveReadersCpuMs": 43.7,
+    "runtime.commitActiveReadersNavigationEndMs": 10.4
   },
   "bench": "angular-router-remembered"
 }
