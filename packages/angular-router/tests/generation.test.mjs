@@ -4662,6 +4662,71 @@ test(
   },
 );
 
+// The include glob takes the on-disk casing, so TypeScript reaches the output under another
+// spelling than outDirectory's. Linux CI skips this; the router's Windows and macOS jobs run it.
+test(
+  "on a case-insensitive file system validation reads the desired output under any spelling",
+  { skip: ts.sys.useCaseSensitiveFileNames && "needs a case-insensitive file system" },
+  async (t) => {
+    const project = await legacyProject({});
+
+    await project.generate();
+
+    // TypeScript's flag describes the host, not the fixture directory, which could be mounted
+    // case-sensitive.
+    if (!(await exists(resolve(project.root, "GENERATED/routes.generated.ts")))) {
+      t.skip("needs a case-insensitive fixture directory");
+
+      return;
+    }
+
+    const current = await project.read("generated/routes.generated.ts");
+
+    // Old bytes that would fail the import rule if validation read them instead of the desired.
+    await project.write(
+      "generated/routes.generated.ts",
+      `${current}import "../src/routes/a/route.js";\n`,
+    );
+    await assert.rejects(
+      project.generate({ outDirectory: "Generated", check: true }),
+      /^Error: Generated artifacts changed:\n.*routes\.generated\.ts\n/,
+    );
+
+    await project.generate({ outDirectory: "Generated" });
+    assert.equal(await project.read("generated/routes.generated.ts"), current);
+  },
+);
+
+test(
+  "on a case-insensitive file system a first pass resolves an import of the output under any spelling",
+  { skip: ts.sys.useCaseSensitiveFileNames && "needs a case-insensitive file system" },
+  async () => {
+    const project = await copyProject();
+
+    // Nothing on disk yet: the file and its directory exist only in the overlay.
+    const { sources, desired } = await project.analyze(
+      {
+        a: 'import { defineRoute } from "@loozo/angular-router";\n\nexport default defineRoute("a", {});\n',
+      },
+      { files: { "src/app.ts": 'export { routes } from "../Generated/routes.generated.js";\n' } },
+    );
+    // TypeScript's own resolution probes the directory first; the router's skips that probe.
+    const { program } = createValidationProgram(sources, desired, []);
+    const app = program.getSourceFile(resolve(project.root, "src/app.ts"));
+
+    assert.ok(app);
+    assert.deepEqual(
+      program
+        .getSemanticDiagnostics(app)
+        .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")),
+      [],
+    );
+
+    await project.generate();
+    assert.equal(await exists(resolve(project.root, "generated/routes.generated.ts")), true);
+  },
+);
+
 test("0.0.x leftovers: an unmarked file or a directory at the shared file's path is left alone", async () => {
   const project = await legacyProject({});
 

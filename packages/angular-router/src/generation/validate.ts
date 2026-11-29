@@ -586,35 +586,38 @@ export function createValidationProgram(
   const originalExists = host.fileExists.bind(host);
   const originalDirectoryExists = host.directoryExists!.bind(host);
 
-  const holdsGenerated = holdsAny(generated.keys());
+  // Keyed like the authored overlay: on a case-insensitive host, TypeScript can reach a desired or
+  // stale file under another spelling than the planner's, such as an include spelled unlike its
+  // directory or an outDirectory spelled unlike the folder on disk.
+  const key = (file: string) => host.getCanonicalFileName(resolve(file));
+  const desired = new Map([...generated].map(([file, text]) => [key(file), text]));
+  const holdsGenerated = holdsAny(desired.keys());
 
   host.directoryExists = (directory) =>
-    holdsGenerated(directory) || originalDirectoryExists(directory);
+    holdsGenerated(key(directory)) || originalDirectoryExists(directory);
 
-  // Keyed like the authored overlay: on a case-insensitive host, TypeScript can reach a stale file
-  // under another spelling than the planner's, such as an include spelled unlike its directory.
-  const obsoleteKeys = new Set(stale.map((file) => host.getCanonicalFileName(resolve(file))));
+  const obsoleteKeys = new Set(stale.map(key));
   const obsolete = {
-    has: (file: string) => obsoleteKeys.has(host.getCanonicalFileName(resolve(file))),
+    has: (file: string) => obsoleteKeys.has(key(file)),
   };
 
   host.readFile = (file) => {
-    const path = resolve(file);
+    const path = key(file);
 
-    if (obsolete.has(path)) {
+    if (obsoleteKeys.has(path)) {
       return "";
     }
 
-    return generated.get(path) ?? originalRead(file);
+    return desired.get(path) ?? originalRead(file);
   };
-  // Memoized for this pass like the overlay host's, past the generated overlay's resolve().
+  // Memoized for this pass like the overlay host's, past the generated overlay's key().
   const existence = new Map<string, boolean>();
 
   host.fileExists = (file) => {
     let found = existence.get(file);
 
     if (found === undefined) {
-      found = generated.has(resolve(file)) || originalExists(file);
+      found = desired.has(key(file)) || originalExists(file);
       existence.set(file, found);
     }
 
