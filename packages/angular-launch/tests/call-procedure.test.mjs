@@ -419,19 +419,24 @@ test("a supplied body stays unread for the callbacks, apart from the test's own 
     .remote(({ mutation }) => ({
       todos: {
         add: mutation({
+          input: idSchema,
           handler: async ({ context, input, request }) => {
             const handled = await request.text();
 
-            return { staged: context.staged, handled, input: input ?? null };
+            return { staged: context.staged, handled, input };
           },
         }),
       },
     }));
 
-  const call = await callProcedure(route, "todos", "add", { context: {}, request });
+  const call = await callProcedure(route, "todos", "add", {
+    context: {},
+    input: { id: "2" },
+    request,
+  });
   const own = await request.text();
 
-  assert.deepEqual(call.result, { staged: "payload", handled: "payload", input: null });
+  assert.deepEqual(call.result, { staged: "payload", handled: "payload", input: { id: "2" } });
   assert.equal(own, "payload");
 });
 
