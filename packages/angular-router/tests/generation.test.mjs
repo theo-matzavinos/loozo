@@ -4876,7 +4876,8 @@ test(
 
 // Windows' path.relative ignores case, so with the output under other capitals than the scan
 // root's ancestor the root table imports `../routes/…`, which resolves under the output's capitals:
-// emit and validation must take that for the page and the children table. macOS computes
+// emit and validation must take that for the page, the explicit-extension page that extensionless
+// `page.js` would miss (it selects named-only page.ts), and the children table. macOS computes
 // `../../src/routes/…` and passes either way; the test above covers the validator there.
 test(
   "on a case-insensitive file system generation admits an output directory under other capitals than its scan root",
@@ -4888,16 +4889,24 @@ test(
     await project.author(
       {
         a: `${header}\nexport default defineRoute("a", {});\n`,
+        b: `${header}\nexport default defineRoute("b", {});\n`,
         p: `${header}\nexport default defineRoute("p", {});\n`,
         "p/c": `${header}import parent from "../route.js";\n\nexport default defineRoute("c", { parent });\n`,
       },
-      { componentless: ["p"] },
+      {
+        componentless: ["b", "p"],
+        files: {
+          "src/routes/b/page.js.ts": componentPage("b"),
+          "src/routes/b/page.ts": "export const helper = 1;\n",
+        },
+      },
     );
     await project.generate({ outDirectory: "SRC/generated" });
 
     const table = await project.read("src/generated/routes.generated.ts");
 
     assert.match(table, /import\("\.\.\/[^"]*routes\/a\/page"\)/);
+    assert.match(table, /import\("\.\.\/[^"]*routes\/b\/page\.js\.js"\)/);
     assert.match(table, /import\("\.\.\/[^"]*routes\/p\/children\.generated\.js"\)/);
     await project.generate({ outDirectory: "SRC/generated" });
     await project.generate({ outDirectory: "SRC/generated", check: true });
