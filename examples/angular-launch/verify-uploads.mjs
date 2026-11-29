@@ -33,18 +33,100 @@ function choose(page, files) {
   }, files);
 }
 
-// Uploads what's chosen and returns the status the call settles to.
+// Uploads what's chosen and returns the status the call settles to, once the page shows it
+// without scrolling sideways at the context's 320 px width.
 async function upload(page) {
-  const previous = await statusText(page);
+  const settled = new Promise((resolve) => {
+    function done(request) {
+      if (request.url().endsWith("/_rpc/uploads/add")) {
+        page.off("requestfinished", done);
+        page.off("requestfailed", done);
+        resolve();
+      }
+    }
+
+    page.on("requestfinished", done);
+    page.on("requestfailed", done);
+  });
 
   await page.locator("#upload").click();
-  await page.waitForFunction((before) => {
-    const text = document.getElementById("upload-status")?.textContent ?? "";
+  await settled;
+  // The page set "Uploading …" before it sent the request.
+  await page.waitForFunction(
+    () => !(document.getElementById("upload-status")?.textContent ?? "").startsWith("Uploading"),
+  );
 
-    return text !== before && !text.startsWith("Uploading");
-  }, previous);
+  const status = await statusText(page);
 
-  return statusText(page);
+  await assertFits(page, status);
+
+  return status;
+}
+
+// The page doesn't scroll sideways.
+async function assertFits(page, state) {
+  const width = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+  }));
+
+  assert.ok(width.scroll <= width.client, `${state}: ${width.scroll} px wide in ${width.client}`);
+}
+
+// A frame Launch could answer, served by the browser instead of the host.
+function frame(status, error) {
+  return { status, contentType: "application/json", body: JSON.stringify({ error }) };
+}
+
+/**
+ * Submits the server-rendered upload form before the app runs: its Upload button is disabled
+ * until hydration, so neither Enter nor a click submits it natively, which would put the label
+ * and file names in the URL.
+ */
+async function verifyBeforeHydration({ base, browser, checks }) {
+  const context = await browser.newContext();
+
+  try {
+    await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
+
+    const page = await context.newPage();
+    // Document loads only: the router's own same-document URL update at hydration isn't one,
+    // while a native submit loads the page again with the fields in its query.
+    const documents = [];
+
+    page.on("request", (request) => {
+      if (request.resourceType() === "document") {
+        documents.push(request.url());
+      }
+    });
+    // Hold the app's scripts back, so the form is the server's until then.
+    await page.route(/\/(main|chunk)[^/]*\.js$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.goto(`${base}/uploads`, { waitUntil: "commit" });
+    await page.locator("#upload").waitFor();
+
+    const disabledBeforeHydration = await page.locator("#upload").isDisabled();
+
+    await page.locator("#upload-label").fill("Before hydration");
+    await page.locator("#upload-files").setInputFiles({
+      name: "early.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("early"),
+    });
+    await page.locator("#upload-label").press("Enter");
+    await page.locator("#upload").click({ force: true });
+    await page.waitForFunction(() => !document.getElementById("upload").disabled);
+    assert.equal(page.url(), `${base}/uploads`);
+    assert.deepEqual(documents, [`${base}/uploads`]);
+    assert.equal(disabledBeforeHydration, true);
+    checks.push(
+      "before hydration the upload form doesn't submit natively: Enter and a click leave the URL without a query string",
+    );
+  } finally {
+    await context.close();
+  }
 }
 
 /**
@@ -124,8 +206,11 @@ export async function verifyUploads({
   refusalWithin,
   frameWithoutLength,
 }) {
+  await verifyBeforeHydration({ base, browser, checks });
+
   const origin = new URL(base).origin;
-  const context = await browser.newContext();
+  // A narrow phone: every state must fit without scrolling sideways.
+  const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
   const errors = [];
   const sent = [];
 
@@ -142,6 +227,7 @@ export async function verifyUploads({
 
   try {
     await page.goto(`${base}/uploads`, { waitUntil: "networkidle" });
+    await assertFits(page, "the empty form");
     await page.locator("#upload-label").fill("Q3 report");
 
     // Names a multipart part header would mangle or a host would refuse, exact timestamps and an
@@ -235,6 +321,36 @@ export async function verifyUploads({
     });
     assert.ok((await upload(page)).startsWith("Saved after.txt"));
     checks.push("the same page uploads again after the refusal");
+
+    // Every recognized failure shows text, and so does one the transport cut short.
+    for (const [label, answer] of [
+      [
+        "INVALID_INPUT without issues",
+        (route) =>
+          route.fulfill(
+            frame(400, {
+              code: "INVALID_INPUT",
+              message: "Invalid RPC input",
+              data: { issues: [] },
+            }),
+          ),
+      ],
+      [
+        "FORBIDDEN",
+        (route) =>
+          route.fulfill(frame(403, { code: "FORBIDDEN", message: "RPC forbidden", data: null })),
+      ],
+      ["a reset connection", (route) => route.abort("connectionreset")],
+    ]) {
+      await page.route(`${base}/_rpc/uploads/add`, answer);
+      assert.equal(await upload(page), "Upload failed. Try again.", label);
+      await page.unroute(`${base}/_rpc/uploads/add`);
+    }
+
+    checks.push(
+      "an INVALID_INPUT without issues, a FORBIDDEN and a reset connection each show the generic failure text",
+    );
+    checks.push("every upload state fits a 320 px viewport without scrolling sideways");
 
     // A chunked upload with no Content-Length: Launch's own decision is counted on the server;
     // whether the frame reaches the client is the host's.

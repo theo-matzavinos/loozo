@@ -1,4 +1,4 @@
-import { Component, computed, signal } from "@angular/core";
+import { Component, afterNextRender, computed, signal } from "@angular/core";
 import { injectMutation } from "@tanstack/angular-query";
 import { injectRoute, type Remote } from "./route.generated";
 
@@ -14,6 +14,27 @@ function size(bytes: number): string {
 
 @Component({
   selector: "launch-uploads",
+  // The file input fits its column, each saved file's details wrap and its hash breaks
+  // anywhere, so nothing scrolls sideways on a narrow screen.
+  styles: `
+    #upload-label,
+    #upload-files {
+      box-sizing: border-box;
+      max-width: 100%;
+    }
+    #upload-chosen,
+    #upload-status {
+      overflow-wrap: anywhere;
+    }
+    #upload-files-saved li {
+      flex-wrap: wrap;
+      gap: 0.25rem 0.5rem;
+    }
+    #upload-files-saved li > * {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  `,
   template: `
     <h1>Uploads</h1>
     <form (submit)="upload($event)">
@@ -40,7 +61,9 @@ function size(bytes: number): string {
       @if (chosen().length > 0) {
         <p id="upload-chosen">{{ chosenNames() }}</p>
       }
-      <button type="submit" id="upload" [disabled]="add.isPending()">Upload</button>
+      <!-- Disabled until the app runs: a native submit would put the label and file names in
+        the page's URL and upload nothing. -->
+      <button type="submit" id="upload" [disabled]="!hydrated() || add.isPending()">Upload</button>
     </form>
     <p id="upload-status" role="status" aria-live="polite">{{ status() }}</p>
     @if (saved(); as upload) {
@@ -78,6 +101,14 @@ export default class Uploads {
   readonly status = signal("Choose files to upload.");
   readonly saved = signal<Upload | null>(null);
   readonly formatSize = size;
+  // Only the browser runs it: the server-rendered form can't submit before the app does.
+  readonly hydrated = signal(false);
+
+  constructor() {
+    afterNextRender(() => {
+      this.hydrated.set(true);
+    });
+  }
 
   editLabel(event: Event): void {
     this.label.set((event.target as HTMLInputElement).value);
@@ -109,18 +140,31 @@ export default class Uploads {
   #failure(error: unknown): string {
     const add = this.#route.remote.uploads.add;
 
+    // Also a refusal the host's transport cut short, such as an oversized upload without a
+    // declared length: the 413 frame may never arrive.
     if (!add.isError(error)) {
       return "Upload failed. Try again.";
     }
 
     if (error.code === "INVALID_INPUT") {
-      const messages = error.data.issues.map(({ path, message }) => {
-        if (path.length === 0) {
-          return message;
+      const messages: string[] = [];
+
+      for (const { path, message } of error.data.issues) {
+        if (message === "") {
+          continue;
         }
 
-        return `${path.join(".")}: ${message}`;
-      });
+        if (path.length === 0) {
+          messages.push(message);
+        } else {
+          messages.push(`${path.join(".")}: ${message}`);
+        }
+      }
+
+      // A malformed request has no issues to show.
+      if (messages.length === 0) {
+        return "Upload failed. Try again.";
+      }
 
       return messages.join(" ");
     }

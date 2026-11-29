@@ -916,6 +916,18 @@ declare class Upload extends File {
   checksum: string;
 }
 declare const subclass: Schema<{ file: Upload }>;
+// A refused File subtype beside an object member it would fit structurally.
+declare const overlapping: Schema<(File & { checksum: string }) | { checksum: string }>;
+declare const overlappingNested: Schema<{ file: (File & { checksum: string }) | { checksum: string } }>;
+declare const overlappingListed: Schema<((File & { checksum: string }) | { checksum: string })[]>;
+// A plain File beside such an object member, and a recursive input, pass.
+declare const fileOrObject: Schema<File | { checksum: string }>;
+interface Tree {
+  label: string;
+  children: Tree[];
+  file: File | null;
+}
+declare const tree: Schema<Tree>;
 declare const message: Schema<string>;
 
 export const uploads = defineRoute("uploads", {}).remote(({ mutation }) => ({
@@ -925,6 +937,8 @@ export const uploads = defineRoute("uploads", {}).remote(({ mutation }) => ({
     listed: mutation({ input: listed, handler: ({ input }) => input.files.length }),
     optional: mutation({ input: optional, handler: ({ input }) => input.file?.type ?? null }),
     mixed: mutation({ input: mixed, handler: ({ input }) => input.length }),
+    fileOrObject: mutation({ input: fileOrObject, handler: () => 1 }),
+    tree: mutation({ input: tree, handler: ({ input }) => input.children.length }),
   },
 }));
 
@@ -942,6 +956,19 @@ export function send(file: File) {
   void remote.mixed([file, "note"]);
 }
 
+// A body over the cap is one of the framework failures isError narrows to, with null data.
+export async function attach(file: File) {
+  const remote = {} as Remote;
+
+  try {
+    await remote.top(file);
+  } catch (error) {
+    if (remote.top.isError(error) && error.code === "PAYLOAD_TOO_LARGE") {
+      expect<Equal<typeof error.data, null>>();
+    }
+  }
+}
+
 type Options = MutationOptions<{}, typeof topLevel, [], number, {}>;
 expect<Equal<Options["input"] extends infer Input ? Input extends undefined ? never : true : never, true>>();
 
@@ -954,6 +981,9 @@ export const refused = defineRoute("refused", {}).remote(({ query, mutation, str
     checked: mutation({ input: checked, handler: () => 1 }),
     either: mutation({ input: either, handler: () => 1 }),
     subclass: mutation({ input: subclass, handler: () => 1 }),
+    overlapping: mutation({ input: overlapping, handler: () => 1 }),
+    overlappingNested: mutation({ input: overlappingNested, handler: () => 1 }),
+    overlappingListed: mutation({ input: overlappingListed, handler: () => 1 }),
   },
 }));
 `;
@@ -965,9 +995,18 @@ await test("a mutation's input takes exactly File leaves anywhere; other kinds a
     lines.findIndex(
       (line) => line.trimStart().startsWith(`${label}: `) && line.includes("input:"),
     ) + 1;
-  const expected = ["query", "stream", "channel", "blob", "checked", "either", "subclass"].map(
-    (label) => `files.ts:${refusedAt(label)} TS2322`,
-  );
+  const expected = [
+    "query",
+    "stream",
+    "channel",
+    "blob",
+    "checked",
+    "either",
+    "subclass",
+    "overlapping",
+    "overlappingNested",
+    "overlappingListed",
+  ].map((label) => `files.ts:${refusedAt(label)} TS2322`);
 
   assert.deepEqual(
     messages.map((message) =>

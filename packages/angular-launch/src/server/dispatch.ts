@@ -424,9 +424,10 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * `RPC_NOT_FOUND`; the
  * envelope must be strict JSON with optional `File` leaves (`INTERNAL` otherwise, such as
  * for `{ input: undefined }`, a cycle or an accessor), and exactly `{ input }`, with `File`
- * leaves only for a mutation (`INVALID_INPUT` with no issues); each `File`, subclasses
- * included, reaches the schema as a base `File` with the same bytes, `name` and `type`, and
- * `lastModified` truncated to an integer as a browser's `File` holds it;
+ * leaves only for a mutation, each with a `lastModified` that is a safe integer once
+ * truncated as a browser's `File` holds it (`INVALID_INPUT` with no issues); each `File`,
+ * subclasses included, reaches the schema as a base `File` with the same bytes, `name`, `type`
+ * and truncated `lastModified`, read through the native accessors;
  * the owning route's stages run, root first, each at most once per scope (a stage that
  * throws `forbidden()`, `notFound()` or `redirect()` answers with that outcome, and any
  * other failure gives `INTERNAL` with the reply's `failedStage` naming it); the owning
@@ -522,7 +523,7 @@ export async function runProcedure(
     }
 
     // Even direct transport crosses the exact same strict JSON boundary, files included.
-    const { value: normalized, hasFiles } = normalizeEnvelope(envelope);
+    const { value: normalized, hasFiles, hasUnsafeTimestamp } = normalizeEnvelope(envelope);
 
     if (
       typeof normalized !== "object" ||
@@ -534,8 +535,8 @@ export async function runProcedure(
       return invalidInput();
     }
 
-    // Only a mutation takes file inputs.
-    if (hasFiles && procedure.kind !== "mutation") {
+    // Only a mutation takes file inputs, and only timestamps the wire carries, as over HTTP.
+    if ((hasFiles && procedure.kind !== "mutation") || hasUnsafeTimestamp) {
       return invalidInput();
     }
 
@@ -935,6 +936,8 @@ export async function handleRpc(
  * Reads `request`'s body, or returns `null` once it has more than `maxBodyBytes` bytes: the
  * chunk that crosses the cap is dropped and the body cancelled without waiting, so a cancel
  * that rejects or never settles can't hold back the refusal.
+ *
+ * @throws TypeError when a chunk isn't a `Uint8Array`, as `text()` rejects; the read stops.
  */
 async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Array[] | null> {
   const chunks: Uint8Array[] = [];
@@ -951,6 +954,13 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
 
     if (done) {
       return chunks;
+    }
+
+    // As `text()` does: a body stream must yield bytes.
+    if (!(value instanceof Uint8Array)) {
+      reader.cancel().catch(() => undefined);
+
+      throw new TypeError("RPC request bodies must stream Uint8Array chunks");
     }
 
     size += value.byteLength;

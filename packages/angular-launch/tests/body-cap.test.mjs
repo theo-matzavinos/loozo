@@ -233,17 +233,37 @@ test("a declared length that isn't only digits is left to the capped read", asyn
   }
 });
 
-test("without a declared length, the read stops at the chunk that crosses the cap and the body is cancelled", async () => {
+// Counts the reads Launch's capped reader makes, apart from what the source is asked for.
+function countReads(t) {
+  const reads = { count: 0 };
+  const read = Object.getOwnPropertyDescriptor(ReadableStreamDefaultReader.prototype, "read").value;
+
+  t.mock.method(ReadableStreamDefaultReader.prototype, "read", function (...args) {
+    reads.count += 1;
+
+    return read.apply(this, args);
+  });
+
+  return reads;
+}
+
+test("without a declared length, the read stops at the chunk that crosses the cap and the body is cancelled", async (t) => {
   const { app, seen, options } = counted();
   // 64-byte chunks against a 150-byte cap: the third crosses it.
   const { stream, counts } = source({ chunks: 10, size: 64 });
+  const reads = countReads(t);
   const response = await handleRpc(app, post(stream), options({ maxBodyBytes: 150 }));
+  // Before reading the reply, whose own body reads count too.
+  const capped = reads.count;
 
   assert.equal(response.status, 413);
   assert.deepEqual(await response.json(), tooLarge);
-  // The reader read three chunks; one already-issued pull may settle before the cancel lands.
-  assert.ok(counts.pulls >= 3 && counts.pulls <= 4, `pulls: ${counts.pulls}`);
+  // The capped reader read exactly the three chunks up to the one that crossed the cap.
+  assert.equal(capped, 3);
   await cancelled(counts);
+  // Once the cancel landed, the source was asked for those three and at most the one pull
+  // already issued through the scope's request transfer.
+  assert.ok(counts.pulls >= 3 && counts.pulls <= 4, `pulls: ${counts.pulls}`);
   assertRefusedBeforeStages(response, seen);
 });
 
@@ -296,6 +316,26 @@ test("a cancel that rejects still answers 413, with no unhandled rejection", asy
   }
 });
 
+test("a body that streams chunks other than Uint8Array is INVALID_INPUT before any stage, as text() refuses them", async () => {
+  for (const [label, chunk] of [
+    ["an ArrayBuffer", new TextEncoder().encode('{"input":"x"}').buffer],
+    ["a DataView", new DataView(new TextEncoder().encode('{"input":"x"}').buffer)],
+  ]) {
+    const { app, seen, options } = counted();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const response = await handleRpc(app, post(stream), options());
+
+    assert.equal(response.status, 400, label);
+    assert.deepEqual(await response.json(), invalidInput, label);
+    assertRefusedBeforeStages(response, seen);
+  }
+});
+
 test("a body that fails while it's read is INVALID_INPUT before any stage", async () => {
   const { app, seen, options } = counted();
   const { stream } = source({ chunks: 10, size: 16, fail: true });
@@ -337,6 +377,26 @@ test("the host, method, media type and origin checks come before the size check"
     assert.equal(response.status, status, label);
     assert.deepEqual(await response.json(), body, label);
   }
+
+  // A host that isn't allowed gets the plain-text refusal, not the size one.
+  const foreignHost = await quietly(() =>
+    handleRpc(
+      app,
+      new Request("http://elsewhere.test/_rpc/cap/read", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://elsewhere.test",
+          ...declared,
+        },
+        body: big,
+      }),
+      options({ maxBodyBytes: 100 }),
+    ),
+  );
+
+  assert.equal(foreignHost.status, 400);
+  assert.equal(await foreignHost.text(), "Host not allowed");
 
   // The size check comes before parsing: an oversized body that isn't JSON is still 413.
   const notJson = await handleRpc(app, post("x".repeat(200)), options({ maxBodyBytes: 100 }));

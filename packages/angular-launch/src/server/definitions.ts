@@ -186,10 +186,12 @@ type InputContract<Input> = Input extends Schema ? JsonContract<InputOf<Input>> 
  * The shape a mutation input may have: {@link JsonShape}, with `File` leaves.
  *
  * @remarks
- * A leaf is kept only when its type is exactly `File`, tested per union member,
- * so `File | null` and `(File | string)[]` pass while `Blob`, `File & { checksum: string }`
- * or a subclass with its own members don't: the wire carries a file's bytes, `name`, `type`
- * and `lastModified` only.
+ * A leaf is kept only when its type is exactly `File`, tested per union member, so
+ * `File | null` and `(File | string)[]` pass while `Blob`, `File & { checksum: string }` or a
+ * subclass with its own members don't: the wire carries a file's bytes, `name`, `type` and
+ * `lastModified` only. An object member's shape also refuses the `File` members it doesn't
+ * declare ({@link NotAFile}), so a refused `File` subtype can't pass as another member of
+ * its union, such as `(File & { checksum: string }) | { checksum: string }`, at any depth.
  */
 type FileInputShape<Value> = Value extends File
   ? [File] extends [Value]
@@ -206,8 +208,10 @@ type FileInputShape<Value> = Value extends File
               readonly [Key in keyof Value]-?: Key extends string | number
                 ? FileInputShape<Value[Key]>
                 : never;
-            }
+            } & NotAFile<Value>
           : never;
+/** The `File` members an object type doesn't declare, which its values mustn't have. */
+type NotAFile<Value> = { readonly [Key in Exclude<keyof File, keyof Value>]?: never };
 type FileInputContract<Value> = 0 extends 1 & Value
   ? never
   : [Value] extends [FileInputShape<Value>]

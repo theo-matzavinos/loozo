@@ -420,23 +420,23 @@ test("a multipart mutation meets the same-origin check: an unlisted cross-site p
   assert.equal(seen.holds, 0);
 });
 
-test("a multipart mutation passes with a matching Origin and no Fetch Metadata, or from an allowedOrigins entry", async () => {
-  for (const [label, headers, options] of [
-    ["matching Origin", { origin }, {}],
-    [
-      "allowedOrigins entry, cross-site",
-      { origin: "https://app.example", "sec-fetch-site": "cross-site" },
-      { allowedOrigins: ["https://app.example"] },
-    ],
-  ]) {
+for (const [label, headers, options] of /** @type {[string, Record<string, string>, object][]} */ ([
+  ["a matching Origin and no Fetch Metadata", { origin }, {}],
+  [
+    "an allowedOrigins entry, even cross-site",
+    { origin: "https://app.example", "sec-fetch-site": "cross-site" },
+    { allowedOrigins: ["https://app.example"] },
+  ],
+])) {
+  test(`a multipart mutation passes the same-origin check with ${label}`, async () => {
     const { app, seen } = recording();
     const { request } = await countedMultipart(headers);
     const reply = await send(app, request, options);
 
-    assert.deepEqual(reply, { status: 200, body: "written" }, label);
-    assert.equal(seen.stages, 1, label);
-  }
-});
+    assert.deepEqual(reply, { status: 200, body: "written" });
+    assert.equal(seen.stages, 1);
+  });
+}
 
 // callProcedure: the same envelope rule without HTTP.
 
@@ -554,6 +554,43 @@ test("callProcedure rebuilds each File as a base File: own properties and subcla
   ]);
 });
 
+for (const [label, value] of /** @type {[string, () => unknown][]} */ ([
+  ["a different name", () => "shadow.txt"],
+  ["a number", () => 7],
+  [
+    "a throw",
+    () => {
+      throw new Error("own getter ran");
+    },
+  ],
+])) {
+  test(`callProcedure hands the schema a File's native name, not its own getter's (${label}), which never runs`, async () => {
+    const upload = file([5], "native.txt", "text/plain", 42);
+    let calls = 0;
+
+    Object.defineProperty(upload, "name", {
+      get() {
+        calls += 1;
+
+        return value();
+      },
+    });
+
+    const seen = [];
+    const call = await callProcedure(procedureRoute(seen), "files", "write", {
+      context: {},
+      input: { upload },
+    });
+
+    assert.equal(call.status, 200);
+    assert.equal(calls, 0);
+    assert.deepEqual(seen[0], [
+      "schema",
+      { upload: { file: "native.txt", type: "text/plain", lastModified: 42, bytes: [5] } },
+    ]);
+  });
+}
+
 test("callProcedure refuses a File in a query's input with INVALID_INPUT before its schema", async () => {
   const seen = [];
   const call = await callProcedure(procedureRoute(seen), "files", "read", {
@@ -564,6 +601,56 @@ test("callProcedure refuses a File in a query's input with INVALID_INPUT before 
   assert.deepEqual({ status: call.status, error: call.error }, { status: 400, ...invalidInput });
   assert.deepEqual(seen, []);
 });
+
+// A browser File can hold a timestamp the wire can't carry: every transport refuses it.
+/** @type {[string, number][]} */
+const unsafeTimestamps = [
+  ["2 ** 60", 2 ** 60],
+  ["Number.MAX_VALUE", Number.MAX_VALUE],
+];
+/** @type {[string, string, (upload: File | null) => unknown, (string | number)[]][]} */
+const unsafeCases = [
+  ["a mutation's top-level File", "write", (upload) => upload, []],
+  ["a mutation's nested File", "write", (upload) => ({ notes: { upload } }), ["notes", "upload"]],
+  ["a query's File", "read", (upload) => ({ upload }), ["upload"]],
+];
+
+for (const [timestamp, lastModified] of unsafeTimestamps) {
+  for (const [label, procedure, inputOf, path] of unsafeCases) {
+    test(`callProcedure refuses ${label} whose lastModified is ${timestamp} with INVALID_INPUT before its schema`, async () => {
+      const seen = [];
+      const upload = new File([Uint8Array.from([1])], "late.txt", { lastModified });
+      const call = await callProcedure(procedureRoute(seen), "files", procedure, {
+        context: {},
+        input: inputOf(upload),
+      });
+
+      assert.deepEqual(
+        { status: call.status, error: call.error },
+        { status: 400, ...invalidInput },
+      );
+      assert.deepEqual(seen, []);
+    });
+
+    test(`over HTTP, ${label} whose lastModified is ${timestamp} is INVALID_INPUT before any stage`, async () => {
+      const { app, seen } = recording();
+      const input = JSON.parse(JSON.stringify(inputOf(null)));
+      // As the client sends it: truncated, out of range, in the envelope.
+      const form = fileForm(input, [
+        entry(path, file([1]), {
+          name: "late.txt",
+          type: "",
+          lastModified: Math.trunc(lastModified),
+        }),
+      ]);
+      const reply = await send(app, postForm(form, {}, procedure));
+
+      assert.deepEqual(reply, { status: 400, body: invalidInput });
+      assert.equal(seen.stages, 0);
+      assert.deepEqual(seen.calls, []);
+    });
+  }
+}
 
 // The rendering backend: a generated mutation with Files reaches the mutation refusal.
 

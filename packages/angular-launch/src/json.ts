@@ -37,25 +37,27 @@ export interface FileMetadata {
 }
 
 /**
- * The metadata of `file` in the domain a browser's `File` holds: `lastModified` is a WebIDL
- * `long long`, so a nonfinite value becomes 0 and a fraction is truncated, as a browser's
- * `File` constructor does (Node's and workerd's keep fractions).
- *
- * @throws TypeError when `lastModified` is outside the safe integers.
+ * The metadata of `file` in the domain a browser's `File` holds, read through the native
+ * `File` and `Blob` accessors (never an instance's or subclass's own): `lastModified` is a
+ * WebIDL `long long`, so a nonfinite value becomes 0 and a fraction is truncated, as a
+ * browser's `File` constructor does (Node's and workerd's keep fractions). It never throws:
+ * a timestamp still outside the safe integers is returned as it is, for the server to refuse
+ * (the wire carries safe integers only).
  */
 export function fileMetadata(file: File): FileMetadata {
+  // The platform's accessors, with `file` as the receiver: an own property or a subclass's
+  // override of them is never looked at.
+  const name = String(Reflect.get(File.prototype, "name", file));
+  const type = String(Reflect.get(Blob.prototype, "type", file));
+  const timestamp = Number(Reflect.get(File.prototype, "lastModified", file));
   let lastModified = 0;
 
-  if (Number.isFinite(file.lastModified)) {
+  if (Number.isFinite(timestamp)) {
     // `+ 0` turns a truncated `-0` into `0`.
-    lastModified = Math.trunc(file.lastModified) + 0;
+    lastModified = Math.trunc(timestamp) + 0;
   }
 
-  if (!Number.isSafeInteger(lastModified)) {
-    throw new TypeError("RPC file timestamps must be safe integers");
-  }
-
-  return { name: file.name, type: file.type, lastModified };
+  return { name, type, lastModified };
 }
 
 // Deliberately strict wire subset: no toJSON hooks, Date, undefined, holes,
@@ -73,21 +75,35 @@ export function serializeJson(value: unknown, { file }: { file?: FileLeaf } = {}
  * The copy is what `JSON.parse(serializeJson(envelope))` returns, except that each `File`
  * (subclasses included) becomes a base `File` with the same bytes and {@link fileMetadata},
  * so an own property or subclass member a caller attached is gone, as it would be on the wire.
+ * A `File` whose timestamp is outside the safe integers, which the wire can't carry, isn't
+ * rebuilt: it's reported, for the caller to refuse as the HTTP decoder does.
  *
- * @returns The copy, and whether it holds a `File`.
+ * @returns The copy, whether it holds a `File`, and whether every `File` has a timestamp the
+ * wire carries.
  * @throws TypeError when the envelope isn't strict JSON with `File` leaves.
  */
-export function normalizeEnvelope(envelope: unknown): { value: unknown; hasFiles: boolean } {
+export function normalizeEnvelope(envelope: unknown): {
+  value: unknown;
+  hasFiles: boolean;
+  hasUnsafeTimestamp: boolean;
+} {
   let hasFiles = false;
+  let hasUnsafeTimestamp = false;
   const value = visitJson(envelope, (file) => {
     hasFiles = true;
 
     const { name, type, lastModified } = fileMetadata(file);
 
+    if (!Number.isSafeInteger(lastModified)) {
+      hasUnsafeTimestamp = true;
+
+      return null;
+    }
+
     return new File([file], name, { type, lastModified });
   });
 
-  return { value, hasFiles };
+  return { value, hasFiles, hasUnsafeTimestamp };
 }
 
 // Checks `value` through its property descriptors, so getters are never called. Without

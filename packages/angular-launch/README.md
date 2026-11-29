@@ -392,7 +392,7 @@ attach: mutation({
 ```
 
 - **Only mutations** take files. A `File` in a query's, stream's or channel's input fails type checking, and in the browser it's a `TypeError` before anything is sent.
-- **Exactly `File`.** A `Blob` isn't one: wrap it, as in `new File([blob], "chart.png", { type: blob.type })`. A `File` subclass's own members and properties you add to a `File` don't arrive, and its type is refused where it adds members.
+- **Exactly `File`.** A `Blob` isn't one: wrap it, as in `new File([blob], "chart.png", { type: blob.type })`. A `File` subclass's own members and properties you add to a `File` don't arrive: `name`, `type` and `lastModified` are read from the browser's own `File`, never from a getter you define over them. Types that add members to `File`, such as `File & { checksum: string }`, are refused, also in a union beside an object they'd fit.
 - **The caller's claims.** `name`, `type` and `lastModified` are what the browser sent, so check them in the schema and never build a storage path from a name or serve bytes with their claimed type. `size` is the bytes received.
 - **Size.** The whole request body counts toward the server's `maxBodyBytes`, 10 MiB by default: a larger upload fails with `PAYLOAD_TOO_LARGE` before any stage runs. Per-file rules, like the 5 MB above, belong in the schema. Raise or lower the cap with [`maxBodyBytes`](#request-body-size). There's no upload progress.
 - **The wire.** A mutation whose input holds a `File` is sent as `multipart/form-data`; any other call keeps the JSON body. Calls work the same either way, and tests with `callProcedure` pass `File`s as they are.
@@ -804,7 +804,7 @@ await remote.todos.add({ title }, { signal });
 | `signal`        | Abort the HTTP request; the call rejects with an `AbortError`. The server's stages, middleware and handler see their `signal` abort, but aborting is advisory: work that ignores it finishes, and a write may already have committed. |
 | `transferCache` | Queries default to `true`. Mutations only accept `false` and never use the transfer cache.                                                                                                                                            |
 
-A mutation with [file inputs](#file-inputs) takes the browser's `File`s as they are, such as from an `<input type="file" multiple>`. A body over the server's cap rejects with `PAYLOAD_TOO_LARGE`:
+A mutation with [file inputs](#file-inputs) takes the browser's `File`s as they are, such as from an `<input type="file" multiple>`. A body over the server's cap usually rejects with `PAYLOAD_TOO_LARGE`, but not always: the server refuses it either way, and whether the 413 reaches the browser depends on the host ([Request body size](#request-body-size)), so an oversized upload can also fail as a network error. Handle both:
 
 ```ts
 const files = [...fileInput.files!];
@@ -814,11 +814,13 @@ try {
 } catch (error) {
   if (remote.notes.attach.isError(error) && error.code === "PAYLOAD_TOO_LARGE") {
     showError("Those files are over the upload limit");
+  } else {
+    showError("Upload failed. Try again."); // a refusal the connection cut short lands here
   }
 }
 ```
 
-`isError(error)` is true only for errors returned by that exact procedure, and narrows them to its declared errors plus the four framework codes. Network failures, aborts and the [outcomes](#redirects-and-not-found) `RpcRedirect` and `RpcNotFound` are not `RpcError`s. Each callable also has a literal `kind` of `"query"`, `"mutation"`, `"stream"` or `"channel"`.
+`isError(error)` is true only for errors returned by that exact procedure, and narrows them to its declared errors plus the five framework codes. Network failures, aborts and the [outcomes](#redirects-and-not-found) `RpcRedirect` and `RpcNotFound` are not `RpcError`s. Each callable also has a literal `kind` of `"query"`, `"mutation"`, `"stream"` or `"channel"`.
 
 Route resolvers, guards and titles kept on a route get the same client as `remote`, which is how a page gets its data during SSR:
 
@@ -1299,14 +1301,14 @@ Before exposing the server, limit what reaches it in the host or a proxy in fron
 
 ### Request body size
 
-`handleRequest` reads at most `maxBodyBytes` of an RPC's body, 10 MiB (10,485,760 bytes) by default, and answers a larger one with `PAYLOAD_TOO_LARGE` (413) before any stage runs. It covers every query, mutation and stream, JSON or [file upload](#file-inputs), so a JSON body over the cap is refused too. Pass your own to `handleRequest`:
+`handleRequest` keeps at most `maxBodyBytes` of an RPC's body, 10 MiB (10,485,760 bytes) by default, and answers a larger one with `PAYLOAD_TOO_LARGE` (413) before any stage runs. Its reader sees at most the chunk that crosses the cap, drops it and stops; on Node one more chunk may already have been pulled from the connection when it stops. It covers every query, mutation and stream, JSON or [file upload](#file-inputs), so a JSON body over the cap is refused too. Pass your own to `handleRequest`:
 
 ```ts
 const rpc = await handleRequest(web, { allowedHosts, maxBodyBytes: 25 * 1024 * 1024 });
 ```
 
 - **Not a positive safe integer** (`0`, `NaN`, `Infinity`, a fraction): `handleRequest` rejects with a `RangeError` on every request, so the mistake shows on the first one.
-- **With `Content-Length`**, as browsers send for an upload over HTTP/1.1, an oversized body is refused before Launch reads any of it. **Without one**, such as a chunked upload, Launch reads until the cap, stops and refuses; the client may then see the connection reset or closed, or a proxy's own error, instead of the 413, depending on the host. A proxy that re-chunks uploads puts browser uploads on that path too.
+- **When a `Content-Length` reaches Launch**, an oversized body is refused before Launch reads any of it, and the 413 reaches the client. Chromium's `FormData` uploads over HTTP/1.1, sent straight to Node, Deno and workerd, carried one in our tests; other browsers, HTTP/2 and proxies weren't tested. **Without one**, such as a chunked upload, Launch reads until the cap, stops and refuses; the client may then see the connection reset or closed, or a proxy's own error, instead of the 413, depending on the host. A proxy that re-chunks uploads puts browser uploads on that path too. Either way the server refused the body, so treat a failed oversized upload as refused (see [Calling RPCs](#calling-rpcs)).
 - **On Node over HTTP/1.1**, the browser keeps sending the body Launch refused and only sees the 413 once Node's keep-alive timeout closes the socket, about 6 seconds later, unless the server closes the connection: the `connection: close` line in the [server entry](#4-wire-the-browser-and-server-apps) does that. Serving Node over HTTP/2 directly (`node:http2`) isn't tested for these refusals; limit bodies in a proxy in front of it there.
 - **Memory.** A body is held in memory up to the cap, then parsed, which takes a few times its size while it runs; the cap bounds each request, and the host bounds how many run at once. Proxies have their own body limits, such as nginx's `client_max_body_size` (1 MB by default): raise them to match.
 
