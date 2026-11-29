@@ -7,8 +7,17 @@ import { childTable, rootTable } from "./validate.js";
 import { parentTargets } from "./selectors.js";
 import { copies, typeImports, type LaunchCopies } from "./copies.js";
 
-function lazySpecifier(from: string, file: string, options: ts.CompilerOptions): string {
+// A specifier preserves the page's identity when it resolves to the page's key: on Windows,
+// path.relative ignores case, so from an output directory spelled unlike the folder on disk it
+// resolves to the page under the output's capitals.
+function lazySpecifier(
+  from: string,
+  file: string,
+  options: ts.CompilerOptions,
+  fileKey: (file: string) => string,
+): string {
   const emitted = specifier(from, file);
+  const page = fileKey(file);
   const extensionless = emitted.slice(0, -3);
   const ordinary = resolveModule(extensionless, from, {
     ...options,
@@ -16,7 +25,7 @@ function lazySpecifier(from: string, file: string, options: ts.CompilerOptions):
     moduleResolution: ts.ModuleResolutionKind.Bundler,
   });
 
-  if (ordinary === file) {
+  if (ordinary !== undefined && fileKey(ordinary) === page) {
     return extensionless;
   }
 
@@ -26,7 +35,7 @@ function lazySpecifier(from: string, file: string, options: ts.CompilerOptions):
     moduleResolution: ts.ModuleResolutionKind.Bundler,
   });
 
-  if (fallback !== file) {
+  if (fallback === undefined || fileKey(fallback) !== page) {
     throw new Error(`Cannot emit an identity-preserving lazy page import: ${file}`);
   }
 
@@ -53,6 +62,8 @@ export function emit(
   }
 
   const routesFile = resolve(sources.output, "routes.generated.ts");
+  const host = ts.createCompilerHost(sources.parsed.options);
+  const fileKey = (file: string) => host.getCanonicalFileName(file);
   const names = new Map<Declaration, string>();
   const taken = new Set<string>();
   const byId = [...declarations].sort((a, b) => a.id.localeCompare(b.id, "en"));
@@ -344,7 +355,7 @@ export function emit(
         // Keep route-array subtype reduction from comparing page classes and their handles.
         // The annotation still checks each imported module against Angular's loader contract.
         parts.push(
-          `loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import(${JSON.stringify(lazySpecifier(file, declaration.page, sources.parsed.options))})`,
+          `loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import(${JSON.stringify(lazySpecifier(file, declaration.page, sources.parsed.options, fileKey))})`,
         );
       }
 
