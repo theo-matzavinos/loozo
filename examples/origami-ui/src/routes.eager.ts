@@ -286,6 +286,18 @@ export const routes: Routes = [
       import("./fixtures/fieldset-split.js").then((module) => module.FieldsetSplitFixture),
   },
   {
+    path: "checkbox-group",
+    loadComponent: () =>
+      import("./fixtures/checkbox-group.js").then((module) => module.CheckboxGroupFixture),
+  },
+  {
+    path: "checkbox-group-split",
+    loadComponent: () =>
+      import("./fixtures/checkbox-group-split.js").then(
+        (module) => module.CheckboxGroupSplitFixture,
+      ),
+  },
+  {
     path: "toast-speech",
     loadComponent: () =>
       import("./fixtures/toast-speech.js").then((module) => module.ToastSpeechFixture),

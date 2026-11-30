@@ -8,6 +8,8 @@ It has a `checked` model and a `mixed` model (both default `false`), a `disabled
 
 ## Mixed state and select-all
 
+For checkboxes that share one array value, [Checkbox group](../checkbox-group/README.md) derives the parent's state and checks or clears its members for you. The recipe below is for a parent over state you keep yourself.
+
 [src/checkbox/select-all.ts](../snippets/src/checkbox/select-all.ts "both")
 
 Set `mixed` to show a select-all parent whose children are only partly selected: `aria-checked="mixed"` and `data-mixed`, without `data-checked`, so a check and a minus never show together. A click, Space or a Label click from mixed writes `mixed` false, then `checked` true, so your `(checkedChange)` handler runs with `mixed()` already false. The Checkbox never sets `mixed` true; you do.
@@ -124,4 +126,4 @@ The `id`, `role`, `aria-checked`, `data-checked`, `data-mixed`, the disabled att
 
 ## Not included
 
-No checkbox group or parent–child coordination (build select-all from Checkboxes, as above), remembered partial selection, hidden `<input>` or native form submission.
+No group of its own: for an array of choices with a select-all parent, use [Checkbox group](../checkbox-group/README.md), or build select-all from Checkboxes as above. No remembered partial selection, hidden `<input>` or native form submission.

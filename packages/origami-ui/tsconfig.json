@@ -52,7 +52,8 @@
       "@loozo/origami-ui/stepper": ["./stepper/src/public-api.ts"],
       "@loozo/origami-ui/toc": ["./toc/src/public-api.ts"],
       "@loozo/origami-ui/sort": ["./sort/src/public-api.ts"],
-      "@loozo/origami-ui/fieldset": ["./fieldset/src/public-api.ts"]
+      "@loozo/origami-ui/fieldset": ["./fieldset/src/public-api.ts"],
+      "@loozo/origami-ui/checkbox-group": ["./checkbox-group/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -100,6 +101,7 @@
     "stepper/src/**/*.ts",
     "toc/src/**/*.ts",
     "sort/src/**/*.ts",
-    "fieldset/src/**/*.ts"
+    "fieldset/src/**/*.ts",
+    "checkbox-group/src/**/*.ts"
   ]
 }

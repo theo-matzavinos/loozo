@@ -61,6 +61,13 @@ export class ɵOrigamiFieldMembership {
   readonly #describedBy = inject(ɵOrigamiDescribedBy, { self: true });
 
   /**
+   * Whether the control is its nearest Field's registered control, so the Field manages its form
+   * ARIA; false outside a Field, before registration and for a second control the Field ignored.
+   * A group control reads it to manage the form ARIA of the checkboxes it composes.
+   */
+  readonly managed = computed(() => this.#member() && this.#field !== null);
+
+  /**
    * `aria-labelledby`: the Field's Label IDs, in registration order, absent while there is none;
    * for a group control, which a `<label for>` can't name. It replaces a static value.
    */

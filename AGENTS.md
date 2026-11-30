@@ -19,6 +19,8 @@ a nested root on the host of a part of the same primitive whose inputs share a n
 
 an `ogFieldset` co-applied with another origami part that writes `aria-labelledby`, `data-disabled` or `data-invalid` on the same element, such as an `ogStepperStep`, an `ogCollapsible` or an `ogField`, is also unsupported: each binds the attribute and whichever writes last wins. the fieldset goes inside the part's element. don't design, test or guard for it; fieldset's readme and spec say so in one line.
 
+an `ogCheckboxGroup` co-applied with another origami part that writes `aria-labelledby` on the same element, such as an `ogCollapsiblePanel` or an `ogTabsPanel`, is also unsupported: both bind the group's name and whichever writes last wins. the group goes inside the part's element. don't design, test or guard for it; checkbox group's readme and spec say so in one line.
+
 ## origami fringe cases
 
 don't design, fix, test or guard for web-component and shadow-DOM edge cases (closed shadow roots, slotted content in a shadow-root host, `delegatesFocus`), nodes from another realm such as an iframe, or DOM named-access quirks such as forms or controls named after DOM properties (`<form name="body">`, `<input name="parentNode">`). document a fringe case in one line where its readme or spec section owns the behavior instead. disposition review findings about them the same way: document, don't fix.

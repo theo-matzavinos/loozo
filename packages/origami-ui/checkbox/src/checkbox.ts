@@ -1,6 +1,7 @@
 import {
   DestroyRef,
   Directive,
+  InjectionToken,
   Service,
   booleanAttribute,
   computed,
@@ -64,9 +65,38 @@ export abstract class OrigamiCheckboxOptions {
   }
 }
 
+/**
+ * @internal Package-private: provided on a Checkbox's element by an Origami widget that composes
+ * the Checkbox as one of its parts, such as a Checkbox group Item or Parent. That Checkbox is not
+ * a form control: it never joins a Field and adds nothing to the element's description. The
+ * widget manages its `aria-invalid` and `aria-readonly`: `true` binds `"true"`, `false` removes
+ * the attribute, and `null` keeps the element's own static value. Not an application authoring
+ * API.
+ */
+export const ɵOrigamiCheckboxPart = new InjectionToken<{
+  /** Whether the widget's Field shows errors, or null while the widget's form ARIA isn't managed. */
+  readonly invalid: Signal<boolean | null>;
+  /** Whether the widget's bound field is readonly, or null while its form ARIA isn't managed. */
+  readonly readonly: Signal<boolean | null>;
+}>("ɵOrigamiCheckboxPart");
+
+/** A managed flag as its attribute, or the static attribute while unmanaged. */
+function partAttribute(managed: boolean | null, own: string | null): string | null {
+  if (managed === null) {
+    return own;
+  }
+
+  if (managed) {
+    return "true";
+  }
+
+  return null;
+}
+
 @Service({ autoProvided: false })
 class CheckboxContext {
   readonly #options = injectDeferred(OrigamiCheckboxOptions);
+  readonly #part = inject(ɵOrigamiCheckboxPart, { self: true, optional: true });
   readonly #membership = new ɵOrigamiFieldMembership(() => this.#options().id(), {
     labelable: true,
   });
@@ -78,9 +108,26 @@ class CheckboxContext {
   readonly disabled = computed(() => this.#options().disabled());
   readonly focusableWhenDisabled = computed(() => this.#options().focusableWhenDisabled());
   readonly id = computed(() => this.#options().id());
-  readonly invalid = this.#membership.invalid;
+  // A part never registers, so its membership yields the element's static attributes.
+  readonly invalid = computed(() => {
+    const own = this.#membership.invalid();
+
+    if (this.#part === null) {
+      return own;
+    }
+
+    return partAttribute(this.#part.invalid(), own);
+  });
   readonly required = this.#membership.required;
-  readonly readonly = this.#membership.readonly;
+  readonly readonly = computed(() => {
+    const own = this.#membership.readonly();
+
+    if (this.#part === null) {
+      return own;
+    }
+
+    return partAttribute(this.#part.readonly(), own);
+  });
   /** Emits synchronously when the Checkbox loses focus. */
   readonly touches = this.#touches.asObservable();
 
@@ -116,8 +163,11 @@ class CheckboxContext {
     });
   }
 
+  /** Joins the nearest Field, unless a composing widget owns the form ARIA. */
   register(destroyRef: DestroyRef): void {
-    this.#membership.register(destroyRef);
+    if (this.#part === null) {
+      this.#membership.register(destroyRef);
+    }
   }
 
   /**

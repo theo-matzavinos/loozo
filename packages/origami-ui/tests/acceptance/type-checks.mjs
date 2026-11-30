@@ -158,6 +158,7 @@ import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFi
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
 import { OrigamiStepperOptions, OrigamiStepperStepOptions, OrigamiStepperTriggerOptions, type OrigamiStepperState, type OrigamiStepperStepState } from '@loozo/origami-ui/stepper';
 import { OrigamiFieldsetOptions, OrigamiFieldsetLegendOptions, OrigamiFieldsetDescriptionOptions, OrigamiFieldsetErrorOptions, type OrigamiFieldsetState } from '@loozo/origami-ui/fieldset';
+import { OrigamiCheckboxGroupOptions, OrigamiCheckboxGroupItemOptions, OrigamiCheckboxGroupParentOptions, type OrigamiCheckboxGroupState } from '@loozo/origami-ui/checkbox-group';
 import type { ValidationError } from '@angular/forms/signals';
 import { form, type FieldTree } from '@angular/forms/signals';
 declare const contentState: OrigamiPopoverContentState;
@@ -862,6 +863,34 @@ const fieldsetErrors: readonly ValidationError[] = fieldsetState.errors();
 void fieldsetDisabled;
 void fieldsetTouched;
 void fieldsetErrors;
+// Positive: whole Checkbox group factories with plain and computed signals; State is readonly.
+OrigamiCheckboxGroupOptions.provideFactory(() => ({value: signal<readonly string[]>([]), disabled: signal(false)}));
+OrigamiCheckboxGroupOptions.provideFactory(() => ({value: signal<string[]>(['olive']), disabled: computed(() => false)}));
+OrigamiCheckboxGroupItemOptions.provideFactory(() => ({value: signal('olive'), disabled: signal(false), focusableWhenDisabled: computed(() => true), id: signal('olive')}));
+OrigamiCheckboxGroupParentOptions.provideFactory(() => ({disabled: computed(() => false), focusableWhenDisabled: signal(false), id: signal('all')}));
+// @ts-expect-error a Checkbox group factory must supply disabled [TS2741]
+OrigamiCheckboxGroupOptions.provideFactory(() => ({value: signal<readonly string[]>([])}));
+// @ts-expect-error a Checkbox group value is writable: members write it [TS2739]
+OrigamiCheckboxGroupOptions.provideFactory(() => ({value: computed<readonly string[]>(() => []), disabled: signal(false)}));
+// @ts-expect-error a Checkbox group value holds strings [TS2322]
+OrigamiCheckboxGroupOptions.provideFactory(() => ({value: signal<readonly number[]>([]), disabled: signal(false)}));
+// @ts-expect-error a Checkbox group Item factory must supply value [TS2741]
+OrigamiCheckboxGroupItemOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(false), id: signal('olive')}));
+// @ts-expect-error a Checkbox group Item value is a string [TS2322]
+OrigamiCheckboxGroupItemOptions.provideFactory(() => ({value: signal(1), disabled: signal(false), focusableWhenDisabled: signal(false), id: signal('olive')}));
+// @ts-expect-error a Checkbox group Parent factory must supply id [TS2741]
+OrigamiCheckboxGroupParentOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(false)}));
+declare const checkboxGroupState: OrigamiCheckboxGroupState;
+// @ts-expect-error Checkbox group State value is readonly [TS2339]
+checkboxGroupState.value.set([]);
+// @ts-expect-error Checkbox group State value is a readonly array [TS2339]
+checkboxGroupState.value().push('olive');
+// @ts-expect-error Checkbox group State disabled is readonly [TS2339]
+checkboxGroupState.disabled.set(true);
+const checkboxGroupValue: readonly string[] = checkboxGroupState.value();
+const checkboxGroupDisabled: boolean = checkboxGroupState.disabled();
+void checkboxGroupValue;
+void checkboxGroupDisabled;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1372,6 +1401,21 @@ abstract class AbstractSortHeader {
 abstract class AbstractFieldset {
   abstract readonly field: Signal<FieldTree<unknown> | undefined>;
 }
+abstract class AbstractCheckboxGroup {
+  abstract readonly value: WritableSignal<readonly string[]>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractCheckboxGroupItem {
+  abstract readonly value: Signal<string>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly focusableWhenDisabled: Signal<boolean>;
+  abstract readonly id: Signal<string>;
+}
+abstract class AbstractCheckboxGroupParent {
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly focusableWhenDisabled: Signal<boolean>;
+  abstract readonly id: Signal<string>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1511,6 +1555,9 @@ export const providers: Provider[] = [
   OrigamiFieldsetLegendOptions.provideExisting(() => AbstractIdentity),
   OrigamiFieldsetDescriptionOptions.provideExisting(() => AbstractIdentity),
   OrigamiFieldsetErrorOptions.provideExisting(() => AbstractIdentity),
+  OrigamiCheckboxGroupOptions.provideExisting(() => AbstractCheckboxGroup),
+  OrigamiCheckboxGroupItemOptions.provideExisting(() => AbstractCheckboxGroupItem),
+  OrigamiCheckboxGroupParentOptions.provideExisting(() => AbstractCheckboxGroupParent),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1561,6 +1608,30 @@ for (const [assertion, codes] of /** @type {[string, number[]][]} */ (sortNegati
     found[0].diagnostics.map((diagnostic) => diagnostic.code),
     codes,
     `SH1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
+
+// CG: each Checkbox group declaration negative fails with its intended diagnostic alone.
+const checkboxGroupNegatives = [
+  ["a Checkbox group factory must supply disabled", [2741]],
+  ["a Checkbox group value is writable: members write it", [2739]],
+  ["a Checkbox group value holds strings", [2322]],
+  ["a Checkbox group Item factory must supply value", [2741]],
+  ["a Checkbox group Item value is a string", [2322]],
+  ["a Checkbox group Parent factory must supply id", [2741]],
+  ["Checkbox group State value is readonly", [2339]],
+  ["Checkbox group State value is a readonly array", [2339]],
+  ["Checkbox group State disabled is readonly", [2339]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (checkboxGroupNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `CG's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `CG's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
   );
 }
 
@@ -2031,6 +2102,47 @@ import { OrigamiFieldset, OrigamiFieldsetLegend, OrigamiFieldsetDescription, Ori
   booleanOutput(value: boolean): void { void value; }
   numberOutput(value: number): void { void value; }
   observeState(state: OrigamiFieldsetState): void { void state; }`,
+  },
+  "checkbox-group": {
+    imports: `import { FormField, form, minLength } from "@angular/forms/signals";
+import { OrigamiCheckboxGroup, OrigamiCheckboxGroupItem, OrigamiCheckboxGroupParent, OrigamiCheckboxGroupState } from "@loozo/origami-ui/checkbox-group";
+import { OrigamiCheckboxState } from "@loozo/origami-ui/checkbox";
+import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
+    directives:
+      "FormField, OrigamiCheckboxGroup, OrigamiCheckboxGroupItem, OrigamiCheckboxGroupParent, OrigamiField, OrigamiFieldLabel",
+    members: `
+  readonly picks = signal<readonly string[]>([]);
+  readonly text = signal("olive");
+  readonly maybe = signal<string | undefined>("olive");
+  readonly model = signal<{ toppings: string[]; frozen: readonly string[]; name: string; counts: number[] }>({ toppings: [], frozen: [], name: "", counts: [] });
+  readonly form = form(this.model, (path) => { minLength(path.toppings, 1); });
+  touched(): void {}
+  picksOutput(value: readonly string[]): void { void value; }
+  wrongOutput(value: string[]): void { void value; }
+  observeState(state: OrigamiCheckboxGroupState): void { void state; }
+  observeCheckbox(state: OrigamiCheckboxState): void { void state; }`,
+  },
+  "checkbox-group-own-model": {
+    imports: `import { booleanAttribute, inject, input, model } from "@angular/core";
+import { FormField, form, type FormValueControl } from "@angular/forms/signals";
+import { OrigamiCheckboxGroup, OrigamiCheckboxGroupItem, OrigamiCheckboxGroupOptions } from "@loozo/origami-ui/checkbox-group";
+@Component({
+  selector: "app-toppings",
+  hostDirectives: [{ directive: OrigamiCheckboxGroup, outputs: ["touch"] }],
+  providers: [OrigamiCheckboxGroupOptions.provideExisting(() => AppToppings)],
+  template: "<ng-content />",
+})
+export class AppToppings implements OrigamiCheckboxGroupOptions, FormValueControl<readonly string[]> {
+  readonly value = model<readonly string[]>([]);
+  readonly disabled = input(false, { transform: booleanAttribute });
+  readonly #group = inject(OrigamiCheckboxGroup);
+  focus(options?: FocusOptions): void { this.#group.focus(options); }
+}`,
+    directives: "FormField, AppToppings, OrigamiCheckboxGroupItem",
+    members: `
+  readonly model = signal<{ toppings: string[]; name: string }>({ toppings: [], name: "" });
+  readonly form = form(this.model);
+  touched(): void {}`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -3245,6 +3357,96 @@ const templates = [
       code: 2345,
       span: "errorsShown",
       message: /boolean.*not assignable to parameter of type 'number'/s,
+    },
+  },
+  {
+    name: "checkbox-group-positive",
+    family: "checkbox-group",
+    template: `<div ogField><span ogFieldLabel>Toppings</span><div ogCheckboxGroup #group="ogCheckboxGroup" [formField]="form.toppings" (touch)="touched()" (click)="group.focus({ preventScroll: true }); observeState(group.state)"><button ogCheckboxGroupParent #all="ogCheckboxGroupParent" disabled focusableWhenDisabled id="all" (click)="observeCheckbox(all.state)"></button><button ogCheckboxGroupItem #olive="ogCheckboxGroupItem" value="olive" [disabled]="false" focusableWhenDisabled [id]="'olive'" (click)="observeCheckbox(olive.state)"></button><button ogCheckboxGroupItem [value]="text()"></button></div></div><div ogCheckboxGroup [(value)]="picks" disabled (valueChange)="picksOutput($event)"></div><div ogCheckboxGroup [formField]="form.frozen"></div>`,
+  },
+  {
+    name: "checkbox-group-item-value-missing",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup><button ogCheckboxGroupItem>Olive</button></div>`,
+    expected: {
+      code: -998008,
+      span: "button",
+      message: /Required input 'value' from directive OrigamiCheckboxGroupItem must be specified/,
+    },
+  },
+  {
+    name: "checkbox-group-item-value-undefined",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup><button ogCheckboxGroupItem [value]="maybe()">Olive</button></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /undefined.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "checkbox-group-form-model-string",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup [formField]="form.name"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'string' is not assignable to type 'readonly string\[\]'/,
+    },
+  },
+  {
+    name: "checkbox-group-form-model-numbers",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup [formField]="form.counts"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /number.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "checkbox-group-string-model",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup [(value)]="text"></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'string' is not assignable to type 'readonly string\[\]'/,
+    },
+  },
+  {
+    name: "checkbox-group-output",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup (valueChange)="wrongOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'readonly string\[\]' is not assignable to parameter of type 'string\[\]'/,
+    },
+  },
+  {
+    name: "checkbox-group-parent-no-checked",
+    family: "checkbox-group",
+    template: `<div ogCheckboxGroup><button ogCheckboxGroupParent [checked]="true"></button></div>`,
+    expected: {
+      code: -998002,
+      span: `[checked]="true"`,
+      message: /Can't bind to 'checked' since it isn't a known property of 'button'/,
+    },
+  },
+  {
+    name: "checkbox-group-own-model-positive",
+    family: "checkbox-group-own-model",
+    template: `<app-toppings #toppings [formField]="form.toppings" (touch)="touched()" (click)="toppings.focus()"><button ogCheckboxGroupItem value="olive"></button></app-toppings>`,
+  },
+  {
+    name: "checkbox-group-own-model-string",
+    family: "checkbox-group-own-model",
+    template: `<app-toppings [formField]="form.name"></app-toppings>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'string' is not assignable to type 'readonly string\[\]'/,
     },
   },
   {

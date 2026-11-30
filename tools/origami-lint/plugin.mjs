@@ -51,6 +51,20 @@ export const directButtonParts = new Set([
 // and where a new disabled condition belongs so activation, focus and the Button agree.
 export const indirectButtonParts = new Map([
   [
+    "OrigamiCheckboxGroupItem",
+    {
+      through: "OrigamiCheckbox",
+      fix: "Add this condition to OrigamiCheckboxGroupItemOptions.disabled, which feeds the group's request guard and the OrigamiCheckboxOptions it provides.",
+    },
+  ],
+  [
+    "OrigamiCheckboxGroupParent",
+    {
+      through: "OrigamiCheckbox",
+      fix: "Add this condition to OrigamiCheckboxGroupParentOptions.disabled, which feeds the group's select-all guard and the OrigamiCheckboxOptions it provides.",
+    },
+  ],
+  [
     "OrigamiAccordionTrigger",
     {
       through: "OrigamiCollapsibleTrigger",

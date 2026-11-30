@@ -393,6 +393,15 @@ export const inventory = {
     "OrigamiFieldsetError",
     "OrigamiFieldsetErrorOptions",
   ],
+  "checkbox-group": [
+    "OrigamiCheckboxGroup",
+    "OrigamiCheckboxGroupOptions",
+    "OrigamiCheckboxGroupState",
+    "OrigamiCheckboxGroupItem",
+    "OrigamiCheckboxGroupItemOptions",
+    "OrigamiCheckboxGroupParent",
+    "OrigamiCheckboxGroupParentOptions",
+  ],
 };
 
 export const typeOnly = new Set([
