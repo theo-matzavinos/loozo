@@ -60,22 +60,22 @@
     "bundle.origami.raw": 7000
   },
   "tabs": {
-    "bundle.initial.raw": 124200,
-    "bundle.initial.gzip": 40900,
-    "bundle.initial.brotli": 36700,
-    "bundle.added.raw": 31800,
-    "bundle.added.gzip": 10200,
-    "bundle.added.brotli": 8900,
-    "bundle.origami.raw": 10900
+    "bundle.initial.raw": 129500,
+    "bundle.initial.gzip": 42700,
+    "bundle.initial.brotli": 38300,
+    "bundle.added.raw": 37100,
+    "bundle.added.gzip": 11900,
+    "bundle.added.brotli": 10500,
+    "bundle.origami.raw": 15600
   },
   "toggle-group": {
-    "bundle.initial.raw": 135100,
-    "bundle.initial.gzip": 43900,
-    "bundle.initial.brotli": 39300,
-    "bundle.added.raw": 42600,
-    "bundle.added.gzip": 13100,
-    "bundle.added.brotli": 11600,
-    "bundle.origami.raw": 16000
+    "bundle.initial.raw": 140500,
+    "bundle.initial.gzip": 45700,
+    "bundle.initial.brotli": 40900,
+    "bundle.added.raw": 48000,
+    "bundle.added.gzip": 15000,
+    "bundle.added.brotli": 13200,
+    "bundle.origami.raw": 20800
   },
   "toolbar": {
     "bundle.initial.raw": 133200,
@@ -87,13 +87,13 @@
     "bundle.origami.raw": 14000
   },
   "radio-group": {
-    "bundle.initial.raw": 131500,
-    "bundle.initial.gzip": 43100,
-    "bundle.initial.brotli": 38700,
-    "bundle.added.raw": 39000,
-    "bundle.added.gzip": 12400,
-    "bundle.added.brotli": 10900,
-    "bundle.origami.raw": 12500
+    "bundle.initial.raw": 136700,
+    "bundle.initial.gzip": 44900,
+    "bundle.initial.brotli": 40300,
+    "bundle.added.raw": 44300,
+    "bundle.added.gzip": 14200,
+    "bundle.added.brotli": 12500,
+    "bundle.origami.raw": 17200
   },
   "button": {
     "bundle.initial.raw": 107400,

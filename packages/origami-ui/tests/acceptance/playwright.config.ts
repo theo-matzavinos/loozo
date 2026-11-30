@@ -59,12 +59,13 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // the Fieldset's server HTML (FS2), its server Legend and Errors removed after hydration (FS3),
 // its Legend in a dehydrated block (FS4) and its shared authored description ID (FS8), the
 // Checkbox group's server HTML (CG1), its clicks replayed before hydration (CG9) and its split
-// hydrate boundary (CG10), and the password field's server HTML and hydration (PW1), text typed
+// hydrate boundary (CG10), the password field's server HTML and hydration (PW1), text typed
 // before hydration (PW10), its child-view transient (PW12), split boundaries (PW14), replayed
-// presses (PW15) and visible start (PW16), check what hydration keeps, so they run there too.
+// presses (PW15) and visible start (PW16), and the selection indicator's server HTML, hydration,
+// split boundaries and held replay (SI2), check what hydration keeps, so they run there too.
 const presenceSpecs = /\b(?:core|composition|popover|tooltip|lifetimes|hydration)\.spec\.ts\b/;
 const hydrationAndErrorCases =
-  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12)\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b/;
+  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12)\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b/;
 
 let browsers = browserNames;
 

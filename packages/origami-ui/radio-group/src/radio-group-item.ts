@@ -154,8 +154,9 @@ export class OrigamiRadioGroupItem implements OrigamiRadioGroupItemOptions {
     });
   }
 
-  /** @internal Registers this item for roving focus once Angular has set its inputs. */
+  /** @internal Registers this item for roving focus and the Indicator once Angular has set its inputs. */
   ngOnInit(): void {
+    this.#context.indicatorItems.register(this.#element, this.checked, this.#destroyRef);
     this.#focus.register(
       {
         element: this.#element,

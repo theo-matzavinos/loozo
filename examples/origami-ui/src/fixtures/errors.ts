@@ -12,8 +12,12 @@ import {
   OrigamiPopoverAnchor,
   OrigamiPopoverContent,
 } from "@loozo/origami-ui/popover";
-import { OrigamiToggleGroupItem } from "@loozo/origami-ui/toggle-group";
-import { OrigamiRadioGroupItem } from "@loozo/origami-ui/radio-group";
+import {
+  OrigamiToggleGroupIndicator,
+  OrigamiToggleGroupItem,
+} from "@loozo/origami-ui/toggle-group";
+import { OrigamiRadioGroupIndicator, OrigamiRadioGroupItem } from "@loozo/origami-ui/radio-group";
+import { OrigamiTabsIndicator } from "@loozo/origami-ui/tabs";
 import {
   OrigamiToolbarRadioGroup,
   OrigamiToolbarToggleGroupMultiple,
@@ -88,6 +92,9 @@ import {
     OrigamiAvatar,
     OrigamiAvatarImage,
     OrigamiAvatarFallback,
+    OrigamiTabsIndicator,
+    OrigamiToggleGroupIndicator,
+    OrigamiRadioGroupIndicator,
     OrigamiScrollArea,
     OrigamiScrollAreaViewport,
     OrigamiScrollAreaContent,
@@ -141,6 +148,9 @@ import {
         <option value="avatar-image">Duplicate avatar Image</option>
         <option value="orphan-avatar-image">Orphan avatar Image</option>
         <option value="orphan-avatar-fallback">Orphan avatar Fallback</option>
+        <option value="orphan-tabs-indicator">Tabs Indicator outside a Tabs</option>
+        <option value="orphan-toggle-group-indicator">ToggleGroup Indicator outside a group</option>
+        <option value="orphan-radio-group-indicator">RadioGroup Indicator outside a group</option>
         <option value="scroll-area-viewport">Duplicate scroll area Viewport</option>
         <option value="scroll-area-content">Duplicate scroll area Content</option>
         <option value="scroll-area-vertical">Duplicate vertical scroll area Scrollbar</option>
@@ -261,6 +271,15 @@ import {
     }
     @if (mounted() && selected() === "orphan-avatar-fallback") {
       <span ogAvatarFallback>OA</span>
+    }
+    @if (mounted() && selected() === "orphan-tabs-indicator") {
+      <span ogTabsIndicator></span>
+    }
+    @if (mounted() && selected() === "orphan-toggle-group-indicator") {
+      <span ogToggleGroupIndicator></span>
+    }
+    @if (mounted() && selected() === "orphan-radio-group-indicator") {
+      <span ogRadioGroupIndicator></span>
     }
     <div ogScrollArea>
       <div ogScrollAreaViewport>

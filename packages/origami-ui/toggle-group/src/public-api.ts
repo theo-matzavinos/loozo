@@ -6,3 +6,4 @@ export {
   OrigamiToggleGroupMultipleOptions,
 } from "./toggle-group-multiple";
 export { OrigamiToggleGroupItem, OrigamiToggleGroupItemOptions } from "./toggle-group-item";
+export { OrigamiToggleGroupIndicator } from "./toggle-group-indicator";

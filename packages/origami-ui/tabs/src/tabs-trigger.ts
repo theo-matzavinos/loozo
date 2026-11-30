@@ -165,9 +165,10 @@ export class OrigamiTabsTrigger implements OrigamiTabsTriggerOptions {
     });
   }
 
-  /** @internal Registers this Trigger once Angular has set its inputs. */
+  /** @internal Registers this Trigger, also for the Indicator, once Angular has set its inputs. */
   ngOnInit(): void {
     this.#context.registerTrigger(this.#options, this.#destroyRef);
+    this.#context.indicatorItems.register(this.#element, this.selected, this.#destroyRef);
     this.#focus.register(
       {
         element: this.#element,

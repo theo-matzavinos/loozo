@@ -613,6 +613,104 @@ test("S7 H1 H2 H3: Tabs server selection, DOM-order tab stop and associations su
   }
 });
 
+/** The largest edge difference between a unit's Tabs Indicator and one of its Triggers. */
+async function indicatorMisalignment(unit: Locator, trigger: string): Promise<number> {
+  return unit.evaluate((element, trigger) => {
+    const mark = element.querySelector<HTMLElement>('[data-testid="hydration-tab-indicator"]')!;
+    const item = element.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!;
+
+    if (mark.hidden) {
+      return Number.POSITIVE_INFINITY;
+    }
+
+    const a = mark.getBoundingClientRect();
+    const b = item.getBoundingClientRect();
+
+    return Math.max(
+      Math.abs(a.left - b.left),
+      Math.abs(a.top - b.top),
+      Math.abs(a.right - b.right),
+      Math.abs(a.bottom - b.bottom),
+    );
+  }, trigger);
+}
+
+test("SI2 H1 H2 H3: a Tabs Indicator is hidden in server HTML and while its unit's held dependency loads; the replayed click selects once and the retained Indicator settles on the clicked Trigger", async ({
+  page,
+}, info) => {
+  const incremental = info.project.metadata.hydration === "incremental";
+  const releaseMain = await bootstrapHeld(page, "/hydration", info);
+  let releaseLazy = () => {};
+
+  try {
+    const b = page.locator('[data-unit="B"]');
+    const mark = b.getByTestId("hydration-tab-indicator");
+    const second = b.getByTestId("hydration-tab-second");
+
+    for (const label of ["A", "B", "C"]) {
+      const unitMark = page
+        .locator(`[data-unit="${label}"]`)
+        .getByTestId("hydration-tab-indicator");
+
+      await expect(unitMark).toHaveAttribute("hidden", "");
+      await expect(unitMark).toHaveAttribute("aria-hidden", "true");
+      await expect(unitMark).not.toHaveAttribute("style", /.*/);
+    }
+
+    await mark.evaluate((node) => {
+      (window as unknown as { serverIndicator: Element }).serverIndicator = node;
+    });
+
+    if (incremental) {
+      // Holds B's genuine deferred dependency so the initiating click must be replayed.
+      const lazy = await holdDependency(page, "data-client-render-seen");
+
+      releaseLazy = lazy.release;
+      releaseMain();
+      await shell(page, info.project.metadata.runtime);
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            window.acceptanceObservation.registrations.some(
+              (item) => item.type === "click" && item.target === "body",
+            ),
+          ),
+        )
+        .toBe(true);
+      await second.click();
+      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
+      await expect(b).toHaveAttribute("data-client-render-seen", "false");
+      await expect(b.getByTestId("tab-output-count")).toHaveText("0");
+      await expect(mark).toHaveAttribute("hidden", "");
+      lazy.release();
+      await expect(b).toHaveAttribute("data-client-render-seen", "true");
+    } else {
+      releaseMain();
+      await shell(page, info.project.metadata.runtime);
+      await expect(b).toHaveAttribute("data-client-render-seen", "true");
+      await expect
+        .poll(() => indicatorMisalignment(b, "hydration-tab-first"))
+        .toBeLessThanOrEqual(0.5);
+      await second.click();
+    }
+
+    await expect(b.getByTestId("tab-output-count")).toHaveText("1");
+    await expect(second).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(() => indicatorMisalignment(b, "hydration-tab-second"))
+      .toBeLessThanOrEqual(0.5);
+    expect(
+      await mark.evaluate(
+        (node) => node === (window as unknown as { serverIndicator: Element }).serverIndicator,
+      ),
+    ).toBe(true);
+    await assertReferences(page, info);
+  } finally {
+    releaseMain();
+    releaseLazy();
+  }
+});
+
 /**
  * In every unit: each roving widget's only tab stop is its third repeated item, Tabs Triggers
  * name the Panels a later `@for` renders, and the split Collapsible and Popover parts name each

@@ -4,6 +4,7 @@ import { FORM_FIELD } from "@angular/forms/signals";
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
+  ɵOrigamiSelectionItems,
 } from "@loozo/origami-ui/collection";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
@@ -42,6 +43,8 @@ export class ToggleGroupContext {
   readonly disabled = computed(() => this.#options().disabled());
   readonly orientation = computed(() => this.#options().orientation());
   readonly values = computed(() => this.#options().values());
+  /** The items an `ogToggleGroupIndicator` measures, registered by each item in `ngOnInit`. */
+  readonly indicatorItems = new ɵOrigamiSelectionItems();
   /** Emits synchronously when focus leaves the root's element; only the Single and Multiple roots report it. */
   readonly touches = this.#touches.asObservable();
 
