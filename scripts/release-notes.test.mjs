@@ -134,6 +134,12 @@ test("a commit scoped to another package is left out, even when it touches this 
     1,
   );
 
+  // Untracked directories named like scopes aren't packages at the ref being described.
+  for (const scope of ["docs", "ci"]) {
+    await mkdir(join(root, "packages", scope), { recursive: true });
+    await writeFile(join(root, "packages", scope, "README.md"), "untracked\n");
+  }
+
   assert.equal(
     run(root, process.execPath, [script, "demo"]),
     [
