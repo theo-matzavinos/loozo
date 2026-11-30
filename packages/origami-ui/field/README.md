@@ -54,7 +54,7 @@ Without a control, or without `[formField]` on it, every signal is `false` and `
 ## Accessibility
 
 - Use a `<label>` for `ogFieldLabel`, so the control gets its name from it. A group gets its name through `aria-labelledby` from a Label on any element.
-- For a set of Fields, such as an address, use your own `<fieldset>` and `<legend>`; Field has no role.
+- For a set of Fields, such as an address, use a [Fieldset](../fieldset/README.md), which names the group and shows its own errors; Field has no role.
 - Field shows errors once the user has left the field or tried to submit, never while they type the first time.
 
 ## Replacing Options
@@ -67,4 +67,4 @@ Every `id`, the Label's `for` or a group's `aria-labelledby`, and the control's 
 
 ## Not included
 
-No fieldset or legend part, required marker, message text or `aria-errormessage`, and no form value, validation or submission of its own: those are Signal Forms'. Hide fields with `@if` yourself when Signal Forms' `hidden()` applies.
+No group or legend part ([Fieldset](../fieldset/README.md) groups Fields), required marker, message text or `aria-errormessage`, and no form value, validation or submission of its own: those are Signal Forms'. Hide fields with `@if` yourself when Signal Forms' `hidden()` applies.

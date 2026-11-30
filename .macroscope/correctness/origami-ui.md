@@ -8,6 +8,7 @@ Consumers use an Origami directive either directly in their template or through 
 - two button primitives co-applied to one element, or `ogButton` co-applied next to a button primitive (a directive that composes `ogButton`); Angular shares one `ogButton` between them, and this is unsupported by design
 - a nested root on the host of a part of the same primitive whose inputs share a name with the root's, such as `ogStepper` on an `ogStepperStep` (`value`, `disabled`) or `ogTabs` on an `ogTabsPanel` (`value`); Angular binds one attribute to both, and a nested flow goes inside the part's element instead. A pair without colliding inputs, such as a nested `ogPopover` on its own `ogPopoverContent`'s host, is in scope
 - `ogTocLink` co-applied with another part that binds `aria-current`, such as `ogPaginationLink`; one attribute can't carry both marks, and this is unsupported by design
+- an `ogFieldset` co-applied with another Origami part that writes `aria-labelledby`, `data-disabled` or `data-invalid` on the same element, such as an `ogStepperStep`, an `ogCollapsible` or an `ogField`; each binds the attribute and whichever writes last wins, so the fieldset goes inside the part's element instead
 
 Other Origami directives co-applied to one element are in scope.
 

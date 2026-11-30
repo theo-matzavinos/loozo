@@ -77,6 +77,7 @@ for (const directory of [
   "stepper/src",
   "toc/src",
   "sort/src",
+  "fieldset/src",
 ]) {
   await collect(directory);
 }
@@ -399,6 +400,10 @@ const directiveDefaults = {
   "OrigamiStepperTrigger.value": ["required", /required/i],
   "OrigamiStepperTrigger.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiStepperTrigger.focusableWhenDisabled": ["false", /\bfalse\b/i],
+  "OrigamiFieldset.field": ["undefined", /\bundefined\b/i],
+  "OrigamiFieldsetLegend.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiFieldsetDescription.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiFieldsetError.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiScrollAreaScrollbar.orientation": ["vertical", /"vertical"/],
   "OrigamiCombobox.value": ["null", /\bnull\b/i],
   "OrigamiCombobox.query": ["empty string", /""|empty/i],

@@ -382,6 +382,17 @@ export const inventory = {
     "OrigamiSortHeaderState",
     "OrigamiSortButton",
   ],
+  fieldset: [
+    "OrigamiFieldset",
+    "OrigamiFieldsetOptions",
+    "OrigamiFieldsetState",
+    "OrigamiFieldsetLegend",
+    "OrigamiFieldsetLegendOptions",
+    "OrigamiFieldsetDescription",
+    "OrigamiFieldsetDescriptionOptions",
+    "OrigamiFieldsetError",
+    "OrigamiFieldsetErrorOptions",
+  ],
 };
 
 export const typeOnly = new Set([
