@@ -125,6 +125,15 @@ export class ɵOrigamiLayer {
   }
 
   /**
+   * An outside dismissal of `branch`, captured earlier with `captureBranch` (with other branches of
+   * one gesture, before any of their callbacks ran): only while it's still current, as the
+   * outside-pointer path checks each captured branch, unless a requested-open member vetoes it.
+   */
+  dismissCapturedOutside(branch: Branch): void {
+    this.#layers.dismiss(branch, "outside", false);
+  }
+
+  /**
    * Closes this layer's current branch from inside it, as an activated menu item closes its menu
    * tree: runs `focus`, the one focus move, then, while the branch captured before it is still
    * current and its owner requested open, writes every requested-open member closed, descendants

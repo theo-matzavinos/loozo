@@ -1,5 +1,6 @@
 import {
   Directive,
+  ElementRef,
   Service,
   booleanAttribute,
   computed,
@@ -9,8 +10,12 @@ import {
   model,
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
-import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
-import { MenuContext, MenuRootOptions } from "./menu-context";
+import {
+  OrigamiPopover,
+  OrigamiPopoverOptions,
+  ɵOrigamiPopoverInputOwner,
+} from "@loozo/origami-ui/popover";
+import { MenuContext, MenuHost, MenuRootOptions } from "./menu-context";
 import { ɵOrigamiMenuRoot } from "./menu-root";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
@@ -106,9 +111,16 @@ export class OrigamiMenuState {
     OrigamiMenuOptions.provideExisting(() => OrigamiMenu),
     MenuRootOptions.provideFactory(() => inject(OrigamiMenuOptions)),
     MenuContext,
+    { provide: MenuHost, useFactory: () => inject(ElementRef).nativeElement },
     // The package-private handle `/menubar` links through; a Sub provides none.
     ɵOrigamiMenuRoot,
     OrigamiMenuState,
+    // A context-menu area's opener is where the composed Popover returns focus, and it presents
+    // without a Popover Trigger; null for a button Trigger, whose Popover Trigger rules apply.
+    {
+      provide: ɵOrigamiPopoverInputOwner,
+      useFactory: () => ({ input: inject(MenuContext).areaOpener }),
+    },
     // Popover's `open` writes, its Trigger's click opening and the dismissals, go through the
     // Context.
     OrigamiPopoverOptions.provideFactory(() => ({

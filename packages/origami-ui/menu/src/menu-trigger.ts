@@ -8,6 +8,7 @@ import {
   forwardRef,
   inject,
   input,
+  signal,
   untracked,
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
@@ -162,8 +163,8 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
 
   /** @internal Registers with the Menu once Angular has set its inputs. */
   ngOnInit(): void {
-    this.#context.registerTrigger(
-      { element: this.#element, id: computed(() => this.#options().id()) },
+    this.#context.registerOpener(
+      { element: signal(this.#element), id: computed(() => this.#options().id()) },
       this.#destroyRef,
     );
   }

@@ -1,6 +1,7 @@
 import {
   DestroyRef,
   Directive,
+  ElementRef,
   Injector,
   PLATFORM_ID,
   Service,
@@ -19,11 +20,13 @@ import { OrigamiPresenceState, ɵOrigamiPresencePresentation } from "@loozo/orig
 import {
   injectDeferred,
   ɵOrigamiLayer,
+  ɵOrigamiPresentationScope,
   ɵdeepActiveElement,
   ɵflatTreeContains,
 } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import { ɵOrigamiFloating } from "./floating";
+import type { ɵOrigamiFloatingPoint } from "./floating";
 import type { OrigamiPopoverAnchorOptions } from "./popover-anchor";
 import type { OrigamiPopoverContentOptions } from "./popover-content";
 import type { OrigamiPopoverTriggerOptions } from "./popover-trigger";
@@ -66,7 +69,8 @@ export abstract class OrigamiPopoverOptions {
 type Policy = { readonly disabled: boolean; readonly dismissible: boolean };
 type IdentityPart = {
   readonly element: HTMLElement;
-  readonly options: () => { readonly id: Signal<string> };
+  /** A point anchor's viewport point, null until its first invocation; null for an Anchor. */
+  readonly point: Signal<ɵOrigamiFloatingPoint | null> | null;
 };
 type TriggerPart = {
   readonly element: HTMLElement;
@@ -87,21 +91,45 @@ type Parts = {
 };
 
 /**
- * @internal Package-private: a composing root whose own `<input>` is its Popover's Anchor, such
- * as a combobox's, provided on the element that composes `ogPopover`. While `input` holds an
- * element, that Popover presents without a Trigger, and Escape and Trigger dismissal restore
- * focus to the input instead of the Trigger, with the same eligibility. Without one, or while
- * `input` is null, Popover's own Trigger rules apply. Not an application API.
+ * @internal Package-private: a composing root that supplies an element in its Popover's Trigger's
+ * place, provided on the element that composes `ogPopover`: a combobox's or query field's own
+ * `<input>`, which is also the Anchor, or Menu's context-menu opener, the element focused before
+ * the area's latest invocation, wherever it is, which isn't the Anchor (the area is). While `input`
+ * holds an element, that Popover presents without a Trigger, and Escape, Trigger dismissal and a
+ * script close restore focus to that element instead of the Trigger, with the same eligibility.
+ * Without one, or while `input` is null, Popover's own Trigger rules apply. Not an application API.
  */
 export abstract class ɵOrigamiPopoverInputOwner {
-  /** The composing root's registered input, or null while none is mounted. */
+  /** The composing root's element in the Trigger's place, or null while there is none. */
   abstract readonly input: Signal<HTMLElement | null>;
+}
+
+/**
+ * @internal A Popover branch boundary on a point anchor's element: a Popover root authored inside
+ * it, or on that element itself, but outside its owner's Content, whose nearest enclosing Popover is
+ * the owner, the root on `host`, takes the owner's parent as its own, as if the owner weren't there.
+ * `outer` is the next boundary up, so an inner one never hides it. Not exported.
+ */
+export abstract class PopoverBoundary {
+  /** The element of the Popover root the point anchor is the Anchor of. */
+  abstract readonly host: Element;
+  /** The nearest boundary enclosing this one's element, null when there is none. */
+  abstract readonly outer: PopoverBoundary | null;
+}
+
+/** Every Popover owner by the element whose root provides it: a point anchor finds its own by it. */
+const popoverByHost = new WeakMap<Element, PopoverContext>();
+
+/** @internal The Popover owner whose root is on `host`, null when there is none (yet). */
+export function popoverOwnerOf(host: Element): PopoverContext | null {
+  return popoverByHost.get(host) ?? null;
 }
 
 /** @internal Nearest logical Popover owner. Not exported as an application authoring API. */
 @Service({ autoProvided: false })
 export class PopoverContext {
-  readonly #parent = inject(PopoverContext, { optional: true, skipSelf: true });
+  readonly #host = inject<ElementRef<Element>>(ElementRef).nativeElement;
+  readonly #parent: PopoverContext | null = this.#resolveParent();
   readonly #server = isPlatformServer(inject(PLATFORM_ID));
   readonly #options = injectDeferred(OrigamiPopoverOptions);
   readonly #trigger = signal<TriggerPart | null>(null);
@@ -140,11 +168,16 @@ export class PopoverContext {
     parts: computed(() => {
       const parts = this.parts();
       const opener = parts.trigger !== null || this.#input() !== null;
+      const anchor = parts.anchor;
+      const point = anchor?.point?.() ?? null;
+      // A point anchor is complete once an invocation gave it a point.
+      const anchored = anchor !== null && (anchor.point === null || point !== null);
 
       return {
-        reference: parts.anchor?.element ?? null,
+        reference: anchor?.element ?? null,
+        point,
         content: parts.content,
-        complete: opener && parts.anchor !== null && parts.content !== null,
+        complete: opener && anchored && parts.content !== null,
       };
     }),
     parent: () => this.#parent?.floating ?? this.layer.scope()?.presentation ?? null,
@@ -175,7 +208,14 @@ export class PopoverContext {
     joinsModalBranch: true,
     presentation: this.floating,
     containsTarget: (target) => {
-      for (const part of [this.#trigger(), this.#anchor(), this.#content()]) {
+      // A point anchor's element, a context-menu area, is outside: a press there closes the menu.
+      let anchor = this.#anchor();
+
+      if (anchor !== null && anchor.point !== null) {
+        anchor = null;
+      }
+
+      for (const part of [this.#trigger(), anchor, this.#content()]) {
         if (part !== null && (target === part.element || part.element.contains(target))) {
           return true;
         }
@@ -209,7 +249,44 @@ export class PopoverContext {
   /** Focus is inside this owner's own registered Content; false without one. */
   readonly contentHasFocus = computed(() => this.#content()?.focusWithin() ?? false);
 
+  /**
+   * The nearest enclosing Popover, except across a branch boundary: a root inside a point anchor of
+   * that Popover but outside its Content takes that Popover's parent instead. Inside its Content the
+   * root nests under it, even when that Content is inside the point anchor. Only the nearest is
+   * decided here: a skipped Popover's own parent already applied this rule from its place.
+   */
+  #resolveParent(): PopoverContext | null {
+    const nearest = inject(PopoverContext, { optional: true, skipSelf: true });
+
+    if (nearest === null) {
+      return null;
+    }
+
+    // Only Popover Content provides its owner's presentation as the scope.
+    if (
+      inject(ɵOrigamiPresentationScope, { optional: true, skipSelf: true }) === nearest.floating
+    ) {
+      return nearest;
+    }
+
+    // Each boundary up from this root's own element, where a Popover co-applied to a point
+    // anchor's host is inside it, so an area on this root's element never hides an outer one.
+    for (
+      let boundary = inject(PopoverBoundary, { optional: true });
+      boundary !== null;
+      boundary = boundary.outer
+    ) {
+      if (boundary.host === nearest.#host) {
+        return nearest.#parent;
+      }
+    }
+
+    return nearest;
+  }
+
   constructor() {
+    popoverByHost.set(this.#host, this);
+
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
 

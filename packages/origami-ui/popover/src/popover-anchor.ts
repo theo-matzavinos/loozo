@@ -64,9 +64,6 @@ export class OrigamiPopoverAnchor implements OrigamiPopoverAnchorOptions {
 
   /** @internal Registers this independent role once Angular has set its inputs; Trigger/Anchor co-location is valid. */
   ngOnInit(): void {
-    this.#context.registerAnchor(
-      { element: this.#element, options: this.#options },
-      this.#destroyRef,
-    );
+    this.#context.registerAnchor({ element: this.#element, point: null }, this.#destroyRef);
   }
 }

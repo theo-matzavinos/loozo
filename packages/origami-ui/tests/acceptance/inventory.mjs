@@ -250,6 +250,7 @@ export const inventory = {
     "OrigamiMenuSubOptions",
     "OrigamiMenuSubTrigger",
     "OrigamiMenuSubTriggerOptions",
+    "OrigamiContextMenuTrigger",
   ],
   combobox: [
     "OrigamiCombobox",

@@ -75,6 +75,7 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
     ["toggle-group", "ɵOrigamiToggleGroupRoot"],
     ["radio-group", "ɵOrigamiRadioGroupRoot"],
     ["toolbar", "ɵOrigamiToolbarControl"],
+    ["popover", "ɵOrigamiPopoverPointAnchor"],
     ["utils", "ɵOrigamiDescribedBy"],
   ]) {
     if (entrypoint === owner) {

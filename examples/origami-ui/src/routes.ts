@@ -276,6 +276,16 @@ export const routes: Routes = [
       import("./fixtures/menubar-deferred.js").then((module) => module.MenubarDeferred),
   },
   {
+    path: "context-menu",
+    loadComponent: () =>
+      import("./fixtures/context-menu-deferred.js").then((module) => module.ContextMenuDeferred),
+  },
+  {
+    path: "context-menu-split",
+    loadComponent: () =>
+      import("./fixtures/context-menu-split.js").then((module) => module.ContextMenuSplitFixture),
+  },
+  {
     path: "menubar-split",
     loadComponent: () =>
       import("./fixtures/menubar-split.js").then((module) => module.MenubarSplitFixture),
