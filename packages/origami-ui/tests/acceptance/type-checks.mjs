@@ -152,6 +152,7 @@ import { OrigamiMeterOptions, type OrigamiMeterState } from '@loozo/origami-ui/m
 import { OrigamiPaginationOptions, OrigamiPaginationItemOptions, type OrigamiPaginationState, type OrigamiPaginationRecord } from '@loozo/origami-ui/pagination';
 import { OrigamiTocLinkOptions, type OrigamiTocState } from '@loozo/origami-ui/toc';
 import * as tocEntry from '@loozo/origami-ui/toc';
+import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, type OrigamiSortHeaderState, type OrigamiSortDescriptor, type OrigamiSortDirection } from '@loozo/origami-ui/sort';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -789,6 +790,47 @@ const tocCurrentString: string = tocState.current();
 void tocEntry.OrigamiTocOptions;
 void tocCurrent;
 void tocCurrentString;
+// Positive: whole Sort factories, with a plain writable sort and computed policy.
+OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal<OrigamiSortDirection>('ascending'), clearable: signal(false), disabled: signal(false)}));
+OrigamiSortOptions.provideFactory(() => ({sort: model<OrigamiSortDescriptor | null>({column: 'name', direction: 'descending'}), start: computed((): OrigamiSortDirection => 'descending'), clearable: computed(() => true), disabled: computed(() => false)}));
+// @ts-expect-error a Sort factory must supply disabled [TS2741]
+OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal<OrigamiSortDirection>('ascending'), clearable: signal(false)}));
+// @ts-expect-error Sort sort is writable: Sort Buttons write it [TS2739]
+OrigamiSortOptions.provideFactory(() => ({sort: computed((): OrigamiSortDescriptor | null => null), start: signal<OrigamiSortDirection>('ascending'), clearable: signal(false), disabled: signal(false)}));
+// @ts-expect-error a Sort direction is ascending or descending, never asc [TS2322]
+OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal('asc'), clearable: signal(false), disabled: signal(false)}));
+OrigamiSortHeaderOptions.provideFactory(() => ({column: computed(() => 'name')}));
+// @ts-expect-error a Sort Header column is a string [TS2322]
+OrigamiSortHeaderOptions.provideFactory(() => ({column: signal(1)}));
+// @ts-expect-error a descriptor's direction is ascending or descending, never asc [TS2322]
+const sortAsc: OrigamiSortDescriptor = {column: 'name', direction: 'asc'};
+declare const sortState: OrigamiSortState;
+// @ts-expect-error Sort State sort is readonly [TS2339]
+sortState.sort.set(null);
+// @ts-expect-error Sort State disabled is readonly [TS2339]
+sortState.disabled.set(true);
+const sortValue: OrigamiSortDescriptor | null = sortState.sort();
+const sortDisabled: boolean = sortState.disabled();
+declare const sortHeaderState: OrigamiSortHeaderState;
+// @ts-expect-error Sort Header State next is readonly [TS2339]
+sortHeaderState.next.set(null);
+// @ts-expect-error Sort Header State direction is readonly [TS2339]
+sortHeaderState.direction.set('ascending');
+const sortDirection: OrigamiSortDirection | null = sortHeaderState.direction();
+// @ts-expect-error an inactive header's direction is null [TS2322]
+const sortDirectionOnly: OrigamiSortDirection = sortHeaderState.direction();
+const sortNext: OrigamiSortDescriptor | null = sortHeaderState.next();
+if (sortNext !== null) {
+  const sortColumn: string = sortNext.column;
+  // @ts-expect-error a descriptor's column is readonly [TS2540]
+  sortNext.column = 'submitted';
+  void sortColumn;
+}
+void sortAsc;
+void sortValue;
+void sortDisabled;
+void sortDirection;
+void sortDirectionOnly;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1287,6 +1329,15 @@ abstract class AbstractStepperTrigger {
 abstract class AbstractTocLink {
   abstract readonly heading: Signal<string>;
 }
+abstract class AbstractSort {
+  abstract readonly sort: WritableSignal<OrigamiSortDescriptor | null>;
+  abstract readonly start: Signal<OrigamiSortDirection>;
+  abstract readonly clearable: Signal<boolean>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractSortHeader {
+  abstract readonly column: Signal<string>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1418,6 +1469,10 @@ export const providers: Provider[] = [
   OrigamiStepperTriggerOptions.provideExisting(() => AbstractStepperTrigger),
   OrigamiTocLinkOptions.provideFactory(() => ({heading: signal('install')})),
   OrigamiTocLinkOptions.provideExisting(() => AbstractTocLink),
+  OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal<OrigamiSortDirection>('descending'), clearable: signal(true), disabled: signal(false)})),
+  OrigamiSortOptions.provideExisting(() => AbstractSort),
+  OrigamiSortHeaderOptions.provideFactory(() => ({column: signal('name')})),
+  OrigamiSortHeaderOptions.provideExisting(() => AbstractSortHeader),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1443,6 +1498,33 @@ assert.deepEqual(
   [2741],
   "MB1's Menu Trigger factory case must fail with TS2741 (missing focusableWhenDisabled)",
 );
+
+// SH1: each Sort declaration negative fails with its intended diagnostic alone, so an unrelated
+// error on the same statement can't stand in for the rejection.
+const sortNegatives = [
+  ["a Sort factory must supply disabled", [2741]],
+  ["Sort sort is writable: Sort Buttons write it", [2739]],
+  ["a Sort direction is ascending or descending, never asc", [2322]],
+  ["a Sort Header column is a string", [2322]],
+  ["a descriptor's direction is ascending or descending, never asc", [2322]],
+  ["Sort State sort is readonly", [2339]],
+  ["Sort State disabled is readonly", [2339]],
+  ["Sort Header State next is readonly", [2339]],
+  ["Sort Header State direction is readonly", [2339]],
+  ["an inactive header's direction is null", [2322]],
+  ["a descriptor's column is readonly", [2540]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (sortNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `SH1's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `SH1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
 
 // Each negative template holds exactly one intended mismatch; a valid control per family
 // proves the same imports/members compile, so a missing package cannot pass as a negative.
@@ -1868,6 +1950,35 @@ import { OrigamiToc, OrigamiTocLink } from "@loozo/origami-ui/toc";
 @Directive({ selector: "a[appTocEntry]", hostDirectives: [OrigamiTocLink] })
 export class AppTocEntry {}`,
     directives: "OrigamiToc, AppTocEntry",
+    members: "",
+  },
+  sort: {
+    imports: `import { OrigamiSort, OrigamiSortHeader, OrigamiSortButton, OrigamiSortState, OrigamiSortHeaderState, type OrigamiSortDescriptor } from "@loozo/origami-ui/sort";`,
+    directives: "OrigamiSort, OrigamiSortHeader, OrigamiSortButton",
+    members: `
+  readonly sort = signal<OrigamiSortDescriptor | null>(null);
+  readonly text = signal("name");
+  readonly key = signal("submitted");
+  readonly maybe = signal<string | undefined>("name");
+  readonly busy = signal(false);
+  sortOutput(value: OrigamiSortDescriptor | null): void { void value; }
+  observeState(state: OrigamiSortState): void { void state; }
+  observeHeader(state: OrigamiSortHeaderState): void { void state; }`,
+  },
+  "sort-header-composer": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiSort, OrigamiSortHeader } from "@loozo/origami-ui/sort";
+@Directive({ selector: "th[appColumn]", hostDirectives: [OrigamiSortHeader] })
+export class AppColumn {}`,
+    directives: "OrigamiSort, AppColumn",
+    members: "",
+  },
+  "sort-header-aliased-composer": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiSort, OrigamiSortHeader } from "@loozo/origami-ui/sort";
+@Directive({ selector: "th[appSortColumn]", hostDirectives: [{ directive: OrigamiSortHeader, inputs: ["column: sortColumn"] }] })
+export class AppSortColumn {}`,
+    directives: "OrigamiSort, AppSortColumn",
     members: "",
   },
   "query-field": {
@@ -3272,6 +3383,72 @@ const templates = [
       span: "OrigamiTocLink",
       message: /Required input 'ogTocLink' from host directive OrigamiTocLink must be exposed/,
       inImports: true,
+    },
+  },
+  {
+    name: "sort-positive",
+    family: "sort",
+    template: `<table ogSort #t="ogSort" [(sort)]="sort" start="descending" clearable [disabled]="busy()" (sortChange)="sortOutput($event)"><thead><tr><th ogSortHeader column="name" #h="ogSortHeader" scope="col"><button ogSortButton (click)="sortOutput(h.state.next()); sortOutput(t.state.sort()); observeState(t.state); observeHeader(h.state)">Name</button></th><th ogSortHeader [column]="key()" #s="ogSortHeader"><a href="?sort={{ s.state.next()?.column }}">Submitted</a></th></tr></thead></table><table ogSort [sort]="null" start="ascending" disabled></table>`,
+  },
+  {
+    name: "sort-column-missing",
+    family: "sort",
+    template: `<table ogSort><thead><tr><th ogSortHeader>Name</th></tr></thead></table>`,
+    expected: {
+      code: -998008,
+      span: "th",
+      message: /Required input 'column' from directive OrigamiSortHeader must be specified/,
+    },
+  },
+  {
+    name: "sort-column-undefined",
+    family: "sort",
+    template: `<table ogSort><thead><tr><th ogSortHeader [column]="maybe()">Name</th></tr></thead></table>`,
+    expected: {
+      code: 2322,
+      span: "column",
+      message: /undefined.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "sort-start-asc",
+    family: "sort",
+    template: `<table ogSort [start]="'asc'"></table>`,
+    expected: {
+      code: 2322,
+      span: "start",
+      message: /'"asc"' is not assignable to type 'OrigamiSortDirection'/,
+    },
+  },
+  {
+    name: "sort-string-model",
+    family: "sort",
+    template: `<table ogSort [(sort)]="text"></table>`,
+    expected: {
+      code: 2322,
+      span: "sort",
+      message: /Type 'string' is not assignable to type 'OrigamiSortDescriptor/,
+    },
+  },
+  {
+    name: "sort-header-composer-unexposed-column",
+    family: "sort-header-composer",
+    template: `<table ogSort><thead><tr><th appColumn>Name</th></tr></thead></table>`,
+    expected: {
+      code: -992019,
+      span: "OrigamiSortHeader",
+      message: /Required input 'column' from host directive OrigamiSortHeader must be exposed/,
+      inImports: true,
+    },
+  },
+  {
+    name: "sort-header-aliased-composer-unbound-column",
+    family: "sort-header-aliased-composer",
+    template: `<table ogSort><thead><tr><th appSortColumn>Name</th></tr></thead></table>`,
+    expected: {
+      code: -998008,
+      span: "th",
+      message: /Required input 'sortColumn' from directive OrigamiSortHeader must be specified/,
     },
   },
   {
