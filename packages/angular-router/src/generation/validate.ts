@@ -900,6 +900,9 @@ export async function validateRoutes(
   // planner's is still that file.
   const generatedKeys = new Set([...generated.keys()].map(key));
   const isGenerated = (file: string) => generatedKeys.has(key(file));
+  // A relative import can reach a project-local node_modules under other capitals, which
+  // TypeScript doesn't mark external; keys use the host's separators.
+  const inDependency = (file: string) => key(file).split(sep).includes("node_modules");
 
   if (sources.filesystem) {
     const diagnostics: ts.Diagnostic[] = [];
@@ -1039,7 +1042,7 @@ export async function validateRoutes(
 
   for (const source of program.getSourceFiles()) {
     if (
-      !source.fileName.includes("/node_modules/") &&
+      !inDependency(source.fileName) &&
       !program.isSourceFileFromExternalLibrary(source) &&
       !program.isSourceFileDefaultLibrary(source)
     ) {
@@ -1047,7 +1050,7 @@ export async function validateRoutes(
     }
   }
 
-  const runtime = new RuntimeGraph(program, host);
+  const runtime = new RuntimeGraph(program, host, inDependency);
   const outside: string[] = [];
 
   // Authored files first, so an authored import is reported at the author's line rather
@@ -1207,7 +1210,7 @@ export async function validateRoutes(
         const id = key(candidate);
         const facadeTarget =
           colocatedFiles.has(basename(id)) &&
-          !id.split(sep).includes("node_modules") &&
+          !inDependency(id) &&
           rootKeys.some((root) => contains(root, id));
 
         if ((facadeTarget || globalTargets.has(id)) && !generatedKeys.has(id)) {
@@ -1234,7 +1237,7 @@ export async function validateRoutes(
         importRule(source, reference, resolve(file));
       }
 
-      if (file && !file.includes("/node_modules/") && !isGenerated(file)) {
+      if (file && !inDependency(file) && !isGenerated(file)) {
         await auditPath(file);
       }
 
