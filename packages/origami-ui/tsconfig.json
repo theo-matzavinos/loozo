@@ -51,7 +51,8 @@
       "@loozo/origami-ui/menubar": ["./menubar/src/public-api.ts"],
       "@loozo/origami-ui/stepper": ["./stepper/src/public-api.ts"],
       "@loozo/origami-ui/toc": ["./toc/src/public-api.ts"],
-      "@loozo/origami-ui/sort": ["./sort/src/public-api.ts"]
+      "@loozo/origami-ui/sort": ["./sort/src/public-api.ts"],
+      "@loozo/origami-ui/fieldset": ["./fieldset/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -98,6 +99,7 @@
     "menubar/src/**/*.ts",
     "stepper/src/**/*.ts",
     "toc/src/**/*.ts",
-    "sort/src/**/*.ts"
+    "sort/src/**/*.ts",
+    "fieldset/src/**/*.ts"
   ]
 }

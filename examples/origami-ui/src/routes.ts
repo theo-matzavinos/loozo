@@ -303,6 +303,16 @@ export const routes: Routes = [
       import("./fixtures/sort-block.js").then((module) => module.SortBlockFixture),
   },
   {
+    path: "fieldset",
+    loadComponent: () =>
+      import("./fixtures/fieldset-deferred.js").then((module) => module.FieldsetDeferred),
+  },
+  {
+    path: "fieldset-split",
+    loadComponent: () =>
+      import("./fixtures/fieldset-split.js").then((module) => module.FieldsetSplitFixture),
+  },
+  {
     path: "toast-speech",
     loadComponent: () =>
       import("./fixtures/toast-speech.js").then((module) => module.ToastSpeechFixture),

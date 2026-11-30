@@ -36,6 +36,7 @@ import { Workload as Menubar } from "./menubar";
 import { Workload as Stepper } from "./stepper";
 import { Workload as Toc } from "./toc";
 import { Workload as Sort } from "./sort";
+import { Workload as Fieldset } from "./fieldset";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -79,6 +80,7 @@ import { Workload as Utils } from "./utils";
     Stepper,
     Toc,
     Sort,
+    Fieldset,
     Utils,
   ],
   template: `
@@ -119,6 +121,7 @@ import { Workload as Utils } from "./utils";
     <bench-stepper />
     <bench-toc />
     <bench-sort />
+    <bench-fieldset />
     <bench-utils />
   `,
 })

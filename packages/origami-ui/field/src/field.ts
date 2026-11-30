@@ -191,9 +191,9 @@ export class OrigamiFieldState {
  * every `ogFieldDescription`, then every mounted `ogFieldError`. It exposes the Signal Forms state of
  * its control's `[formField]` as `state`, with `errorsShown` for gating error messages.
  *
- * The root has no inputs, no Options and no role; for a set of Fields use your own
- * `<fieldset>` and `<legend>`. It binds empty `data-invalid` while errors are shown,
- * `data-disabled` while the field is disabled and `data-required` while it is required.
+ * The root has no inputs, no Options and no role; to group a set of Fields under a name, put
+ * them in a Fieldset (`@loozo/origami-ui/fieldset`). It binds empty `data-invalid` while errors
+ * are shown, `data-disabled` while the field is disabled and `data-required` while it is required.
  * Parts and controls join the nearest Field; one control per Field, and a second control is
  * reported through Angular's `ErrorHandler` and ignored.
  *

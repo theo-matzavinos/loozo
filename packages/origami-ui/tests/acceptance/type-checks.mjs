@@ -157,6 +157,8 @@ import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
 import { OrigamiStepperOptions, OrigamiStepperStepOptions, OrigamiStepperTriggerOptions, type OrigamiStepperState, type OrigamiStepperStepState } from '@loozo/origami-ui/stepper';
+import { OrigamiFieldsetOptions, OrigamiFieldsetLegendOptions, OrigamiFieldsetDescriptionOptions, OrigamiFieldsetErrorOptions, type OrigamiFieldsetState } from '@loozo/origami-ui/fieldset';
+import type { ValidationError } from '@angular/forms/signals';
 import { form, type FieldTree } from '@angular/forms/signals';
 declare const contentState: OrigamiPopoverContentState;
 // @ts-expect-error Content State has no public Presence phase alias
@@ -831,6 +833,35 @@ void sortValue;
 void sortDisabled;
 void sortDirection;
 void sortDirectionOnly;
+// Positive: whole Fieldset factories with plain and computed signals; the root's field takes a declared tree and an inferred branch.
+interface FieldsetAddress { street: string; city: string }
+declare const declaredAddress: FieldTree<FieldsetAddress>;
+const fieldsetForm = form(signal({address: {street: '', city: ''}, newsletter: false}));
+OrigamiFieldsetOptions.provideFactory(() => ({field: signal<FieldTree<unknown> | undefined>(declaredAddress)}));
+OrigamiFieldsetOptions.provideFactory(() => ({field: computed(() => fieldsetForm.address)}));
+OrigamiFieldsetOptions.provideFactory(() => ({field: signal(undefined)}));
+OrigamiFieldsetLegendOptions.provideFactory(() => ({id: signal('billing-legend')}));
+OrigamiFieldsetDescriptionOptions.provideFactory(() => ({id: computed(() => 'billing-hint')}));
+OrigamiFieldsetErrorOptions.provideFactory(() => ({id: signal('billing-error')}));
+// @ts-expect-error a Fieldset factory must supply field [TS2741]
+OrigamiFieldsetOptions.provideFactory(() => ({}));
+// @ts-expect-error a Fieldset field is a Signal Forms tree, not a value [TS2322]
+OrigamiFieldsetOptions.provideFactory(() => ({field: signal({street: ''})}));
+// @ts-expect-error a Legend factory must supply id [TS2741]
+OrigamiFieldsetLegendOptions.provideFactory(() => ({}));
+// @ts-expect-error an Error ID is a string [TS2322]
+OrigamiFieldsetErrorOptions.provideFactory(() => ({id: signal(1)}));
+declare const fieldsetState: OrigamiFieldsetState;
+// @ts-expect-error Fieldset State errorsShown is readonly [TS2339]
+fieldsetState.errorsShown.set(true);
+// @ts-expect-error Fieldset State has no required signal [TS2339]
+void fieldsetState.required;
+const fieldsetDisabled: boolean = fieldsetState.disabled();
+const fieldsetTouched: boolean = fieldsetState.touched();
+const fieldsetErrors: readonly ValidationError[] = fieldsetState.errors();
+void fieldsetDisabled;
+void fieldsetTouched;
+void fieldsetErrors;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1338,6 +1369,9 @@ abstract class AbstractSort {
 abstract class AbstractSortHeader {
   abstract readonly column: Signal<string>;
 }
+abstract class AbstractFieldset {
+  abstract readonly field: Signal<FieldTree<unknown> | undefined>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1473,6 +1507,10 @@ export const providers: Provider[] = [
   OrigamiSortOptions.provideExisting(() => AbstractSort),
   OrigamiSortHeaderOptions.provideFactory(() => ({column: signal('name')})),
   OrigamiSortHeaderOptions.provideExisting(() => AbstractSortHeader),
+  OrigamiFieldsetOptions.provideExisting(() => AbstractFieldset),
+  OrigamiFieldsetLegendOptions.provideExisting(() => AbstractIdentity),
+  OrigamiFieldsetDescriptionOptions.provideExisting(() => AbstractIdentity),
+  OrigamiFieldsetErrorOptions.provideExisting(() => AbstractIdentity),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1980,6 +2018,19 @@ import { OrigamiSort, OrigamiSortHeader } from "@loozo/origami-ui/sort";
 export class AppSortColumn {}`,
     directives: "OrigamiSort, AppSortColumn",
     members: "",
+  },
+  fieldset: {
+    imports: `import { FormField, form, validate } from "@angular/forms/signals";
+import { OrigamiFieldset, OrigamiFieldsetLegend, OrigamiFieldsetDescription, OrigamiFieldsetError, OrigamiFieldsetState } from "@loozo/origami-ui/fieldset";`,
+    directives:
+      "FormField, OrigamiFieldset, OrigamiFieldsetLegend, OrigamiFieldsetDescription, OrigamiFieldsetError",
+    members: `
+  readonly model = signal({ address: { street: "", city: "" }, newsletter: false });
+  readonly checkout = form(this.model, (path) => { validate(path.address, () => null); });
+  readonly plain = signal({ street: "" });
+  booleanOutput(value: boolean): void { void value; }
+  numberOutput(value: number): void { void value; }
+  observeState(state: OrigamiFieldsetState): void { void state; }`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -3159,6 +3210,41 @@ const templates = [
       code: 2345,
       span: "value",
       message: /string \| null.*not assignable to parameter of type 'number'/s,
+    },
+  },
+  {
+    name: "fieldset-positive",
+    family: "fieldset",
+    template: `<form><fieldset ogFieldset #address="ogFieldset" [field]="checkout.address" aria-labelledby="external"><div ogFieldsetLegend id="billing-legend">Billing</div><p ogFieldsetDescription [id]="'billing-hint'">Hint</p><input [formField]="checkout.address.street" />@if (address.state.errorsShown()) {<p ogFieldsetError>{{ address.state.errors()[0]?.message }}</p>}<button type="button" (click)="booleanOutput(address.state.disabled()); booleanOutput(address.state.touched()); observeState(address.state)">Check</button></fieldset><fieldset ogFieldset [field]="checkout"></fieldset><fieldset ogFieldset></fieldset></form>`,
+  },
+  {
+    name: "fieldset-root-on-div",
+    family: "fieldset",
+    template: `<div ogFieldset #group="ogFieldset"></div>`,
+    expected: {
+      code: -998003,
+      span: "ogFieldset",
+      message: /No directive found with exportAs 'ogFieldset'/,
+    },
+  },
+  {
+    name: "fieldset-field-not-a-tree",
+    family: "fieldset",
+    template: `<fieldset ogFieldset [field]="plain()"></fieldset>`,
+    expected: {
+      code: 2322,
+      span: "field",
+      message: /not assignable to type 'FieldTree<unknown>/s,
+    },
+  },
+  {
+    name: "fieldset-state-typed",
+    family: "fieldset",
+    template: `<fieldset ogFieldset #group="ogFieldset" (click)="numberOutput(group.state.errorsShown())"></fieldset>`,
+    expected: {
+      code: 2345,
+      span: "errorsShown",
+      message: /boolean.*not assignable to parameter of type 'number'/s,
     },
   },
   {
