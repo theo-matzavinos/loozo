@@ -78,6 +78,7 @@ for (const directory of [
   "toc/src",
   "sort/src",
   "fieldset/src",
+  "checkbox-group/src",
 ]) {
   await collect(directory);
 }
@@ -404,6 +405,15 @@ const directiveDefaults = {
   "OrigamiFieldsetLegend.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldsetDescription.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldsetError.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiCheckboxGroup.value": ["empty array", /empty|\[\]/i],
+  "OrigamiCheckboxGroup.disabled": ["false", /\bfalse\b/i],
+  "OrigamiCheckboxGroupItem.value": ["required", /required/i],
+  "OrigamiCheckboxGroupItem.disabled": ["false", /\bfalse\b/i],
+  "OrigamiCheckboxGroupItem.focusableWhenDisabled": ["false", /\bfalse\b/i],
+  "OrigamiCheckboxGroupItem.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiCheckboxGroupParent.disabled": ["false", /\bfalse\b/i],
+  "OrigamiCheckboxGroupParent.focusableWhenDisabled": ["false", /\bfalse\b/i],
+  "OrigamiCheckboxGroupParent.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiScrollAreaScrollbar.orientation": ["vertical", /"vertical"/],
   "OrigamiCombobox.value": ["null", /\bnull\b/i],
   "OrigamiCombobox.query": ["empty string", /""|empty/i],

@@ -1,1 +1,6 @@
-export { OrigamiCheckbox, OrigamiCheckboxOptions, OrigamiCheckboxState } from "./checkbox";
+export {
+  OrigamiCheckbox,
+  OrigamiCheckboxOptions,
+  OrigamiCheckboxState,
+  ɵOrigamiCheckboxPart,
+} from "./checkbox";

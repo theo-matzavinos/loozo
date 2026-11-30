@@ -18,6 +18,8 @@ const fixtures = [
   "server-roving",
   "server-opener",
   "stepper-server",
+  "checkbox-group-server",
+  "checkbox-group-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -74,13 +76,22 @@ async function fixture(name) {
 
 await load("@angular/compiler");
 
-const { ErrorHandler } = await load("@angular/core");
-const { bootstrapApplication } = await load("@angular/platform-browser");
+const { ErrorHandler, isDevMode } = await load("@angular/core");
+const {
+  bootstrapApplication,
+  provideClientHydration,
+  withEventReplay,
+  withNoIncrementalHydration,
+} = await load("@angular/platform-browser");
 const { renderApplication, provideServerRendering, BEFORE_APP_SERIALIZED } = await load(
   "@angular/platform-server",
 );
 
-async function render(component, selector, providers) {
+/**
+ * `hydration` creates its providers inside the render, once `renderApplication` has set
+ * `ngServerMode`, which Angular's hydration features read when they are created.
+ */
+async function render(component, selector, providers, hydration = () => []) {
   const errors = [];
   const html = await renderApplication(
     (context) =>
@@ -91,6 +102,7 @@ async function render(component, selector, providers) {
             provideServerRendering(),
             { provide: ErrorHandler, useValue: { handleError: (error) => errors.push(error) } },
             ...providers,
+            ...hydration(),
           ],
         },
         context,
@@ -381,3 +393,105 @@ for (const value of ["two", "three", "four"]) {
 console.log(
   "SP2: server Steps sorted by DOM order over registration order; later Triggers named their Steps; static and absent label fallbacks.",
 );
+
+// CG1: with the consumers' eager and incremental hydration providers, in development mode, where
+// Angular checks for NG0100: a Parent rendered before a `@for` of members inside a Field, and one
+// rendered before Olive with Mushroom in a later child component, are complete in server HTML,
+// though every member registers after the Parent's first binding pass. The browser fixture renders
+// without a single ErrorHandler call too.
+assert.equal(isDevMode(), true);
+
+const { ServerCheckboxGroupConsumer } = await fixture("checkbox-group-server");
+const { CheckboxGroupDeferred } = await fixture("checkbox-group-deferred");
+const { CheckboxGroupFixture } = await fixture("checkbox-group");
+// Each route's own component: the eager routes render the fixture, the incremental ones its
+// `@defer (hydrate on interaction)` wrapper.
+const hydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    CheckboxGroupFixture,
+    "acceptance-checkbox-group-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    CheckboxGroupDeferred,
+    "acceptance-checkbox-group-deferred",
+  ],
+];
+
+for (const [hydration, providers, browserComponent, browserSelector] of hydrations) {
+  const group = await render(
+    ServerCheckboxGroupConsumer,
+    "server-checkbox-group-app",
+    [],
+    providers,
+  );
+
+  assert.deepEqual(group.errors, [], `${hydration}: no ErrorHandler call`);
+
+  const menu = attributesOf(group.html, "server-menu");
+  const label = attributesOf(group.html, "server-menu-label");
+  const description = attributesOf(group.html, "server-menu-description");
+  const parent = attributesOf(group.html, "server-menu-parent");
+  const members = {};
+
+  for (const value of ["olive", "mushroom", "pepper"]) {
+    members[value] = attributesOf(group.html, `server-menu-${value}`);
+    assert.match(members[value].get("id"), /^og-checkbox-group-item-s\d+$/);
+    assert.equal(members[value].get("role"), "checkbox");
+    assert.equal(members[value].get("type"), "button");
+    assert.equal(members[value].has("aria-describedby"), false, `${value} has no description`);
+  }
+
+  assert.equal(menu.get("role"), "group");
+  assert.equal(menu.get("aria-labelledby"), label.get("id"));
+  assert.equal(menu.get("aria-describedby"), description.get("id"));
+
+  for (const name of ["aria-invalid", "aria-required", "aria-readonly", "data-disabled"]) {
+    assert.equal(menu.has(name), false, `the root binds no ${name}`);
+  }
+
+  assert.equal(label.has("for"), false, "a group's Label names no member");
+  assert.equal(parent.get("role"), "checkbox");
+  assert.match(parent.get("id"), /^og-checkbox-group-parent-s\d+$/);
+  assert.equal(parent.get("aria-checked"), "mixed");
+  assert.equal(parent.get("data-mixed"), "");
+  assert.equal(parent.has("data-checked"), false);
+  assert.equal(parent.has("disabled"), false);
+  assert.equal(
+    parent.get("aria-controls"),
+    `${members.olive.get("id")} ${members.mushroom.get("id")} ${members.pepper.get("id")}`,
+  );
+  assert.equal(members.olive.get("aria-checked"), "true");
+  assert.equal(members.olive.get("data-checked"), "");
+  assert.equal(members.mushroom.get("aria-checked"), "false");
+  assert.equal(members.pepper.get("aria-checked"), "false");
+  assert.equal(members.pepper.get("disabled"), "");
+  assert.equal(members.pepper.get("aria-disabled"), "true");
+  assert.equal(members.pepper.get("data-disabled"), "");
+
+  const laterParent = attributesOf(group.html, "server-later-parent");
+  const olive = attributesOf(group.html, "server-later-olive");
+  const mushroom = attributesOf(group.html, "server-later-mushroom");
+
+  assert.notEqual(olive.get("id"), mushroom.get("id"));
+  assert.equal(laterParent.get("aria-checked"), "mixed");
+  assert.equal(laterParent.has("disabled"), false);
+  assert.equal(laterParent.get("aria-controls"), `${olive.get("id")} ${mushroom.get("id")}`);
+  assert.equal(olive.get("aria-checked"), "true");
+  assert.equal(mushroom.get("aria-checked"), "false");
+
+  const browserFixture = await render(browserComponent, browserSelector, [], providers);
+
+  assert.deepEqual(browserFixture.errors, [], `${hydration}: the browser fixture handled no error`);
+  assert.equal(
+    attributesOf(browserFixture.html, "toppings-parent").get("aria-checked"),
+    "mixed",
+    `${hydration}: the browser fixture's content is in the server HTML`,
+  );
+  console.log(
+    `CG1 ${hydration}: server Parents complete over a later @for and a later child component; the root carries only role and the Field's IDs; zero ErrorHandler calls.`,
+  );
+}

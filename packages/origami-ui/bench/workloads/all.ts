@@ -37,6 +37,7 @@ import { Workload as Stepper } from "./stepper";
 import { Workload as Toc } from "./toc";
 import { Workload as Sort } from "./sort";
 import { Workload as Fieldset } from "./fieldset";
+import { Workload as CheckboxGroup } from "./checkbox-group";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -81,6 +82,7 @@ import { Workload as Utils } from "./utils";
     Toc,
     Sort,
     Fieldset,
+    CheckboxGroup,
     Utils,
   ],
   template: `
@@ -122,6 +124,7 @@ import { Workload as Utils } from "./utils";
     <bench-toc />
     <bench-sort />
     <bench-fieldset />
+    <bench-checkbox-group />
     <bench-utils />
   `,
 })
