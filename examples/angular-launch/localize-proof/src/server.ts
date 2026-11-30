@@ -62,6 +62,12 @@ export const reqHandler = createNodeRequestHandler(async (request, response) => 
     const rpc = await handleRequest(web, { allowedHosts });
 
     if (rpc) {
+      // The browser is still uploading the body Launch refused: close, or it waits for the
+      // keep-alive timeout to see the 413.
+      if (rpc.status === 413) {
+        response.setHeader("connection", "close");
+      }
+
       await writeResponseToNodeResponse(rpc, response);
 
       return;

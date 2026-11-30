@@ -24,7 +24,16 @@ export const stats = {
   channelCleanupsAfterClose: 0,
   // Test-only: every filter todos.filter was asked for, in order.
   filterInputs: [] as string[],
+  uploadCalls: 0,
+  // Test-only: handleRequest's replies by status, so a refusal is counted even when the
+  // client never sees it.
+  rpcReplies: {} as Record<string, number>,
 };
+
+// Counts one of handleRequest's replies.
+export function countReply(status: number): void {
+  stats.rpcReplies[status] = (stats.rpcReplies[status] ?? 0) + 1;
+}
 
 // Called whenever a user's todos change, for the live list.
 const listeners = new Map<string, Set<() => void>>();
@@ -42,6 +51,23 @@ interface Todo {
 }
 
 const rows = new Map<string, Todo[]>();
+
+export interface StoredFile {
+  readonly name: string;
+  readonly type: string;
+  readonly size: number;
+  readonly lastModified: number;
+  readonly sha256: string;
+}
+
+export interface Upload {
+  readonly label: string;
+  // Whether the procedure middleware saw every file as a File.
+  readonly middlewareSawFiles: boolean;
+  readonly files: readonly StoredFile[];
+}
+
+const uploads = new Map<string, Upload>();
 
 function todosForUser(user: string): Todo[] {
   let todos = rows.get(user);
@@ -153,6 +179,15 @@ export const db = {
       changed(user);
 
       return true;
+    },
+  },
+  uploads: {
+    // Keeps only what it reports about each file, and only the user's last upload.
+    async saveForUser(user: string, upload: Upload): Promise<Upload> {
+      stats.uploadCalls += 1;
+      uploads.set(user, upload);
+
+      return upload;
     },
   },
 };

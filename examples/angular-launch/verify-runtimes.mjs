@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
+import { verifyUploads } from "./verify-uploads.mjs";
 
 // Runs the platform-neutral build (`ng run todos:build:neutral`) on Deno, in its default and
 // upcoming abort modes, and on Cloudflare's workerd through `wrangler dev`, and drives each in
@@ -587,6 +588,9 @@ async function verify(runtime, base, browser, checks) {
 
   assert.deepEqual(errors, []);
   await context.close();
+
+  // workerd under wrangler dev may drop the 413 frame of a body without a declared length.
+  await verifyUploads({ base, browser, stats, checks, frameWithoutLength: runtime.deno });
 }
 
 const report = {};

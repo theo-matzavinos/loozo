@@ -12,7 +12,13 @@ import {
   type StreamCallOptions,
 } from "./client.js";
 import { connect, type Opener } from "./connect.js";
-import { serializeJson } from "./json.js";
+import {
+  fileMetadata,
+  nativeFile,
+  serializeJson,
+  type FileMetadata,
+  type FilePath,
+} from "./json.js";
 import { recognizedOutcome } from "./outcomes.js";
 import { REDIRECT_TRANSLATOR, type TranslateRedirect } from "./redirect-translation.js";
 import { openStream } from "./stream.js";
@@ -27,6 +33,48 @@ export interface ClientMethod {
 }
 
 const errorOwners = new WeakMap<object, { group: string; method: string }>();
+
+/**
+ * A mutation's request body: the JSON envelope `{ input }` as for any call, or, when the
+ * input holds files, a multipart form: an `envelope` part `{ input, files }`, each file's
+ * place `null` in `input` and its path (relative to `input`) and metadata in `files`, then
+ * one `file` part per file, in walk order. The part's own file name is a constant, since
+ * hosts rewrite or refuse some names; the envelope carries the real one. Each part is a base
+ * `File` cut from the native bytes with the native metadata ({@link nativeFile}), so no
+ * getter the caller's `File` defines runs while `FormData` builds it.
+ */
+function mutationBody(input: unknown): unknown {
+  const parts: File[] = [];
+  const files: (FileMetadata & { readonly path: FilePath })[] = [];
+  const envelope = serializeJson(
+    { input },
+    {
+      file(file, path) {
+        const metadata = fileMetadata(file);
+
+        parts.push(nativeFile(file, { ...metadata, name: "blob" }));
+        // The walk starts at the envelope: drop its "input" segment.
+        files.push({ path: path.slice(1), ...metadata });
+
+        return null;
+      },
+    },
+  );
+
+  if (files.length === 0) {
+    return JSON.parse(envelope);
+  }
+
+  const form = new FormData();
+
+  form.append("envelope", serializeJson({ input: JSON.parse(envelope).input, files }));
+
+  for (const part of parts) {
+    form.append("file", part, "blob");
+  }
+
+  return form;
+}
 
 function call(
   http: HttpClient,
@@ -61,16 +109,20 @@ function call(
       return;
     }
 
-    const envelope: unknown = JSON.parse(serializeJson({ input }));
+    let body: unknown;
+
+    // Only a mutation takes files: elsewhere a `File` isn't strict JSON, a local TypeError.
+    if (method.kind === "mutation") {
+      body = mutationBody(input);
+      transferCache = false;
+    } else {
+      body = JSON.parse(serializeJson({ input }));
+    }
 
     signal?.addEventListener("abort", abort, { once: true });
 
-    if (method.kind === "mutation") {
-      transferCache = false;
-    }
-
     subscription = http
-      .post<unknown>(`/_rpc/${group}/${method.name}`, envelope, {
+      .post<unknown>(`/_rpc/${group}/${method.name}`, body, {
         context: new HttpContext().set(RPC_CALL, true),
         transferCache,
       })

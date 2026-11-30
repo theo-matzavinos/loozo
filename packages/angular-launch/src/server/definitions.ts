@@ -182,6 +182,46 @@ type JsonContract<Value> = 0 extends 1 & Value
     ? unknown
     : never;
 type InputContract<Input> = Input extends Schema ? JsonContract<InputOf<Input>> : unknown;
+/**
+ * The shape a mutation input may have: {@link JsonShape}, with `File` leaves.
+ *
+ * @remarks
+ * A leaf is kept only when its type is exactly `File`, tested per union member, so
+ * `File | null` and `(File | string)[]` pass while `Blob`, `File & { checksum: string }` or a
+ * subclass with its own members don't: the wire carries a file's bytes, `name`, `type` and
+ * `lastModified` only. An object member's shape also refuses the `File` members it doesn't
+ * declare ({@link NotAFile}), so a refused `File` subtype can't pass as a plain object member
+ * of its union, such as `(File & { checksum: string }) | { checksum: string }`. The check is
+ * structural and catches common cases only: other unions can still hold a subtype, which is
+ * why declaring one is unsupported (SPEC §Validation).
+ */
+type FileInputShape<Value> = Value extends File
+  ? [File] extends [Value]
+    ? Value
+    : never
+  : Value extends null | boolean | number | string
+    ? Value
+    : Value extends (...args: never[]) => unknown
+      ? never
+      : Value extends readonly (infer Element)[]
+        ? readonly FileInputShape<Element>[]
+        : Value extends object
+          ? {
+              readonly [Key in keyof Value]-?: Key extends string | number
+                ? FileInputShape<Value[Key]>
+                : never;
+            } & NotAFile<Value>
+          : never;
+/** The `File` members an object type doesn't declare, which its values mustn't have. */
+type NotAFile<Value> = { readonly [Key in Exclude<keyof File, keyof Value>]?: never };
+type FileInputContract<Value> = 0 extends 1 & Value
+  ? never
+  : [Value] extends [FileInputShape<Value>]
+    ? unknown
+    : never;
+type MutationInputContract<Input> = Input extends Schema
+  ? FileInputContract<InputOf<Input>>
+  : unknown;
 type MessageContract<Message> = Message extends Schema ? JsonContract<InputOf<Message>> : never;
 type ErrorContract<Definitions extends ErrorDefinitions> = {
   readonly [Code in keyof Definitions]: Code extends FrameworkCode | "__proto__"
@@ -483,7 +523,8 @@ export interface Procedure<
 }
 
 /**
- * The options the `query` and `mutation` builders take.
+ * The options the `query` builder takes, and those `stream` and `channel` build on; a
+ * `mutation` takes {@link MutationOptions}.
  *
  * @remarks
  * Write them inline in the call; generation reads them statically.
@@ -522,6 +563,38 @@ export interface ProcedureOptions<
       readonly errors: ErrorFactories<Errors>;
     },
   ) => Output & JsonResult<NoInfer<Output>>;
+}
+
+/**
+ * The options the `mutation` builder takes: those of `query`, with an input whose caller
+ * type may hold `File` values anywhere: top-level, nested or in arrays.
+ *
+ * @remarks
+ * A leaf must be exactly `File`; a `Blob` isn't one. Declaring a `File` subtype (a `File`
+ * with members of its own, such as `File & { checksum: string }` or a subclass) anywhere in
+ * the input is unsupported: a file crosses the wire as its bytes, `name`, `type` and
+ * `lastModified` only and always arrives as a base `File`, and the type check catches common
+ * cases only. The input schema checks each file like any other value (`instanceof File`,
+ * size, type): `name`, `type` and `lastModified` are the caller's claims.
+ *
+ * @typeParam ContextValue - The context the declaring route's stages build.
+ * @typeParam Input - The input schema, or `undefined` without input.
+ * @typeParam Use - The procedure's middleware.
+ * @typeParam Output - The handler's return type.
+ * @typeParam Errors - The declared errors.
+ */
+export interface MutationOptions<
+  ContextValue,
+  Input,
+  Use extends readonly AnyMiddleware[],
+  Output,
+  Errors extends ErrorDefinitions,
+> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors>, "input"> {
+  /**
+   * The schema the server validates the input with; omit it for a procedure without input.
+   * Its caller type may hold `File` values.
+   */
+  readonly input?: Input & MutationInputContract<NoInfer<Input>>;
 }
 
 /**
@@ -647,7 +720,12 @@ export interface ProcedureBuilder<ContextValue> {
    * Defines a procedure that writes data.
    *
    * @remarks
-   * Takes the same options as `query`, and its handler receives the same arguments.
+   * Takes the same options as `query` ({@link MutationOptions}), and its handler receives
+   * the same arguments. Its input may also hold `File` values, anywhere: the generated
+   * client sends such a call as a multipart form, and the schema, procedure middleware and
+   * handler receive each as the runtime's own `File`, with its bytes, `name`, `type` and
+   * `lastModified`, which are the caller's claims. The whole request body counts toward
+   * `HandleOptions.maxBodyBytes`.
    *
    * Mutations never use the HTTP transfer cache. During server rendering they fail with
    * `FORBIDDEN` before any stage, middleware, validation or the handler runs.
@@ -676,7 +754,7 @@ export interface ProcedureBuilder<ContextValue> {
     Output = unknown,
     const Errors extends ErrorDefinitions = {},
   >(
-    options: ProcedureOptions<ContextValue, Input, Use, Output, Errors>,
+    options: MutationOptions<ContextValue, Input, Use, Output, Errors>,
   ) => Procedure<Input, Output, "mutation", Errors>;
   /**
    * Defines a procedure that sends values while it runs: a stream.

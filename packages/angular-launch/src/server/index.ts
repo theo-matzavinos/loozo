@@ -12,6 +12,7 @@ export type {
   MiddlewareDefinition,
   MiddlewareArgs,
   MiddlewareResult,
+  MutationOptions,
   OutputOf,
   Procedure,
   ProcedureBuilder,

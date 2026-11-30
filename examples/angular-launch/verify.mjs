@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { spawn, spawnSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { verifyRemembered } from "./verify-remembered.mjs";
+import { verifyCrossSiteForm, verifyUploads } from "./verify-uploads.mjs";
 
 const require = createRequire(
   new URL("../../packages/angular-launch/package.json", import.meta.url),
@@ -512,7 +513,12 @@ try {
   page.on("request", (request) => {
     if (request.url().includes("/_rpc/")) {
       assert.equal("x-loozo-launch-scope" in request.headers(), false);
-      requests.push({ method: request.method(), url: request.url(), body: request.postData() });
+      requests.push({
+        method: request.method(),
+        url: request.url(),
+        contentType: request.headers()["content-type"],
+        body: request.postData(),
+      });
     }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -725,6 +731,12 @@ try {
   assert.equal(await page.locator("#todo-title").inputValue(), "");
   // The add invalidates nothing itself: config.ts's MutationCache reads the list again.
   assert.deepEqual(rpcPaths(requests.slice(mark)), ["/_rpc/todos/add", "/_rpc/todos/list"]);
+
+  // A mutation without files keeps the JSON wire, byte for byte.
+  const addSent = requests[mark];
+
+  assert.equal(addSent.contentType, "application/json");
+  assert.equal(addSent.body, '{"input":{"title":"  Alice browser todo  "}}');
 
   const added = todoRow(page, "Alice browser todo");
   const addedId = await added.getAttribute("data-todo-id");
@@ -1614,6 +1626,16 @@ try {
   } finally {
     prerenderServer.server.kill();
   }
+
+  await verifyUploads({
+    base,
+    browser,
+    stats,
+    checks,
+    refusalWithin: 2_000,
+    frameWithoutLength: true,
+  });
+  await verifyCrossSiteForm({ base, browser, stats, checks });
 
   // Prerendering a page whose only RPC is an injectQuery that needs a user fails the build.
   const signedIn = spawnSync("pnpm", ["exec", "ng", "run", "todos:build:prerender-signed-in"], {

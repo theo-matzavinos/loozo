@@ -20,6 +20,10 @@ _Avoid_: persisted param, hydrated param, saved search
 The `SearchStorage` the router reads and writes remembered values through. Browser storage is built in; a cookie adapter makes the server's first render use the values.
 _Avoid_: persistence backend, store
 
+**File input**:
+A standard `File` value inside a mutation's input, sent in the request body and validated by the input schema.
+_Avoid_: attachment (Estia's product word), upload field
+
 **Query**:
 The full text of a query field or SearchBar, such as `report status:submitted by:@me`. The consumer parses it; Origami and fold never do.
 _Avoid_: search, search string (a search key is a router URL concept)

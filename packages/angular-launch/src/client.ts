@@ -95,7 +95,7 @@ export interface ErrorMetadata {
 }
 
 /**
- * The four error codes Launch itself returns, with their HTTP status and public message.
+ * The five error codes Launch itself returns, with their HTTP status and public message.
  *
  * @remarks
  * - `INVALID_INPUT` (400): the request or its input failed validation. Its data is
@@ -104,6 +104,8 @@ export interface ErrorMetadata {
  *   proven to come from the app's own origin, or a mutation was called during server
  *   rendering.
  * - `RPC_NOT_FOUND` (404): no procedure exists at the requested path.
+ * - `PAYLOAD_TOO_LARGE` (413): the request body was larger than the server's
+ *   `maxBodyBytes`, refused before any stage ran.
  * - `INTERNAL` (500): anything else. Details go to the server log, never to the client.
  *
  * The other codes have `null` data. These codes are reserved: procedures can't declare
@@ -113,6 +115,7 @@ export const frameworkFailures = {
   INVALID_INPUT: { status: 400, message: "Invalid RPC input" },
   FORBIDDEN: { status: 403, message: "RPC forbidden" },
   RPC_NOT_FOUND: { status: 404, message: "RPC not found" },
+  PAYLOAD_TOO_LARGE: { status: 413, message: "RPC payload too large" },
   INTERNAL: { status: 500, message: "Internal server error" },
 } as const;
 
