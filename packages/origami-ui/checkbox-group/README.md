@@ -113,6 +113,7 @@ Each part has an Options token, `OrigamiCheckboxGroupOptions`, `OrigamiCheckboxG
 - Don't add `ogCheckbox` or another button primitive to a member's or the parent's button.
 - Don't put `ogCheckboxGroup` on a member's or the parent's own element: their `value` and `disabled` inputs would bind both. A nested group goes inside an element of its own.
 - Don't put `ogFieldset` on the group's element; a Checkbox group is one control, so it takes its name from a Field Label. A group nested in another group's non-member element is independent.
+- Don't put `ogCheckboxGroup` on an element where another Origami part writes `aria-labelledby`, such as a [Collapsible](../collapsible/README.md) Panel or a [Tabs](../tabs/README.md) Panel: both write the group's name and the last one wins. Put the group inside that part's element.
 
 ## Server rendering and hydration
 
