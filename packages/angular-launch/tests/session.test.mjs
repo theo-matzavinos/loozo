@@ -500,7 +500,7 @@ test("warm genuine aliases, lookalike/ambient factories, underlying router redir
         .replace("read:query(", "read:fake(")
         .replace("import {schema}", "import {query as fake} from '../../fake';import {schema}"),
     );
-    await rejectsUnchanged(root, session, /callback's query, mutation, stream or channel/);
+    await rejectsUnchanged(root, session, /callback's query, mutation, stream, channel or file/);
     await put(root, "src/routes/left/route.ts", route);
     await session.generate();
     await put(

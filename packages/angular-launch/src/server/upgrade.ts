@@ -1,4 +1,3 @@
-import { parseJson } from "../json.js";
 import { createChannelSocket, type ChannelSocket } from "./channel-socket.js";
 import type { ApplicationBinding } from "./application.js";
 import {
@@ -10,12 +9,12 @@ import {
   hostRefusal,
   invalidInput,
   response,
-  responseHeaders,
   type HandleOptions,
   type Reply,
 } from "./dispatch.js";
 import { failureFrame, settleStopped, type StreamStart } from "./event-stream.js";
 import { callSettlement, holdCall } from "./hold-call.js";
+import { queryEnvelope } from "./query-envelope.js";
 import { createResponseEffects, type ResponseEffects } from "./response-effects.js";
 
 /**
@@ -40,23 +39,16 @@ export interface Upgrade {
   readonly accept: (socket: WebSocket) => void;
 }
 
-/** The `{ input }` envelope a channel's query carries, or `undefined` when it's malformed. */
-function queryEnvelope(url: URL): { readonly input: unknown } | undefined {
-  const entries = [...url.searchParams];
-
-  if (entries.length !== 1 || entries[0][0] !== "input") {
-    return undefined;
-  }
-
-  try {
-    return { input: parseJson(entries[0][1]) };
-  } catch {
-    return undefined;
-  }
-}
-
+// The `101` carries exactly the call's headers and cookies: it has no body, so none of Launch's
+// HTTP response policy applies to it.
 function upgrade(effects: ResponseEffects, accept: (socket: WebSocket) => void): Upgrade {
-  return { headers: responseHeaders({}, effects), accept };
+  const headers = new Headers(effects.headers);
+
+  for (const cookie of effects.cookies) {
+    headers.append("set-cookie", cookie);
+  }
+
+  return { headers, accept };
 }
 
 // A call that failed before it started still upgrades, so the client sees its frame. The socket

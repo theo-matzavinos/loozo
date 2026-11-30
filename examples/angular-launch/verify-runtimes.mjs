@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
+import { verifyFiles } from "./verify-files.mjs";
 import { verifyUploads } from "./verify-uploads.mjs";
 
 // Runs the platform-neutral build (`ng run todos:build:neutral`) on Deno, in its default and
@@ -591,6 +592,7 @@ async function verify(runtime, base, browser, checks) {
 
   // workerd under wrangler dev may drop the 413 frame of a body without a declared length.
   await verifyUploads({ base, browser, stats, checks, frameWithoutLength: runtime.deno });
+  await verifyFiles({ base, browser, checks, evidence, label: runtime.name });
 }
 
 const report = {};

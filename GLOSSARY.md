@@ -24,6 +24,14 @@ _Avoid_: persistence backend, store
 A standard `File` value inside a mutation's input, sent in the request body and validated by the input schema.
 _Avoid_: attachment (Estia's product word), upload field
 
+**`file` procedure**:
+A procedure of kind `file`, whose handler returns a file's bytes (a `Blob` or `File`), answered from a same-origin GET URL or a JS call.
+_Avoid_: download procedure, asset
+
+**File URL**:
+The typed GET URL of a `file` procedure call, usable in `href`, `<img src>` and download links.
+_Avoid_: download link (it's also shown inline)
+
 **Query**:
 The full text of a query field or SearchBar, such as `report status:submitted by:@me`. The consumer parses it; Origami and fold never do.
 _Avoid_: search, search string (a search key is a router URL concept)

@@ -144,7 +144,7 @@ type ProcedureQueries<Namespace, Name, Value> =
  * invalidating a shorter key also invalidates the longer ones under it. Queries call the
  * procedure with the query's `signal` and `transferCache: false`, since TanStack transfers
  * the data itself. Errors are typed `unknown`: narrow them with the callable's `isError`.
- * Streams and channels have no factories.
+ * Streams, channels and files have no factories.
  *
  * Query options default `retry` to never for an `RpcError`, `RpcRedirect` or
  * `RpcNotFound` and to your `QueryClient` default, or three retries, for anything else,
@@ -164,7 +164,7 @@ export type NamespaceQueries<Namespace, Procedures> = {
 } & {
   readonly [
     Name in keyof Procedures as Procedures[Name] extends {
-      readonly kind: "stream" | "channel";
+      readonly kind: "stream" | "channel" | "file";
     }
       ? never
       : Name

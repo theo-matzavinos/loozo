@@ -329,7 +329,7 @@ defineRoute("todos", { parent })
 
 ### Context stages
 
-`.context(stage)` derives a route's context. The stage receives `{ context, request, response, signal }`: the context of the stages above it (`{}` at the first), the request scope's request and signal (over HTTP the request's body is already read: read its headers, not its body), and the [cookies and headers](#cookies-and-headers) of the call that first needs it. It returns the route's whole context, an object or a promise of one, which the stages and procedures below receive as it is, type included. To add to the context above, spread it: `({ context }) => ({ ...context, user })`.
+`.context(stage)` derives a route's context. The stage receives `{ context, request, response, signal }`: the context of the stages above it (`{}` at the first), the request scope's request and signal (over HTTP a `POST`'s body is already read, so read its headers, not its body; a file `GET` has none), and the [cookies and headers](#cookies-and-headers) of the call that first needs it. It returns the route's whole context, an object or a promise of one, which the stages and procedures below receive as it is, type included. To add to the context above, spread it: `({ context }) => ({ ...context, user })`.
 
 - **When it runs:** at most once per request scope, and only for an RPC call whose namespace sits at or below it. A call runs the stages from the root down to the route that declared its namespace; a page render that makes no RPC runs none. Its result, failures included, is reused by every later call in the scope, such as every call in one server render.
 - **Refusing:** a stage can `throw forbidden()`, `notFound()` or `redirect(destination, values)`, which answers every call that needs it with that [outcome](#redirects-and-not-found): a signed-out stage on a pathless route refuses its whole subtree. Any other exception fails those calls with `INTERNAL`, logged with the route whose stage threw.
@@ -357,12 +357,12 @@ defineRoute("todos", { parent })
 
 ### Procedures
 
-`.remote(build)` declares the route's procedures in namespaces. `build` receives the `query` (a read), `mutation` (a write), `stream` (a read that sends values while it runs) and `channel` (a conversation over a websocket) builders. The route and its descendants call them as `route.remote.<namespace>.<procedure>`.
+`.remote(build)` declares the route's procedures in namespaces. `build` receives the `query` (a read), `mutation` (a write), `stream` (a read that sends values while it runs), `channel` (a conversation over a websocket) and `file` (a file's bytes, from a URL) builders. The route and its descendants call them as `route.remote.<namespace>.<procedure>`.
 
-The handler receives `{ context, input, errors, request, signal, response }` and returns a value or a promise; a [stream's](#streams) returns an async iterable. `context` is what the stages from the root to this route built. It can also throw a [declared error](#declared-errors) or an [outcome](#redirects-and-not-found). `request` is the request the call runs in: the RPC request over HTTP, whose body Launch already read (the input arrives as `input`), the page request during server rendering, or a cookie-less `GET` of the page's URL while Angular [prerenders](#prerendering) it. `signal` aborts when the caller goes away; see [Calling RPCs](#calling-rpcs). `response` sets cookies and headers; see [Cookies and headers](#cookies-and-headers).
+The handler receives `{ context, input, errors, request, signal, response }` and returns a value or a promise; a [stream's](#streams) returns an async iterable and a [file's](#files) a `Blob`. `context` is what the stages from the root to this route built. It can also throw a [declared error](#declared-errors) or an [outcome](#redirects-and-not-found). `request` is the request the call runs in: the RPC request over HTTP, whose body Launch already read for a `POST` (the input arrives as `input`; a file `GET` has no body, and its request isn't consumed), the page request during server rendering, or a cookie-less `GET` of the page's URL while Angular [prerenders](#prerendering) it. `signal` aborts when the caller goes away; see [Calling RPCs](#calling-rpcs). `response` sets cookies and headers; see [Cookies and headers](#cookies-and-headers).
 
 - **Namespaces and procedure names** are literal ASCII identifiers. `__proto__` is not allowed; `constructor` and `toString` are fine. A route may declare several namespaces, and each is unique across the app because it names the procedures' URLs.
-- **The callback** is read without running it: an arrow function that destructures any of `query`, `mutation`, `stream` and `channel` without renaming, returning a parenthesized object literal of namespaces, each an object literal in which each procedure is a direct builder call with inline options.
+- **The callback** is read without running it: an arrow function that destructures any of `query`, `mutation`, `stream`, `channel` and `file` without renaming, returning a parenthesized object literal of namespaces, each an object literal in which each procedure is a direct builder call with inline options.
 - **Inputs** are [Standard Schema](https://standardschema.dev) V1 schemas, from any library or written by hand. Validation can be async and can transform the value: callers pass the schema's input type, and procedure middleware and handlers receive its output. The `input` schema must have a concrete type without `undefined` or `null` branches, though its caller input type may be a union such as `Schema<string | number, …>`. Omit `input` for a procedure without input.
 - **File inputs.** A mutation's input may hold `File` values anywhere: `{ label, files: File[] }`, `{ avatar: File | null }`, or a `File` on its own. See [File inputs](#file-inputs).
 - **A namespace belongs to the route that declares it.** A call runs that route's stages and `.use()` middleware, whichever page called it: the session namespace above runs the root and `+authenticated` stages even when `todos` calls it.
@@ -497,7 +497,7 @@ logout: mutation({
 
 - **`response.setCookie(name, value, options?)`** adds a `Set-Cookie` header. Options are `path` (default `/`), `domain`, `maxAge` in whole seconds, `expires`, `httpOnly` (default `true`), `secure` (default `true`) and `sameSite` (`"lax"` by default, `"strict"` or `"none"`, which needs `secure`). Browsers keep `Secure` cookies from `http://localhost`, so the defaults work in development; a plain-HTTP deployment on another hostname needs `secure: false`. Values aren't encoded for you: encode anything outside printable ASCII, or with spaces, `"`, `,`, `;` or `\`, first. An invalid name, value or option throws a `TypeError`, which fails the call with `INTERNAL`.
 - **`response.deleteCookie(name, options?)`** expires a cookie. Pass the `path`, `domain` and security options it was set with, or the browser keeps it.
-- **`response.headers`** is a `Headers` object for the RPC response. Launch's own headers (`Content-Type`, `Cache-Control`, `Vary`, `X-Content-Type-Options`) replace any you set, and the status comes from the call's outcome, never from `response`. Use `setCookie` for cookies: a `Set-Cookie` header written here is dropped during server rendering like any other header.
+- **`response.headers`** is a `Headers` object for the RPC response. Launch's own headers (`Content-Type`, `Cache-Control`, `Vary`, `X-Content-Type-Options`, and for a [file](#files) `Content-Length` and `Content-Disposition`) replace any you set, except that a file keeps your `Cache-Control` and `Vary` selectors. A stream's `X-Accel-Buffering` is Launch's too. On every ordinary HTTP response it builds (frames, streams, files and refusals), Launch drops `Content-Length`, `Content-Disposition`, `Content-Range`, `Content-Encoding`, `Transfer-Encoding`, `Accept-Ranges` and `Location`, and appends its own `Content-Security-Policy: sandbox` after any policy you set, so you can add policies, such as `frame-ancestors 'none'`, but not remove the sandbox. A channel's `101` carries your headers as they are. The status comes from the call's outcome, never from `response`. Use `setCookie` for cookies: a `Set-Cookie` header written here is dropped during server rendering like any other header.
 - **Every outcome** carries them, failures included: a cookie set before a declared error, `forbidden()` or an `INTERNAL` failure is still sent. What a cookie records has usually happened by then, such as a session a middleware refreshed before the handler failed. So set a cookie after the steps that make it true, as `login` above does: a failure before that sends none.
 - **During server rendering**, cookies go on the page response, including a redirect Angular answers with, and headers are dropped, since a page's headers mustn't depend on which queries it ran. Angular copies the page's headers once the app is first stable, so only calls that settle before then send their cookies: those from guards, resolvers and rendering do, while a call made later, such as one awaited in a `BEFORE_APP_SERIALIZED` hook, still runs but its cookies are lost. Hydration reuses transferred results without calling the server, so the page response is the only chance to send such a cookie. Every call in a render shares the render's request scope, whose stages read the page request's cookies, so a cookie one call sets isn't visible to later calls. A failed initial navigation, such as a resolver whose RPC fails, makes `angular.handle` return `null`, and the cookies set during that render are lost with the page. Handle the failure in the route if they matter, so the page renders and carries them.
 - **When they're sent:** once the call settled, or for a [stream](#streams) once its handler returned its iterable. After that, setting a cookie throws and header changes are ignored, so a wrapping middleware such as `timing` above can add a header after `await next()` for queries and mutations, and it's ignored for streams.
@@ -543,7 +543,7 @@ export default defineRoute("", {}).context(({ request }) => ({
 
 ### JSON values
 
-Inputs and results must be strict JSON, except for the [files](#file-inputs) a mutation's input may hold. `Date`, `undefined`, `NaN` and `Infinity`, functions, class instances, sparse arrays and cycles are rejected, so convert them explicitly (for example, a date to an ISO string). Rendering and HTTP use the same encoding, so a value that works during SSR also works in the browser. Plain and readonly interfaces work as input and result types without index signatures, and keep their declared types on the client.
+Inputs and results must be strict JSON, except for the [files](#file-inputs) a mutation's input may hold and the `Blob` a [file procedure](#files) returns. `Date`, `undefined`, `NaN` and `Infinity`, functions, class instances, sparse arrays and cycles are rejected, so convert them explicitly (for example, a date to an ISO string). Rendering and HTTP use the same encoding, so a value that works during SSR also works in the browser. Plain and readonly interfaces work as input and result types without index signatures, and keep their declared types on the client.
 
 ### Declared errors
 
@@ -708,7 +708,7 @@ Write the handler as `handler: async function* (…) { … }`: generation doesn'
 - **Failures** before the handler returns its iterable, such as a refusing stage or middleware or invalid input, are ordinary responses with their status, as for a query. After that the response has started: a declared error, an outcome or any other exception ends the stream with that error. An `async function*` handler's body only runs once the response has started, so outcomes it throws arrive as an `error` event, such as `{"status":404,"notFound":null}`.
 - **Cancellation:** when the caller stops reading or goes away, the handler's `signal` aborts and the generator is asked to return, which runs its `finally` blocks once it next yields. A generator waiting on something that ignores the signal finishes that wait first, and middleware's `next()` resolves only once the generator has returned. Hosts cancel a response body when its client goes away while it's being sent, but a client that leaves earlier, while the stages or middleware still run, is noticed only through the request's signal. Keep the server entry's [abort wiring](#aborted-requests), or such a stream runs until it ends by itself.
 
-A stream is called with a `POST` like any procedure. Its response is `text/event-stream`: one `value` event per value, then one `end` or `error` event, and a `: keep-alive` comment every 15 seconds so proxies don't close an idle connection, skipped while earlier data still waits for the client to read it. Every `data` line is strict JSON:
+A stream is called with a `POST`, like a query or mutation. Its response is `text/event-stream`: one `value` event per value, then one `end` or `error` event, and a `: keep-alive` comment every 15 seconds so proxies don't close an idle connection, skipped while earlier data still waits for the client to read it. Every `data` line is strict JSON:
 
 ```text
 event: value
@@ -762,6 +762,57 @@ server → caller  {"value":[{"id":"1","title":"Buy milk","completed":false}]}
 
 A binary or malformed frame, a message beyond the caller's credit, or a grant for more values than were sent ends the call with `INVALID_INPUT` without issues. Failure frames are exactly a stream's `error` event data.
 
+### Files
+
+A file procedure serves a file's bytes from a URL that a page puts in `<img src>`, `href` or `<a download>`, and that its code can also fetch as a `Blob`. Its options are a query's, and its handler returns a `Blob`, or a `File` to name it:
+
+```ts
+import { openAsBlob } from "node:fs";
+
+// In .remote():
+content: file({
+  input: idSchema,
+  errors: { MISSING: { status: 404, message: "No such attachment", data: idSchema } },
+  handler: async ({ context, input, errors }) => {
+    const attachment = await context.db.attachments.get(context.user.id, input.id);
+
+    if (attachment === undefined) {
+      throw errors.MISSING(input);
+    }
+
+    // A type you verified when you stored it, never the uploader's claim.
+    const bytes = await openAsBlob(attachment.path);
+
+    return new File([bytes], attachment.name, { type: attachment.verifiedType });
+  },
+}),
+```
+
+Stages, middleware, validation, declared errors and outcomes work as for a query, and a failure answers with its usual JSON frame and status. A successful response carries:
+
+| Header                    | Value                                                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Content-Type`            | the `Blob`'s `type` when it's one valid media type, such as `image/png` or `text/plain; charset=utf-8`; otherwise `application/octet-stream` |
+| `Content-Length`          | the `Blob`'s size                                                                                                                            |
+| `Content-Disposition`     | `inline`, with a `File`'s name as `filename` (ASCII, others replaced with `_`) and `filename*` (UTF-8)                                       |
+| `Cache-Control`           | `private, no-store`, unless the handler set its own through `response.headers`                                                               |
+| `Vary`                    | your own `Vary`, if any, then `Cookie, Sec-Fetch-Site, Sec-Fetch-Dest`                                                                       |
+| `X-Content-Type-Options`  | `nosniff`                                                                                                                                    |
+| `Content-Security-Policy` | `sandbox`, after any policy you set: an HTML or SVG file opened from its URL can't run script in your origin                                 |
+
+- **The served type is yours.** Launch sends the type you return. Serve active types, such as HTML, SVG or JavaScript, only when you mean to, and derive a stored file's type from its bytes or your own records, never from the type its uploader claimed. The sandbox covers any document opened from a file URL, whatever the browser sends; it doesn't cover a script the page runs.
+- **Only your own pages, when the browser says so.** A request whose `Sec-Fetch-Site` is `same-site`, `cross-site` or anything else but `same-origin` or `none` (an address-bar or bookmark visit) is refused with `FORBIDDEN` before any stage runs, so for browsers that send the header another site, a sibling subdomain or another port can't embed, link to or read a user's files. `allowedOrigins` doesn't open file URLs. A request without the header passes: WebKit's native download sends none, and neither do browsers over plain HTTP on hosts other than `localhost` or older browsers, which then get no protection from this check.
+- **Not as code, when the browser says so.** A request whose `Sec-Fetch-Dest` is `script`, `style`, a worker or `xslt` is refused the same way, so a browser that sends the header can't load a file as a script or stylesheet in your origin, even one served as `text/javascript`. Without the header the request passes, so the served type stays your protection there. Serve scripts and stylesheets as static assets.
+- **Safe on unsolicited loads.** Any markup on your own origin, user-supplied HTML or Markdown you render included, can point an `<img>` at a file URL and run that procedure's stages, middleware and handler as the viewer. Don't write, rotate credentials or spend one-time tokens in them.
+- **Inputs are visible.** The input is in the URL, so it lands in browser history, access logs and server-rendered HTML: pass non-secret identifiers and authorize in stages. Keep it small: hosts limit the URL, Node to about 16 KB.
+- **Caching is opt-in.** A file is `private, no-store` unless the handler sets `Cache-Control`. A browser then reuses it until it expires, even after the user's access ends, and `public` would let a shared cache serve one user's file to another, so cache only what may be stale for its lifetime, and only `private`. Launch's `Vary` (`Cookie`, `Sec-Fetch-Site`, `Sec-Fetch-Dest`) keeps a cached file from answering another cookie's, another site's or a script's request, but not another header's: when an `HttpClient` interceptor carries the identity, such as `Authorization`, a cached file can answer after an account switch. Keep such procedures `no-store`, or add every header that decides the account or the file to `Vary` through `response.headers`.
+- **Whole files only.** There's no `Range` support: every response is the whole file with 200, which `<video>` and `<audio>` accept but can't seek through quickly.
+- **Unchanged until sent.** The `Blob` must stay readable and unchanged until its response ends. Node's `openAsBlob` reads the file as it's sent, so write new versions under new names: if the file changes mid-download, Node fails the read and the browser sees a failed download, not a frame. On Deno, `openAsBlob` reads the whole file first, and on Workers a `Blob` is in memory too, within the isolate's 128 MB.
+- **Sandboxed previews.** An HTML file shown from its URL runs in a sandbox with an opaque origin, without script, whatever the browser sends. Its `<img>` of another file URL is then a cross-site request, refused when the browser sends `Sec-Fetch-Site`; an `<iframe srcdoc>` preview of your own behaves the same.
+- **During server rendering** the server doesn't fetch a file: building its URL works, so `<img [src]="content.url(…)">` renders, and the browser can load it as soon as it parses that HTML, before the app hydrates; calling the procedure fails with `FORBIDDEN`. A file never enters the transfer cache or hydration state, and has no [TanStack options](tanstack-query/README.md#limitations).
+
+A file call is a `GET /_rpc/<namespace>/<procedure>?input=<encoded strict JSON>`, with `?input=null` for a procedure without input; a `POST` to it is `RPC_NOT_FOUND`, as is a `GET` of any other procedure.
+
 ## Calling RPCs
 
 A route's handle carries its client: `injectRoute().remote` from the route's `route.generated.ts` has the route's own namespaces and its ancestors'. Call `injectRoute()` in an injection context, such as a field initializer; reading `remote` and calling it later, from an event or after an `await`, is fine:
@@ -789,9 +840,9 @@ export default class Todos {
 }
 ```
 
-A parent route's handle works below it too: `injectRoute()` binds its route from the component's `ActivatedRoute` when that's the route's record or one below it ([the router's lookup](../angular-router/README.md#reading-inputs-and-navigating)). So a component that the pages of `schedule/new/$kind` and `schedule/$itemId` both render calls `injectRoute()` from `routes/schedule/route.generated` and gets `schedule`'s `remote`, with `schedule`'s namespaces and its ancestors', even when `schedule` has no page of its own. Members are built in the calling component's injector, so what a route between `schedule` and that component provides in its `.providers()` is what they use: its own `HttpClient` (`provideHttpClient(…)` with that route's interceptors) for `remote`'s queries and mutations (streams use `fetch` and channels a `WebSocket`, as their sections say), its `QueryClient` for `queries`. An interceptor alone, without the route's own `HttpClient`, doesn't apply, since Angular builds the interceptor chain where the `HttpClient` is provided.
+A parent route's handle works below it too: `injectRoute()` binds its route from the component's `ActivatedRoute` when that's the route's record or one below it ([the router's lookup](../angular-router/README.md#reading-inputs-and-navigating)). So a component that the pages of `schedule/new/$kind` and `schedule/$itemId` both render calls `injectRoute()` from `routes/schedule/route.generated` and gets `schedule`'s `remote`, with `schedule`'s namespaces and its ancestors', even when `schedule` has no page of its own. Members are built in the calling component's injector, so what a route between `schedule` and that component provides in its `.providers()` is what they use: its own `HttpClient` (`provideHttpClient(…)` with that route's interceptors) for `remote`'s queries, mutations and file calls (streams use `fetch` and channels a `WebSocket`, as their sections say; a file URL the browser loads itself uses neither), its `QueryClient` for `queries`. An interceptor alone, without the route's own `HttpClient`, doesn't apply, since Angular builds the interceptor chain where the `HttpClient` is provided.
 
-Every query and mutation call returns a promise; [streams](#calling-streams) return an async iterable and [channels](#calling-channels) an open channel, and both can be followed as signals with [`connect()`](#following-streams-and-channels-with-connect). Procedures with input take the input first and options second; procedures without input take only options:
+Every query and mutation call returns a promise; [files](#showing-and-downloading-files) return a promise of a `Blob`, [streams](#calling-streams) an async iterable and [channels](#calling-channels) an open channel, and both can be followed as signals with [`connect()`](#following-streams-and-channels-with-connect). Procedures with input take the input first and options second; procedures without input take only options:
 
 ```ts
 await remote.todos.list();
@@ -820,7 +871,7 @@ try {
 }
 ```
 
-`isError(error)` is true only for errors returned by that exact procedure, and narrows them to its declared errors plus the five framework codes. Network failures, aborts and the [outcomes](#redirects-and-not-found) `RpcRedirect` and `RpcNotFound` are not `RpcError`s. Each callable also has a literal `kind` of `"query"`, `"mutation"`, `"stream"` or `"channel"`.
+`isError(error)` is true only for errors returned by that exact procedure, and narrows them to its declared errors plus the five framework codes. Network failures, aborts and the [outcomes](#redirects-and-not-found) `RpcRedirect` and `RpcNotFound` are not `RpcError`s. Each callable also has a literal `kind` of `"query"`, `"mutation"`, `"stream"`, `"channel"` or `"file"`.
 
 Route resolvers, guards and titles kept on a route get the same client as `remote`, which is how a page gets its data during SSR:
 
@@ -1021,6 +1072,50 @@ On the server it never connects: `status` is `"idle"` and `value` is `initial()`
 - `reduce` runs untracked and must be pure; what it throws fails the connection.
 - A `send` you don't await or catch surfaces its rejection as an unhandled rejection.
 
+### Showing and downloading files
+
+A [file procedure](#files) has `url(input)`, which builds its URL, and calling it fetches the file as a `Blob`, a `File` when the handler named it:
+
+```ts
+import { Component, signal } from "@angular/core";
+import { injectRoute } from "./route.generated";
+
+@Component({
+  template: `
+    @for (attachment of attachments(); track attachment.id) {
+      <img [src]="content.url({ id: attachment.id })" alt="" />
+      <a [href]="content.url({ id: attachment.id })" download>Download</a>
+      <button type="button" (click)="check(attachment.id)">Check</button>
+    }
+    <p role="status">{{ status() }}</p>
+  `,
+})
+export default class Attachments {
+  readonly #route = injectRoute();
+  protected readonly content = this.#route.remote.attachments.content;
+  protected readonly attachments = signal<readonly { id: string }[]>([]);
+  protected readonly status = signal("");
+
+  async check(id: string): Promise<void> {
+    try {
+      const file = await this.content({ id });
+
+      this.status.set(`${file.size} bytes`);
+    } catch (error) {
+      if (this.content.isError(error) && error.code === "MISSING") {
+        this.status.set("That attachment is gone");
+      }
+    }
+  }
+}
+```
+
+- **`url()`** returns a root-relative string, on the server too, and throws `TypeError` for input that isn't strict JSON. Use it wherever the browser loads the file itself: `<img>`, `<video>`, links. `<a download>` saves the file under its name; a link opened directly shows it, since files are served `inline`.
+- **The callable** sends `HttpClient.get` with `responseType: "blob"`, so interceptors and `HttpTestingController` see it, and resolves with the body typed by the response's `Content-Type`. Its rejections are a query's: the procedure's own `RpcError`, `RpcRedirect`, `RpcNotFound`, or Angular's `HttpErrorResponse`. Pass `{ signal }` to abort it. It's refused with `FORBIDDEN` during server rendering.
+- **Keep previews on the URL.** The sandbox protects a file opened from its URL, not an object URL you make from the callable's `Blob`, which runs in your page's origin: show HTML, SVG and other active types through `url()`, and use the `Blob` for its bytes, such as a hash, a save or an upload elsewhere.
+- **An interceptor's teardown that throws when a call completes without a response** stops that completion inside Angular's `HttpClient`, before Launch sees it, so the call never settles; pass a `signal` to end it.
+- **Interceptors don't see URL loads.** `<img>` and links carry cookies, not the headers an interceptor adds; authenticate files with cookies in stages. An `<img>` that fails only fires `error`: call the procedure to read why.
+
 ### With TanStack Query
 
 With the `tanstackQuery` generation option, each route's handle also has `queries`, and its copy exports `Queries`: typed query and mutation options and keys for the same namespaces as `remote`, for `@tanstack/angular-query`. See the [TanStack Query guide](tanstack-query/README.md) for setup, keys, invalidation, optimistic updates and hydration.
@@ -1043,7 +1138,7 @@ Outcomes in a guard or resolver become a redirect or a 404 page with [`rpcNaviga
 - The retry repeats the navigation, not the request's context. A stage runs once per render and keeps its failure, so a `.context()` stage that refuses because of a remembered value it reads from the request refuses the retry too: that render answers the not-found page with 404. Hydration then calls with a fresh context, after the cookie's deletion, so the browser may show the page with its fallbacks while the status stays 404, and the next visit answers 200. Pass the remembered value to the procedure as input instead, and check it in the handler, as below.
 - Any other failure of a guard or resolver during server rendering, such as `FORBIDDEN`, `INTERNAL`, a declared error, or an outcome without `rpcNavigationErrors`, fails the initial navigation. Angular then renders no page and `angular.handle` returns `null`, so your server's fallback answers, such as the example's plain 404, without the cookies calls set during the render. Handle such errors in the route if the page should show something, or throw an outcome instead.
 
-Mutations are refused during server rendering with `FORBIDDEN`, before any stage, middleware, validation or the handler runs. Rendering should only read. Streams are refused the same way, since they don't finish; see [Calling streams](#calling-streams).
+Mutations are refused during server rendering with `FORBIDDEN`, before any stage, middleware, validation or the handler runs. Rendering should only read. Streams are refused the same way, since they don't finish; see [Calling streams](#calling-streams). So are [file](#files) calls, whose bytes don't belong in a page's state; their `url()` renders, and the browser can load it as soon as it parses the server-rendered markup, before the app hydrates.
 
 Stages, middleware and handlers run during server rendering too, with the page request as `request`. A render's calls share one request scope, so each stage runs at most once per render. They run in the server entry's copy of your server code, the one that answers RPCs: Angular bundles the server entry apart from the server application that renders, so a module both import, such as your database client, is loaded once in each, and Launch runs a render's calls in the copy that created its request scope. A page and an RPC therefore see the same module state, such as an in-memory store or a connection pool. The other copy still evaluates the module, so whatever it starts at import time, such as a pool's connections or a timer, starts twice: create those on first use instead. While Angular [prerenders](#prerendering) a page, its calls run in the server application's copy. Their `signal` aborts when the page request aborts, or when `HttpClient` unsubscribes from the call before it settled. Cookies they set go on the page response through Angular's `RESPONSE_INIT`, and headers are dropped; see [Cookies and headers](#cookies-and-headers).
 
@@ -1245,6 +1340,8 @@ A resolver calls its procedure while Angular navigates. Navigate through the gen
 
 A mutation whose input holds a [`File`](#file-inputs) sends a `FormData` body, not `{ input }`, so for those calls `req.request.body` in `HttpTestingController` and in interceptors is a `FormData`; its layout is the release's wire format too.
 
+A [file](#showing-and-downloading-files) call is a `GET` of its `url()` with `responseType: "blob"`: flush a `Blob` with `{ headers: { "content-type": …, "content-disposition": … } }` for a result, and a failure's body above as a `Blob` of its JSON text with its status.
+
 [Streams](#calling-streams) and [channels](#calling-channels) use the browser's `fetch` and `WebSocket`, not `HttpClient`, so `HttpTestingController` doesn't see them. A component that uses `route.queries` also needs the TanStack providers; see the [TanStack Query guide](tanstack-query/README.md#setup).
 
 ### Testing handlers, stages and middleware
@@ -1255,7 +1352,8 @@ To test a procedure, call it with `callProcedure` from `@loozo/angular-launch/te
 
 - The call settles to one of these shapes, which are `callProcedure`'s own and part of the contract even where they match the wire table above: `{ status: 200, result }`, `{ status, error: { code, message, data } }`, `{ status: 303, redirect: { to } }` (never with `words`, even in a [translated](#translated-urls) app: `to` is whatever `createUrl` gives in the graph the test imports) or `{ status: 404, notFound: null }`. It also has `cookies`, the `Set-Cookie` values the call set, and `headers`, the headers it set. Narrow with `"error" in call`, then by `call.error.code`, to reach a declared error's typed data. An unexpected failure is `INTERNAL`, and Launch logs it with `console.error` as the server does.
 - `context`, `input` and the result are typed from the route: `context` as the root route's stage returns it (`{}` without one), so input the schema refuses needs a cast. A mutation's `input` takes [`File`s](#file-inputs) as they are, such as `new File(["hello"], "a.txt", { type: "text/plain" })`; each reaches the schema as a plain `File`, as over HTTP. No body is read, so `maxBodyBytes` doesn't apply.
-- Stages, middleware and the handler receive a `POST` to `http://localhost/_rpc/<namespace>/<procedure>` without a body as their `request`. Pass `request` to give them your own, with headers or an abort signal. A body you give it starts unread, and the callbacks share it: the first read uses it up, so read a clone to leave it for the next. Over HTTP Launch has already read it, so a read that passes here throws `TypeError` there, and the call answers `INTERNAL` unless the code catches it (a stream that already started ends with an error event instead).
+- Stages, middleware and the handler receive a `POST` to `http://localhost/_rpc/<namespace>/<procedure>` without a body as their `request` (a `GET` of the file URL for a [file procedure](#files), below). Pass `request` to give them your own, with headers or an abort signal. A body you give it starts unread, and the callbacks share it: the first read uses it up, so read a clone to leave it for the next. Over HTTP Launch has already read a `POST`'s body, so a read that passes here throws `TypeError` there (a file `GET`'s bodyless request isn't consumed: `bodyUsed` stays false and `clone()` works), and the call answers `INTERNAL` unless the code catches it (a stream that already started ends with an error event instead).
+- A [file procedure](#files) settles to `{ status: 200, result }` with the `Blob` the browser would get: a `File` with the same name when the handler returned a named `File`, typed as Launch would serve it, so an empty or invalid type reads `application/octet-stream`. Its default `request` is a `GET` of its URL, and no site or destination check applies. `headers` holds the handler's own, such as its `Cache-Control`.
 - A namespace belongs to the route whose `.remote()` declares it: call an ancestor's namespace through the ancestor's route. Streams and channels can't be called this way.
 - The root route is the topmost route that uses `.context()`, `.use()` or `.remote()`, normally `src/routes/route.ts`.
 - Specs import `route.ts`, which application code mustn't. That's fine because the application tsconfig excludes them, as above.
@@ -1298,6 +1396,8 @@ The server bundle includes your dependencies by default, so the host doesn't nee
 | `NG_TRUST_PROXY_HEADERS` | Read by `AngularNodeAppEngine`: comma-separated `Forwarded` and `X-Forwarded-*` headers that Angular should trust. Set it only behind a proxy that overwrites those headers. Off by default. |
 
 Before exposing the server, limit what reaches it in the host or a proxy in front of it: request body read time, request target and header size, concurrent connections, and concurrent in-flight requests, open streams and channels, per client and in total. Over HTTP/2 one connection carries many requests, so a connection cap alone doesn't bound them. Launch sets none of these. It reads an RPC's body before any stage runs, so authentication in your stages can't stop an upload, and each open stream or channel holds its connection, or HTTP/2 stream, for as long as it runs. Body-parsing middleware isn't the place for the limit: it consumes the body `handleRequest` reads. The [threat model](SPEC.md#threat-model) lists what else the host and your stages own.
+
+A proxy in front must pass `Origin`, `Sec-Fetch-Site` and `Sec-Fetch-Dest` through unchanged, and must not cache `private` responses: a [file](#files) URL's checks read those headers, and its response varies on them. A file's input travels in its URL, which the host limits before Launch sees it: Node refuses a request target and headers over 16 KB (`maxHeaderSize`) with 431, Deno over about 64 KB with 400, and `wrangler dev` over about 64 KB with 414 or 500.
 
 ### Request body size
 
@@ -1364,7 +1464,7 @@ Passing `allowedHosts` to `AngularNodeAppEngine` replaces its own read of `NG_AL
 
 ### Cross-origin requests
 
-`handleRequest` answers only RPCs it can prove come from the app's own origin or one you list in `allowedOrigins`. The rest get `FORBIDDEN` (403), logged with the reason, before a context is created:
+A `POST` RPC (a query, mutation or stream) is answered only when `handleRequest` can prove it comes from the app's own origin or one you list in `allowedOrigins`. The rest get `FORBIDDEN` (403), logged with the reason, before a context is created:
 
 1. An `Origin` listed in `allowedOrigins` passes.
 2. Otherwise, if the request has `Sec-Fetch-Site`, it must be `same-origin`. `same-site` (a sibling subdomain), `cross-site` and `none` are refused.
@@ -1379,9 +1479,11 @@ const rpc = await handleRequest(web, { allowedHosts, allowedOrigins: ["https://a
 
 List a sibling site's origin the same way to pass Launch's check. For HTTP RPCs and streams that isn't enough on its own: the browser sends a CORS preflight before the JSON `POST`, which Launch refuses, so your host must answer it and add CORS headers to responses. Channels need no CORS, and neither does a mutation with [files](#file-inputs): `multipart/form-data` needs no preflight, so a listed origin's pages send one with the user's cookies, though reading the response still needs your CORS headers. For the same reason a plain HTML form on any site can post `multipart/form-data` to `/_rpc/` with the user's cookies; only the checks above refuse it, before Launch reads its body. Only HTTP requests are checked: calls made during server rendering carry the page request, whose `Sec-Fetch-Site` is `cross-site` or `none` on an ordinary navigation, and run without these checks.
 
+A [file](#files) `GET` follows its own rule instead, since same-origin `GET`s carry no `Origin`: a present `Sec-Fetch-Site` other than `same-origin` or `none` and a present script-like `Sec-Fetch-Dest` are refused with `FORBIDDEN`, and a request without them passes. `allowedOrigins` doesn't apply, so a listed sibling's page can't embed or read a file when its browser sends `Sec-Fetch-Site`. Where browsers send no Fetch Metadata, such as plain HTTP on a hostname other than `localhost`, a file URL has no cross-site protection beyond your stages: a sibling's request passes, and the type you serve is what keeps a file from loading as a script, while the response's sandbox still keeps an HTML or SVG document opened from it from running script.
+
 ### Endpoints outside Launch
 
-Some requests aren't RPCs, such as an upload whose body your server streams on to storage. Give such an endpoint its own route in your server, and share what the root stage knows about the request through a plain function both call:
+Some requests aren't RPCs, such as an upload whose body your server streams on to storage. Downloads and previews fit a [file procedure](#files); a streamed upload still doesn't. Give such an endpoint its own route in your server, and share what the root stage knows about the request through a plain function both call:
 
 ```ts
 // src/request-context.server.ts
@@ -1736,6 +1838,7 @@ Polling is on by default because Angular 22.2.2's native file watcher misses edi
 ## Limitations
 
 - On Cloudflare Workers, a handler waiting on a timer or I/O when its caller leaves may never resume. Passing the request's `waitUntil`, as [Cloudflare Workers](#cloudflare-workers) shows, holds an RPC's or channel's work for up to 30 seconds after its caller leaves; calls made while rendering aren't held.
+- [Files](#files) are whole: no `Range` requests, no `HEAD`, and always `inline`, so a download is the page's `<a download>` or the callable's `Blob`. Interceptors don't see a file URL the browser loads itself.
 - Streams and channels don't reconnect or resume on their own (`connect()` reconnects when asked or when its input changes), and HTTP interceptors don't see them. Channels carry strict JSON text only, one call per socket, with no acknowledgements.
 - Beyond hydration, the only query cache is TanStack Query's, through the optional [integration](tanstack-query/README.md#limitations), which has its own limitations. Optimistic updates and invalidation are TanStack's too, as its guide [shows](tanstack-query/README.md#optimistic-updates); Launch adds no helpers for them. Without it, nothing is invalidated for you.
 - No server-side storage adapters; persistence is your handler's job. Remembered search keys use browser cookies through [`searchCookies()`](#remembered-search-keys).

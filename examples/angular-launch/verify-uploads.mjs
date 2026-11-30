@@ -244,6 +244,9 @@ export async function verifyUploads({
   const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
   const errors = [];
   const sent = [];
+  // The saved-files list the app reads again after every upload, settled or refused: each
+  // read runs the stages once, as its own request.
+  let listReads = 0;
 
   await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
 
@@ -253,6 +256,10 @@ export async function verifyUploads({
   page.on("request", (request) => {
     if (request.url().endsWith("/_rpc/uploads/add")) {
       sent.push(request.headers()["content-type"]);
+    }
+
+    if (request.url().endsWith("/_rpc/uploads/last")) {
+      listReads += 1;
     }
   });
 
@@ -321,6 +328,7 @@ export async function verifyUploads({
 
     // Over the cap: refused before any stage.
     const beforeRefusal = await stats();
+    const readsBefore = listReads;
 
     await page.locator("#upload-files").setInputFiles({
       name: "huge.bin",
@@ -334,7 +342,12 @@ export async function verifyUploads({
     const afterRefusal = await stats();
 
     assert.equal(refused, "Those files are over the 10 MB upload limit.");
-    assert.equal(afterRefusal.contexts, beforeRefusal.contexts, "a stage ran");
+    // Only the list's reread after the refusal ran a stage.
+    assert.equal(
+      afterRefusal.contexts - beforeRefusal.contexts,
+      listReads - readsBefore,
+      "a stage ran for the refused upload",
+    );
     assert.equal(replies(afterRefusal, 413) - replies(beforeRefusal, 413), 1);
     assert.equal(afterRefusal.uploadCalls, beforeRefusal.uploadCalls);
 

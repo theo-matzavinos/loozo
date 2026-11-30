@@ -8,6 +8,7 @@ export type {
   ErrorDefinitions,
   ErrorFactories,
   ErrorStatus,
+  FileOptions,
   InputOf,
   MiddlewareDefinition,
   MiddlewareArgs,

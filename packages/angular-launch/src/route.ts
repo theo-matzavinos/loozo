@@ -30,7 +30,7 @@ function namespacesOf(chain: readonly ContributionRecord[]): Namespaces {
   return namespaces;
 }
 
-// The queries and mutations, which have TanStack factories; streams and channels don't.
+// The queries and mutations, which have TanStack factories; streams, channels and files don't.
 function queryMethodsOf(namespaces: Namespaces): Record<string, Record<string, QueriesMethod>> {
   const result: Record<string, Record<string, QueriesMethod>> = Object.create(null);
 
@@ -111,7 +111,7 @@ function handle(chain: readonly ContributionRecord[], injector: Injector): objec
  * - `.use(...middleware)` runs around this route's own procedures, after the stages and
  *   before input validation. Each entry is a shared `middleware()` or a bare async function,
  *   which receives the route's context typed. A child route's procedures don't run it.
- * - `.remote(({ query, mutation, stream, channel }) => ({ namespace: { … } }))` declares
+ * - `.remote(({ query, mutation, stream, channel, file }) => ({ namespace: { … } }))` declares
  *   procedures in namespaces, each unique across the app and called at
  *   `/_rpc/<namespace>/<procedure>`. The route and its descendants see them as
  *   `injectRoute().remote.<namespace>` and as `remote` in their kept `resolve`, guards and

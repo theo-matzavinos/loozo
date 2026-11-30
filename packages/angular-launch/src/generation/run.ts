@@ -146,8 +146,8 @@ function directCall(node: ts.Expression, label: string): ts.CallExpression {
 }
 
 const builderShape =
-  ".remote() requires an arrow function destructuring query, mutation, stream and/or channel, returning a parenthesized object of namespaces";
-const builders = ["query", "mutation", "stream", "channel"];
+  ".remote() requires an arrow function destructuring query, mutation, stream, channel and/or file, returning a parenthesized object of namespaces";
+const builders = ["query", "mutation", "stream", "channel", "file"];
 
 // `({ query, mutation }) => ({ ... })`: the builder names it binds and its namespaces.
 function builderCallback(node: ts.Expression): {
@@ -188,7 +188,7 @@ function builderCallback(node: ts.Expression): {
     ) {
       fail(
         element,
-        ".remote()'s callback may only destructure query, mutation, stream and channel, without renaming",
+        ".remote()'s callback may only destructure query, mutation, stream, channel and file, without renaming",
       );
     }
 
@@ -361,13 +361,13 @@ async function analyze(sources: Sources, launchEntry: string): Promise<Analysis>
             fail(entry, "RPC procedure '__proto__' is reserved");
           }
 
-          const procedure = directCall(entry, "query/mutation/stream/channel");
+          const procedure = directCall(entry, "query/mutation/stream/channel/file");
 
           // The callback's own binding: its body is an object literal, so nothing can shadow it.
           if (!ts.isIdentifier(procedure.expression) || !bound.has(procedure.expression.text)) {
             fail(
               procedure,
-              "Procedure must directly call the callback's query, mutation, stream or channel",
+              "Procedure must directly call the callback's query, mutation, stream, channel or file",
             );
           }
 
@@ -400,8 +400,7 @@ async function analyze(sources: Sources, launchEntry: string): Promise<Analysis>
           if (input) {
             analysis.schemas.push({
               node: located(input),
-              message:
-                "Explicit query input must have a concrete Standard Schema type (also required for mutations)",
+              message: "An explicit procedure input must have a concrete Standard Schema type",
             });
           }
 

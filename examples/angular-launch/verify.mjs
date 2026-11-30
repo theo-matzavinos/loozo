@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { spawn, spawnSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { verifyRemembered } from "./verify-remembered.mjs";
+import { verifyFileGates, verifyFiles } from "./verify-files.mjs";
 import { verifyCrossSiteForm, verifyUploads } from "./verify-uploads.mjs";
 
 const require = createRequire(
@@ -1636,6 +1637,10 @@ try {
     frameWithoutLength: true,
   });
   await verifyCrossSiteForm({ base, browser, stats, checks });
+
+  const { id: savedFile } = await verifyFiles({ base, browser, checks, evidence, label: "node" });
+
+  await verifyFileGates({ base, browser, stats, checks, id: savedFile, output: built.output });
 
   // Prerendering a page whose only RPC is an injectQuery that needs a user fails the build.
   const signedIn = spawnSync("pnpm", ["exec", "ng", "run", "todos:build:prerender-signed-in"], {

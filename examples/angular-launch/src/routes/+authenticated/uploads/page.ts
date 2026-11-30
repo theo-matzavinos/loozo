@@ -1,8 +1,20 @@
 import { Component, afterNextRender, computed, signal } from "@angular/core";
-import { injectMutation } from "@tanstack/angular-query";
+import { injectMutation, injectQuery } from "@tanstack/angular-query";
 import { injectRoute, type Remote } from "./route.generated";
 
 type Upload = Awaited<ReturnType<Remote["uploads"]["add"]>>;
+type SavedFile = Awaited<ReturnType<Remote["uploads"]["last"]>>[number];
+
+async function sha256(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  let hex = "";
+
+  for (const byte of new Uint8Array(digest)) {
+    hex += byte.toString(16).padStart(2, "0");
+  }
+
+  return hex;
+}
 
 function size(bytes: number): string {
   if (bytes < 1024) {
@@ -15,7 +27,8 @@ function size(bytes: number): string {
 @Component({
   selector: "launch-uploads",
   // The file input fits its column, each saved file's details wrap and its hash breaks
-  // anywhere, so nothing scrolls sideways on a narrow screen.
+  // anywhere, as do the stored files' names and the Check status, so nothing scrolls sideways
+  // on a narrow screen.
   styles: `
     #upload-label,
     #upload-files {
@@ -33,6 +46,19 @@ function size(bytes: number): string {
     #upload-files-saved li > * {
       min-width: 0;
       overflow-wrap: anywhere;
+    }
+    .saved-file,
+    #saved-status {
+      overflow-wrap: anywhere;
+    }
+    /* Each saved row wraps its size and actions below a name that keeps a readable width; the
+       name takes the free space, with or without a preview before it. */
+    #saved-files li {
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+    }
+    .saved-name {
+      flex: 1 1 10rem;
     }
   `,
   template: `
@@ -86,11 +112,65 @@ function size(bytes: number): string {
         {{ upload.middlewareSawFiles ? "Middleware saw files" : "Middleware didn't see files" }}
       </p>
     }
+    <h2 id="saved-files-title">Saved files</h2>
+    @if (last.data(); as files) {
+      @if (files.length === 0) {
+        <p id="saved-files-empty">No files saved yet.</p>
+      } @else {
+        <ul id="saved-files" aria-labelledby="saved-files-title">
+          @for (file of files; track file.id) {
+            <li class="saved-file" [attr.data-id]="file.id" [attr.data-type]="file.type">
+              @if (isImage(file)) {
+                <img
+                  class="saved-preview"
+                  [src]="content.url({ id: file.id })"
+                  alt=""
+                  width="48"
+                  height="48"
+                />
+              }
+              <span class="saved-name">{{ nameOf(file) }}</span>
+              <span class="saved-size">({{ formatSize(file.size) }})</span>
+              <a
+                class="saved-download"
+                [href]="content.url({ id: file.id })"
+                download
+                [attr.aria-label]="'Download ' + nameOf(file)"
+                >Download</a
+              >
+              <button
+                type="button"
+                class="saved-check"
+                (click)="check(file)"
+                [attr.aria-label]="'Check ' + nameOf(file)"
+              >
+                Check
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    }
+    <p
+      id="saved-status"
+      role="status"
+      aria-live="polite"
+      [attr.data-finished-checks]="finishedChecks()"
+    >
+      {{ checkStatus() }}
+    </p>
   `,
 })
 export default class Uploads {
   readonly #route = injectRoute();
   readonly add = injectMutation(() => this.#route.queries.uploads.add.mutationOptions());
+  readonly last = injectQuery(() => this.#route.queries.uploads.last.queryOptions());
+  readonly content = this.#route.remote.uploads.content;
+  readonly checkStatus = signal("");
+  // Counts Checks, so only the latest one sets the status.
+  #checks = 0;
+  // Checks that finished, the ignored ones included; the verifier waits on it.
+  readonly finishedChecks = signal(0);
   readonly label = signal("");
   readonly chosen = signal<readonly File[]>([]);
   readonly chosenNames = computed(() =>
@@ -134,6 +214,53 @@ export default class Uploads {
     } catch (error) {
       this.saved.set(null);
       this.status.set(this.#failure(error));
+    }
+  }
+
+  isImage(file: SavedFile): boolean {
+    return file.type.startsWith("image/");
+  }
+
+  nameOf(file: SavedFile): string {
+    return file.name || "Unnamed file";
+  }
+
+  // Fetches the file as a Blob and compares its digest with the one saved with it. The status
+  // describes only the latest Check: an earlier one that finishes later is ignored.
+  async check(file: SavedFile): Promise<void> {
+    const name = this.nameOf(file);
+    const current = ++this.#checks;
+
+    this.checkStatus.set(`Checking ${name}…`);
+
+    const outcome = await this.#checkOutcome(file, name);
+
+    if (current === this.#checks) {
+      this.checkStatus.set(outcome);
+    }
+
+    this.finishedChecks.update((count) => count + 1);
+  }
+
+  async #checkOutcome(file: SavedFile, name: string): Promise<string> {
+    try {
+      const blob = await this.content({ id: file.id });
+      const digest = await sha256(blob);
+      const bytes = blob.size.toLocaleString("en-US");
+
+      if (digest === file.sha256) {
+        return `${name}: ${bytes} bytes, SHA-256 matches`;
+      }
+
+      return `${name}: ${bytes} bytes, SHA-256 doesn't match`;
+    } catch (error) {
+      const isMissing = this.content.isError(error) && error.code === "MISSING";
+
+      if (isMissing) {
+        return `${name} is no longer stored`;
+      }
+
+      return `Couldn't load ${name}. Try again.`;
     }
   }
 

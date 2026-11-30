@@ -1,5 +1,6 @@
 import type { AnyRoute, ContributionOf } from "@loozo/angular-router/_core";
 import type { InvalidInputData } from "../input-issues.js";
+import { serializeJson } from "../json.js";
 import type { ChainContext } from "../route-types.js";
 import { bindNamespaces, launchChain, type ApplicationBinding } from "../server/application.js";
 import type {
@@ -9,7 +10,8 @@ import type {
   ProcedureDefinition,
   Schema,
 } from "../server/definitions.js";
-import { createRequestScope, runProcedure } from "../server/dispatch.js";
+import { createRequestScope, failure, runProcedure, type Reply } from "../server/dispatch.js";
+import { fileRepresentation } from "../server/file-response.js";
 import { createResponseEffects } from "../server/response-effects.js";
 import type { Stage } from "../server/stages.js";
 
@@ -24,7 +26,7 @@ type OwnNamespaces<Route> =
     : {};
 type CallableName<Procedures> = {
   [Name in keyof Procedures & string]: Procedures[Name] extends {
-    readonly kind: "query" | "mutation";
+    readonly kind: "query" | "mutation" | "file";
   }
     ? Name
     : never;
@@ -69,9 +71,10 @@ export type CallProcedureOptions<Route, Value> = {
   /**
    * The request stages, middleware and the handler receive as `request` (a clone of it),
    * and whose signal they receive as `signal`. Defaults to a `POST` to
-   * `http://localhost/_rpc/<namespace>/<procedure>` without a body. A body you give it
-   * starts unread and the callbacks share it, so the first read uses it up; over HTTP
-   * it's already read.
+   * `http://localhost/_rpc/<namespace>/<procedure>` without a body, or for a file procedure
+   * a `GET` of that URL with `?input=<the input's strict JSON>` when the input is strict
+   * JSON. A body you give it starts unread and the callbacks share it, so the first read uses
+   * it up; over HTTP a `POST`'s is already read, and a file `GET` has none.
    */
   readonly request?: Request;
 } & InputOption<Value>;
@@ -111,18 +114,22 @@ type DeclaredError<Errors extends ErrorDefinitions> = {
  * @remarks
  * Narrow with `"result" in call`, `"error" in call`, `"redirect" in call` or
  * `"notFound" in call`, then an error by its `code`. Results and error data are what the
- * wire carries: strict JSON, parsed back.
+ * wire carries: strict JSON, parsed back, or a file procedure's `Blob` as the client receives it.
  *
  * @typeParam Value - The procedure, as the route's `.remote()` declares it.
  */
 export type ProcedureCall<Value> =
-  Value extends Procedure<infer _Input, infer Output, infer _Kind, infer Errors, infer _Message>
+  Value extends Procedure<infer _Input, infer Output, infer Kind, infer Errors, infer _Message>
     ? (
         | {
             /** Always 200: the handler returned. */
             readonly status: 200;
-            /** The handler's result. */
-            readonly result: Awaited<Output>;
+            /**
+             * The handler's result. A file procedure's is the `Blob` the client receives: a
+             * `File` with the same name when the handler returned a named `File`, and the type
+             * Launch serves.
+             */
+            readonly result: Kind extends "file" ? Blob : Awaited<Output>;
           }
         | {
             /** The error's status: the declared one, or Launch's for its own codes. */
@@ -156,9 +163,31 @@ export type ProcedureCall<Value> =
       }
     : never;
 
+// A file procedure's default URL: the input goes in its query only when it's strict JSON, so a
+// value that isn't still reaches the envelope rule unchanged, as with a supplied request.
+function fileQuery(path: string, input: unknown): string {
+  try {
+    return `${path}?input=${encodeURIComponent(serializeJson(input))}`;
+  } catch {
+    return path;
+  }
+}
+
+// The file the generated client receives for `blob`: named and typed by the same step as the
+// HTTP response's headers, so a Blob the response can't describe fails here too.
+function receivedFile(blob: Blob): Blob {
+  const { type, name } = fileRepresentation(blob);
+
+  if (name !== undefined) {
+    return new File([blob], name, { type });
+  }
+
+  return new Blob([blob], { type });
+}
+
 /**
- * Calls a query or mutation of a route's own namespace in a test, from the context its root
- * route's stage would return.
+ * Calls a query, mutation or file procedure of a route's own namespace in a test, from the
+ * context its root route's stage would return.
  *
  * @remarks
  * The call runs as an RPC over HTTP from that point: the `.context()` stages below the root
@@ -168,17 +197,23 @@ export type ProcedureCall<Value> =
  * what that stage provides. The root route is the first route of the chain that uses a
  * Launch step.
  *
- * The call isn't an HTTP request: there's no host, origin, method or content-type check
- * and no server rendering. Test the checks through the generated `handleRequest`, and
- * rendering through the generated `createRequestScope` and Angular. The scope's request is
- * a clone of `options.request`, or of the default `POST`, which has no body. Launch doesn't
+ * The call isn't an HTTP request: there's no host, origin, site, destination, method or
+ * content-type check and no server rendering. Test the checks through the generated
+ * `handleRequest`, and rendering through the generated `createRequestScope` and Angular. The
+ * scope's request is a clone of `options.request`, or of the default `POST` (a `GET` for a
+ * file procedure), which has no body. Launch doesn't
  * read a supplied body (the envelope is built from `input`): it starts unread and the
- * callbacks share it, so the first read uses it up. Over HTTP they get the body already
- * read.
+ * callbacks share it, so the first read uses it up. Over HTTP a `POST`'s callbacks get the
+ * body already read, and a file `GET`'s get a bodyless request that isn't consumed.
  *
  * Every outcome settles to a value: a result, an error, a redirect or a not-found. An
  * unexpected failure settles to `INTERNAL`, logged with `console.error` as the server logs
  * it. Streams and channels can't be called.
+ *
+ * A file procedure's 200 `result` is rebuilt as the generated client receives it: a `File`
+ * with the same name when the handler returned a named `File`, else a `Blob`, typed with the
+ * `Content-Type` Launch would serve (`application/octet-stream` for an empty or invalid type).
+ * `headers` are the call's own, so a handler's `Cache-Control` shows there.
  *
  * @example
  * ```ts
@@ -196,7 +231,7 @@ export type ProcedureCall<Value> =
  * @param route - The authored route (its `route.ts` default export) whose own `.remote()`
  * declares `namespace`. Call an ancestor's namespace through the ancestor's route.
  * @param namespace - One of the route's own namespaces.
- * @param procedure - A query or mutation of the namespace.
+ * @param procedure - A query, mutation or file procedure of the namespace.
  * @param options - The root context, the input and the request.
  * @returns How the call settled, with the cookies and headers it set.
  * @throws TypeError for a route Launch's `defineRoute` didn't make, a namespace the route
@@ -229,7 +264,7 @@ export async function callProcedure<
   const {
     context,
     input = null,
-    request = new Request(`http://localhost/_rpc/${namespace}/${procedure}`, { method: "POST" }),
+    request: suppliedRequest,
   } = options as { readonly context: object; readonly input?: unknown; readonly request?: Request };
   // The supplied context stands in for the root route's stage; the stages below it run.
   const stages: Stage[] = [{ run: () => context, route: "the context passed to callProcedure" }];
@@ -257,25 +292,51 @@ export async function callProcedure<
 
   const { kind } = procedures[procedure];
 
-  if (kind !== "query" && kind !== "mutation") {
-    throw new TypeError(`callProcedure runs queries and mutations, not a ${kind}`);
+  if (kind !== "query" && kind !== "mutation" && kind !== "file") {
+    throw new TypeError(`callProcedure runs queries, mutations and files, not a ${kind}`);
+  }
+
+  const isFile = kind === "file";
+  const path = `/_rpc/${namespace}/${procedure}`;
+  let request = suppliedRequest;
+
+  if (request === undefined && isFile) {
+    request = new Request(`http://localhost${fileQuery(path, input)}`);
+  } else if (request === undefined) {
+    request = new Request(`http://localhost${path}`, { method: "POST" });
+  }
+
+  let mode: "http" | "get" = "http";
+
+  if (isFile) {
+    mode = "get";
   }
 
   const application: ApplicationBinding = { id: "launch-call-procedure", namespaces };
   const scope = createRequestScope(application, request);
   const effects = createResponseEffects();
-  const reply = await runProcedure(
-    `/_rpc/${namespace}/${procedure}`,
+  let reply: Reply = await runProcedure(
+    path,
     { input },
     scope,
     application,
     scope.request,
-    "http",
+    mode,
     scope.request.signal,
     effects,
   );
 
   effects.commit();
+
+  // As over HTTP, a file the response can't describe is the call's INTERNAL failure.
+  if (reply.status === 200 && isFile) {
+    try {
+      reply = { status: 200, body: receivedFile(reply.body as Blob) };
+    } catch (error) {
+      console.error("Launch couldn't build a file response", error);
+      reply = failure("INTERNAL");
+    }
+  }
 
   let settled: object;
 

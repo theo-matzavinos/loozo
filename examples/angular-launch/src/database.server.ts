@@ -1,3 +1,5 @@
+import { servedType } from "./served-type.server";
+
 export const serverOnlySentinel = "LAUNCH_SERVER_ONLY_DATABASE_SENTINEL";
 export const stats = {
   contexts: 0,
@@ -25,6 +27,9 @@ export const stats = {
   // Test-only: every filter todos.filter was asked for, in order.
   filterInputs: [] as string[],
   uploadCalls: 0,
+  // Test-only: calls that reached the cacheable file procedures' handlers.
+  cachedFileCalls: 0,
+  scriptFileCalls: 0,
   // Test-only: handleRequest's replies by status, so a refusal is counted even when the
   // client never sees it.
   rpcReplies: {} as Record<string, number>,
@@ -67,7 +72,22 @@ export interface Upload {
   readonly files: readonly StoredFile[];
 }
 
-const uploads = new Map<string, Upload>();
+/** A file of a user's last upload, as the page lists it: no bytes. */
+export interface SavedFile {
+  readonly id: string;
+  readonly name: string;
+  // The type the example serves it with, derived from its bytes.
+  readonly type: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+interface KeptFile extends SavedFile {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
+// Each user's last upload, with every file's bytes under a fresh id.
+const kept = new Map<string, readonly KeptFile[]>();
 
 function todosForUser(user: string): Todo[] {
   let todos = rows.get(user);
@@ -182,12 +202,50 @@ export const db = {
     },
   },
   uploads: {
-    // Keeps only what it reports about each file, and only the user's last upload.
-    async saveForUser(user: string, upload: Upload): Promise<Upload> {
+    // Keeps only the user's last upload: each file's bytes and what it reports about them.
+    async saveForUser(
+      user: string,
+      upload: Upload,
+      contents: readonly Uint8Array<ArrayBuffer>[],
+    ): Promise<Upload> {
+      const files: KeptFile[] = [];
+
+      for (const [index, file] of upload.files.entries()) {
+        const bytes = contents[index];
+
+        files.push({
+          id: crypto.randomUUID(),
+          name: file.name,
+          type: servedType(bytes),
+          size: file.size,
+          sha256: file.sha256,
+          bytes,
+        });
+      }
+
       stats.uploadCalls += 1;
-      uploads.set(user, upload);
+      kept.set(user, files);
 
       return upload;
+    },
+    lastForUser(user: string): SavedFile[] {
+      const files: SavedFile[] = [];
+
+      for (const { id, name, type, size, sha256 } of kept.get(user) ?? []) {
+        files.push({ id, name, type, size, sha256 });
+      }
+
+      return files;
+    },
+    // The stored file, or `undefined` for an id this user's last upload doesn't hold.
+    fileForUser(user: string, id: string): File | undefined {
+      const file = kept.get(user)?.find((candidate) => candidate.id === id);
+
+      if (file === undefined) {
+        return undefined;
+      }
+
+      return new File([file.bytes], file.name, { type: file.type });
     },
   },
 };

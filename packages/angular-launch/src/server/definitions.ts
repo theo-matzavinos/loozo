@@ -235,9 +235,10 @@ type JsonResult<Value> =
 
 /**
  * Whether a procedure reads (`"query"`), writes (`"mutation"`), streams values while it
- * runs (`"stream"`) or talks both ways over a websocket (`"channel"`).
+ * runs (`"stream"`), talks both ways over a websocket (`"channel"`) or serves a file's bytes
+ * from a URL (`"file"`).
  */
-export type ProcedureKind = "query" | "mutation" | "stream" | "channel";
+export type ProcedureKind = "query" | "mutation" | "stream" | "channel" | "file";
 // A stream handler yields strict JSON and returns nothing: a returned value would be lost.
 type StreamResult<Value> =
   Value extends AsyncIterable<infer Item> ? AsyncIterable<JsonShape<Item>, void> : never;
@@ -287,7 +288,8 @@ export interface StageArgs<ContextValue> {
   /**
    * The request scope's request: the scope's copy of the RPC HTTP request or of the page
    * request, or, when Angular prerenders a page, a cookie-less `GET` of its URL. Over HTTP
-   * its body was already read: read its URL, method and headers, not its body.
+   * a `POST`'s body was already read: read its URL, method and headers, not its body. A file
+   * `GET` has no body, and its request isn't consumed.
    */
   readonly request: Request;
   /**
@@ -322,8 +324,8 @@ export interface CallArgs<ContextValue, Input> {
    * The live request the call runs in, bound to its request scope: the scope's copy of
    * the RPC HTTP request, or, during server rendering, the page request given to Angular.
    * When Angular prerenders a page, it's a cookie-less `GET` of the page's URL. Over HTTP
-   * its body was already read: procedure middleware and the handler get the call's
-   * validated input as `input`.
+   * a `POST`'s body was already read: procedure middleware and the handler get the call's
+   * validated input as `input`. A file `GET` has no body, and its request isn't consumed.
    */
   readonly request: Request;
   /**
@@ -474,8 +476,8 @@ type CheckChain<ContextValue, Input, Use> = Use extends readonly []
       )[];
 
 /**
- * A procedure created by a `.remote()` builder's `query`, `mutation`, `stream` or
- * `channel`.
+ * A procedure created by a `.remote()` builder's `query`, `mutation`, `stream`, `channel`
+ * or `file`.
  *
  * @remarks
  * Procedures are values in a route's `.remote()` namespaces. Their types drive the
@@ -483,7 +485,8 @@ type CheckChain<ContextValue, Input, Use> = Use extends readonly []
  *
  * @typeParam Input - The input schema, or `undefined` without input.
  * @typeParam Output - The handler's return type.
- * @typeParam Kind - Whether the procedure is a query, a mutation, a stream or a channel.
+ * @typeParam Kind - Whether the procedure is a query, a mutation, a stream, a channel or a
+ * file.
  * @typeParam Errors - The declared errors.
  * @typeParam Message - A channel's message schema; `undefined` for the other kinds.
  */
@@ -494,7 +497,10 @@ export interface Procedure<
   Errors extends ErrorDefinitions = {},
   Message = undefined,
 > {
-  /** Whether the procedure is a `"query"`, a `"mutation"`, a `"stream"` or a `"channel"`. */
+  /**
+   * Whether the procedure is a `"query"`, a `"mutation"`, a `"stream"`, a `"channel"` or a
+   * `"file"`.
+   */
   readonly kind: Kind;
   /** The input schema, or `undefined` for a procedure without input. */
   readonly input: Input;
@@ -523,8 +529,8 @@ export interface Procedure<
 }
 
 /**
- * The options the `query` builder takes, and those `stream` and `channel` build on; a
- * `mutation` takes {@link MutationOptions}.
+ * The options the `query` builder takes, and those `stream`, `channel` and `file` build on;
+ * a `mutation` takes {@link MutationOptions}.
  *
  * @remarks
  * Write them inline in the call; generation reads them statically.
@@ -659,8 +665,37 @@ export interface ChannelOptions<
 }
 
 /**
- * The `query`, `mutation`, `stream` and `channel` builders a route's `.remote()` passes to
- * its callback.
+ * The options the `file` builder takes: those of `query`, with a handler that returns the
+ * file's bytes as a `Blob`, or a `File` to name it.
+ *
+ * @remarks
+ * The input stays strict JSON, without `File` values: it travels in the file URL.
+ */
+export interface FileOptions<
+  ContextValue,
+  Input,
+  Use extends readonly AnyMiddleware[],
+  Output extends Blob,
+  Errors extends ErrorDefinitions,
+> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors>, "handler"> {
+  /**
+   * Returns the file: its bytes, and its `type` as the response's `Content-Type`; a `File`'s
+   * `name` names it. The `Blob` must stay unchanged until the response ends.
+   *
+   * @param args - The call's arguments and the error factories.
+   * @returns The file, or a promise of it.
+   */
+  readonly handler: (
+    args: CallArgs<ContextValue, OutputOf<Input>> & {
+      /** One factory per declared error code, creating an error to `throw`. */
+      readonly errors: ErrorFactories<Errors>;
+    },
+  ) => Output | Promise<Output>;
+}
+
+/**
+ * The `query`, `mutation`, `stream`, `channel` and `file` builders a route's `.remote()`
+ * passes to its callback.
  *
  * @remarks
  * Function properties rather than methods, so destructuring them is safe.
@@ -832,6 +867,60 @@ export interface ProcedureBuilder<ContextValue> {
   >(
     options: ChannelOptions<ContextValue, Input, Message, Use, Output, Errors>,
   ) => Procedure<Input, Output, "channel", Errors, Message>;
+  /**
+   * Defines a procedure that serves a file's bytes from a URL: a file procedure.
+   *
+   * @remarks
+   * Takes the same options as `query` ({@link FileOptions}), except that the handler returns
+   * a `Blob`, or a `File` to name it. The input must be strict JSON: it travels in the file
+   * URL, `GET /_rpc/<namespace>/<procedure>?input=…`, so it lands in browser history, access
+   * logs and server-rendered HTML. Use non-secret identifiers, never a token or a
+   * confidential value, and authorize in stages and middleware. The client's
+   * `route.remote.<namespace>.<procedure>.url(input)` builds the URL for `<img src>`,
+   * `href` or `<a download>`, and calling the procedure fetches it as a `Blob` (a `File`
+   * when the handler named it).
+   *
+   * The 200 response carries the bytes with `Content-Type` from the `Blob`'s `type` when
+   * it's one valid media type (otherwise `application/octet-stream`), `Content-Length`,
+   * `Content-Disposition: inline` with the `File`'s name, `Cache-Control: private, no-store`
+   * unless the handler set its own through `response.headers`, `Vary` with
+   * `Cookie, Sec-Fetch-Site, Sec-Fetch-Dest` after any selectors the call set,
+   * `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. The type
+   * served is yours to choose: use a type you verified, never a client's claim for active
+   * content. There's no `Range` support: every response is the whole file.
+   *
+   * A request whose `Sec-Fetch-Site` is present and neither `same-origin` nor `none`, or
+   * whose `Sec-Fetch-Dest` is a script-like destination (`script`, `style`, a worker,
+   * `xslt` …), is refused with `FORBIDDEN` before any stage runs. Any markup on the app's
+   * own origin can still point an `<img>` at the URL, which runs the procedure's whole
+   * pipeline (stages, middleware, handler) as the viewer: it must have no side effects.
+   *
+   * Failures are the usual JSON frames with their status. During server rendering, calling
+   * the procedure fails with `FORBIDDEN` and sends nothing; building its URL works. A file
+   * never enters Angular's transfer cache or hydration state, and has no TanStack Query
+   * factories.
+   *
+   * @example
+   * ```ts
+   * content: file({
+   *   input: idSchema,
+   *   handler: async ({ context, input }) => {
+   *     const attachment = await context.db.attachments.get(context.user.id, input.id);
+   *
+   *     return new File([attachment.bytes], attachment.name, { type: attachment.verifiedType });
+   *   },
+   * }),
+   * ```
+   */
+  readonly file: <
+    Input extends Schema | undefined = undefined,
+    const Use extends readonly ProcedureMiddleware<ContextValue, OutputOf<Input>>[] =
+      readonly ProcedureMiddleware<ContextValue, OutputOf<Input>>[],
+    Output extends Blob = Blob,
+    const Errors extends ErrorDefinitions = {},
+  >(
+    options: FileOptions<ContextValue, Input, Use, Output, Errors>,
+  ) => Procedure<Input, Output, "file", Errors>;
 }
 
 // The runtime view of any builder's options; their types are checked at the call site.
@@ -867,6 +956,7 @@ export const builder: ProcedureBuilder<never> = {
   mutation: (options) => procedure("mutation", options) as never,
   stream: (options) => procedure("stream", options) as never,
   channel: (options) => procedure("channel", options) as never,
+  file: (options) => procedure("file", options) as never,
 };
 
 /**
@@ -878,6 +968,9 @@ export const builder: ProcedureBuilder<never> = {
  */
 // Existential boundary: the producer proves every binding is a genuine builder call.
 export interface ProcedureDefinition {
-  /** Whether the procedure is a `"query"`, a `"mutation"`, a `"stream"` or a `"channel"`. */
+  /**
+   * Whether the procedure is a `"query"`, a `"mutation"`, a `"stream"`, a `"channel"` or a
+   * `"file"`.
+   */
   readonly kind: ProcedureKind;
 }
