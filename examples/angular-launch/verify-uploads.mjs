@@ -39,8 +39,9 @@ async function upload(page) {
   const request = uploadRequest(page);
 
   try {
-    await page.locator("#upload").click();
-    await request.settled;
+    // Both are awaited together, so whichever fails first rejects here: a deadline that fires
+    // while the click still waits can't become an unhandled rejection.
+    await Promise.all([page.locator("#upload").click({ timeout: 30_000 }), request.settled]);
   } finally {
     request.stop();
   }

@@ -951,9 +951,11 @@ function nativeView(chunk: Uint8Array): Uint8Array {
   return new Uint8Array(buffer, byteOffset, byteLength);
 }
 
-// Accepted bytes are copied into blocks of this size as they arrive, so what a body holds
-// doesn't depend on how the host splits it into chunks.
-const bodyBlockBytes = 64 * 1024;
+// Accepted bytes are copied into blocks as they arrive, so what a body holds doesn't depend on
+// how the host splits it into chunks. A new block is as large as the bytes kept so far, between
+// these bounds: a small body holds a small block, a large one 64 KiB blocks.
+const minBodyBlockBytes = 256;
+const maxBodyBlockBytes = 64 * 1024;
 
 /**
  * Reads `request`'s body into blocks of its bytes, or returns `null` once it has more than
@@ -961,10 +963,11 @@ const bodyBlockBytes = 64 * 1024;
  * without waiting, so a cancel that rejects or never settles can't hold back the refusal.
  *
  * @remarks
- * Each chunk's real bytes ({@link nativeView}) are copied into owned blocks of
- * `bodyBlockBytes` (no larger than the cap), the last one trimmed, and an empty chunk copies
- * nothing: a body held in one-byte chunks, between empty ones, keeps as many entries as one
- * held in a few large ones, about its size over the block size.
+ * Each chunk's real bytes ({@link nativeView}) are copied into owned blocks, and an empty chunk
+ * copies nothing. Each new block is as large as the bytes kept so far, at least
+ * `minBodyBlockBytes` and at most `maxBodyBlockBytes` or the cap, so blocks roughly double up
+ * to 64 KiB: whatever the chunking, a body keeps about log2(size / 256) + size / 64 KiB
+ * entries and less than twice its size plus 256 bytes, and an 11-byte body one 256-byte block.
  *
  * @throws TypeError when a chunk isn't a `Uint8Array` (from any realm), as `text()` rejects;
  * the read stops.
@@ -977,7 +980,6 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
   }
 
   const reader = request.body.getReader();
-  const blockBytes = Math.min(bodyBlockBytes, maxBodyBytes);
   let size = 0;
   let block = new Uint8Array(0);
   let filled = 0;
@@ -986,11 +988,11 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
     const { value, done } = await reader.read();
 
     if (done) {
-      // A full block is already kept; a partial last one is kept trimmed.
+      // A full block is already kept; a partial last one is kept as a view of its bytes.
       const isPartial = filled > 0 && filled < block.byteLength;
 
       if (isPartial) {
-        blocks.push(block.slice(0, filled));
+        blocks.push(block.subarray(0, filled));
       }
 
       return blocks;
@@ -1017,7 +1019,10 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
 
     while (copied < chunk.byteLength) {
       if (filled === block.byteLength) {
-        block = new Uint8Array(blockBytes);
+        // As large as the bytes received so far, this chunk included.
+        const grown = Math.max(minBodyBlockBytes, size);
+
+        block = new Uint8Array(Math.min(grown, maxBodyBlockBytes, maxBodyBytes));
         filled = 0;
       }
 

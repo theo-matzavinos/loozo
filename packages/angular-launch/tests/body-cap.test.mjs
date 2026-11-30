@@ -470,13 +470,18 @@ function fragmented(text, empties) {
   );
 }
 
-// Counts the JSON decoder's reads: one per block Launch holds, plus the final flush.
+// Counts the JSON decoder's reads, one per block Launch holds plus the final flush, and records
+// each block's backing buffer size.
 function countDecodes(t) {
-  const decodes = { count: 0 };
+  const decodes = { count: 0, buffers: [] };
   const decode = Object.getOwnPropertyDescriptor(TextDecoder.prototype, "decode").value;
 
   t.mock.method(TextDecoder.prototype, "decode", function (...args) {
     decodes.count += 1;
+
+    if (args[0] instanceof Uint8Array) {
+      decodes.buffers.push(args[0].buffer.byteLength);
+    }
 
     return decode.apply(this, args);
   });
@@ -514,16 +519,33 @@ test("the same fragmented body one byte over the cap is refused", async () => {
   assertRefusedBeforeStages(response, seen);
 });
 
-test("a 70,000-byte body in one-byte chunks is held as two 64 KiB-sized blocks and read", async (t) => {
+test("a small body holds one small block, not a 64 KiB one", async (t) => {
+  const { app, options } = counted();
+  const decodes = countDecodes(t);
+  const response = await handleRpc(app, post(envelopeOf(20)), options());
+  const buffers = [...decodes.buffers];
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(buffers, [256]);
+});
+
+test("a 70,000-byte body in one-byte chunks is held in blocks that double up to 64 KiB", async (t) => {
   const { app, options } = counted();
   const decodes = countDecodes(t);
   const response = await handleRpc(app, post(fragmented(envelopeOf(70_000), 0)), options());
-  const held = decodes.count;
+  const buffers = [...decodes.buffers];
 
   assert.equal(response.status, 200);
   assert.equal((await response.json()).length, 70_000 - 12);
-  // A full 64 KiB block, the trimmed rest, then the flush.
-  assert.equal(held, 3);
+  // 256, then each block as large as the bytes so far, up to 64 KiB: ten blocks, not 70,000.
+  assert.equal(buffers[0], 256);
+
+  for (let index = 1; index < buffers.length; index += 1) {
+    assert.ok(buffers[index] >= buffers[index - 1], "blocks don't shrink");
+    assert.ok(buffers[index] <= 64 * 1024, "blocks stay within 64 KiB");
+  }
+
+  assert.equal(buffers.length, 10);
 });
 
 // A Uint8Array subclass whose own `byteLength` isn't its real length.
