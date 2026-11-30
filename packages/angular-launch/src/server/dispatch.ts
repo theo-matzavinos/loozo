@@ -965,7 +965,8 @@ const maxBodyBlockBytes = 64 * 1024;
  * @remarks
  * Each chunk's real bytes ({@link nativeView}) are copied into owned blocks, and an empty chunk
  * copies nothing. Each new block is as large as the bytes kept so far, at least
- * `minBodyBlockBytes` and at most `maxBodyBlockBytes` or the cap, so blocks roughly double up
+ * `minBodyBlockBytes` and at most `maxBodyBlockBytes` or what the cap still allows, so the
+ * blocks never hold more than the cap and roughly double up
  * to 64 KiB: whatever the chunking, a body keeps about log2(size / 256) + size / 64 KiB
  * entries and less than twice its size plus 256 bytes, and an 11-byte body one 256-byte block.
  *
@@ -1019,10 +1020,13 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
 
     while (copied < chunk.byteLength) {
       if (filled === block.byteLength) {
-        // As large as the bytes received so far, this chunk included.
+        // As large as the bytes received so far, this chunk included, within what the cap still
+        // allows, so the blocks together never hold more than the cap.
         const grown = Math.max(minBodyBlockBytes, size);
+        const kept = size - (chunk.byteLength - copied);
+        const allowed = maxBodyBytes - kept;
 
-        block = new Uint8Array(Math.min(grown, maxBodyBlockBytes, maxBodyBytes));
+        block = new Uint8Array(Math.min(grown, maxBodyBlockBytes, allowed));
         filled = 0;
       }
 

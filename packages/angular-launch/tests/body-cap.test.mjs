@@ -529,6 +529,21 @@ test("a small body holds one small block, not a 64 KiB one", async (t) => {
   assert.deepEqual(buffers, [256]);
 });
 
+test("a body at a cap just past 64 KiB holds no more block capacity than the cap", async (t) => {
+  const { app, options } = counted();
+  const decodes = countDecodes(t);
+  const cap = 64 * 1024 + 1;
+  const response = await handleRpc(
+    app,
+    post(fragmented(envelopeOf(cap), 0)),
+    options({ maxBodyBytes: cap }),
+  );
+  const capacity = decodes.buffers.reduce((total, size) => total + size, 0);
+
+  assert.equal(response.status, 200);
+  assert.ok(capacity <= cap, `${capacity} bytes of blocks for a ${cap}-byte cap`);
+});
+
 test("a 70,000-byte body in one-byte chunks is held in blocks that double up to 64 KiB", async (t) => {
   const { app, options } = counted();
   const decodes = countDecodes(t);
