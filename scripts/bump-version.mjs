@@ -4,6 +4,7 @@
 // - 0.0.x: any level.
 // - 0.x from 0.1.0 on: breaking changes (`!` commit subjects) need a minor.
 // - From 1.0.0 on: breaking changes need a major and features (`feat`) a minor.
+// release-notes.mjs decides which commits are this package's changes.
 // Launch also pins the router's current version as its exact peer dependency and in
 // its README install command. While Launch is 0.x, moving that pin across a router
 // minor or major needs a Launch minor. From Launch 1.0.0 on, moving it across a router

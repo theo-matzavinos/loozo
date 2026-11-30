@@ -4,6 +4,11 @@
 // are left out, so passing a release commit's parent lists exactly that release.
 // A first release, with no earlier tag, lists only its features, `!` ones included:
 // nothing released could break, and its fixes and build changes touched unreleased code.
+// A commit counts toward each package it touches, except one whose scope is the name of
+// another directory under packages/ at <ref>: `fix(angular-launch)!` stays out of the
+// router's notes and floors even when it edits the router's docs, bench or callers. An
+// unscoped commit, or one scoped to anything else, such as ci or docs, counts toward
+// every package it touches. Run it from the repository root.
 //
 // Usage: node scripts/release-notes.mjs <package> [<ref>]
 import { execFileSync } from "node:child_process";
@@ -32,6 +37,10 @@ export function changesSinceRelease(packageName, ref = "HEAD") {
 
   const log = git(["log", "--format=%s", range, "--", `packages/${packageName}`]);
   const changes = { since, breaking: [], features: [], fixes: [], other: [] };
+  // Read from ref's tree, not the checkout, so a ref's notes never depend on the working tree.
+  const otherPackages = git(["ls-tree", "-d", "--name-only", `${ref}:packages`])
+    .split("\n")
+    .filter((name) => name !== packageName);
 
   for (const subject of log.split("\n")) {
     if (subject === "" || subject.startsWith("chore(release): ")) {
@@ -39,6 +48,12 @@ export function changesSinceRelease(packageName, ref = "HEAD") {
     }
 
     const match = subjectPattern.exec(subject);
+
+    // A commit scoped to another package doesn't count toward this one, even when it
+    // edits this package's files (docs, bench, callers).
+    if (match && otherPackages.includes(match.groups.scope)) {
+      continue;
+    }
 
     if (!since) {
       if (match?.groups.type === "feat") {
