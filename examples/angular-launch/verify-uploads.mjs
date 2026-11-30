@@ -36,21 +36,15 @@ function choose(page, files) {
 // Uploads what's chosen and returns the status the call settles to, once the page shows it
 // without scrolling sideways at the context's 320 px width.
 async function upload(page) {
-  const settled = new Promise((resolve) => {
-    function done(request) {
-      if (request.url().endsWith("/_rpc/uploads/add")) {
-        page.off("requestfinished", done);
-        page.off("requestfailed", done);
-        resolve();
-      }
-    }
+  const request = uploadRequest(page);
 
-    page.on("requestfinished", done);
-    page.on("requestfailed", done);
-  });
+  try {
+    await page.locator("#upload").click();
+    await request.settled;
+  } finally {
+    request.stop();
+  }
 
-  await page.locator("#upload").click();
-  await settled;
   // The page set "Uploading …" before it sent the request.
   await page.waitForFunction(
     () => !(document.getElementById("upload-status")?.textContent ?? "").startsWith("Uploading"),
@@ -61,6 +55,42 @@ async function upload(page) {
   await assertFits(page, status);
 
   return status;
+}
+
+/**
+ * The page's next upload request finishing or failing, within `ms`: otherwise it rejects,
+ * naming the upload, so a click that sends nothing fails here instead of at CI's job limit.
+ * `stop()` removes the listeners and the timer, whatever happened.
+ */
+function uploadRequest(page, ms = 30_000) {
+  let stop = () => {};
+  const settled = new Promise((resolve, reject) => {
+    function done(request) {
+      if (request.url().endsWith("/_rpc/uploads/add")) {
+        stop();
+        resolve();
+      }
+    }
+
+    const timer = setTimeout(() => {
+      stop();
+      reject(
+        new Error(
+          `The upload's /_rpc/uploads/add request didn't finish or fail within ${ms} ms: the click sent none, or it hung`,
+        ),
+      );
+    }, ms);
+
+    stop = () => {
+      clearTimeout(timer);
+      page.off("requestfinished", done);
+      page.off("requestfailed", done);
+    };
+    page.on("requestfinished", done);
+    page.on("requestfailed", done);
+  });
+
+  return { settled, stop: () => stop() };
 }
 
 // The page doesn't scroll sideways.
@@ -407,7 +437,11 @@ export async function verifyCrossSiteForm({ base, browser, stats, checks }) {
 </form>`);
   });
 
-  await new Promise((resolve) => attacker.listen(0, "127.0.0.1", resolve));
+  // A failure to listen rejects instead of leaving the verifier waiting.
+  await new Promise((resolve, reject) => {
+    attacker.once("error", reject);
+    attacker.listen(0, "127.0.0.1", resolve);
+  });
 
   const context = await browser.newContext();
 

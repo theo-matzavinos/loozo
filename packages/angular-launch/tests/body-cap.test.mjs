@@ -439,6 +439,93 @@ test("the size check comes before parsing: an oversized body that isn't JSON is 
   assertRefusedBeforeStages(response, seen);
 });
 
+// The bytes of `text`, one per chunk, with `empties` empty chunks before each.
+function fragmented(text, empties) {
+  const bytes = new TextEncoder().encode(text);
+  let index = 0;
+  let pending = empties;
+
+  return new ReadableStream(
+    {
+      pull(controller) {
+        if (index === bytes.length) {
+          controller.close();
+
+          return;
+        }
+
+        if (pending > 0) {
+          pending -= 1;
+          controller.enqueue(new Uint8Array(0));
+
+          return;
+        }
+
+        controller.enqueue(bytes.subarray(index, index + 1));
+        index += 1;
+        pending = empties;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+// Counts the JSON decoder's reads: one per block Launch holds, plus the final flush.
+function countDecodes(t) {
+  const decodes = { count: 0 };
+  const decode = Object.getOwnPropertyDescriptor(TextDecoder.prototype, "decode").value;
+
+  t.mock.method(TextDecoder.prototype, "decode", function (...args) {
+    decodes.count += 1;
+
+    return decode.apply(this, args);
+  });
+
+  return decodes;
+}
+
+test("a body at exactly the cap in one-byte chunks, between empty ones, is held as one block and read", async (t) => {
+  const { app, options } = counted();
+  const decodes = countDecodes(t);
+  const response = await handleRpc(
+    app,
+    post(fragmented(envelopeOf(200), 5)),
+    options({ maxBodyBytes: 200 }),
+  );
+  // Before reading the reply, which may decode too.
+  const held = decodes.count;
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).length, 200 - 12);
+  // One block of 200 bytes, then the flush: not one entry per chunk, empty ones included.
+  assert.equal(held, 2);
+});
+
+test("the same fragmented body one byte over the cap is refused", async () => {
+  const { app, seen, options } = counted();
+  const response = await handleRpc(
+    app,
+    post(fragmented(envelopeOf(201), 5)),
+    options({ maxBodyBytes: 200 }),
+  );
+
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), tooLarge);
+  assertRefusedBeforeStages(response, seen);
+});
+
+test("a 70,000-byte body in one-byte chunks is held as two 64 KiB-sized blocks and read", async (t) => {
+  const { app, options } = counted();
+  const decodes = countDecodes(t);
+  const response = await handleRpc(app, post(fragmented(envelopeOf(70_000), 0)), options());
+  const held = decodes.count;
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).length, 70_000 - 12);
+  // A full 64 KiB block, the trimmed rest, then the flush.
+  assert.equal(held, 3);
+});
+
 // A Uint8Array subclass whose own `byteLength` isn't its real length.
 function misreported(bytes, byteLength) {
   class Misreported extends Uint8Array {

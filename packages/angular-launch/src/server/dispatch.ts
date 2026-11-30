@@ -941,8 +941,8 @@ function isUint8Array(value: unknown): value is Uint8Array {
   return Reflect.get(typedArrayPrototype, Symbol.toStringTag, value) === "Uint8Array";
 }
 
-// A plain view of the chunk's real bytes, from the same native prototype's accessors: a
-// subclass's own `byteLength`, `byteOffset` or `buffer` is neither counted nor decoded.
+// A plain view of the chunk's real bytes, from the same native prototype's accessors, to copy
+// from: a subclass's own `byteLength`, `byteOffset` or `buffer` is neither counted nor read.
 function nativeView(chunk: Uint8Array): Uint8Array {
   const buffer = Reflect.get(typedArrayPrototype, "buffer", chunk) as ArrayBufferLike;
   const byteOffset = Number(Reflect.get(typedArrayPrototype, "byteOffset", chunk));
@@ -951,29 +951,49 @@ function nativeView(chunk: Uint8Array): Uint8Array {
   return new Uint8Array(buffer, byteOffset, byteLength);
 }
 
+// Accepted bytes are copied into blocks of this size as they arrive, so what a body holds
+// doesn't depend on how the host splits it into chunks.
+const bodyBlockBytes = 64 * 1024;
+
 /**
- * Reads `request`'s body, or returns `null` once it has more than `maxBodyBytes` bytes: the
- * chunk that crosses the cap is dropped and the body cancelled without waiting, so a cancel
- * that rejects or never settles can't hold back the refusal.
+ * Reads `request`'s body into blocks of its bytes, or returns `null` once it has more than
+ * `maxBodyBytes` bytes: the chunk that crosses the cap is dropped and the body cancelled
+ * without waiting, so a cancel that rejects or never settles can't hold back the refusal.
+ *
+ * @remarks
+ * Each chunk's real bytes ({@link nativeView}) are copied into owned blocks of
+ * `bodyBlockBytes` (no larger than the cap), the last one trimmed, and an empty chunk copies
+ * nothing: a body held in one-byte chunks, between empty ones, keeps as many entries as one
+ * held in a few large ones, about its size over the block size.
  *
  * @throws TypeError when a chunk isn't a `Uint8Array` (from any realm), as `text()` rejects;
  * the read stops.
  */
 async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Array[] | null> {
-  const chunks: Uint8Array[] = [];
+  const blocks: Uint8Array[] = [];
 
   if (request.body === null) {
-    return chunks;
+    return blocks;
   }
 
   const reader = request.body.getReader();
+  const blockBytes = Math.min(bodyBlockBytes, maxBodyBytes);
   let size = 0;
+  let block = new Uint8Array(0);
+  let filled = 0;
 
   while (true) {
     const { value, done } = await reader.read();
 
     if (done) {
-      return chunks;
+      // A full block is already kept; a partial last one is kept trimmed.
+      const isPartial = filled > 0 && filled < block.byteLength;
+
+      if (isPartial) {
+        blocks.push(block.slice(0, filled));
+      }
+
+      return blocks;
     }
 
     // As `text()` does: a body stream must yield bytes, a `Uint8Array` from any realm.
@@ -993,7 +1013,24 @@ async function readBody(request: Request, maxBodyBytes: number): Promise<Uint8Ar
       return null;
     }
 
-    chunks.push(chunk);
+    let copied = 0;
+
+    while (copied < chunk.byteLength) {
+      if (filled === block.byteLength) {
+        block = new Uint8Array(blockBytes);
+        filled = 0;
+      }
+
+      const count = Math.min(chunk.byteLength - copied, block.byteLength - filled);
+
+      block.set(chunk.subarray(copied, copied + count), filled);
+      copied += count;
+      filled += count;
+
+      if (filled === block.byteLength) {
+        blocks.push(block);
+      }
+    }
   }
 }
 
