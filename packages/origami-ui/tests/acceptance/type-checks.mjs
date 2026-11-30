@@ -153,6 +153,7 @@ import { OrigamiPaginationOptions, OrigamiPaginationItemOptions, type OrigamiPag
 import { OrigamiTocLinkOptions, type OrigamiTocState } from '@loozo/origami-ui/toc';
 import * as tocEntry from '@loozo/origami-ui/toc';
 import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, type OrigamiSortHeaderState, type OrigamiSortDescriptor, type OrigamiSortDirection } from '@loozo/origami-ui/sort';
+import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@loozo/origami-ui/password-field';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -891,6 +892,24 @@ const checkboxGroupValue: readonly string[] = checkboxGroupState.value();
 const checkboxGroupDisabled: boolean = checkboxGroupState.disabled();
 void checkboxGroupValue;
 void checkboxGroupDisabled;
+// Positive: whole password field factories, with a plain writable visibility and computed policy.
+OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false), disabled: signal(false)}));
+OrigamiPasswordFieldOptions.provideFactory(() => ({visible: model(true), disabled: computed(() => false)}));
+// @ts-expect-error a password field factory must supply disabled [TS2741]
+OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false)}));
+// @ts-expect-error password field visible is writable: Toggles and the remask write it [TS2739]
+OrigamiPasswordFieldOptions.provideFactory(() => ({visible: computed(() => false), disabled: signal(false)}));
+// @ts-expect-error password field visible is a boolean [TS2322]
+OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal('shown'), disabled: signal(false)}));
+declare const passwordState: OrigamiPasswordFieldState;
+// @ts-expect-error password field State visible is readonly [TS2339]
+passwordState.visible.set(true);
+// @ts-expect-error password field State disabled is readonly [TS2339]
+passwordState.disabled.set(true);
+const passwordVisible: boolean = passwordState.visible();
+const passwordDisabled: boolean = passwordState.disabled();
+void passwordVisible;
+void passwordDisabled;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1416,6 +1435,10 @@ abstract class AbstractCheckboxGroupParent {
   abstract readonly focusableWhenDisabled: Signal<boolean>;
   abstract readonly id: Signal<string>;
 }
+abstract class AbstractPasswordField {
+  abstract readonly visible: WritableSignal<boolean>;
+  abstract readonly disabled: Signal<boolean>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1558,6 +1581,8 @@ export const providers: Provider[] = [
   OrigamiCheckboxGroupOptions.provideExisting(() => AbstractCheckboxGroup),
   OrigamiCheckboxGroupItemOptions.provideExisting(() => AbstractCheckboxGroupItem),
   OrigamiCheckboxGroupParentOptions.provideExisting(() => AbstractCheckboxGroupParent),
+  OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false), disabled: signal(false)})),
+  OrigamiPasswordFieldOptions.provideExisting(() => AbstractPasswordField),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1632,6 +1657,26 @@ for (const [assertion, codes] of /** @type {[string, number[]][]} */ (checkboxGr
     found[0].diagnostics.map((diagnostic) => diagnostic.code),
     codes,
     `CG's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
+
+// PW1: each password field declaration negative fails with its intended diagnostic alone.
+const passwordFieldNegatives = [
+  ["a password field factory must supply disabled", [2741]],
+  ["password field visible is writable: Toggles and the remask write it", [2739]],
+  ["password field visible is a boolean", [2322]],
+  ["password field State visible is readonly", [2339]],
+  ["password field State disabled is readonly", [2339]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (passwordFieldNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `PW1's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `PW1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
   );
 }
 
@@ -2143,6 +2188,16 @@ export class AppToppings implements OrigamiCheckboxGroupOptions, FormValueContro
   readonly model = signal<{ toppings: string[]; name: string }>({ toppings: [], name: "" });
   readonly form = form(this.model);
   touched(): void {}`,
+  },
+  "password-field": {
+    imports: `import { OrigamiPasswordField, OrigamiPasswordFieldInput, OrigamiPasswordFieldToggle, OrigamiPasswordFieldState } from "@loozo/origami-ui/password-field";`,
+    directives: "OrigamiPasswordField, OrigamiPasswordFieldInput, OrigamiPasswordFieldToggle",
+    members: `
+  readonly shown = signal(false);
+  readonly text = signal("shown");
+  readonly busy = signal(false);
+  visibleOutput(value: boolean): void { void value; }
+  observeState(state: OrigamiPasswordFieldState): void { void state; }`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -3737,6 +3792,21 @@ const templates = [
       code: -998008,
       span: "th",
       message: /Required input 'sortColumn' from directive OrigamiSortHeader must be specified/,
+    },
+  },
+  {
+    name: "password-field-positive",
+    family: "password-field",
+    template: `<div ogPasswordField #pw="ogPasswordField" [(visible)]="shown" [disabled]="busy()" (visibleChange)="visibleOutput($event)"><input ogPasswordFieldInput autocomplete="current-password" /><button ogPasswordFieldToggle aria-label="Show password" (click)="visibleOutput(pw.state.visible()); observeState(pw.state)"></button></div><div ogPasswordField [visible]="true" disabled></div>`,
+  },
+  {
+    name: "password-field-string-model",
+    family: "password-field",
+    template: `<div ogPasswordField [(visible)]="text"></div>`,
+    expected: {
+      code: 2322,
+      span: "visible",
+      message: /Type 'string' is not assignable to type 'boolean'/,
     },
   },
   {

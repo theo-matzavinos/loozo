@@ -402,6 +402,13 @@ export const inventory = {
     "OrigamiCheckboxGroupParent",
     "OrigamiCheckboxGroupParentOptions",
   ],
+  "password-field": [
+    "OrigamiPasswordField",
+    "OrigamiPasswordFieldOptions",
+    "OrigamiPasswordFieldState",
+    "OrigamiPasswordFieldInput",
+    "OrigamiPasswordFieldToggle",
+  ],
 };
 
 export const typeOnly = new Set([
