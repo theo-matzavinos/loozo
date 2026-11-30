@@ -109,6 +109,10 @@ const directFixes = [
     "Add this condition both to the OrigamiButtonOptions OrigamiPaginationPrevious provides, which follow the write rule (pagination-math.ts writes), and to its click, which writes through PaginationContext.write under the same rule, instead of binding data-disabled.",
   ],
   [
+    "OrigamiPasswordFieldToggle",
+    "Add this condition to OrigamiPasswordFieldOptions.disabled, which both the OrigamiButtonOptions OrigamiPasswordFieldToggle provides (through PasswordFieldContext.disabled) and its mousedown guard and PasswordFieldContext.toggle read, instead of binding data-disabled. A per-Toggle disabled is outside the contract (SPEC section 46).",
+  ],
+  [
     "OrigamiSortButton",
     "Add this condition to OrigamiSortOptions.disabled, which both the OrigamiButtonOptions OrigamiSortButton provides (through its header's SortHeaderContext.root) and its click guard in SortContext.activate read, instead of binding data-disabled. A per-button disabled is outside the contract (SPEC section 43).",
   ],

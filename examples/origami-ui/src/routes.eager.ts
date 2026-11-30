@@ -298,6 +298,18 @@ export const routes: Routes = [
       ),
   },
   {
+    path: "password-field",
+    loadComponent: () =>
+      import("./fixtures/password-field.js").then((module) => module.PasswordFieldFixture),
+  },
+  {
+    path: "password-field-block",
+    loadComponent: () =>
+      import("./fixtures/password-field-block.js").then(
+        (module) => module.PasswordFieldBlockFixture,
+      ),
+  },
+  {
     path: "toast-speech",
     loadComponent: () =>
       import("./fixtures/toast-speech.js").then((module) => module.ToastSpeechFixture),

@@ -34,6 +34,7 @@ export const directButtonParts = new Set([
   "OrigamiPaginationLast",
   "OrigamiPaginationNext",
   "OrigamiPaginationPrevious",
+  "OrigamiPasswordFieldToggle",
   "OrigamiPopoverTrigger",
   "OrigamiRadioGroupItem",
   "OrigamiSortButton",
@@ -182,6 +183,10 @@ const directPartFixes = new Map([
   [
     "OrigamiPaginationPrevious",
     "Add this condition both to the OrigamiButtonOptions OrigamiPaginationPrevious provides, which follow the write rule (pagination-math.ts writes), and to its click, which writes through PaginationContext.write under the same rule, instead of binding {{attribute}}.",
+  ],
+  [
+    "OrigamiPasswordFieldToggle",
+    "Add this condition to OrigamiPasswordFieldOptions.disabled, which both the OrigamiButtonOptions OrigamiPasswordFieldToggle provides (through PasswordFieldContext.disabled) and its mousedown guard and PasswordFieldContext.toggle read, instead of binding {{attribute}}. A per-Toggle disabled is outside the contract (SPEC section 46).",
   ],
   [
     "OrigamiSortButton",

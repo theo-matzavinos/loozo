@@ -79,6 +79,7 @@ for (const directory of [
   "sort/src",
   "fieldset/src",
   "checkbox-group/src",
+  "password-field/src",
 ]) {
   await collect(directory);
 }
@@ -380,6 +381,8 @@ const directiveDefaults = {
   "OrigamiSort.clearable": ["false", /\bfalse\b/i],
   "OrigamiSort.disabled": ["false", /\bfalse\b/i],
   "OrigamiSortHeader.column": ["required", /required/i],
+  "OrigamiPasswordField.visible": ["false", /\bfalse\b/i],
+  "OrigamiPasswordField.disabled": ["false", /\bfalse\b/i],
   "OrigamiQueryField.query": ["empty string", /""|empty/i],
   "OrigamiQueryField.analysis": ["null", /\bnull\b/i],
   "OrigamiQueryField.disabled": ["false", /\bfalse\b/i],
