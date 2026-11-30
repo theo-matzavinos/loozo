@@ -7,8 +7,13 @@ import { serializeCookie, type CookieOptions } from "../cookies.js";
  * @remarks
  * Over HTTP, cookies and headers go on the RPC response for every outcome, failures
  * included. Launch's own headers (`Content-Type`, `Cache-Control`, `Vary`,
- * `X-Content-Type-Options`, and a stream's `X-Accel-Buffering`) replace the same headers
- * set here, and the status can't be set.
+ * `X-Content-Type-Options`, a stream's `X-Accel-Buffering`, and a file's `Content-Length` and
+ * `Content-Disposition`) replace the same headers set here, except that a file's 200 keeps
+ * the `Cache-Control` set here and lists the `Vary` set here before its own. Launch drops
+ * `Content-Length`, `Content-Disposition`, `Content-Range`, `Content-Encoding`,
+ * `Transfer-Encoding`, `Accept-Ranges` and `Location` set here, and appends its
+ * `Content-Security-Policy: sandbox` after any policy set here. A channel's `101` carries the
+ * headers set here as they are. The status can't be set.
  *
  * During server rendering, cookies go on the page response, a redirect included, and
  * headers are dropped: a page's headers mustn't depend on which queries it ran. Angular

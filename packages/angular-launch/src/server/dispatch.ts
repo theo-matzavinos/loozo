@@ -7,8 +7,11 @@ import { declaredFailures } from "./errors.js";
 import type { DeclaredFailure } from "./errors.js";
 import { eventStream, settleStopped, type StreamStart } from "./event-stream.js";
 import { decodeFileForm } from "./file-envelope.js";
+import { fileResponse } from "./file-response.js";
 import { callSettlement, holdCall } from "./hold-call.js";
+import { httpResponseHeaders } from "./http-headers.js";
 import { outcomeOf, type Outcome } from "./outcomes.js";
+import { queryEnvelope } from "./query-envelope.js";
 import {
   createResponseEffects,
   type ResponseControl,
@@ -208,7 +211,7 @@ export function assertBoundScope(
 }
 
 /**
- * The HTTP status and JSON body {@link runProcedure} produces for one call. Internal.
+ * The HTTP status and body {@link runProcedure} produces for one call. Internal.
  *
  * @remarks
  * Only status 200 is a result; every other status carries a frame `runProcedure` built itself,
@@ -218,9 +221,9 @@ export interface Reply {
   /** 200 for a result, 303 for a redirect, otherwise the error's or not-found's status. */
   readonly status: number;
   /**
-   * The result, an `{ error: { code, message, data } }` frame, `{ redirect: { to } }` (with
-   * `words` too for a translated application's destination with static segments) or
-   * `{ notFound: null }`.
+   * The result (strict JSON, or a file procedure's `Blob`), an
+   * `{ error: { code, message, data } }` frame, `{ redirect: { to } }` (with `words` too for a
+   * translated application's destination with static segments) or `{ notFound: null }`.
    */
   readonly body: unknown;
   /**
@@ -419,9 +422,9 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  *
  * In order: the scope must belong to `application` and `request` (`INTERNAL`); the
  * path must be `/_rpc/<namespace>/<procedure>` for a registered procedure
- * (`RPC_NOT_FOUND`); a mutation, stream or channel in `"rendering"` mode is refused
- * (`FORBIDDEN`); a channel in `"http"` mode, or any other kind in `"socket"` mode, is
- * `RPC_NOT_FOUND`; the
+ * (`RPC_NOT_FOUND`); a mutation, stream, channel or file in `"rendering"` mode is refused
+ * (`FORBIDDEN`); a channel outside `"socket"` mode, a file outside `"get"` mode, or any other
+ * kind in either of them, is `RPC_NOT_FOUND`; the
  * envelope must be strict JSON with optional `File` leaves (`INTERNAL` otherwise, such as
  * for `{ input: undefined }`, a cycle or an accessor), and exactly `{ input }`, with `File`
  * leaves only for a mutation, each with a `lastModified` that is a safe integer once
@@ -450,6 +453,9 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * `inbox` and validated with its message schema. A message that fails validation, or a
  * protocol violation the inbox reports, ends the call with `INVALID_INPUT`.
  *
+ * A file procedure's handler must return a `Blob` (a `File` is one), the reply's body;
+ * anything else gives `INTERNAL`.
+ *
  * Stages, middleware and handlers set cookies and headers through `effects.control`; the
  * caller commits and applies them. A stage writes to the call that first ran it.
  *
@@ -458,8 +464,9 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * @param scope - The request scope whose stages the call runs.
  * @param application - The application binding the scope must belong to.
  * @param request - The request the scope must be bound to.
- * @param mode - `"http"` for browser requests (the default), `"socket"` for websocket
- * upgrades, or `"rendering"` for calls made during server rendering.
+ * @param mode - `"http"` for browser `POST` requests (the default), `"get"` for a file
+ * procedure's `GET`, `"socket"` for websocket upgrades, or `"rendering"` for calls made
+ * during server rendering.
  * @param signal - The call's abort signal. Defaults to `request`'s signal.
  * @param effects - Collects the call's cookies and headers. Defaults to fresh effects
  * nothing reads.
@@ -475,7 +482,7 @@ export async function runProcedure(
   scope: RequestScope,
   application: ApplicationBinding,
   request: Request,
-  mode: "http" | "socket" | "rendering" = "http",
+  mode: "http" | "get" | "socket" | "rendering" = "http",
   signal: AbortSignal = request.signal,
   effects: ResponseEffects = createResponseEffects(),
   start?: (stream: StreamStart) => void,
@@ -503,22 +510,28 @@ export async function runProcedure(
       procedure.kind !== "query" &&
       procedure.kind !== "mutation" &&
       procedure.kind !== "stream" &&
-      procedure.kind !== "channel"
+      procedure.kind !== "channel" &&
+      procedure.kind !== "file"
     ) {
       throw new Error("Launch application contains an unsupported procedure");
     }
 
     // Rendering never performs writes, even for unmarked HttpClient calls or
     // callers/interceptors that relabel a generated method or enable caching. Streams
-    // and channels don't finish, so they don't run during rendering either.
+    // and channels don't finish, so they don't run during rendering either, and a file's
+    // bytes never belong in a page's state.
     if (mode === "rendering" && procedure.kind !== "query") {
       return failure("FORBIDDEN");
     }
 
-    // A channel exists only as a websocket, and a websocket carries only channels.
+    // A channel exists only as a websocket and a file only as a GET, and each of those
+    // transports carries only its own kind.
     const isChannel = procedure.kind === "channel";
+    const isFile = procedure.kind === "file";
+    const isSocket = mode === "socket";
+    const isGet = mode === "get";
 
-    if ((mode === "http" && isChannel) || (mode === "socket" && !isChannel)) {
+    if (isSocket !== isChannel || isGet !== isFile) {
       return failure("RPC_NOT_FOUND");
     }
 
@@ -619,6 +632,16 @@ export async function runProcedure(
 
               const output = await procedure.handler(args);
 
+              if (isFile) {
+                if (!(output instanceof Blob)) {
+                  throw new TypeError("Launch file procedures must return a Blob");
+                }
+
+                reply = { status: 200, body: output };
+
+                return;
+              }
+
               if (procedure.kind !== "stream" && !isChannel) {
                 reply = { status: 200, body: JSON.parse(serializeJson(output)) };
 
@@ -714,7 +737,10 @@ export function hostRefusal(hostname: string): Response {
 
   return new Response("Host not allowed", {
     status: 400,
-    headers: { "content-type": "text/plain", "x-content-type-options": "nosniff" },
+    headers: httpResponseHeaders(
+      { "content-type": "text/plain", "x-content-type-options": "nosniff" },
+      undefined,
+    ),
   });
 }
 
@@ -772,9 +798,24 @@ export function crossSiteReason(
  * Internal: exported only from `@loozo/angular-launch/_server` for the generated
  * `handleRequest` in `server.generated.ts`; call that instead.
  * Any path starting with `/_rpc/` is treated as an RPC request. Its URL's hostname must
- * be in `allowedHosts`, otherwise the reply is a plain-text 400 `Host not allowed`. It
- * must then be a `POST` with an `application/json` or `multipart/form-data` content type
- * and no query string, otherwise the reply is `INVALID_INPUT` with no issues. It must then
+ * be in `allowedHosts`, otherwise the reply is a plain-text 400 `Host not allowed`.
+ *
+ * A `GET` is a file procedure call. Its query must be exactly `input` holding strict JSON,
+ * otherwise the reply is `INVALID_INPUT` with no issues. A `Sec-Fetch-Site` that is present
+ * and neither `same-origin` nor `none`, or a `Sec-Fetch-Dest` of `script`, `style`, `worker`,
+ * `sharedworker`, `serviceworker`, `audioworklet`, `paintworklet` or `xslt`, is refused with
+ * `FORBIDDEN`; `allowedOrigins` and `Origin` aren't consulted. No stage runs for these
+ * refusals, and nothing reads a body. A fresh request scope is then created and the call runs:
+ * any procedure but a file is `RPC_NOT_FOUND`. A 200 sends the handler's `Blob` with
+ * `Content-Type` (its type when that's one valid media type, otherwise
+ * `application/octet-stream`), `Content-Length`, `Content-Disposition: inline` (with a
+ * `File`'s name), the call's `Cache-Control` or `private, no-store`, a `Vary` that lists the
+ * call's selectors then `Cookie, Sec-Fetch-Site, Sec-Fetch-Dest`, and
+ * `X-Content-Type-Options: nosniff`. Any other reply is its JSON frame.
+ *
+ * Any other request must be a `POST` with an `application/json` or `multipart/form-data`
+ * content type and no query string, otherwise the reply is `INVALID_INPUT` with no issues.
+ * It must then
  * come from the app's own origin or one listed in `allowedOrigins`, otherwise the reply is
  * `FORBIDDEN`: an `Origin` listed in `allowedOrigins` passes; otherwise `Sec-Fetch-Site`,
  * when sent, must be `same-origin`; otherwise `Origin`, when sent, must equal the request
@@ -790,11 +831,15 @@ export function crossSiteReason(
  * middleware and handlers get a request whose body was read, and a mutation's files only
  * through its input.
  * JSON responses carry `Cache-Control: private, no-store`, `Vary: Cookie` and
- * `X-Content-Type-Options: nosniff`.
+ * `X-Content-Type-Options: nosniff`. Every response, the host refusal included, carries a
+ * `Content-Security-Policy: sandbox` field.
  *
  * Once the call reached {@link runProcedure}, its response carries the headers and cookies the
  * call set, whatever its outcome. Launch's own headers replace the call's headers of the
- * same name, and each cookie adds a `Set-Cookie` header.
+ * same name, and each cookie adds a `Set-Cookie` header. The call's `Content-Length`,
+ * `Content-Disposition`, `Content-Range`, `Content-Encoding`, `Transfer-Encoding`,
+ * `Accept-Ranges` and `Location` are dropped, and Launch appends its `sandbox` policy beside
+ * any `Content-Security-Policy` the call set.
  *
  * A stream answers like any call until its handler returns its iterable. From then on the
  * response is a 200 `text/event-stream` (see `eventStream`) with
@@ -835,6 +880,10 @@ export async function handleRpc(
 
   if (!hostAllowed(url.hostname, allowedHosts)) {
     return hostRefusal(url.hostname);
+  }
+
+  if (request.method === "GET") {
+    return handleFileRequest(application, request, url, waitUntil);
   }
 
   const contentType = request.headers.get("content-type");
@@ -949,6 +998,108 @@ function nativeView(chunk: Uint8Array): Uint8Array {
   const byteLength = Number(Reflect.get(typedArrayPrototype, "byteLength", chunk));
 
   return new Uint8Array(buffer, byteOffset, byteLength);
+}
+
+// Destinations that run a response as code in the page that loads it. A file is a document,
+// image, media or download, never one of these: Fetch's script-like destinations, plus `style`.
+const scriptLikeDestinations = new Set([
+  "script",
+  "style",
+  "worker",
+  "sharedworker",
+  "serviceworker",
+  "audioworklet",
+  "paintworklet",
+  "xslt",
+]);
+
+/**
+ * Answers a `GET` to `/_rpc/`, a file procedure call, once its host was allowed.
+ *
+ * @remarks
+ * Before any stage: the query must be exactly `input` holding strict JSON (`INVALID_INPUT`); a
+ * `Sec-Fetch-Site` that is present and neither `same-origin` nor `none`, or a script-like
+ * `Sec-Fetch-Dest`, is `FORBIDDEN`. Then the call runs in `"get"` mode, and a 200 answers with
+ * the file; anything else with its frame.
+ */
+async function handleFileRequest(
+  application: ApplicationBinding,
+  request: Request,
+  url: URL,
+  waitUntil: HandleOptions["waitUntil"],
+): Promise<Response> {
+  const envelope = queryEnvelope(url);
+
+  if (envelope === undefined) {
+    return response(invalidInput());
+  }
+
+  // `none` is a navigation the user started (address bar, bookmark); an absent header is a
+  // browser that sent no Fetch Metadata, such as WebKit's native download.
+  const site = request.headers.get("sec-fetch-site");
+  const isSiteAllowed = site === null || site === "same-origin" || site === "none";
+
+  if (!isSiteAllowed) {
+    console.error(`Launch refused a cross-site file request: Sec-Fetch-Site is ${site}`);
+
+    return response(failure("FORBIDDEN"));
+  }
+
+  const destination = request.headers.get("sec-fetch-dest");
+  const isScriptLike = destination !== null && scriptLikeDestinations.has(destination);
+
+  if (isScriptLike) {
+    console.error(
+      `Launch refused a file request for a script-like destination: Sec-Fetch-Dest is ${destination}`,
+    );
+
+    return response(failure("FORBIDDEN"));
+  }
+
+  const effects = createResponseEffects();
+  let reply: Reply;
+
+  try {
+    const scope = bindRequestScope(application, request);
+    const continuations: Promise<unknown>[] = [];
+    const outcome = runProcedure(
+      url.pathname,
+      envelope,
+      scope,
+      application,
+      scope.request,
+      "get",
+      scope.request.signal,
+      effects,
+      undefined,
+      undefined,
+      (continuation) => {
+        continuations.push(continuation);
+      },
+    );
+
+    holdCall(waitUntil, callSettlement(outcome, continuations));
+    reply = await outcome;
+  } catch (error) {
+    console.error("Launch request scope failed", error);
+    reply = failure("INTERNAL");
+  }
+
+  effects.commit();
+
+  if (reply.status !== 200) {
+    return response(reply, effects);
+  }
+
+  // A Blob whose own getters misbehave, such as a `name` that isn't a well-formed string, is the
+  // call's failure, not the host's.
+  try {
+    return fileResponse(reply.body as Blob, effects);
+  } catch (error) {
+    console.error("Launch couldn't build a file response", error);
+
+    return response(failure("INTERNAL"), effects);
+  }
 }
 
 // Accepted bytes are copied into blocks as they arrive, so what a body holds doesn't depend on
@@ -1075,26 +1226,8 @@ async function parseBody(
   return parseJson(text);
 }
 
-/** The call's headers, then Launch's own over them, then the call's cookies. */
-export function responseHeaders(
-  own: Readonly<Record<string, string>>,
-  effects: ResponseEffects | undefined,
-): Headers {
-  const headers = new Headers(effects?.headers);
-
-  for (const [name, value] of Object.entries(own)) {
-    headers.set(name, value);
-  }
-
-  for (const cookie of effects?.cookies ?? []) {
-    headers.append("set-cookie", cookie);
-  }
-
-  return headers;
-}
-
 function streamResponse(body: ReadableStream<Uint8Array>, effects: ResponseEffects): Response {
-  const headers = responseHeaders(
+  const headers = httpResponseHeaders(
     {
       "content-type": "text/event-stream",
       "cache-control": "private, no-store, no-transform",
@@ -1110,7 +1243,7 @@ function streamResponse(body: ReadableStream<Uint8Array>, effects: ResponseEffec
 }
 
 export function response(reply: Reply, effects?: ResponseEffects): Response {
-  const headers = responseHeaders(
+  const headers = httpResponseHeaders(
     {
       "content-type": "application/json",
       "cache-control": "private, no-store",

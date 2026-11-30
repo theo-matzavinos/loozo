@@ -4,6 +4,7 @@ export { RpcError, frameworkFailures } from "./client.js";
 export type {
   CallOptions,
   ChannelCallOptions,
+  FileCallOptions,
   MutationCallOptions,
   StreamCallOptions,
   Client,

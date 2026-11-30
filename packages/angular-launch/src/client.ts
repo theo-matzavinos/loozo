@@ -77,6 +77,20 @@ export interface ChannelCallOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Per-call options for a generated file callable. */
+export interface FileCallOptions {
+  /**
+   * Aborts the call: until its promise settles, the HTTP request is cancelled and the promise
+   * rejects with a `DOMException` named `AbortError`, also while an error response's body is
+   * still being read.
+   *
+   * @remarks
+   * An already aborted signal rejects without sending a request. On the server, the call's
+   * middleware and handler see their `signal` abort.
+   */
+  readonly signal?: AbortSignal;
+}
+
 /**
  * Browser-safe metadata for one declared error of a procedure.
  *
@@ -366,14 +380,18 @@ type Options<Kind extends ProcedureKind> = Kind extends "mutation"
     ? StreamCallOptions
     : Kind extends "channel"
       ? ChannelCallOptions
-      : CallOptions;
+      : Kind extends "file"
+        ? FileCallOptions
+        : CallOptions;
 type Item<Output> = Output extends AsyncIterable<infer Value> ? Value : never;
 type Sent<Message> = Message extends Schema ? InputOf<Message> : never;
 type Result<Output, Kind extends ProcedureKind, Message> = Kind extends "stream"
   ? AsyncIterable<Item<Output>>
   : Kind extends "channel"
     ? Channel<Item<Output>, Sent<Message>>
-    : Promise<Awaited<Output>>;
+    : Kind extends "file"
+      ? Promise<Blob>
+      : Promise<Awaited<Output>>;
 type Callable<Input, Output, Kind extends ProcedureKind, Message> =
   Input extends Schema<infer Caller, unknown>
     ? (input: Caller, options?: Options<Kind>) => Result<Output, Kind, Message>
@@ -391,6 +409,34 @@ type Connectable<Input, Output, Kind extends ProcedureKind, Message> = Kind exte
         readonly connect: ChannelConnector<InputOption<Input>, Item<Output>, Sent<Message>>;
       }
     : {};
+type Linkable<Input, Kind extends ProcedureKind> = Kind extends "file"
+  ? Input extends Schema<infer Caller, unknown>
+    ? {
+        /**
+         * The file URL for `input`, `/_rpc/<namespace>/<procedure>?input=<its strict JSON>`, for
+         * `<img src>`, `href` or `<a download>`. Builds a string and sends nothing, on the
+         * server too.
+         *
+         * @remarks
+         * The input lands in browser history, access logs and server-rendered HTML: pass
+         * non-secret identifiers only.
+         *
+         * @param input - The input, as for a call.
+         * @returns The root-relative URL.
+         * @throws TypeError when `input` isn't strict JSON.
+         */
+        url(input: Caller): string;
+      }
+    : {
+        /**
+         * The file URL, `/_rpc/<namespace>/<procedure>?input=null`, for `<img src>`, `href`
+         * or `<a download>`. Builds a string and sends nothing, on the server too.
+         *
+         * @returns The root-relative URL.
+         */
+        url(): string;
+      }
+  : {};
 /**
  * The generated client callable for a procedure.
  *
@@ -398,19 +444,25 @@ type Connectable<Input, Output, Kind extends ProcedureKind, Message> = Kind exte
  * The type of `route.remote.<namespace>.<name>`. A procedure with an input schema is called as
  * `(input, options?)`, where `input` is the schema's input type; one without input is
  * called as `(options?)`. A query or mutation call returns a promise of the handler's
- * awaited result, a stream call an async iterable of its values, and a channel call an open
- * {@link Channel}. Queries take {@link CallOptions}, mutations
- * {@link MutationCallOptions}, streams {@link StreamCallOptions} and channels
- * {@link ChannelCallOptions}. Streams and channels also have `connect()`, which follows them
- * as signals.
+ * awaited result, a stream call an async iterable of its values, a channel call an open
+ * {@link Channel}, and a file call a promise of a `Blob` (a `File` when the handler named it).
+ * Queries take {@link CallOptions}, mutations {@link MutationCallOptions}, streams
+ * {@link StreamCallOptions}, channels {@link ChannelCallOptions} and files
+ * {@link FileCallOptions}. Streams and channels also have `connect()`, which follows them as
+ * signals, and files have `url()`, which builds their URL.
  *
- * @typeParam Value - A procedure created by `query`, `mutation`, `stream` or `channel`.
+ * @typeParam Value - A procedure created by `query`, `mutation`, `stream`, `channel` or
+ * `file`.
  */
 export type ClientProcedure<Value> =
   Value extends Procedure<infer Input, infer Output, infer Kind, infer Errors, infer Message>
     ? Callable<Input, Output, Kind, Message> &
-        Connectable<Input, Output, Kind, Message> & {
-          /** Whether the procedure is a `"query"`, a `"mutation"`, a `"stream"` or a `"channel"`. */
+        Connectable<Input, Output, Kind, Message> &
+        Linkable<Input, Kind> & {
+          /**
+           * Whether the procedure is a `"query"`, a `"mutation"`, a `"stream"`, a `"channel"` or
+           * a `"file"`.
+           */
           readonly kind: Kind;
           /**
            * Whether `error` is an {@link RpcError} returned by this exact procedure.

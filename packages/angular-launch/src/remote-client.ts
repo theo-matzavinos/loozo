@@ -9,9 +9,11 @@ import {
   type CallOptions,
   type ChannelCallOptions,
   type ErrorMetadata,
+  type FileCallOptions,
   type StreamCallOptions,
 } from "./client.js";
 import { connect, type Opener } from "./connect.js";
+import { callFile, fileUrl, type FileCall } from "./file-call.js";
 import {
   fileMetadata,
   nativeFile,
@@ -28,7 +30,7 @@ export const RPC_CALL = new HttpContextToken(() => false);
 export interface ClientMethod {
   readonly name: string;
   readonly input: boolean;
-  readonly kind: "query" | "mutation" | "stream" | "channel";
+  readonly kind: "query" | "mutation" | "stream" | "channel" | "file";
   readonly errors: readonly ErrorMetadata[];
 }
 
@@ -245,11 +247,13 @@ export function injectClient(
   let translate = inject(REDIRECT_TRANSLATOR, { optional: true }) ?? undefined;
   let server = false;
 
-  // Only a redirect translation, streams and channels depend on the platform.
+  // Only a redirect translation, streams, channels and files depend on the platform.
   if (
     translate ||
     Object.values(groups).some((group) =>
-      group.methods.some((method) => method.kind === "stream" || method.kind === "channel"),
+      group.methods.some(
+        (method) => method.kind === "stream" || method.kind === "channel" || method.kind === "file",
+      ),
     )
   ) {
     server = isPlatformServer(inject(PLATFORM_ID));
@@ -271,7 +275,29 @@ export function injectClient(
       let invoke: (...args: unknown[]) => unknown;
       let open: Opener | undefined;
 
-      if (method.kind === "stream") {
+      if (method.kind === "file") {
+        const file: FileCall = {
+          http,
+          server,
+          group: namespace,
+          name: method.name,
+          errors: method.errors,
+          own: owner(namespace, method),
+          context: () => new HttpContext().set(RPC_CALL, true),
+          translate,
+        };
+
+        if (method.input) {
+          invoke = (input, options) =>
+            callFile(file, input, options as FileCallOptions | undefined);
+          Object.assign(invoke, {
+            url: (input: unknown) => fileUrl(namespace, method.name, input),
+          });
+        } else {
+          invoke = (options) => callFile(file, null, options as FileCallOptions | undefined);
+          Object.assign(invoke, { url: () => fileUrl(namespace, method.name, null) });
+        }
+      } else if (method.kind === "stream") {
         open = (input, signal, opened) =>
           stream(server, translate, namespace, method, input, { signal }, opened);
 

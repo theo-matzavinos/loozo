@@ -180,7 +180,7 @@ test("checks run in order: path, host, method/media/query, origin, then the stag
   }
 
   for (const [label, request] of [
-    ["bad method", { method: "GET", headers: crossSite }],
+    ["bad method", { method: "PUT", headers: crossSite }],
     ["bad media type", { headers: { ...crossSite, "content-type": "text/plain" } }],
     ["query string", { headers: crossSite, path: `/_rpc/${id}/read?x=1` }],
   ]) {

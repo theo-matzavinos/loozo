@@ -5,7 +5,7 @@ import { defineRoute as defineRouterRoute } from "@loozo/angular-router";
 import { defineRoute } from "../dist/index.js";
 import { forbidden, notFound, redirect } from "../dist/server/index.js";
 import { callProcedure } from "../dist/testing/index.js";
-import { signIn } from "./fixtures/destinations.mjs";
+import { elsewhere, signIn } from "./fixtures/destinations.mjs";
 
 const idSchema = {
   "~standard": {
@@ -488,5 +488,234 @@ test("streams, channels, an ancestor's namespace, an unknown procedure and a rou
       call,
       (error) => error instanceof TypeError && message.test(error.message),
     );
+  }
+});
+
+// A `files` namespace whose `content` file procedure serves what its input names.
+function files() {
+  const seen = [];
+  const route = defineRoute("files", {}).remote(({ file }) => ({
+    files: {
+      content: file({
+        input: idSchema,
+        errors: { MISSING: { status: 404, message: "No such file", data: idSchema } },
+        handler: ({ input, errors, request, response }) => {
+          seen.push(request.url);
+          response.headers.set("cache-control", "private, max-age=60");
+
+          if (input.id === "named") {
+            return new File(["résumé"], "résumé ✓.png", { type: "image/png" });
+          }
+
+          if (input.id === "unnamed") {
+            return new Blob(["plain"]);
+          }
+
+          if (input.id === "bogus") {
+            return new File(["bogus"], "", { type: "bogus" });
+          }
+
+          if (input.id === "slot") {
+            return new Blob(["slot"], { type: "image/png;" });
+          }
+
+          if (input.id === "trailing") {
+            return new Blob(["trailing"], { type: "image/png; " });
+          }
+
+          if (input.id === "list") {
+            return new Blob(["list"], { type: "text/plain;charset=gbk, text/html" });
+          }
+
+          if (input.id === "away") {
+            throw redirect(signIn, {});
+          }
+
+          throw errors.MISSING({ id: input.id });
+        },
+      }),
+    },
+  }));
+
+  return { route, seen };
+}
+
+test("a file procedure's result is the Blob the client receives, named and typed as Launch serves it", async () => {
+  for (const supplied of [false, true]) {
+    const { route, seen } = files();
+    const call = (id) =>
+      callProcedure(route, "files", "content", {
+        context: {},
+        input: { id },
+        ...(supplied ? { request: new Request("http://app.test/custom") } : {}),
+      });
+    const named = await call("named");
+    const unnamed = await call("unnamed");
+    const bogus = await call("bogus");
+    const slot = await call("slot");
+    const trailing = await call("trailing");
+    const list = await call("list");
+    const label = supplied ? "supplied request" : "default request";
+
+    assert.equal(named.status, 200, label);
+    assert.ok(named.result instanceof File, label);
+    assert.equal(named.result.name, "résumé ✓.png", label);
+    assert.equal(named.result.type, "image/png", label);
+    assert.equal(await named.result.text(), "résumé", label);
+    // The call's own headers, without Launch's.
+    assert.deepEqual([...named.headers], [["cache-control", "private, max-age=60"]], label);
+
+    assert.ok(!(unnamed.result instanceof File), label);
+    assert.equal(unnamed.result.type, "application/octet-stream", label);
+    assert.equal(await unnamed.result.text(), "plain", label);
+    // An unnamed File is a Blob on the client, its invalid type octet-stream.
+    assert.ok(!(bogus.result instanceof File), label);
+    assert.equal(bogus.result.type, "application/octet-stream", label);
+    // The type the browser reads from the served header: an empty slot kept, trailing
+    // whitespace stripped as Headers strips it, a list refused.
+    assert.equal(slot.result.type, "image/png;", label);
+    assert.equal(trailing.result.type, "image/png;", label);
+    assert.equal(list.result.type, "application/octet-stream", label);
+
+    if (supplied) {
+      assert.equal(seen[0], "http://app.test/custom");
+    } else {
+      assert.equal(
+        seen[0],
+        `http://localhost/_rpc/files/content?input=${encodeURIComponent('{"id":"named"}')}`,
+      );
+    }
+  }
+});
+
+test("a file procedure's declared error and redirect settle to their frames, from the request it was given", async () => {
+  // The handler's outcome depends on the request's host, so a supplied request that didn't
+  // reach the call would show up as the default's outcome.
+  const route = defineRoute("files", {}).remote(({ file }) => ({
+    files: {
+      content: file({
+        input: idSchema,
+        errors: { MISSING: { status: 404, message: "No such file", data: idSchema } },
+        handler: ({ input, errors, request }) => {
+          const host = new URL(request.url).host;
+
+          if (input.id === "away") {
+            throw redirect(host === "app.test" ? signIn : elsewhere, {});
+          }
+
+          throw errors.MISSING({ id: `${input.id}@${host}` });
+        },
+      }),
+    },
+  }));
+
+  for (const [supplied, host, to] of [
+    [false, "localhost", "/elsewhere"],
+    [true, "app.test", "/sign-in"],
+  ]) {
+    const request = supplied ? { request: new Request("http://app.test/custom") } : {};
+    const missing = await callProcedure(route, "files", "content", {
+      context: {},
+      input: { id: "x" },
+      ...request,
+    });
+    const away = await callProcedure(route, "files", "content", {
+      context: {},
+      input: { id: "away" },
+      ...request,
+    });
+
+    assert.deepEqual(
+      { status: missing.status, error: missing.error },
+      {
+        status: 404,
+        error: { code: "MISSING", message: "No such file", data: { id: `x@${host}` } },
+      },
+    );
+    assert.deepEqual(
+      { status: away.status, redirect: away.redirect },
+      { status: 303, redirect: { to } },
+    );
+  }
+});
+
+test("a File leaf in a file procedure's input is INVALID_INPUT, any other non-JSON value INTERNAL, on either request", async () => {
+  for (const supplied of [false, true]) {
+    const { route, seen } = files();
+    const request = supplied ? { request: new Request("http://app.test/custom") } : {};
+    const leaf = await callProcedure(route, "files", "content", {
+      context: {},
+      input: { id: new File(["x"], "x.txt") },
+      ...request,
+    });
+    const { value: dated, entries } = await logged(() =>
+      callProcedure(route, "files", "content", {
+        context: {},
+        input: { id: new Date() },
+        ...request,
+      }),
+    );
+
+    assert.deepEqual(
+      { status: leaf.status, error: leaf.error },
+      {
+        status: 400,
+        error: { code: "INVALID_INPUT", message: "Invalid RPC input", data: { issues: [] } },
+      },
+    );
+    assert.deepEqual(
+      { status: dated.status, error: dated.error },
+      { status: 500, error: { code: "INTERNAL", message: "Internal server error", data: null } },
+    );
+    assert.equal(entries.length, 1);
+    assert.deepEqual(seen, []);
+  }
+});
+
+test("a file the response can't describe settles to INTERNAL, logged, with the call's cookies and headers, on either request", async () => {
+  class Unpaired extends File {
+    get name() {
+      return "a\uD800.png";
+    }
+  }
+
+  class Throwing extends File {
+    get name() {
+      throw new Error("no name");
+    }
+  }
+
+  for (const make of [
+    () => new Unpaired(["x"], "a.png", { type: "image/png" }),
+    () => new Throwing(["x"], "a.png", { type: "image/png" }),
+  ]) {
+    for (const supplied of [false, true]) {
+      const route = defineRoute("files", {}).remote(({ file }) => ({
+        files: {
+          odd: file({
+            handler: ({ response }) => {
+              response.setCookie("seen", "1");
+              response.headers.set("x-call", "yes");
+
+              return make();
+            },
+          }),
+        },
+      }));
+      const request = supplied ? { request: new Request("http://app.test/custom") } : {};
+      const { value: call, entries } = await logged(() =>
+        callProcedure(route, "files", "odd", { context: {}, ...request }),
+      );
+
+      assert.deepEqual(
+        { status: call.status, error: call.error },
+        { status: 500, error: { code: "INTERNAL", message: "Internal server error", data: null } },
+      );
+      assert.deepEqual(call.cookies, ["seen=1; Path=/; HttpOnly; Secure; SameSite=Lax"]);
+      assert.equal(call.headers.get("x-call"), "yes");
+      assert.ok(
+        entries.some(([message]) => String(message).includes("couldn't build a file response")),
+      );
+    }
   }
 });

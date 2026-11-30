@@ -1020,3 +1020,82 @@ await test("a mutation's input takes exactly File leaves anywhere; other kinds a
     messages.join("\n"),
   );
 });
+
+// A file procedure's handler returns a Blob; its client is a Blob call with a typed url().
+const fileProcedures = `
+import { defineRoute, type FileCallOptions, type RemoteOf } from "@loozo/angular-launch";
+import type { FileOptions, Schema } from "@loozo/angular-launch/server";
+import type { QueriesOf } from "@loozo/angular-launch/tanstack-query";
+import { callProcedure } from "@loozo/angular-launch/testing";
+
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+function expect<T extends true>(): T | void {}
+
+declare const id: Schema<{ id: string }>;
+declare const withFile: Schema<{ id: string; file: File }>;
+declare const dated: Schema<{ at: Date }>;
+
+export const files = defineRoute("files", {}).remote(({ query, file }) => ({
+  files: {
+    named: file({ input: id, handler: () => new File([], "a.png") }),
+    blob: file({ handler: () => new Blob([]) }),
+    later: file({ input: id, handler: async () => new Blob([]) }),
+    list: query({ handler: () => [1] }),
+  },
+}));
+
+type Remote = RemoteOf<typeof files>["files"];
+
+expect<Equal<ReturnType<Remote["named"]>, Promise<Blob>>>();
+expect<Equal<ReturnType<Remote["later"]>, Promise<Blob>>>();
+expect<Equal<Parameters<Remote["named"]>[0], { id: string }>>();
+expect<Equal<Parameters<Remote["named"]>[1], FileCallOptions | undefined>>();
+expect<Equal<Parameters<Remote["blob"]>[0], FileCallOptions | undefined>>();
+expect<Equal<Parameters<Remote["named"]["url"]>, [input: { id: string }]>>();
+expect<Equal<Parameters<Remote["blob"]["url"]>, []>>();
+expect<Equal<Remote["named"]["kind"], "file">>();
+expect<Equal<keyof QueriesOf<typeof files>["files"], "$key" | "list">>();
+
+type Options = FileOptions<{}, typeof id, [], File, {}>;
+expect<Equal<ReturnType<Options["handler"]>, File | Promise<File>>>();
+
+export async function test() {
+  const call = await callProcedure(files, "files", "named", { context: {}, input: { id: "a" } });
+
+  if ("result" in call) {
+    expect<Equal<typeof call.result, Blob>>();
+  }
+
+  const remote = {} as Remote;
+
+  remote.named.url({ id: 1 });
+}
+
+export const refused = defineRoute("refused", {}).remote(({ file }) => ({
+  refused: {
+    text: file({ handler: () => "text" }),
+    object: file({ handler: () => ({}) }),
+    withFile: file({ input: withFile, handler: () => new Blob([]) }),
+    dated: file({ input: dated, handler: () => new Blob([]) }),
+  },
+}));
+`;
+
+await test("a file procedure returns a Blob, its client is a Blob call with a typed url(), and its input stays strict JSON", () => {
+  const { messages } = program({ "files.ts": fileProcedures });
+  const lines = fileProcedures.split("\n");
+  const at = (text) => lines.findIndex((line) => line.includes(text)) + 1;
+  const expected = [
+    `files.ts:${at("remote.named.url({ id: 1 })")} TS2322`,
+    `files.ts:${at("text: file(")} TS2322`,
+    `files.ts:${at("object: file(")} TS2322`,
+    `files.ts:${at("withFile: file(")} TS2322`,
+    `files.ts:${at("dated: file(")} TS2322`,
+  ];
+
+  assert.deepEqual(
+    messages.map((message) => message.split(":").slice(0, 2).join(":")),
+    expected,
+    messages.join("\n"),
+  );
+});

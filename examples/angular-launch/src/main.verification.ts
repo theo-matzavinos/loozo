@@ -9,6 +9,7 @@ import { config } from "./config";
 import { destination as identity } from "./routes/+authenticated/identity/destination.generated";
 import { destination as todos } from "./routes/+authenticated/todos/destination.generated";
 import { destination as live } from "./routes/+authenticated/live/destination.generated";
+import { destination as uploads } from "./routes/+authenticated/uploads/destination.generated";
 
 declare global {
   var __launchBeginCancellation: (() => void) | undefined;
@@ -21,6 +22,7 @@ declare global {
     | ((url: string, extras?: NavigationBehaviorOptions) => Promise<boolean>)
     | undefined;
   var __launchStable: Promise<true> | undefined;
+  var __launchScriptFile: (() => Promise<string>) | undefined;
   var __launchChannel:
     | ((titles: string[]) => Promise<{ lists: number[]; outcome: string }>)
     | undefined;
@@ -59,6 +61,19 @@ function liveRoute() {
 
   return route;
 }
+
+// Reads the test-only script file through its generated callable, as `<type> <text>`.
+globalThis.__launchScriptFile = async () => {
+  const route = active();
+
+  if (!route?.is(uploads)) {
+    throw new Error("helper needs /uploads active");
+  }
+
+  const file = await route.remote.uploads.script();
+
+  return `${file.type} ${await file.text()}`;
+};
 
 globalThis.__launchNavigate = (url, extras) => app.injector.get(Router).navigateByUrl(url, extras);
 

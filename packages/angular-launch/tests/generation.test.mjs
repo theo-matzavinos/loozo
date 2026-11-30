@@ -790,7 +790,7 @@ export const optionalSchema:Schema<string,string>|undefined=Math.random()>0.5?sc
 
   const expected = (error) =>
     error.message.includes(`${join("src", "routes", "left", "route.ts")}:`) &&
-    error.message.includes("Explicit query input must have a concrete Standard Schema type");
+    error.message.includes("An explicit procedure input must have a concrete Standard Schema type");
 
   await rejectUnchanged(root, expected);
   await rejectUnchanged(root, expected, { ...options, check: true });
@@ -920,8 +920,9 @@ test("a stage below the first may return any object type, such as a union or one
 });
 
 test(".remote()'s builder callback rejects renames, defaults, rest, non-arrows, block bodies, foreign calls and unknown keys", async () => {
-  const shape = /arrow function destructuring query, mutation, stream and\/or channel/;
-  const binding = /may only destructure query, mutation, stream and channel, without renaming/;
+  const shape = /arrow function destructuring query, mutation, stream, channel and\/or file/;
+  const binding =
+    /may only destructure query, mutation, stream, channel and file, without renaming/;
   const cases = [
     [`({ query: read }) => ({ todos: { x: read({ handler: () => 1 }) } })`, binding],
     [
@@ -939,11 +940,11 @@ test(".remote()'s builder callback rejects renames, defaults, rest, non-arrows, 
     [`({ query }) => ({ todos: procedures })`, /RPC procedures must be an inline object/],
     [
       `({ query }) => ({ todos: { x: helper({ handler: () => 1 }) } })`,
-      /callback's query, mutation, stream or channel/,
+      /callback's query, mutation, stream, channel or file/,
     ],
     [
       `({ query }) => ({ todos: { x: (query)({ handler: () => 1 }) } })`,
-      /callback's query, mutation, stream or channel/,
+      /callback's query, mutation, stream, channel or file/,
     ],
     [
       `({ query }) => ({ todos: { x: query({ handler: () => 1, canActivate: [] }) } })`,
@@ -1465,6 +1466,100 @@ void bare; void kind; void lines;
   await rejectUnchanged(root, /A channel's message must have a concrete Standard Schema type/);
 });
 
+test("file procedures take the query options, record kind file, type url() and a Blob call, and stay out of route.queries", async () => {
+  const root = await fixture();
+  const files = (content = "input: room, ", extra = "") =>
+    leaf(
+      "left",
+      `({ query, file }) => ({ todos: {
+  list: query({ handler: () => ({ value: 1 }) }),
+  content: file({
+    ${content}${extra}use: [async ({ next }) => next()],
+    errors: { GONE: { status: 410, message: 'Gone', data: nullSchema } },
+    handler: ({ errors }) => {
+      void errors;
+      return new File(['x'], 'a.txt', { type: 'text/plain' });
+    },
+  }),
+  bare: file({ handler: async () => new Blob(['x']) }),
+} })`,
+      {
+        before:
+          "import { room, text, maybe, nullSchema } from '../../schema'; void maybe; void text;",
+      },
+    );
+
+  await put(root, "src/schema.ts", contractSchemas);
+  await put(root, "src/routes/left/route.ts", files());
+  await put(
+    root,
+    "src/file-checks.ts",
+    `
+import { injectRoute } from './routes/left/route.generated';
+import type { FileCallOptions } from '@loozo/angular-launch';
+const route = injectRoute();
+const rpc = route.remote;
+const options: FileCallOptions = { signal: AbortSignal.timeout(1) };
+const blob: Promise<Blob> = rpc.todos.content({ room: 'a' }, options);
+const href: string = rpc.todos.content.url({ room: 'a' });
+const bare: string = rpc.todos.bare.url();
+const kind: 'file' = rpc.todos.content.kind;
+// @ts-expect-error a file with input needs it
+rpc.todos.content();
+// @ts-expect-error url() takes the input schema's input type
+rpc.todos.content.url({ words: 'a' });
+// @ts-expect-error files don't use the transfer cache
+rpc.todos.bare({ transferCache: false });
+route.queries.todos.list.queryOptions();
+// @ts-expect-error files have no TanStack options
+route.queries.todos.content;
+void blob; void href; void bare; void kind;
+`,
+  );
+  await generate(root, { ...options, tanstackQuery: true });
+  await generate(root, { ...options, tanstackQuery: true, check: true });
+
+  const copy = (await snapshot(root))["src/routes/left/route.generated.ts"].bytes;
+
+  assert.deepEqual(ownData(copy).remote.todos.methods.slice(1, 3), [
+    {
+      name: "content",
+      input: true,
+      kind: "file",
+      errors: [{ code: "GONE", status: 410, message: "Gone" }],
+    },
+    { name: "bare", input: false, kind: "file", errors: [] },
+  ]);
+
+  // Only a channel takes a message; a file's input must be concrete, as for every kind.
+  await rm(resolve(root, "src/file-checks.ts"));
+  await put(root, "src/routes/left/route.ts", files(undefined, "message: text, "));
+  await rejectUnchanged(root, /Unsupported Launch option: message/);
+  await put(root, "src/routes/left/route.ts", files("input: maybe, "));
+  await rejectUnchanged(
+    root,
+    /An explicit procedure input must have a concrete Standard Schema type/,
+  );
+  // A renamed file binding, and a file taken from a helper, name file in their message.
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    leaf("left", `({ file: serve }) => ({ todos: { x: serve({ handler: () => new Blob([]) }) } })`),
+  );
+  await rejectUnchanged(
+    root,
+    /may only destructure query, mutation, stream, channel and file, without renaming/,
+  );
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    leaf("left", `({ file }) => ({ todos: { x: helper({ handler: () => new Blob([]) }) } })`, {
+      before: "const helper = (options: unknown) => options; void file;",
+    }),
+  );
+  await rejectUnchanged(root, /callback's query, mutation, stream, channel or file/);
+});
+
 test("declared error static DSL and schema/type/provenance failures reject cold, update and check without any publication", async () => {
   const cases = [
     "NOT_FOUND: { status: 399, message: 'Missing', data: schema }",
@@ -1575,7 +1670,7 @@ const fake = (options: unknown) => options;`,
         },
       ),
     );
-    await rejectUnchanged(root, /callback's query, mutation, stream or channel/);
+    await rejectUnchanged(root, /callback's query, mutation, stream, channel or file/);
   }
 });
 
