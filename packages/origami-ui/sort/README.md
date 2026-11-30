@@ -60,7 +60,31 @@ The cycle, from `start` (`"ascending"` by default):
 
 ## What the mark means
 
-A header marks whatever `sort` holds; Origami doesn't know whether your rows show it yet. A button writes the requested sort, so with rows fetched from a server the header announces the new sort while the previous rows are still on screen. Set `aria-busy` on the table while rows load, as above. If the request fails, either leave the request marked or set `sort` back to the previous value.
+A header marks whatever `sort` holds; Origami doesn't know whether your rows show it yet. A button writes the requested sort, so with rows fetched from a server the header announces the new sort while the previous rows are still on screen. Set `aria-busy` on the table while rows load, as above. If the request fails and the previous rows stay on screen, set `sort` back to those rows' sort before you clear `aria-busy`, so the header never reports an order the rows didn't get.
+
+Roll back after the press has rendered, as a failed fetch does. A rollback inside the `sortChange` listener itself, such as rejecting the press synchronously, doesn't reach the header: `[(sort)]` has already written the pressed sort into your signal, your listener sets the old value back, and when Angular next checks the binding it sees the value it last pushed, so it pushes nothing and the root keeps the pressed sort. To refuse a press, set `disabled` before it, or own the sort through replacement Options so a press writes your signal directly:
+
+```ts
+@Directive({
+  selector: "table[appSort]",
+  hostDirectives: [OrigamiSort],
+  providers: [
+    OrigamiSortOptions.provideFactory(() => {
+      const store = inject(ApplicationsStore); // holds `sort: WritableSignal<OrigamiSortDescriptor | null>`
+
+      return {
+        sort: store.sort, // a press writes here; setting it back in the same task rolls the header back
+        start: signal<OrigamiSortDirection>("ascending").asReadonly(),
+        clearable: signal(false).asReadonly(),
+        disabled: store.loading,
+      };
+    }),
+  ],
+})
+export class AppSort {}
+```
+
+With replaced Options the directive's `sortChange` doesn't emit; observe `store.sort` instead.
 
 ## Announcing the sort
 
