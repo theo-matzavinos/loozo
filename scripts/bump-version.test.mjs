@@ -234,6 +234,15 @@ test("a 0.x patch refuses breaking changes and a minor accepts them", async (t) 
   await assertBumps(root, "angular-router", "minor", "0.2.0");
 });
 
+test("a breaking commit scoped to another package leaves this package's floor alone", async (t) => {
+  const root = await fixture(t, {
+    versions: { "angular-router": "0.2.0", "angular-launch": "0.2.0" },
+    commits: [["angular-router", "fix(angular-launch)!: move the body into the request scope"]],
+  });
+
+  await assertBumps(root, "angular-router", "patch", "0.2.1");
+});
+
 test("an unknown bump is refused", async (t) => {
   const root = await fixture(t, { versions: { "angular-router": "0.1.0" } });
 
