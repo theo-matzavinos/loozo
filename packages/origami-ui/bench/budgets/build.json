@@ -195,13 +195,13 @@
     "bundle.origami.raw": 61900
   },
   "combobox": {
-    "bundle.initial.raw": 203200,
-    "bundle.initial.gzip": 65900,
-    "bundle.initial.brotli": 58800,
-    "bundle.added.raw": 110700,
-    "bundle.added.gzip": 35200,
-    "bundle.added.brotli": 31000,
-    "bundle.origami.raw": 49800
+    "bundle.initial.raw": 208100,
+    "bundle.initial.gzip": 67600,
+    "bundle.initial.brotli": 60200,
+    "bundle.added.raw": 115600,
+    "bundle.added.gzip": 36800,
+    "bundle.added.brotli": 32400,
+    "bundle.origami.raw": 53000
   },
   "toast": {
     "bundle.initial.raw": 137100,
@@ -276,16 +276,16 @@
     "bundle.origami.raw": 700
   },
   "all": {
-    "bundle.initial.raw": 612000,
-    "bundle.initial.gzip": 172100,
-    "bundle.initial.brotli": 141000,
-    "bundle.added.raw": 519600,
-    "bundle.added.gzip": 141300,
-    "bundle.added.brotli": 113200,
-    "bundle.origami.raw": 346100,
+    "bundle.initial.raw": 620700,
+    "bundle.initial.gzip": 173800,
+    "bundle.initial.brotli": 142300,
+    "bundle.added.raw": 534000,
+    "bundle.added.gzip": 144700,
+    "bundle.added.brotli": 115800,
+    "bundle.origami.raw": 358500,
     "build.ms": 3000,
     "typecheck.ngcMs": 1600,
-    "typecheck.instantiations": 6000
+    "typecheck.instantiations": 6400
   },
   "scroll-area": {
     "bundle.initial.raw": 132000,

@@ -1,6 +1,6 @@
 # loozo packages
 
-Terms for the router's typed routes and the packages built on them, and for Origami's query field.
+Terms for the router's typed routes and the packages built on them, and for Origami's query field and Combobox.
 
 ## Language
 
@@ -38,7 +38,11 @@ _Avoid_: search, search string (a search key is a router URL concept)
 
 **Query token**:
 A range of the query the consumer reports back after parsing, with an optional qualifier and value, valid or invalid, and a message when invalid.
-_Avoid_: chip, tag, term
+_Avoid_: chip (a chip is a chosen Combobox value), tag, term
+
+**Chip**:
+One chosen value of a multiple Combobox (`ogComboboxMultiple`), shown before its input with a control that removes it. It is a value, never text the consumer parses out of a query.
+_Avoid_: tag, token, pill
 
 **Qualifier**:
 The key part of a query token before its separator, such as `status` in `status:submitted`. An unknown qualifier is an invalid query token.

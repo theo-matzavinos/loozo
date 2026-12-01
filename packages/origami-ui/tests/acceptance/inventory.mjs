@@ -265,6 +265,13 @@ export const inventory = {
     "OrigamiComboboxOption",
     "OrigamiComboboxOptionOptions",
     "OrigamiComboboxOptionState",
+    "OrigamiComboboxMultiple",
+    "OrigamiComboboxMultipleOptions",
+    "OrigamiComboboxMultipleState",
+    "OrigamiComboboxChips",
+    "OrigamiComboboxChip",
+    "OrigamiComboboxChipOptions",
+    "OrigamiComboboxChipRemove",
   ],
   toast: [
     "OrigamiToaster",

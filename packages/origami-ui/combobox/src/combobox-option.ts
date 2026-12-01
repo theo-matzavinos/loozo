@@ -22,11 +22,15 @@ import type { ComboboxOptionRegistration } from "./combobox-context";
 export abstract class OrigamiComboboxOptionOptions<
   T extends string | number | boolean = string | number | boolean,
 > {
-  /** The value choosing this option writes to its Combobox. Required: there is no generated default. */
+  /**
+   * The value choosing this option writes to its Combobox, or toggles in an `ogComboboxMultiple`'s
+   * array. Required: there is no generated default.
+   */
   abstract readonly value: Signal<T>;
   /**
    * The text choosing this option puts in the input; default null, where choosing reads the
    * option's text with whitespace collapsed. Set it for options with more than their name in them.
+   * Unused under `ogComboboxMultiple`, where a choice clears the input.
    */
   abstract readonly label: Signal<string | null>;
   /** Keeps the option from being chosen or highlighted by keys or the pointer; default false. */
@@ -67,7 +71,7 @@ export class OrigamiComboboxOptionState {
   readonly #context = inject(ComboboxContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
-  /** Whether the Combobox's value is this option's value. */
+  /** Whether this option's value is the Combobox's value, or one of the multiple root's values. */
   readonly selected: Signal<boolean> = computed(() =>
     this.#context.selected(this.#options().value()),
   );
@@ -84,12 +88,15 @@ export class OrigamiComboboxOptionState {
  * `aria-disabled="true"` while disabled, and empty `data-selected`, `data-active` and
  * `data-disabled` markers. Focus never moves to it: the input names the highlighted option with
  * `aria-activedescendant`. Moving the pointer over an enabled option highlights it; clicking it
- * chooses it: it writes its value, puts its label in the input and closes the list. A disabled
- * option ignores both and is skipped by the keys.
+ * chooses it: under `ogCombobox` it writes its value, puts its label in the input and closes the
+ * list; under `ogComboboxMultiple` it toggles its value, clears the query and keeps the list open,
+ * and the clicked option ends highlighted and scrolled into view unless the write disabled or
+ * unmounted it. A disabled option ignores both and is skipped by the keys.
  *
  * `value` is required, and values compare with `===`, so `value="1"` doesn't match a number `1`;
- * bind `[value]="1"`. `label` is the text choosing it puts in the input; without it, the option's
- * text with whitespace collapsed, read when it's chosen. Options register once Angular has set
+ * bind `[value]="1"`. Under `ogCombobox`, `label` is the text choosing it puts in the input;
+ * without it, the option's text with whitespace collapsed, read when it's chosen. Under
+ * `ogComboboxMultiple` it is unused: a choice clears the query. Options register once Angular has set
  * their inputs and may come and go with the query, in `@for`, `@if` and `@defer`; an option that
  * isn't mounted can't be reached, and a highlighted option that unmounts stops being highlighted.
  * Requires a nearest Combobox root.
@@ -125,7 +132,10 @@ export class OrigamiComboboxOption<
 > implements OrigamiComboboxOptionOptions<T> {
   /** Own value input, required; replaced Options supply the effective value. */
   readonly value = input.required<T>();
-  /** Own label input, default null: choosing then reads the option's text. */
+  /**
+   * Own label input, default null: under `ogCombobox` choosing then reads the option's text; unused
+   * under `ogComboboxMultiple`, where a choice clears the query.
+   */
   readonly label = input<string | null>(null);
   /** Own disabled input, default false with boolean-attribute coercion. */
   readonly disabled = input(false, { transform: booleanAttribute });
@@ -196,7 +206,7 @@ export class OrigamiComboboxOption<
   /** @internal A click chooses this option, unless it or the Combobox is disabled. */
   protected chosen(): void {
     if (!this.#destroyed) {
-      this.#context.choose(this.#registration);
+      this.#context.choose(this.#registration, false);
     }
   }
 

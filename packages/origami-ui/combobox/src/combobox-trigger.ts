@@ -35,8 +35,8 @@ export abstract class OrigamiComboboxTriggerOptions {
 }
 
 /**
- * The optional button of an `ogCombobox`, such as a chevron: a click toggles the list and puts
- * focus in the input, and opening by it highlights nothing. It composes the Popover Trigger, so it
+ * The optional button of an `ogCombobox` or `ogComboboxMultiple`, such as a chevron: a click
+ * toggles the list and puts focus in the input, and opening by it highlights nothing. It composes the Popover Trigger, so it
  * has `type="button"`, its own `id`, `aria-expanded` and `aria-controls`, and through it Button's
  * disabled attributes, natively disabled while the Combobox is. It has a static `tabindex="-1"`, so
  * Tab never stops on it, and a press on it keeps focus in the input. Name it yourself, such as
