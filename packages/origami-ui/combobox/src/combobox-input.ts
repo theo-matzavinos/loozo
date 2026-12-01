@@ -15,6 +15,7 @@ import {
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
+import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
 import { OrigamiPopoverAnchor, OrigamiPopoverAnchorOptions } from "@loozo/origami-ui/popover";
 import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
@@ -51,28 +52,39 @@ export abstract class OrigamiComboboxInputOptions {
 }
 
 /**
- * The input of an `ogCombobox`: a native `<input>` with `role="combobox"`,
- * `aria-autocomplete="list"` and `autocomplete="off"` (a value written in the template wins), which
- * keeps focus while the list is open. It composes the Popover Anchor, so the list is positioned
+ * The input of an `ogCombobox` or `ogComboboxMultiple`: a native `<input>` with
+ * `role="combobox"`, `aria-autocomplete="list"` and `autocomplete="off"` (a value written in the
+ * template wins), which keeps focus while the list is open. It composes the Popover Anchor, so the list is positioned
  * against it. `aria-expanded` reports whether the list participates, `aria-controls` names mounted
  * Content and `aria-activedescendant` the highlighted option while the list participates. Its
  * `value` is the root's `query`; typing, pasting and deleting write `query`, open the list and
- * clear the highlight, and emptying the input also writes the value null.
+ * clear the highlight, and emptying the input also writes the single root's value null.
  *
  * Keys, with Ctrl and Meta ignored, as are keys already `defaultPrevented`, keys during IME
  * composition and keys while disabled; Alt only with ArrowDown and ArrowUp; Shift+ArrowDown,
  * Shift+ArrowUp, Shift+PageDown and Shift+PageUp, also with Alt, keep the browser's default, text
- * selection where supported, open or closed. Closed: ArrowDown and
- * ArrowUp open with the selected option highlighted, else the first or last enabled one;
+ * selection where supported, open or closed. "The selected option" is the first enabled option
+ * in DOM order whose value is the root's value, or under `ogComboboxMultiple` one of its values.
+ * Closed: ArrowDown and ArrowUp open with the selected option highlighted, else the first or last
+ * enabled one;
  * Alt+ArrowDown opens with nothing highlighted; Enter and Escape aren't handled. Open: ArrowDown
  * and ArrowUp move to the next or previous enabled option without wrapping, starting from the
  * selected option, else the first or last; PageDown and PageUp ten enabled options; Enter chooses
- * the highlighted option and, with nothing highlighted, is prevented and does nothing, so it never
- * submits a form mid-search; Alt+ArrowUp, Escape and Tab close without a choice. Home, End, Left,
- * Right and Space stay native text editing. Clicking or focusing the input doesn't open the list.
+ * the highlighted option (under `ogCombobox` it writes its value and label and closes; under
+ * `ogComboboxMultiple` it toggles its value, clears the text and keeps the list open) and, with
+ * nothing highlighted, is prevented and does nothing, so it never submits a form mid-search;
+ * Alt+ArrowUp, Escape and Tab close without a choice. Home, End, Left, Right and Space stay native
+ * text editing, except the chip keys below. Clicking or focusing the input doesn't open the list.
  * Focus leaving it is the root's `touch`; focus moving to another element also closes the list
  * without a choice, while focus falling to nothing, as when another window takes it or a script
  * calls `blur()`, keeps the list open and the text as it is.
+ *
+ * Under `ogComboboxMultiple`, emptying the input writes no value, and an unmodified Backspace in
+ * the empty input, or the arrow toward the chips (ArrowLeft, ArrowRight in right-to-left Chips)
+ * with a collapsed caret at the start, focuses the last chip; without chips they stay native, and
+ * an auto-repeated Backspace does nothing, as does an auto-repeated Enter in the open list, so a
+ * held Enter toggles once. Focus moving into the registered Chips closes the list without a
+ * choice and isn't `touch`.
  *
  * After each render, outside an IME composition, the input shows `query`, also when the consumer,
  * from `queryChange` or later before that render, wrote back the text the input showed before an
@@ -226,7 +238,7 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
    */
   protected blurred(event: FocusEvent): void {
     if (this.#initialized && !this.#destroyed) {
-      this.#context.left(event.relatedTarget !== null);
+      this.#context.left(event.relatedTarget);
     }
   }
 
@@ -268,6 +280,10 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
       return;
     }
 
+    if (this.#context.multiple() && this.#enteredChips(event)) {
+      return;
+    }
+
     if (event.altKey) {
       this.#altKey(event);
 
@@ -299,6 +315,47 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
       },
       { injector: this.#injector },
     );
+  }
+
+  /**
+   * Under the multiple root, an unmodified Backspace in the empty input, or the arrow toward the
+   * chips with a collapsed caret at the start, focuses the last chip. An auto-repeated Backspace
+   * and an event Angular replays after hydration do nothing, so a held key or a key pressed before
+   * hydration never reaches the chips.
+   * @returns Whether the key went to the chips.
+   */
+  #enteredChips(event: KeyboardEvent): boolean {
+    const isModified = event.shiftKey || event.altKey;
+    // Eager hydration's replay marks it `EventPhase.REPLAY`; incremental hydration's calls the
+    // listener after the browser's dispatch ended, when its phase is `NONE`.
+    const isReplayed = event.eventPhase === EventPhase.REPLAY || event.eventPhase === Event.NONE;
+
+    if (isModified || isReplayed) {
+      return false;
+    }
+
+    if (event.key === "Backspace") {
+      const isEmpty = this.#element.value === "";
+
+      if (!isEmpty || event.repeat || !this.#context.focusLastChip()) {
+        return false;
+      }
+
+      event.preventDefault();
+
+      return true;
+    }
+
+    const towardChips = this.#context.chipsRightToLeft() ? "ArrowRight" : "ArrowLeft";
+    const caretAtStart = this.#element.selectionStart === 0 && this.#element.selectionEnd === 0;
+
+    if (event.key !== towardChips || !caretAtStart || !this.#context.focusLastChip()) {
+      return false;
+    }
+
+    event.preventDefault();
+
+    return true;
   }
 
   #altKey(event: KeyboardEvent): void {
@@ -354,10 +411,18 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
       case "Enter": {
         event.preventDefault();
 
+        // A held Enter under the multiple root would toggle the same option on every repeat, so
+        // its final value would depend on when the key is released: only the first press chooses.
+        const isRepeatedToggle = this.#context.multiple() && event.repeat;
+
+        if (isRepeatedToggle) {
+          return;
+        }
+
         const active = this.#context.active();
 
         if (active !== null) {
-          this.#context.choose(active);
+          this.#context.choose(active, true);
         }
 
         return;

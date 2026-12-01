@@ -7,3 +7,11 @@ export {
   OrigamiComboboxOptionOptions,
   OrigamiComboboxOptionState,
 } from "./combobox-option";
+export {
+  OrigamiComboboxMultiple,
+  OrigamiComboboxMultipleOptions,
+  OrigamiComboboxMultipleState,
+} from "./combobox-multiple";
+export { OrigamiComboboxChips } from "./combobox-chips";
+export { OrigamiComboboxChip, OrigamiComboboxChipOptions } from "./combobox-chip";
+export { OrigamiComboboxChipRemove } from "./combobox-chip-remove";

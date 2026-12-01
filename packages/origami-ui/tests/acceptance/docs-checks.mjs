@@ -437,6 +437,11 @@ const directiveDefaults = {
   "OrigamiComboboxOption.label": ["null", /\bnull\b/i],
   "OrigamiComboboxOption.disabled": ["false", /\bfalse\b/i],
   "OrigamiComboboxOption.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiComboboxMultiple.value": ["empty array", /empty|\[\]/i],
+  "OrigamiComboboxMultiple.query": ["empty string", /""|empty/i],
+  "OrigamiComboboxMultiple.open": ["false", /\bfalse\b/i],
+  "OrigamiComboboxMultiple.disabled": ["false", /\bfalse\b/i],
+  "OrigamiComboboxChip.value": ["required", /required/i],
 };
 const subjects = [];
 const failures = [];

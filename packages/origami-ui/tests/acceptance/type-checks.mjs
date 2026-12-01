@@ -139,7 +139,7 @@ import { OrigamiCalendarOptions, OrigamiCalendarMultipleOptions, OrigamiCalendar
 import { OrigamiDateFieldOptions, OrigamiDateFieldSegmentOptions, OrigamiTimeFieldOptions, OrigamiDateTimeFieldOptions, type OrigamiDateFieldState, type OrigamiDateFieldPart, type OrigamiDateFieldSegmentType } from '@loozo/origami-ui/date-field';
 import { OrigamiDatePickerOptions, OrigamiDatePickerTriggerOptions, OrigamiDatePickerContentOptions, OrigamiDatePickerMultipleOptions, OrigamiDatePickerRangeOptions, OrigamiMonthPickerOptions, type OrigamiDatePickerState, type OrigamiDatePickerMultipleState, type OrigamiDatePickerRangeState, type OrigamiMonthPickerState, OrigamiDateTimePickerOptions, type OrigamiDateTimePickerState } from '@loozo/origami-ui/date-picker';
 import { OrigamiMenuOptions, OrigamiMenuTriggerOptions, OrigamiMenuContentOptions, OrigamiMenuItemOptions, OrigamiMenuCheckboxItemOptions, OrigamiMenuRadioGroupOptions, OrigamiMenuRadioItemOptions, OrigamiMenuLinkOptions, OrigamiMenuGroupLabelOptions, OrigamiMenuSubOptions, OrigamiMenuSubTriggerOptions, type OrigamiMenuState, type OrigamiMenuItemState, type OrigamiMenuCheckboxItemState, type OrigamiMenuRadioItemState } from '@loozo/origami-ui/menu';
-import { OrigamiComboboxOptions, OrigamiComboboxInputOptions, OrigamiComboboxTriggerOptions, OrigamiComboboxContentOptions, OrigamiComboboxOptionOptions, type OrigamiComboboxState, type OrigamiComboboxOptionState } from '@loozo/origami-ui/combobox';
+import { OrigamiComboboxOptions, OrigamiComboboxMultipleOptions, OrigamiComboboxInputOptions, OrigamiComboboxTriggerOptions, OrigamiComboboxContentOptions, OrigamiComboboxOptionOptions, OrigamiComboboxChipOptions, type OrigamiComboboxState, type OrigamiComboboxMultipleState, type OrigamiComboboxOptionState } from '@loozo/origami-ui/combobox';
 import { OrigamiToaster, OrigamiToastRegionOptions, OrigamiToastOptions, OrigamiToastCloseOptions, type OrigamiToastRegionState, type OrigamiToastState, type OrigamiToastRecord } from '@loozo/origami-ui/toast';
 import { OrigamiSliderOptions, type OrigamiSliderState, type OrigamiSliderOrientation } from '@loozo/origami-ui/slider';
 import { OrigamiNumberFieldOptions, type OrigamiNumberFieldState } from '@loozo/origami-ui/number-field';
@@ -458,6 +458,24 @@ void comboboxState.selectedOption;
 declare const comboboxOptionState: OrigamiComboboxOptionState;
 // @ts-expect-error Combobox Option State is readonly
 comboboxOptionState.active.set(true);
+// @ts-expect-error multiple Combobox value must be writable [TS2739]
+OrigamiComboboxMultipleOptions.provideFactory(() => ({value: computed<readonly number[]>(() => []), query: signal(''), open: signal(false), disabled: signal(false)}));
+// @ts-expect-error multiple Combobox value is an array, not a nullable value [TS2322]
+OrigamiComboboxMultipleOptions.provideFactory(() => ({value: signal<number | null>(null), query: signal(''), open: signal(false), disabled: signal(false)}));
+// @ts-expect-error multiple Combobox values are strings, numbers or booleans [TS2322]
+OrigamiComboboxMultipleOptions.provideFactory(() => ({value: signal<readonly {id: number}[]>([]), query: signal(''), open: signal(false), disabled: signal(false)}));
+// @ts-expect-error a multiple Combobox factory must supply query [TS2741]
+OrigamiComboboxMultipleOptions.provideFactory(() => ({value: signal<readonly number[]>([]), open: signal(false), disabled: signal(false)}));
+// @ts-expect-error a Combobox Chip value is a string, number or boolean [TS2322]
+OrigamiComboboxChipOptions.provideFactory(() => ({value: signal({id: 1})}));
+declare const comboboxMultipleState: OrigamiComboboxMultipleState<number>;
+// @ts-expect-error multiple Combobox State value is readonly [TS2339]
+comboboxMultipleState.value.set([1]);
+// @ts-expect-error a number multiple Combobox's values aren't strings [TS2322]
+const comboboxStrings: readonly string[] = comboboxMultipleState.value();
+void comboboxStrings;
+// @ts-expect-error multiple Combobox State has no selectedOptions [TS2339]
+void comboboxMultipleState.selectedOptions;
 interface TypedToast { title: string; kind: 'success' | 'error' }
 class TypedToasts extends OrigamiToaster<TypedToast> {}
 declare const typedToasts: TypedToasts;
@@ -1353,6 +1371,15 @@ abstract class AbstractCombobox {
   abstract readonly open: WritableSignal<boolean>;
   abstract readonly disabled: Signal<boolean>;
 }
+abstract class AbstractComboboxMultiple {
+  abstract readonly value: WritableSignal<readonly string[]>;
+  abstract readonly query: WritableSignal<string>;
+  abstract readonly open: WritableSignal<boolean>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractComboboxChip {
+  abstract readonly value: Signal<string>;
+}
 abstract class AbstractSelectOption {
   abstract readonly value: Signal<boolean>;
   abstract readonly disabled: Signal<boolean>;
@@ -1567,6 +1594,10 @@ export const providers: Provider[] = [
   OrigamiSelectOptionOptions.provideExisting(() => AbstractSelectOption),
   OrigamiComboboxOptions.provideFactory(() => ({value: signal<number | null>(null), query: signal(''), open: signal(false), disabled: computed(() => false)})),
   OrigamiComboboxOptions.provideExisting(() => AbstractCombobox),
+  OrigamiComboboxMultipleOptions.provideFactory(() => ({value: signal<readonly number[]>([1, 2]), query: signal(''), open: signal(false), disabled: computed(() => false)})),
+  OrigamiComboboxMultipleOptions.provideExisting(() => AbstractComboboxMultiple),
+  OrigamiComboboxChipOptions.provideFactory(() => ({value: computed(() => 1)})),
+  OrigamiComboboxChipOptions.provideExisting(() => AbstractComboboxChip),
   OrigamiComboboxInputOptions.provideFactory(() => ({id: computed(() => 'country')})),
   OrigamiComboboxInputOptions.provideExisting(() => AbstractIdentity),
   OrigamiComboboxTriggerOptions.provideFactory(() => ({id: signal('countries-button')})),
@@ -1962,12 +1993,15 @@ import { OrigamiField, OrigamiFieldLabel, OrigamiFieldDescription } from "@loozo
   },
   combobox: {
     imports: `import { FormField, form, required } from "@angular/forms/signals";
-import { OrigamiCombobox, OrigamiComboboxInput, OrigamiComboboxTrigger, OrigamiComboboxContent, OrigamiComboboxOption, OrigamiComboboxOptionState } from "@loozo/origami-ui/combobox";
+import { OrigamiCombobox, OrigamiComboboxMultiple, OrigamiComboboxChips, OrigamiComboboxChip, OrigamiComboboxChipRemove, OrigamiComboboxInput, OrigamiComboboxTrigger, OrigamiComboboxContent, OrigamiComboboxOption, OrigamiComboboxOptionState } from "@loozo/origami-ui/combobox";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
-      "FormField, OrigamiCombobox, OrigamiComboboxInput, OrigamiComboboxTrigger, OrigamiComboboxContent, OrigamiComboboxOption, OrigamiField, OrigamiFieldLabel",
+      "FormField, OrigamiCombobox, OrigamiComboboxMultiple, OrigamiComboboxChips, OrigamiComboboxChip, OrigamiComboboxChipRemove, OrigamiComboboxInput, OrigamiComboboxTrigger, OrigamiComboboxContent, OrigamiComboboxOption, OrigamiField, OrigamiFieldLabel",
     members: `
-  readonly model = signal<{ planet: number | null; code: string | null }>({ planet: null, code: null });
+  readonly model = signal<{ planet: number | null; code: string | null; countries: string[]; ids: number[] }>({ planet: null, code: null, countries: [], ids: [] });
+  readonly counts = signal<readonly number[]>([]);
+  countsOutput(value: readonly number[]): void { void value; }
+  stringsOutput(value: readonly string[]): void { void value; }
   readonly form = form(this.model, (path) => { required(path.planet); });
   readonly count = signal<number | null>(null);
   readonly shape = signal<{ id: number } | null>(null);
@@ -4214,6 +4248,56 @@ const templates = [
     },
   },
   {
+    name: "combobox-multiple-positive",
+    family: "combobox",
+    template: `<div ogComboboxMultiple #box="ogComboboxMultiple" [(value)]="counts" (valueChange)="countsOutput($event)" [(query)]="query" (queryChange)="queryOutput($event)" [(open)]="open" (touch)="touched()" disabled><div ogComboboxChips #chips="ogComboboxChips" aria-label="Chosen">@for (count of box.state.value(); track count) {<span ogComboboxChip #chip="ogComboboxChip" [value]="count">{{ count }}<button ogComboboxChipRemove #remove="ogComboboxChipRemove" aria-label="Remove">×</button></span>}<input ogComboboxInput aria-label="Planets" /></div><button ogComboboxTrigger aria-label="All planets" (click)="countsOutput(box.state.value()); queryOutput(box.state.query()); observeBoolean(box.state.open()); observeBoolean(box.state.disabled()); box.focus({ preventScroll: true })"></button><div ogComboboxContent><div ogComboboxOption #one="ogComboboxOption" [value]="1" (click)="observeOption(one.state)">One</div></div></div>`,
+  },
+  {
+    name: "combobox-multiple-form-positive",
+    family: "combobox",
+    template: `<div ogField><label ogFieldLabel>Countries</label><div ogComboboxMultiple #countries="ogComboboxMultiple" [formField]="form.countries" (touch)="touched()" (click)="countries.focus(); stringsOutput(countries.state.value()); stringsOutput(countries.value())"><input ogComboboxInput /></div></div><div ogComboboxMultiple #ids="ogComboboxMultiple" [formField]="form.ids" (click)="countsOutput(ids.state.value())"></div>`,
+  },
+  {
+    name: "combobox-multiple-form-number",
+    family: "combobox",
+    template: `<div ogComboboxMultiple #ids="ogComboboxMultiple" [formField]="form.ids" (click)="stringsOutput(ids.state.value())"></div>`,
+    expected: {
+      code: 2345,
+      span: "value",
+      message: /readonly number\[\].*not assignable to parameter of type 'readonly string\[\]'/s,
+    },
+  },
+  {
+    name: "combobox-multiple-form-scalar",
+    family: "combobox",
+    template: `<div ogComboboxMultiple [formField]="form.planet"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /number \| null/,
+    },
+  },
+  {
+    name: "combobox-multiple-scalar-value",
+    family: "combobox",
+    template: `<div ogComboboxMultiple [(value)]="count"></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /number \| null/,
+    },
+  },
+  {
+    name: "combobox-chip-value",
+    family: "combobox",
+    template: `<div ogComboboxMultiple><div ogComboboxChips><span ogComboboxChip>Missing</span></div></div>`,
+    expected: {
+      code: -998008,
+      span: "span",
+      message: /Required input 'value' from directive OrigamiComboboxChip must be specified/,
+    },
+  },
+  {
     name: "combobox-option-value",
     family: "combobox",
     template: `<div ogCombobox><div ogComboboxOption>Missing</div></div>`,
@@ -4323,8 +4407,29 @@ const templates = [
   },
 ];
 const templateEvidence = [];
+// Red controls only: a comma-separated list of template case names runs just those, so a mutation
+// that makes several negatives legal is checked against each on its own. Unset, every case runs.
+const selectedTemplates = process.env.ORIGAMI_TEMPLATE_CASES?.split(",");
+
+// A selection that names no case or an unknown one is a mistake, not an empty pass: fail before
+// any case runs or any evidence is written.
+if (selectedTemplates !== undefined) {
+  const known = new Set(templates.map((variant) => variant.name));
+  const unknown = selectedTemplates.filter((name) => !known.has(name));
+
+  if (selectedTemplates.join("") === "" || unknown.length > 0) {
+    console.error(
+      `ORIGAMI_TEMPLATE_CASES names no known template case: ${JSON.stringify(unknown)}`,
+    );
+    process.exit(1);
+  }
+}
 
 for (const variant of templates) {
+  if (selectedTemplates !== undefined && !selectedTemplates.includes(variant.name)) {
+    continue;
+  }
+
   const family = families[variant.family];
   const templateFile = path.join(directory, `${variant.name}.ts`);
   const source = `

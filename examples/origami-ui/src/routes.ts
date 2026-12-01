@@ -116,6 +116,13 @@ export const routes: Routes = [
       import("./fixtures/combobox-deferred.js").then((module) => module.ComboboxDeferred),
   },
   {
+    path: "combobox-multiple",
+    loadComponent: () =>
+      import("./fixtures/combobox-multiple-deferred.js").then(
+        (module) => module.ComboboxMultipleDeferred,
+      ),
+  },
+  {
     path: "toast",
     loadComponent: () =>
       import("./fixtures/toast-deferred.js").then((module) => module.ToastDeferred),

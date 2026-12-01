@@ -21,6 +21,7 @@ export const directButtonParts = new Set([
   "OrigamiCalendarPrevious",
   "OrigamiCheckbox",
   "OrigamiCollapsibleTrigger",
+  "OrigamiComboboxChipRemove",
   "OrigamiDialogClose",
   "OrigamiDialogTrigger",
   "OrigamiFileFieldClear",
@@ -152,6 +153,10 @@ const directPartFixes = new Map([
   [
     "OrigamiCalendarPrevious",
     "Add this condition both to the OrigamiButtonOptions OrigamiCalendarPrevious provides and to CalendarContext.step, which guards its click with the root's disabled and the period bounds, instead of binding {{attribute}}.",
+  ],
+  [
+    "OrigamiComboboxChipRemove",
+    "Add this condition to OrigamiComboboxMultipleOptions.disabled, which both the OrigamiButtonOptions OrigamiComboboxChipRemove provides (through ComboboxContext.removalDisabled) and the removal guard in ComboboxContext.removeChip read, instead of binding {{attribute}}. A per-chip disabled is outside the contract (SPEC section 31).",
   ],
   [
     "OrigamiFileFieldClear",

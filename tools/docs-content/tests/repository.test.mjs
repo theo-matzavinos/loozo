@@ -404,7 +404,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/date-field"].length, 12);
   assert.equal(names["@loozo/origami-ui/date-picker"].length, 19);
   assert.equal(names["@loozo/origami-ui/menu"].length, 29);
-  assert.equal(names["@loozo/origami-ui/combobox"].length, 12);
+  assert.equal(names["@loozo/origami-ui/combobox"].length, 19);
   assert.equal(names["@loozo/origami-ui/toast"].length, 11);
   assert.equal(names["@loozo/origami-ui/slider"].length, 6);
   assert.equal(names["@loozo/origami-ui/progress"].length, 3);
@@ -504,7 +504,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
   assert.match(toggle, /<figcaption><code>snippets\/src\/toggle\/bold-format.ts<\/code>/);
 });
 
-test("origami's guide pages run the 53 snippets that export one component", async () => {
+test("origami's guide pages run the 54 snippets that export one component", async () => {
   const loaders = await readFile(join(out, "content/demos.generated.ts"), "utf8");
   const ids = [];
 
@@ -512,7 +512,7 @@ test("origami's guide pages run the 53 snippets that export one component", asyn
     ids.push(match[1]);
   }
 
-  assert.equal(ids.length, 53);
+  assert.equal(ids.length, 54);
   assert.ok(ids.includes("origami-ui/snippets/src/toggle/mute.ts"));
 
   const kinds = [];

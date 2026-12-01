@@ -103,6 +103,11 @@ export const routes: Routes = [
     loadComponent: () => import("./fixtures/combobox.js").then((module) => module.ComboboxFixture),
   },
   {
+    path: "combobox-multiple",
+    loadComponent: () =>
+      import("./fixtures/combobox-multiple.js").then((module) => module.ComboboxMultipleFixture),
+  },
+  {
     path: "toast",
     loadComponent: () => import("./fixtures/toast.js").then((module) => module.ToastFixture),
   },

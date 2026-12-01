@@ -12,6 +12,8 @@ Combobox is a text input with a popup list of options, such as a country or a cu
 | `ogComboboxContent` | `id` (default generated), `side` (default `block-end`), `align` (default `start`), `gap` (CSS px, default `0`), as on [Popover Content](../popover/README.md) |
 | `ogComboboxOption`  | `value: T` (required), `label: string \| null` (default `null`), `disabled` (default `false`), `id` (default generated)                                       |
 
+For several values shown as removable chips, use `ogComboboxMultiple` with `ogComboboxChips`, `ogComboboxChip` and `ogComboboxChipRemove`: see [Multiple values and chips](#multiple-values-and-chips).
+
 Put the input, the optional Trigger and Content inside the root, and the options inside Content:
 
 ```html
@@ -175,6 +177,87 @@ Server HTML has the list closed, the input's `role`, `aria-expanded="false"`, `a
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
+## Multiple values and chips
+
+`ogComboboxMultiple` is the same Combobox with an array value: it shares the input, the Trigger, Content and the options, and you render each chosen value as a chip.
+
+[src/combobox/countries.ts](../snippets/src/combobox/countries.ts "both")
+
+| Directive              | Configuration                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ogComboboxMultiple`   | `value: readonly T[]` model (default `[]`), `query: string` model (default `""`), `open: boolean` model (default `false`), `disabled` (default `false`) |
+| `ogComboboxChips`      | no inputs; one per root, around the chips and the input; name it with `aria-label`                                                                      |
+| `ogComboboxChip`       | `value: T` (required)                                                                                                                                   |
+| `ogComboboxChipRemove` | no inputs; must be a `<button>` inside a chip; name it with `aria-label`                                                                                |
+
+```html
+<div ogField>
+  <label ogFieldLabel>Countries</label>
+  <div ogComboboxMultiple [formField]="trip.countries" [(query)]="query" #box="ogComboboxMultiple">
+    <div ogComboboxChips aria-label="Chosen countries">
+      @for (code of box.state.value(); track code) {
+      <span ogComboboxChip [value]="code">
+        {{ nameOf(code) }}
+        <button ogComboboxChipRemove [attr.aria-label]="'Remove ' + nameOf(code)">×</button>
+      </span>
+      }
+      <input ogComboboxInput />
+    </div>
+    <button ogComboboxTrigger aria-label="All countries">▾</button>
+    <div ogComboboxContent>
+      @for (c of matches(); track c.code) {
+      <div ogComboboxOption [value]="c.code">{{ c.name }}</div>
+      }
+    </div>
+  </div>
+  <p ogFieldDescription>Backspace or ← reaches chosen countries; Backspace removes one.</p>
+</div>
+```
+
+```ts
+readonly trip = form(signal({ countries: [] as string[] }), (path) => {
+  minLength(path.countries, 1); // required() doesn't count [] as missing
+});
+```
+
+Render the chips from `state.value()`, keyed by value, and take their text from your own data: options may not be mounted for the current search, so the Combobox never looks a label up. Values are expected to be distinct, compared with `===`; `NaN` isn't supported. Put the description on the input, as above, so screen-reader users learn the chip keys.
+
+| What happens                            | value                                | text in the input                             | list                                                       |
+| --------------------------------------- | ------------------------------------ | --------------------------------------------- | ---------------------------------------------------------- |
+| You type, paste or delete               | unchanged, also when emptied         | what you typed                                | opens                                                      |
+| You choose an option (Enter or a click) | toggled: added at the end or removed | cleared to `""`                               | stays open, option kept highlighted and scrolled into view |
+| You remove a chip by its keys           | that value removed                   | unchanged                                     | closed: focus is on the chip                               |
+| You press a chip's Remove               | that value removed                   | the last committed text, if the list was open | closes if it was open                                      |
+| You close without choosing              | unchanged                            | the last committed text                       | closes                                                     |
+| You write `query` or `value`            | as written                           | as written                                    | unchanged                                                  |
+
+A choice always clears the query, and `queryChange` emits `""` only when it wasn't empty already. The chosen option stays highlighted and scrolled into view, by Enter or by a click, while the cleared query renders the longer list; it scrolls nothing when the option is already shown. A held Enter toggles once: its auto-repeats do nothing. An option's `label` is unused, and typing an option's exact name never chooses it. Opening by ArrowDown or ArrowUp highlights the first enabled chosen option in the list's order, else the first or last enabled one.
+
+Keys, none with Shift, Alt, Ctrl or Meta:
+
+| Where                         | Key                                       | What it does                                                                                    |
+| ----------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| The empty input               | Backspace                                 | focuses the last chip; a held Backspace stops at the empty input                                |
+| The input, caret at the start | ← (→ in right-to-left Chips)              | focuses the last chip                                                                           |
+| A chip                        | ← and → (mirrored in right-to-left Chips) | the previous or next chip, without wrapping; past the last chip, back to the input at its start |
+| A chip                        | Backspace, Delete                         | removes its value; focus goes to the next chip, else the previous one, else the input           |
+
+Chips have `tabindex="-1"`, so Tab never stops on them; Tab from a chip moves on natively. A chip's keys are its own only when the chip itself has focus: keys in a control inside it stay that control's. Which arrow points toward the chips follows the computed `direction` of `ogComboboxChips`; give the input and the chips no `dir` of their own that differs from it.
+
+The Remove button belongs to its nearest ancestor chip: put it inside its chip. On a chip's own element it resolves an ancestor chip, or fails without one: that's unsupported. It's for the pointer: it has `tabindex="-1"`, and a press keeps focus where it is. Its click removes the value and puts focus back in the input when focus was there or on the removed chip. Name it, such as `aria-label="Remove Greece"`: an unnamed "×" says nothing to a screen reader. The list is positioned against the input, and a press on the chips is outside it: a Remove press while the list is open closes it and drops the typed search, and the list starts where the input starts, so with chips on the same line it starts mid-field. Put the input on its own line to align the list with the field.
+
+Focus moving between the input and the chips isn't `touch`, so a `[formField]` error doesn't show halfway; focus leaving them both is, and focus entering the chips closes the list. When you remove a value from outside, such as by a form `reset()`, while its chip has focus, or rewrite the value through `[(value)]` or `[formField]` from `valueChange` so that the chip focus went to disappears, focus falls to the page: call the root's `focus()` then. A direct write to the root's `value` model from `valueChange` is seen at once, and focus moves to a chip still shown. While disabled or readonly, the chips' arrows still move, Remove is natively disabled and removing does nothing; chips get `data-disabled` and `data-readonly`. Inside your own `<fieldset disabled>`, bind the same condition to the root's `[disabled]`.
+
+The Combobox doesn't announce added or removed values: the options' `aria-selected` and the focused chip carry them. For count feedback, add your own live region, such as `<p aria-live="polite">{{ box.state.value().length }} selected</p>`; it doesn't say which value changed.
+
+`OrigamiComboboxMultipleState<T>` has `value()`, `query()`, `open()` and `disabled()`, and no record of selected options: the options are filtered, so it would miss values whose option isn't shown. Content has `aria-multiselectable="true"`; `ogComboboxChips` has a static `role="toolbar"`, also in server HTML. Before the page hydrates, each event is judged on its own: a chip key, or a Remove press whose events all arrive before hydration, does nothing once it hydrates, so press again; a Remove press whose `mousedown` hydrates its `@defer` block and whose click arrives after it is live and removes.
+
+To wrap the root in your own component through `hostDirectives`, expose `value`, `valueChange`, `disabled`, `touch`, `query` and `queryChange`, and define your own `focus()` that calls the root's, as for `ogCombobox`. `OrigamiComboboxMultipleOptions<T>` and `OrigamiComboboxChipOptions<T>` replace the root's and a chip's Options; a root replacement owns the value.
+
+Unsupported: `ogComboboxMultiple` on an `ogComboboxChip`'s element (they share `value`; put a nested Combobox inside the chip), `ogComboboxChipRemove` together with another button primitive on one element, and a chip placed between a nested root and that root's own `ogComboboxChips`.
+
+Not included: chips that can't be removed, select-all, Ctrl+A or Shift ranges, free text that becomes a chip, delimiters or paste splitting, duplicate values, editing a chip, Home and End or wrapping in the chips, keeping the typed filter after a choice, `ogComboboxChips` as the list's anchor, and a built-in announcer.
+
 ## Not included
 
-No multiple selection or chips, free-text values, built-in filtering, inline completion or automatic highlight, opening on focus or click, Clear part (emptying the input clears; your own button can write `null` and `""`), object values or comparator, group, separator, empty, loading or value parts, virtualization, wrapping or Home/End list navigation, or an always-visible inline list. No hidden native input, `name`, form submission or autofill of its own, and no `ControlValueAccessor`.
+No free-text values, built-in filtering, inline completion or automatic highlight, opening on focus or click, Clear part (under `ogCombobox` emptying the input clears, and your own button can write `null` and `""`; under `ogComboboxMultiple` emptying the input keeps the values, and your own button writes `[]` and `""`), object values or comparator, group, separator, empty, loading or value parts, virtualization, wrapping or Home/End list navigation, or an always-visible inline list. No hidden native input, `name`, form submission or autofill of its own, and no `ControlValueAccessor`.

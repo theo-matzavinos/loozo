@@ -35,6 +35,13 @@ import {
 } from "@loozo/origami-ui/calendar";
 import { OrigamiDateField, OrigamiDateFieldInput } from "@loozo/origami-ui/date-field";
 import { OrigamiNumberField, OrigamiNumberFieldInput } from "@loozo/origami-ui/number-field";
+import {
+  OrigamiCombobox,
+  OrigamiComboboxChip,
+  OrigamiComboboxChipRemove,
+  OrigamiComboboxChips,
+  OrigamiComboboxMultiple,
+} from "@loozo/origami-ui/combobox";
 import { OrigamiOtpField, OrigamiOtpFieldInput } from "@loozo/origami-ui/otp-field";
 import {
   OrigamiFileField,
@@ -83,6 +90,11 @@ import {
     OrigamiDateFieldInput,
     OrigamiNumberField,
     OrigamiNumberFieldInput,
+    OrigamiCombobox,
+    OrigamiComboboxMultiple,
+    OrigamiComboboxChips,
+    OrigamiComboboxChip,
+    OrigamiComboboxChipRemove,
     OrigamiOtpField,
     OrigamiOtpFieldInput,
     OrigamiFileField,
@@ -140,6 +152,10 @@ import {
         <option value="calendar-cell-level">Month cell in a calendar's days view</option>
         <option value="date-field-input">Duplicate date field Input</option>
         <option value="number-field-input">Duplicate number field Input</option>
+        <option value="combobox-chips-single">Combobox Chips under a single Combobox</option>
+        <option value="combobox-chips">Duplicate Combobox Chips</option>
+        <option value="combobox-chip-remove-on-chip">Combobox chip Remove on its chip</option>
+        <option value="orphan-combobox-chip-remove">Combobox chip Remove outside a chip</option>
         <option value="otp-field-input">Duplicate OTP field Input</option>
         <option value="file-field-input">Duplicate file field Input</option>
         <option value="orphan-file-field-input">Orphan file field Input</option>
@@ -237,6 +253,24 @@ import {
       <input ogNumberFieldInput aria-label="First number" />
       @if (mounted() && selected() === "number-field-input") {
         <input ogNumberFieldInput aria-label="Second number" />
+      }
+    </section>
+    <section ogCombobox>
+      @if (mounted() && selected() === "combobox-chips-single") {
+        <div ogComboboxChips aria-label="Single chips"></div>
+      }
+    </section>
+    <section ogComboboxMultiple>
+      <div ogComboboxChips aria-label="First chips">
+        @if (mounted() && selected() === "combobox-chip-remove-on-chip") {
+          <button ogComboboxChip ogComboboxChipRemove value="a" aria-label="Remove a">a</button>
+        }
+      </div>
+      @if (mounted() && selected() === "combobox-chips") {
+        <div ogComboboxChips aria-label="Second chips"></div>
+      }
+      @if (mounted() && selected() === "orphan-combobox-chip-remove") {
+        <button ogComboboxChipRemove aria-label="Remove nothing">×</button>
       }
     </section>
     <section ogOtpField>

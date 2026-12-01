@@ -16,6 +16,7 @@ import {
   OrigamiPopoverOptions,
   ɵOrigamiPopoverInputOwner,
 } from "@loozo/origami-ui/popover";
+import { ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import { ComboboxContext, ComboboxRootOptions } from "./combobox-context";
 
@@ -142,13 +143,49 @@ export class OrigamiComboboxState<T extends string | number | boolean = string |
   hostDirectives: [OrigamiPopover],
   providers: [
     OrigamiComboboxOptions.provideExisting(() => OrigamiCombobox),
-    ComboboxRootOptions.provideFactory(() => inject(OrigamiComboboxOptions)),
+    ComboboxRootOptions.provideFactory(() => {
+      const options = inject(OrigamiComboboxOptions);
+
+      return {
+        multiple: false,
+        // Read at each access, as the Options object's own properties are, so a replacement whose
+        // properties are getters keeps its read timing.
+        get query() {
+          return options.query;
+        },
+        get open() {
+          return options.open;
+        },
+        get disabled() {
+          return options.disabled;
+        },
+        selected: (value) => options.value() === value,
+        choose: (value) => {
+          ɵrequestSingleSelection(options.value, value, true, false);
+        },
+        // Never called: Chips can't register under this root.
+        remove: () => {},
+        emptied: () => {
+          if (options.value() !== null) {
+            options.value.set(null);
+          }
+        },
+      };
+    }),
     ComboboxContext,
     OrigamiComboboxState,
     OrigamiPopoverOptions.provideFactory(() => {
       const options = inject(OrigamiComboboxOptions);
 
-      return { open: options.open, disabled: options.disabled, dismissible: computed(() => true) };
+      return {
+        get open() {
+          return options.open;
+        },
+        get disabled() {
+          return options.disabled;
+        },
+        dismissible: computed(() => true),
+      };
     }),
     {
       provide: ɵOrigamiPopoverInputOwner,

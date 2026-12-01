@@ -21,6 +21,7 @@ import { Workload as DateField } from "./date-field";
 import { Workload as DatePicker } from "./date-picker";
 import { Workload as Menu } from "./menu";
 import { Workload as Combobox } from "./combobox";
+import { Workload as ComboboxMultiple } from "./combobox-multiple";
 import { Workload as Toast } from "./toast";
 import { Workload as Slider } from "./slider";
 import { Workload as Progress } from "./progress";
@@ -68,6 +69,7 @@ import { Workload as Utils } from "./utils";
     DatePicker,
     Menu,
     Combobox,
+    ComboboxMultiple,
     Toast,
     Slider,
     Progress,
@@ -112,6 +114,7 @@ import { Workload as Utils } from "./utils";
     <bench-date-picker />
     <bench-menu />
     <bench-combobox />
+    <bench-combobox-multiple />
     <bench-toast />
     <bench-slider />
     <bench-progress />

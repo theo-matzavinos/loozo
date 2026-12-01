@@ -60,8 +60,8 @@ export abstract class OrigamiComboboxContentOptions {
 }
 
 /**
- * The Combobox's list: `role="listbox"`, composing Popover Content, so it is persistent,
- * authored in place and presented in the native top layer (`popover="manual"`), and `inert`
+ * The Combobox's list: `role="listbox"`, with `aria-multiselectable="true"` under
+ * `ogComboboxMultiple`, composing Popover Content, so it is persistent, authored in place and presented in the native top layer (`popover="manual"`), and `inert`
  * while it doesn't participate. Render only the options that match the query, with `@for` or
  * `@if`: a hidden option that stays mounted can still be highlighted and chosen. A press inside it
  * keeps focus in the input. When the keys move the highlight, the list scrolls its nearest
@@ -91,6 +91,7 @@ export abstract class OrigamiComboboxContentOptions {
   ],
   host: {
     role: "listbox",
+    "[attr.aria-multiselectable]": "multiselectable()",
     "[attr.aria-labelledby]": "labelledBy()",
     "[attr.aria-label]": "label()",
     "(mousedown)": "pressed($event)",
@@ -125,6 +126,14 @@ export class OrigamiComboboxContent implements OrigamiComboboxContentOptions {
   /** Content's template `aria-label`, read like its `aria-labelledby`. */
   readonly #staticLabel = inject(new HostAttributeToken("aria-label"), { optional: true });
 
+  /** @internal `"true"` under the multiple root, otherwise absent. */
+  protected readonly multiselectable = computed(() => {
+    if (this.#context.multiple()) {
+      return "true";
+    }
+
+    return null;
+  });
   /** @internal The registered input's `aria-labelledby`, else Content's own static one. */
   protected readonly labelledBy = computed(
     () => this.#context.labelledBy() ?? this.#staticLabelledBy,

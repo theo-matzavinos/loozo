@@ -70,6 +70,14 @@ for (const [variant, caseId, context] of [
   ],
   ["date-field-input", "DF16", /Date field supports only one mounted Input/],
   ["number-field-input", "NF13", /Number field supports only one mounted Input/],
+  [
+    "combobox-chips-single",
+    "CB41",
+    /ogComboboxChips requires an ogComboboxMultiple root, not an ogCombobox/,
+  ],
+  ["combobox-chips", "CB41", /Combobox supports only one mounted Chips/],
+  ["combobox-chip-remove-on-chip", "CB41", /NG0201:[\s\S]*ComboboxChipContext/],
+  ["orphan-combobox-chip-remove", "CB41", /NG0201:[\s\S]*ComboboxChipContext/],
   ["otp-field-input", "OT13", /OTP field supports only one mounted Input/],
   ["file-field-input", "FF8", /File field supports only one mounted Input/],
   ["orphan-file-field-input", "FF8", /NG0201:[\s\S]*FileFieldContext/],
@@ -139,6 +147,8 @@ for (const [variant, caseId, context] of [
         "orphan-scroll-area-viewport",
         "orphan-scroll-area-scrollbar",
         "orphan-scroll-area-thumb",
+        "combobox-chip-remove-on-chip",
+        "orphan-combobox-chip-remove",
       ].includes(variant);
 
     if (nativeProductionProvider) {
