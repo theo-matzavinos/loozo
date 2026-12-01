@@ -224,6 +224,20 @@ export const routes: Routes = [
     loadComponent: () => import("./fixtures/toc-block.js").then((module) => module.TocBlockFixture),
   },
   {
+    path: "selection-indicator",
+    loadComponent: () =>
+      import("./fixtures/selection-indicator.js").then(
+        (module) => module.SelectionIndicatorFixture,
+      ),
+  },
+  {
+    path: "selection-indicator-split",
+    loadComponent: () =>
+      import("./fixtures/selection-indicator-split.js").then(
+        (module) => module.SelectionIndicatorSplitFixture,
+      ),
+  },
+  {
     path: "query-field",
     loadComponent: () =>
       import("./fixtures/query-field.js").then((module) => module.QueryFieldFixture),

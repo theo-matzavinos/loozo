@@ -372,16 +372,16 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/accordion"].length, 12);
   assert.equal(names["@loozo/origami-ui/popover"].length, 12);
   assert.equal(names["@loozo/origami-ui/collection"].includes("ɵOrigamiRovingFocusContext"), false);
-  assert.equal(names["@loozo/origami-ui/tabs"].length, 10);
+  assert.equal(names["@loozo/origami-ui/tabs"].length, 11);
   assert.equal(names["@loozo/origami-ui/collection"].includes("ɵrequestSingleSelection"), false);
   assert.equal(names["@loozo/origami-ui/collection"].includes("ɵrequestMultipleSelection"), false);
-  assert.equal(names["@loozo/origami-ui/toggle-group"].length, 8);
+  assert.equal(names["@loozo/origami-ui/toggle-group"].length, 9);
   assert.equal(names["@loozo/origami-ui/collection"].includes("ɵOrigamiRovingFocusOptions"), false);
   assert.equal(names["@loozo/origami-ui/toggle-group"].includes("ɵOrigamiToggleGroupRoot"), false);
   assert.equal(names["@loozo/origami-ui/toolbar"].length, 11);
   assert.equal(names["@loozo/origami-ui/toolbar"].includes("ɵOrigamiToolbarControl"), false);
   assert.deepEqual(names["@loozo/origami-ui/button"], ["OrigamiButton", "OrigamiButtonOptions"]);
-  assert.equal(names["@loozo/origami-ui/radio-group"].length, 5);
+  assert.equal(names["@loozo/origami-ui/radio-group"].length, 6);
   assert.equal(names["@loozo/origami-ui/radio-group"].includes("ɵOrigamiRadioGroupRoot"), false);
   assert.equal(names["@loozo/origami-ui/popover"].includes("ɵOrigamiFloating"), false);
   assert.equal(names["@loozo/origami-ui/tooltip"].length, 9);
@@ -501,7 +501,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
   assert.match(toggle, /<figcaption><code>snippets\/src\/toggle\/bold-format.ts<\/code>/);
 });
 
-test("origami's guide pages run the 49 snippets that export one component", async () => {
+test("origami's guide pages run the 52 snippets that export one component", async () => {
   const loaders = await readFile(join(out, "content/demos.generated.ts"), "utf8");
   const ids = [];
 
@@ -509,7 +509,7 @@ test("origami's guide pages run the 49 snippets that export one component", asyn
     ids.push(match[1]);
   }
 
-  assert.equal(ids.length, 49);
+  assert.equal(ids.length, 52);
   assert.ok(ids.includes("origami-ui/snippets/src/toggle/mute.ts"));
 
   const kinds = [];

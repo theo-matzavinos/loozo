@@ -9,3 +9,4 @@ export { moveActiveOption as ɵmoveActiveOption } from "./active-option";
 export type { ActiveOptionMove as ɵActiveOptionMove } from "./active-option";
 export { ɵOrigamiListbox } from "./listbox";
 export type { ɵOrigamiListboxOption, ɵOrigamiListboxReveal } from "./listbox";
+export { ɵOrigamiSelectionItems, ɵattachSelectionIndicator } from "./selection-indicator";

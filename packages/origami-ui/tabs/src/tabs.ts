@@ -14,6 +14,7 @@ import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angu
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
+  ɵOrigamiSelectionItems,
 } from "@loozo/origami-ui/collection";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 
@@ -76,6 +77,8 @@ export class TabsContext {
   readonly disabled = computed(() => this.#options().disabled());
   readonly orientation = computed(() => this.#options().orientation());
   readonly activation = computed(() => this.#options().activation());
+  /** The Triggers an `ogTabsIndicator` measures, registered by each Trigger in `ngOnInit`. */
+  readonly indicatorItems = new ɵOrigamiSelectionItems();
 
   readonly disabledAttribute = computed(() => {
     if (this.disabled()) {

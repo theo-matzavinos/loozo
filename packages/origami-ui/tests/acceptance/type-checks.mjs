@@ -1718,8 +1718,9 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   observeToggle(state: OrigamiToggleState): void { void state; }`,
   },
   tabs: {
-    imports: `import { OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel } from "@loozo/origami-ui/tabs";`,
-    directives: "OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel",
+    imports: `import { OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel, OrigamiTabsIndicator } from "@loozo/origami-ui/tabs";`,
+    directives:
+      "OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel, OrigamiTabsIndicator",
     members: `
   readonly selected = signal<string | null>(null);
   readonly wrongSelected = signal(1);
@@ -1728,10 +1729,10 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   },
   "toggle-group": {
     imports: `import { FormField, form, required } from "@angular/forms/signals";
-import { OrigamiToggleGroupSingle, OrigamiToggleGroupMultiple, OrigamiToggleGroupItem } from "@loozo/origami-ui/toggle-group";
+import { OrigamiToggleGroupSingle, OrigamiToggleGroupMultiple, OrigamiToggleGroupItem, OrigamiToggleGroupIndicator } from "@loozo/origami-ui/toggle-group";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
-      "FormField, OrigamiToggleGroupSingle, OrigamiToggleGroupMultiple, OrigamiToggleGroupItem, OrigamiField, OrigamiFieldLabel",
+      "FormField, OrigamiToggleGroupSingle, OrigamiToggleGroupMultiple, OrigamiToggleGroupItem, OrigamiToggleGroupIndicator, OrigamiField, OrigamiFieldLabel",
     members: `
   readonly alignment = signal<string | null>(null);
   readonly marks = signal<readonly string[]>([]);
@@ -2233,11 +2234,11 @@ interface ReportSuggestion extends OrigamiQuerySuggestion { readonly label: stri
   },
   "radio-group": {
     imports: `import { FormField, form, required } from "@angular/forms/signals";
-import { OrigamiRadioGroup, OrigamiRadioGroupItem } from "@loozo/origami-ui/radio-group";
+import { OrigamiRadioGroup, OrigamiRadioGroupItem, OrigamiRadioGroupIndicator } from "@loozo/origami-ui/radio-group";
 import { OrigamiToolbar, OrigamiToolbarItem } from "@loozo/origami-ui/toolbar";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
-      "FormField, OrigamiRadioGroup, OrigamiRadioGroupItem, OrigamiToolbar, OrigamiToolbarItem, OrigamiField, OrigamiFieldLabel",
+      "FormField, OrigamiRadioGroup, OrigamiRadioGroupItem, OrigamiRadioGroupIndicator, OrigamiToolbar, OrigamiToolbarItem, OrigamiField, OrigamiFieldLabel",
     members: `
   readonly speed = signal<string | null>(null);
   readonly model = signal<{ speed: string | null }>({ speed: null });
@@ -2380,6 +2381,21 @@ const templates = [
     template: `<section ogTabs [(value)]="selected" orientation="vertical" activation="manual" disabled (valueChange)="valueOutput($event)"><div ogTabsList aria-label="Sections"><button ogTabsTrigger value="one" disabled>One</button></div><div ogTabsPanel value="one">One</div></section>`,
   },
   {
+    name: "tabs-indicator-positive",
+    family: "tabs",
+    template: `<section ogTabs value="one"><div ogTabsList aria-label="Sections"><button ogTabsTrigger value="one">One</button><span ogTabsIndicator></span></div></section>`,
+  },
+  {
+    name: "tabs-indicator-input",
+    family: "tabs",
+    template: `<section ogTabs><div ogTabsList aria-label="Sections"><span ogTabsIndicator [value]="'one'"></span></div></section>`,
+    expected: {
+      code: -998002,
+      span: `[value]="'one'"`,
+      message: /Can't bind to 'value' since it isn't a known property of 'span'/,
+    },
+  },
+  {
     name: "tabs-model",
     family: "tabs",
     template: `<section ogTabs [(value)]="wrongSelected"></section>`,
@@ -2478,6 +2494,21 @@ const templates = [
       code: 2322,
       span: "orientation",
       message: /Type '"diagonal"' is not assignable to type 'OrigamiToggleGroupOrientation'/,
+    },
+  },
+  {
+    name: "toggle-group-indicator-positive",
+    family: "toggle-group",
+    template: `<div ogToggleGroupSingle aria-label="Alignment"><button ogToggleGroupItem value="start">Start</button><span ogToggleGroupIndicator></span></div><div ogToggleGroupMultiple aria-label="Marks"><span ogToggleGroupIndicator></span></div>`,
+  },
+  {
+    name: "toggle-group-indicator-input",
+    family: "toggle-group",
+    template: `<div ogToggleGroupSingle aria-label="Alignment"><span ogToggleGroupIndicator [orientation]="'vertical'"></span></div>`,
+    expected: {
+      code: -998002,
+      span: `[orientation]="'vertical'"`,
+      message: /Can't bind to 'orientation' since it isn't a known property of 'span'/,
     },
   },
   {
@@ -2644,6 +2675,21 @@ const templates = [
     name: "radio-group-positive",
     family: "radio-group",
     template: `<div ogRadioGroup [(value)]="speed" disabled aria-label="Speed" (valueChange)="speedOutput($event)"><button ogRadioGroupItem value="standard" disabled>Standard</button></div><div ogToolbar aria-label="Text"><button ogToolbarItem>Copy</button><div ogRadioGroup [(value)]="speed" aria-label="Alignment"><button ogRadioGroupItem value="left">Left</button></div></div><div ogField><span ogFieldLabel>Speed</span><div ogRadioGroup #speedGroup="ogRadioGroup" [formField]="form.speed" (touch)="touched()" (click)="speedGroup.focus()"><button ogRadioGroupItem value="standard">Standard</button></div></div>`,
+  },
+  {
+    name: "radio-group-indicator-positive",
+    family: "radio-group",
+    template: `<div ogRadioGroup aria-label="Speed"><button ogRadioGroupItem value="standard">Standard</button><span ogRadioGroupIndicator></span></div>`,
+  },
+  {
+    name: "radio-group-indicator-input",
+    family: "radio-group",
+    template: `<div ogRadioGroup aria-label="Speed"><span ogRadioGroupIndicator [value]="'standard'"></span></div>`,
+    expected: {
+      code: -998002,
+      span: `[value]="'standard'"`,
+      message: /Can't bind to 'value' since it isn't a known property of 'span'/,
+    },
   },
   {
     name: "radio-group-form-state-input",

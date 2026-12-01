@@ -17,6 +17,7 @@ import type { FormValueControl } from "@angular/forms/signals";
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
+  ɵOrigamiSelectionItems,
   ɵrequestSingleSelection,
 } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
@@ -68,6 +69,8 @@ export class RadioGroupContext {
 
   readonly value = computed(() => this.#options().value());
   readonly disabled = computed(() => this.#options().disabled());
+  /** The items an `ogRadioGroupIndicator` measures, registered by each item in `ngOnInit`. */
+  readonly indicatorItems = new ɵOrigamiSelectionItems();
   /** Emits synchronously when focus leaves the root's element; only `OrigamiRadioGroup` reports it. */
   readonly touches = this.#touches.asObservable();
 

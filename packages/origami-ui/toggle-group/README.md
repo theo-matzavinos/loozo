@@ -6,11 +6,12 @@ ToggleGroup is a set of pressed buttons with one tab stop and arrow-key navigati
 
 [src/toggle-group/text-format.ts](../snippets/src/toggle-group/text-format.ts "both")
 
-| Directive               | Configuration                                                                                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ogToggleGroupSingle`   | `value: string \| null` model (default `null`), `disabled` (default `false`), `orientation` (`"horizontal"` or `"vertical"`, default `"horizontal"`), `deselectable` (default `false`) |
-| `ogToggleGroupMultiple` | `value: readonly string[]` model (default `[]`), `disabled` (default `false`), `orientation` (`"horizontal"` or `"vertical"`, default `"horizontal"`)                                  |
-| `ogToggleGroupItem`     | `value: string` (required), `disabled`, [`focusableWhenDisabled`](../button/README.md#focusable-when-disabled) (both default `false`), `id` (default generated); must be a `<button>`  |
+| Directive                | Configuration                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ogToggleGroupSingle`    | `value: string \| null` model (default `null`), `disabled` (default `false`), `orientation` (`"horizontal"` or `"vertical"`, default `"horizontal"`), `deselectable` (default `false`) |
+| `ogToggleGroupMultiple`  | `value: readonly string[]` model (default `[]`), `disabled` (default `false`), `orientation` (`"horizontal"` or `"vertical"`, default `"horizontal"`)                                  |
+| `ogToggleGroupItem`      | `value: string` (required), `disabled`, [`focusableWhenDisabled`](../button/README.md#focusable-when-disabled) (both default `false`), `id` (default generated); must be a `<button>`  |
+| `ogToggleGroupIndicator` | none; an empty, noninteractive element such as a `<span>`, see [Indicator](#indicator)                                                                                                 |
 
 Give each item a `value`; values should be distinct within one group. Don't also put `ogToggle` on an item: the item already composes Toggle.
 
@@ -51,14 +52,28 @@ Item Options also drive the composed Toggle, so replacing them alone sets the it
 
 A root replacement owns the value, so `[formField]` doesn't bind it: a component that replaces the Single or Multiple Options and takes `[formField]` declares its own `value` model. See [How the primitives fit together](../README.md#how-the-primitives-fit-together).
 
+## Indicator
+
+`ogToggleGroupIndicator` puts the pressed item's position and size on an element you style, such as a pill that slides behind a segmented control. Put it inside a Single or Multiple root, or a [Toolbar Toggle Group](../toolbar/README.md#toolbar-groups).
+
+[src/toggle-group/segmented-alignment.ts](../snippets/src/toggle-group/segmented-alignment.ts "both")
+
+It works like the [Tabs Indicator](../tabs/README.md#indicator), reading "pressed item" for "selected Trigger": the same element rules, `--og-indicator-*` variables and `pointer-events: none`, the Indicator's parent as its frame, the same update timing and the same motion and server-rendering behavior. Two differences:
+
+- **It shows only while exactly one item is pressed**, in both modes. In Multiple it marks a single pressed item and hides for none or several, even when only one of several is rendered; for one mark per pressed item, style each item's `data-pressed` instead. A Single group with `deselectable` hides it when the pressed item is pressed again.
+- Its `data-orientation` is the root's effective orientation; in a Toolbar Toggle Group, the Toolbar's.
+
+Before hydration, style the pressed item while the Indicator is hidden, as the snippet does: `.segments:has(> .pill[hidden]) > [data-pressed] { … }`. Put the Indicator on its own element, never on one that already has another Indicator or a part that sets `hidden`. Outside a root, Angular DI fails.
+
 ## State and attributes
 
 `OrigamiToggleGroupState` has `disabled()` and `orientation()`, the effective values from the root Options; both modes expose it as `state`. It has no value, because the value's type differs by mode and you already own it. Each item exposes its composed `OrigamiToggleState` as `state` (`#item="ogToggleGroupItem"`), with `checked()` and `disabled()`, the item's effective disabled state from the root's or its own; descendants of an item can inject it.
 
-| Element | Attributes                                                                                                                                                                                                             |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Root    | `role="group"`, `data-orientation`, `data-disabled`; in a Field, `aria-labelledby` and `aria-describedby` as listed above                                                                                              |
-| Item    | `type="button"`, `id`, `aria-pressed` (`"true"` or `"false"`), `tabindex`, `data-pressed` while pressed; when disabled, `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native `disabled` |
+| Element   | Attributes                                                                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Root      | `role="group"`, `data-orientation`, `data-disabled`; in a Field, `aria-labelledby` and `aria-describedby` as listed above                                                                                              |
+| Item      | `type="button"`, `id`, `aria-pressed` (`"true"` or `"false"`), `tabindex`, `data-pressed` while pressed; when disabled, `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native `disabled` |
+| Indicator | `aria-hidden="true"`, `hidden` unless shown, `data-orientation`; in the browser `--og-indicator-left`, `--og-indicator-top`, `--og-indicator-width`, `--og-indicator-height` and `pointer-events: none` on its `style` |
 
 ## Accessibility
 
@@ -72,6 +87,6 @@ A root replacement owns the value, so `[formField]` doesn't bind it: a component
 
 ## Server rendering and hydration
 
-ToggleGroup's `role="group"`, item `id`s, `aria-pressed`, disabled attributes and single `tabindex="0"`, and in a Field the root's `aria-labelledby` and `aria-describedby`, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration presses once.
+ToggleGroup's `role="group"`, item `id`s, `aria-pressed`, disabled attributes and single `tabindex="0"`, and in a Field the root's `aria-labelledby` and `aria-describedby`, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration presses once. The Indicator is hidden in server HTML until the browser measures it ([Indicator](#indicator)).
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).

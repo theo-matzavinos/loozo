@@ -35,6 +35,7 @@ import {
   OrigamiTabsList,
   OrigamiTabsTrigger,
   OrigamiTabsPanel,
+  OrigamiTabsIndicator,
 } from "@loozo/origami-ui/tabs";
 import {
   OrigamiToggleGroupSingle,
@@ -113,6 +114,7 @@ export class AccordionObservation {
     OrigamiTabsList,
     OrigamiTabsTrigger,
     OrigamiTabsPanel,
+    OrigamiTabsIndicator,
     RepeatedRoving,
     SplitParts,
     OrigamiToggleGroupSingle,
@@ -285,7 +287,7 @@ export class AccordionObservation {
       (valueChange)="tabOutputs.update(increment)"
       data-testid="hydration-tabs"
     >
-      <div ogTabsList aria-label="Server tabs">
+      <div ogTabsList aria-label="Server tabs" class="hydration-tabs-list">
         <button
           ogTabsTrigger
           value="first"
@@ -295,6 +297,12 @@ export class AccordionObservation {
           First
         </button>
         <button ogTabsTrigger value="second" data-testid="hydration-tab-second">Second</button>
+        <!-- SI2: the Indicator of a held, replayed Tabs selection. -->
+        <span
+          ogTabsIndicator
+          class="hydration-tab-indicator"
+          data-testid="hydration-tab-indicator"
+        ></span>
       </div>
       <div ogTabsPanel value="first" data-testid="hydration-panel-first">
         {{ label() }} first panel
@@ -704,6 +712,18 @@ export class AccordionObservation {
       }
       output {
         display: block;
+      }
+      .hydration-tabs-list {
+        position: relative;
+      }
+      .hydration-tab-indicator {
+        position: absolute;
+        left: var(--og-indicator-left);
+        top: var(--og-indicator-top);
+        width: var(--og-indicator-width);
+        height: var(--og-indicator-height);
+        box-sizing: border-box;
+        outline: 1px solid rgb(64 160 255);
       }
       .surface[data-entering] {
         animation: hydrated-enter 800ms linear;

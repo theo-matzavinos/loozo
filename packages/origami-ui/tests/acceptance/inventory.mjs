@@ -62,6 +62,7 @@ export const inventory = {
     "OrigamiTabsTriggerOptions",
     "OrigamiTabsPanel",
     "OrigamiTabsPanelOptions",
+    "OrigamiTabsIndicator",
     "OrigamiTabsOrientation",
     "OrigamiTabsActivation",
   ],
@@ -73,6 +74,7 @@ export const inventory = {
     "OrigamiToggleGroupState",
     "OrigamiToggleGroupItem",
     "OrigamiToggleGroupItemOptions",
+    "OrigamiToggleGroupIndicator",
     "OrigamiToggleGroupOrientation",
   ],
   toolbar: [
@@ -94,6 +96,7 @@ export const inventory = {
     "OrigamiRadioGroupState",
     "OrigamiRadioGroupItem",
     "OrigamiRadioGroupItemOptions",
+    "OrigamiRadioGroupIndicator",
   ],
   button: ["OrigamiButton", "OrigamiButtonOptions"],
   tooltip: [

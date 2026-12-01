@@ -4,10 +4,11 @@ RadioGroup is a set of radio buttons with one tab stop, where arrow keys move an
 
 [src/radio-group/shipping-speed.ts](../snippets/src/radio-group/shipping-speed.ts "playground")
 
-| Directive          | Configuration                                                                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ogRadioGroup`     | `value: string \| null` model (default `null`), `disabled` (default `false`)                                                                                |
-| `ogRadioGroupItem` | `value: string` (required), `disabled`, [`focusableWhenDisabled`](../button/README.md#focusable-when-disabled) (both default `false`); must be a `<button>` |
+| Directive               | Configuration                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ogRadioGroup`          | `value: string \| null` model (default `null`), `disabled` (default `false`)                                                                                |
+| `ogRadioGroupItem`      | `value: string` (required), `disabled`, [`focusableWhenDisabled`](../button/README.md#focusable-when-disabled) (both default `false`); must be a `<button>` |
+| `ogRadioGroupIndicator` | none; an empty, noninteractive element such as a `<span>`, see [Indicator](#indicator)                                                                      |
 
 Give each item a `value`; values should be distinct within one group.
 
@@ -43,6 +44,16 @@ Only one item is in the Tab order (`tabindex="0"`): the focused one while focus 
 
 `ogRadioGroup` keeps its own tab stop inside a [Toolbar](../toolbar/README.md), and its arrow keys still check. To share the Toolbar's tab stop, use its [Toolbar group](../toolbar/README.md#toolbar-groups) `ogToolbarRadioGroup`, with the same items; there arrow keys only move focus.
 
+## Indicator
+
+`ogRadioGroupIndicator` puts the checked item's position and size on an element you style, such as a pill that slides behind radios drawn as a segmented control. Put it inside an `ogRadioGroup` or a [Toolbar Radio Group](../toolbar/README.md#toolbar-groups).
+
+[src/radio-group/segmented-speed.ts](../snippets/src/radio-group/segmented-speed.ts "both")
+
+It works like the [Tabs Indicator](../tabs/README.md#indicator), reading "checked item" for "selected Trigger": the same element rules, `--og-indicator-*` variables and `pointer-events: none`, the Indicator's parent as its frame, the same update timing and the same motion and server-rendering behavior. It shows only while exactly one registered item is checked and that item has a box, so `null`, a value no item has and two items with the checked value hide it, even when one of the two is `display: none`. It has no `data-orientation`.
+
+Before hydration, style the checked item while the Indicator is hidden, as the snippet does: `.segments:has(> .pill[hidden]) > [data-checked] { … }`. Put the Indicator on its own element, never on one that already has another Indicator or a part that sets `hidden`. Outside a root, Angular DI fails.
+
 ## Replacing Options
 
 The root and the item each have their own Options. Here the value and a lock live in an application store, each item's availability comes from a domain record, and an estimate under the group reads its State:
@@ -57,10 +68,11 @@ A root replacement owns the value, so `[formField]` doesn't bind it: a component
 
 `OrigamiRadioGroupState` has `value()` and `disabled()`, the effective values from the root Options, including `null` and values no item has. The root exposes it as `state`, and descendants can inject it. Items have no State; style a checked item with `data-checked`.
 
-| Element | Attributes                                                                                                                                                                                                                       |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Root    | `role="radiogroup"`, `data-disabled`; in a Field, `aria-labelledby`, `aria-describedby`, `aria-invalid`, `aria-required` and `aria-readonly` as listed above                                                                     |
-| Item    | `type="button"`, `role="radio"`, `aria-checked` (`"true"` or `"false"`), `tabindex`, `data-checked` while checked; when disabled, `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native `disabled` |
+| Element   | Attributes                                                                                                                                                                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Root      | `role="radiogroup"`, `data-disabled`; in a Field, `aria-labelledby`, `aria-describedby`, `aria-invalid`, `aria-required` and `aria-readonly` as listed above                                                                     |
+| Item      | `type="button"`, `role="radio"`, `aria-checked` (`"true"` or `"false"`), `tabindex`, `data-checked` while checked; when disabled, `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native `disabled` |
+| Indicator | `aria-hidden="true"`, `hidden` unless shown; in the browser `--og-indicator-left`, `--og-indicator-top`, `--og-indicator-width`, `--og-indicator-height` and `pointer-events: none` on its `style`                               |
 
 ## Accessibility
 
@@ -70,7 +82,7 @@ A root replacement owns the value, so `[formField]` doesn't bind it: a component
 
 ## Server rendering and hydration
 
-RadioGroup's `role="radiogroup"`, `role="radio"`, `aria-checked`, disabled attributes and single `tabindex="0"`, chosen in DOM order, and in a Field its `aria-labelledby`, `aria-describedby` and form ARIA, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration checks once.
+RadioGroup's `role="radiogroup"`, `role="radio"`, `aria-checked`, disabled attributes and single `tabindex="0"`, chosen in DOM order, and in a Field its `aria-labelledby`, `aria-describedby` and form ARIA, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration checks once. The Indicator is hidden in server HTML until the browser measures it ([Indicator](#indicator)).
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 

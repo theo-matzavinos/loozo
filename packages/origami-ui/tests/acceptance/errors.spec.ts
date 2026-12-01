@@ -78,6 +78,9 @@ for (const [variant, caseId, context] of [
   ["avatar-image", "AV12", /Avatar supports only one mounted Image/],
   ["orphan-avatar-image", "AV12", /NG0201:[\s\S]*AvatarContext/],
   ["orphan-avatar-fallback", "AV12", /NG0201:[\s\S]*AvatarContext/],
+  ["orphan-tabs-indicator", "SI7", /NG0201:[\s\S]*TabsContext/],
+  ["orphan-toggle-group-indicator", "SI7", /NG0201:[\s\S]*ToggleGroupContext/],
+  ["orphan-radio-group-indicator", "SI7", /NG0201:[\s\S]*RadioGroupContext/],
   ["scroll-area-viewport", "SA13", /ScrollArea supports only one mounted Viewport/],
   ["scroll-area-content", "SA13", /ScrollArea supports only one mounted Content/],
   ["scroll-area-vertical", "SA13", /ScrollArea supports only one vertical Scrollbar/],
@@ -130,6 +133,9 @@ for (const [variant, caseId, context] of [
         "orphan-file-field-clear",
         "orphan-avatar-image",
         "orphan-avatar-fallback",
+        "orphan-tabs-indicator",
+        "orphan-toggle-group-indicator",
+        "orphan-radio-group-indicator",
         "orphan-scroll-area-viewport",
         "orphan-scroll-area-scrollbar",
         "orphan-scroll-area-thumb",
@@ -184,6 +190,33 @@ for (const [variant, caseId, context] of [
         })
         .toEqual({ records: 1, nativeErrors: 1, captureFailures: 0 });
       await expect(page.getByTestId("error-case")).toHaveValue(variant);
+    } else if (variant.endsWith("-indicator")) {
+      // SI7: exactly one console error, the NG0201 naming the Indicator's own group Context; the
+      // final drain fails on any other record.
+      runtimeErrors.expectExactly([
+        {
+          description: `one NG0201 naming the ${variant} Context`,
+          // Firefox's console text is only "ERROR Error": the message is in the arguments.
+          matches: (record) =>
+            record.source === "console" &&
+            (context.test(record.text) ||
+              (record.arguments ?? []).some(
+                (argument) =>
+                  isRecord(argument) &&
+                  typeof argument.message === "string" &&
+                  context.test(argument.message),
+              )),
+        },
+      ]);
+      await expect
+        .poll(async () => {
+          await drainIssues();
+
+          return runtimeErrors.records.length;
+        })
+        .toBe(1);
+      await drainIssues();
+      expect(runtimeErrors.records).toHaveLength(1);
     } else {
       info.annotations.push({ type: "expected-error", description: variant });
       // Development keeps exact CollectionContext/AccordionContext/ToolbarContext distinction. Custom errors keep prose in all modes.
