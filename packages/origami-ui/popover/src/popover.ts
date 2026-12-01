@@ -102,6 +102,14 @@ type Parts = {
 export abstract class ɵOrigamiPopoverInputOwner {
   /** The composing root's element in the Trigger's place, or null while there is none. */
   abstract readonly input: Signal<HTMLElement | null>;
+  /**
+   * Optional: performs a focus restore Popover has decided on and found eligible, instead of
+   * `input.focus()`, as `/hover-card` does to restore without reopening. `inside` is whether the
+   * element focused before the close is, when the restore runs, inside this Popover's branch in
+   * the flat tree; for a deferred script-close restore, which Popover schedules only when focus
+   * was inside, it is true. Without it Popover focuses `input`.
+   */
+  readonly restore?: (input: HTMLElement, inside: boolean) => void;
 }
 
 /**
@@ -242,7 +250,8 @@ export class PopoverContext {
     closeFromInteraction: () => {
       this.floating.closeFromInteraction(() => this.#options().open.set(false));
     },
-    restoreFocus: (expectedFocus) => this.#restoreFocus(expectedFocus),
+    restoreFocus: (expectedFocus) =>
+      this.#restoreFocus(expectedFocus, this.layer.containsFocus(expectedFocus)),
   });
   readonly participating = this.floating.participating;
   readonly contentId = computed(() => this.#content()?.options().id() ?? null);
@@ -411,16 +420,22 @@ export class PopoverContext {
 
     const focus = ɵdeepActiveElement(this.layer.document);
 
+    // Scheduled only when focus was inside the closing branch.
     if (focus === null || focus === this.layer.document.body) {
-      this.#restoreFocus(focus);
+      this.#restoreFocus(focus, true);
 
       return;
     }
 
-    this.#restoreFocus(expectedFocus);
+    this.#restoreFocus(expectedFocus, true);
   }
 
-  #restoreFocus(expectedFocus: Element | null): void {
+  /**
+   * Restores focus to the restore target once every eligibility check passes. `inside` is whether
+   * the focus before the close was inside this branch, read at restore time; only an input owner's
+   * `restore` hook reads it.
+   */
+  #restoreFocus(expectedFocus: Element | null, inside: boolean): void {
     if (this.#destroyed || this.disabled()) {
       return;
     }
@@ -434,6 +449,14 @@ export class PopoverContext {
       target.closest("[inert]") !== null ||
       ɵdeepActiveElement(this.layer.document) !== expectedFocus
     ) {
+      return;
+    }
+
+    const owner = this.#owner();
+
+    if (owner?.restore !== undefined && owner.input() === target) {
+      owner.restore(target, inside);
+
       return;
     }
 
@@ -464,13 +487,12 @@ export class PopoverContext {
    * nested Popover never inherits an ancestor's owner.
    */
   #input(): HTMLElement | null {
-    const owner = this.#injector.get(ɵOrigamiPopoverInputOwner, null, { self: true });
+    return this.#owner()?.input() ?? null;
+  }
 
-    if (owner === null) {
-      return null;
-    }
-
-    return owner.input();
+  /** The input owner on the root's own element, resolved at each read as `#input()` explains. */
+  #owner(): ɵOrigamiPopoverInputOwner | null {
+    return this.#injector.get(ɵOrigamiPopoverInputOwner, null, { self: true });
   }
 }
 

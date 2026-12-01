@@ -1,7 +1,7 @@
 {
   "name": "@loozo/origami-ui",
   "version": "0.0.5",
-  "description": "Headless, accessible Angular primitives: collection, presence, collapsible, accordion, popover, toggle, tabs, toggle group, toolbar, radio group, button, tooltip, field, checkbox, switch, dialog, alert dialog, select, calendar, date field, menu, toast, slider, number field, combobox, OTP field, file field, progress, avatar, scroll area, meter, query field, pagination, menubar, stepper, table of contents, sort, fieldset, checkbox group, password field and rating.",
+  "description": "Headless, accessible Angular primitives: collection, presence, collapsible, accordion, popover, toggle, tabs, toggle group, toolbar, radio group, button, tooltip, field, checkbox, switch, dialog, alert dialog, select, calendar, date field, menu, toast, slider, number field, combobox, OTP field, file field, progress, avatar, scroll area, meter, query field, pagination, menubar, stepper, table of contents, sort, fieldset, checkbox group, password field, rating and hover card.",
   "bugs": "https://github.com/theo-matzavinos/loozo/issues",
   "license": "MIT",
   "author": "Theophilos Matzavinos",
@@ -180,6 +180,10 @@
     "./rating": {
       "types": "./dist/types/loozo-origami-ui-rating.d.ts",
       "default": "./dist/fesm2022/loozo-origami-ui-rating.mjs"
+    },
+    "./hover-card": {
+      "types": "./dist/types/loozo-origami-ui-hover-card.d.ts",
+      "default": "./dist/fesm2022/loozo-origami-ui-hover-card.mjs"
     },
     "./utils": {
       "types": "./dist/types/loozo-origami-ui-utils.d.ts",

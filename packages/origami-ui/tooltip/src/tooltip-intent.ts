@@ -1,9 +1,12 @@
 import { inject } from "@angular/core";
+import {
+  ɵgraceArea as graceArea,
+  ɵinsideGraceArea as insideGraceArea,
+} from "@loozo/origami-ui/popover";
+import type { ɵGracePoint as GracePoint } from "@loozo/origami-ui/popover";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import type { TooltipContext } from "./tooltip";
 import { TooltipGroup } from "./tooltip-group";
-import { graceArea, insideGraceArea } from "./tooltip-grace";
-import type { GracePoint } from "./tooltip-grace";
 
 /** The active grace area, captured when the pointer left the Trigger or Content toward the other. */
 type Transit = { readonly polygon: readonly GracePoint[] };

@@ -1,0 +1,13 @@
+# Origami's Hover card composes a Popover root and owns only hover and focus intent
+
+`ogHoverCard` composes `ogPopover` through `hostDirectives`, its Content composes `ogPopoverContent`, and its Trigger composes a package-private element Anchor; the card adds only its hover and keyboard-focus intent (`HoverCardIntent`: opening sources, holds, timers, the corridor). The composed Popover reads and writes the card's effective `open` Option, so presentation in the native top layer, Escape order, outside dismissal, branch membership, nesting both ways with Popover, Menu, Tooltip and Dialog, and focus-restore eligibility are Popover's existing, proven code. Three package-private pieces in `/popover` make it fit: `ɵOrigamiPopoverElementAnchor`, an Anchor that binds nothing on the link and joins the Popover on the element its composer names rather than the nearest one; an optional `restore(input, inside)` hook on `ɵOrigamiPopoverInputOwner`, so Escape restores focus to the link only when focus was inside the card and that focus doesn't reopen it; and the grace-area geometry, moved from Tooltip so both share it.
+
+## Considered options
+
+- **Own an `ɵOrigamiFloating` and an `ɵOrigamiLayer`, as Tooltip does**: the card would control its presentation directly, but a Popover or Menu authored inside the card wouldn't find the card as its parent, because `PopoverContext` resolves parents only from `PopoverContext`. That needs a new parent-resolution seam in `/popover` that must keep #240's context-menu branch boundary intact: more private API and a regression surface in the boundary rule, for nesting Popover composition already gives.
+
+## Consequences
+
+The card inherits every Popover rule, including its limits: a root that composes Popover (Menu, Hover card) co-applied with a Popover part that finds its owner through the nearest Popover and belongs to another root takes that part from its owner, which is declared unsupported in AGENTS.md, `.macroscope/correctness/`, SPEC sections 10 and 48 and the Hover card README; a Popover part inside the card root belongs to the card, and no Popover-family root may sit between the card root and its Content. The card's own close is a script close of its Popover, so an open nested Popover keeps its requested state, as any Popover's would. The three `/popover` pieces are package-private and change no Popover behavior for roots that don't use them; Tooltip only imports its geometry from its new home.
+
+Evidence: research-3.md (Origami layer, floating and Tooltip map, entry-point wiring), prototype-2.md (the composition running in a packed consumer in Chromium, Firefox and WebKit) and plan-4.md (decision D1) in the ecc61d32 work evidence; loozo's approval of plan-4 on 2026-12-01.

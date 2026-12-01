@@ -23,6 +23,8 @@ an `ogCheckboxGroup` co-applied with another origami part that writes `aria-labe
 
 a slider root (`ogSlider`) co-applied with another origami part that writes `data-orientation` on the same element, such as an `ogTabs` root, an `ogTabsTrigger`, `ogTabsPanel` or `ogTabsIndicator`, a ToggleGroup root or `ogToggleGroupIndicator`, an `ogToolbar` or an `ogScrollAreaScrollbar`, is also unsupported: both bind the attribute and whichever writes last wins. the slider goes inside the part's element. don't design, test or guard for it; slider's readme and spec say so in one line.
 
+a root that composes Popover (`ogMenu`, `ogHoverCard`) co-applied with a Popover part that finds its owner through the nearest Popover (a Trigger, Anchor or Content, directly or through a composing part such as `ogMenuContent`) and belongs to another root is also unsupported: the root takes the part from its owner. the root goes inside or around that part's element. owner-named parts (the context-menu area's point anchor, the hover card's element Anchor) and the root's own parts stay in scope. don't design, test or guard for it; popover's spec section 10 and the hover card's readme and spec say so in one line.
+
 ## origami fringe cases
 
 don't design, fix, test or guard for web-component and shadow-DOM edge cases (closed shadow roots, slotted content in a shadow-root host, `delegatesFocus`), nodes from another realm such as an iframe, or DOM named-access quirks such as forms or controls named after DOM properties (`<form name="body">`, `<input name="parentNode">`). document a fringe case in one line where its readme or spec section owns the behavior instead. disposition review findings about them the same way: document, don't fix.

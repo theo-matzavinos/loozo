@@ -428,6 +428,17 @@ export const inventory = {
     "OrigamiRatingItem",
     "OrigamiRatingItemOptions",
   ],
+  "hover-card": [
+    "OrigamiHoverCard",
+    "OrigamiHoverCardOptions",
+    "OrigamiHoverCardState",
+    "OrigamiHoverCardTrigger",
+    "OrigamiHoverCardContent",
+    "OrigamiHoverCardContentOptions",
+    "OrigamiHoverCardContentState",
+    "OrigamiHoverCardSide",
+    "OrigamiHoverCardAlign",
+  ],
 };
 
 export const typeOnly = new Set([
@@ -446,6 +457,8 @@ export const typeOnly = new Set([
   "OrigamiToolbarOrientation",
   "OrigamiTooltipSide",
   "OrigamiTooltipAlign",
+  "OrigamiHoverCardSide",
+  "OrigamiHoverCardAlign",
   "OrigamiDialogOpener",
   "OrigamiDialogBindings",
   "OrigamiSelectOptionRecord",

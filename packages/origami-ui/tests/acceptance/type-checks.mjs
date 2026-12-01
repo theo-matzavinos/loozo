@@ -155,6 +155,7 @@ import * as tocEntry from '@loozo/origami-ui/toc';
 import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, type OrigamiSortHeaderState, type OrigamiSortDescriptor, type OrigamiSortDirection } from '@loozo/origami-ui/sort';
 import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@loozo/origami-ui/password-field';
 import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
+import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -960,6 +961,28 @@ void ratingPreview;
 void ratingDisabled;
 void passwordVisible;
 void passwordDisabled;
+// Positive: whole Hover card factories, with a plain writable open and plain delays.
+OrigamiHoverCardOptions.provideFactory(() => ({open: signal(false), disabled: signal(false), openDelay: signal(600), closeDelay: signal(300)}));
+OrigamiHoverCardOptions.provideFactory(() => ({open: model(true), disabled: computed(() => false), openDelay: computed(() => 0), closeDelay: computed(() => 0)}));
+OrigamiHoverCardContentOptions.provideFactory(() => ({id: signal('card'), side: signal<OrigamiHoverCardSide>('block-end'), align: signal<OrigamiHoverCardAlign>('start'), gap: signal(8)}));
+// @ts-expect-error a Hover card factory must supply closeDelay [TS2741]
+OrigamiHoverCardOptions.provideFactory(() => ({open: signal(false), disabled: signal(false), openDelay: signal(600)}));
+// @ts-expect-error Hover card open is writable: intent and dismissal write it [TS2739]
+OrigamiHoverCardOptions.provideFactory(() => ({open: computed(() => false), disabled: signal(false), openDelay: signal(600), closeDelay: signal(300)}));
+// @ts-expect-error a Hover card delay is a number [TS2322]
+OrigamiHoverCardOptions.provideFactory(() => ({open: signal(false), disabled: signal(false), openDelay: signal('600'), closeDelay: signal(300)}));
+// @ts-expect-error a Hover card Content side is a logical side [TS2322]
+OrigamiHoverCardContentOptions.provideFactory(() => ({id: signal('card'), side: signal('bottom' as const), align: signal<OrigamiHoverCardAlign>('start'), gap: signal(8)}));
+declare const hoverCardState: OrigamiHoverCardState;
+declare const hoverCardContentState: OrigamiHoverCardContentState;
+// @ts-expect-error Hover card State open is readonly [TS2339]
+hoverCardState.open.set(true);
+// @ts-expect-error Hover card Content State open is readonly [TS2339]
+hoverCardContentState.open.set(true);
+const hoverCardOpen: boolean = hoverCardState.open();
+const hoverCardDisabled: boolean = hoverCardState.disabled();
+void hoverCardOpen;
+void hoverCardDisabled;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1507,6 +1530,12 @@ abstract class AbstractRating {
 abstract class AbstractRatingItem {
   abstract readonly value: Signal<number>;
 }
+abstract class AbstractHoverCard {
+  abstract readonly open: WritableSignal<boolean>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly openDelay: Signal<number>;
+  abstract readonly closeDelay: Signal<number>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1657,6 +1686,7 @@ export const providers: Provider[] = [
   OrigamiPasswordFieldOptions.provideExisting(() => AbstractPasswordField),
   OrigamiRatingOptions.provideExisting(() => AbstractRating),
   OrigamiRatingItemOptions.provideExisting(() => AbstractRatingItem),
+  OrigamiHoverCardOptions.provideExisting(() => AbstractHoverCard),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1751,6 +1781,27 @@ for (const [assertion, codes] of /** @type {[string, number[]][]} */ (passwordFi
     found[0].diagnostics.map((diagnostic) => diagnostic.code),
     codes,
     `PW1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
+
+// HC1: each Hover card declaration negative fails with its intended diagnostic alone.
+const hoverCardNegatives = [
+  ["a Hover card factory must supply closeDelay", [2741]],
+  ["Hover card open is writable: intent and dismissal write it", [2739]],
+  ["a Hover card delay is a number", [2322]],
+  ["a Hover card Content side is a logical side", [2322]],
+  ["Hover card State open is readonly", [2339]],
+  ["Hover card Content State open is readonly", [2339]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (hoverCardNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `HC1's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `HC1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
   );
 }
 
@@ -2274,6 +2325,15 @@ export class AppToppings implements OrigamiCheckboxGroupOptions, FormValueContro
   readonly model = signal<{ toppings: string[]; name: string }>({ toppings: [], name: "" });
   readonly form = form(this.model);
   touched(): void {}`,
+  },
+  "hover-card": {
+    imports: `import { OrigamiHoverCard, OrigamiHoverCardTrigger, OrigamiHoverCardContent, OrigamiHoverCardState, OrigamiHoverCardContentState } from "@loozo/origami-ui/hover-card";`,
+    directives: "OrigamiHoverCard, OrigamiHoverCardTrigger, OrigamiHoverCardContent",
+    members: `
+  readonly shown = signal(false);
+  readonly text = signal("shown");
+  openOutput(value: boolean): void { void value; }
+  observeState(state: OrigamiHoverCardState, content: OrigamiHoverCardContentState): void { void state; void content; }`,
   },
   "password-field": {
     imports: `import { OrigamiPasswordField, OrigamiPasswordFieldInput, OrigamiPasswordFieldToggle, OrigamiPasswordFieldState } from "@loozo/origami-ui/password-field";`,
@@ -3971,6 +4031,21 @@ const templates = [
     name: "password-field-positive",
     family: "password-field",
     template: `<div ogPasswordField #pw="ogPasswordField" [(visible)]="shown" [disabled]="busy()" (visibleChange)="visibleOutput($event)"><input ogPasswordFieldInput autocomplete="current-password" /><button ogPasswordFieldToggle aria-label="Show password" (click)="visibleOutput(pw.state.visible()); observeState(pw.state)"></button></div><div ogPasswordField [visible]="true" disabled></div>`,
+  },
+  {
+    name: "hover-card-positive",
+    family: "hover-card",
+    template: `<span ogHoverCard #card="ogHoverCard" [(open)]="shown" disabled [openDelay]="400" [closeDelay]="0" (openChange)="openOutput($event)"><a ogHoverCardTrigger href="/people/ada" id="ada">@ada</a><span ogHoverCardContent #content="ogHoverCardContent" role="dialog" aria-labelledby="ada" side="inline-end" align="start" [gap]="8" (click)="observeState(card.state, content.state)"></span></span>`,
+  },
+  {
+    name: "hover-card-string-delay",
+    family: "hover-card",
+    template: `<span ogHoverCard [openDelay]="text()"></span>`,
+    expected: {
+      code: 2322,
+      span: "openDelay",
+      message: /Type 'string' is not assignable to type 'number'/,
+    },
   },
   {
     name: "password-field-string-model",

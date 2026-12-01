@@ -22,6 +22,8 @@ const fixtures = [
   "checkbox-group-deferred",
   "rating-server",
   "rating-deferred",
+  "hover-card-server",
+  "hover-card-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -633,5 +635,56 @@ for (const [hydration, providers, browserComponent, browserSelector] of ratingHy
   });
   console.log(
     `RT1 ${hydration}: server radios carry the value's checked and filled steps and one tab stop, also over a later child component, none while disabled; the early preview read is null; zero ErrorHandler calls.`,
+  );
+}
+
+// HC1 HC27: the Hover card's server render, with the consumers' eager and incremental hydration
+// providers in development mode: Content closed with `popover="manual"`, its generated ID, `inert`
+// and its children, `data-present` only on the card that starts open; the Trigger and the root
+// carry only their authored attributes; no timers or listeners keep the render pending.
+const { HoverCardServerFixture } = await fixture("hover-card-server");
+const { HoverCardServerDeferred } = await fixture("hover-card-deferred");
+const hoverCardRenders = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    HoverCardServerFixture,
+    "acceptance-hover-card-server-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    HoverCardServerDeferred,
+    "acceptance-hover-card-server-deferred",
+  ],
+];
+
+for (const [hydration, providers, component, selector] of hoverCardRenders) {
+  const card = await render(component, selector, [], providers);
+
+  assert.deepEqual(card.errors, [], `${hydration}: no ErrorHandler call`);
+
+  for (const [name, present] of [
+    ["start", true],
+    ["replay", false],
+  ]) {
+    const content = attributesOf(card.html, `${name}-content`);
+    const trigger = attributesOf(card.html, `${name}-trigger`);
+
+    assert.match(content.get("id"), /^og-hover-card-content-s\d+$/);
+    assert.equal(content.get("popover"), "manual");
+    assert.equal(content.get("inert"), "");
+    assert.equal(content.get("role"), "group");
+    assert.equal(content.has("data-present"), present, `${name}: data-present ${present}`);
+    assert.match(content.get("style") ?? "", /position: fixed/);
+
+    for (const attribute of ["id", "aria-describedby", "aria-expanded", "aria-controls", "role"]) {
+      assert.equal(trigger.has(attribute), false, `${name}: the Trigger binds no ${attribute}`);
+    }
+  }
+
+  assert.ok(card.html.includes('data-testid="replay-inside"'), `${hydration}: Content's children`);
+  console.log(
+    `HC1 HC27 ${hydration}: closed Content with popover="manual", its ID, inert and children; data-present only when open; the Trigger binds nothing; zero ErrorHandler calls.`,
   );
 }
