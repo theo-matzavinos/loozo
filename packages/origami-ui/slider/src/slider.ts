@@ -12,7 +12,9 @@ import type { FormValueControl } from "@angular/forms/signals";
 import { SliderContext } from "./slider-context";
 import { OrigamiSliderOptions } from "./slider-options";
 import type { OrigamiSliderOrientation } from "./slider-options";
+import { SliderModel } from "./slider-model";
 import { OrigamiSliderState } from "./slider-state";
+import { SliderValueModel } from "./slider-value-model";
 
 /**
  * `numberAttribute` for a bound, except that `undefined` and `null` leave it unset: Signal Forms
@@ -67,6 +69,8 @@ function boundAttribute(value: unknown): number | undefined {
   exportAs: "ogSlider",
   providers: [
     OrigamiSliderOptions.provideExisting(() => OrigamiSlider),
+    SliderValueModel,
+    { provide: SliderModel, useExisting: SliderValueModel },
     SliderContext,
     OrigamiSliderState,
   ],
@@ -115,6 +119,7 @@ export class OrigamiSlider implements OrigamiSliderOptions, FormValueControl<num
   readonly state = inject(OrigamiSliderState);
 
   readonly #context = inject(SliderContext);
+  readonly #model = inject(SliderValueModel);
 
   /** Emits when focus leaves the Thumb; `[formField]` marks its field touched. */
   readonly touch = outputFromObservable(this.#context.touches);
@@ -131,10 +136,10 @@ export class OrigamiSlider implements OrigamiSliderOptions, FormValueControl<num
    * setter or `valueChange` handler that normalizes the value is reflected only once that value has
    * reached the slider; such a caller saves its own value.
    */
-  readonly valueCommit = outputFromObservable(this.#context.commits);
+  readonly valueCommit = outputFromObservable(this.#model.commits);
 
   /** @internal The clamped value's position, a percentage the consumer's CSS reads. */
-  protected readonly percentProperty = computed(() => `${this.#context.percent()}%`);
+  protected readonly percentProperty = computed(() => `${this.#context.percent(0)}%`);
   /** @internal The effective orientation, always present. */
   protected readonly effectiveOrientation = this.#context.orientation;
   /** @internal Present while disabled. */

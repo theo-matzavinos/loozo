@@ -1,25 +1,27 @@
-import { Service, inject } from "@angular/core";
+import { Service, computed, inject } from "@angular/core";
 import type { Signal } from "@angular/core";
 import type { Observable } from "rxjs";
 import { SliderContext } from "./slider-context";
 import type { OrigamiSliderOrientation } from "./slider-options";
+import { SliderValueModel } from "./slider-value-model";
 
 /** Locally provided readonly facade for the nearest Slider root; nested roots have independent owners. */
 @Service({ autoProvided: false })
 export class OrigamiSliderState {
   readonly #context = inject(SliderContext);
+  readonly #model = inject(SliderValueModel);
 
   /**
    * Effective value, as it is: an off-grid, out-of-range or non-finite value is never normalized.
    * No writable alias is exposed.
    */
-  readonly value: Signal<number> = this.#context.value;
+  readonly value: Signal<number> = this.#model.value;
   /**
    * The value's position in the range, 0 to 100: the value clamped to `[min, max]`, a non-finite
    * one at `min`, and 0 under an invalid configuration. The root also binds it as the
    * `--og-slider-percent` custom property; it needs no layout, so server HTML carries it.
    */
-  readonly percent: Signal<number> = this.#context.percent;
+  readonly percent: Signal<number> = computed(() => this.#context.percent(0));
   /** Effective disabled policy. External Options/model writes remain authoritative while disabled. */
   readonly disabled: Signal<boolean> = this.#context.disabled;
   /** Effective orientation: `vertical` only for `vertical`, `horizontal` for any other value. */
@@ -38,5 +40,5 @@ export class OrigamiSliderState {
    * clamped. Completes when the root is destroyed, also during a delivery: once completion
    * succeeds, no later subscriber receives that commit.
    */
-  readonly valueCommit: Observable<number> = this.#context.commits;
+  readonly valueCommit: Observable<number> = this.#model.commits.asObservable();
 }

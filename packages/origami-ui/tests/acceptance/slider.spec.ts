@@ -157,6 +157,28 @@ function isDuplicate(record: ErrorRecord, role: string): boolean {
   return false;
 }
 
+/** The Field's report of a second control, through `ErrorHandler`. */
+function isFieldConflict(record: ErrorRecord): boolean {
+  const message = "Field supports only one control.";
+
+  if (record.text.includes(message)) {
+    return true;
+  }
+
+  for (const argument of record.arguments ?? []) {
+    if (
+      typeof argument === "object" &&
+      argument !== null &&
+      "message" in argument &&
+      argument.message === message
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 type ThumbAttributes = Record<string, string | null>;
 
 async function thumbAttributes(locator: Locator): Promise<ThumbAttributes> {
@@ -1651,4 +1673,1051 @@ test("SL20 replay: a press on a vertical Track before hydration jumps once to it
   await commits(page, "vertical", ["75/75/75"]);
   await expect(thumb(page, "vertical")).toBeFocused();
   await expect(root(page, "vertical")).not.toHaveAttribute("data-dragging");
+});
+
+function rangeThumb(page: Page, name: string, index: number): Locator {
+  return page.getByTestId(`${name}-thumb-${index}`);
+}
+
+/** The attributes Origami binds, or may bind, on a Thumb under `ogSliderMultiple`. */
+async function rangeThumbAttributes(locator: Locator): Promise<ThumbAttributes> {
+  return locator.evaluate((element) => {
+    const names = [
+      "role",
+      "tabindex",
+      "aria-valuenow",
+      "aria-valuemin",
+      "aria-valuemax",
+      "aria-valuetext",
+      "aria-disabled",
+      "aria-orientation",
+      "aria-labelledby",
+      "aria-describedby",
+      "aria-invalid",
+      "aria-required",
+      "aria-readonly",
+      "data-disabled",
+    ];
+    const attributes: Record<string, string | null> = {
+      percent: (element as HTMLElement).style.getPropertyValue("--og-slider-percent"),
+    };
+
+    for (const name of names) {
+      attributes[name] = element.getAttribute(name);
+    }
+
+    return attributes;
+  });
+}
+
+async function rangeRootAttributes(locator: Locator): Promise<ThumbAttributes> {
+  return locator.evaluate((element) => ({
+    role: element.getAttribute("role"),
+    orientation: element.getAttribute("data-orientation"),
+    dragging: element.getAttribute("data-dragging"),
+    disabled: element.getAttribute("data-disabled"),
+    labelledby: element.getAttribute("aria-labelledby"),
+    describedby: element.getAttribute("aria-describedby"),
+    start: (element as HTMLElement).style.getPropertyValue("--og-slider-start"),
+    end: (element as HTMLElement).style.getPropertyValue("--og-slider-end"),
+  }));
+}
+
+/** A paired horizontal Thumb's attributes, with the rest absent. */
+function paired(now: string, min: string, max: string, percent: string): ThumbAttributes {
+  return {
+    percent,
+    role: "slider",
+    tabindex: "0",
+    "aria-valuenow": now,
+    "aria-valuemin": min,
+    "aria-valuemax": max,
+    "aria-valuetext": null,
+    "aria-disabled": null,
+    "aria-orientation": null,
+    "aria-labelledby": null,
+    "aria-describedby": null,
+    "aria-invalid": null,
+    "aria-required": null,
+    "aria-readonly": null,
+    "data-disabled": null,
+  };
+}
+
+/** Applies a range preset (configuration, value, Thumb count; logs cleared) and expects its value. */
+async function preset(page: Page, name: string, expected: string): Promise<void> {
+  await page.getByTestId(`range-preset-${name}`).click();
+  await expect(value(page, "range"), name).toHaveText(expected);
+  await expect(page.getByTestId("range-commits"), name).toHaveText("");
+}
+
+/** Expects a range Thumb's `aria-valuemin` and `aria-valuemax`. */
+async function bounds(page: Page, index: number, min: string, max: string): Promise<void> {
+  await expect(rangeThumb(page, "range", index)).toHaveAttribute("aria-valuemin", min);
+  await expect(rangeThumb(page, "range", index)).toHaveAttribute("aria-valuemax", max);
+}
+
+/** A point in the Track's gutter above its Thumbs: 1 px below its top edge. */
+async function gutter(page: Page, name: string, fraction: number): Promise<Point> {
+  return point(page, name, fraction, -11);
+}
+
+/** Dispatches a key on an element from script and returns whether its default was prevented. */
+async function dispatchKey(locator: Locator, key: string): Promise<boolean> {
+  return locator.evaluate((element, name) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+
+    element.dispatchEvent(event);
+
+    return event.defaultPrevented;
+  }, key);
+}
+
+test("SL21: server HTML of several thumbs pairs each Thumb with its value in DOM order, also one in a child component, gives each its neighbour bounds and position, leaves a Thumb without a value inert, names and describes the root as its Field's group, and eager and incremental hydration keep them", async ({
+  page,
+}, info) => {
+  const server: Record<string, ThumbAttributes> = {};
+
+  await fixture(page, "slider", info, async () => {
+    for (const name of ["range", "sparse", "price"]) {
+      server[name] = await rangeRootAttributes(root(page, name));
+
+      for (const index of [0, 1]) {
+        server[`${name}-${index}`] = await rangeThumbAttributes(rangeThumb(page, name, index));
+      }
+    }
+
+    for (const index of [0, 1, 2]) {
+      server[`late-${index}`] = await rangeThumbAttributes(rangeThumb(page, "late", index));
+    }
+
+    server["own"] = { percents: await root(page, "own").getAttribute("data-percents") };
+  });
+
+  expect(server["range"]).toEqual({
+    role: "group",
+    orientation: "horizontal",
+    dragging: null,
+    disabled: null,
+    labelledby: null,
+    describedby: null,
+    start: "20%",
+    end: "80%",
+  });
+  // Gap 2: each stops two steps short of its neighbour.
+  expect(server["range-0"]).toEqual(paired("20", "0", "78", "20%"));
+  expect(server["range-1"]).toEqual(paired("80", "22", "100", "80%"));
+  // One value for two Thumbs: the second has none of its slider attributes and sits at 0%.
+  expect(server["sparse"]).toMatchObject({ start: "0%", end: "40%" });
+  expect(server["sparse-0"]).toEqual(paired("40", "0", "100", "40%"));
+  expect(server["sparse-1"]).toEqual({
+    ...paired("", "", "", "0%"),
+    role: null,
+    tabindex: null,
+    "aria-valuenow": null,
+    "aria-valuemin": null,
+    "aria-valuemax": null,
+    "aria-valuetext": "Second value",
+  });
+  // The first Thumb registers last, from a child component; DOM order still pairs it with 10.
+  expect(server["late-0"]).toEqual(paired("10", "0", "50", "10%"));
+  expect(server["late-1"]).toEqual(paired("50", "10", "90", "50%"));
+  expect(server["late-2"]).toEqual(paired("90", "50", "100", "90%"));
+  expect(server["price"]).toEqual({
+    role: "group",
+    orientation: "horizontal",
+    dragging: null,
+    disabled: null,
+    labelledby: "price-label",
+    describedby: "price-description",
+    start: "20%",
+    end: "70%",
+  });
+  // maxValue 500, step 5, two steps apart: 10.
+  expect(server["price-0"]).toEqual({
+    ...paired("100", "0", "340", "20%"),
+    "aria-valuetext": "$100",
+  });
+  expect(server["price-1"]).toEqual({
+    ...paired("350", "110", "500", "70%"),
+    "aria-valuetext": "$350",
+  });
+  // The own-record composer reads the root's State after construction, on the server too.
+  expect(server["own"]).toEqual({ percents: "30 70" });
+
+  for (const name of ["range", "sparse", "price"]) {
+    expect(await rangeRootAttributes(root(page, name)), name).toEqual(server[name]);
+
+    for (const index of [0, 1]) {
+      expect(await rangeThumbAttributes(rangeThumb(page, name, index)), `${name} ${index}`).toEqual(
+        server[`${name}-${index}`],
+      );
+    }
+  }
+
+  for (const index of [0, 1, 2]) {
+    expect(await rangeThumbAttributes(rangeThumb(page, "late", index)), `late ${index}`).toEqual(
+      server[`late-${index}`],
+    );
+  }
+
+  await expect(root(page, "own")).toHaveAttribute("data-percents", "30 70");
+  await expect(root(page, "price")).toHaveAccessibleName("Price");
+  await expect(root(page, "price")).toHaveAccessibleDescription("From $0 to $500.");
+  await expect(rangeThumb(page, "price", 0)).toHaveAccessibleName("Minimum price");
+
+  // The array grows: the second Thumb becomes a full slider.
+  await page.getByTestId("sparse-grow").click();
+  await expect
+    .poll(() => rangeThumbAttributes(rangeThumb(page, "sparse", 1)))
+    .toEqual({
+      ...paired("60", "40", "100", "60%"),
+      "aria-valuetext": "Second value",
+    });
+  await expect(rangeThumb(page, "sparse", 0)).toHaveAttribute("aria-valuemax", "60");
+  await expect
+    .poll(() => rangeRootAttributes(root(page, "sparse")))
+    .toMatchObject({
+      start: "40%",
+      end: "60%",
+    });
+});
+
+test("SL22: keys move one Thumb at a time and stop at its neighbour plus the gap, Home and End move to its run's ends and repair crossed values, a Thumb with no room writes nothing while its keys stay prevented, a Thumb without a value ignores keys, an invalid configuration drops every write and disabled removes every tab stop", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordKeys(page);
+  await preset(page, "price", "20,80");
+  await rangeThumb(page, "range", 0).focus();
+
+  await key(page, "range", "ArrowRight", "21,80", true);
+  await key(page, "range", "ArrowLeft", "20,80", true);
+  await key(page, "range", "End", "78,80", true);
+  await bounds(page, 1, "80", "100");
+  // At the neighbour: prevented, nothing written.
+  await key(page, "range", "ArrowRight", "78,80", true);
+  await key(page, "range", "PageUp", "78,80", true);
+  await key(page, "range", "Home", "0,80", true);
+  await key(page, "range", "Home", "0,80", true);
+  await key(page, "range", "PageUp", "10,80", true);
+  await rangeThumb(page, "range", 1).focus();
+  await key(page, "range", "Home", "10,12", true);
+  await key(page, "range", "ArrowLeft", "10,12", true);
+  await key(page, "range", "End", "10,100", true);
+  await key(page, "range", "PageDown", "10,90", true);
+  await bounds(page, 0, "0", "88");
+  await bounds(page, 1, "12", "100");
+  await expect(page.getByTestId("range-writes")).toHaveText("8");
+
+  const written = ["21,80", "20,80", "78,80", "0,80", "10,80", "10,12", "10,100", "10,90"];
+
+  // One commit per key that writes: the array State reads, the same reference.
+  await commits(
+    page,
+    "range",
+    written.map((entry) => `${entry}/same`),
+  );
+  await stateCommits(
+    page,
+    "range-probe",
+    written.map((entry) => `${entry}/same`),
+  );
+
+  // Crossed values: End on the first Thumb moves it to the second's value, Home on the second to
+  // the first's.
+  await preset(page, "crossed", "80,20");
+  await bounds(page, 0, "0", "80");
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "80,20", true);
+  await key(page, "range", "End", "20,20", true);
+  await preset(page, "crossed", "80,20");
+  await rangeThumb(page, "range", 1).focus();
+  await key(page, "range", "Home", "80,80", true);
+  await commits(page, "range", ["80,80/same"]);
+
+  // No room for either Thumb: 0–10, gap 3, values 8 and 2.
+  await preset(page, "stuck", "8,2");
+  await bounds(page, 0, "8", "8");
+  await bounds(page, 1, "2", "2");
+
+  for (const index of [0, 1]) {
+    await rangeThumb(page, "range", index).focus();
+
+    for (const name of ["ArrowRight", "ArrowLeft", "PageUp", "Home", "End"]) {
+      await key(page, "range", name, "8,2", true);
+    }
+  }
+
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await commits(page, "range", []);
+
+  // Fine grids that render one number for more indexes than the fixed probes try: the arrows
+  // still reach the next distinct value, either way.
+  await preset(page, "plateau", "-0.75,-0.5");
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "-0.7499999999999999,-0.5", true);
+  await preset(page, "fine", "1000000000,1000000001");
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "1000000000.0000001,1000000001", true);
+  await rangeThumb(page, "range", 1).focus();
+  await key(page, "range", "ArrowLeft", "1000000000.0000001,1000000000.9999999", true);
+  await commits(page, "range", [
+    "1000000000.0000001,1000000001/same",
+    "1000000000.0000001,1000000000.9999999/same",
+  ]);
+
+  // No values: neither Thumb is a slider or a tab stop, and a key on one is ignored.
+  await preset(page, "empty", "");
+  expect(await rangeThumbAttributes(rangeThumb(page, "range", 0))).toMatchObject({
+    role: null,
+    tabindex: null,
+    "aria-valuenow": null,
+    percent: "0%",
+  });
+  expect(await dispatchKey(rangeThumb(page, "range", 0), "ArrowRight")).toBe(false);
+  await expect(value(page, "range")).toHaveText("");
+
+  // 0 to 2^56 by 1 counts past a safe integer: an invalid configuration.
+  await preset(page, "unsafe", "20,80");
+  expect(await rangeThumbAttributes(rangeThumb(page, "range", 0))).toMatchObject({
+    "aria-valuenow": "20",
+    "aria-valuemin": "0",
+    "aria-valuemax": "72057594037927940",
+    percent: "0%",
+  });
+  expect(await rangeRootAttributes(root(page, "range"))).toMatchObject({ start: "0%", end: "0%" });
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "20,80", true);
+  await press(page, await gutter(page, "range", 0.5));
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.up();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+
+  // Disabled: no tab stops, aria-disabled on every Thumb, no data-disabled anywhere; keys,
+  // presses and focus() do nothing.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-disable").click();
+
+  for (const index of [0, 1]) {
+    await expect
+      .poll(() => rangeThumbAttributes(rangeThumb(page, "range", index)))
+      .toMatchObject({
+        tabindex: null,
+        "aria-disabled": "true",
+        "data-disabled": null,
+      });
+  }
+
+  await expect(root(page, "range")).not.toHaveAttribute("data-disabled");
+  await page.getByTestId("range-focus").click();
+  await expect(rangeThumb(page, "range", 0)).not.toBeFocused();
+  expect(await dispatchKey(rangeThumb(page, "range", 0), "ArrowRight")).toBe(false);
+  await press(page, await gutter(page, "range", 0.5));
+  await page.mouse.up();
+  await expect(rangeThumb(page, "range", 1)).not.toBeFocused();
+  await expect(value(page, "range")).toHaveText("20,80");
+  await page.getByTestId("range-disable").click();
+  await page.getByTestId("range-focus").click();
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+});
+
+test("SL23: neighbour gaps, runs and ARIA bounds use exact decimals: a gap a binary rounding would pass is refused, one it would refuse is admitted, and a nonzero origin and off-grid maximum keep their grid", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordKeys(page);
+
+  // 0.7999999999999999 − 0.6 is 0.1999999999999999, short of the 0.2 gap.
+  await preset(page, "decimal-gap", "0.5,0.7999999999999999");
+  await bounds(page, 0, "0", "0.5");
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "0.5,0.7999999999999999", true);
+
+  // 0.7 − 0.39999999999999997 is 0.30000000000000003, past the 0.3 gap.
+  await preset(page, "decimal-home", "0.39999999999999997,0.8");
+  await bounds(page, 1, "0.7", "1");
+  await rangeThumb(page, "range", 1).focus();
+  await key(page, "range", "Home", "0.39999999999999997,0.7", true);
+  await commits(page, "range", ["0.39999999999999997,0.7/same"]);
+
+  await preset(page, "decimal-step", "0.2,0.4");
+  await bounds(page, 1, "0.3", "1");
+  await rangeThumb(page, "range", 1).focus();
+  await key(page, "range", "ArrowLeft", "0.2,0.3", true);
+  await preset(page, "decimal-step", "0.2,0.4");
+  await bounds(page, 0, "0", "0.3");
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "0.3,0.4", true);
+  await commits(page, "range", ["0.3,0.4/same"]);
+
+  // 0.05 to 0.39 by 0.1: allowed 0.05, 0.15, 0.25, 0.35.
+  await preset(page, "decimal-origin", "0.16,0.39");
+  await bounds(page, 0, "0.05", "0.25");
+  await bounds(page, 1, "0.35", "0.39");
+  await rangeThumb(page, "range", 1).focus();
+  await key(page, "range", "End", "0.16,0.35", true);
+  await rangeThumb(page, "range", 0).focus();
+  await key(page, "range", "ArrowRight", "0.25,0.35", true);
+  await commits(page, "range", ["0.16,0.35/same", "0.25,0.35/same"]);
+
+  // A Track press at 0.15, exactly between 0.1 and 0.2, goes to the higher Thumb.
+  await preset(page, "decimal-midpoint", "0.1,0.2");
+
+  const at = await gutter(page, "range", 0.15);
+
+  await press(page, at);
+  await expect(value(page, "range")).toHaveText("0.1,0.15");
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["0.1,0.15/same"]);
+});
+
+test("SL24: a Track press moves the nearest Thumb, ties to the higher, and a drag stops at the neighbour plus the gap; the fill follows the outermost Thumbs; a drag commits the array once at its end, also when it returns to the start; a vertical range measures from the bottom edge", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await preset(page, "price", "20,80");
+
+  let at = await point(page, "range", 0.8);
+
+  await press(page, at);
+  await expect(root(page, "range")).toHaveAttribute("data-dragging", "");
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.move(at.box.x + at.box.width * 0.1, at.y, { steps: 6 });
+  await expect(value(page, "range")).toHaveText("20,22");
+  expect(await rangeRootAttributes(root(page, "range"))).toMatchObject({
+    start: "20%",
+    end: "22%",
+  });
+  await commits(page, "range", []);
+  await page.mouse.up();
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await commits(page, "range", ["20,22/same"]);
+  await stateCommits(page, "range-probe", ["20,22/same"]);
+
+  // Away and back to the start still commits, once. The grab is 8 px left of the first Thumb's
+  // center, clear of the second, which overlaps it at 22.
+  at = await point(page, "range", 0.18);
+  await press(page, at);
+  await page.mouse.move(at.box.x + at.box.width * 0.08, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("10,22");
+  await page.mouse.move(at.x, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("20,22");
+  await page.mouse.up();
+  await commits(page, "range", ["20,22/same", "20,22/same"]);
+
+  // Both at the maximum: a press halfway moves the first, which can move there.
+  await preset(page, "max", "100,100");
+  await press(page, await gutter(page, "range", 0.5));
+  await expect(value(page, "range")).toHaveText("50,100");
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["50,100/same"]);
+
+  // Two pairs: halfway between 20 and 80 ties, so the higher pair; 50 lies below it, so its first.
+  await preset(page, "pairs", "20,20,80,80");
+  await press(page, await gutter(page, "range", 0.5));
+  await expect(value(page, "range")).toHaveText("20,20,50,80");
+  await expect(rangeThumb(page, "range", 2)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["20,20,50,80/same"]);
+
+  // Vertical: the press 25% up from the bottom edge, then keys up.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-orientation").click();
+  await expect(root(page, "range")).toHaveAttribute("data-orientation", "vertical");
+  await expect(rangeThumb(page, "range", 0)).toHaveAttribute("aria-orientation", "vertical");
+
+  const low = await verticalPoint(page, "range", 0.25, { center: true, dx: -11 });
+
+  await press(page, low);
+  await expect(value(page, "range")).toHaveText("25,80");
+  await page.mouse.up();
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  await expect(value(page, "range")).toHaveText("27,80");
+  await commits(page, "range", ["25,80/same", "26,80/same", "27,80/same"]);
+  await page.getByTestId("range-orientation").click();
+  await expect(rangeThumb(page, "range", 0)).not.toHaveAttribute("aria-orientation");
+});
+
+test("SL25: a press on Thumbs stacked at one value, or on the Track where the stack's Thumb nearest to the pointer can't move, is pending: it writes nothing, and the first move whose snapped value leaves the stack hands the drag to the stack's end Thumb on that side if that one can move, focusing it, also after a move it couldn't make", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+
+  // A grab on the top of two Thumbs at the maximum focuses the first, which moves left.
+  await preset(page, "max", "100,100");
+
+  let at = await point(page, "range", 1);
+
+  await press(page, at);
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await expect(root(page, "range")).toHaveAttribute("data-dragging", "");
+  await page.mouse.move(at.box.x + at.box.width * 0.9, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("90,100");
+  await page.mouse.up();
+  await commits(page, "range", ["90,100/same"]);
+
+  // On the Track exactly at a stack: pending until the move right hands it to the second.
+  await preset(page, "half", "50,50");
+  at = await gutter(page, "range", 0.5);
+  await press(page, at);
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("50,60");
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["50,60/same"]);
+
+  // By 10 at 24: 2 px right is 24.5, which snaps back to 20, so the press stays pending.
+  await preset(page, "coarse", "24,24");
+  at = await point(page, "range", 0.24);
+  await press(page, at);
+  await page.mouse.move(at.x + 2, at.y);
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await page.mouse.move(at.box.x + at.box.width * 0.36, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("24,40");
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.up();
+
+  // 50, 50 and 52 with gap 2: the second can't move right, so the move right writes nothing;
+  // the move back left hands the drag to the first. The grab is 6 px left of the stack's center,
+  // clear of the Thumb at 52.
+  await preset(page, "stack", "50,50,52");
+  at = await point(page, "range", 0.485);
+  await press(page, at);
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await page.mouse.move(at.box.x + at.box.width * 0.385, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("40,50,52");
+  await page.mouse.up();
+  await commits(page, "range", ["40,50,52/same"]);
+
+  // In the gutter at 50.75: the stack at 50 is nearer than 52; the snapped 51 lies above it, but
+  // its last Thumb has no room, so the press is pending on it, and the move left goes to the first.
+  await preset(page, "stack", "50,50,52");
+  at = await gutter(page, "range", 0.5075);
+  await press(page, at);
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await page.mouse.move(at.box.x + at.box.width * 0.4, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("40,50,52");
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["40,50,52/same"]);
+
+  // Exactly at the stack and released without a move: nothing written or committed.
+  await preset(page, "stack", "50,50,52");
+  await press(page, await gutter(page, "range", 0.5));
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.mouse.up();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await commits(page, "range", []);
+
+  // Three mounted Thumbs over four values: the unmounted 50 holds the third at 50, so the move
+  // up stays pending, and the move down hands the drag to the second.
+  await preset(page, "unmounted", "20,50,50,50");
+  await expect(rangeThumb(page, "range", 2)).toHaveAttribute("aria-valuemax", "50");
+  at = await gutter(page, "range", 0.5);
+  await press(page, at);
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await page.mouse.move(at.box.x + at.box.width * 0.4, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("20,40,50,50");
+  await page.mouse.up();
+  await commits(page, "range", ["20,40,50,50/same"]);
+});
+
+test("SL26: a press re-reads the values, the configuration and the pointer after its focus and stops if another gesture started there; a pending press's hand-off re-applies its rules after focusing the next Thumb and stops if its Thumb lost its value or the gesture changed meanwhile", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordPointer(page, "range");
+
+  // The first Thumb's focus listener moves its neighbour to 30: the press stops at 28.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-arm-neighbour").click();
+  await press(page, await gutter(page, "range", 0.4));
+  await expect(value(page, "range")).toHaveText("28,30");
+  await page.mouse.up();
+  await expect(page.getByTestId("range-log")).toHaveText("change:20,30 change:28,30 commit:28,30");
+  await commits(page, "range", ["28,30/same"]);
+
+  // Its focus listener sets step 10: the press at 43 snaps to 40.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-arm-step").click();
+  await press(page, await gutter(page, "range", 0.43));
+  await expect(value(page, "range")).toHaveText("40,80");
+  await page.mouse.up();
+  await commits(page, "range", ["40,80/same"]);
+
+  // Its focus listener presses the same pointer again at 60%, which moves the second Thumb; the
+  // first press then stops.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-arm-press").click();
+  await press(page, await gutter(page, "range", 0.3));
+  await expect(value(page, "range")).toHaveText("20,60");
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.up();
+  await expect(page.getByTestId("range-writes")).toHaveText("1");
+  await commits(page, "range", ["20,60/same"]);
+
+  // Its focus listener widens the Track to 800 px: the press at 120 px lands at 15 on the new
+  // geometry, sampled again after the focus.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-arm-widen").click();
+  await press(page, await gutter(page, "range", 0.3));
+  await expect(value(page, "range")).toHaveText("15,80");
+  await page.mouse.up();
+  await commits(page, "range", ["15,80/same"]);
+  await page.getByTestId("range-track-reset").click();
+
+  // The hand-off's focus listener on the second Thumb moves the third to 58: the hand-off
+  // recomputes its write after the focus, 56, two steps short of 58, not the 60 it aimed at.
+  await preset(page, "third", "50,50,80");
+  await page.getByTestId("range-arm-third").click();
+
+  const handoff = await gutter(page, "range", 0.5);
+
+  await press(page, handoff);
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.mouse.move(handoff.box.x + handoff.box.width * 0.6, handoff.y);
+  await expect(value(page, "range")).toHaveText("50,56,58");
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["50,56,58/same"]);
+
+  // The hand-off's focus listener moves the pending Thumb off the stack: the press goes on as an
+  // ordinary drag of that Thumb, while focus stays on the hand-off target.
+  await preset(page, "stack", "50,50,52");
+  await page.getByTestId("range-arm-away").click();
+
+  const away = await gutter(page, "range", 0.5075);
+
+  await press(page, away);
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.move(away.box.x + away.box.width * 0.4, away.y);
+  await expect(value(page, "range")).toHaveText("30,40,60");
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await page.mouse.up();
+  await commits(page, "range", ["30,40,60/same"]);
+
+  // The hand-off's focus listener shrinks the array through the root's model: the pending Thumb
+  // lost its value, so the gesture ends with nothing written or committed.
+  await preset(page, "stack", "50,50,52");
+  await page.getByTestId("range-arm-shrink").click();
+
+  let at = await gutter(page, "range", 0.5075);
+
+  await press(page, at);
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+  await page.mouse.move(at.box.x + at.box.width * 0.4, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("50");
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.up();
+  // Only the listener's own model write.
+  await expect(page.getByTestId("range-log")).toHaveText("change:50");
+  await commits(page, "range", []);
+
+  // The hand-off's focus listener on the second Thumb dispatches a move of the same pointer back
+  // to 40%: that nested move resolves the press to the first Thumb, and the outer move stops.
+  await preset(page, "half", "50,50");
+  await page.getByTestId("range-arm-nested").click();
+  at = await gutter(page, "range", 0.5);
+  await press(page, at);
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y);
+  await expect(value(page, "range")).toHaveText("40,50");
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await expect(page.getByTestId("range-log")).toHaveText("change:40,50");
+  await page.mouse.up();
+  await commits(page, "range", ["40,50/same"]);
+});
+
+test("SL27: a drag of several thumbs ends when its Thumb loses its value, committing only if it wrote, on lost capture, when a valueChange handler disables the slider, after its write's handlers, when the orientation changes, also while pending, and without a commit when its Thumb is removed; a second pointer's press is ignored while the drag holds its capture", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordPointer(page, "range");
+
+  // The second Thumb wrote, then lost its value: one commit of the shrunk array, nothing later.
+  await preset(page, "price", "20,80");
+
+  let at = await point(page, "range", 0.8);
+
+  await press(page, at);
+  await page.mouse.move(at.box.x + at.box.width * 0.7, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("20,70");
+  await scriptClick(page, "range-shrink");
+  await expect(value(page, "range")).toHaveText("20");
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await commits(page, "range", ["20/same"]);
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
+  await page.mouse.up();
+  await expect(value(page, "range")).toHaveText("20");
+  await commits(page, "range", ["20/same"]);
+
+  // A grab that wrote nothing, then the shrink: no commit.
+  await preset(page, "price", "20,80");
+  at = await point(page, "range", 0.8);
+  await press(page, at);
+  await scriptClick(page, "range-shrink");
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.up();
+  await commits(page, "range", []);
+
+  // Lost capture ends the drag and commits it.
+  await preset(page, "price", "20,80");
+  at = await gutter(page, "range", 0.5);
+  await press(page, at);
+  // A move first activates the capture: Firefox fires lostpointercapture only for an active one.
+  await page.mouse.move(at.x + 4, at.y);
+  await expect(value(page, "range")).toHaveText("20,51");
+  await track(page, "range").evaluate((element) => {
+    element.releasePointerCapture(Number(element.getAttribute("data-pointer-id")));
+  });
+  // Engines may fire lostpointercapture only before the pointer's next event, as Firefox does.
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 4 });
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.up();
+  await expect(value(page, "range")).toHaveText("20,51");
+  await commits(page, "range", ["20,51/same"]);
+
+  // Another primary pointer's press while the drag holds its capture is ignored.
+  await preset(page, "price", "20,80");
+  at = await gutter(page, "range", 0.3);
+  await press(page, at);
+  await track(page, "range").evaluate((element) => {
+    const box = element.getBoundingClientRect();
+
+    element.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerId: 999,
+        isPrimary: true,
+        clientX: box.left + box.width * 0.7,
+        clientY: box.top + 1,
+      }),
+    );
+  });
+  await expect(value(page, "range")).toHaveText("30,80");
+  await expect(root(page, "range")).toHaveAttribute("data-dragging", "");
+  await page.mouse.up();
+  await commits(page, "range", ["30,80/same"]);
+
+  // A valueChange handler disables the slider and renders: the drag ends inside the write's
+  // handlers and commits once they return.
+  await preset(page, "price", "20,80");
+  await page.getByTestId("range-disable-on-change").click();
+  at = await gutter(page, "range", 0.3);
+  await press(page, at);
+  await expect(page.getByTestId("range-log")).toHaveText("change:30,80 handled:30,80 commit:30,80");
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.up();
+  await expect(page.getByTestId("range-log")).toHaveText("change:30,80 handled:30,80 commit:30,80");
+  await page.getByTestId("range-disable").click();
+  await expect(rangeThumb(page, "range", 0)).not.toHaveAttribute("aria-disabled");
+
+  // Removing the dragged Thumb ends the drag without a commit.
+  await preset(page, "price", "20,80");
+  at = await point(page, "range", 0.8);
+  await press(page, at);
+  await page.mouse.move(at.box.x + at.box.width * 0.7, at.y, { steps: 3 });
+  await expect(value(page, "range")).toHaveText("20,70");
+  await scriptClick(page, "range-remove-thumb");
+  await expect(rangeThumb(page, "range", 1)).toHaveCount(0);
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
+  await page.mouse.up();
+  await expect(value(page, "range")).toHaveText("20,70");
+  await commits(page, "range", []);
+
+  // An orientation change ends a drag that wrote, committing it once, and a pending press,
+  // committing nothing; later moves write nothing.
+  await preset(page, "price", "20,80");
+  at = await gutter(page, "range", 0.3);
+  await press(page, at);
+  await expect(value(page, "range")).toHaveText("30,80");
+  await scriptClick(page, "range-orientation");
+  await expect(root(page, "range")).toHaveAttribute("data-orientation", "vertical");
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await commits(page, "range", ["30,80/same"]);
+  await page.mouse.move(at.x + 1, at.y + 40, { steps: 3 });
+  await page.mouse.up();
+  await expect(value(page, "range")).toHaveText("30,80");
+  await commits(page, "range", ["30,80/same"]);
+  await scriptClick(page, "range-orientation");
+  await expect(root(page, "range")).toHaveAttribute("data-orientation", "horizontal");
+  await preset(page, "half", "50,50");
+  at = await gutter(page, "range", 0.5);
+  await press(page, at);
+  await expect(root(page, "range")).toHaveAttribute("data-dragging", "");
+  await scriptClick(page, "range-orientation");
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await page.mouse.move(at.x + 1, at.y - 60, { steps: 3 });
+  await page.mouse.up();
+  await expect(value(page, "range")).toHaveText("50,50");
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  await commits(page, "range", []);
+  await scriptClick(page, "range-orientation");
+});
+
+test("SL28: inside a Field the root of several thumbs is the Field's group: named by its Labels, described by its Descriptions, then its Errors, its Thumbs carrying aria-invalid and aria-readonly; touch fires when focus leaves the root, focusBoundControl() focuses the first Thumb, readonly and disabled rules apply, and a second slider the Field ignores keeps its own attributes", async ({
+  page,
+  runtimeErrors,
+  drainIssues,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordKeys(page);
+
+  await page.getByTestId("price-focus").click();
+  await expect(rangeThumb(page, "price", 0)).toBeFocused();
+  // Again while the first Thumb has focus, from script so focus stays: it keeps focus.
+  await scriptClick(page, "price-focus");
+  await expect(rangeThumb(page, "price", 0)).toBeFocused();
+  // Again while a focusable child of the first Thumb has focus: the child keeps it.
+  await page.getByTestId("price-thumb-child").focus();
+  await scriptClick(page, "price-focus");
+  await expect(page.getByTestId("price-thumb-child")).toBeFocused();
+  await rangeThumb(page, "price", 0).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(value(page, "price")).toHaveText("105,350");
+  await expect(rangeThumb(page, "price", 0)).toHaveAttribute("aria-valuetext", "$105");
+  await commits(page, "price", ["105,350/105,350"]);
+  // Between Thumbs: not touched; leaving the root: touched.
+  await page.keyboard.press("Tab");
+  await expect(rangeThumb(page, "price", 1)).toBeFocused();
+  await expect(page.getByTestId("price-touched")).toHaveText("false");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("price-touched")).toHaveText("true");
+
+  // An invalid array, shown: the root describes the Error, and each Thumb is aria-invalid.
+  await page.getByTestId("price-narrow").click();
+  await expect(root(page, "price")).toHaveAttribute(
+    "aria-describedby",
+    "price-description price-error",
+  );
+  await expect(root(page, "price")).toHaveAccessibleDescription(
+    "From $0 to $500. Keep $10 between them.",
+  );
+
+  for (const index of [0, 1]) {
+    await expect(rangeThumb(page, "price", index)).toHaveAttribute("aria-invalid", "true");
+    await expect(rangeThumb(page, "price", index)).not.toHaveAttribute("aria-describedby");
+    await expect(rangeThumb(page, "price", index)).not.toHaveAttribute("aria-required");
+  }
+
+  // Readonly: marked on each Thumb; keys stay prevented and write nothing, presses only focus.
+  await page.getByTestId("price-readonly").click();
+  await expect(rangeThumb(page, "price", 0)).toHaveAttribute("aria-readonly", "true");
+  await rangeThumb(page, "price", 0).focus();
+  await key(page, "price", "ArrowLeft", "100,105", true);
+  await press(page, await gutter(page, "price", 0.5));
+  await page.mouse.up();
+  await expect(value(page, "price")).toHaveText("100,105");
+  await page.getByTestId("price-readonly").click();
+  await expect(rangeThumb(page, "price", 0)).not.toHaveAttribute("aria-readonly");
+
+  // Disabled: no tab stops; focusBoundControl() focuses nothing.
+  await page.getByTestId("price-disabled").click();
+  await expect(rangeThumb(page, "price", 0)).toHaveAttribute("aria-disabled", "true");
+  await expect(rangeThumb(page, "price", 0)).not.toHaveAttribute("tabindex");
+  await page.getByTestId("price-focus").click();
+  await expect(rangeThumb(page, "price", 0)).not.toBeFocused();
+  await page.getByTestId("price-disabled").click();
+  await commits(page, "price", ["105,350/105,350"]);
+
+  // A second slider in the Field is ignored through ErrorHandler and keeps its own aria-invalid.
+  await drainIssues();
+  info.annotations.push({ type: "expected-error", description: "second Field control" });
+  await page.getByTestId("price-mount-second").click();
+  await expect(page.getByTestId("price-second-thumb")).toHaveAttribute("aria-invalid", "false");
+  await expect(root(page, "price-second")).not.toHaveAttribute("aria-labelledby");
+  await expect
+    .poll(async () => {
+      await drainIssues();
+
+      return runtimeErrors.records.some((record) => isFieldConflict(record));
+    })
+    .toBe(true);
+  await expect(rangeThumb(page, "price", 0)).toHaveAttribute("aria-invalid", "true");
+});
+
+test("SL29: a consumer directive applies the root of several thumbs through hostDirectives with the default Options under [formField], with its own record as Options under [formField], or with factory Options that ignore the exposed inputs", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordKeys(page);
+
+  // The price field's minLength(2) and maxLength(2) rules over the array.
+  await expect(page.getByTestId("price-errors")).toHaveText("");
+  await page.getByTestId("price-empty").click();
+  await expect(page.getByTestId("price-errors")).toHaveText("minLength");
+  await page.getByTestId("price-three").click();
+  await expect(page.getByTestId("price-errors")).toHaveText("maxLength");
+
+  // The default Options, exposed: the form's readonly() and disabled() rules apply.
+  await expect(root(page, "span")).toHaveAccessibleName("Span");
+  await page.getByTestId("span-focus").click();
+  await expect(rangeThumb(page, "span", 0)).toBeFocused();
+  await key(page, "span", "ArrowRight", "3,6", true);
+  await key(page, "span", "End", "5,6", true);
+  await commits(page, "span", ["3,6", "5,6"]);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("span-touched")).toHaveText("true");
+  await page.getByTestId("span-readonly").click();
+  await expect(rangeThumb(page, "span", 1)).toHaveAttribute("aria-readonly", "true");
+  await rangeThumb(page, "span", 1).focus();
+  await key(page, "span", "ArrowRight", "5,6", true);
+  await page.getByTestId("span-readonly").click();
+  await page.getByTestId("span-disabled").click();
+  await expect(rangeThumb(page, "span", 0)).toHaveAttribute("aria-disabled", "true");
+  await page.getByTestId("span-disabled").click();
+  await commits(page, "span", ["3,6", "5,6"]);
+
+  // Its own record: its value model and disabled input, fixed bounds 0–10 and gap 1; it reads
+  // the root's State.
+  await page.getByTestId("own-focus").click();
+  await expect(rangeThumb(page, "own", 0)).toBeFocused();
+  await key(page, "own", "ArrowRight", "4,7", true);
+  await key(page, "own", "End", "6,7", true);
+  await expect(root(page, "own")).toHaveAttribute("data-percents", "60 70");
+  await commits(page, "own", ["4,7", "6,7"]);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("own-touched")).toHaveText("true");
+  await page.getByTestId("own-disabled").click();
+  await expect(rangeThumb(page, "own", 0)).toHaveAttribute("aria-disabled", "true");
+  await page.getByTestId("own-disabled").click();
+
+  // Factory Options: 0–50 by 5, gap 1, values 10 and 30, not the bound decoys.
+  await expect(rangeThumb(page, "factory-range", 0)).toHaveAttribute("aria-valuenow", "10");
+  await expect(rangeThumb(page, "factory-range", 0)).toHaveAttribute("aria-valuemax", "25");
+  await expect(rangeThumb(page, "factory-range", 1)).toHaveAttribute("aria-valuemax", "50");
+  await rangeThumb(page, "factory-range", 0).focus();
+  await key(page, "factory-range", "ArrowRight", "15,30", true);
+  await commits(page, "factory-range", ["15,30"]);
+  await expect(page.getByTestId("factory-range-outputs")).toHaveText("0");
+  await page.getByTestId("factory-range-disable").click();
+  await expect(rangeThumb(page, "factory-range", 0)).toHaveAttribute("aria-disabled", "true");
+});
+
+test("SL30 replay: a key on the second of several Thumbs before hydration is applied once to its value when the slider hydrates", async ({
+  page,
+}, info) => {
+  await beforeHydration(
+    page,
+    info,
+    async () => {
+      await rangeThumb(page, "range", 1).evaluate((element: HTMLElement) => element.focus());
+      await page.keyboard.press("ArrowRight");
+    },
+    "range-writes",
+  );
+  await expect(value(page, "range")).toHaveText("20,81");
+  await expect(page.getByTestId("range-writes")).toHaveText("1");
+  await commits(page, "range", ["20,81/same"]);
+  await expect(rangeThumb(page, "range", 1)).toBeFocused();
+});
+
+test("SL30 replay: a Track press before hydration moves the nearest Thumb once and focuses it without a drag", async ({
+  page,
+}, info) => {
+  await beforeHydration(
+    page,
+    info,
+    async () => {
+      await press(page, await gutter(page, "range", 0.1));
+      await page.mouse.up();
+    },
+    "range-writes",
+  );
+  await expect(value(page, "range")).toHaveText("10,80");
+  await expect(page.getByTestId("range-writes")).toHaveText("1");
+  await commits(page, "range", ["10,80/same"]);
+  await expect(rangeThumb(page, "range", 0)).toBeFocused();
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+});
+
+test("SL30 replay: a grab of a Thumb and a press on a stack before hydration, dragged and released outside the Track, write nothing, and a later unpressed hover writes nothing", async ({
+  page,
+}, info) => {
+  let at!: Point;
+
+  await beforeHydration(
+    page,
+    info,
+    async () => {
+      at = await point(page, "range", 0.8);
+      await press(page, at);
+      await page.mouse.move(at.box.x + at.box.width * 0.5, at.y, { steps: 3 });
+      await page.mouse.move(at.box.x + at.box.width + 100, at.y, { steps: 3 });
+      await page.mouse.up();
+
+      const stacked = await gutter(page, "stacked", 0.5);
+
+      await press(page, stacked);
+      await page.mouse.move(stacked.box.x + stacked.box.width * 0.8, stacked.y, { steps: 3 });
+      await page.mouse.up();
+    },
+    "range-writes",
+  );
+  // The replayed presses only focus: the stacked one last.
+  await expect(rangeThumb(page, "stacked", 0)).toBeFocused();
+  await page.mouse.move(at.box.x + at.box.width * 0.5, at.y, { steps: 4 });
+  await page.mouse.move(at.box.x + at.box.width * 0.3, at.y, { steps: 4 });
+  await expect(value(page, "range")).toHaveText("20,80");
+  await expect(page.getByTestId("range-writes")).toHaveText("0");
+  // At 50 the stack's first Thumb could take 48 (gap 2 below 50): a pending press writes nothing.
+  await expect(value(page, "stacked")).toHaveText("50,50,52");
+  await expect(page.getByTestId("stacked-writes")).toHaveText("0");
+  await commits(page, "range", []);
+  await commits(page, "stacked", []);
+  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
+  await expect(root(page, "stacked")).not.toHaveAttribute("data-dragging");
+});
+
+test("SL32: a commit's payload is read once for every subscriber: one that writes during the delivery leaves a later subscriber the payload it was emitted with", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await thumb(page, "reentrant").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(value(page, "reentrant")).toHaveText("42");
+  // The first subscriber, the template's handler, presses ArrowRight inside the commit of 41: the
+  // later subscriber, a State probe, gets the nested 42 first, then 41.
+  await commits(page, "reentrant", ["41", "42"]);
+  await stateCommits(page, "reentrant-probe", ["42/42/false", "41/42/false"]);
+
+  // The same for several thumbs: the later subscriber gets the nested array, then the one it was
+  // emitted with, no longer State's value().
+  await rangeThumb(page, "reentrant-range", 0).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(value(page, "reentrant-range")).toHaveText("22,80");
+  await commits(page, "reentrant-range", ["21,80", "22,80"]);
+  await stateCommits(page, "reentrant-range-probe", ["22,80/same", "21,80/copy"]);
+});
+
+test("SL33: a role the consumer binds on a single value's Thumb wins over Origami's static role, in server HTML and after hydration", async ({
+  page,
+}, info) => {
+  let server: string | null = null;
+
+  await fixture(page, "slider", info, async () => {
+    server = await thumb(page, "authored-role").getAttribute("role");
+  });
+
+  expect(server).toBe("presentation");
+  await expect(thumb(page, "authored-role")).toHaveAttribute("role", "presentation");
 });

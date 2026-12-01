@@ -408,7 +408,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/menu"].length, 29);
   assert.equal(names["@loozo/origami-ui/combobox"].length, 19);
   assert.equal(names["@loozo/origami-ui/toast"].length, 11);
-  assert.equal(names["@loozo/origami-ui/slider"].length, 6);
+  assert.equal(names["@loozo/origami-ui/slider"].length, 9);
   assert.equal(names["@loozo/origami-ui/progress"].length, 3);
   assert.equal(names["@loozo/origami-ui/number-field"].length, 6);
   assert.equal(names["@loozo/origami-ui/otp-field"].length, 5);
