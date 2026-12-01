@@ -37,6 +37,7 @@ export const directButtonParts = new Set([
   "OrigamiPasswordFieldToggle",
   "OrigamiPopoverTrigger",
   "OrigamiRadioGroupItem",
+  "OrigamiRatingItem",
   "OrigamiSortButton",
   "OrigamiStepperNext",
   "OrigamiStepperPrevious",
@@ -187,6 +188,10 @@ const directPartFixes = new Map([
   [
     "OrigamiPasswordFieldToggle",
     "Add this condition to OrigamiPasswordFieldOptions.disabled, which both the OrigamiButtonOptions OrigamiPasswordFieldToggle provides (through PasswordFieldContext.disabled) and its mousedown guard and PasswordFieldContext.toggle read, instead of binding {{attribute}}. A per-Toggle disabled is outside the contract (SPEC section 46).",
+  ],
+  [
+    "OrigamiRatingItem",
+    "Add this condition to OrigamiRatingOptions.disabled, which the OrigamiButtonOptions OrigamiRatingItem provides (through RatingContext.disabled), its roving registration and RatingContext's write guard all read, instead of binding {{attribute}}. A per-item disabled is outside the contract (SPEC section 47).",
   ],
   [
     "OrigamiSortButton",

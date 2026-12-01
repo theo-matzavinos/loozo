@@ -73,13 +73,15 @@ export function moveFor(key: string, orientation: Orientation, rtl: boolean): Mo
 }
 
 /**
- * Walks DOM order from `current`, skipping members that can't take focus and wrapping at both
- * ends. `first` and `last` ignore `current`; `next` and `previous` without one find nothing.
+ * Walks DOM order from `current`, skipping members that can't take focus, and wraps at both ends
+ * unless `wrap` is false, when `next` past the last and `previous` past the first find nothing.
+ * `first` and `last` ignore `current` and `wrap`; `next` and `previous` without one find nothing.
  */
 export function targetOf(
   ordered: readonly Member[],
   current: Member | null,
   move: Move,
+  wrap = true,
 ): Member | null {
   const targets: Member[] = [];
 
@@ -118,7 +120,14 @@ export function targetOf(
   }
 
   for (let offset = 1; offset <= ordered.length; offset += 1) {
-    const index = (((start + step * offset) % ordered.length) + ordered.length) % ordered.length;
+    const raw = start + step * offset;
+    const pastEnd = raw < 0 || raw >= ordered.length;
+
+    if (pastEnd && !wrap) {
+      return null;
+    }
+
+    const index = ((raw % ordered.length) + ordered.length) % ordered.length;
     const candidate = ordered[index];
 
     if (reachable(candidate)) {

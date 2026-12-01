@@ -414,6 +414,13 @@ export const inventory = {
     "OrigamiPasswordFieldInput",
     "OrigamiPasswordFieldToggle",
   ],
+  rating: [
+    "OrigamiRating",
+    "OrigamiRatingOptions",
+    "OrigamiRatingState",
+    "OrigamiRatingItem",
+    "OrigamiRatingItemOptions",
+  ],
 };
 
 export const typeOnly = new Set([

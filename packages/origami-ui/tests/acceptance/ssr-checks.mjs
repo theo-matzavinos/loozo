@@ -20,6 +20,8 @@ const fixtures = [
   "stepper-server",
   "checkbox-group-server",
   "checkbox-group-deferred",
+  "rating-server",
+  "rating-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -493,5 +495,143 @@ for (const [hydration, providers, browserComponent, browserSelector] of hydratio
   );
   console.log(
     `CG1 ${hydration}: server Parents complete over a later @for and a later child component; the root carries only role and the Field's IDs; zero ErrorHandler calls.`,
+  );
+}
+
+// RT1: with the consumers' eager and incremental hydration providers, in development mode, where
+// Angular checks for NG0100: every root's server HTML carries its radios' checked, filled and
+// disabled attributes and exactly one tab stop, the checked step, else the first, none while
+// disabled, also over steps that register in a later child component; the root binds no
+// `data-disabled` or `data-previewing`. The browser fixture, whose State `preview()` probe of its
+// `[formField]` root sits before that root, renders without an ErrorHandler call.
+const { ServerRatingConsumer } = await fixture("rating-server");
+const { RatingDeferred } = await fixture("rating-deferred");
+const { RatingFixture } = await fixture("rating");
+const ratingHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    RatingFixture,
+    "acceptance-rating-fixture",
+  ],
+  ["incremental", () => [provideClientHydration()], RatingDeferred, "acceptance-rating-deferred"],
+];
+
+/**
+ * Asserts each step's attributes one by one: `role`, `type`, `aria-checked` with its marker,
+ * `data-filled`, `tabindex` exactly `"0"` on the stop and `"-1"` elsewhere, and native
+ * `disabled`, `aria-disabled="true"` and `data-disabled` each present while disabled and absent
+ * otherwise.
+ */
+function expectSteps(html, prefix, keys, { checked, filled, stop, disabled = false }) {
+  for (const key of keys) {
+    const id = `${prefix}-${key}`;
+    const step = attributesOf(html, id);
+    const isChecked = key === checked;
+    let tabIndex = "-1";
+
+    if (key === stop) {
+      tabIndex = "0";
+    }
+
+    assert.equal(step.get("role"), "radio", id);
+    assert.equal(step.get("type"), "button", id);
+    assert.equal(step.get("aria-checked"), String(isChecked), `${id} aria-checked`);
+    assert.equal(step.has("data-checked"), isChecked, `${id} data-checked`);
+    assert.equal(step.has("data-filled"), filled !== null && key <= filled, `${id} data-filled`);
+    assert.equal(step.get("tabindex"), tabIndex, `${id} tabindex`);
+
+    if (disabled) {
+      assert.equal(step.get("disabled"), "", `${id} native disabled`);
+      assert.equal(step.get("aria-disabled"), "true", `${id} aria-disabled`);
+      assert.equal(step.get("data-disabled"), "", `${id} data-disabled`);
+    } else {
+      assert.equal(step.has("disabled"), false, `${id} native disabled`);
+      assert.equal(step.has("aria-disabled"), false, `${id} aria-disabled`);
+      assert.equal(step.has("data-disabled"), false, `${id} data-disabled`);
+    }
+  }
+}
+
+for (const [hydration, providers, browserComponent, browserSelector] of ratingHydrations) {
+  const rating = await render(ServerRatingConsumer, "server-rating-app", [], providers);
+
+  assert.deepEqual(rating.errors, [], `${hydration}: no ErrorHandler call`);
+
+  const field = attributesOf(rating.html, "server-field");
+  const label = attributesOf(rating.html, "server-field-label");
+  const description = attributesOf(rating.html, "server-field-description");
+
+  assert.equal(field.get("role"), "radiogroup");
+  assert.equal(field.get("aria-labelledby"), label.get("id"));
+  assert.equal(field.get("aria-describedby"), description.get("id"));
+  assert.equal(label.has("for"), false, "a group's Label names no step");
+
+  for (const id of ["server-field", "server-later", "server-unmatched", "server-locked"]) {
+    const root = attributesOf(rating.html, id);
+
+    assert.equal(root.get("role"), "radiogroup", id);
+    assert.equal(root.has("data-disabled"), false, `${id} binds no data-disabled`);
+    assert.equal(root.has("data-previewing"), false, `${id} has no preview on the server`);
+  }
+
+  const five = [1, 2, 3, 4, 5];
+
+  expectSteps(rating.html, "server-field", five, { checked: 3, filled: 3, stop: 3 });
+  expectSteps(rating.html, "server-later", [1, 2, 3], { checked: 3, filled: 3, stop: 3 });
+  expectSteps(rating.html, "server-unmatched", five, { checked: null, filled: 3.5, stop: 1 });
+  expectSteps(rating.html, "server-empty", five, { checked: null, filled: null, stop: 1 });
+  expectSteps(rating.html, "server-locked", five, {
+    checked: 2,
+    filled: 2,
+    stop: null,
+    disabled: true,
+  });
+  assert.equal(attributesOf(rating.html, "server-bare").get("role"), "radiogroup");
+
+  const browserFixture = await render(browserComponent, browserSelector, [], providers);
+
+  assert.deepEqual(browserFixture.errors, [], `${hydration}: the browser fixture handled no error`);
+  // The probe reads the `[formField]` root's State before that root renders.
+  assert.match(
+    browserFixture.html,
+    /data-testid="review-early-preview"[^>]*>none</,
+    `${hydration}: the early State read of the bound root renders null`,
+  );
+  // The bound review root carries the Field ARIA its `[formField]` and Field give it: the Label
+  // names it, the Description describes it, `required()` makes it `aria-required`, and it is
+  // neither invalid (untouched) nor readonly.
+  const review = attributesOf(browserFixture.html, "review");
+
+  const labelId = attributesOf(browserFixture.html, "review-label").get("id");
+  const descriptionId = attributesOf(browserFixture.html, "review-description").get("id");
+
+  assert.equal(review.get("role"), "radiogroup");
+  assert.match(labelId ?? "", /\S/, `${hydration}: the bound review's Label has an ID`);
+  assert.match(descriptionId ?? "", /\S/, `${hydration}: the bound review's Description has an ID`);
+  assert.equal(
+    review.get("aria-labelledby"),
+    labelId,
+    `${hydration}: the Label names the bound root`,
+  );
+  assert.equal(
+    review.get("aria-describedby"),
+    descriptionId,
+    `${hydration}: the Description describes the bound root`,
+  );
+  assert.equal(review.get("aria-required"), "true", `${hydration}: required() on the bound root`);
+  assert.equal(review.has("aria-invalid"), false);
+  assert.equal(review.has("aria-readonly"), false);
+  assert.equal(review.has("data-disabled"), false);
+  expectSteps(browserFixture.html, "review", five, { checked: 2, filled: 2, stop: 2 });
+  expectSteps(browserFixture.html, "stars", five, { checked: 2, filled: 2, stop: 2 });
+  expectSteps(browserFixture.html, "locked", five, {
+    checked: 2,
+    filled: 2,
+    stop: null,
+    disabled: true,
+  });
+  console.log(
+    `RT1 ${hydration}: server radios carry the value's checked and filled steps and one tab stop, also over a later child component, none while disabled; the early preview read is null; zero ErrorHandler calls.`,
   );
 }

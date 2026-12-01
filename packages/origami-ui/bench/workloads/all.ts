@@ -39,6 +39,7 @@ import { Workload as Sort } from "./sort";
 import { Workload as Fieldset } from "./fieldset";
 import { Workload as CheckboxGroup } from "./checkbox-group";
 import { Workload as PasswordField } from "./password-field";
+import { Workload as Rating } from "./rating";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -85,6 +86,7 @@ import { Workload as Utils } from "./utils";
     Fieldset,
     CheckboxGroup,
     PasswordField,
+    Rating,
     Utils,
   ],
   template: `
@@ -128,6 +130,7 @@ import { Workload as Utils } from "./utils";
     <bench-fieldset />
     <bench-checkbox-group />
     <bench-password-field />
+    <bench-rating />
     <bench-utils />
   `,
 })

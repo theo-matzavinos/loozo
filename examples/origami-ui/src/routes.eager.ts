@@ -322,6 +322,15 @@ export const routes: Routes = [
       ),
   },
   {
+    path: "rating",
+    loadComponent: () => import("./fixtures/rating.js").then((module) => module.RatingFixture),
+  },
+  {
+    path: "rating-split",
+    loadComponent: () =>
+      import("./fixtures/rating-split.js").then((module) => module.RatingSplitFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field.js").then((module) => module.PasswordFieldFixture),

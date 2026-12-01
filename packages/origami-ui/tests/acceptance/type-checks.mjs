@@ -154,6 +154,7 @@ import { OrigamiTocLinkOptions, type OrigamiTocState } from '@loozo/origami-ui/t
 import * as tocEntry from '@loozo/origami-ui/toc';
 import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, type OrigamiSortHeaderState, type OrigamiSortDescriptor, type OrigamiSortDirection } from '@loozo/origami-ui/sort';
 import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@loozo/origami-ui/password-field';
+import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -914,6 +915,31 @@ passwordState.visible.set(true);
 passwordState.disabled.set(true);
 const passwordVisible: boolean = passwordState.visible();
 const passwordDisabled: boolean = passwordState.disabled();
+// Positive: whole Rating factories with plain and computed policy; the item value is a number.
+OrigamiRatingOptions.provideFactory(() => ({value: signal<number | null>(null), disabled: signal(false), clearable: signal(false)}));
+OrigamiRatingOptions.provideFactory(() => ({value: model<number | null>(3), disabled: computed(() => false), clearable: computed(() => true)}));
+OrigamiRatingItemOptions.provideFactory(() => ({value: computed(() => 2.5)}));
+// @ts-expect-error a Rating factory must supply clearable [TS2741]
+OrigamiRatingOptions.provideFactory(() => ({value: signal<number | null>(null), disabled: signal(false)}));
+// @ts-expect-error a Rating value is writable: items write it [TS2739]
+OrigamiRatingOptions.provideFactory(() => ({value: computed<number | null>(() => null), disabled: signal(false), clearable: signal(false)}));
+// @ts-expect-error a Rating value is a number [TS2322]
+OrigamiRatingOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false), clearable: signal(false)}));
+// @ts-expect-error a Rating item value is a number [TS2322]
+OrigamiRatingItemOptions.provideFactory(() => ({value: signal('3')}));
+declare const ratingState: OrigamiRatingState;
+// @ts-expect-error Rating State value is readonly [TS2339]
+ratingState.value.set(3);
+// @ts-expect-error Rating State preview is readonly [TS2339]
+ratingState.preview.set(3);
+// @ts-expect-error Rating State disabled is readonly [TS2339]
+ratingState.disabled.set(true);
+const ratingValue: number | null = ratingState.value();
+const ratingPreview: number | null = ratingState.preview();
+const ratingDisabled: boolean = ratingState.disabled();
+void ratingValue;
+void ratingPreview;
+void ratingDisabled;
 void passwordVisible;
 void passwordDisabled;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
@@ -1446,6 +1472,14 @@ abstract class AbstractPasswordField {
   abstract readonly visible: WritableSignal<boolean>;
   abstract readonly disabled: Signal<boolean>;
 }
+abstract class AbstractRating {
+  abstract readonly value: WritableSignal<number | null>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly clearable: Signal<boolean>;
+}
+abstract class AbstractRatingItem {
+  abstract readonly value: Signal<number>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1590,6 +1624,8 @@ export const providers: Provider[] = [
   OrigamiCheckboxGroupParentOptions.provideExisting(() => AbstractCheckboxGroupParent),
   OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false), disabled: signal(false)})),
   OrigamiPasswordFieldOptions.provideExisting(() => AbstractPasswordField),
+  OrigamiRatingOptions.provideExisting(() => AbstractRating),
+  OrigamiRatingItemOptions.provideExisting(() => AbstractRatingItem),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -2214,6 +2250,23 @@ export class AppToppings implements OrigamiCheckboxGroupOptions, FormValueContro
   readonly busy = signal(false);
   visibleOutput(value: boolean): void { void value; }
   observeState(state: OrigamiPasswordFieldState): void { void state; }`,
+  },
+  rating: {
+    imports: `import { FormField, form, required } from "@angular/forms/signals";
+import { OrigamiRating, OrigamiRatingItem, OrigamiRatingState } from "@loozo/origami-ui/rating";
+import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
+    directives: "FormField, OrigamiRating, OrigamiRatingItem, OrigamiField, OrigamiFieldLabel",
+    members: `
+  readonly score = signal<number | null>(null);
+  readonly text = signal("3");
+  readonly maybe = signal<number | undefined>(3);
+  readonly model = signal<{ stars: number | null; whole: number; name: string }>({ stars: null, whole: 3, name: "" });
+  readonly form = form(this.model, (path) => { required(path.stars); });
+  touched(): void {}
+  scoreOutput(value: number | null): void { void value; }
+  wrongOutput(value: number): void { void value; }
+  observePreview(value: number | null): void { void value; }
+  observeState(state: OrigamiRatingState): void { void state; }`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -3893,6 +3946,71 @@ const templates = [
       code: 2322,
       span: "visible",
       message: /Type 'string' is not assignable to type 'boolean'/,
+    },
+  },
+  {
+    name: "rating-positive",
+    family: "rating",
+    template: `<div ogField><span ogFieldLabel>Stay</span><div ogRating #r="ogRating" [formField]="form.stars" clearable (touch)="touched()" (click)="r.focus({ preventScroll: true }); observePreview(r.state.preview()); observeState(r.state)"><button ogRatingItem [value]="1"></button><button ogRatingItem value="2"></button><button ogRatingItem [value]="text()"></button><button ogRatingItem [value]="2.5"></button></div></div><div ogRating [(value)]="score" disabled [clearable]="true" (valueChange)="scoreOutput($event)"></div><div ogRating [formField]="form.whole"></div>`,
+  },
+  {
+    name: "rating-item-value-missing",
+    family: "rating",
+    template: `<div ogRating><button ogRatingItem></button></div>`,
+    expected: {
+      code: -998008,
+      span: "button",
+      message: /Required input 'value' from directive OrigamiRatingItem must be specified/,
+    },
+  },
+  {
+    name: "rating-item-value-undefined",
+    family: "rating",
+    template: `<div ogRating><button ogRatingItem [value]="maybe()"></button></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /undefined.*not assignable to type 'string \| number'/s,
+    },
+  },
+  {
+    name: "rating-form-model-string",
+    family: "rating",
+    template: `<div ogRating [formField]="form.name"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /string.*not assignable to type 'number'/s,
+    },
+  },
+  {
+    name: "rating-string-model",
+    family: "rating",
+    template: `<div ogRating [(value)]="text"></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'string' is not assignable to type 'number'/,
+    },
+  },
+  {
+    name: "rating-output",
+    family: "rating",
+    template: `<div ogRating (valueChange)="wrongOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'number \| null' is not assignable to parameter of type 'number'/,
+    },
+  },
+  {
+    name: "rating-item-no-disabled",
+    family: "rating",
+    template: `<div ogRating><button ogRatingItem [value]="1" [focusableWhenDisabled]="true"></button></div>`,
+    expected: {
+      code: -998002,
+      span: `[focusableWhenDisabled]="true"`,
+      message: /Can't bind to 'focusableWhenDisabled' since it isn't a known property of 'button'/,
     },
   },
   {
