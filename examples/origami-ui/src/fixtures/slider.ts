@@ -22,6 +22,7 @@ import {
   OrigamiSlider,
   OrigamiSliderOptions,
   OrigamiSliderState,
+  type OrigamiSliderOrientation,
   OrigamiSliderThumb,
   OrigamiSliderTrack,
 } from "@loozo/origami-ui/slider";
@@ -84,6 +85,7 @@ export class SliderSettings {
   readonly max = signal<number | undefined>(200);
   readonly step = signal(5);
   readonly disabled = signal(false);
+  readonly orientation = signal<OrigamiSliderOrientation>("horizontal");
   /** While armed, the Thumb's focus listener disables the slider. */
   readonly disableOnFocus = signal(false);
 }
@@ -108,6 +110,7 @@ export class SliderSettings {
         max: settings.max,
         step: settings.step,
         disabled: settings.disabled,
+        orientation: settings.orientation,
       };
     }),
   ],
@@ -127,6 +130,7 @@ export class ExistingSlider implements OrigamiSliderOptions {
   readonly max = signal<number | undefined>(10);
   readonly step = signal(1);
   readonly disabled = signal(false);
+  readonly orientation = signal<OrigamiSliderOrientation>("horizontal");
 }
 
 @Component({
@@ -434,6 +438,13 @@ export class ExistingSlider implements OrigamiSliderOptions {
       >
         Disable on focus
       </button>
+      <button
+        type="button"
+        data-testid="factory-vertical"
+        (click)="replaced.orientation.set('vertical')"
+      >
+        Make vertical
+      </button>
 
       <div class="slider" existingSlider #existing="existingSlider" data-testid="existing">
         <div class="track" ogSliderTrack data-testid="existing-track">
@@ -471,6 +482,73 @@ export class ExistingSlider implements OrigamiSliderOptions {
       <button type="button" data-testid="mount-duplicate-track" (click)="duplicateTrack.set(true)">
         Mount two Tracks
       </button>
+    </section>
+
+    <section>
+      <h2>Vertical</h2>
+      <!-- A horizontal scroller, so a sideways touch on the vertical Track has something to pan. -->
+      <div class="pan" data-testid="vertical-pan">
+        <div
+          class="slider vertical"
+          ogSlider
+          #vertical="ogSlider"
+          data-testid="vertical"
+          [(value)]="verticalValue"
+          [orientation]="verticalOrientation()"
+          (valueChange)="verticalWrites.update(increment)"
+          (valueCommit)="log(verticalCommits, $event, verticalValue(), vertical.state.value())"
+        >
+          <div
+            class="track"
+            ogSliderTrack
+            data-testid="vertical-track"
+            [class.collapsed]="verticalCollapsed()"
+          >
+            <div class="range"></div>
+            <div class="thumb" ogSliderThumb data-testid="vertical-thumb" aria-label="Level"></div>
+          </div>
+        </div>
+        <div class="pan-room"></div>
+      </div>
+      <output data-testid="vertical-value">{{ verticalValue() }}</output>
+      <output data-testid="vertical-writes">{{ verticalWrites() }}</output>
+      <output data-testid="vertical-commits">{{ verticalCommits().join(" ") }}</output>
+      <output data-testid="vertical-state">{{ vertical.state.orientation() }}</output>
+      <button
+        type="button"
+        data-testid="vertical-orientation"
+        (click)="verticalOrientation.update(otherOrientation)"
+      >
+        Toggle orientation
+      </button>
+      <button
+        type="button"
+        data-testid="vertical-collapse"
+        (click)="verticalCollapsed.update(flip)"
+      >
+        Toggle a zero-height Track
+      </button>
+    </section>
+
+    <section dir="rtl">
+      <h2>Vertical, right to left</h2>
+      <div
+        class="slider vertical"
+        ogSlider
+        data-testid="vertical-rtl"
+        orientation="vertical"
+        [(value)]="verticalRtlValue"
+        (valueChange)="verticalRtlWrites.update(increment)"
+        (valueCommit)="log(verticalRtlCommits, $event, verticalRtlValue())"
+      >
+        <div class="track" ogSliderTrack data-testid="vertical-rtl-track">
+          <div class="range"></div>
+          <div class="thumb" ogSliderThumb data-testid="vertical-rtl-thumb" aria-label="Pan"></div>
+        </div>
+      </div>
+      <output data-testid="vertical-rtl-value">{{ verticalRtlValue() }}</output>
+      <output data-testid="vertical-rtl-writes">{{ verticalRtlWrites() }}</output>
+      <output data-testid="vertical-rtl-commits">{{ verticalRtlCommits().join(" ") }}</output>
     </section>
   `,
   styles: `
@@ -523,6 +601,44 @@ export class ExistingSlider implements OrigamiSliderOptions {
       outline-offset: 2px;
     }
 
+    .pan {
+      display: flex;
+      inline-size: 600px;
+      /* Room for the Thumb when the Track collapses to zero height, so it can still be grabbed. */
+      min-block-size: 440px;
+      overflow-x: auto;
+    }
+
+    .pan-room {
+      flex: none;
+      inline-size: 1200px;
+    }
+
+    .vertical .track {
+      inline-size: 24px;
+      block-size: 400px;
+      touch-action: pan-x;
+    }
+
+    .vertical .track.collapsed {
+      block-size: 0;
+    }
+
+    .vertical .range {
+      inset-block: auto 0;
+      inset-inline: 0;
+      inline-size: auto;
+      block-size: var(--og-slider-percent);
+    }
+
+    .vertical .thumb {
+      inset-block-start: auto;
+      inset-block-end: var(--og-slider-percent);
+      inset-inline-start: 2px;
+      margin-inline-start: 0;
+      margin-block-end: -10px;
+    }
+
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -542,6 +658,14 @@ export class SliderFixture {
   readonly mainWrites = signal(0);
   readonly mainCommits = signal<string[]>([]);
   readonly rtlValue = signal(40);
+  readonly verticalValue = signal(40);
+  readonly verticalOrientation = signal<OrigamiSliderOrientation>("vertical");
+  readonly verticalCollapsed = signal(false);
+  readonly verticalWrites = signal(0);
+  readonly verticalCommits = signal<string[]>([]);
+  readonly verticalRtlValue = signal(40);
+  readonly verticalRtlWrites = signal(0);
+  readonly verticalRtlCommits = signal<string[]>([]);
   readonly lifetimeRoot = signal(true);
   readonly lifetimeThumb = signal(true);
   readonly lifetimeValue = signal(40);
@@ -687,6 +811,14 @@ export class SliderFixture {
 
   flip(value: boolean): boolean {
     return !value;
+  }
+
+  otherOrientation(orientation: OrigamiSliderOrientation): OrigamiSliderOrientation {
+    if (orientation === "vertical") {
+      return "horizontal";
+    }
+
+    return "vertical";
   }
 
   increment(value: number): number {

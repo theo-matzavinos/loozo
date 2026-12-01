@@ -12,6 +12,7 @@ Consumers use an Origami directive either directly in their template or through 
 - an `ogCheckboxGroup` co-applied with another Origami part that writes `aria-labelledby` on the same element, such as an `ogCollapsiblePanel` or an `ogTabsPanel`; both bind the group's name and whichever writes last wins, so the group goes inside the part's element instead
 - two Origami input parts that join a Field themselves (the number field, OTP, file field, Combobox, query field and password field Inputs), or one of them with `ogFieldControl`, co-applied to one element; both write the element's `id` and `aria-invalid`, and for OTP and password its `type`, and this is unsupported by design
 - a selection Indicator (`ogTabsIndicator`, `ogToggleGroupIndicator`, `ogRadioGroupIndicator`) co-applied with another Indicator or with any part that binds `hidden`, such as a Tabs or Collapsible Panel, directly or through `hostDirectives`; one element has one `hidden` and one set of `--og-indicator-*` variables, and this is unsupported by design
+- a slider root (`ogSlider`) co-applied with another Origami part that writes `data-orientation` on the same element, such as an `ogTabs` root, an `ogTabsTrigger`, `ogTabsPanel` or `ogTabsIndicator`, a ToggleGroup root or `ogToggleGroupIndicator`, an `ogToolbar` or an `ogScrollAreaScrollbar`; both bind the attribute and whichever writes last wins, so the slider goes inside the part's element instead
 
 Other Origami directives co-applied to one element are in scope.
 

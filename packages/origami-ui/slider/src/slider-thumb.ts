@@ -7,17 +7,18 @@ import { SliderContext } from "./slider-context";
  * The Slider's focusable handle: static `role="slider"` with `aria-valuenow` (the value clamped
  * to the range), `aria-valuemin` and `aria-valuemax` (the effective bounds), the tab stop
  * `tabindex="0"` while enabled and, while disabled, no `tabindex` and `aria-disabled="true"`. It
- * binds no `aria-orientation`: horizontal is the default. The consumer names it and supplies
+ * binds `aria-orientation="vertical"` while the slider is vertical and none while horizontal, the
+ * ARIA default. The consumer names it and supplies
  * `aria-valuetext` when the number alone doesn't read well, such as `"40%"`.
  *
  * Keys, with Alt, Ctrl, Meta and Shift ignored, as are keys already `defaultPrevented`, keys
- * during IME composition and every key while disabled: ArrowRight
- * and ArrowUp move to the next allowed value above the current one, ArrowLeft and ArrowDown to the
- * one below, so an off-grid value lands on the grid; ArrowLeft and ArrowRight swap when its
- * computed `direction` is `rtl`. PageUp and PageDown move a tenth of the range, rounded to whole
- * steps and at least one; Home and End move to `min` and the last allowed value. Handled keys
- * prevent their default even when they write nothing. A key pressed before the slider hydrates is
- * applied once when it does.
+ * during IME composition and every key while disabled: ArrowRight and ArrowUp move to the next
+ * allowed value above the current one, ArrowLeft and ArrowDown to the one below, so an off-grid
+ * value lands on the grid; while horizontal, ArrowLeft and ArrowRight swap when its computed
+ * `direction` is `rtl`, and while vertical they don't. PageUp and PageDown move a tenth of the
+ * range, rounded to whole steps and at least one; Home and End move to `min` and the last
+ * allowed value. Handled keys prevent their default even when they write nothing. A key pressed
+ * before the slider hydrates is applied once when it does.
  *
  * It is the control of its nearest `ogField`, governed by the `[formField]` on the Slider root,
  * and registers with the Field and the root once Angular has set its inputs. Inside a Field its
@@ -39,6 +40,7 @@ import { SliderContext } from "./slider-context";
     "[attr.aria-valuemin]": "min()",
     "[attr.aria-valuemax]": "max()",
     "[attr.aria-disabled]": "ariaDisabled()",
+    "[attr.aria-orientation]": "ariaOrientation()",
     "[attr.aria-labelledby]": "ariaLabelledBy()",
     "[attr.aria-invalid]": "ariaInvalid()",
     "[attr.aria-readonly]": "ariaReadonly()",
@@ -73,6 +75,14 @@ export class OrigamiSliderThumb {
   protected readonly ariaDisabled = computed(() => {
     if (this.#context.disabled()) {
       return "true";
+    }
+
+    return null;
+  });
+  /** @internal `vertical` while vertical; absent while horizontal, the ARIA default. */
+  protected readonly ariaOrientation = computed(() => {
+    if (this.#context.orientation() === "vertical") {
+      return "vertical";
     }
 
     return null;

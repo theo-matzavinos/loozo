@@ -18,6 +18,7 @@ import {
 } from "./slider-math";
 import type { SliderGrid } from "./slider-math";
 import { OrigamiSliderOptions } from "./slider-options";
+import type { OrigamiSliderOrientation } from "./slider-options";
 
 /** A registered Track or Thumb. */
 export interface SliderPart {
@@ -30,8 +31,10 @@ interface SliderGesture {
   readonly pointerId: number;
   /** The press's distance from the value's position, kept while dragging; 0 on the Track. */
   readonly offset: number;
-  /** The Track's computed direction at the press. */
+  /** The Track's computed direction at the press; ignored while vertical. */
   readonly rtl: boolean;
+  /** The orientation at the press; a change ends the drag. */
+  readonly vertical: boolean;
 }
 
 type SliderKeyAction = "next" | "previous" | "pageUp" | "pageDown" | "first" | "last";
@@ -54,24 +57,53 @@ function prevent(event: Event): void {
   }
 }
 
+/** The axis a press reads, kept for its drag. */
+interface SliderAxis {
+  readonly vertical: boolean;
+  readonly rtl: boolean;
+}
+
+/** The pointer's client coordinate along the axis. */
+function coordinate(event: PointerEvent, vertical: boolean): number {
+  if (vertical) {
+    return event.clientY;
+  }
+
+  return event.clientX;
+}
+
 function rtl(element: HTMLElement): boolean {
   return getComputedStyle(element).direction === "rtl";
 }
 
-/** The action of a Slider key; ArrowLeft and ArrowRight swap in right-to-left text. */
-function keyAction(key: string, thumb: HTMLElement): SliderKeyAction | null {
+/**
+ * The action of a Slider key. ArrowLeft and ArrowRight swap in right-to-left text while
+ * horizontal; while vertical they don't, and the Thumb's direction isn't read.
+ */
+function keyAction(key: string, thumb: HTMLElement, vertical: boolean): SliderKeyAction | null {
   switch (key) {
     case "ArrowUp":
       return "next";
     case "ArrowDown":
       return "previous";
     case "ArrowRight":
-    case "ArrowLeft":
-      if ((key === "ArrowRight") !== rtl(thumb)) {
+    case "ArrowLeft": {
+      const isRight = key === "ArrowRight";
+
+      if (vertical) {
+        if (isRight) {
+          return "next";
+        }
+
+        return "previous";
+      }
+
+      if (isRight !== rtl(thumb)) {
         return "next";
       }
 
       return "previous";
+    }
     case "PageUp":
       return "pageUp";
     case "PageDown":
@@ -144,6 +176,14 @@ export class SliderContext {
   readonly min = computed(() => this.#options().min() ?? 0);
   readonly max = computed(() => this.#options().max() ?? 100);
   readonly disabled = computed(() => this.#options().disabled());
+  /** `vertical` only for `vertical`; any other value, such as an untyped string, is horizontal. */
+  readonly orientation = computed<OrigamiSliderOrientation>(() => {
+    if (this.#options().orientation() === "vertical") {
+      return "vertical";
+    }
+
+    return "horizontal";
+  });
   readonly #grid = computed(() => sliderGrid(this.min(), this.max(), this.#options().step()));
   /** Whether a user write would apply: enabled, not form-readonly and a valid configuration. */
   readonly #writable = computed(() => {
@@ -171,8 +211,15 @@ export class SliderContext {
 
     return fraction(grid, this.value()) * 100;
   });
-  /** A live drag holds the Track's pointer capture while user writes apply. */
-  readonly dragging = computed(() => this.#gesture() !== null && this.#writable());
+  /**
+   * A live drag holds the Track's pointer capture while user writes apply and the orientation is
+   * still the one it pressed with.
+   */
+  readonly dragging = computed(() => {
+    const gesture = this.#gesture();
+
+    return gesture !== null && this.#writable() && this.#onPressAxis(gesture);
+  });
   /** Emits synchronously when focus leaves the Thumb; only `OrigamiSlider` reports it. */
   readonly touches = this.#touches.asObservable();
   /**
@@ -189,10 +236,13 @@ export class SliderContext {
       // Stops a delivery already under way, such as one whose handler destroyed the root.
       this.#commits.complete();
     });
-    // Becoming disabled, readonly or invalid ends a drag at the first change detection; moves
-    // check the policy themselves. A change reverted before either isn't observed.
+    // Becoming disabled, readonly or invalid, or changing orientation, ends a drag at the first
+    // change detection; moves check the same themselves. A change reverted before either isn't
+    // observed.
     effect(() => {
-      if (this.#gesture() !== null && !this.#writable()) {
+      const gesture = this.#gesture();
+
+      if (gesture !== null && (!this.#writable() || !this.#onPressAxis(gesture))) {
         untracked(() => this.#end(true));
       }
     });
@@ -273,7 +323,7 @@ export class SliderContext {
       return;
     }
 
-    const action = keyAction(event.key, thumb);
+    const action = keyAction(event.key, thumb, this.orientation() === "vertical");
 
     if (action === null) {
       return;
@@ -344,11 +394,11 @@ export class SliderContext {
       return;
     }
 
-    const direction = rtl(track.element);
+    const axis = { vertical: this.orientation() === "vertical", rtl: rtl(track.element) };
 
     if (!live) {
       // The replayed press is the whole gesture: its write is a finished edit.
-      if (!onThumb && this.#write(this.#pointerValue(event.clientX, track, direction), false)) {
+      if (!onThumb && this.#write(this.#pointerValue(event, 0, track, axis), false)) {
         this.#commit();
       }
 
@@ -358,15 +408,15 @@ export class SliderContext {
     let offset = 0;
 
     if (onThumb) {
-      offset = event.clientX - this.#anchor(track, direction);
+      offset = coordinate(event, axis.vertical) - this.#anchor(track, axis);
     }
 
     track.element.setPointerCapture(event.pointerId);
     this.#gestureWrote = false;
-    this.#gesture.set({ track, pointerId: event.pointerId, offset, rtl: direction });
+    this.#gesture.set({ track, pointerId: event.pointerId, offset, ...axis });
 
     if (!onThumb) {
-      this.#write(this.#pointerValue(event.clientX, track, direction), true);
+      this.#write(this.#pointerValue(event, 0, track, axis), true);
     }
   }
 
@@ -383,13 +433,14 @@ export class SliderContext {
       return;
     }
 
-    if (this.#destroyed || !this.#writable()) {
+    // A new orientation usually resizes the Track: the press's offset and axis no longer apply.
+    if (this.#destroyed || !this.#writable() || !this.#onPressAxis(gesture)) {
       this.#end(true);
 
       return;
     }
 
-    this.#write(this.#pointerValue(event.clientX - gesture.offset, track, gesture.rtl), true);
+    this.#write(this.#pointerValue(event, gesture.offset, track, gesture), true);
   }
 
   /** `pointerup`, `pointercancel` or `lostpointercapture` on a Track: the drag's pointer ends it. */
@@ -439,6 +490,11 @@ export class SliderContext {
     }
   }
 
+  /** Whether the orientation is still the one the drag pressed with. */
+  #onPressAxis(gesture: SliderGesture): boolean {
+    return gesture.vertical === (this.orientation() === "vertical");
+  }
+
   /** Emits the effective value as it is, unless the root is destroyed. */
   #commit(): void {
     if (!this.#destroyed) {
@@ -446,8 +502,11 @@ export class SliderContext {
     }
   }
 
-  /** The current value's position on the Track, in client pixels from the viewport's left. */
-  #anchor(track: SliderPart, rtl: boolean): number {
+  /**
+   * The current value's position on the Track along the axis, in client pixels: from the
+   * viewport's left while horizontal, from its top while vertical.
+   */
+  #anchor(track: SliderPart, axis: SliderAxis): number {
     const rect = track.element.getBoundingClientRect();
     const grid = this.#grid();
     let position = 0;
@@ -456,26 +515,52 @@ export class SliderContext {
       position = fraction(grid, this.value());
     }
 
-    if (rtl) {
+    if (axis.vertical) {
+      return rect.bottom - position * rect.height;
+    }
+
+    if (axis.rtl) {
       return rect.right - position * rect.width;
     }
 
     return rect.left + position * rect.width;
   }
 
-  /** The allowed value nearest to a client x over the Track's border box, read now. */
-  #pointerValue(x: number, track: SliderPart, rtl: boolean): number | null {
+  /**
+   * The allowed value nearest to the pointer, less the grab offset, over the Track's border box,
+   * read now: from its start edge while horizontal, from its bottom edge while vertical.
+   */
+  #pointerValue(
+    event: PointerEvent,
+    offset: number,
+    track: SliderPart,
+    axis: SliderAxis,
+  ): number | null {
     const grid = this.#grid();
     const rect = track.element.getBoundingClientRect();
+    const at = coordinate(event, axis.vertical) - offset;
+    let position: number;
 
-    if (grid === null || rect.width <= 0) {
-      return null;
+    if (axis.vertical) {
+      if (rect.height <= 0) {
+        return null;
+      }
+
+      position = (rect.bottom - at) / rect.height;
+    } else {
+      if (rect.width <= 0) {
+        return null;
+      }
+
+      position = (at - rect.left) / rect.width;
+
+      if (axis.rtl) {
+        position = 1 - position;
+      }
     }
 
-    let position = (x - rect.left) / rect.width;
-
-    if (rtl) {
-      position = 1 - position;
+    if (grid === null) {
+      return null;
     }
 
     return nearestValue(grid, grid.min + position * (grid.max - grid.min));

@@ -1,6 +1,12 @@
 import { forwardRef } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
 
+/**
+ * The Slider's axis: `horizontal` runs along the inline axis, from the start edge in the Track's
+ * direction; `vertical` runs from the Track's bottom edge up, whatever the direction.
+ */
+export type OrigamiSliderOrientation = "horizontal" | "vertical";
+
 /** Effective Slider configuration, replaced as a whole rather than merged with unused defaults. */
 export abstract class OrigamiSliderOptions {
   /**
@@ -30,6 +36,12 @@ export abstract class OrigamiSliderOptions {
    * writes remain authoritative.
    */
   abstract readonly disabled: Signal<boolean>;
+  /**
+   * The axis keys and the pointer follow; direct default `horizontal`. `vertical` puts `min` at the
+   * Track's bottom edge, and ArrowLeft and ArrowRight no longer swap in right-to-left text. Any
+   * other value is horizontal.
+   */
+  abstract readonly orientation: Signal<OrigamiSliderOrientation>;
 
   /**
    * Replaces Slider Options with an existing compatible concrete or abstract provider.
@@ -45,8 +57,8 @@ export abstract class OrigamiSliderOptions {
 
   /**
    * Replaces all Slider Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, min, max, step and
-   *   disabled.
+   * @param factory - Executes in Angular injection context; supply value, min, max, step,
+   *   disabled and orientation.
    * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
    */
   static provideFactory(factory: () => OrigamiSliderOptions): Provider {

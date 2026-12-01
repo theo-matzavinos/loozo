@@ -285,6 +285,7 @@ export const inventory = {
     "OrigamiSliderState",
     "OrigamiSliderTrack",
     "OrigamiSliderThumb",
+    "OrigamiSliderOrientation",
   ],
   "number-field": [
     "OrigamiNumberField",
@@ -426,6 +427,7 @@ export const typeOnly = new Set([
   "OrigamiPopoverAlign",
   "OrigamiTabsOrientation",
   "OrigamiTabsActivation",
+  "OrigamiSliderOrientation",
   "OrigamiToggleGroupOrientation",
   "OrigamiToolbarOrientation",
   "OrigamiTooltipSide",
