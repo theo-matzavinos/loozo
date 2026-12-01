@@ -54,7 +54,8 @@
       "@loozo/origami-ui/sort": ["./sort/src/public-api.ts"],
       "@loozo/origami-ui/fieldset": ["./fieldset/src/public-api.ts"],
       "@loozo/origami-ui/checkbox-group": ["./checkbox-group/src/public-api.ts"],
-      "@loozo/origami-ui/password-field": ["./password-field/src/public-api.ts"]
+      "@loozo/origami-ui/password-field": ["./password-field/src/public-api.ts"],
+      "@loozo/origami-ui/rating": ["./rating/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -104,6 +105,7 @@
     "sort/src/**/*.ts",
     "fieldset/src/**/*.ts",
     "checkbox-group/src/**/*.ts",
-    "password-field/src/**/*.ts"
+    "password-field/src/**/*.ts",
+    "rating/src/**/*.ts"
   ]
 }

@@ -351,6 +351,16 @@ export const routes: Routes = [
       ),
   },
   {
+    path: "rating",
+    loadComponent: () =>
+      import("./fixtures/rating-deferred.js").then((module) => module.RatingDeferred),
+  },
+  {
+    path: "rating-split",
+    loadComponent: () =>
+      import("./fixtures/rating-split.js").then((module) => module.RatingSplitFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field-deferred.js").then(

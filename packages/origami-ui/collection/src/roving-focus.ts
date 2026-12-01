@@ -41,6 +41,12 @@ export abstract class ɵOrigamiRovingFocusOptions {
    * static `tabindex="-1"` (Menu). Read when the Context writes, never reactively.
    */
   abstract readonly rovingTabIndex: boolean;
+  /**
+   * Whether an arrow key past the last or first member continues at the other end; default true.
+   * False stops there (Rating): the key still prevents its default, focuses nothing and emits no
+   * navigation. Home, End and typeahead ignore it. Read when a key is pressed, never reactively.
+   */
+  readonly wrap?: boolean;
 
   /**
    * @internal Provides the policy beside its Context on the widget root.
@@ -58,8 +64,8 @@ export abstract class ɵOrigamiRovingFocusOptions {
  * A widget root provides it locally with `ɵOrigamiRovingFocusOptions`. Each item registers in
  * `ngOnInit`, so render reads only see members whose inputs are set, and forwards its host
  * events by element. The Context keeps its registered members and sorts them by DOM position on
- * every read. It owns one roving tab stop, arrow/Home/End movement
- * with wrapping, disabled skipping and focus repair. A disabled member that registers as
+ * every read. It owns one roving tab stop, arrow/Home/End movement with wrapping unless the
+ * policy turns it off, disabled skipping and focus repair. A disabled member that registers as
  * focusable stays a move target and can hold the tab stop, but a move onto it is no navigation.
  * Under `rovingTabIndex` it also writes the tab stop to every registered member's DOM `tabindex`
  * when a member takes focus, when the focused member's blur microtask runs and after a render that
@@ -352,7 +358,8 @@ export class ɵOrigamiRovingFocusContext {
       rtl = view.getComputedStyle(member.element).direction === "rtl";
     }
 
-    const move = moveFor(event.key, this.#options().orientation(), rtl);
+    const { orientation, wrap = true } = this.#options();
+    const move = moveFor(event.key, orientation(), rtl);
 
     if (move === null) {
       return;
@@ -360,7 +367,7 @@ export class ɵOrigamiRovingFocusContext {
 
     event.preventDefault();
 
-    const target = targetOf(this.#ordered(), member, move);
+    const target = targetOf(this.#ordered(), member, move, wrap);
 
     if (target === null) {
       return;
