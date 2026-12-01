@@ -390,6 +390,34 @@ function wholeSteps(): Step[] {
     </section>
 
     <section>
+      <h2>Inside a fieldset</h2>
+      <fieldset data-testid="fenced-set">
+        <legend>Fenced stars</legend>
+        <div
+          ogRating
+          [(value)]="fenced"
+          clearable
+          aria-label="Fenced stars"
+          class="row"
+          data-testid="fenced"
+          (valueChange)="fencedWrites.update(increment)"
+        >
+          @for (n of [1, 2, 3]; track n) {
+            <button
+              ogRatingItem
+              [value]="n"
+              [attr.aria-label]="n + ' fenced stars'"
+              [attr.data-testid]="'fenced-' + n"
+              class="star"
+            ></button>
+          }
+        </div>
+      </fieldset>
+      <output data-testid="fenced-value">{{ describe(fenced()) }}</output>
+      <output data-testid="fenced-writes">{{ fencedWrites() }}</output>
+    </section>
+
+    <section>
       <h2>A foreign roving part</h2>
       <button type="button" data-testid="foreign-before">Before the foreign stars</button>
       <div ogToolbar aria-label="Outer toolbar" data-testid="foreign-toolbar">
@@ -586,6 +614,9 @@ export class RatingFixture implements ReplacementRating {
   };
   readonly touches = { stars: signal(0) };
   readonly foreignWrites = signal(0);
+  /** Inside a plain `<fieldset>` Angular never binds, so a case can disable it before hydration. */
+  readonly fenced = signal<number | null>(2);
+  readonly fencedWrites = signal(0);
   readonly steps = signal<readonly Step[]>(wholeSteps());
 
   readonly reviewModel = signal<{ stars: number | null }>({ stars: 2 });

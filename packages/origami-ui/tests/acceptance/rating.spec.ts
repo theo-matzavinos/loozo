@@ -1333,6 +1333,43 @@ for (const [name, act, section, value, history] of [
   }
 }
 
+for (const hold of holds) {
+  test(`RT18 a click queued before hydration on a step whose fieldset is then disabled, ${holding(hold)}, writes nothing once replayed`, async ({
+    page,
+  }, info) => {
+    const fenced = out(page, "fenced");
+    const atTwo: Row = {
+      checked: ["fenced-2"],
+      filled: ids("fenced", [1, 2]),
+      stops: ["fenced-2"],
+    };
+
+    await beforeHydration(
+      page,
+      info,
+      hold,
+      async () => {
+        // The checked step of a clearable Rating: a live click would clear it.
+        await out(page, "fenced-2").click();
+        await out(page, "fenced-set").evaluate((set) => {
+          (set as HTMLFieldSetElement).disabled = true;
+        });
+      },
+      async () => {
+        await expect(out(page, "fenced-writes")).toHaveText("0");
+      },
+    );
+    await replayed(page, out(page, "fenced-2"));
+    await expect(out(page, "fenced-2")).toBeDisabled();
+    await expect(out(page, "fenced-value")).toHaveText("2");
+    await expect(out(page, "fenced-writes")).toHaveText("0");
+    await expectRow(fenced, atTwo);
+
+    await assertReferences(page, info);
+    await stopRetentionObservation(page);
+  });
+}
+
 for (const key of ["ArrowRight", "Home"]) {
   for (const hold of holds) {
     test(`RT13 ${key} pressed on a step before the rating route hydrates, ${holding(hold)}, is ignored when Angular replays it: no error, no focus move and no write`, async ({
