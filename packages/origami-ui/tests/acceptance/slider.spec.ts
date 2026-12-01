@@ -1460,7 +1460,7 @@ test("SL18: on a vertical slider ArrowUp and ArrowRight move up and ArrowDown an
   await commits(page, "vertical-rtl", ["41/41", "40/40", "41/41", "40/40"]);
 });
 
-test("SL19: on a vertical Track a press jumps to its height from the bottom edge, a drag follows it and clamps past both ends, a Thumb grab keeps its offset, a drag keeps its press's axis when the orientation changes, a zero-height Track writes nothing, direction doesn't matter, and a vertical touch drags while a sideways one writes nothing", async ({
+test("SL19: on a vertical Track a press jumps to its height from the bottom edge, a drag follows it and clamps past both ends, a Thumb grab keeps its offset, an orientation change ends a drag and commits what it wrote, a zero-height Track writes nothing, direction doesn't matter, and a vertical touch drags while a sideways one from the Thumb writes nothing", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -1493,15 +1493,22 @@ test("SL19: on a vertical Track a press jumps to its height from the bottom edge
   await page.mouse.move(start.x, bottom - 46, { steps: 3 });
   await expect(value(page, "vertical")).toHaveText("10");
 
-  // The drag keeps the vertical axis it pressed with after the orientation turns horizontal.
+  // Turning horizontal ends the drag at the next change detection and commits what it wrote, so
+  // a move across the old axis and the release write and commit nothing more.
   await scriptClick(page, "vertical-orientation");
   await expect(root(page, "vertical")).toHaveAttribute("data-orientation", "horizontal");
   await expect(thumb(page, "vertical")).not.toHaveAttribute("aria-orientation");
   await expect(page.getByTestId("vertical-state")).toHaveText("horizontal");
-  await page.mouse.move(start.x, bottom - 86, { steps: 3 });
-  await expect(value(page, "vertical")).toHaveText("20");
+  await expect(root(page, "vertical")).not.toHaveAttribute("data-dragging");
+  await commits(page, "vertical", ["0/0/0", "10/10/10"]);
+
+  const writesAfterTurn = await page.getByTestId("vertical-writes").textContent();
+
+  await page.mouse.move(start.x + 1, bottom - 86, { steps: 3 });
   await page.mouse.up();
-  await commits(page, "vertical", ["0/0/0", "20/20/20"]);
+  await expect(value(page, "vertical")).toHaveText("10");
+  await expect(page.getByTestId("vertical-writes")).toHaveText(writesAfterTurn ?? "");
+  await commits(page, "vertical", ["0/0/0", "10/10/10"]);
   await scriptClick(page, "vertical-orientation");
   await expect(root(page, "vertical")).toHaveAttribute("data-orientation", "vertical");
 
@@ -1519,9 +1526,9 @@ test("SL19: on a vertical Track a press jumps to its height from the bottom edge
   await expect(root(page, "vertical")).toHaveAttribute("data-dragging", "");
   await page.mouse.move(handle!.x + handle!.width / 2, handle!.y - 40, { steps: 3 });
   await page.mouse.up();
-  await expect(value(page, "vertical")).toHaveText("20");
+  await expect(value(page, "vertical")).toHaveText("10");
   await expect(page.getByTestId("vertical-writes")).toHaveText(writesBeforeCollapse ?? "");
-  await commits(page, "vertical", ["0/0/0", "20/20/20"]);
+  await commits(page, "vertical", ["0/0/0", "10/10/10"]);
   await scriptClick(page, "vertical-collapse");
 
   // Right-to-left text: positions still run from the bottom edge.
@@ -1581,30 +1588,30 @@ test("SL19: on a vertical Track a press jumps to its height from the bottom edge
     );
   };
 
-  // Up from the Thumb at 20%: 120 px is 30; nothing commits until the finger lifts.
+  // Up from the Thumb at 10%: 120 px is 30; nothing commits until the finger lifts.
   const along = await touch(
-    await verticalPoint(page, "vertical", 0.2, { center: true }),
+    await verticalPoint(page, "vertical", 0.1, { center: true }),
     0,
     -120,
     async () => {
-      await expect(value(page, "vertical")).toHaveText("50");
-      await commits(page, "vertical", ["0/0/0", "20/20/20"]);
+      await expect(value(page, "vertical")).toHaveText("40");
+      await commits(page, "vertical", ["0/0/0", "10/10/10"]);
     },
   );
 
   expect(along).toEqual(["pointerup"]);
-  await commits(page, "vertical", ["0/0/0", "20/20/20", "50/50/50"]);
+  await commits(page, "vertical", ["0/0/0", "10/10/10", "40/40/40"]);
 
-  // Sideways from the Thumb, now at 50%, inside a horizontal scroller: pan-x hands the gesture to
+  // Sideways from the Thumb, now at 40%, inside a horizontal scroller: pan-x hands the gesture to
   // the browser, which scrolls and cancels the pointer; nothing is written or committed.
   const pan = page.getByTestId("vertical-pan");
   const scrolledBefore = await pan.evaluate((element) => element.scrollLeft);
-  const across = await touch(await verticalPoint(page, "vertical", 0.5), -120, 0, async () => {});
+  const across = await touch(await verticalPoint(page, "vertical", 0.4), -120, 0, async () => {});
 
   expect(across).toEqual(["pointercancel"]);
   expect(await pan.evaluate((element) => element.scrollLeft)).toBeGreaterThan(scrolledBefore);
-  await expect(value(page, "vertical")).toHaveText("50");
-  await commits(page, "vertical", ["0/0/0", "20/20/20", "50/50/50"]);
+  await expect(value(page, "vertical")).toHaveText("40");
+  await commits(page, "vertical", ["0/0/0", "10/10/10", "40/40/40"]);
 });
 
 test("SL20 replay: ArrowRight on a right-to-left vertical slider's Thumb before hydration moves it up once when it hydrates", async ({

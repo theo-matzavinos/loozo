@@ -9,9 +9,9 @@ import type { SliderPart } from "./slider-context";
  * allowed value nearest to it over the Track's border box, clamped at the ends, also outside the
  * Track. In right-to-left text, the Track's computed `direction` at the press, positions run from
  * its right edge; a vertical slider measures from the bottom edge up, whatever the direction, and
- * a drag keeps its press's axis to its end. The drag ends on `pointerup`, `pointercancel` or
+ * the drag ends when the orientation changes. The drag ends on `pointerup`, `pointercancel` or
  * `lostpointercapture`, at the next event of its pointer or change detection after the slider
- * becomes disabled or readonly, and when the root, the Track or the Thumb is destroyed.
+ * becomes disabled or readonly or changes orientation, and when the root, the Track or the Thumb is destroyed.
  * While readonly a press only focuses the Thumb; while disabled it does nothing; other buttons
  * are ignored.
  *

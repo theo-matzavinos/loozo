@@ -104,7 +104,7 @@ The percentage depends only on the value, so server HTML already carries it and 
 
 ## Vertical
 
-`orientation="vertical"` puts `min` at the bottom of the Track. ArrowUp and ArrowRight move up, ArrowDown and ArrowLeft down, and right-to-left text changes nothing. A press measures from the Track's bottom edge and keeps that axis until it's released, even if the orientation changes meanwhile. The Thumb gets `aria-orientation="vertical"`, and the root `data-orientation="vertical"`. Give the Track a height and lay the fill and the Thumb out along the block axis:
+`orientation="vertical"` puts `min` at the bottom of the Track. ArrowUp and ArrowRight move up, ArrowDown and ArrowLeft down, and right-to-left text changes nothing. A press measures from the Track's bottom edge. Changing the orientation during a drag ends the drag, as becoming disabled does: what it wrote is committed and later moves write nothing. The Thumb gets `aria-orientation="vertical"`, and the root `data-orientation="vertical"`. Give the Track a height and lay the fill and the Thumb out along the block axis:
 
 ```html
 <div ogSlider class="slider" [(value)]="level" orientation="vertical">
@@ -139,7 +139,7 @@ The percentage depends only on the value, so server HTML already carries it and 
 }
 ```
 
-The selectors start at the slider root, so a horizontal slider inside another vertical part, such as a vertical Tabs Panel, keeps its own layout. `touch-action: pan-x` lets a vertical touch drag the slider while a sideways one still scrolls. The axis is physical: a vertical writing mode doesn't turn it.
+The selectors start at the slider root, so a horizontal slider inside another vertical part, such as a vertical Tabs Panel, keeps its own layout. `touch-action: pan-x` lets a vertical touch drag the slider while a sideways one still scrolls. A sideways swipe that starts on the bare Track, not on the Thumb, first moves the value to the press point, and the browser's cancel then commits it, as a vertical swipe from the Track does on a horizontal slider. The axis is physical: a vertical writing mode doesn't turn it.
 
 Don't put a slider root on the same element as another part that writes `data-orientation` (a Tabs root, Trigger, Panel or Indicator, a ToggleGroup root or Indicator, a Toolbar or a ScrollArea Scrollbar): both write the attribute and whichever writes last wins. Put the slider inside that element instead.
 

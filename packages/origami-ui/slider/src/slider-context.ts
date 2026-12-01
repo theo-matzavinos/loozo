@@ -33,7 +33,7 @@ interface SliderGesture {
   readonly offset: number;
   /** The Track's computed direction at the press; ignored while vertical. */
   readonly rtl: boolean;
-  /** The orientation at the press, kept for the whole drag. */
+  /** The orientation at the press; a change ends the drag. */
   readonly vertical: boolean;
 }
 
@@ -211,8 +211,15 @@ export class SliderContext {
 
     return fraction(grid, this.value()) * 100;
   });
-  /** A live drag holds the Track's pointer capture while user writes apply. */
-  readonly dragging = computed(() => this.#gesture() !== null && this.#writable());
+  /**
+   * A live drag holds the Track's pointer capture while user writes apply and the orientation is
+   * still the one it pressed with.
+   */
+  readonly dragging = computed(() => {
+    const gesture = this.#gesture();
+
+    return gesture !== null && this.#writable() && this.#onPressAxis(gesture);
+  });
   /** Emits synchronously when focus leaves the Thumb; only `OrigamiSlider` reports it. */
   readonly touches = this.#touches.asObservable();
   /**
@@ -229,10 +236,13 @@ export class SliderContext {
       // Stops a delivery already under way, such as one whose handler destroyed the root.
       this.#commits.complete();
     });
-    // Becoming disabled, readonly or invalid ends a drag at the first change detection; moves
-    // check the policy themselves. A change reverted before either isn't observed.
+    // Becoming disabled, readonly or invalid, or changing orientation, ends a drag at the first
+    // change detection; moves check the same themselves. A change reverted before either isn't
+    // observed.
     effect(() => {
-      if (this.#gesture() !== null && !this.#writable()) {
+      const gesture = this.#gesture();
+
+      if (gesture !== null && (!this.#writable() || !this.#onPressAxis(gesture))) {
         untracked(() => this.#end(true));
       }
     });
@@ -423,7 +433,8 @@ export class SliderContext {
       return;
     }
 
-    if (this.#destroyed || !this.#writable()) {
+    // A new orientation usually resizes the Track: the press's offset and axis no longer apply.
+    if (this.#destroyed || !this.#writable() || !this.#onPressAxis(gesture)) {
       this.#end(true);
 
       return;
@@ -477,6 +488,11 @@ export class SliderContext {
     } else {
       this.#commit();
     }
+  }
+
+  /** Whether the orientation is still the one the drag pressed with. */
+  #onPressAxis(gesture: SliderGesture): boolean {
+    return gesture.vertical === (this.orientation() === "vertical");
   }
 
   /** Emits the effective value as it is, unless the root is destroyed. */
