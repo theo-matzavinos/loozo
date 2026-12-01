@@ -128,7 +128,26 @@ const worker = new Worker(
         math.pointerValue(math.sliderGrid(0, 2, 2.7e-16), 1, topRun),
       ];
 
+      // Several thumbs snap by exact decimal distance: 150 px of a 400 px Track on 0 to 1.2 by
+      // 0.3 is 0.44999999999999996, nearer 0.3, which the index quotient rounds up to 0.6. Their
+      // last index reaches past the scalar's estimate when the next index still renders at or
+      // below the maximum: on -1.3 to 2 by 4.1e-16 the top value is 2.
+      const coarse = math.multipleGrid(0, 1.2, 0.3, 0);
+      const reach = math.multipleGrid(-1.3, 2, 4.1e-16, 0);
+      const reachRun = math.thumbRun(reach, gap(0, 4.1e-16), 0, undefined);
+      const exact = [
+        math.snapValue(coarse, math.trackValue(coarse, 150 / 400)),
+        math.multiplePointerValue(coarse, 150 / 400, { low: 0, high: 1.2 }),
+        math.lastValue(reach),
+        reachRun.high,
+        math.multiplePointerValue(reach, 1, reachRun),
+        // The scalar keeps its snap and last value.
+        math.nearestValue(math.sliderGrid(0, 1.2, 0.3), 0.44999999999999996),
+        math.lastValue(math.sliderGrid(-1.3, 2, 4.1e-16)),
+      ];
+
       parentPort.postMessage({
+        exact,
         edges,
         searches,
         cap,
@@ -226,6 +245,12 @@ assert.deepEqual(
   message.edges,
   [1, 1, -0.2, 2, 2, 1.9999999999999998],
   "a pointer at the max edge of 3·2^970 to MAX_VALUE ranks without overflowing and picks the higher Thumb, at the max edge of -0.2 to 0.5 by 1e-16 picks 0.5's Thumb, past the min edge takes the minimum, and at 100% of 0 to 2 by 2.7e-16 writes the top value 2, as past it; the scalar keeps its pointer value",
+);
+
+assert.deepEqual(
+  message.exact,
+  [0.3, 0.3, 2, 2, 2, 0.6, 1.9999999999999998],
+  "several thumbs snap 0.44999999999999996 on 0 to 1.2 by 0.3 to the nearer 0.3, and on -1.3 to 2 by 4.1e-16 reach the top value 2 for the last value, End and the pointer at 100%; the scalar keeps its snap and last value",
 );
 
 console.log("Slider grid math checks passed.");

@@ -194,8 +194,10 @@ export function trackValue(grid: SliderGrid, position: number): number {
 }
 
 /**
- * The allowed value nearest to a raw value for several thumbs: the last allowed value at or
- * above it, where the index quotient of a fine grid can land one short.
+ * The allowed value nearest to a raw value for several thumbs, by exact decimal distance with
+ * ties to the higher, as their press ranking compares: the index quotient can land one short on a
+ * fine grid or round `0.44999999999999996` up to a tie on `0.3`'s. The ends snap to the first and
+ * last allowed values.
  */
 export function snapValue(grid: SliderGrid, raw: number): number {
   const top = lastValue(grid);
@@ -204,7 +206,21 @@ export function snapValue(grid: SliderGrid, raw: number): number {
     return top;
   }
 
-  return nearestValue(grid, raw);
+  if (raw <= grid.min) {
+    return gridValue(grid, 0);
+  }
+
+  // `raw` lies strictly between the first and last allowed values, so `index` is in `[1, last]`.
+  const index = firstIndex(grid.last, (candidate) => gridValue(grid, candidate) > raw);
+  const above = gridValue(grid, index);
+  const below = gridValue(grid, index - 1);
+  const exact = decimalOf(raw);
+  const order = decimalCompare(
+    decimalDistance(decimalOf(above), exact),
+    decimalDistance(exact, decimalOf(below)),
+  );
+
+  return order <= 0 ? above : below;
 }
 
 /** The value a pointer at `position` writes to one of several thumbs whose run is `run`. */
@@ -291,6 +307,9 @@ export function decimalDistance(left: SliderDecimal, right: SliderDecimal): Slid
   return { coefficient, scale };
 }
 
+/** How many indexes past `sliderGrid`'s last one several thumbs look for a value at or below `max`. */
+const lastSlack = 4;
+
 /**
  * The allowed values of a configuration with several thumbs, or null for an invalid one: what
  * `sliderGrid` rejects, a gap that isn't a whole number of steps from 0 up or whose size isn't
@@ -330,9 +349,11 @@ export function multipleGrid(
     return null;
   }
 
-  // On a fine grid `sliderGrid`'s one correction can leave its last value above `max`: several
-  // thumbs take the greatest index that renders at or below it.
-  const firstAbove = firstIndex(grid.last, (index) => gridValue(grid, index) > max);
+  // On a fine grid `sliderGrid`'s one correction can leave its last index a few short of, or its
+  // last value above, `max`: several thumbs take the greatest index, up to a few past it, that
+  // renders at or below it.
+  const ceiling = Math.min(grid.last + lastSlack, Number.MAX_SAFE_INTEGER);
+  const firstAbove = firstIndex(ceiling, (index) => gridValue(grid, index) > max);
 
   if (firstAbove === 0) {
     return null;
