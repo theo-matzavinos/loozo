@@ -191,6 +191,7 @@ async function rootAttributes(locator: Locator): Promise<ThumbAttributes> {
     percent: (element as HTMLElement).style.getPropertyValue("--og-slider-percent"),
     disabled: element.getAttribute("data-disabled"),
     dragging: element.getAttribute("data-dragging"),
+    orientation: element.getAttribute("data-orientation"),
     role: element.getAttribute("role"),
   }));
 }
@@ -211,6 +212,7 @@ test("SL1: server HTML carries the percentage, the Thumb's slider semantics and 
     percent: "40%",
     disabled: null,
     dragging: null,
+    orientation: "horizontal",
     role: null,
   });
   expect(server["main-thumb"]).toEqual({
@@ -949,6 +951,27 @@ test("SL10: factory and existing Slider Options replace the exposed own inputs a
   await stateCommits(page, "existing-probe", ["8/8/false", "10/10/false"]);
   await page.getByTestId("existing-disable").click();
   await expect(existing).not.toHaveAttribute("tabindex");
+
+  // The replacement Options' orientation, not the directive's own default, makes it vertical: a
+  // press 3 px below the 24 px Track's top writes about 175 (0.875 of 0 to 200; a step is 0.6 px,
+  // so the engine's sub-pixel rounding picks the neighbour), where the horizontal axis would write
+  // 100 at the Track's middle.
+  await page.getByTestId("factory-disable").click();
+  await page.getByTestId("factory-vertical").click();
+  await expect(root(page, "factory")).toHaveAttribute("data-orientation", "vertical");
+  await expect(factory).toHaveAttribute("aria-orientation", "vertical");
+
+  const middle = await point(page, "factory", 0.5);
+
+  await press(page, { x: middle.x, y: middle.box.y + 3 });
+  await page.mouse.up();
+  await expect(value(page, "factory")).not.toHaveText("75");
+
+  const written = Number(await value(page, "factory").textContent());
+
+  expect(written).toBeGreaterThanOrEqual(165);
+  expect(written).toBeLessThanOrEqual(185);
+  await commits(page, "factory", ["55/55", "75/75", `${written}/${written}`]);
 });
 
 test("SL11: a second mounted Thumb or Track fails through ErrorHandler", async ({
@@ -992,13 +1015,14 @@ async function beforeHydration(
   page: Page,
   info: TestInfo,
   act: () => Promise<void>,
+  writes = "main-writes",
 ): Promise<void> {
   const incremental = info.project.metadata.hydration === "incremental";
   const release = await bootstrapHeld(page, "/slider", info);
 
   if (!incremental) {
     await act();
-    await expect(page.getByTestId("main-writes")).toHaveText("0");
+    await expect(page.getByTestId(writes)).toHaveText("0");
     release();
     await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
 
@@ -1029,7 +1053,7 @@ async function beforeHydration(
   await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
   await act();
   await expect.poll(() => held).toBe(true);
-  await expect(page.getByTestId("main-writes")).toHaveText("0");
+  await expect(page.getByTestId(writes)).toHaveText("0");
   releaseChunk();
 }
 
@@ -1335,4 +1359,289 @@ test("SL16: a caller whose [(value)] setter normalizes the value doesn't change 
   await page.keyboard.press("ArrowRight");
   await commits(page, "capped", ["41/41/40", "42/42/40"]);
   await expect(thumb(page, "capped")).toHaveAttribute("aria-valuenow", "42");
+});
+
+/**
+ * A point over a vertical Track at a fraction of its height from its bottom edge, `dx` right of
+ * its middle. With `center` it first centers the Track in the viewport, so points past both ends
+ * stay inside it; calls during a drag don't scroll.
+ */
+async function verticalPoint(
+  page: Page,
+  name: string,
+  fraction: number,
+  { center = false, dx = 0 }: { center?: boolean; dx?: number } = {},
+): Promise<Point> {
+  if (center) {
+    await track(page, name).evaluate((element) => element.scrollIntoView({ block: "center" }));
+  }
+
+  const box = await track(page, name).boundingBox();
+
+  expect(box).not.toBeNull();
+
+  return {
+    x: box!.x + box!.width / 2 + dx,
+    y: box!.y + box!.height * (1 - fraction),
+    box: box!,
+  };
+}
+
+test("SL17: a vertical slider's server HTML carries data-orientation on the root and aria-orientation on the Thumb, also in right-to-left text, and eager and incremental hydration keep them", async ({
+  page,
+}, info) => {
+  const server: Record<string, ThumbAttributes> = {};
+
+  await fixture(page, "slider", info, async () => {
+    for (const name of ["vertical", "vertical-rtl"]) {
+      server[`${name}-root`] = await rootAttributes(root(page, name));
+      server[`${name}-thumb`] = await thumbAttributes(thumb(page, name));
+    }
+  });
+
+  for (const name of ["vertical", "vertical-rtl"]) {
+    expect(server[`${name}-root`], name).toEqual({
+      percent: "40%",
+      disabled: null,
+      dragging: null,
+      orientation: "vertical",
+      role: null,
+    });
+    expect(server[`${name}-thumb`], name).toMatchObject({
+      role: "slider",
+      tabindex: "0",
+      "aria-valuenow": "40",
+      "aria-valuemin": "0",
+      "aria-valuemax": "100",
+      "aria-orientation": "vertical",
+      "aria-disabled": null,
+    });
+    expect(await rootAttributes(root(page, name)), name).toEqual(server[`${name}-root`]);
+    expect(await thumbAttributes(thumb(page, name)), name).toEqual(server[`${name}-thumb`]);
+  }
+
+  await expect(page.getByTestId("vertical-state")).toHaveText("vertical");
+  await expect(thumb(page, "vertical")).toHaveAccessibleName("Level");
+});
+
+test("SL18: on a vertical slider ArrowUp and ArrowRight move up and ArrowDown and ArrowLeft down, also in right-to-left text, and PageUp, PageDown, Home and End work as horizontally; each key that writes commits", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+  await recordKeys(page);
+  await thumb(page, "vertical").focus();
+
+  await key(page, "vertical", "ArrowUp", "41", true);
+  await key(page, "vertical", "ArrowRight", "42", true);
+  await key(page, "vertical", "ArrowDown", "41", true);
+  await key(page, "vertical", "ArrowLeft", "40", true);
+  await key(page, "vertical", "PageUp", "50", true);
+  await key(page, "vertical", "PageDown", "40", true);
+  await key(page, "vertical", "End", "100", true);
+  await expect(root(page, "vertical")).toHaveCSS("--og-slider-percent", "100%");
+  await key(page, "vertical", "Home", "0", true);
+  await key(page, "vertical", "ArrowLeft", "0", true);
+
+  const written = ["41", "42", "41", "40", "50", "40", "100", "0"];
+
+  await expect(page.getByTestId("vertical-writes")).toHaveText(String(written.length));
+  await commits(
+    page,
+    "vertical",
+    written.map((entry) => `${entry}/${entry}/${entry}`),
+  );
+
+  // Right-to-left text doesn't swap ArrowLeft and ArrowRight on a vertical slider.
+  await thumb(page, "vertical-rtl").focus();
+  await key(page, "vertical-rtl", "ArrowRight", "41", true);
+  await key(page, "vertical-rtl", "ArrowLeft", "40", true);
+  await key(page, "vertical-rtl", "ArrowUp", "41", true);
+  await key(page, "vertical-rtl", "ArrowDown", "40", true);
+  await commits(page, "vertical-rtl", ["41/41", "40/40", "41/41", "40/40"]);
+});
+
+test("SL19: on a vertical Track a press jumps to its height from the bottom edge, a drag follows it and clamps past both ends, a Thumb grab keeps its offset, a drag keeps its press's axis when the orientation changes, a zero-height Track writes nothing, direction doesn't matter, and a vertical touch drags while a sideways one writes nothing", async ({
+  page,
+}, info) => {
+  await fixture(page, "slider", info);
+
+  const start = await verticalPoint(page, "vertical", 0.25, { center: true });
+  const { box } = start;
+
+  await press(page, start);
+  await expect(value(page, "vertical")).toHaveText("25");
+  await expect(root(page, "vertical")).toHaveAttribute("data-dragging", "");
+  expect(await focusedTestId(page)).toBe("vertical-thumb");
+  await page.mouse.move(start.x, box.y + box.height * 0.4, { steps: 3 });
+  await expect(value(page, "vertical")).toHaveText("60");
+  await page.mouse.move(start.x, box.y - 60, { steps: 3 });
+  await expect(value(page, "vertical")).toHaveText("100");
+  await page.mouse.move(start.x, box.y + box.height + 60, { steps: 4 });
+  await expect(value(page, "vertical")).toHaveText("0");
+  await commits(page, "vertical", []);
+  await page.mouse.up();
+  await commits(page, "vertical", ["0/0/0"]);
+  await expect(root(page, "vertical")).not.toHaveAttribute("data-dragging");
+
+  // At 0 the Thumb's center is on the Track's bottom edge: a grab 6 px above it keeps that offset.
+  const bottom = box.y + box.height;
+  const writesBeforeGrab = await page.getByTestId("vertical-writes").textContent();
+
+  await press(page, { x: start.x, y: bottom - 6 });
+  await expect(root(page, "vertical")).toHaveAttribute("data-dragging", "");
+  await expect(page.getByTestId("vertical-writes")).toHaveText(writesBeforeGrab ?? "");
+  await page.mouse.move(start.x, bottom - 46, { steps: 3 });
+  await expect(value(page, "vertical")).toHaveText("10");
+
+  // The drag keeps the vertical axis it pressed with after the orientation turns horizontal.
+  await scriptClick(page, "vertical-orientation");
+  await expect(root(page, "vertical")).toHaveAttribute("data-orientation", "horizontal");
+  await expect(thumb(page, "vertical")).not.toHaveAttribute("aria-orientation");
+  await expect(page.getByTestId("vertical-state")).toHaveText("horizontal");
+  await page.mouse.move(start.x, bottom - 86, { steps: 3 });
+  await expect(value(page, "vertical")).toHaveText("20");
+  await page.mouse.up();
+  await commits(page, "vertical", ["0/0/0", "20/20/20"]);
+  await scriptClick(page, "vertical-orientation");
+  await expect(root(page, "vertical")).toHaveAttribute("data-orientation", "vertical");
+
+  // A zero-height Track: a grab on the Thumb and a move write nothing and commit nothing.
+  await scriptClick(page, "vertical-collapse");
+  await expect(track(page, "vertical")).toHaveCSS("block-size", "0px");
+
+  const writesBeforeCollapse = await page.getByTestId("vertical-writes").textContent();
+
+  const handle = await thumb(page, "vertical").boundingBox();
+
+  expect(handle).not.toBeNull();
+  await press(page, { x: handle!.x + handle!.width / 2, y: handle!.y + handle!.height / 2 });
+  // The grab reached the Slider and started a drag, so the moves below hit the zero-height guard.
+  await expect(root(page, "vertical")).toHaveAttribute("data-dragging", "");
+  await page.mouse.move(handle!.x + handle!.width / 2, handle!.y - 40, { steps: 3 });
+  await page.mouse.up();
+  await expect(value(page, "vertical")).toHaveText("20");
+  await expect(page.getByTestId("vertical-writes")).toHaveText(writesBeforeCollapse ?? "");
+  await commits(page, "vertical", ["0/0/0", "20/20/20"]);
+  await scriptClick(page, "vertical-collapse");
+
+  // Right-to-left text: positions still run from the bottom edge.
+  const rtlStart = await verticalPoint(page, "vertical-rtl", 0.25, { center: true });
+
+  await press(page, rtlStart);
+  await expect(value(page, "vertical-rtl")).toHaveText("25");
+  await page.mouse.up();
+  await commits(page, "vertical-rtl", ["25/25"]);
+
+  if (info.project.use.browserName !== "chromium") {
+    info.annotations.push({
+      type: "handler-check",
+      description: "Playwright has no dragged trusted touch in Firefox or WebKit",
+    });
+
+    return;
+  }
+
+  const session = await page.context().newCDPSession(page);
+  /** A trusted touch along a path, `held` running before the finger lifts; returns the trusted endings. */
+  const touch = async (
+    from: { x: number; y: number },
+    dx: number,
+    dy: number,
+    held: () => Promise<void>,
+  ): Promise<string[]> => {
+    await track(page, "vertical").evaluate((element) => {
+      const record = element as HTMLElement & { endings?: string[] };
+
+      if (record.endings === undefined) {
+        for (const type of ["pointerup", "pointercancel"]) {
+          element.addEventListener(type, (event) => {
+            if (event.isTrusted) {
+              record.endings?.push(type);
+            }
+          });
+        }
+      }
+
+      record.endings = [];
+    });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+
+    for (let step = 1; step <= 4; step++) {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: from.x + (dx * step) / 4, y: from.y + (dy * step) / 4 }],
+      });
+    }
+
+    await held();
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    return track(page, "vertical").evaluate(
+      (element) => (element as HTMLElement & { endings?: string[] }).endings ?? [],
+    );
+  };
+
+  // Up from the Thumb at 20%: 120 px is 30; nothing commits until the finger lifts.
+  const along = await touch(
+    await verticalPoint(page, "vertical", 0.2, { center: true }),
+    0,
+    -120,
+    async () => {
+      await expect(value(page, "vertical")).toHaveText("50");
+      await commits(page, "vertical", ["0/0/0", "20/20/20"]);
+    },
+  );
+
+  expect(along).toEqual(["pointerup"]);
+  await commits(page, "vertical", ["0/0/0", "20/20/20", "50/50/50"]);
+
+  // Sideways from the Thumb, now at 50%, inside a horizontal scroller: pan-x hands the gesture to
+  // the browser, which scrolls and cancels the pointer; nothing is written or committed.
+  const pan = page.getByTestId("vertical-pan");
+  const scrolledBefore = await pan.evaluate((element) => element.scrollLeft);
+  const across = await touch(await verticalPoint(page, "vertical", 0.5), -120, 0, async () => {});
+
+  expect(across).toEqual(["pointercancel"]);
+  expect(await pan.evaluate((element) => element.scrollLeft)).toBeGreaterThan(scrolledBefore);
+  await expect(value(page, "vertical")).toHaveText("50");
+  await commits(page, "vertical", ["0/0/0", "20/20/20", "50/50/50"]);
+});
+
+test("SL20 replay: ArrowRight on a right-to-left vertical slider's Thumb before hydration moves it up once when it hydrates", async ({
+  page,
+}, info) => {
+  await beforeHydration(
+    page,
+    info,
+    async () => {
+      await thumb(page, "vertical-rtl").evaluate((element: HTMLElement) => element.focus());
+      await page.keyboard.press("ArrowRight");
+    },
+    "vertical-rtl-writes",
+  );
+  await expect(value(page, "vertical-rtl")).toHaveText("41");
+  await expect(page.getByTestId("vertical-rtl-writes")).toHaveText("1");
+  await commits(page, "vertical-rtl", ["41/41"]);
+  await expect(thumb(page, "vertical-rtl")).toBeFocused();
+});
+
+test("SL20 replay: a press on a vertical Track before hydration jumps once to its height from the bottom edge, focuses the Thumb and starts no drag", async ({
+  page,
+}, info) => {
+  await beforeHydration(
+    page,
+    info,
+    async () => {
+      const at = await verticalPoint(page, "vertical", 0.75, { center: true });
+
+      await press(page, at);
+      await page.mouse.up();
+    },
+    "vertical-writes",
+  );
+  await expect(value(page, "vertical")).toHaveText("75");
+  await expect(page.getByTestId("vertical-writes")).toHaveText("1");
+  await commits(page, "vertical", ["75/75/75"]);
+  await expect(thumb(page, "vertical")).toBeFocused();
+  await expect(root(page, "vertical")).not.toHaveAttribute("data-dragging");
 });

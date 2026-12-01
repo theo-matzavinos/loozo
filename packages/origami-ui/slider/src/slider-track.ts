@@ -8,15 +8,17 @@ import type { SliderPart } from "./slider-context";
  * once, a press on the Thumb keeps its grab offset, and every move of that pointer writes the
  * allowed value nearest to it over the Track's border box, clamped at the ends, also outside the
  * Track. In right-to-left text, the Track's computed `direction` at the press, positions run from
- * its right edge. The drag ends on `pointerup`, `pointercancel` or `lostpointercapture`, at the
- * next event of its pointer or change detection after the slider becomes disabled or readonly,
- * and when the root, the Track or the Thumb is destroyed.
+ * its right edge; a vertical slider measures from the bottom edge up, whatever the direction, and
+ * a drag keeps its press's axis to its end. The drag ends on `pointerup`, `pointercancel` or
+ * `lostpointercapture`, at the next event of its pointer or change detection after the slider
+ * becomes disabled or readonly, and when the root, the Track or the Thumb is destroyed.
  * While readonly a press only focuses the Thumb; while disabled it does nothing; other buttons
  * are ignored.
  *
  * Put the Thumb inside it: a Thumb outside the Track is keyboard-only. Origami binds nothing on
  * it; give it `touch-action: pan-y` so a horizontal touch drags while a vertical one scrolls the
- * page. A press before the slider hydrates is applied once when it does, without a drag.
+ * page, and `pan-x` on a vertical slider. A press before the slider hydrates is applied once when
+ * it does, without a drag.
  * Requires a nearest Slider root; a second mounted Track fails.
  */
 @Directive({

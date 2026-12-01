@@ -11,6 +11,7 @@ import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { SliderContext } from "./slider-context";
 import { OrigamiSliderOptions } from "./slider-options";
+import type { OrigamiSliderOrientation } from "./slider-options";
 import { OrigamiSliderState } from "./slider-state";
 
 /**
@@ -26,19 +27,20 @@ function boundAttribute(value: unknown): number | undefined {
 }
 
 /**
- * Slider root: one value on a horizontal range, set by keys and by dragging a Thumb along a
- * Track. Allowed values are `min + k·step` up to `max`, rounded to the decimal places of `step`
- * and `min`; `max` itself is allowed only when it lies on that grid. Only user input writes the
- * value, and only an allowed one; an external value is never normalized or written back, and an
- * out-of-range or non-finite one only renders clamped. User writes are dropped while disabled,
- * while the `[formField]` on the root is readonly, under an invalid configuration and when they
- * equal the current value.
+ * Slider root: one value on a horizontal or vertical range, set by keys and by dragging a Thumb
+ * along a Track. Allowed values are `min + k·step` up to `max`, rounded to the decimal places of
+ * `step` and `min`; `max` itself is allowed only when it lies on that grid. Only user input
+ * writes the value, and only an allowed one; an external value is never normalized or written
+ * back, and an out-of-range or non-finite one only renders clamped. User writes are dropped while
+ * disabled, while the `[formField]` on the root is readonly, under an invalid configuration and
+ * when they equal the current value.
  *
  * Binds the `--og-slider-percent` custom property, the clamped value's position from 0% to 100%,
- * for the consumer's CSS to place the Thumb and fill a range, and empty `data-disabled` and
- * `data-dragging` markers. It binds no role; a consumer may add `role="group"`. Requires an
- * `ogSliderThumb`, the focusable `role="slider"`, and an `ogSliderTrack` around it for pointer
- * input; the consumer owns markup, styling, `touch-action` and the Thumb's `aria-valuetext`.
+ * for the consumer's CSS to place the Thumb and fill a range, `data-orientation` and empty
+ * `data-disabled` and `data-dragging` markers. It binds no role; a consumer may add
+ * `role="group"`. Requires an `ogSliderThumb`, the focusable `role="slider"`, and an
+ * `ogSliderTrack` around it for pointer input; the consumer owns markup, styling,
+ * `touch-action` and the Thumb's `aria-valuetext`.
  *
  * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
  * `disabled`, `min` and `max` inputs from the field's `disabled()`, `min()` and `max()` rules and
@@ -70,6 +72,7 @@ function boundAttribute(value: unknown): number | undefined {
   ],
   host: {
     "[style.--og-slider-percent]": "percentProperty()",
+    "[attr.data-orientation]": "effectiveOrientation()",
     "[attr.data-disabled]": "disabledAttribute()",
     "[attr.data-dragging]": "draggingAttribute()",
   },
@@ -103,6 +106,11 @@ export class OrigamiSlider implements OrigamiSliderOptions, FormValueControl<num
    * from the field's `disabled()` rules. Replaced Options supply effective policy instead.
    */
   readonly disabled = input(false, { transform: booleanAttribute });
+  /**
+   * Own orientation, default `horizontal`: `vertical` puts `min` at the Track's bottom edge.
+   * Replaced Options supply the effective orientation instead.
+   */
+  readonly orientation = input<OrigamiSliderOrientation>("horizontal");
   /** This root's readonly effective observation, shared with its descendants. */
   readonly state = inject(OrigamiSliderState);
 
@@ -127,6 +135,8 @@ export class OrigamiSlider implements OrigamiSliderOptions, FormValueControl<num
 
   /** @internal The clamped value's position, a percentage the consumer's CSS reads. */
   protected readonly percentProperty = computed(() => `${this.#context.percent()}%`);
+  /** @internal The effective orientation, always present. */
+  protected readonly effectiveOrientation = this.#context.orientation;
   /** @internal Present while disabled. */
   protected readonly disabledAttribute = computed(() => {
     if (this.#context.disabled()) {

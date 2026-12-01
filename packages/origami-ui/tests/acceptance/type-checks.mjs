@@ -141,7 +141,7 @@ import { OrigamiDatePickerOptions, OrigamiDatePickerTriggerOptions, OrigamiDateP
 import { OrigamiMenuOptions, OrigamiMenuTriggerOptions, OrigamiMenuContentOptions, OrigamiMenuItemOptions, OrigamiMenuCheckboxItemOptions, OrigamiMenuRadioGroupOptions, OrigamiMenuRadioItemOptions, OrigamiMenuLinkOptions, OrigamiMenuGroupLabelOptions, OrigamiMenuSubOptions, OrigamiMenuSubTriggerOptions, type OrigamiMenuState, type OrigamiMenuItemState, type OrigamiMenuCheckboxItemState, type OrigamiMenuRadioItemState } from '@loozo/origami-ui/menu';
 import { OrigamiComboboxOptions, OrigamiComboboxInputOptions, OrigamiComboboxTriggerOptions, OrigamiComboboxContentOptions, OrigamiComboboxOptionOptions, type OrigamiComboboxState, type OrigamiComboboxOptionState } from '@loozo/origami-ui/combobox';
 import { OrigamiToaster, OrigamiToastRegionOptions, OrigamiToastOptions, OrigamiToastCloseOptions, type OrigamiToastRegionState, type OrigamiToastState, type OrigamiToastRecord } from '@loozo/origami-ui/toast';
-import { OrigamiSliderOptions, type OrigamiSliderState } from '@loozo/origami-ui/slider';
+import { OrigamiSliderOptions, type OrigamiSliderState, type OrigamiSliderOrientation } from '@loozo/origami-ui/slider';
 import { OrigamiNumberFieldOptions, type OrigamiNumberFieldState } from '@loozo/origami-ui/number-field';
 import { OrigamiOtpFieldOptions, type OrigamiOtpFieldState, type OrigamiOtpFieldCell } from '@loozo/origami-ui/otp-field';
 import { OrigamiFileFieldOptions, type OrigamiFileFieldState } from '@loozo/origami-ui/file-field';
@@ -500,11 +500,17 @@ sliderState.dragging.set(true);
 const sliderCommits: Observable<number> = sliderState.valueCommit;
 void sliderCommits;
 // @ts-expect-error a Slider factory must supply step
-OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), disabled: signal(false)}));
+OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
+// @ts-expect-error a Slider factory must supply orientation [TS2741]
+OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false)}));
+// @ts-expect-error a Slider's orientation is horizontal or vertical [TS2322]
+OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false), orientation: signal('diagonal')}));
+const sliderOrientation: OrigamiSliderOrientation = sliderState.orientation();
+void sliderOrientation;
 // @ts-expect-error a Slider's value is a number
-OrigamiSliderOptions.provideFactory(() => ({value: signal('40'), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false)}));
+OrigamiSliderOptions.provideFactory(() => ({value: signal('40'), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
 // @ts-expect-error a Slider's value must be writable
-OrigamiSliderOptions.provideFactory(() => ({value: computed(() => 0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false)}));
+OrigamiSliderOptions.provideFactory(() => ({value: computed(() => 0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
 // Positive: a whole Calendar factory, with ordinary signals and readonly bounds.
 OrigamiCalendarOptions.provideFactory(() => ({value: signal<string | null>(null), month: signal<string | null>(null), view: signal<'days' | 'months' | 'years'>('days'), minDate: computed<string | null>(() => '2026-01-01'), maxDate: signal<string | null>(null), dateDisabled: signal((date: string) => date.endsWith('-13')), weekStart: signal<1 | 2 | 3 | 4 | 5 | 6 | 7 | null>(7), locale: signal('en-GB'), today: signal('2026-10-27'), fixedWeeks: signal(true), columns: signal(3), disabled: signal(false), readonly: signal(false), selectedDescription: signal('')}));
 // @ts-expect-error Calendar value must be writable
@@ -1346,6 +1352,7 @@ abstract class AbstractSlider {
   abstract readonly max: Signal<number | undefined>;
   abstract readonly step: Signal<number>;
   abstract readonly disabled: Signal<boolean>;
+  abstract readonly orientation: Signal<OrigamiSliderOrientation>;
 }
 abstract class AbstractOtpField {
   abstract readonly value: WritableSignal<string>;
@@ -1549,7 +1556,7 @@ export const providers: Provider[] = [
   OrigamiToastOptions.provideExisting(() => AbstractToast),
   OrigamiToastCloseOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(true)})),
   OrigamiToastCloseOptions.provideExisting(() => AbstractButton),
-  OrigamiSliderOptions.provideFactory(() => ({value: signal(40), min: computed<number | undefined>(() => 20), max: signal<number | undefined>(undefined), step: computed(() => 10), disabled: signal(false)})),
+  OrigamiSliderOptions.provideFactory(() => ({value: signal(40), min: computed<number | undefined>(() => 20), max: signal<number | undefined>(undefined), step: computed(() => 10), disabled: signal(false), orientation: computed<OrigamiSliderOrientation>(() => 'vertical')})),
   OrigamiSliderOptions.provideExisting(() => AbstractSlider),
   OrigamiNumberFieldOptions.provideFactory(() => ({value: signal<number | null>(12.5), locale: signal('el-GR'), min: signal<number | undefined>(0), max: signal<number | undefined>(1000), step: signal(1), minimumFractionDigits: signal<number | null>(2), maximumFractionDigits: signal<number | null>(2), useGrouping: signal(true), disabled: signal(false), readonly: signal(false)})),
   OrigamiNumberFieldOptions.provideExisting(() => AbstractNumberField),
@@ -1872,7 +1879,7 @@ class TypedToasts extends OrigamiToaster<TypedToast> {}`,
   },
   slider: {
     imports: `import { FormField, form, max, min } from "@angular/forms/signals";
-import { OrigamiSlider, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiSliderState } from "@loozo/origami-ui/slider";
+import { OrigamiSlider, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiSliderState, type OrigamiSliderOrientation } from "@loozo/origami-ui/slider";
 import type { Observable } from "rxjs";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
@@ -1887,6 +1894,7 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   stringOutput(value: string): void { void value; }
   observeState(state: OrigamiSliderState): void { void state; }
   observeCommits(commits: Observable<number>): void { void commits; }
+  observeOrientation(orientation: OrigamiSliderOrientation): void { void orientation; }
   observeBoolean(value: boolean): void { void value; }`,
   },
   select: {
@@ -3163,7 +3171,17 @@ const templates = [
   {
     name: "slider-positive",
     family: "slider",
-    template: `<div ogSlider #volumeSlider="ogSlider" [(value)]="volume" (valueChange)="numberOutput($event)" (valueCommit)="numberOutput($event)" [min]="0" [max]="100" [step]="5" disabled (touch)="touched()"><div ogSliderTrack><div ogSliderThumb aria-label="Volume" (click)="numberOutput(volumeSlider.state.value()); numberOutput(volumeSlider.state.percent()); observeBoolean(volumeSlider.state.dragging()); observeState(volumeSlider.state); observeCommits(volumeSlider.state.valueCommit); volumeSlider.focus()"></div></div></div><div ogField><span ogFieldLabel>Zoom</span><div ogSlider [formField]="form.zoom" [step]="10" (touch)="touched()"><div ogSliderTrack><div ogSliderThumb></div></div></div></div><div ogSlider [min]="undefined" [max]="null"></div><div ogSlider min="20" max="180" step="10"></div>`,
+    template: `<div ogSlider #volumeSlider="ogSlider" [(value)]="volume" (valueChange)="numberOutput($event)" (valueCommit)="numberOutput($event)" [min]="0" [max]="100" [step]="5" disabled (touch)="touched()"><div ogSliderTrack><div ogSliderThumb aria-label="Volume" (click)="numberOutput(volumeSlider.state.value()); numberOutput(volumeSlider.state.percent()); observeBoolean(volumeSlider.state.dragging()); observeState(volumeSlider.state); observeCommits(volumeSlider.state.valueCommit); volumeSlider.focus()"></div></div></div><div ogField><span ogFieldLabel>Zoom</span><div ogSlider [formField]="form.zoom" [step]="10" (touch)="touched()"><div ogSliderTrack><div ogSliderThumb></div></div></div></div><div ogSlider [min]="undefined" [max]="null"></div><div ogSlider min="20" max="180" step="10" orientation="vertical" #levelSlider="ogSlider" (click)="observeOrientation(levelSlider.state.orientation())"></div><div ogSlider [orientation]="'horizontal'"></div>`,
+  },
+  {
+    name: "slider-orientation",
+    family: "slider",
+    template: `<div ogSlider [orientation]="'diagonal'"></div>`,
+    expected: {
+      code: 2322,
+      span: "orientation",
+      message: /Type '"diagonal"' is not assignable to type 'OrigamiSliderOrientation'/,
+    },
   },
   {
     name: "slider-model",

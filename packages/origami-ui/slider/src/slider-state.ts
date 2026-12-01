@@ -2,6 +2,7 @@ import { Service, inject } from "@angular/core";
 import type { Signal } from "@angular/core";
 import type { Observable } from "rxjs";
 import { SliderContext } from "./slider-context";
+import type { OrigamiSliderOrientation } from "./slider-options";
 
 /** Locally provided readonly facade for the nearest Slider root; nested roots have independent owners. */
 @Service({ autoProvided: false })
@@ -21,6 +22,8 @@ export class OrigamiSliderState {
   readonly percent: Signal<number> = this.#context.percent;
   /** Effective disabled policy. External Options/model writes remain authoritative while disabled. */
   readonly disabled: Signal<boolean> = this.#context.disabled;
+  /** Effective orientation: `vertical` only for `vertical`, `horizontal` for any other value. */
+  readonly orientation: Signal<OrigamiSliderOrientation> = this.#context.orientation;
   /**
    * Whether a pointer drag is live: from a primary press on the Track until its pointer is
    * released, canceled or loses capture, or a part is destroyed, and false while the slider is
