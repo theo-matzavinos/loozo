@@ -1769,6 +1769,13 @@ import { OrigamiMenu, OrigamiMenuContent, OrigamiMenuItem, OrigamiMenuState } fr
   observeMenu(state: OrigamiMenuState): void { void state; }
   observeString(value: string): void { void value; }`,
   },
+  "context-menu": {
+    imports: `import { OrigamiContextMenuTrigger, OrigamiMenu, OrigamiMenuContent, OrigamiMenuItem, OrigamiMenuState } from "@loozo/origami-ui/menu";`,
+    directives: "OrigamiContextMenuTrigger, OrigamiMenu, OrigamiMenuContent, OrigamiMenuItem",
+    members: `
+  observeMenu(state: OrigamiMenuState): void { void state; }
+  observeString(value: string): void { void value; }`,
+  },
   button: {
     imports: `import { OrigamiButton } from "@loozo/origami-ui/button";`,
     directives: "OrigamiButton",
@@ -2595,6 +2602,21 @@ const templates = [
     name: "menubar-trigger-state",
     family: "menubar",
     template: `<div ogMenubar aria-label="Editor"><div ogMenu><button ogMenubarTrigger #file="ogMenubarTrigger" (click)="observeString(file.state)">File</button></div></div>`,
+    expected: {
+      code: 2345,
+      span: "state",
+      message: /'OrigamiMenuState' is not assignable to parameter of type 'string'/,
+    },
+  },
+  {
+    name: "context-menu-positive",
+    family: "context-menu",
+    template: `<div ogMenu><div ogContextMenuTrigger #area="ogContextMenuTrigger" (click)="observeMenu(area.state)">Canvas</div><div ogMenuContent aria-label="Canvas actions"><button ogMenuItem>Paste</button></div></div>`,
+  },
+  {
+    name: "context-menu-state",
+    family: "context-menu",
+    template: `<div ogMenu><div ogContextMenuTrigger #area="ogContextMenuTrigger" (click)="observeString(area.state)">Canvas</div></div>`,
     expected: {
       code: 2345,
       span: "state",

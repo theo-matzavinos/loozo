@@ -1,5 +1,6 @@
 export { OrigamiMenu, OrigamiMenuOptions, OrigamiMenuState } from "./menu";
 export { OrigamiMenuTrigger, OrigamiMenuTriggerOptions } from "./menu-trigger";
+export { OrigamiContextMenuTrigger } from "./context-menu-trigger";
 export { OrigamiMenuContent, OrigamiMenuContentOptions } from "./menu-content";
 export { OrigamiMenuItem, OrigamiMenuItemOptions, OrigamiMenuItemState } from "./menu-item";
 export {

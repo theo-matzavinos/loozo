@@ -37,10 +37,14 @@ export type MenuBarLink = { readonly bar: ɵOrigamiMenuBarLink; readonly root: �
 /** A Sub's open decision and the parent's open decision it holds under. */
 type Bound = { readonly intent: MenuIntent; readonly under: MenuIntent };
 
-/** What the Trigger registers from its `ngOnInit`; `id` reads its effective Options. */
-export interface MenuTriggerRegistration {
-  readonly element: HTMLElement;
-  readonly id: Signal<string>;
+/**
+ * What an opener registers from its `ngOnInit`: a button Trigger (or a Sub's sub-trigger) its
+ * element and its effective ID; a context-menu area the element its latest invocation returns focus
+ * to, null before the first, and no ID.
+ */
+export interface MenuOpenerRegistration {
+  readonly element: Signal<HTMLElement | null>;
+  readonly id: Signal<string> | null;
 }
 
 /** What Content registers from its `ngOnInit`. */
@@ -72,10 +76,19 @@ export abstract class MenuRootOptions {
 export const MenuParent = new InjectionToken<MenuContext>("MenuParent");
 
 /**
- * @internal The private owner of a Menu root or of a Sub, a nested root: the registered Trigger
- * (a Sub's is its sub-trigger) and Content, the pending entry and the input modality that hover
+ * The element of the nearest Menu root or Sub, provided beside its Context without depending on
+ * it, so a part on that same element can name it while the Context constructs.
+ */
+export const MenuHost = new InjectionToken<Element>("MenuHost");
+
+/** A captured dismissal branch of this menu's composed Popover, opaque to its callers. */
+export type MenuBranch = ReturnType<ɵOrigamiLayer["captureBranch"]>;
+
+/**
+ * @internal The private owner of a Menu root or of a Sub, a nested root: the registered opener, a
+ * Trigger or a root's context-menu area (a Sub's is its sub-trigger), and Content, the pending entry and the input modality that hover
  * reads; it closes a menu that becomes disabled. Its `select` is the one order every activation
- * closes in: focus the root's Trigger, close the whole tree, then emit. A Sub's Context knows its
+ * closes in: focus the root's opener, close the whole tree, then emit. A Sub's Context knows its
  * parent's and closes when it does; a parent keeps at most one Sub open.
  */
 @Service({ autoProvided: false })
@@ -91,7 +104,7 @@ export class MenuContext {
   readonly #host = inject<ElementRef<Element>>(ElementRef).nativeElement;
   /** The Subs whose parent this menu is. */
   readonly #subs = new Set<MenuContext>();
-  readonly #trigger = signal<MenuTriggerRegistration | null>(null);
+  readonly #opener = signal<MenuOpenerRegistration | null>(null);
   readonly #content = signal<MenuContentRegistration | null>(null);
   /** The last request; `entry` tells whether it's still pending. */
   readonly #requested = signal<MenuEntry | null>(null);
@@ -150,8 +163,27 @@ export class MenuContext {
   readonly disabled = computed(() => this.#root().disabled());
   /** The registered Content's native participation; false without Content. */
   readonly participating = computed(() => this.#content()?.participating() ?? false);
-  /** The registered Trigger's effective ID, null until it registers: Content's `aria-labelledby`. */
-  readonly triggerId = computed(() => this.#trigger()?.id() ?? null);
+  /**
+   * The registered Trigger's effective ID, null until it registers and for a context-menu area:
+   * Content's `aria-labelledby`.
+   */
+  readonly triggerId = computed(() => this.#opener()?.id?.() ?? null);
+  /**
+   * A registered context-menu area's opener, the element its latest invocation returns focus to;
+   * null before the first invocation and for a button Trigger. The composed Popover reads it as its
+   * input owner's input.
+   */
+  readonly areaOpener = computed(() => {
+    const opener = this.#opener();
+
+    if (opener === null || opener.id !== null) {
+      return null;
+    }
+
+    return opener.element();
+  });
+  /** The registered Content's element, null without Content. */
+  readonly contentHost = computed(() => this.#content()?.element ?? null);
   /**
    * The pending entry: the last request while the open decision it was made under holds and it
    * isn't settled or cancelled; null otherwise.
@@ -227,16 +259,20 @@ export class MenuContext {
     });
   }
 
-  /** Registers the Trigger from its `ngOnInit`; its composed Popover Trigger rejects a second one first. */
-  registerTrigger(trigger: MenuTriggerRegistration, destroyRef: DestroyRef): void {
+  /**
+   * Registers the opener, a Trigger or a context-menu area, from its `ngOnInit`; the composed
+   * Popover rejects a second one first, a second Trigger as a second Popover Trigger and any pair
+   * with an area as a second Anchor.
+   */
+  registerOpener(opener: MenuOpenerRegistration, destroyRef: DestroyRef): void {
     if (destroyRef.destroyed) {
       return;
     }
 
-    this.#trigger.set(trigger);
+    this.#opener.set(opener);
     destroyRef.onDestroy(() => {
-      if (this.#trigger() === trigger) {
-        this.#trigger.set(null);
+      if (this.#opener() === opener) {
+        this.#opener.set(null);
       }
     });
   }
@@ -313,10 +349,10 @@ export class MenuContext {
 
     const under = this.parent === null ? null : untracked(this.parent.#intent);
     const root = this.#root();
-    const trigger = this.#trigger();
+    const opener = this.#openerElement();
 
-    if (trigger !== null) {
-      this.#hold(trigger.element);
+    if (opener !== null) {
+      this.#hold(opener);
     }
 
     const opening: Opening = { cancelled: false };
@@ -362,11 +398,13 @@ export class MenuContext {
     this.#requested.set({ edge, intent });
 
     // A clicked Trigger the engine didn't focus (macOS Safari) leaves focus on the body. Its focus
-    // handlers run after the request exists, which a move elsewhere then cancels.
+    // handlers run after the request exists, which a move elsewhere then cancels. An area's opener
+    // may be anywhere on the page, as a field focused before a right-click: focusing it doesn't
+    // scroll there, since the menu opens at the pointer.
     const focused = this.#document.activeElement;
 
     if (focused === null || focused === this.#document.body) {
-      this.#trigger()?.element.focus();
+      this.#openerElement()?.focus({ preventScroll: untracked(this.areaOpener) !== null });
     }
   }
 
@@ -396,9 +434,10 @@ export class MenuContext {
   }
 
   /**
-   * An activation in this menu: focuses the root Menu's Trigger, closes the whole tree, then runs
-   * `emit`. A Dialog the listener opens records the Trigger as the element to return focus to, and
-   * whatever the listener focuses wins. A Trigger that can't take focus, such as one that's gone or
+   * An activation in this menu: focuses the root Menu's opener (its Trigger, or the element an
+   * area's invocation returns focus to), closes the whole tree, then runs `emit`. A Dialog the
+   * listener opens records the opener as the element to return focus to, and whatever the listener
+   * focuses wins. An opener that can't take focus, such as one that's gone or
    * detached, doesn't stop it: the tree closes and `emit` runs with focus wherever it was. With
    * `close` false, as for a checkable item's Space or click, only `emit` runs: the tree stays open
    * and focus where it is.
@@ -427,8 +466,8 @@ export class MenuContext {
   }
 
   /**
-   * Tab or Shift+Tab from inside the menu or a submenu: focuses the root Menu's Trigger and closes
-   * the whole tree, so the key's native move continues from the Trigger's place in the page. A root
+   * Tab or Shift+Tab from inside the menu or a submenu: focuses the root Menu's opener and closes
+   * the whole tree, so the key's native move continues from the opener's place in the page. A root
    * linked to a menubar then closes the bar's other open menus too.
    */
   exit(): void {
@@ -492,9 +531,16 @@ export class MenuContext {
     });
   }
 
-  /** The registered Trigger's element, null until it registers. */
-  triggerElement(): HTMLElement | null {
-    return untracked(this.#trigger)?.element ?? null;
+  /**
+   * The registered opener's element: a Trigger's own, an area's latest invocation's; null until one
+   * registers, and for an area before its first invocation.
+   */
+  openerElement(): HTMLElement | null {
+    return this.#openerElement();
+  }
+
+  #openerElement(): HTMLElement | null {
+    return untracked(() => this.#opener()?.element() ?? null);
   }
 
   /**
@@ -561,17 +607,59 @@ export class MenuContext {
   }
 
   /**
-   * Runs `focus`, by default focusing this menu's Trigger, then closes it and its open Subs,
+   * Runs `focus`, by default focusing this menu's opener, then closes it and its open Subs,
    * descendants first, through the composed Popover's layer, which stops once a listener changed
    * the tree or, before a write, `proceed` returns false.
    */
   closeTree(
-    focus: () => void = () => untracked(this.#trigger)?.element.focus(),
+    focus: () => void = () => this.#openerElement()?.focus(),
     proceed?: () => boolean,
   ): void {
     if (!this.#destroyed) {
       this.#layer.closeBranch(focus, proceed);
     }
+  }
+
+  /** Whether this menu participates now, as the outside-pointer path admits its branches. */
+  isParticipating(): boolean {
+    return !this.#destroyed && this.#layer.isParticipating();
+  }
+
+  /** This menu's dismissal branch as it is now, for one outside gesture's capture of all branches. */
+  captureBranch(): MenuBranch {
+    return this.#layer.captureBranch();
+  }
+
+  /**
+   * An outside interaction for `branch`, captured with every other branch of the same gesture before
+   * any dismissal: dismisses it as an outside press does, without moving focus, only while it's
+   * still current.
+   */
+  dismissOutside(branch: MenuBranch): void {
+    if (!this.#destroyed) {
+      this.#layer.dismissCapturedOutside(branch);
+    }
+  }
+
+  /**
+   * Whether one of `menus` is above this menu in its dismissal branch: dismissing that one covers
+   * this one, as the outside-pointer path's candidates are pruned.
+   */
+  coveredBy(menus: readonly MenuContext[]): boolean {
+    for (let layer = this.#layer.branchParent(); layer !== null; layer = layer.branchParent()) {
+      for (const menu of menus) {
+        if (menu.#layer === layer) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /** Whether `target` is inside this menu's Content or a branch descendant's, in the flat tree. */
+  containsContent(target: Element): boolean {
+    return this.#layer.containsFocus(target);
   }
 
   /** The root Menu: this one for a root, else its parent's. */
@@ -623,17 +711,16 @@ export class MenuContext {
    * before it would be fulfilled.
    */
   /**
-   * Whether `target` is where this menu holds focus: the registered Trigger, or inside the
+   * Whether `target` is where this menu holds focus: the registered opener's element, or inside the
    * registered Content in the flat tree. An opening's focus watch and a menubar's switch read it.
    */
   holds(target: EventTarget | null): boolean {
-    const trigger = untracked(this.#trigger);
+    const opener = this.#openerElement();
     const content = untracked(this.#content);
 
     return (
       target instanceof Node &&
-      (target === trigger?.element ||
-        (content !== null && ɵflatTreeContains(content.element, target)))
+      (target === opener || (content !== null && ɵflatTreeContains(content.element, target)))
     );
   }
 

@@ -25,6 +25,12 @@ import { MenuContentContext } from "./menu-content-context";
 import { MenuContext } from "./menu-context";
 
 /**
+ * @internal Every mounted Menu Content host: a context-menu area leaves a gesture from inside one
+ * authored within it to that menu.
+ */
+export const menuContentHosts = new WeakSet<EventTarget>();
+
+/**
  * Whole Content configuration, the composed Popover Content's fields: every field is required,
  * and defaults on an unused directive never repair an incomplete replacement.
  */
@@ -183,6 +189,8 @@ export class OrigamiMenuContent implements OrigamiMenuContentOptions {
       { element: this.#element, participating: this.#floating.participating },
       this.#destroyRef,
     );
+    menuContentHosts.add(this.#element);
+    this.#destroyRef.onDestroy(() => menuContentHosts.delete(this.#element));
   }
 
   /** @internal Keys from an item or Content. */

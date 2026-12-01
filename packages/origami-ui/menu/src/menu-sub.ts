@@ -1,6 +1,7 @@
 import {
   DestroyRef,
   Directive,
+  ElementRef,
   booleanAttribute,
   computed,
   forwardRef,
@@ -11,7 +12,7 @@ import {
 import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
 import { OrigamiMenuState } from "./menu";
-import { MenuContext, MenuParent, MenuRootOptions } from "./menu-context";
+import { MenuContext, MenuHost, MenuParent, MenuRootOptions } from "./menu-context";
 
 /** Effective submenu configuration, replaced as a whole rather than merged with unused defaults. */
 export abstract class OrigamiMenuSubOptions {
@@ -93,6 +94,7 @@ export abstract class OrigamiMenuSubOptions {
     MenuRootOptions.provideFactory(() => inject(OrigamiMenuSubOptions)),
     { provide: MenuParent, useFactory: () => inject(MenuContext, { skipSelf: true }) },
     MenuContext,
+    { provide: MenuHost, useFactory: () => inject(ElementRef).nativeElement },
     OrigamiMenuState,
     // As the root's: Popover's `open` writes, the sub-trigger's click opening and the dismissals,
     // go through the Context.

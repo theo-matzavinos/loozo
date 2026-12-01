@@ -1,24 +1,25 @@
 # Menu
 
-Menu is a list of actions that opens from a button, such as a row's "⋯" actions or a toolbar's "More": the [menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) pattern with an action [menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). Focus moves into the menu: the arrows, typeahead and the mouse move it between the items, and activating one runs your `(select)` and closes the menu. Checkbox and radio items turn options on and off, such as a table's columns and density, and a submenu opens beside its item. The menu is a [Popover](../popover/README.md), so it's presented in the native top layer, positioned against the button and dismissed like one.
+Menu is a list of actions that opens from a button, such as a row's "⋯" actions or a toolbar's "More" (the [menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) pattern), or at the pointer when the user right-clicks, long-presses or presses the ContextMenu key in an area (a [context menu](#context-menu)); either way it's an action [menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). Focus moves into the menu: the arrows, typeahead and the mouse move it between the items, and activating one runs your `(select)` and closes the menu. Checkbox and radio items turn options on and off, such as a table's columns and density, and a submenu opens beside its item. The menu is a [Popover](../popover/README.md), so it's presented in the native top layer, positioned against the button (or the point in the area) and dismissed like one.
 
 [src/menu/row-actions.ts](../snippets/src/menu/row-actions.ts "playground")
 
-| Directive            | Configuration                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ogMenu`             | `open: boolean` model (default `false`), `disabled` (default `false`)                                                                                         |
-| `ogMenuTrigger`      | `id` (default generated), `disabled`, [`focusableWhenDisabled`](../button/README.md#focusable-when-disabled) (both default `false`); must be a `<button>`     |
-| `ogMenuContent`      | `id` (default generated), `side` (default `block-end`), `align` (default `start`), `gap` (CSS px, default `0`), as on [Popover Content](../popover/README.md) |
-| `ogMenuItem`         | `disabled` (default `false`), `label: string \| null` (default `null`); `(select)` output; must be a `<button>`                                               |
-| `ogMenuCheckboxItem` | `checked: boolean` model (default `false`), `disabled` (default `false`), `label: string \| null` (default `null`); `(select)` output; must be a `<button>`   |
-| `ogMenuRadioGroup`   | `value: string \| null` model (default `null`)                                                                                                                |
-| `ogMenuRadioItem`    | `value: string` (required), `disabled` (default `false`), `label: string \| null` (default `null`); `(select)` output; must be a `<button>`                   |
-| `ogMenuLink`         | `label: string \| null` (default `null`); `(select)` output; must be an `<a>`                                                                                 |
-| `ogMenuGroup`        | none                                                                                                                                                          |
-| `ogMenuGroupLabel`   | `id` (default generated)                                                                                                                                      |
-| `ogMenuSeparator`    | none                                                                                                                                                          |
-| `ogMenuSub`          | `open: boolean` model (default `false`), `disabled` (default `false`)                                                                                         |
-| `ogMenuSubTrigger`   | `id` (default generated), `disabled` (default `false`), `label: string \| null` (default `null`); must be a `<button>`                                        |
+| Directive              | Configuration                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ogMenu`               | `open: boolean` model (default `false`), `disabled` (default `false`)                                                                                         |
+| `ogMenuTrigger`        | `id` (default generated), `disabled`, [`focusableWhenDisabled`](../button/README.md#focusable-when-disabled) (both default `false`); must be a `<button>`     |
+| `ogMenuContent`        | `id` (default generated), `side` (default `block-end`), `align` (default `start`), `gap` (CSS px, default `0`), as on [Popover Content](../popover/README.md) |
+| `ogMenuItem`           | `disabled` (default `false`), `label: string \| null` (default `null`); `(select)` output; must be a `<button>`                                               |
+| `ogMenuCheckboxItem`   | `checked: boolean` model (default `false`), `disabled` (default `false`), `label: string \| null` (default `null`); `(select)` output; must be a `<button>`   |
+| `ogMenuRadioGroup`     | `value: string \| null` model (default `null`)                                                                                                                |
+| `ogMenuRadioItem`      | `value: string` (required), `disabled` (default `false`), `label: string \| null` (default `null`); `(select)` output; must be a `<button>`                   |
+| `ogMenuLink`           | `label: string \| null` (default `null`); `(select)` output; must be an `<a>`                                                                                 |
+| `ogMenuGroup`          | none                                                                                                                                                          |
+| `ogMenuGroupLabel`     | `id` (default generated)                                                                                                                                      |
+| `ogMenuSeparator`      | none                                                                                                                                                          |
+| `ogMenuSub`            | `open: boolean` model (default `false`), `disabled` (default `false`)                                                                                         |
+| `ogMenuSubTrigger`     | `id` (default generated), `disabled` (default `false`), `label: string \| null` (default `null`); must be a `<button>`                                        |
+| `ogContextMenuTrigger` | none: an area that opens its `ogMenu` at the pointer; [Context menu](#context-menu)                                                                           |
 
 ```html
 <div ogMenu>
@@ -205,6 +206,40 @@ A menu's items have their own focus, separate from an `ogToolbar`'s arrows. Insi
 
 For a desktop-style bar of menus, put each `ogMenu` in an [`ogMenubar`](../menubar/README.md) and use `ogMenubarTrigger` as its Trigger: the bar opens one menu at a time, and ArrowLeft and ArrowRight in a menu, the mouse and Enter or Space on an open trigger switch between its menus.
 
+## Context menu
+
+Put `ogContextMenuTrigger` on an area inside `ogMenu`, in place of the Trigger, and the menu opens where the user right-clicks it instead of the browser's menu:
+
+```html
+<div ogMenu>
+  <div ogContextMenuTrigger class="canvas">
+    <button class="node">Node A</button>
+  </div>
+  <div ogMenuContent aria-label="Canvas actions" class="menu">
+    <button ogMenuItem (select)="copy()">Copy</button>
+    <button ogMenuItem (select)="paste()">Paste</button>
+  </div>
+</div>
+```
+
+```css
+.canvas {
+  /* On touch, keep iOS from selecting text or showing its callout during a long-press. */
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+```
+
+- **Opening:** a right-click, Ctrl+click on macOS or a screen reader's "show context menu" command opens Content at the pointer; the ContextMenu key and Shift+F10 open it below the focused element in the area; a touch held 500 ms without moving more than 10 px opens it under the finger, and the click of that touch is swallowed. Each opening focuses the first item, and everything after it is the menu's: the keys, typeahead, submenus, Escape and Tab.
+- **Placement:** Content's `side` and `align` place it against the point, below and toward the inline end by default, flipping near the viewport's edges; it stays where it opened while the page scrolls. `--og-anchor-width` is `0px`, so size Content some other way.
+- **Focus:** opening doesn't scroll the page to the element that had focus; Escape returns it to that element, wherever it was, and activation focuses that element before `(select)` runs; Tab starts from it, so focus moves on to the next element after it. With nothing focused before, that's the area, which takes focus only if you make it focusable. A click or right-click outside leaves focus where it went. A close you write returns focus by Popover's script-close rule: only when focus was in the menu, after that render, and not once focus moved elsewhere meanwhile.
+- **Again while open:** a right-click or long-press while the menu is shown closes it and opens it at the new point once it's gone, its exit animation included, so `openChange` emits `false` then `true`; the newest gesture wins. A click elsewhere, a key outside the area or another area's gesture before it reopens cancels that, and so does your `openChange` listener keeping the menu open: then nothing waits, and the next gesture tries again.
+- **`open`:** writing it true before the first right-click shows nothing, since there's no point yet; after a close it reopens the menu at the last point.
+- **Nesting:** an `ogMenu` with its own area inside another area, outside that area's menu Content, is an independent menu, also when both areas are on their `ogMenu`'s own element: the innermost area takes each gesture, and a right-click inside its open menu stays its own. Its right-click or long-press closes an open outer menu as a click outside does; its keys open it without closing the outer one, as opening any other menu from the keyboard does. An area inside a menu's Content opens its own menu on top, as any Popover in Content does, even when that Content is inside the menu's own area, and a right-click outside closes that whole branch at once, unless a part of it can't be dismissed. While `ogMenu` is `disabled`, the browser's menu shows, and a long-press under way ends.
+- **One opener:** a Menu has either one Trigger or one area; a second fails. An area under an `ogMenuSub` fails.
+
+The area gets no role, `tabindex`, ID or ARIA. Name Content with `aria-label`, since there's no Trigger to name it. A context menu is invisible to keyboard and screen-reader users unless you tell them it exists, so offer the same actions elsewhere too, such as in a toolbar or a row's "⋯" menu.
+
 ## Items that come and go
 
 Content stays mounted while the menu is closed, so its items are registered before it opens. Items inside `@for`, `@if` or `@defer` register once Angular has set their inputs and unregister when they're destroyed; an item that isn't mounted, or that is in a `@defer` block that hasn't hydrated yet, can't be reached. While a menu opened from the Trigger has no item that takes focus yet, Content itself holds focus (`tabindex="-1"`), and the first item to arrive takes it, unless focus has moved anywhere but the Trigger or the menu meanwhile, even if it came back. For a heavy menu, render the items only while it's open, with `@if (content.state.open())` on a `#content="ogMenuContent"` reference.
@@ -249,10 +284,10 @@ See [How the primitives fit together](../README.md#how-the-primitives-fit-togeth
 
 ## Server rendering and hydration
 
-Server HTML has the menu closed: the Trigger's `aria-haspopup`, `aria-expanded="false"` and `aria-controls`, Content's `role`, `tabindex` and `aria-labelledby`, and the items' roles, `tabindex="-1"`, disabled attributes and, for checkbox and radio items, `aria-checked` and `data-checked` from your values; submenus are closed, their sub-triggers with `aria-haspopup`, `aria-expanded="false"` and `aria-controls`. Hydration keeps the nodes and IDs. A click on the Trigger replayed after incremental hydration opens the menu once on its first item, and a click on a sub-trigger after hydration opens its submenu. Keyboard interaction before hydration isn't promised.
+Server HTML has the menu closed: the Trigger's `aria-haspopup`, `aria-expanded="false"` and `aria-controls`, Content's `role`, `tabindex` and `aria-labelledby`, and the items' roles, `tabindex="-1"`, disabled attributes and, for checkbox and radio items, `aria-checked` and `data-checked` from your values; submenus are closed, their sub-triggers with `aria-haspopup`, `aria-expanded="false"` and `aria-controls`. Hydration keeps the nodes and IDs. A click on the Trigger replayed after incremental hydration opens the menu once on its first item, and a click on a sub-trigger after hydration opens its submenu. Keyboard interaction before hydration isn't promised. A context-menu area renders nothing of its own; a right-click before it hydrates shows the browser's menu, and the next one after hydration opens yours.
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
 ## Not included
 
-No mixed checkbox state, no `disabled` on a radio group, no context menu, press-drag-release, shortcut or indicator parts, `closeOnSelect`, `loop` or `modal` options, and no disabled links.
+No mixed checkbox state, no `disabled` on a radio group, no press-drag-release, shortcut or indicator parts, `closeOnSelect`, `loop` or `modal` options, and no disabled links. A context menu has no `open(point)` API, doesn't move in place when invoked again, and has no pen long-press or configurable delay.

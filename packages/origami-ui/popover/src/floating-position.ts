@@ -8,7 +8,7 @@ import {
   shift,
   size,
 } from "@floating-ui/dom";
-import type { Middleware, Placement, Side } from "@floating-ui/dom";
+import type { Middleware, Placement, Side, VirtualElement } from "@floating-ui/dom";
 
 export interface PositionConfiguration {
   readonly id: string;
@@ -61,7 +61,7 @@ export interface PositionResolution {
  * the coordinates resolve.
  */
 export function positionContent(
-  reference: HTMLElement,
+  reference: HTMLElement | VirtualElement,
   content: HTMLElement,
   configuration: PositionConfiguration,
   axes: PositionAxes,
@@ -301,7 +301,7 @@ export function positionContent(
  * nothing; the placement that follows writes the final values in the same READ.
  */
 async function inlineSideFits(
-  reference: HTMLElement,
+  reference: HTMLElement | VirtualElement,
   content: HTMLElement,
   first: { readonly side: Side; readonly placement: Placement },
   second: { readonly side: Side; readonly placement: Placement },

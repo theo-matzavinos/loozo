@@ -12,6 +12,7 @@ import {
 import type { Signal } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { autoUpdate } from "@floating-ui/dom";
+import type { VirtualElement } from "@floating-ui/dom";
 import type {
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
@@ -40,10 +41,19 @@ export type ɵOrigamiFloatingContent = {
   readonly presentation: ɵOrigamiPresencePresentation;
 };
 
+/** @internal A viewport point in CSS pixels, from a context-menu gesture. */
+export type ɵOrigamiFloatingPoint = { readonly x: number; readonly y: number };
+
 /** @internal The registered parts a floating presentation needs, compared by identity. */
 export type ɵOrigamiFloatingParts = {
   /** Positioning reference: Popover's Anchor, Tooltip's Trigger. */
   readonly reference: HTMLElement | null;
+  /**
+   * A point anchor's viewport point, absent or null otherwise: Content is placed against a
+   * zero-size rectangle there, while the reference still supplies the axes and the scroll and
+   * layout context.
+   */
+  readonly point?: ɵOrigamiFloatingPoint | null;
   readonly content: ɵOrigamiFloatingContent | null;
   /** Every part the owner requires is registered (Popover also requires its Trigger). */
   readonly complete: boolean;
@@ -82,6 +92,8 @@ type Attempt = {
 type Activation = {
   readonly parts: ɵOrigamiFloatingParts;
   readonly reference: HTMLElement;
+  /** What Floating UI positions against: the reference, or a point anchor's zero-size rectangle. */
+  readonly geometry: HTMLElement | VirtualElement;
   readonly content: ɵOrigamiFloatingContent;
   order: number;
   revealed: boolean;
@@ -112,6 +124,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   readonly #children = signal<ReadonlySet<ɵOrigamiPresentationChild>>(new Set());
   readonly #participating = signal(false);
   readonly #ready = signal(false);
+  readonly #nativeClose = signal<object | null>(null);
   readonly #pulse = signal(0);
   // Set once by nested Menu Content's construction; false for every other presentation.
   readonly #blockFallback = signal(false);
@@ -158,6 +171,13 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       blockFallback: this.#blockFallback(),
     };
   });
+
+  /**
+   * A new object each time a closed native `toggle` of the registered Content is observed outside
+   * Floating's own show and hide calls: the native presentation has ended, after any exit. Null
+   * until the first.
+   */
+  readonly nativeClose: Signal<object | null> = this.#nativeClose.asReadonly();
 
   constructor(host: ɵOrigamiFloatingHost) {
     this.#host = host;
@@ -295,6 +315,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
     // does not describe current intent, nor necessarily the activation that queued it.
     if (!element.matches(":popover-open") && !this.#hiding && this.#showing === null) {
       this.#releaseActivation();
+      this.#nativeClose.set({});
     }
 
     this.schedule();
@@ -500,9 +521,13 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
         }
 
         this.#lastAttempt = attempt;
+
+        const reference = parts.reference!;
+
         activation = {
           parts,
-          reference: parts.reference!,
+          reference,
+          geometry: pointGeometry(reference, parts.point ?? null),
           content,
           order: -1,
           revealed: false,
@@ -694,7 +719,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       }
 
       this.#stopTracking = autoUpdate(
-        activation.reference,
+        activation.geometry,
         activation.content.element,
         () => this.#requestPosition(),
         {
@@ -730,7 +755,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       }
 
       computation = positionContent(
-        activation.reference,
+        activation.geometry,
         content.element,
         configuration,
         axes,
@@ -923,4 +948,23 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       this.#hide(activation);
     }
   }
+}
+
+/**
+ * The reference itself, or with a point a zero-size rectangle at that viewport point, which stays
+ * there while the page scrolls; `contextElement` keeps the reference's scroll ancestors and layout
+ * tracked.
+ */
+function pointGeometry(
+  reference: HTMLElement,
+  point: ɵOrigamiFloatingPoint | null,
+): HTMLElement | VirtualElement {
+  if (point === null) {
+    return reference;
+  }
+
+  return {
+    getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0),
+    contextElement: reference,
+  };
 }

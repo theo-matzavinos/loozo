@@ -6,6 +6,7 @@ export {
 } from "./popover";
 export { OrigamiPopoverTrigger, OrigamiPopoverTriggerOptions } from "./popover-trigger";
 export { OrigamiPopoverAnchor, OrigamiPopoverAnchorOptions } from "./popover-anchor";
+export { ɵOrigamiPopoverPointAnchor, ɵOrigamiPopoverPointOwner } from "./popover-point-anchor";
 export {
   OrigamiPopoverContent,
   OrigamiPopoverContentOptions,
@@ -18,4 +19,5 @@ export type {
   ɵOrigamiFloatingContent,
   ɵOrigamiFloatingHost,
   ɵOrigamiFloatingParts,
+  ɵOrigamiFloatingPoint,
 } from "./floating";

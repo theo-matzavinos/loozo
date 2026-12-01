@@ -252,6 +252,16 @@ export const routes: Routes = [
     loadComponent: () => import("./fixtures/menubar.js").then((module) => module.MenubarFixture),
   },
   {
+    path: "context-menu",
+    loadComponent: () =>
+      import("./fixtures/context-menu.js").then((module) => module.ContextMenuFixture),
+  },
+  {
+    path: "context-menu-split",
+    loadComponent: () =>
+      import("./fixtures/context-menu-split.js").then((module) => module.ContextMenuSplitFixture),
+  },
+  {
     path: "menubar-split",
     loadComponent: () =>
       import("./fixtures/menubar-split.js").then((module) => module.MenubarSplitFixture),

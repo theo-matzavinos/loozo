@@ -47,7 +47,7 @@ export class ɵOrigamiMenuRoot {
 
   /** Whether the registered Trigger has focus now: the focused element itself, inside open shadow roots too. */
   triggerFocused(): boolean {
-    const trigger = this.#menu.triggerElement();
+    const trigger = this.#menu.openerElement();
 
     return trigger !== null && ɵdeepActiveElement(this.#document) === trigger;
   }
