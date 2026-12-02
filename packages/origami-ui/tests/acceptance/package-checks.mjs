@@ -74,6 +74,7 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
     ["accordion", "ɵOrigamiAccordionRoot"],
     ["toggle-group", "ɵOrigamiToggleGroupRoot"],
     ["radio-group", "ɵOrigamiRadioGroupRoot"],
+    ["tree", "ɵOrigamiTreeRoot"],
     ["toolbar", "ɵOrigamiToolbarControl"],
     ["popover", "ɵOrigamiPopoverPointAnchor"],
     ["popover", "ɵOrigamiPopoverElementAnchor"],

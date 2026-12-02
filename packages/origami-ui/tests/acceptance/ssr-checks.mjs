@@ -24,6 +24,7 @@ const fixtures = [
   "rating-deferred",
   "hover-card-server",
   "hover-card-deferred",
+  "tree-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -686,5 +687,140 @@ for (const [hydration, providers, component, selector] of hoverCardRenders) {
   assert.ok(card.html.includes('data-testid="replay-inside"'), `${hydration}: Content's children`);
   console.log(
     `HC1 HC27 ${hydration}: closed Content with popover="manual", its ID, inert and children; data-present only when open; the Trigger binds nothing; zero ErrorHandler calls.`,
+  );
+}
+
+// TR1: with the consumers' eager and incremental hydration providers, in development mode, where
+// Angular checks for NG0100: every Tree root's server HTML carries `role="tree"`, every item its
+// role, level and selection, branches alone `aria-expanded`, collapsed Groups `hidden`, and each
+// root exactly one tab stop: the first visible enabled selected item, else the first visible
+// enabled item, also over Groups declared in a later child component and items of a nested tree.
+const { TreeDeferred } = await fixture("tree-deferred");
+const { TreeFixture } = await fixture("tree");
+const treeHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    TreeFixture,
+    "acceptance-tree-fixture",
+  ],
+  ["incremental", () => [provideClientHydration()], TreeDeferred, "acceptance-tree-deferred"],
+];
+const treeRoots = [
+  "files",
+  "multi",
+  "fallback",
+  "reveal",
+  "lazy",
+  "animated",
+  "nested-outer",
+  "nested-inner",
+  "field-single",
+  "field-multiple",
+  "replaced",
+  "form-tree",
+  "children",
+  "locked-multi",
+  "siblings",
+  "search",
+];
+const treeStops = [
+  "report",
+  "fruits",
+  "closed",
+  "outer",
+  "remote",
+  "anim-selected",
+  "nested-host",
+  "inner-a",
+  "inbox",
+  "work",
+  "r-leaf",
+  "form-red",
+  "child-open",
+  "lm-a",
+  "s-a",
+  "t-toggle",
+];
+
+for (const [hydration, providers, component, selector] of treeHydrations) {
+  const tree = await render(component, selector, [], providers);
+
+  assert.deepEqual(tree.errors, [], `${hydration}: no ErrorHandler call`);
+
+  for (const id of treeRoots) {
+    assert.equal(attributesOf(tree.html, id).get("role"), "tree", `${hydration} ${id} role`);
+  }
+
+  assert.equal(attributesOf(tree.html, "multi").get("aria-multiselectable"), "true");
+  assert.equal(attributesOf(tree.html, "files").has("aria-multiselectable"), false);
+
+  const items = [...tree.html.matchAll(/<[a-z]+\b[^>]*role="treeitem"[^>]*>/g)];
+  const stops = [];
+
+  for (const [tag] of items) {
+    assert.match(tag, /aria-level="\d"/, `${hydration} every item has a level: ${tag}`);
+    assert.match(tag, /aria-selected="(?:true|false)"/, `${hydration} every item: ${tag}`);
+    assert.match(tag, /tabindex="(?:0|-1)"/, `${hydration} every item has a tabindex: ${tag}`);
+
+    if (tag.includes('tabindex="0"')) {
+      stops.push(tag.match(/data-testid="([^"]*)"/)?.[1]);
+    }
+  }
+
+  const byName = (left, right) => left.localeCompare(right);
+
+  // The remount, order and throwing trees sit in their own `@defer (hydrate on interaction)` blocks, whose content the
+  // server renders only with incremental hydration; eager renders its placeholder.
+  const expectedStops = [...treeStops];
+
+  if (hydration === "incremental") {
+    expectedStops.push("rm-branch", "o-a", "t-a");
+  }
+
+  assert.deepEqual(
+    stops.sort(byName),
+    expectedStops.sort(byName),
+    `${hydration}: one stop per root`,
+  );
+
+  const levels = { projects: "1", report: "2", "zebra-notes": "3", old: "2", "inner-a": "1" };
+
+  for (const [id, level] of Object.entries(levels)) {
+    assert.equal(attributesOf(tree.html, id).get("aria-level"), level, `${hydration} ${id}`);
+  }
+
+  for (const [id, expanded] of [
+    ["projects", "true"],
+    ["drafts", "false"],
+    ["archive", "false"],
+    ["child-open", "true"],
+    ["child-closed", "false"],
+    ["child-lazy", "false"],
+    ["remote", "false"],
+  ]) {
+    assert.equal(attributesOf(tree.html, id).get("aria-expanded"), expanded, `${hydration} ${id}`);
+  }
+
+  for (const id of ["report", "zebra-desk", "child-open-file", "inner-a"]) {
+    assert.equal(attributesOf(tree.html, id).has("aria-expanded"), false, `${hydration} ${id}`);
+  }
+
+  for (const id of ["drafts-group", "archive-group", "child-closed-group", "child-lazy-group"]) {
+    assert.equal(attributesOf(tree.html, id).get("hidden"), "", `${hydration} ${id} hidden`);
+  }
+
+  for (const id of ["projects-group", "child-open-group"]) {
+    assert.equal(attributesOf(tree.html, id).has("hidden"), false, `${hydration} ${id} shown`);
+  }
+
+  assert.equal(attributesOf(tree.html, "report").get("aria-selected"), "true");
+  assert.equal(attributesOf(tree.html, "report").get("data-selected"), "");
+  assert.equal(attributesOf(tree.html, "locked-toggle").get("disabled"), "");
+  assert.equal(attributesOf(tree.html, "locked-b").get("aria-disabled"), "true");
+  assert.equal(attributesOf(tree.html, "field-single").get("aria-required"), "true");
+  assert.doesNotMatch(tree.html, /data-testid="child-lazy-file"/, `${hydration}: lazy unrendered`);
+  console.log(
+    `TR1 ${hydration}: server trees carry roles, levels, selection, branch expansion and hidden Groups, one tab stop per root, also over child-component Groups and a nested tree; zero ErrorHandler calls.`,
   );
 }

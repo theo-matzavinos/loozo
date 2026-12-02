@@ -48,6 +48,7 @@ export const directButtonParts = new Set([
   "OrigamiToastClose",
   "OrigamiToggle",
   "OrigamiToolbarItem",
+  "OrigamiTreeItemToggle",
 ]);
 
 // Directives that reach OrigamiButton through another Button part: the composed part on that path,
@@ -197,6 +198,10 @@ const directPartFixes = new Map([
   [
     "OrigamiRatingItem",
     "Add this condition to OrigamiRatingOptions.disabled, which the OrigamiButtonOptions OrigamiRatingItem provides (through RatingContext.disabled), its roving registration and RatingContext's write guard all read, instead of binding {{attribute}}. A per-item disabled is outside the contract (SPEC section 47).",
+  ],
+  [
+    "OrigamiTreeItemToggle",
+    "Add this condition to its item's OrigamiTreeItemOptions.disabled, which the OrigamiButtonOptions OrigamiTreeItemToggle provides (through TreeItemContext.disabled), the item's roving registration and TreeContext.toggle's guard all read, instead of binding {{attribute}}. A per-Toggle disabled is outside the contract (SPEC section 49).",
   ],
   [
     "OrigamiSortButton",

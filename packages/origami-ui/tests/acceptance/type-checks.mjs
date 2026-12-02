@@ -156,6 +156,7 @@ import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, ty
 import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@loozo/origami-ui/password-field';
 import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
 import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
+import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -959,6 +960,36 @@ const ratingDisabled: boolean = ratingState.disabled();
 void ratingValue;
 void ratingPreview;
 void ratingDisabled;
+// Positive: whole Tree factories with plain and computed policy; values are strings.
+OrigamiTreeSingleOptions.provideFactory(() => ({value: signal<string | null>(null), expanded: signal<readonly string[]>([]), disabled: signal(false)}));
+OrigamiTreeMultipleOptions.provideFactory(() => ({value: model<readonly string[]>([]), expanded: signal<readonly string[]>(['a']), disabled: computed(() => false)}));
+OrigamiTreeItemOptions.provideFactory(() => ({value: computed(() => 'docs'), disabled: signal(false), focusableWhenDisabled: signal(false), label: signal<string | null>(null), hiding: signal<'hidden' | 'until-found'>('until-found')}));
+// @ts-expect-error a Tree factory must supply expanded [TS2741]
+OrigamiTreeSingleOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false)}));
+// @ts-expect-error a Tree's expansion is writable: items write it [TS2739]
+OrigamiTreeSingleOptions.provideFactory(() => ({value: signal<string | null>(null), expanded: computed<readonly string[]>(() => []), disabled: signal(false)}));
+// @ts-expect-error a Multiple value is an array [TS2322]
+OrigamiTreeMultipleOptions.provideFactory(() => ({value: signal<string | null>(null), expanded: signal<readonly string[]>([]), disabled: signal(false)}));
+// @ts-expect-error a Tree item factory must supply hiding [TS2741]
+OrigamiTreeItemOptions.provideFactory(() => ({value: computed(() => 'docs'), disabled: signal(false), focusableWhenDisabled: signal(false), label: signal<string | null>(null)}));
+// @ts-expect-error a Tree item value is a string [TS2322]
+OrigamiTreeItemOptions.provideFactory(() => ({value: signal(3), disabled: signal(false), focusableWhenDisabled: signal(false), label: signal<string | null>(null), hiding: signal<'hidden' | 'until-found'>('hidden')}));
+declare const treeState: OrigamiTreeState;
+declare const treeItemState: OrigamiTreeItemState;
+// @ts-expect-error Tree State expanded is readonly [TS2339]
+treeState.expanded.set([]);
+// @ts-expect-error Tree item State expanded is readonly [TS2339]
+treeItemState.expanded.set(true);
+const treeExpanded: readonly string[] = treeState.expanded();
+const treeDisabled: boolean = treeState.disabled();
+const treeItemLevel: number = treeItemState.level();
+const treeItemBranch: boolean = treeItemState.branch();
+const treeItemSelected: boolean = treeItemState.selected();
+void treeExpanded;
+void treeDisabled;
+void treeItemLevel;
+void treeItemBranch;
+void treeItemSelected;
 void passwordVisible;
 void passwordDisabled;
 // Positive: whole Hover card factories, with a plain writable open and plain delays.
@@ -1536,6 +1567,23 @@ abstract class AbstractHoverCard {
   abstract readonly openDelay: Signal<number>;
   abstract readonly closeDelay: Signal<number>;
 }
+abstract class AbstractTreeSingle {
+  abstract readonly value: WritableSignal<string | null>;
+  abstract readonly expanded: WritableSignal<readonly string[]>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractTreeMultiple {
+  abstract readonly value: WritableSignal<readonly string[]>;
+  abstract readonly expanded: WritableSignal<readonly string[]>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractTreeItem {
+  abstract readonly value: Signal<string>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly focusableWhenDisabled: Signal<boolean>;
+  abstract readonly label: Signal<string | null>;
+  abstract readonly hiding: Signal<'hidden' | 'until-found'>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1687,6 +1735,9 @@ export const providers: Provider[] = [
   OrigamiRatingOptions.provideExisting(() => AbstractRating),
   OrigamiRatingItemOptions.provideExisting(() => AbstractRatingItem),
   OrigamiHoverCardOptions.provideExisting(() => AbstractHoverCard),
+  OrigamiTreeSingleOptions.provideExisting(() => AbstractTreeSingle),
+  OrigamiTreeMultipleOptions.provideExisting(() => AbstractTreeMultiple),
+  OrigamiTreeItemOptions.provideExisting(() => AbstractTreeItem),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -2303,6 +2354,28 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   wrongOutput(value: string[]): void { void value; }
   observeState(state: OrigamiCheckboxGroupState): void { void state; }
   observeCheckbox(state: OrigamiCheckboxState): void { void state; }`,
+  },
+  tree: {
+    imports: `import { FormField, form, minLength, required } from "@angular/forms/signals";
+import { OrigamiTreeSingle, OrigamiTreeMultiple, OrigamiTreeItem, OrigamiTreeGroup, OrigamiTreeItemToggle, OrigamiTreeState, OrigamiTreeItemState } from "@loozo/origami-ui/tree";
+import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
+import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
+    directives:
+      "FormField, OrigamiTreeSingle, OrigamiTreeMultiple, OrigamiTreeItem, OrigamiTreeGroup, OrigamiTreeItemToggle, OrigamiField, OrigamiFieldLabel",
+    members: `
+  readonly selected = signal<string | null>(null);
+  readonly picks = signal<readonly string[]>([]);
+  readonly open = signal<readonly string[]>([]);
+  readonly maybe = signal<string | undefined>("docs");
+  readonly model = signal<{ folder: string | null; folders: string[]; name: string; count: number }>({ folder: null, folders: [], name: "", count: 0 });
+  readonly form = form(this.model, (path) => { required(path.folder); minLength(path.folders, 1); });
+  touched(): void {}
+  valueOutput(value: string | null): void { void value; }
+  picksOutput(value: readonly string[]): void { void value; }
+  wrongOutput(value: string[]): void { void value; }
+  observeState(state: OrigamiTreeState): void { void state; }
+  observeItem(state: OrigamiTreeItemState): void { void state; }
+  observeGroup(state: OrigamiPresenceState): void { void state; }`,
   },
   "checkbox-group-own-model": {
     imports: `import { booleanAttribute, inject, input, model } from "@angular/core";
@@ -3645,6 +3718,71 @@ const templates = [
       code: 2345,
       span: "errorsShown",
       message: /boolean.*not assignable to parameter of type 'number'/s,
+    },
+  },
+  {
+    name: "tree-positive",
+    family: "tree",
+    template: `<div ogField><span ogFieldLabel>Folder</span><ul ogTreeSingle #tree="ogTreeSingle" [formField]="form.folder" [(expanded)]="open" (touch)="touched()" (click)="tree.focus({ preventScroll: true }); observeState(tree.state)"><li ogTreeItem #item="ogTreeItem" value="docs" [disabled]="false" focusableWhenDisabled label="Docs" hiding="until-found" (click)="observeItem(item.state)"><button ogTreeItemToggle aria-label="Toggle Docs"></button>Docs<ul ogTreeGroup #group="ogTreeGroup" (click)="observeGroup(group.state)"><li ogTreeItem value="docs/readme">README</li></ul></li></ul></div><ul ogTreeSingle [(value)]="selected" disabled (valueChange)="valueOutput($event)"></ul><ul ogTreeMultiple [formField]="form.folders"></ul><ul ogTreeMultiple [(value)]="picks" (valueChange)="picksOutput($event)"></ul>`,
+  },
+  {
+    name: "tree-item-value-missing",
+    family: "tree",
+    template: `<ul ogTreeSingle><li ogTreeItem>Docs</li></ul>`,
+    expected: {
+      code: -998008,
+      span: "li",
+      message: /Required input 'value' from directive OrigamiTreeItem must be specified/,
+    },
+  },
+  {
+    name: "tree-item-value-undefined",
+    family: "tree",
+    template: `<ul ogTreeSingle><li ogTreeItem [value]="maybe()">Docs</li></ul>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /undefined.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "tree-single-form-model-number",
+    family: "tree",
+    template: `<ul ogTreeSingle [formField]="form.count"></ul>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /number.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "tree-multiple-form-model-string",
+    family: "tree",
+    template: `<ul ogTreeMultiple [formField]="form.name"></ul>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'string' is not assignable to type 'readonly string\[\]'/,
+    },
+  },
+  {
+    name: "tree-multiple-output",
+    family: "tree",
+    template: `<ul ogTreeMultiple (valueChange)="wrongOutput($event)"></ul>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'readonly string\[\]' is not assignable to parameter of type 'string\[\]'/,
+    },
+  },
+  {
+    name: "tree-toggle-no-button-inputs",
+    family: "tree",
+    template: `<ul ogTreeSingle><li ogTreeItem value="docs"><button ogTreeItemToggle [focusableWhenDisabled]="true"></button></li></ul>`,
+    expected: {
+      code: -998002,
+      span: '[focusableWhenDisabled]="true"',
+      message: /Can't bind to 'focusableWhenDisabled' since it isn't a known property of 'button'/,
     },
   },
   {

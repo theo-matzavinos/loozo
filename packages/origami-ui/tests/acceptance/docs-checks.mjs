@@ -82,6 +82,7 @@ for (const directory of [
   "password-field/src",
   "rating/src",
   "hover-card/src",
+  "tree/src",
 ]) {
   await collect(directory);
 }
@@ -397,6 +398,17 @@ const directiveDefaults = {
   "OrigamiRating.disabled": ["false", /\bfalse\b/i],
   "OrigamiRating.clearable": ["false", /\bfalse\b/i],
   "OrigamiRatingItem.value": ["required", /required/i],
+  "OrigamiTreeSingle.value": ["null", /\bnull\b/i],
+  "OrigamiTreeSingle.expanded": ["empty", /empty/i],
+  "OrigamiTreeSingle.disabled": ["false", /\bfalse\b/i],
+  "OrigamiTreeMultiple.value": ["empty", /empty/i],
+  "OrigamiTreeMultiple.expanded": ["empty", /empty/i],
+  "OrigamiTreeMultiple.disabled": ["false", /\bfalse\b/i],
+  "OrigamiTreeItem.value": ["required", /required/i],
+  "OrigamiTreeItem.disabled": ["false", /\bfalse\b/i],
+  "OrigamiTreeItem.focusableWhenDisabled": ["false", /\bfalse\b/i],
+  "OrigamiTreeItem.label": ["null", /\bnull\b/i],
+  "OrigamiTreeItem.hiding": ["hidden", /\bhidden\b/i],
   "OrigamiQueryField.query": ["empty string", /""|empty/i],
   "OrigamiQueryField.analysis": ["null", /\bnull\b/i],
   "OrigamiQueryField.disabled": ["false", /\bfalse\b/i],
