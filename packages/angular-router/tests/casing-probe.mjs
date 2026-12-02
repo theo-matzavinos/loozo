@@ -6,12 +6,14 @@
 import chokidar from "chokidar";
 import { mkdtemp, mkdir, readdir, rename, rm, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const output = resolve(process.argv[2] ?? "casing-probe.json");
 const repeats = Number(process.argv[3] ?? 3);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const trials = [];
+
+await mkdir(dirname(output), { recursive: true });
 
 async function files(directory, name) {
   await mkdir(directory, { recursive: true });
@@ -57,6 +59,7 @@ async function trial(kind, delay, upper) {
   await writeFile(join(routes, "children.generated.ts"), `// v1 ${from}\n`);
   await wait(delay);
 
+  const watchedBefore = watcher.getWatched();
   const renameAt = at();
   const attempts = [];
 
@@ -79,6 +82,9 @@ async function trial(kind, delay, upper) {
   const listing = await readdir(routes);
 
   await wait(3000);
+
+  const watchedAfter = watcher.getWatched();
+
   await watcher.close();
 
   const relative = events.map(([time, ...rest]) => [time - renameAt, ...rest]);
@@ -94,11 +100,14 @@ async function trial(kind, delay, upper) {
     listing,
     sawNew: seen(to),
     sawOld: seen(from),
+    renamed: attempts.at(-1)?.[1] === "ok" && listing.includes(to),
     events: relative,
-    watched: undefined,
+    watchedBefore,
+    watchedAfter,
   };
 
   trials.push(result);
+  await writeFile(output, JSON.stringify({ trials }, null, 2));
   await rm(root, { recursive: true, force: true }).catch(() => undefined);
 
   return result;
@@ -110,13 +119,13 @@ for (let repeat = 0; repeat < repeats; repeat++) {
       const result = await trial(kind, delay, repeat % 2 === 0);
 
       console.log(
-        `${kind} delay=${delay} ${result.from}->${result.to} attempts=${JSON.stringify(result.attempts)} sawNew=${result.sawNew} sawOld=${result.sawOld} events=${result.events.length}`,
+        `${kind} delay=${delay} ${result.from}->${result.to} attempts=${JSON.stringify(result.attempts)} renamed=${result.renamed} sawNew=${result.sawNew} sawOld=${result.sawOld} events=${result.events.length}`,
       );
     }
   }
 }
 
-const missed = trials.filter((result) => !result.sawNew);
+const missed = trials.filter((result) => result.renamed && !result.sawNew);
 
 await writeFile(output, JSON.stringify({ missed: missed.length, trials }, null, 2));
 console.log(`missed ${missed.length} of ${trials.length}`);

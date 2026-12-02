@@ -43,6 +43,8 @@ const traceOn = process.env["LOOZO_SERVE_TRACE"] === "1";
 const traceRecords: unknown[][] = ((globalThis as Record<string, unknown>)["__loozoServeTrace"] ??=
   []) as unknown[][];
 
+let tracePass = 0;
+
 function trace(...parts: unknown[]): void {
   if (traceOn) {
     traceRecords.push([Date.now(), ...parts]);
@@ -273,16 +275,16 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
 
         configWatch.refresh();
         regeneration = "running";
-        trace("pass-start");
+        trace("pass-start", ++tracePass);
         pass = regenerate().then(
           (words) => {
-            trace("pass-end", "ok");
+            trace("pass-end", tracePass, "ok");
             succeeded = true;
             lastRefusal = undefined;
             compareTable(words);
           },
           (error) => {
-            trace("pass-end", "failed", message(error));
+            trace("pass-end", tracePass, "failed", message(error));
             succeeded = false;
 
             if (error instanceof GenerationLockedError) {
@@ -440,7 +442,10 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
           configFile,
           manifest: resolve(application, "package.json"),
           catalogs,
-          changed: schedule,
+          changed: () => {
+            trace("config-schedule");
+            schedule();
+          },
         });
         releases.push(async () => configWatch.close());
 
@@ -466,7 +471,9 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
             trace("raw", event, path, (details as { watchedPath?: string } | undefined)?.watchedPath),
           );
           watcher.on("error", (error) => trace("watcher-error", String(error)));
-          watcher.once("ready", () => trace("ready"));
+          watcher.once("ready", () =>
+            trace("ready", { usePolling: watcher.options.usePolling, atomic: watcher.options.atomic }),
+          );
         }
 
         watcher.on("all", (event, path) => {
@@ -491,15 +498,20 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
           configWatch.refresh();
           regeneration = "running";
 
+          trace("initial-start");
+
           const initial = regenerate();
 
           pass = initial;
 
           try {
             words = await initial;
+            trace("initial-end", "ok");
 
             break;
           } catch (error) {
+            trace("initial-end", "failed", message(error));
+
             if (error instanceof GenerationLockedError) {
               if (stopped) {
                 return;

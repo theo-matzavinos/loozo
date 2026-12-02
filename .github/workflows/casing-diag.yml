@@ -41,9 +41,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       LOOZO_SERVE_TRACE: "1"
+      CASING_REPEATS: "10"
     defaults:
       run:
         shell: bash
@@ -74,9 +75,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       LOOZO_SERVE_TRACE: "1"
+      CASING_REPEATS: "10"
     defaults:
       run:
         shell: bash
@@ -90,10 +92,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
-      - run: |
-          for run in 1 2 3; do
-            CASING_TRACE_DIR="$RUNNER_TEMP/casing" node --test --experimental-test-module-mocks --test-name-pattern "case-only route directory rename" tests/builders.test.mjs || echo "run $run failed"
-          done
+      # The whole builders file, unfiltered: the casing test runs after the tests that shape its
+      # fixture, as in the regular suite.
+      - run: CASING_TRACE_DIR="$RUNNER_TEMP/casing" node --test --experimental-test-module-mocks tests/builders.test.mjs
       - if: always()
         uses: actions/upload-artifact@v7
         with:

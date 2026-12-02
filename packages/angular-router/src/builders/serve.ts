@@ -37,6 +37,8 @@ const traceOn = process.env["LOOZO_SERVE_TRACE"] === "1";
 const traceRecords: unknown[][] = ((globalThis as Record<string, unknown>)["__loozoServeTrace"] ??=
   []) as unknown[][];
 
+let tracePass = 0;
+
 function trace(...parts: unknown[]): void {
   if (traceOn) {
     traceRecords.push([Date.now(), ...parts]);
@@ -167,15 +169,15 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
       function startPass(): void {
         configWatch.refresh();
         regeneration = "running";
-        trace("pass-start");
+        trace("pass-start", ++tracePass);
         pass = regenerate().then(
           (words) => {
-            trace("pass-end", "ok", [...written.keys()].filter((file) => /items|todos/i.test(file)));
+            trace("pass-end", tracePass, "ok", [...written.keys()].filter((file) => /items|todos/i.test(file)));
             succeeded = true;
             compareTable(words);
           },
           (error) => {
-            trace("pass-end", "failed", message(error));
+            trace("pass-end", tracePass, "failed", message(error));
             succeeded = false;
             context.logger.error(message(error));
           },
@@ -379,7 +381,10 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
           configFile,
           manifest: resolve(context.workspaceRoot, "package.json"),
           catalogs,
-          changed: schedule,
+          changed: () => {
+            trace("config-schedule");
+            schedule();
+          },
         });
         releases.push(async () => configWatch.close());
 
@@ -405,7 +410,9 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
             trace("raw", event, path, (details as { watchedPath?: string } | undefined)?.watchedPath),
           );
           watcher.on("error", (error) => trace("watcher-error", String(error)));
-          watcher.once("ready", () => trace("ready"));
+          watcher.once("ready", () =>
+            trace("ready", { usePolling: watcher.options.usePolling, atomic: watcher.options.atomic }),
+          );
         }
 
         watcher.on("all", (event, path) => {
@@ -427,6 +434,8 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         configWatch.refresh();
         regeneration = "running";
 
+        trace("initial-start");
+
         const initial = regenerate();
         let words: LocaleWords | undefined;
 
@@ -434,7 +443,9 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
 
         try {
           words = await initial;
+          trace("initial-end", "ok");
         } catch (error) {
+          trace("initial-end", "failed", message(error));
           // The dev server never starts on a failed initial generation; report it as a build failure.
           context.logger.error(message(error));
           await stop();

@@ -1510,90 +1510,136 @@ try {
     async () => (await served())?.includes('path: "Items"'),
     "Native server did not consume the cased route",
   );
-  // TEMPORARY casing diagnostics (strip before sign-off).
-  const casing = { attempts: [], stages: [] };
+  // TEMPORARY casing diagnostics (strip before sign-off). The trace is serve's whole timeline;
+  // the test adds its own markers to it. Nothing is read between the readiness gate and the move.
   const casingTrace = (globalThis.__loozoServeTrace ??= []);
-  const casingTraceStart = casingTrace.length;
+  const casing = { iterations: [] };
+  const mark = (...parts) => casingTrace.push([Date.now(), "test", ...parts]);
   const watchedEntries = () =>
     Object.fromEntries(
       Object.entries(globalThis.__loozoServeWatcher?.getWatched() ?? {}).filter(([dir]) =>
-        /routes/i.test(dir),
+        /routes[\\/]?$|items$/i.test(dir),
       ),
     );
-  const casingState = async (stage) => {
-    let listing;
+  const casingState = async () => ({
+    at: Date.now(),
+    listing: await readdir(join(fixture, "src/routes")).catch(String),
+    route: await read("src/routes/items/route.ts").catch(String),
+    children: (await read(rootChildren).catch(String)).match(/path: "[Ii]tems"/g),
+    watched: watchedEntries(),
+  });
+  const writeCasing = async () => {
+    try {
+      await writeFile(
+        join(evidence, "casing-trace.json"),
+        JSON.stringify({ ...casing, trace: casingTrace, logs: logs.slice(-60) }, null, 2),
+      );
+    } catch (error) {
+      console.error("casing trace not written", error);
+    }
+  };
+
+  // One case-only move under the running server: the verdicts of disk publication and of the
+  // served bundle, separately; on a timeout, the state, then a recovery probe (an edit outside
+  // the moved directory) and the state after the pass that probe's event started.
+  async function casingMove(from, to, index) {
+    const iteration = { index, from, to, watchedBefore: watchedEntries(), attempts: [] };
+
+    casing.iterations.push(iteration);
+    mark("rename-start", index, from, to);
 
     try {
-      listing = await readdir(join(fixture, "src/routes"));
+      await renameSettled(join(fixture, "src/routes", from), join(fixture, "src/routes", to), iteration.attempts);
     } catch (error) {
-      listing = String(error);
+      mark("rename-failed", index, error?.code ?? String(error));
+      iteration.verdict = `rename failed: ${error?.code ?? error}`;
+      await writeCasing();
+      throw error;
     }
 
-    casing.stages.push({
-      stage,
-      at: Date.now(),
-      listing,
-      route: await read("src/routes/items/route.ts").catch(String),
-      children: (await read(rootChildren).catch(String)).match(/path: "[^"]*"/g),
-      watched: watchedEntries(),
-    });
-  };
-  const writeCasing = (result) =>
-    writeFile(
-      join(evidence, "casing-trace.json"),
-      JSON.stringify(
-        { result, ...casing, trace: casingTrace.slice(casingTraceStart), logs: logs.slice(-40) },
-        null,
-        2,
-      ),
-    );
+    mark("rename-ok", index);
 
-  await casingState("before-rename");
-  await renameSettled(
-    join(fixture, "src/routes/Items"),
-    join(fixture, "src/routes/items"),
-    casing.attempts,
-  );
-  await casingState("after-rename");
+    const moved = Date.now();
 
-  try {
-    await waitFor(
-      async () => (await read("src/routes/items/route.ts")).includes('defineRoute("items"'),
-      "Watcher did not synchronize a case-only rename",
-    );
-    await casingState("disk-published");
-    await waitFor(async () => {
-      const text = await served();
+    try {
+      await waitFor(
+        async () => (await read(`src/routes/${to}/route.ts`)).includes(`defineRoute("${to}"`),
+        "Watcher did not synchronize a case-only rename",
+      );
+      iteration.disk = Date.now() - moved;
+      await waitFor(async () => {
+        const text = await served();
 
-      return !!text?.includes('path: "items"') && !text.includes('path: "Items"');
-    }, "Native server did not consume a case-only rename");
-    await casingState("served");
-    await writeCasing("passed");
-  } catch (error) {
-    await casingState("timeout");
+        return !!text?.includes(`path: "${to}"`) && !text.includes(`path: "${from}"`);
+      }, "Native server did not consume a case-only rename");
+      iteration.served = Date.now() - moved;
+      iteration.verdict = "published";
+      iteration.after = await casingState();
+    } catch (error) {
+      iteration.verdict = `timeout: ${error.message}`;
+      iteration.atTimeout = await casingState();
 
-    // Recovery probe: an edit outside the renamed directory; does a pass republish the casing?
-    const probeMark = casingTrace.length;
-    const homePage = join(fixture, "src/routes/home/page.ts");
+      const homePage = join(fixture, "src/routes/home/page.ts");
+      const probeMark = casingTrace.length;
 
-    await writeFile(homePage, `${await readFile(homePage, "utf8")}\n`);
+      mark("probe-write", index);
+      await writeFile(homePage, `${await readFile(homePage, "utf8")}\n`);
 
-    const probeDeadline = Date.now() + 20_000;
+      // The pass started after this probe's own event was scheduled.
+      const probeDeadline = Date.now() + 20_000;
+      let pass;
 
-    while (
-      Date.now() < probeDeadline &&
-      !casingTrace.slice(probeMark).some((record) => record[1] === "pass-end")
-    ) {
-      await new Promise((done) => setTimeout(done, 100));
+      while (Date.now() < probeDeadline) {
+        const later = casingTrace.slice(probeMark);
+        const scheduled = later.findIndex(
+          (record) => record[1] === "schedule" && /home[\\/]page\.ts$/.test(record[3]),
+        );
+        const started =
+          scheduled >= 0 ? later.slice(scheduled).find((record) => record[1] === "pass-start") : undefined;
+
+        pass = started?.[2];
+
+        if (pass !== undefined && later.some((record) => record[1] === "pass-end" && record[2] === pass)) {
+          break;
+        }
+
+        await new Promise((done) => setTimeout(done, 100));
+      }
+
+      iteration.probePass = pass;
+      await new Promise((done) => setTimeout(done, 500));
+      iteration.afterProbe = await casingState();
+      await writeCasing();
+      throw error;
     }
-
-    await new Promise((done) => setTimeout(done, 500));
-    await casingState("after-probe-pass");
-    await writeCasing(`failed: ${error.message}`);
-    throw error;
   }
+
+  await casingMove("Items", "items", 0);
   await assertNoStaleCasing("Watcher republished a case-only rename under the new casing");
   await rendered("items", "cased");
+
+  // More samples under the same server, ending on "items" as the rest of the proof expects.
+  const repeats = Number(process.env.CASING_REPEATS ?? 0);
+  const misses = [];
+
+  for (let index = 1; index <= repeats * 2; index++) {
+    const [from, to] = index % 2 === 1 ? ["items", "Items"] : ["Items", "items"];
+
+    try {
+      await casingMove(from, to, index);
+    } catch (error) {
+      misses.push(`${index}: ${error.message}`);
+      // Leave the tree in the expected casing so later samples stay meaningful.
+      await waitFor(
+        async () => (await read(`src/routes/${to}/route.ts`)).includes(`defineRoute("${to}"`),
+        "Recovery probe did not republish either",
+      ).catch(() => undefined);
+    }
+  }
+
+  casing.misses = misses;
+  await writeCasing();
+  assert.deepEqual(misses, [], "Case-only rename repeats missed");
 
   const changedPage = await read("src/routes/changed/page.ts");
 
