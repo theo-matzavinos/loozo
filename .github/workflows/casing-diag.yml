@@ -9,6 +9,14 @@ on:
         description: Run the chokidar throttle probe too
         type: boolean
         default: false
+      chokidar6:
+        description: Run the router and Launch jobs with serve on chokidar 6 (tests/chokidar-6.patch)
+        type: boolean
+        default: false
+      proofs:
+        description: Run the router and Launch proof jobs
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -19,12 +27,12 @@ jobs:
   throttle:
     if: ${{ inputs.probe }}
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         chokidar: [5, 6]
-        load: [0, 150]
+        load: [50, 150]
     defaults:
       run:
         shell: bash
@@ -37,13 +45,17 @@ jobs:
           node-version-file: package.json
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Each arm names its build explicitly; the v5 arm is traced, its miss dumps chokidar's records.
       - run: |
-          if [ "${{ matrix.chokidar }}" = 6 ]; then
-            export CHOKIDAR_MODULE="$(ls -d ../../node_modules/.pnpm/chokidar@6.0.0/node_modules/chokidar)/index.js"
+          module="$(ls -d ../../node_modules/.pnpm/chokidar@${{ matrix.chokidar }}.0.0/node_modules/chokidar)"
+          if [ "${{ matrix.chokidar }}" = 5 ]; then
+            node tests/chokidar-trace-patch.mjs "$module"
+            export LOOZO_SERVE_TRACE=1
           fi
-          node tests/throttle-probe.mjs ${{ matrix.load }} 30 items mix
+          CHOKIDAR_MODULE="$module/index.js" node tests/throttle-probe.mjs ${{ matrix.load }} 12 items mix
 
   router:
+    if: ${{ inputs.proofs }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -64,8 +76,12 @@ jobs:
         with:
           node-version-file: package.json
           cache: pnpm
+      - if: ${{ inputs.chokidar6 }}
+        run: git apply packages/angular-router/tests/chokidar-6.patch
+        working-directory: .
       - run: pnpm install --frozen-lockfile
-      - run: node tests/chokidar-trace-patch.mjs "$(ls -d ../../node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar)"
+      - if: ${{ !inputs.chokidar6 }}
+        run: node tests/chokidar-trace-patch.mjs "$(ls -d ../../node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar)"
       - run: pnpm run build
       # The regular job's sequence: the Node tests first, then the filesystem proof.
       - run: pnpm test
@@ -82,6 +98,7 @@ jobs:
           if-no-files-found: ignore
 
   launch:
+    if: ${{ inputs.proofs }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -102,8 +119,12 @@ jobs:
         with:
           node-version-file: package.json
           cache: pnpm
+      - if: ${{ inputs.chokidar6 }}
+        run: git apply packages/angular-router/tests/chokidar-6.patch
+        working-directory: .
       - run: pnpm install --frozen-lockfile
-      - run: node ../angular-router/tests/chokidar-trace-patch.mjs "$(ls -d ../../node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar)"
+      - if: ${{ !inputs.chokidar6 }}
+        run: node ../angular-router/tests/chokidar-trace-patch.mjs "$(ls -d ../../node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar)"
       - run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
       # The whole builders file, unfiltered: the casing test runs after the tests that shape its
       # fixture, as in the regular suite.

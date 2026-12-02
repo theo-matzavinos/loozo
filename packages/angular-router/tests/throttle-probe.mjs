@@ -2,8 +2,10 @@
 // the parent's rescan, started by a write just before the rename, takes longer than its 1 s
 // readdir throttle? The libuv threadpool is kept busy with slow pbkdf2 jobs so every fs call
 // queues behind them, as a saturated pool of polling stats would. Each trial: fresh tree and
-// watcher, a write into the parent, a short delay, then the rename; a miss is a trial with no
-// event under the new name within 6 s.
+// watcher, a write into the parent, a short delay, then the rename. The watcher stays open until an
+// event under the new name arrives or OBSERVE_MS passes; a miss is a trial with none by then. Each
+// trial records phase timestamps and the event loop's worst lag, and with LOOZO_SERVE_TRACE=1 on a
+// patched chokidar 5 (chokidar-trace-patch.mjs), a miss prints chokidar's internal records.
 import { pbkdf2 } from "node:crypto";
 import { mkdtemp, mkdir, readdir, rename, rm, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,10 +18,11 @@ const chokidar = (
 ).default;
 
 const [, , loadArg = "0", trialsArg = "10", newNameArg = "items", delayArg = "20"] = process.argv;
-// Queued pbkdf2 jobs kept outstanding; each takes roughly `cost` ms of one pool thread.
 const load = Number(loadArg);
 const trialCount = Number(trialsArg);
+const observeMs = Number(process.env.OBSERVE_MS ?? 30_000);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const trace = () => (globalThis.__loozoServeTrace ??= []);
 let stopLoad = false;
 
 function job() {
@@ -34,9 +37,25 @@ for (let index = 0; index < load; index++) {
   job();
 }
 
+// The event loop's worst lag in each trial: whether timers, not only fs calls, ran late.
+let lagMax = 0;
+let lagLast = Date.now();
+const lagTimer = setInterval(() => {
+  const now = Date.now();
+
+  lagMax = Math.max(lagMax, now - lagLast - 100);
+  lagLast = now;
+}, 100);
+
 let missed = 0;
 
 for (let trial = 0; trial < trialCount; trial++) {
+  const phases = { start: Date.now() };
+  const mark = (name) => (phases[name] = Date.now());
+
+  lagMax = 0;
+  trace().length = 0;
+
   const root = await realpath(await mkdtemp(join(tmpdir(), "throttle-")));
   const routes = join(root, "routes");
 
@@ -45,44 +64,69 @@ for (let trial = 0; trial < trialCount; trial++) {
     await writeFile(join(routes, name, "page.ts"), `export default "${name}";\n`);
   }
 
+  mark("setup");
+
   const watcher = chokidar.watch([routes], { ignoreInitial: true, followSymlinks: false });
   const events = [];
+  let sawNew;
+  const sawNewPromise = new Promise((done) => (sawNew = done));
 
-  watcher.on("all", (event, path) => events.push([Date.now(), event, path.slice(root.length)]));
+  watcher.on("all", (event, path) => {
+    const relative = path.slice(root.length);
+
+    events.push([Date.now(), event, relative]);
+
+    if (phases.renamed && relative.split(/[\\/]/).includes(newNameArg)) {
+      sawNew();
+    }
+  });
   await new Promise((done) => watcher.once("ready", done));
+  mark("ready");
   await wait(300);
 
   // A pass's write into the parent starts its rescan; the rename follows shortly after.
   await writeFile(join(routes, "children.generated.ts"), `// ${trial}\n`);
+  mark("written");
   await wait(delayArg === "mix" ? [100, 200, 300, 400, 500, 600][trial % 6] : Number(delayArg));
-
-  const renamedAt = Date.now();
-
   await rename(join(routes, "Items"), join(routes, newNameArg));
-  await wait(6000);
+  mark("renamed");
 
-  const closedAt = Date.now();
-  const closed = await Promise.race([watcher.close().then(() => true), wait(10_000).then(() => false)]);
+  const saw = await Promise.race([sawNewPromise.then(() => true), wait(observeMs).then(() => false)]);
 
-  if (!closed || Date.now() - closedAt > 1000) {
-    console.log(`trial ${trial} close took ${Date.now() - closedAt} ms (settled: ${closed})`);
-  }
+  mark("observed");
 
-  const saw = events.some(
-    ([time, , path]) => time >= renamedAt && path.split(/[\\/]/).includes(newNameArg),
-  );
+  const closed = await Promise.race([watcher.close().then(() => true), wait(30_000).then(() => false)]);
+
+  mark("closed");
+
   const listing = await readdir(routes);
+
+  await rm(root, { recursive: true, force: true });
+  mark("cleaned");
 
   if (!saw) {
     missed++;
   }
 
+  const relativeTo = phases.renamed;
+  const phaseLine = Object.entries(phases)
+    .map(([name, time]) => `${name}=${time - relativeTo}`)
+    .join(" ");
+
   console.log(
-    `trial ${trial} load=${load} saw=${saw} listing-has-new=${listing.includes(newNameArg)} events=${JSON.stringify(events.map(([time, event, path]) => [time - renamedAt, event, path]))}`,
+    `trial ${trial} load=${load} saw=${saw} closed=${closed} lagMax=${lagMax} listing-has-new=${listing.includes(newNameArg)} phases[${phaseLine}] events=${JSON.stringify(events.map(([time, event, path]) => [time - relativeTo, event, path]))}`,
   );
-  await rm(root, { recursive: true, force: true });
+
+  if (!saw && trace().length > 0) {
+    const window = trace().filter(([time]) => time >= phases.written - 1000 && time <= phases.observed);
+
+    console.log(
+      `trial ${trial} chokidar-trace ${JSON.stringify(window.map(([time, ...rest]) => [time - relativeTo, ...rest.map((part) => (typeof part === "string" ? part.replace(root, "") : part))]))}`,
+    );
+  }
 }
 
 stopLoad = true;
-console.log(`missed ${missed} of ${trialCount} (load ${load})`);
+clearInterval(lagTimer);
+console.log(`missed ${missed} of ${trialCount} (load ${load}, observe ${observeMs} ms)`);
 process.exit(missed > 0 ? 1 : 0);
