@@ -719,171 +719,18 @@ await test("serve republishes a case-only route directory rename under the new c
   try {
     const served = await start("serve");
 
-    // TEMPORARY casing diagnostics (strip before sign-off). The trace is serve's whole timeline;
-    // the test adds its own markers to it. Nothing is read between the readiness gate and the move.
-    const casingTrace = (globalThis.__loozoServeTrace ??= []);
-    const casingTraceStart = casingTrace.length;
-    const casing = { iterations: [] };
-    const mark = (...parts) => casingTrace.push([Date.now(), "test", ...parts]);
-    const watchedEntries = () =>
-      Object.fromEntries(
-        Object.entries(globalThis.__loozoServeWatcher?.getWatched() ?? {}).filter(([dir]) =>
-          /routes[\\/]?$|todos$/i.test(dir),
-        ),
-      );
-    const casingState = async () => {
-      const files = await snapshot();
-
-      return {
-        at: Date.now(),
-        listing: await readdir(routes).catch(String),
-        server: files["generated/server.generated.ts"]?.bytes.match(/"[^"]*routes\/[^"]*"/g),
-        stale: Object.keys(files).filter((file) => /todos\/|_todos_|Todos\/|_Todos_/.test(file)),
-        watched: watchedEntries(),
-      };
-    };
-    // Whether the generated tree is current for the directory's spelling `to`.
-    const currentFor = (to, files) => {
-      const server = files["generated/server.generated.ts"]?.bytes ?? "";
-      const other = to === "Todos" ? /todos\/|_todos_/ : /Todos\/|_Todos_/;
-
-      if (!server.includes(`"../src/routes/${to}/route.js"`)) {
-        return false;
-      }
-
-      return !Object.entries(files).some(([file, { bytes }]) => other.test(file) || other.test(bytes));
-    };
-
-    async function casingMove(from, to, index) {
-      const iteration = { index, from, to, watchedBefore: watchedEntries(), attempts: [] };
-
-      casing.iterations.push(iteration);
-      mark("rename-start", index, from, to);
-
-      for (let tries = 0; ; tries++) {
-        try {
-          await rename(resolve(routes, from), resolve(routes, to));
-          iteration.attempts.push([Date.now(), "ok"]);
-          break;
-        } catch (error) {
-          iteration.attempts.push([Date.now(), error?.code ?? String(error)]);
-
-          if (tries >= 50 || !["EPERM", "EBUSY", "EACCES"].includes(error?.code)) {
-            mark("rename-failed", index, error?.code ?? String(error));
-            iteration.verdict = `rename failed: ${error?.code ?? error}`;
-            throw error;
-          }
-
-          await new Promise((done) => setTimeout(done, 200));
-        }
-      }
-
-      mark("rename-ok", index);
-
-      const moved = Date.now();
-
-      try {
-        await waitFor(async () => currentFor(to, await snapshot()), "serve didn't republish the case-only rename");
-        iteration.published = Date.now() - moved;
-        iteration.verdict = "published";
-      } catch (error) {
-        iteration.verdict = `timeout: ${error.message}`;
-        iteration.atTimeout = await casingState();
-
-        const probe = resolve(routes, "route.ts");
-        const original = await readFile(probe, "utf8");
-        const probeMark = casingTrace.length;
-
-        mark("probe-write", index);
-        await writeFile(probe, `${original}\n`);
-
-        const probeDeadline = Date.now() + 20_000;
-        let pass;
-
-        while (Date.now() < probeDeadline) {
-          const later = casingTrace.slice(probeMark);
-          const scheduled = later.findIndex(
-            (record) => record[1] === "schedule" && /routes[\\/]route\.ts$/.test(record[3]),
-          );
-          const started =
-            scheduled >= 0 ? later.slice(scheduled).find((record) => record[1] === "pass-start") : undefined;
-
-          pass = started?.[2];
-
-          if (pass !== undefined && later.some((record) => record[1] === "pass-end" && record[2] === pass)) {
-            break;
-          }
-
-          await new Promise((done) => setTimeout(done, 100));
-        }
-
-        iteration.probePass = pass;
-        await new Promise((done) => setTimeout(done, 500));
-        iteration.afterProbe = await casingState();
-        await writeFile(probe, original);
-        throw error;
-      }
-    }
-
-    let casingError;
-
     try {
       await waitFor(
         () => served.outputs.some((output) => output.success),
         "dev server never started",
       );
-
-      try {
-        await casingMove("todos", "Todos", 0);
-
-        // More samples under the same server, ending on "Todos" as the rest of the test expects.
-        const repeats = Number(process.env.CASING_REPEATS ?? 0);
-        const misses = [];
-
-        for (let index = 1; index <= repeats * 2; index++) {
-          const [from, to] = index % 2 === 1 ? ["Todos", "todos"] : ["todos", "Todos"];
-
-          try {
-            await casingMove(from, to, index);
-          } catch (error) {
-            misses.push(`${index}: ${error.message}`);
-            await waitFor(
-              async () => currentFor(to, await snapshot()),
-              "recovery probe did not republish either",
-            ).catch(() => undefined);
-          }
-        }
-
-        casing.misses = misses;
-        assert.deepEqual(misses, [], "case-only rename repeats missed");
-      } catch (error) {
-        casingError = String(error?.stack ?? error);
-        throw error;
-      }
-
+      await rename(resolve(routes, "todos"), resolve(routes, "Todos"));
+      await waitFor(
+        async () => current(await snapshot()),
+        "serve didn't republish the case-only rename",
+      );
       assert.equal(served.error, undefined);
     } finally {
-      try {
-        if (process.env.CASING_TRACE_DIR) {
-          await mkdir(process.env.CASING_TRACE_DIR, { recursive: true });
-          await writeFile(
-            resolve(process.env.CASING_TRACE_DIR, `launch-casing-trace-${Date.now()}.json`),
-            JSON.stringify(
-              {
-                error: casingError,
-                ...casing,
-                trace: casingTrace.slice(casingTraceStart),
-                logs: served.logs.slice(-60),
-              },
-              null,
-              2,
-            ),
-          );
-        }
-      } catch (error) {
-        console.error("casing trace not written", error);
-      }
-
       await served.stop();
     }
 
