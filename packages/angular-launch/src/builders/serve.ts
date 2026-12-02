@@ -17,6 +17,7 @@ import {
   localeTable,
   localeTableWarnings,
   projectI18n,
+  renamedDirectory,
   watchConfigInputs,
   withLocaleTable,
   type ConfigWatch,
@@ -442,6 +443,19 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         watcher.on("all", (event, path) => {
           void changed(event, path).catch((error) => context.logger.error(String(error)));
         });
+
+        // On Windows, chokidar can drop a directory rename from `all` when a slow rescan of its
+        // parent outlives its readdir throttle; the native notification still arrives.
+        if (process.platform === "win32") {
+          watcher.on("raw", (event, name, details) => {
+            // schedule() does nothing once serve has stopped.
+            void renamedDirectory(event, name, details, [scanRoot]).then((renamed) => {
+              if (renamed) {
+                schedule();
+              }
+            });
+          });
+        }
 
         const readyForGeneration = await ready.promise;
 

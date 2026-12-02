@@ -58,4 +58,9 @@ export {
   withLocaleTable,
 } from "../builders/locale-table.js";
 export type { LocaleTable } from "../builders/locale-table.js";
-export { isInertFileEvent, watchConfigInputs, type ConfigWatch } from "../builders/serve-events.js";
+export {
+  isInertFileEvent,
+  renamedDirectory,
+  watchConfigInputs,
+  type ConfigWatch,
+} from "../builders/serve-events.js";

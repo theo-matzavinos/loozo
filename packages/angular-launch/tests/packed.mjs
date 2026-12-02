@@ -181,6 +181,10 @@ assert.throws(()=>require.resolve('@loozo/angular-launch/generation'),/not expor
 const launchRoot=dirname(require.resolve('@loozo/angular-launch/package.json'));
 const {runGeneration,createBuilderSession}=await import(pathToFileURL(launchRoot+'/generation/run.js').href);
 const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,stopped,'packed check');
+// The installed serve builder links against the installed router's seam, so an export it imports
+// that the router tarball lacks fails here.
+const serveBuilder=(await import(pathToFileURL(launchRoot+'/builders/serve.js').href)).default;
+assert.equal(typeof serveBuilder.handler,'function');
 const router=JSON.parse(await readFile(require.resolve('@loozo/angular-router/package.json'),'utf8'));
 const entry=new URL(router.exports['./_generation'].types,'file://'+require.resolve('@loozo/angular-router/package.json'));
 assert.ok((await readFile(entry,'utf8')).includes('discoverLaunchRoutes'));
