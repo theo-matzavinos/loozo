@@ -1644,10 +1644,46 @@ try {
   // TEMPORARY casing diagnostics (strip before sign-off): an authored edit inside the renamed
   // directory still reaches the served page, so the watcher tracks it under its new spelling.
   if (repeats > 0) {
-    await write("src/routes/items/page.ts", page("cased-edit"));
-    await rendered("items", "cased-edit");
-    await write("src/routes/items/page.ts", page("cased"));
-    await rendered("items", "cased");
+    // Serve's watcher reports the edit under the exact new spelling (scheduled, or skipped as
+    // inert), and the page serves it once the dev server has rebuilt; one navigation can land
+    // before that rebuild.
+    async function editInside(text) {
+      const from = casingTrace.length;
+
+      await write("src/routes/items/page.ts", page(text));
+      await waitFor(
+        async () =>
+          casingTrace
+            .slice(from)
+            .some(
+              (record) =>
+                (record[1] === "schedule" || record[1] === "skip-inert") &&
+                /[\\/]items[\\/]page\.ts$/.test(String(record[3])),
+            ),
+        `Watcher did not report an edit inside the renamed directory (${text})`,
+      );
+
+      const deadline = Date.now() + 30_000;
+
+      for (;;) {
+        try {
+          await rendered("items", text);
+
+          return;
+        } catch (error) {
+          if (Date.now() > deadline) {
+            throw error;
+          }
+
+          await new Promise((done) => setTimeout(done, 1000));
+        }
+      }
+    }
+
+    await editInside("cased-edit");
+    await editInside("cased");
+    casing.followOn = "published";
+    await writeCasing();
   }
 
   const changedPage = await read("src/routes/changed/page.ts");
