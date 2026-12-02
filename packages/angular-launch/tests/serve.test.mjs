@@ -998,6 +998,11 @@ test("raw renames of files, links, missing or outside paths run no pass", async 
   await raw(resolve(routes, "Items"));
   await raw("", routes);
   await raw("outside", parent);
+  // The scan root itself, named from its outside parent: the subscription must be in scope, not
+  // only the child.
+  await raw("routes", parent);
+  await raw(".");
+  await raw("..");
   await raw("Items", "src/routes");
   await raw("route.ts", resolve(routes, "route.ts"));
   watcherOf(state).emit("raw", "change", "Items", { watchedPath: routes });

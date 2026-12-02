@@ -243,6 +243,10 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
 
       // A signal that needs a pass once the burst settles.
       function schedule(): void {
+        if (stopped) {
+          return;
+        }
+
         burstNeedsPass = true;
         settle();
       }

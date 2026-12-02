@@ -179,6 +179,7 @@ fs.readFileSync = (path, options) => {
 syncBuiltinESMExports();
 
 const { default: serveBuilder } = await import("../node/src/builders/serve.js");
+const { renamedDirectory } = await import("../node/src/builders/serve-events.js");
 
 // The settle delay runs on these; until() and settle() wait on setImmediate instead.
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -1799,6 +1800,11 @@ test("raw renames of files, links, missing or outside paths run no pass", async 
   await raw(resolve(routes, "Items"));
   await raw("", routes);
   await raw("outside", parent);
+  // The scan root itself, named from its outside parent: the subscription must be in scope, not
+  // only the child.
+  await raw("routes", parent);
+  await raw(".");
+  await raw("..");
   await raw("Items", "src/routes");
   await raw("route.ts", resolve(routes, "route.ts"));
   watcherOf(state).emit("raw", "change", "Items", { watchedPath: routes });
@@ -1922,6 +1928,47 @@ for (const outcome of ["a directory", "an error"]) {
     assert.equal(state.logs.length, logs);
   });
 }
+
+// The check's scope with Windows path forms: a drive compares without case, and a subscription on
+// another drive or UNC share is out of scope before any lstat. Whether the check looked is the
+// mocked lstat's count, so the shares need not exist.
+test(
+  "on Windows, a raw rename's subscription is in scope by drive and share, without case",
+  { skip: process.platform !== "win32" && "Windows path forms" },
+  async () => {
+    scenario = createScenario();
+
+    const routes = resolve(await scratchDirectory("raw-paths"), "src/routes");
+    const share = "\\\\server\\share\\app\\src\\routes";
+    const drive = routes[0].toUpperCase() === "Q" ? "R" : "Q";
+
+    await mkdir(resolve(routes, "Items"), { recursive: true });
+    scenario.inspectionErrors.set(`${share}\\Items`, "ENOENT");
+
+    async function hint(watchedPath, roots, name = "Items") {
+      const before = scenario.inspections;
+      const renamed = await renamedDirectory("rename", name, { watchedPath }, roots);
+
+      return { renamed, looked: scenario.inspections - before };
+    }
+
+    assert.deepEqual(await hint(routes.toUpperCase(), [routes]), { renamed: true, looked: 1 });
+    assert.deepEqual(await hint(routes, [routes.toLowerCase()]), { renamed: true, looked: 1 });
+    assert.deepEqual(await hint(`${drive}:${routes.slice(2)}`, [routes]), {
+      renamed: false,
+      looked: 0,
+    });
+    assert.deepEqual(await hint(share, [share]), { renamed: false, looked: 1 });
+    assert.deepEqual(await hint(share.replace("\\share\\", "\\other\\"), [share]), {
+      renamed: false,
+      looked: 0,
+    });
+    assert.deepEqual(await hint(share.slice(0, -"\\routes".length), [share], "routes"), {
+      renamed: false,
+      looked: 0,
+    });
+  },
+);
 
 test("a burst of watcher events within the settle delay runs one pass", async () => {
   const { run, scenario: state } = await started();
