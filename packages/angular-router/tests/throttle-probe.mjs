@@ -50,6 +50,8 @@ const lagTimer = setInterval(() => {
 let missed = 0;
 // Misses a native rename notification naming the new spelling still reached.
 let rawCovered = 0;
+// Misses after which an edit inside the renamed directory still produced an event.
+let followOnSeen = 0;
 
 for (let trial = 0; trial < trialCount; trial++) {
   const phases = { start: Date.now() };
@@ -104,6 +106,35 @@ for (let trial = 0; trial < trialCount; trial++) {
 
   mark("observed");
 
+  // After a miss: does chokidar still report an edit inside the renamed directory, under either
+  // spelling, with its registration possibly stale? A fallback that only schedules a pass needs it.
+  let followOn = "n/a";
+
+  if (!saw) {
+    const before = events.length;
+
+    await writeFile(join(routes, newNameArg, "page.ts"), `export default "edited ${trial}";\n`);
+
+    const deadline = Date.now() + 15_000;
+
+    followOn = "none";
+
+    while (Date.now() < deadline) {
+      const hit = events.slice(before).find(([, , path]) => /page\.ts$/.test(path));
+
+      if (hit) {
+        followOn = `${hit[1]} ${hit[2]} +${hit[0] - phases.observed}`;
+        break;
+      }
+
+      await wait(100);
+    }
+
+    if (followOn !== "none" && followOn !== "n/a") {
+      followOnSeen++;
+    }
+  }
+
   const closed = await Promise.race([watcher.close().then(() => true), wait(30_000).then(() => false)]);
 
   mark("closed");
@@ -131,7 +162,7 @@ for (let trial = 0; trial < trialCount; trial++) {
     .join(" ");
 
   console.log(
-    `trial ${trial} load=${load} saw=${saw} rawNew=${rawNew} closed=${closed} lagMax=${lagMax} listing-has-new=${listing.includes(newNameArg)} phases[${phaseLine}] events=${JSON.stringify(events.map(([time, event, path]) => [time - relativeTo, event, path]))}`,
+    `trial ${trial} load=${load} saw=${saw} rawNew=${rawNew} followOn=[${followOn}] closed=${closed} lagMax=${lagMax} listing-has-new=${listing.includes(newNameArg)} phases[${phaseLine}] events=${JSON.stringify(events.map(([time, event, path]) => [time - relativeTo, event, path]))}`,
   );
 
   if (!saw) {
@@ -152,6 +183,6 @@ for (let trial = 0; trial < trialCount; trial++) {
 stopLoad = true;
 clearInterval(lagTimer);
 console.log(
-  `missed ${missed} of ${trialCount} (load ${load}, observe ${observeMs} ms); raw rename reached ${rawCovered} of the misses`,
+  `missed ${missed} of ${trialCount} (load ${load}, observe ${observeMs} ms); raw rename reached ${rawCovered} of the misses; a follow-on edit was seen after ${followOnSeen}`,
 );
 process.exit(missed > 0 ? 1 : 0);
