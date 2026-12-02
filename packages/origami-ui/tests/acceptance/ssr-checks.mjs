@@ -25,6 +25,8 @@ const fixtures = [
   "hover-card-server",
   "hover-card-deferred",
   "tree-deferred",
+  "autocomplete-server",
+  "autocomplete-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -822,5 +824,64 @@ for (const [hydration, providers, component, selector] of treeHydrations) {
   assert.doesNotMatch(tree.html, /data-testid="child-lazy-file"/, `${hydration}: lazy unrendered`);
   console.log(
     `TR1 ${hydration}: server trees carry roles, levels, selection, branch expansion and hidden Groups, one tab stop per root, also over child-component Groups and a nested tree; zero ErrorHandler calls.`,
+  );
+}
+
+// AC13: the Autocomplete's server render, with the consumers' eager and incremental hydration
+// providers in development mode: every input is a combobox with its generated ID and nothing
+// active; an always-mounted inline List is expanded, controlled and holds its rows, none selected;
+// a list mounted by the request is absent, as nothing requested it; no ErrorHandler call.
+const { AutocompleteServerFixture } = await fixture("autocomplete-server");
+const { AutocompleteServerDeferred } = await fixture("autocomplete-deferred");
+const autocompleteRenders = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    AutocompleteServerFixture,
+    "acceptance-autocomplete-server-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    AutocompleteServerDeferred,
+    "acceptance-autocomplete-server-deferred",
+  ],
+];
+
+for (const [hydration, providers, component, selector] of autocompleteRenders) {
+  const page = await render(component, selector, [], providers);
+
+  assert.deepEqual(page.errors, [], `${hydration}: no ErrorHandler call`);
+
+  for (const name of ["server-search-input", "server-palette-input", "server-gated-input"]) {
+    const input = attributesOf(page.html, name);
+
+    assert.equal(input.get("role"), "combobox", `${name}: role`);
+    assert.equal(input.get("aria-autocomplete"), "list", `${name}: aria-autocomplete`);
+    assert.equal(input.get("autocomplete"), "off", `${name}: autocomplete`);
+    assert.match(input.get("id"), /^og-autocomplete-input-s\d+$/);
+    assert.equal(input.has("aria-activedescendant"), false, `${name}: nothing active`);
+  }
+
+  const search = attributesOf(page.html, "server-search-input");
+  const gated = attributesOf(page.html, "server-gated-input");
+  const palette = attributesOf(page.html, "server-palette-input");
+  const list = attributesOf(page.html, "server-palette-list");
+  const first = attributesOf(page.html, "server-palette-create");
+
+  assert.equal(search.get("aria-expanded"), "false");
+  assert.equal(search.has("aria-controls"), false);
+  assert.equal(gated.get("aria-expanded"), "false");
+  assert.ok(!page.html.includes('data-testid="server-search-list"'), `${hydration}: no popup`);
+  assert.ok(!page.html.includes('data-testid="server-gated-list"'), `${hydration}: no gated List`);
+  assert.equal(palette.get("aria-expanded"), "true");
+  assert.equal(list.get("role"), "listbox");
+  assert.match(list.get("id"), /^og-autocomplete-list-s\d+$/);
+  assert.equal(palette.get("aria-controls"), list.get("id"));
+  assert.equal(first.get("role"), "option");
+  assert.match(first.get("id"), /^og-autocomplete-item-s\d+$/);
+  assert.equal(first.get("aria-selected"), "false");
+  console.log(
+    `AC13 ${hydration}: comboboxes with server IDs and nothing active; the mounted inline List expanded, controlled and unselected; request-mounted lists absent; zero ErrorHandler calls.`,
   );
 }

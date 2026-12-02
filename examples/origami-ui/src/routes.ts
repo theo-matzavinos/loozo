@@ -288,6 +288,28 @@ export const routes: Routes = [
       import("./fixtures/context-menu-deferred.js").then((module) => module.ContextMenuDeferred),
   },
   {
+    path: "autocomplete",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-deferred.js").then((module) => module.AutocompleteDeferred),
+  },
+  {
+    path: "autocomplete-server",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-deferred.js").then(
+        (module) => module.AutocompleteServerDeferred,
+      ),
+  },
+  {
+    path: "search",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-search.js").then((module) => module.AutocompleteSearchResult),
+  },
+  {
+    path: "autocomplete-split",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-split.js").then((module) => module.AutocompleteSplitFixture),
+  },
+  {
     path: "hover-card",
     loadComponent: () =>
       import("./fixtures/hover-card-deferred.js").then((module) => module.HoverCardDeferred),
