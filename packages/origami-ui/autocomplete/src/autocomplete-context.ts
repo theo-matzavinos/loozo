@@ -470,6 +470,13 @@ export class AutocompleteContext {
 
     this.#request.set(false);
 
+    // A `chosen` listener that submits the input's form reads the chosen text, not the last render's.
+    const element = this.#input()?.element;
+
+    if (value !== null && element !== undefined && element.value !== this.value()) {
+      element.value = this.value();
+    }
+
     if (this.#listbox.options().includes(item)) {
       item.chosen();
     }

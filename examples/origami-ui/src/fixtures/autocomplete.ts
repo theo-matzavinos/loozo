@@ -61,11 +61,11 @@ const fruits: readonly { readonly name: string; readonly disabled?: boolean }[] 
 // `commands` is the README's inline recipe: an inline List mounted by
 // `@if (commandsAc.state.open())`, items without values whose `chosen` records the command, a
 // toggled `autoHighlight`. `search` is a native `<form action="/search">` holding popup Content
-// mounted by `@if (searchAc.state.open())`, with valued items and a submit button. `palette` is an
-// always-mounted inline List with `autoHighlight`. `naming` holds two always-mounted inline Lists
-// named by `aria-labelledby`, one beside an input named the same way, one beside an `aria-label`.
-// In the browser, `window.autocompleteFixture`
-// is this fixture, so a case can seed and read state without extra buttons.
+// mounted by `@if (searchAc.state.open())`, with valued items and a submit button; its toggle makes
+// `chosen` submit the form. `palette` is an always-mounted inline List with `autoHighlight`.
+// `naming` holds two always-mounted inline Lists named by `aria-labelledby`, one beside an input
+// named the same way, one beside an `aria-label`. In the browser, `window.autocompleteFixture` is
+// this fixture, so a case can seed and read state without extra buttons.
 @Component({
   selector: "acceptance-autocomplete-fixture",
   imports: [
@@ -116,7 +116,7 @@ const fruits: readonly { readonly name: string; readonly disabled?: boolean }[] 
 
     <section>
       <h2>Search</h2>
-      <form action="/search" role="search">
+      <form action="/search" role="search" #searchForm>
         <div
           ogAutocomplete
           #searchAc="ogAutocomplete"
@@ -136,7 +136,10 @@ const fruits: readonly { readonly name: string; readonly disabled?: boolean }[] 
                   ogAutocompleteItem
                   [value]="f.name"
                   [disabled]="f.disabled ?? false"
-                  (chosen)="chosenFruits.update(append(f.name))"
+                  (chosen)="
+                    chosenFruits.update(append(f.name));
+                    submitOnChoose() && searchForm.requestSubmit()
+                  "
                 >
                   {{ f.name }}
                 </div>
@@ -146,6 +149,13 @@ const fruits: readonly { readonly name: string; readonly disabled?: boolean }[] 
         </div>
         <button type="submit" data-testid="search-submit">Search</button>
       </form>
+      <button
+        type="button"
+        data-testid="search-submit-on-choose"
+        (click)="submitOnChoose.set(true)"
+      >
+        Submit on choose
+      </button>
       <output data-testid="search-open">{{ searchAc.state.open() }}</output>
       <output data-testid="search-text">{{ searchText() }}</output>
       <output data-testid="search-chosen">{{ chosenFruits().join(", ") }}</output>
@@ -224,6 +234,8 @@ export class AutocompleteFixture {
   readonly commandsAutoHighlight = signal(true);
   readonly commandsQuery = signal("");
   readonly searchText = signal("");
+  /** Whether choosing a fruit submits the search form from `chosen`. */
+  readonly submitOnChoose = signal(false);
   readonly paletteQuery = signal("");
   readonly paletteAutoHighlight = signal(true);
   /** The palette's commands, which the cases reorder, insert into, disable and replace. */

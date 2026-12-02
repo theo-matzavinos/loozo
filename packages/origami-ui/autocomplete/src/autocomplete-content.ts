@@ -20,7 +20,7 @@ import { injectDeferred, injectUniqueId, ɵOrigamiPresentationScope } from "@loo
 import { AutocompleteContext } from "./autocomplete-context";
 import { AutocompleteListScope } from "./autocomplete-list-scope";
 import { listLabel, listLabelledBy } from "./list-name";
-import { replayed } from "./replayed";
+import { keepsFocus } from "./replayed";
 
 /**
  * Whole Content configuration, the composed Popover Content's fields: every field is required,
@@ -70,7 +70,8 @@ export abstract class OrigamiAutocompleteContentOptions {
  * participate. Mount it by the root's request, `@if (ac.state.open())`, or keep it mounted, which
  * lets the Popover's Presence run its exit; it presents while the request stands. Render only the
  * items that match the text, with `@for` or `@if`: a hidden item that stays mounted can still be
- * highlighted and chosen. A press inside it keeps focus in the input. When the keys move the
+ * highlighted and chosen. A press inside it keeps focus in the input, except a press on a text field inside it,
+ * such as a nested Autocomplete's input, which takes focus and so ends the input's request. When the keys move the
  * highlight, the list scrolls its nearest scrolling box inside Content, or Content itself, to show
  * the item, never the page; the pointer doesn't scroll it. An empty Content still presents: render
  * a "No results" row, or mount it on results too.
@@ -158,12 +159,9 @@ export class OrigamiAutocompleteContent implements OrigamiAutocompleteContentOpt
     );
   }
 
-  /**
-   * @internal Keeps focus in the input: a press inside the list doesn't move it. A press Angular
-   * replays after hydration already moved focus, and preventing it then throws under eager replay.
-   */
+  /** @internal Keeps focus in the input: a press inside the list doesn't move it, except to a text field. */
   protected pressed(event: MouseEvent): void {
-    if (!replayed(event)) {
+    if (keepsFocus(event, this.#element)) {
       event.preventDefault();
     }
   }

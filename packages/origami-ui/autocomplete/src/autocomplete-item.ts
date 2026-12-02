@@ -72,8 +72,9 @@ export class OrigamiAutocompleteItemState {
   /** The item's own effective disabled state. */
   readonly disabled: Signal<boolean> = computed(() => this.#options().disabled());
   /**
-   * Emits when the item is chosen, last in the choice: after a valued item's text is written and
-   * the request ended, so a handler reads the new text and may close an enclosing Dialog.
+   * Emits when the item is chosen, last in the choice: after a valued item's text is written, also
+   * to the input element, and the request ended, so a handler reads the new text, may submit the
+   * input's form with it and may close an enclosing Dialog.
    */
   readonly chosen: Observable<void> = inject(AutocompleteItemChoices).subject.asObservable();
 }

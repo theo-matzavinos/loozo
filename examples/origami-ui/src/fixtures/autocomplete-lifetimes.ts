@@ -167,6 +167,7 @@ export type OrderMode =
         <input ogAutocompleteInput aria-label="Valid outer" data-testid="valid-outer-input" />
         <div ogAutocompleteList aria-label="Valid outer list">
           <div ogAutocompleteItem data-testid="valid-outer-item">Outer item</div>
+          <input type="button" value="Pin" data-testid="valid-outer-button" />
           <div ogAutocomplete>
             <input ogAutocompleteInput aria-label="Valid inner" data-testid="valid-inner-input" />
             <div ogAutocompleteList aria-label="Valid inner list">

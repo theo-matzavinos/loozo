@@ -43,7 +43,7 @@ Typing non-empty text asks for a list: `state.open()` turns true. It turns false
 
 An item is chosen by Enter while it's highlighted, or by a click.
 
-- An item with a `value` writes it as the text, then the request ends, then its `chosen` emits. `chosen` runs last, so its listener reads the new text.
+- An item with a `value` writes it as the text, then the request ends, then its `chosen` emits. `chosen` runs last, so its listener reads the new text, and the input already shows it: calling `form.requestSubmit()` from `chosen` submits the chosen text. A `valueChange` that rewrites a parent signal bound one-way by `[value]` reaches the input only on a later render, after `chosen`; to submit a normalized text, put it in the item's `value`.
 - An item without a `value` keeps the text: it's an action, such as a command, that runs from `chosen`.
 - A disabled item is skipped by the arrows and the pointer and can't be chosen.
 
@@ -51,7 +51,7 @@ Don't make an item a link: it would navigate natively on a click and again from 
 
 ## Keyboard
 
-Focus stays in the input; the arrows and the pointer move a highlight through the items, which the input names with `aria-activedescendant`.
+Focus stays in the input; the arrows and the pointer move a highlight through the items, which the input names with `aria-activedescendant`. A press on a text field inside a list, such as a nested Autocomplete's input, still focuses that field; the input then blurs and its request ends, so keep such a field in a list that stays shown, or beside it.
 
 | Key                | What it does                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
@@ -103,6 +103,7 @@ The text is the value, so a native form submits it under the input's `name`, bef
 ```
 
 - `[formField]` on the root binds the text, writes `disabled` and marks the field touched when focus leaves the input; `focusBoundControl()` focuses the input. `reset("")` clears the text; a plain `reset()` keeps it.
+- A native `<button type="reset">` resets the input's text without an `input` event, so `value` keeps the old text and `submitted` would emit it, as with Signal Forms' own native inputs. Reset from your own button instead: `form.q().reset("")`, or write the value you bind.
 - While the field is readonly, the input is readonly: the arrows still show and highlight suggestions, but Enter on a highlighted one is prevented and writes nothing, and a click writes nothing. Enter with nothing highlighted still emits `submitted` and submits.
 - The browser validates a native submission with native constraints, such as `required` on the input, not with your Signal Forms rules.
 - An Enter pressed before hydration submits the form natively. With an Angular `(submit)` listener on the form, or `[formRoot]`, Angular replays that submission to your listener after hydration, where `preventDefault()` throws; a plain `action` avoids that.

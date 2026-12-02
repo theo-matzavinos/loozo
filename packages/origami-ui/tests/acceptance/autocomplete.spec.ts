@@ -601,6 +601,52 @@ test("AC4 Enter with nothing highlighted keeps its native default: the form subm
   expect(await submits()).toBe(2);
 });
 
+test("AC4 a chosen listener that submits the form sends the chosen text", async ({
+  page,
+}, info) => {
+  await open(page, info);
+  await page.evaluate(() => {
+    const record = window as unknown as { autocompleteQueries: string[] };
+
+    record.autocompleteQueries = [];
+    document.addEventListener(
+      "submit",
+      (event) => {
+        const form = event.target as HTMLFormElement;
+
+        const query = new FormData(form).get("q");
+
+        record.autocompleteQueries.push(typeof query === "string" ? query : "");
+        event.preventDefault();
+      },
+      { capture: true },
+    );
+  });
+  await page.getByTestId("search-submit-on-choose").click();
+
+  const search = parts(page, "search");
+
+  await search.input.focus();
+  await search.input.pressSequentially("ap");
+  await page.keyboard.press("ArrowDown");
+  await expectActive(search.input, search.item("Apple"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("search-chosen")).toHaveText("Apple");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { autocompleteQueries: string[] }).autocompleteQueries,
+    ),
+  ).toEqual(["Apple"]);
+
+  await search.input.fill("ch");
+  await search.item("Cherry").click();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { autocompleteQueries: string[] }).autocompleteQueries,
+    ),
+  ).toEqual(["Apple", "Cherry"]);
+});
+
 test("AC5 an item without a value keeps the text, ends the request and closes mounted popup Content, and emits chosen", async ({
   page,
 }, info) => {
@@ -1376,9 +1422,16 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
   await expectActive(outer, page.getByTestId("valid-outer-item"));
   await page.keyboard.press("ArrowDown");
   await expectActive(outer, page.getByTestId("valid-outer-item"));
-  await inner.focus();
+  // A press on a text field inside a list takes focus: the outer list keeps focus only off fields.
+  await inner.click();
+  await expect(inner).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expectActive(inner, page.getByTestId("valid-inner-item"));
+  await page.getByTestId("valid-inner-item").click();
+  await page.getByTestId("valid-outer-item").click();
+  // A button, also an `<input type="button">`, works without focus, so a press on it keeps focus.
+  await page.getByTestId("valid-outer-button").click();
+  await expect(inner).toBeFocused();
 
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
