@@ -276,6 +276,8 @@ export class NavigationMenuIntent {
 
     if (polygon !== null) {
       this.#armCorridor(decision, trigger!, panel!, polygon, event);
+    } else if (contained(panel, event.relatedTarget)) {
+      // Straight onto its own Panel, such as a link of a Panel with no box: not a leave.
     } else if (!this.#handOff(decision, item, event)) {
       this.#release(decision);
     }

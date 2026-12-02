@@ -61,6 +61,8 @@ export interface NavigationMenuHooks {
   factory(value: string | null): void;
   /** Writes the factory Item's `disabled` signal. */
   factoryItemDisabled(disabled: boolean): void;
+  /** Writes the Dialog nav's own `value` model, in force at once. */
+  dialogNav(value: string | null): void;
   /** Writes the factory composer's `openDelay` and `closeDelay` signals. */
   factoryDelays(openDelay: number, closeDelay: number): void;
   life(state: {
@@ -392,7 +394,12 @@ export class FactoryNavigationMenuPanel {}
       <div ogDialog>
         <button type="button" ogDialogTrigger data-testid="dialog-trigger">Open dialog</button>
         <dialog ogDialogContent aria-label="Dialog navigation" data-testid="dialog">
-          <nav ogNavigationMenu aria-label="In dialog" class="dialog-nav">
+          <nav
+            ogNavigationMenu
+            aria-label="In dialog"
+            class="dialog-nav"
+            [(value)]="dialogNavValue"
+          >
             <ul class="items">
               <li ogNavigationMenuItem value="inside">
                 <button
@@ -435,7 +442,8 @@ export class FactoryNavigationMenuPanel {}
               </li>
             </ul>
           </nav>
-          <button type="button" data-testid="dialog-sibling">Beside the nav</button>
+          <!-- Focused when the Dialog opens, so an item requested before stays open. -->
+          <button type="button" data-testid="dialog-sibling" autofocus>Beside the nav</button>
         </dialog>
       </div>
     </section>
@@ -651,6 +659,7 @@ export class NavigationMenuFixture {
   readonly lifeSecondPanel = signal(false);
   readonly lifeValue = signal<string | null>(null);
   readonly lifeOpenDelay = signal(200);
+  readonly dialogNavValue = signal<string | null>(null);
 
   readonly #application = inject(ApplicationRef);
   readonly #settings = inject(NavigationMenuFactorySettings);
@@ -700,6 +709,9 @@ export class NavigationMenuFixture {
     },
     factoryItemDisabled: (disabled) => {
       this.#settings.itemDisabled.set(disabled);
+    },
+    dialogNav: (value) => {
+      this.dialogNavValue.set(value);
     },
     factoryDelays: (openDelay, closeDelay) => {
       this.#settings.openDelay.set(openDelay);

@@ -27,6 +27,7 @@ type Hooks = {
   factory(value: string | null): void;
   factoryItemDisabled(disabled: boolean): void;
   factoryDelays(openDelay: number, closeDelay: number): void;
+  dialogNav(value: string | null): void;
   life(state: {
     root?: boolean;
     item?: boolean;
@@ -839,7 +840,7 @@ test("NV13 Escape order: an open Popover in a panel closes first, the panel on t
   await expect(page.getByTestId("dialog")).toBeHidden();
 });
 
-test("NV13 a nav in an open Dialog with focus on a control beside it: the first Escape closes its hover-opened panel and keeps focus on that control, the next closes the Dialog", async ({
+test("NV13 a nav in an open Dialog with focus on a control beside it: the first Escape closes its panel, hover-opened or requested before the Dialog opened, and keeps focus on that control; the next closes the Dialog", async ({
   page,
 }, info) => {
   await fixture(page, "navigation-menu", info);
@@ -851,6 +852,21 @@ test("NV13 a nav in an open Dialog with focus on a control beside it: the first 
   const point = await center(page.getByTestId("dialog-nav-trigger"));
 
   await page.mouse.move(point.x, point.y, { steps: 3 });
+  await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog-nav-panel")).toHaveAttribute("hidden", "");
+  await expect(page.getByTestId("dialog")).toBeVisible();
+  await expect(page.getByTestId("dialog-sibling")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog")).toBeHidden();
+
+  // The item requested while the Dialog is closed; opening it focuses the button beside the nav.
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => window.navigationMenuFixture!.dialogNav("inside"));
+  await page.getByTestId("dialog-trigger").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("dialog")).toBeVisible();
+  await expect(page.getByTestId("dialog-sibling")).toBeFocused();
   await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("dialog-nav-panel")).toHaveAttribute("hidden", "");
@@ -1404,6 +1420,27 @@ test("NV21 one move along the trigger row straight onto another Trigger switches
   await elapse(page, 300);
   await expectOpen(page, null);
   expect(await log(page)).toEqual(["products", "docs", "-"]);
+});
+
+test("NV21 with a 0 closeDelay and a Panel with no box, one move from the open Trigger straight onto a link of its Panel keeps it open", async ({
+  page,
+}, info) => {
+  await fixture(page, "navigation-menu", info);
+  await main(page, { closeDelay: 0 });
+  // `display: contents`: the Panel's links render in its place and the Panel has no box.
+  await page.addStyleTag({
+    content: '[data-testid="products-panel"]:not([hidden]) { display: contents !important; }',
+  });
+
+  await hover(page, "products");
+  await expectOpen(page, "products");
+
+  const link = await center(page.getByTestId("analytics"));
+
+  await page.mouse.move(link.x, link.y);
+  await elapse(page, 100);
+  await expectOpen(page, "products");
+  expect(await log(page)).toEqual(["products"]);
 });
 
 test("NV21 the corridor also holds a panel opened by a click: crossing another Trigger toward it switches nothing", async ({

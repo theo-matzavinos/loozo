@@ -87,9 +87,10 @@ function contained(element: Element | null, target: EventTarget | null): boolean
   return target instanceof Node && element !== null && element.contains(target);
 }
 
+/** A top-layer element the nav may sit in, which takes Escape while shown: a Dialog or a popover. */
+const LAYER = "dialog, [popover]";
+
 /** An Escape the root may act on: not already handled, not composing. */
-/** A top-layer element that takes Escape: a modal Dialog or an open popover. */
-const LAYER = "dialog:modal, :popover-open";
 
 function escapeKey(event: KeyboardEvent): boolean {
   return event.key === "Escape" && !event.defaultPrevented && !event.isComposing;
@@ -165,8 +166,8 @@ export class NavigationMenuContext {
       const escape = (event: KeyboardEvent) => this.#escapeOutside(event);
       const press = (event: PointerEvent) => this.#press(event);
       const track = (event: PointerEvent) => this.intent.track(event);
-      // The modal Dialog or open popover the nav sits in: its own bubbling Escape reaches it before
-      // the document's layer listener would dismiss it.
+      // The Dialog or popover the nav sits in, open now or later: its own bubbling Escape reaches
+      // it before the document's layer listener would dismiss it.
       const layer = this.host.parentElement?.closest<HTMLElement>(LAYER) ?? null;
       const escapeInLayer = (event: KeyboardEvent) => this.#escapeInLayer(event, layer!);
 
@@ -462,9 +463,9 @@ export class NavigationMenuContext {
   }
 
   /**
-   * The bubbling `keydown` of the modal Dialog or open popover the nav sits in: Escape not handled
-   * and not from inside the nav closes the open item before that layer, and is prevented so the
-   * layer stays. An overlay open inside the layer (`OVERLAY`), in the panel or not, takes it first.
+   * The bubbling `keydown` of the Dialog or popover the nav sits in: Escape not handled and not from
+   * inside the nav closes the open item before that layer, and is prevented so the layer stays. A
+   * closed layer holds no focus, so its keys come only while it is shown. An overlay open inside the layer (`OVERLAY`), in the panel or not, takes it first.
    */
   #escapeInLayer(event: KeyboardEvent, layer: Element): void {
     if (
