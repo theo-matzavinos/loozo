@@ -2297,3 +2297,34 @@ test("HC34 a settle error and a synchronization error in one open: the settle's 
   await expect.poll(() => fixtureErrors(page)).toEqual(expectedErrors);
   await page.evaluate(() => window.hoverCardFixture!.rethrowErrors(false));
 });
+
+test("HC35 a text selection dragged from inside Content and released outside closes the card closeDelay after the release, with no pointer move after it", async ({
+  page,
+}, info) => {
+  await fixture(page, "hover-card", info);
+  await traceEvents(page);
+
+  const content = mainContent(page);
+
+  await hoverOpen(page);
+  await takeLog(page);
+
+  const name = await box(page.getByTestId("main-name"));
+
+  await page.mouse.move(name.x + 2, name.y + name.height / 2, { steps: 4 });
+  await page.mouse.down();
+  await page.mouse.move(1000, 650, { steps: 8 });
+  await page.mouse.up();
+  // No pointer move from here on: the release point alone has to end the hover hold.
+  expect(
+    await page.evaluate(() => (window.getSelection()?.toString() ?? "").length),
+  ).toBeGreaterThan(0);
+  await expectHidden(content);
+
+  const trace = await takeTrace(page);
+  const log = await takeLog(page);
+
+  expect(changeAt(log, "main", false) - lastOf(trace, "pointerup")).toBeGreaterThanOrEqual(
+    CLOSE_DELAY - SLACK,
+  );
+});

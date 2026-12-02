@@ -1,4 +1,5 @@
 import { Component, input } from "@angular/core";
+import { injectUniqueId } from "@loozo/origami-ui/utils";
 import {
   OrigamiHoverCard,
   OrigamiHoverCardContent,
@@ -14,12 +15,12 @@ import {
     <p>
       The change was reviewed by
       <span ogHoverCard [openDelay]="openDelay()" [closeDelay]="closeDelay()">
-        <a ogHoverCardTrigger href="/people/ada" id="ada-link">&#64;ada</a>
+        <a ogHoverCardTrigger href="/people/ada" [id]="linkId">&#64;ada</a>
         <span
           ogHoverCardContent
           class="card"
           role="dialog"
-          aria-labelledby="ada-link"
+          [attr.aria-labelledby]="linkId"
           align="start"
           [gap]="8"
         >
@@ -63,6 +64,8 @@ import {
   `,
 })
 export class ProfilePreview {
+  /** One per instance, so each card names its own link. */
+  protected readonly linkId = injectUniqueId("profile-link");
   readonly openDelay = input(600);
   readonly closeDelay = input(300);
 }

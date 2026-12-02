@@ -147,7 +147,9 @@ export class HoverCardIntent {
   }
 
   triggerLeave(element: HTMLElement, event: PointerEvent): void {
-    if (event.pointerType === "touch") {
+    // A leave of a hover hold already ended at a press's release point is stale (Firefox sends a
+    // selection drag's leave only after its pointerup): it arms no corridor from where it lands.
+    if (event.pointerType === "touch" || !this.#hovered) {
       return;
     }
 
@@ -168,7 +170,8 @@ export class HoverCardIntent {
   }
 
   contentLeave(element: HTMLElement, event: PointerEvent): void {
-    if (event.pointerType === "touch") {
+    // As for the Trigger: a leave whose hold already ended changes nothing.
+    if (event.pointerType === "touch" || !this.#contentHovered) {
       return;
     }
 
@@ -668,7 +671,8 @@ export class HoverCardIntent {
       return;
     }
 
-    this.#pressEnded();
+    // Only a release carries the point the pointer is at; a cancel or a capture loss doesn't.
+    this.#pressEnded(event.type === "pointerup" ? (event as PointerEvent) : null);
   };
 
   /** A move of the press's pointer with no button down: the release went unseen. */
@@ -677,19 +681,57 @@ export class HoverCardIntent {
       return;
     }
 
-    this.#pressEnded();
+    this.#pressEnded(event);
   };
 
-  /** A native drag can end without `pointerup`, and the window can lose focus mid-press. */
-  readonly #pressDragEnd = (): void => {
+  /**
+   * A native drag can end without `pointerup`, and the window can lose focus mid-press. A `drop`
+   * carries the point it landed at; `dragend` and `blur` carry none to rely on.
+   */
+  readonly #pressDragEnd = (event: Event): void => {
     if (this.#press !== null) {
-      this.#pressEnded();
+      this.#pressEnded(event.type === "drop" ? (event as DragEvent) : null);
     }
   };
 
-  #pressEnded(): void {
+  /**
+   * Ends the press, then, from the point the pointer was released at, drops the hover holds of its
+   * pointer the browser hasn't ended yet, before releasing: Firefox delivers a text-selection
+   * drag's `pointerup` where it ends but its `pointerleave` only on the next move.
+   */
+  #pressEnded(release: MouseEvent | null): void {
+    const hovering = this.#press !== null && this.#press.pointer.type !== "touch";
+
     this.#endPress();
+
+    if (release !== null && hovering) {
+      this.#dropStaleHover(release.clientX, release.clientY);
+    }
+
     this.#guard(() => this.#release());
+  }
+
+  /**
+   * Drops a hover hold whose part isn't under the point: the topmost element there, top layer
+   * included, decides, so a nested top-layer descendant of Content still counts as Content. A hold
+   * is only ever dropped here, never added; a later real `pointerleave` finds it already ended and
+   * a real `pointerenter` sets it again.
+   */
+  #dropStaleHover(x: number, y: number): void {
+    const hit = this.#context.layer().document.elementFromPoint(x, y);
+    const content = this.#context.content();
+    const trigger = this.#context.trigger();
+    const overContent = hit !== null && content !== null && ɵflatTreeContains(content, hit);
+    const overTrigger = hit !== null && trigger !== null && ɵflatTreeContains(trigger, hit);
+
+    if (this.#contentHovered && !overContent) {
+      this.#contentHovered = false;
+    }
+
+    if (this.#hovered && !overTrigger) {
+      this.#hovered = false;
+      this.#sourceEnded();
+    }
   }
 
   #endPress(): void {
