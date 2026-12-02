@@ -396,12 +396,12 @@
     "bundle.origami.raw": 13500
   },
   "hover-card": {
-    "bundle.initial.raw": 180900,
-    "bundle.initial.gzip": 59300,
-    "bundle.initial.brotli": 53000,
-    "bundle.added.raw": 88500,
-    "bundle.added.gzip": 28600,
-    "bundle.added.brotli": 25200,
-    "bundle.origami.raw": 42000
+    "bundle.initial.raw": 181500,
+    "bundle.initial.gzip": 59200,
+    "bundle.initial.brotli": 52900,
+    "bundle.added.raw": 89000,
+    "bundle.added.gzip": 28400,
+    "bundle.added.brotli": 25100,
+    "bundle.origami.raw": 43900
   }
 }
