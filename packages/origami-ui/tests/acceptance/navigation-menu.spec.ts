@@ -876,6 +876,41 @@ test("NV13 a nav in an open Dialog with focus on a control beside it: the first 
   await expect(page.getByTestId("dialog")).toBeHidden();
 });
 
+test("NV14 a nav in an open Dialog: a press on blank panel space from a focused panel link keeps the panel open, also when the engine focuses the Dialog; focus moving from the nav to the button beside it closes it", async ({
+  page,
+}, info) => {
+  await fixture(page, "navigation-menu", info);
+
+  await page.getByTestId("dialog-trigger").click();
+  await expect(page.getByTestId("dialog")).toBeVisible();
+  await page.getByTestId("dialog-nav-trigger").click();
+  await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
+  await page.getByTestId("dialog-nav-link").focus();
+
+  const box = await page.getByTestId("dialog-nav-panel").boundingBox();
+
+  expect(box).not.toBeNull();
+
+  // Below and right of the panel's controls, inside the Dialog, which clips the panel's far end.
+  const blank = { x: box!.x + 300, y: box!.y + box!.height - 16 };
+
+  expect(
+    await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.getAttribute("data-testid"),
+      blank,
+    ),
+  ).toBe("dialog-nav-panel");
+  await page.mouse.click(blank.x, blank.y);
+  await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
+  await expect(page.getByTestId("dialog")).toBeVisible();
+
+  // Focus leaving the nav for another control in the Dialog still closes it.
+  await page.getByTestId("dialog-nav-link").focus();
+  await page.getByTestId("dialog-sibling").focus();
+  await expect(page.getByTestId("dialog-nav-panel")).toHaveAttribute("hidden", "");
+  await expect(page.getByTestId("dialog")).toBeVisible();
+});
+
 test("NV14 presses: a press outside the nav closes at once; a press on blank panel space, and inside a nested Popover's top-layer Content don't; Escape with focus outside the nav closes an open panel without preventing the key", async ({
   page,
 }, info) => {

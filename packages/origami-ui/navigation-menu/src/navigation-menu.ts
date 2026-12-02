@@ -353,8 +353,9 @@ export class NavigationMenuContext {
    * The root's own `focusout`. Focus moving to an element outside the nav closes the open panel,
    * while `value` names a registered item, so an application request for an item not registered
    * yet stands; a move outside the claimed panel clears the focus claim. A blur to nowhere while a press inside the
-   * nav is marked (a press on blank panel space blurs to the body in every engine) keeps the panel
-   * open and drops the claim, so focus isn't pulled back to a Trigger. Any other blur to nowhere
+   * nav is marked (a press on blank panel space blurs to the body in every engine), or to an element
+   * around the nav, as Firefox and WebKit focus a Dialog the press is in, keeps the panel open and
+   * drops the claim, so focus isn't pulled back to a Trigger. Any other blur to nowhere
    * keeps the claim; with no claim, the panel closes on a microtask if the document still has focus
    * and it isn't in the nav, so a window switch keeps it open. A focus move replayed after
    * hydration is ignored: it describes focus as it was before, not where it is now.
@@ -365,6 +366,17 @@ export class NavigationMenuContext {
     }
 
     const destination = event.relatedTarget;
+
+    if (
+      destination instanceof Element &&
+      this.#insidePress !== null &&
+      destination.contains(this.host)
+    ) {
+      // A press on blank space focused a container of the nav, as Firefox and WebKit focus a
+      // Dialog: like a blur to nowhere, nothing is left to restore focus from.
+      this.#focusClaim = null;
+      return;
+    }
 
     if (destination instanceof Element) {
       if (this.#focusClaim !== null && !contained(this.#focusClaim.panel, destination)) {
