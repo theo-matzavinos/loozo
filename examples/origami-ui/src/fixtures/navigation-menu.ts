@@ -435,6 +435,7 @@ export class FactoryNavigationMenuPanel {}
               </li>
             </ul>
           </nav>
+          <button type="button" data-testid="dialog-sibling">Beside the nav</button>
         </dialog>
       </div>
     </section>

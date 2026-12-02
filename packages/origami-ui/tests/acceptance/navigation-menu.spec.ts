@@ -839,6 +839,27 @@ test("NV13 Escape order: an open Popover in a panel closes first, the panel on t
   await expect(page.getByTestId("dialog")).toBeHidden();
 });
 
+test("NV13 a nav in an open Dialog with focus on a control beside it: the first Escape closes its hover-opened panel and keeps focus on that control, the next closes the Dialog", async ({
+  page,
+}, info) => {
+  await fixture(page, "navigation-menu", info);
+
+  await page.getByTestId("dialog-trigger").click();
+  await expect(page.getByTestId("dialog")).toBeVisible();
+  await page.getByTestId("dialog-sibling").focus();
+
+  const point = await center(page.getByTestId("dialog-nav-trigger"));
+
+  await page.mouse.move(point.x, point.y, { steps: 3 });
+  await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog-nav-panel")).toHaveAttribute("hidden", "");
+  await expect(page.getByTestId("dialog")).toBeVisible();
+  await expect(page.getByTestId("dialog-sibling")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog")).toBeHidden();
+});
+
 test("NV14 presses: a press outside the nav closes at once; a press on blank panel space, and inside a nested Popover's top-layer Content don't; Escape with focus outside the nav closes an open panel without preventing the key", async ({
   page,
 }, info) => {
@@ -1350,6 +1371,41 @@ test("NV21 corridor: crossing another Trigger on the way from the open Trigger t
   expect(await log(page)).toEqual(["products", "-", "products", "docs", "-", "products", "-"]);
 });
 
+test("NV21 one move along the trigger row straight onto another Trigger switches in its pointerenter; one move straight away into blank space starts the close on that move", async ({
+  page,
+}, info) => {
+  await fixture(page, "navigation-menu", info);
+  await recordAtEnter(page, "docs-trigger");
+
+  await hover(page, "products");
+  await expectOpen(page, "products");
+
+  const docs = await center(trigger(page, "docs"));
+
+  await page.mouse.move(docs.x, docs.y);
+  await expectOpen(page, "docs");
+  expect((await atEnter(page)).at(-1)).toEqual(["products", "docs"]);
+
+  // Right of the last Trigger, on the row: blank header space, away from the Panel.
+  const company = (await trigger(page, "company").boundingBox())!;
+  const blank = { x: company.x + company.width + 160, y: docs.y };
+
+  expect(
+    await page.evaluate(
+      (point) =>
+        document
+          .elementFromPoint(point.x, point.y)
+          ?.closest("button, a, [data-testid$='-panel']") ?? null,
+      blank,
+    ),
+  ).toBeNull();
+  await page.mouse.move(blank.x, blank.y);
+  // Past closeDelay (150 ms) with no further move.
+  await elapse(page, 300);
+  await expectOpen(page, null);
+  expect(await log(page)).toEqual(["products", "docs", "-"]);
+});
+
 test("NV21 the corridor also holds a panel opened by a click: crossing another Trigger toward it switches nothing", async ({
   page,
 }, info) => {
@@ -1499,6 +1555,13 @@ test("NV24 delays: 0 opens in the hover's own event and closes once the pointer 
   await hover(page, "products");
   await expectOpen(page, "products");
   await main(page, { closeDelay: -1 });
+
+  // Down out of the Trigger toward its panel arms the corridor; leaving it schedules the close.
+  const products = (await trigger(page, "products").boundingBox())!;
+  const middle = products.x + products.width / 2;
+
+  await page.mouse.move(middle, products.y + products.height - 3);
+  await page.mouse.move(middle, products.y + products.height + 2);
   await away(page);
   await elapse(page, 300);
   await expectOpen(page, "products");
@@ -1551,9 +1614,9 @@ test("NV25 a corridor whose Panel is removed holds nothing: the next Trigger ent
 
   await page.mouse.move(point.x, point.y, { steps: 3 });
   await expect(page.getByTestId("life-value")).toHaveText("life");
-  // Out through the right edge, toward the panel: the corridor holds.
-  await page.mouse.move(a.x + a.width - 4, point.y);
-  await page.mouse.move(a.x + a.width + 1, point.y);
+  // Out through the bottom edge, toward the panel: the corridor holds.
+  await page.mouse.move(point.x, a.y + a.height - 3);
+  await page.mouse.move(point.x, a.y + a.height + 2);
   await life(page, { panel: false });
   await expect(page.getByTestId("life-panel")).toHaveCount(0);
   // One move: the enter and the move outside the stale corridor arrive together.
@@ -1571,17 +1634,17 @@ test("NV25 a corridor whose Panel is remounted holds nothing: the mouse moving a
 
   await page.mouse.move(point.x, point.y, { steps: 3 });
   await expect(page.getByTestId("life-value")).toHaveText("life");
-  // Out through the right edge, toward the panel: the corridor holds past closeDelay.
-  await page.mouse.move(a.x + a.width - 4, point.y);
-  await page.mouse.move(a.x + a.width + 1, point.y);
+  // Out through the bottom edge, toward the panel: the corridor holds past closeDelay.
+  await page.mouse.move(point.x, a.y + a.height - 3);
+  await page.mouse.move(point.x, a.y + a.height + 2);
   await elapse(page, 240);
   await expect(page.getByTestId("life-value")).toHaveText("life");
   await life(page, { panel: false });
   await life(page, { panel: true });
   await expect(page.getByTestId("life-panel")).not.toHaveAttribute("hidden");
 
-  // Straight up from the gap, away from the Panel: the move never crosses the item's parts.
-  await page.mouse.move(a.x + a.width + 1, a.y - 20);
+  // Left out of the gap, past the Panel's left edge: the move never crosses the item's parts.
+  await page.mouse.move(a.x - 10, a.y + a.height + 2);
   await expect(page.getByTestId("life-value")).toHaveText("none");
   await expect(page.getByTestId("life-panel")).toHaveAttribute("hidden", "");
 });

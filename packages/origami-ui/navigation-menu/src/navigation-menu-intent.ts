@@ -1,5 +1,5 @@
 import { ErrorHandler, inject } from "@angular/core";
-import { ɵgraceArea, ɵinsideGraceArea } from "@loozo/origami-ui/popover";
+import { ɵinsideGraceArea } from "@loozo/origami-ui/popover";
 import type { ɵGracePoint } from "@loozo/origami-ui/popover";
 import type { NavigationMenuContext, NavigationMenuDecision } from "./navigation-menu";
 import type { NavigationMenuItemContext } from "./navigation-menu-item";
@@ -45,6 +45,46 @@ type Corridor = {
   readonly polygon: readonly ɵGracePoint[];
   waiting: { readonly item: NavigationMenuItemContext; readonly trigger: HTMLElement } | null;
 };
+
+/** The last position of a hovering pointer, and the element it was over. */
+type Position = {
+  readonly pointer: PointerIdentity;
+  readonly point: ɵGracePoint;
+  readonly target: EventTarget | null;
+};
+
+/**
+ * The corridor from `origin`, the pointer's last position over the Trigger, to the Panel's
+ * rectangle: their convex hull, so it holds only travel toward the Panel. A boundary event carries
+ * the position after the move, which can't serve as the origin: it would always lie inside.
+ */
+function corridorArea(origin: ɵGracePoint, panel: DOMRect): ɵGracePoint[] {
+  const points = [
+    origin,
+    { x: panel.left, y: panel.top },
+    { x: panel.right, y: panel.top },
+    { x: panel.right, y: panel.bottom },
+    { x: panel.left, y: panel.bottom },
+  ].sort((left, right) => left.x - right.x || left.y - right.y);
+  const turn = (a: ɵGracePoint, b: ɵGracePoint, c: ɵGracePoint) =>
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const chain = (ordered: readonly ɵGracePoint[]) => {
+    const hull: ɵGracePoint[] = [];
+
+    for (const point of ordered) {
+      while (hull.length >= 2 && turn(hull[hull.length - 2], hull[hull.length - 1], point) <= 0) {
+        hull.pop();
+      }
+
+      hull.push(point);
+    }
+
+    hull.pop();
+    return hull;
+  };
+
+  return [...chain(points), ...chain([...points].reverse())];
+}
 
 /** A mouse or pen: touch never hovers, its tap is a click. */
 function hovering(event: PointerEvent): boolean {
@@ -95,6 +135,7 @@ export class NavigationMenuIntent {
   #closing: Closing | null = null;
   #corridor: Corridor | null = null;
   #handOver: HandOver | null = null;
+  #position: Position | null = null;
 
   constructor(context: NavigationMenuContext) {
     this.#context = context;
@@ -102,6 +143,8 @@ export class NavigationMenuIntent {
 
   /** A hovering pointer entered `item`'s Trigger. */
   triggerEnter(item: NavigationMenuItemContext, event: PointerEvent): void {
+    this.track(event);
+
     const handOver = this.#handOver;
 
     if (handOver === null || !hovering(event)) {
@@ -123,6 +166,20 @@ export class NavigationMenuIntent {
     } finally {
       // Another Trigger's enter that didn't switch: the decision closes as the 0 leave decided.
       this.#guard(() => this.#closeNow(handOver.decision));
+    }
+  }
+
+  /**
+   * A hovering pointer's position: a Trigger's enter and, while an item is open, the document's
+   * capture-phase `pointermove`. A corridor starts from the last one over its Trigger.
+   */
+  track(event: PointerEvent): void {
+    if (hovering(event)) {
+      this.#position = {
+        pointer: identity(event),
+        point: { x: event.clientX, y: event.clientY },
+        target: event.target,
+      };
     }
   }
 
@@ -207,15 +264,18 @@ export class NavigationMenuIntent {
     const panel = item.panel;
 
     // Toward a rendered Panel from inside the document: the corridor holds the panel, opened by
-    // hover or not, against a switch on the way. Leaving the document, or with no Panel to travel
-    // to, a hover-opened panel's close starts.
-    if (
+    // hover or not, against a switch on the way. Leaving the document, along the trigger row or
+    // away from the Panel, or with no Panel to travel to, a hover-opened panel's close starts.
+    const polygon =
       event.relatedTarget !== null &&
       trigger !== null &&
       panel !== null &&
       panel.getClientRects().length > 0
-    ) {
-      this.#armCorridor(decision, trigger, panel, event);
+        ? this.#towardPanel(trigger, panel, event)
+        : null;
+
+    if (polygon !== null) {
+      this.#armCorridor(decision, trigger!, panel!, polygon, event);
     } else if (!this.#handOff(decision, item, event)) {
       this.#release(decision);
     }
@@ -415,10 +475,36 @@ export class NavigationMenuIntent {
     this.#closing = { decision, timer };
   }
 
+  /**
+   * The corridor a leave of `trigger` travels, when it heads toward `panel`: from the pointer's last
+   * position over the Trigger to the Panel, if the leave's own position lies inside it. A move
+   * along the trigger row or away from the Panel arms none.
+   */
+  #towardPanel(
+    trigger: HTMLElement,
+    panel: HTMLElement,
+    event: PointerEvent,
+  ): readonly ɵGracePoint[] | null {
+    const position = this.#position;
+
+    if (
+      position === null ||
+      !samePointer(event, position.pointer) ||
+      !contained(trigger, position.target)
+    ) {
+      return null;
+    }
+
+    const polygon = corridorArea(position.point, panel.getBoundingClientRect());
+
+    return ɵinsideGraceArea({ x: event.clientX, y: event.clientY }, polygon) ? polygon : null;
+  }
+
   #armCorridor(
     decision: NavigationMenuDecision,
     trigger: HTMLElement,
     panel: HTMLElement,
+    polygon: readonly ɵGracePoint[],
     event: PointerEvent,
   ): void {
     this.#endCorridor();
@@ -428,11 +514,7 @@ export class NavigationMenuIntent {
       trigger,
       panel,
       pointer: identity(event),
-      polygon: ɵgraceArea(
-        { x: event.clientX, y: event.clientY },
-        trigger.getBoundingClientRect(),
-        panel.getBoundingClientRect(),
-      ),
+      polygon,
       waiting: null,
     };
 

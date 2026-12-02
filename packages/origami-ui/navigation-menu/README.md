@@ -105,7 +105,7 @@ export class SiteHeader {
 ## Inside other primitives and in panels
 
 - A Popover, Menu, Tooltip or Hover card inside a panel works as it does elsewhere and takes Escape first. A native `popover="manual"` element or a non-modal `<dialog>` that you open in a panel owns its own Escape too.
-- A navigation menu inside a Dialog closes its panel on the first Escape and leaves the Dialog to the next.
+- A navigation menu inside a Dialog closes its panel on the first Escape and leaves the Dialog to the next, also with focus on a control beside the nav in that Dialog.
 - Don't author a modal Dialog inside a panel; put it outside the nav.
 - Nested lists of links inside a panel are fine. A navigation menu root inside another one's panel isn't supported.
 - Don't put another Collapsible between an Item and its Trigger or Panel.
