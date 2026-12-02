@@ -130,6 +130,8 @@ export class NavigationMenuContext {
   #focusClaim: NavigationMenuItemContext | null = null;
   /** Set by a trusted primary press inside the nav until the next task. */
   #insidePress: ReturnType<typeof setTimeout> | null = null;
+  /** Focus left the nav by a blank-space press and the panel stayed: the next focus beside it closes. */
+  #pressedAway = false;
   /** Mouse and pen hover intent; its Triggers and Panels forward their pointer events to it. */
   readonly intent = new NavigationMenuIntent(this);
 
@@ -166,6 +168,7 @@ export class NavigationMenuContext {
       const escape = (event: KeyboardEvent) => this.#escapeOutside(event);
       const press = (event: PointerEvent) => this.#press(event);
       const track = (event: PointerEvent) => this.intent.track(event);
+      const arrived = (event: FocusEvent) => this.#focusArrived(event);
       // The Dialog or popover the nav sits in, open now or later: its own bubbling Escape reaches
       // it before the document's layer listener would dismiss it.
       const layer = this.host.parentElement?.closest<HTMLElement>(LAYER) ?? null;
@@ -174,11 +177,14 @@ export class NavigationMenuContext {
       window.addEventListener("keydown", escape);
       document.addEventListener("pointerdown", press, true);
       document.addEventListener("pointermove", track, true);
+      document.addEventListener("focusin", arrived, true);
       layer?.addEventListener("keydown", escapeInLayer);
       onCleanup(() => {
+        this.#pressedAway = false;
         window.removeEventListener("keydown", escape);
         document.removeEventListener("pointerdown", press, true);
         document.removeEventListener("pointermove", track, true);
+        document.removeEventListener("focusin", arrived, true);
         layer?.removeEventListener("keydown", escapeInLayer);
       });
     });
@@ -375,6 +381,7 @@ export class NavigationMenuContext {
       // A press on blank space focused a container of the nav, as Firefox and WebKit focus a
       // Dialog: like a blur to nowhere, nothing is left to restore focus from.
       this.#focusClaim = null;
+      this.#pressedAway = true;
       return;
     }
 
@@ -397,6 +404,7 @@ export class NavigationMenuContext {
     if (this.#insidePress !== null) {
       // A press on blank space blurs on purpose: nothing is left to restore focus from.
       this.#focusClaim = null;
+      this.#pressedAway = true;
       return;
     }
 
@@ -470,6 +478,29 @@ export class NavigationMenuContext {
       this.current() !== undefined &&
       !contained(this.host, this.host.ownerDocument.activeElement)
     ) {
+      this.write(null, "sticky");
+    }
+  }
+
+  /**
+   * The document's capture-phase `focusin` while an item is open, after a blank-space press left
+   * focus outside the nav with its panel kept (on the body, or on a Dialog around the nav): the
+   * next focus on an element beside the nav closes it, as a move out of the nav would have. Focus
+   * coming back into the nav ends that, and an element around the nav taking focus again, as when
+   * the window regains it, keeps the panel. Any other focus outside the nav, such as a Dialog's
+   * initial focus beside a nav whose item the application requested, is not a leave.
+   */
+  #focusArrived(event: FocusEvent): void {
+    const target = event.target;
+
+    if (!this.#pressedAway || !(target instanceof Element) || target.contains(this.host)) {
+      return;
+    }
+
+    this.#pressedAway = false;
+
+    if (!contained(this.host, target) && this.current() !== undefined) {
+      this.#focusClaim = null;
       this.write(null, "sticky");
     }
   }

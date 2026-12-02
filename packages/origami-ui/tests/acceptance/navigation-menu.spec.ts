@@ -876,7 +876,7 @@ test("NV13 a nav in an open Dialog with focus on a control beside it: the first 
   await expect(page.getByTestId("dialog")).toBeHidden();
 });
 
-test("NV14 a nav in an open Dialog: a press on blank panel space from a focused panel link keeps the panel open, also when the engine focuses the Dialog; focus moving from the nav to the button beside it closes it", async ({
+test("NV14 a nav in an open Dialog: a press on blank panel space from a focused panel link keeps the panel open, also when the engine focuses the Dialog; focus then reaching the button beside the nav, by Tab or from inside the nav, closes it", async ({
   page,
 }, info) => {
   await fixture(page, "navigation-menu", info);
@@ -904,7 +904,25 @@ test("NV14 a nav in an open Dialog: a press on blank panel space from a focused 
   await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
   await expect(page.getByTestId("dialog")).toBeVisible();
 
-  // Focus leaving the nav for another control in the Dialog still closes it.
+  // Tab from there: once focus reaches the button beside the nav, the panel is closed. Firefox and
+  // WebKit start from the focused Dialog and land on it at once; Chromium starts at the press.
+  for (let tab = 0; tab < 8; tab += 1) {
+    if (
+      await page.getByTestId("dialog-sibling").evaluate((node) => node === document.activeElement)
+    ) {
+      break;
+    }
+
+    await page.keyboard.press("Tab");
+  }
+
+  await expect(page.getByTestId("dialog-sibling")).toBeFocused();
+  await expect(page.getByTestId("dialog-nav-panel")).toHaveAttribute("hidden", "");
+  await expect(page.getByTestId("dialog")).toBeVisible();
+
+  // Focus leaving the nav for another control in the Dialog closes it too.
+  await page.getByTestId("dialog-nav-trigger").click();
+  await expect(page.getByTestId("dialog-nav-panel")).not.toHaveAttribute("hidden");
   await page.getByTestId("dialog-nav-link").focus();
   await page.getByTestId("dialog-sibling").focus();
   await expect(page.getByTestId("dialog-nav-panel")).toHaveAttribute("hidden", "");
