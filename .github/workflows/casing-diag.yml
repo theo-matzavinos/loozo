@@ -11,12 +11,20 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  # chokidar 5 (serve's) against 6 (Angular's dev server's): a case-only rename shortly after a
+  # write into the parent, with the threadpool kept busy.
+  throttle:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        chokidar: [5, 6]
+        load: [0, 150]
     defaults:
       run:
         shell: bash
+        working-directory: packages/angular-router
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -25,23 +33,20 @@ jobs:
           node-version-file: package.json
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node tests/casing-probe.mjs "$RUNNER_TEMP/casing/probe.json" 3
-        working-directory: packages/angular-router
-        continue-on-error: true
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: probe
-          path: ${{ runner.temp }}/casing/
-          if-no-files-found: ignore
+      - run: |
+          if [ "${{ matrix.chokidar }}" = 6 ]; then
+            export CHOKIDAR_MODULE="$(ls -d ../../node_modules/.pnpm/chokidar@6.0.0/node_modules/chokidar)/index.js"
+          fi
+          node tests/throttle-probe.mjs ${{ matrix.load }} 30 items mix
 
   router:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       LOOZO_SERVE_TRACE: "1"
       CASING_REPEATS: "10"
@@ -70,12 +75,13 @@ jobs:
           if-no-files-found: ignore
 
   launch:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4]
     env:
       LOOZO_SERVE_TRACE: "1"
       CASING_REPEATS: "10"
