@@ -2328,3 +2328,53 @@ test("HC35 a text selection dragged from inside Content and released outside clo
     CLOSE_DELAY - SLACK,
   );
 });
+
+test("HC36 a text selection released just past Content's edge, then moved straight back inside, keeps the card open past closeDelay; moving out then closes it closeDelay later, and the reconciliation's listener is gone", async ({
+  page,
+}, info) => {
+  await countDocumentListeners(page);
+  await fixture(page, "hover-card", info);
+  await stage(page, "main-stage");
+  await away(page);
+
+  const content = mainContent(page);
+
+  // The trace's own document listeners are registered before the baseline is taken.
+  await traceEvents(page);
+
+  const idle = await listenerCounts(page, transientKeys);
+
+  await hoverOpen(page);
+  await takeLog(page);
+
+  const name = await box(page.getByTestId("main-name"));
+  const card = await box(content);
+  const y = name.y + name.height / 2;
+
+  // Select from the name to 12 px past Content's right edge and release there, then move straight
+  // back 3 px inside in one move.
+  await page.mouse.move(name.x + 2, y, { steps: 4 });
+  await page.mouse.down();
+  await page.mouse.move(card.x + card.width + 12, y, { steps: 8 });
+  await page.mouse.up();
+  expect(
+    await page.evaluate(() => (window.getSelection()?.toString() ?? "").length),
+  ).toBeGreaterThan(0);
+  await page.mouse.move(card.x + card.width - 3, y);
+  await elapse(page, CLOSE_DELAY + 150);
+  expect(await native(content)).toBe(true);
+  expect(await takeChanges(page)).toEqual([]);
+
+  // Out again, far from the card: it closes no sooner than closeDelay after the leave.
+  await takeTrace(page);
+  await page.mouse.move(1200, 900);
+  await expectHidden(content);
+
+  const trace = await takeTrace(page);
+  const log = await takeLog(page);
+
+  expect(changeAt(log, "main", false) - lastOf(trace, "pointerout")).toBeGreaterThanOrEqual(
+    CLOSE_DELAY - SLACK,
+  );
+  await expect.poll(() => listenerCounts(page, transientKeys)).toEqual(idle);
+});

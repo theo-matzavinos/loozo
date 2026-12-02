@@ -21,6 +21,16 @@ type Transit = {
   readonly pointer: PointerIdentity;
   readonly decision: ɵOrigamiIntent;
 };
+/**
+ * The parts whose hover holds a press's release point ended, for that pointer and the card's own
+ * open: until a real `pointerenter` or `pointerleave` of a part arrives, that pointer's moves decide
+ * its hold (Firefox sends neither after a selection drag that comes back over the part).
+ */
+type Reconcile = {
+  readonly pointer: PointerIdentity;
+  readonly decision: ɵOrigamiIntent;
+  readonly parts: Set<"trigger" | "content">;
+};
 /** A primary press that began inside Content, by its pointer. */
 type Press = { readonly pointer: PointerIdentity; readonly decision: ɵOrigamiIntent };
 /**
@@ -83,6 +93,7 @@ export class HoverCardIntent {
   #transit: Transit | null = null;
   #press: Press | null = null;
   #revealed: Revealed | null = null;
+  #reconcile: Reconcile | null = null;
   /** Counts the opens this intent started: only the latest one settles. */
   #openGeneration = 0;
   #destroyed = false;
@@ -113,6 +124,7 @@ export class HoverCardIntent {
         if (this.#opened !== null && decision !== this.#opened) {
           this.#endTransit();
           this.#endPress();
+          this.#endReconcile();
           this.#cancelClose();
         }
       });
@@ -140,6 +152,7 @@ export class HoverCardIntent {
       return;
     }
 
+    this.#endReconcileOf("trigger", event);
     this.#hovered = true;
     this.#endTransit();
     this.#holdReturned();
@@ -149,7 +162,13 @@ export class HoverCardIntent {
   triggerLeave(element: HTMLElement, event: PointerEvent): void {
     // A leave of a hover hold already ended at a press's release point is stale (Firefox sends a
     // selection drag's leave only after its pointerup): it arms no corridor from where it lands.
-    if (event.pointerType === "touch" || !this.#hovered) {
+    if (event.pointerType === "touch" || this.#staleLeave("trigger", element, event)) {
+      return;
+    }
+
+    this.#endReconcileOf("trigger", event);
+
+    if (!this.#hovered) {
       return;
     }
 
@@ -164,6 +183,7 @@ export class HoverCardIntent {
       return;
     }
 
+    this.#endReconcileOf("content", event);
     this.#contentHovered = true;
     this.#endTransit();
     this.#holdReturned();
@@ -171,7 +191,13 @@ export class HoverCardIntent {
 
   contentLeave(element: HTMLElement, event: PointerEvent): void {
     // As for the Trigger: a leave whose hold already ended changes nothing.
-    if (event.pointerType === "touch" || !this.#contentHovered) {
+    if (event.pointerType === "touch" || this.#staleLeave("content", element, event)) {
+      return;
+    }
+
+    this.#endReconcileOf("content", event);
+
+    if (!this.#contentHovered) {
       return;
     }
 
@@ -339,6 +365,7 @@ export class HoverCardIntent {
     this.#cancelClose();
     this.#endTransit();
     this.#endPress();
+    this.#endReconcile();
     this.#endPointerFocus();
   }
 
@@ -350,6 +377,7 @@ export class HoverCardIntent {
   #partRemoved(): void {
     this.#endTransit();
     this.#endPress();
+    this.#endReconcile();
     this.#cancelClose();
 
     if (!this.ownsOpen()) {
@@ -516,6 +544,7 @@ export class HoverCardIntent {
     this.#opened = decision;
     this.#endTransit();
     this.#endPress();
+    this.#endReconcile();
     this.#cancelClose();
     this.#release();
   }
@@ -700,12 +729,12 @@ export class HoverCardIntent {
    * drag's `pointerup` where it ends but its `pointerleave` only on the next move.
    */
   #pressEnded(release: MouseEvent | null): void {
-    const hovering = this.#press !== null && this.#press.pointer.type !== "touch";
+    const pointer = this.#press?.pointer ?? null;
 
     this.#endPress();
 
-    if (release !== null && hovering) {
-      this.#dropStaleHover(release.clientX, release.clientY);
+    if (release !== null && pointer !== null && pointer.type !== "touch") {
+      this.#dropStaleHover(pointer, release.clientX, release.clientY);
     }
 
     this.#guard(() => this.#release());
@@ -714,24 +743,128 @@ export class HoverCardIntent {
   /**
    * Drops a hover hold whose part isn't under the point: the topmost element there, top layer
    * included, decides, so a nested top-layer descendant of Content still counts as Content. A hold
-   * is only ever dropped here, never added; a later real `pointerleave` finds it already ended and
-   * a real `pointerenter` sets it again.
+   * dropped here isn't final: until a real `pointerenter` or `pointerleave` of that part arrives,
+   * moves of that pointer decide it (`#reconcileMove`), for the card's own open only.
    */
-  #dropStaleHover(x: number, y: number): void {
-    const hit = this.#context.layer().document.elementFromPoint(x, y);
-    const content = this.#context.content();
-    const trigger = this.#context.trigger();
-    const overContent = hit !== null && content !== null && ɵflatTreeContains(content, hit);
-    const overTrigger = hit !== null && trigger !== null && ɵflatTreeContains(trigger, hit);
+  #dropStaleHover(pointer: PointerIdentity, x: number, y: number): void {
+    const dropped = new Set<"trigger" | "content">();
 
-    if (this.#contentHovered && !overContent) {
+    if (this.#contentHovered && !this.#over("content", x, y)) {
       this.#contentHovered = false;
+      dropped.add("content");
     }
 
-    if (this.#hovered && !overTrigger) {
+    if (this.#hovered && !this.#over("trigger", x, y)) {
       this.#hovered = false;
       this.#sourceEnded();
+      dropped.add("trigger");
     }
+
+    const decision = this.#ownOpen();
+
+    if (dropped.size === 0 || decision === null) {
+      return;
+    }
+
+    this.#endReconcile();
+    this.#reconcile = { pointer, decision, parts: dropped };
+    this.#context.layer().document.addEventListener("pointermove", this.#reconcileMove, true);
+  }
+
+  /** Whether the topmost element at the point, top layer included, is inside the part. */
+  #over(part: "trigger" | "content", x: number, y: number): boolean {
+    const element = part === "content" ? this.#context.content() : this.#context.trigger();
+    const hit = this.#context.layer().document.elementFromPoint(x, y);
+
+    return hit !== null && element !== null && ɵflatTreeContains(element, hit);
+  }
+
+  /**
+   * A move of the reconciled pointer, in the document's capture phase: over a part whose hold was
+   * dropped, the hold returns (cancelling a scheduled close); off it, the hold ends again.
+   */
+  readonly #reconcileMove = (event: PointerEvent): void => {
+    const reconcile = this.#reconcile;
+
+    if (reconcile === null || !isPointer(event, reconcile.pointer)) {
+      return;
+    }
+
+    if (this.#ownOpen() !== reconcile.decision) {
+      this.#endReconcile();
+
+      return;
+    }
+
+    let ended = false;
+
+    if (reconcile.parts.has("content")) {
+      const over = this.#over("content", event.clientX, event.clientY);
+
+      if (over && !this.#contentHovered) {
+        this.#contentHovered = true;
+        this.#holdReturned();
+      } else if (!over && this.#contentHovered) {
+        this.#contentHovered = false;
+        ended = true;
+      }
+    }
+
+    if (reconcile.parts.has("trigger")) {
+      const over = this.#over("trigger", event.clientX, event.clientY);
+
+      if (over && !this.#hovered) {
+        this.#hovered = true;
+        this.#holdReturned();
+      } else if (!over && this.#hovered) {
+        this.#hovered = false;
+        ended = true;
+      }
+    }
+
+    if (ended) {
+      this.#guard(() => this.#release());
+    }
+  };
+
+  /**
+   * While a part is reconciled for this pointer, its `pointerleave` from a point still over the part
+   * is stale (sent late for the drag) and ignored, so it can't undo a hold a later move restored.
+   */
+  #staleLeave(part: "trigger" | "content", element: HTMLElement, event: PointerEvent): boolean {
+    const reconcile = this.#reconcile;
+
+    if (reconcile === null || !reconcile.parts.has(part) || !isPointer(event, reconcile.pointer)) {
+      return false;
+    }
+
+    const hit = this.#context.layer().document.elementFromPoint(event.clientX, event.clientY);
+
+    return hit !== null && ɵflatTreeContains(element, hit);
+  }
+
+  /** A real boundary event of the part, for the reconciled pointer, ends its reconciliation. */
+  #endReconcileOf(part: "trigger" | "content", event: PointerEvent): void {
+    const reconcile = this.#reconcile;
+
+    if (reconcile === null || !isPointer(event, reconcile.pointer)) {
+      return;
+    }
+
+    reconcile.parts.delete(part);
+
+    if (reconcile.parts.size === 0) {
+      this.#endReconcile();
+    }
+  }
+
+  #endReconcile(): void {
+    if (this.#reconcile === null) {
+      return;
+    }
+
+    this.#reconcile = null;
+    this.#context.layer().document.removeEventListener("pointermove", this.#reconcileMove, true);
   }
 
   #endPress(): void {
