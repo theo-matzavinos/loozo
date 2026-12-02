@@ -35,8 +35,9 @@ const generationModule = pathToFileURL(
   resolve(packageDirectory, "node/src/generation/generate.js"),
 ).href;
 // On Windows serve also takes a native directory rename notification as a signal (SPEC §13 item
-// 5). Its check is rebound the same way, so each one it admits is recorded as a `hint` event right
-// before serve schedules for it.
+// 5), which can settle apart from the watcher's events and add a pass. These proofs count the
+// passes the watcher's own events and their echoes run, so its check is rebound to admit none:
+// serve.test.mjs covers the signal, and the filesystem and Launch builder proofs run it on Windows.
 const serveEventsModule = pathToFileURL(
   resolve(packageDirectory, "node/src/builders/serve-events.js"),
 ).href;
@@ -71,9 +72,6 @@ globalThis.recordServePass = (generation) => {
 
   return generation;
 };
-globalThis.recordServeHint = (name, details) => {
-  events.push({ event: "hint", path: join(details.watchedPath, name) });
-};
 registerHooks({
   load(url, context, nextLoad) {
     const loaded = nextLoad(url, context);
@@ -92,16 +90,7 @@ registerHooks({
       url === generationModule
         ? `const recordedGenerate = generate;
 generate = (...args) => globalThis.recordServePass(recordedGenerate(...args));`
-        : `const recordedRenamedDirectory = renamedDirectory;
-renamedDirectory = async (event, name, details, roots) => {
-  const renamed = await recordedRenamedDirectory(event, name, details, roots);
-
-  if (renamed) {
-    globalThis.recordServeHint(name, details);
-  }
-
-  return renamed;
-};`;
+        : "renamedDirectory = async () => false;";
 
     return { ...loaded, source: `${source}\n${rebinding}\n` };
   },
@@ -213,31 +202,15 @@ async function renameSettled(from, to) {
 const page = (name) =>
   `import { Component } from "@angular/core";\n\n@Component({ template: "<p>${name}</p>" })\nexport default class Page {}\n`;
 
-// Runs `act`, waits for `done` and for serve to go quiet, and returns the passes it started, and
-// whether serve admitted a native directory rename hint meanwhile.
+// Runs `act`, waits for `done` and for serve to go quiet, and returns the passes it started.
 async function passesFor(act, done, description) {
   const first = passes.length;
-  const firstEvent = events.length;
 
   await act();
   await until(done, description);
   await quiet();
 
-  return {
-    ran: passes.slice(first),
-    hinted: events.slice(firstEvent).some(({ event }) => event === "hint"),
-  };
-}
-
-// A hint can settle apart from the watcher's own events for the same change and add a pass
-// (SPEC §13 item 5), so with one the count may be one higher.
-function assertPasses({ ran, hinted }, expected, why) {
-  const allowed = hinted ? [expected, expected + 1] : [expected];
-
-  assert.ok(
-    allowed.includes(ran.length),
-    `Expected ${allowed.join(" or ")} passes, saw ${ran.length}: ${why}\n${timeline()}`,
-  );
+  return passes.slice(first);
 }
 
 function errors() {
@@ -419,21 +392,25 @@ test("startup that seeds filesystem definitions runs one pass", async () => {
 
 test("renaming a route directory runs one pass", async () => {
   const route = join(routes, "watch-renamed/route.ts");
-  const passed = await passesFor(
+  const ran = await passesFor(
     () => renameSettled(join(routes, "watch-probe"), join(routes, "watch-renamed")),
     async () =>
       (await exists(route)) && (await readFile(route, "utf8")).includes('"watch-renamed"'),
     "the synchronized declaration",
   );
 
-  assertPasses(passed, 1, "the rewrite's event ran no pass");
-  assert.deepEqual(passed.ran[0].authored, [resolve(route)]);
+  assert.equal(
+    ran.length,
+    1,
+    `Expected 1 pass, saw ${ran.length}: the rewrite's event ran no pass\n${timeline()}`,
+  );
+  assert.deepEqual(ran[0].authored, [resolve(route)]);
   assert.deepEqual(errors(), []);
 });
 
 test("adding a page runs one pass", async () => {
   const route = join(routes, "seeded/route.ts");
-  const passed = await passesFor(
+  const ran = await passesFor(
     async () => {
       await mkdir(join(routes, "seeded"));
       await writeFile(join(routes, "seeded/page.ts"), page("seeded"));
@@ -442,13 +419,17 @@ test("adding a page runs one pass", async () => {
     "the seeded declaration",
   );
 
-  assertPasses(passed, 1, "the seed's event ran no pass");
+  assert.equal(
+    ran.length,
+    1,
+    `Expected 1 pass, saw ${ran.length}: the seed's event ran no pass\n${timeline()}`,
+  );
   assert.deepEqual(errors(), []);
 });
 
 test("moving a route under another parent at another depth runs one pass", async () => {
   const route = join(routes, "e/x/p/route.ts");
-  const passed = await passesFor(
+  const ran = await passesFor(
     async () => {
       await mkdir(join(routes, "e/x"));
       await renameSettled(join(routes, "h/p"), join(routes, "e/x/p"));
@@ -458,7 +439,11 @@ test("moving a route under another parent at another depth runs one pass", async
   );
   const moved = await readFile(route, "utf8");
 
-  assertPasses(passed, 1, "the rewrite's event ran no pass");
+  assert.equal(
+    ran.length,
+    1,
+    `Expected 1 pass, saw ${ran.length}: the rewrite's event ran no pass\n${timeline()}`,
+  );
   assert.match(moved, /import parent from "\.\.\/\.\.\/route\.js";/);
   assert.match(moved, /defineRoute\("x\/p", \{ parent \}\)/);
   assert.match(await readFile(join(routes, "h/children.generated.ts"), "utf8"), /path: "q"/);
@@ -473,13 +458,17 @@ test("moving its parent's last child under another parent runs two passes", asyn
 
   assert.equal(await exists(table), true);
 
-  const passed = await passesFor(
+  const ran = await passesFor(
     () => renameSettled(join(routes, "a/only"), join(routes, "b/only")),
     async () => !(await exists(table)) && (await exists(join(routes, "b/children.generated.ts"))),
     "the stale table's removal",
   );
 
-  assertPasses(passed, 2, "the stale table's unlink ran one more pass");
+  assert.equal(
+    ran.length,
+    2,
+    `Expected 2 passes, saw ${ran.length}: the stale table's unlink ran one more pass\n${timeline()}`,
+  );
   assert.deepEqual(errors(), []);
 });
 

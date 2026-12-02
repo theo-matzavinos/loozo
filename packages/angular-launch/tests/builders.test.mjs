@@ -672,11 +672,11 @@ await test("serve runs one pass for a burst of watcher events", async () => {
       );
 
       // On Windows the rename's native notification can settle apart from the watcher's own
-      // events and add a pass (router SPEC §13).
-      assert.ok(
-        renamed === 1 || (process.platform === "win32" && renamed === 2),
-        `one pass for a directory rename, or two on Windows; saw ${renamed}`,
-      );
+      // events and add a pass (router SPEC §13), so there only the publication above is checked;
+      // serve.test.mjs proves the coalescing deterministically.
+      if (process.platform !== "win32") {
+        assert.equal(renamed, 1, "one pass for a directory rename");
+      }
     } finally {
       await served.stop();
     }

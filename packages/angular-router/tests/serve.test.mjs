@@ -1941,12 +1941,15 @@ test(
     const routes = resolve(await scratchDirectory("raw-paths"), "src/routes");
     const share = "\\\\server\\share\\app\\src\\routes";
     const drive = routes[0].toUpperCase() === "Q" ? "R" : "Q";
+    // A subscription below the share's root with other case and separators: the same share.
+    const below = "//SERVER/SHARE/APP/SRC/ROUTES/Docs";
 
     await mkdir(resolve(routes, "Items"), { recursive: true });
     // Every leaf a containment regression would look at, so the check never reaches a network
     // share or a missing drive and fails on the count instead.
     for (const leaf of [
       `${share}\\Items`,
+      "\\\\SERVER\\SHARE\\APP\\SRC\\ROUTES\\Docs\\Items",
       `${share.replace("\\share\\", "\\other\\")}\\Items`,
       share,
       `${drive}:${routes.slice(2)}\\Items`,
@@ -1968,6 +1971,7 @@ test(
       looked: 0,
     });
     assert.deepEqual(await hint(share, [share]), { renamed: false, looked: 1 });
+    assert.deepEqual(await hint(below, [share]), { renamed: false, looked: 1 });
     assert.deepEqual(await hint(share.replace("\\share\\", "\\other\\"), [share]), {
       renamed: false,
       looked: 0,
