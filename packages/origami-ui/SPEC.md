@@ -2773,7 +2773,7 @@ Keyboard, on the item's own `keydown` only (`event.target` is the item's host), 
 | Space, no modifiers | joins a running typeahead buffer (Menu's rule); otherwise as Enter, so a held Space neither scrolls nor activates again |
 | a printable character other than Space, no Ctrl, Alt or Meta | typeahead: focus moves to the next visible item whose text starts with the buffer (500 ms, case-insensitive, repeating a character cycles); selection doesn't move |
 | Shift+Down / Shift+Up, Shift only (Multiple) | focuses the next or previous visible reachable item without wrapping; then, only if that item has focus and is registered, visible and enabled and writes apply, adds its current value to the selection. A focus listener that redirects focus means nothing is written. The anchor doesn't move. It adds, never toggles, so extending over a run never deselects it |
-| Ctrl+A or Meta+A, no Alt or Shift (Multiple) | over the visible enabled items: when every one is selected, removes exactly their values, keeping the rest in order; otherwise appends the missing ones in DOM order. No such item: nothing |
+| Ctrl+A or Meta+A, no Alt or Shift (Multiple) | over the visible enabled items: when every one is selected, removes exactly their values, keeping the rest in order; otherwise appends the missing ones in DOM order. No such item: nothing. A `repeat`: prevented, nothing else |
 
 Typeahead text: the item's `label`, else its host's text outside its registered Group, its registered Toggle and every `aria-hidden="true"` subtree (decorative icons), whitespace collapsed and trimmed, read at key time.
 

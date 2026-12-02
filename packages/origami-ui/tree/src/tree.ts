@@ -408,7 +408,8 @@ export class TreeContext {
       event.preventDefault();
       this.#typeahead.reset();
 
-      if (fromReachable) {
+      // A held chord's repeats would alternate between selecting and deselecting.
+      if (fromReachable && !event.repeat) {
         this.#selectAll(multiple);
       }
 

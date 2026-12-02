@@ -104,7 +104,7 @@ When a form validates, its first invalid control, if it's mounted inside a colla
 | Ctrl/Meta+click       | select the item | as a click                                                                                                     |
 | Shift+click           | select the item | add every visible enabled item from the anchor to it, keeping the others; without an anchor, add it and anchor |
 | Shift+Down / Shift+Up | nothing         | move to the next or previous item and add it                                                                   |
-| Ctrl+A / Meta+A       | nothing         | select every visible enabled item, or, when all are selected, deselect exactly those                           |
+| Ctrl+A / Meta+A       | nothing         | select every visible enabled item, or, when all are selected, deselect exactly those; held, it acts once       |
 
 Selection never follows focus: arrow keys, Home, End and typeahead only move focus. Range gestures only add, so extending a range over selected items never deselects them, and they never move the anchor. Each gesture writes at most once. A click on a disabled or hidden item writes nothing; a click on the Group's padding, or anywhere inside the Group that isn't a child item, isn't the row's.
 

@@ -1437,7 +1437,7 @@ test("TR20 a key whose earlier listener collapsed the focused item's ancestor ac
   await expect(out(page, "files-writes")).toHaveText("0");
 });
 
-test("TR21 in Multiple a held Space and a held Enter each toggle once, every repeat prevented", async ({
+test("TR21 in Multiple a held Space, a held Enter and a held Control+A each act once, every repeat prevented", async ({
   page,
 }, info) => {
   await fixture(page, "tree", info);
@@ -1460,7 +1460,17 @@ test("TR21 in Multiple a held Space and a held Enter each toggle once, every rep
   await frames(page);
   await expect(out(page, "multi-value")).toHaveText("none");
   await expect(out(page, "multi-writes")).toHaveText("2");
-  expect(await prevented(page)).toEqual([true, true, true, true, true, true]);
+  // A held Control+A selects once; its repeats would deselect and select again.
+  await page.keyboard.down("Control");
+  await page.keyboard.down("a");
+  await page.keyboard.down("a");
+  await page.keyboard.down("a");
+  await page.keyboard.up("a");
+  await page.keyboard.up("Control");
+  await frames(page);
+  await expect(out(page, "multi-value")).toHaveText("fruits,apple,banana,date,veg,grain");
+  await expect(out(page, "multi-writes")).toHaveText("3");
+  expect(await prevented(page)).toEqual(Array.from({ length: 9 }, () => true));
 });
 
 test("TR22 the anchor stays where a click set it through a Shift+click range, stops being usable once hidden, and follows its item's renamed value", async ({
