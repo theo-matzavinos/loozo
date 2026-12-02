@@ -1539,6 +1539,43 @@ try {
     }
   };
 
+  // TEMPORARY casing diagnostics (strip before sign-off): an authored edit inside the renamed
+  // directory. Serve's watcher reports it under the exact new spelling (scheduled, or skipped as
+  // inert), and the page serves it once the dev server has rebuilt; one navigation can land
+  // before that rebuild.
+  async function editInside(text) {
+    const from = casingTrace.length;
+
+    await write("src/routes/items/page.ts", page(text));
+    await waitFor(
+      async () =>
+        casingTrace
+          .slice(from)
+          .some(
+            (record) =>
+              (record[1] === "schedule" || record[1] === "skip-inert") &&
+              /[\\/]items[\\/]page\.ts$/.test(String(record[3])),
+          ),
+      `Watcher did not report an edit inside the renamed directory (${text})`,
+    );
+
+    const deadline = Date.now() + 30_000;
+
+    for (;;) {
+      try {
+        await rendered("items", text);
+
+        return;
+      } catch (error) {
+        if (Date.now() > deadline) {
+          throw error;
+        }
+
+        await new Promise((done) => setTimeout(done, 1000));
+      }
+    }
+  }
+
   // One case-only move under the running server: the verdicts of disk publication and of the
   // served bundle, separately; on a timeout, the state, then a recovery probe (an edit outside
   // the moved directory) and the state after the pass that probe's event started.
@@ -1618,6 +1655,15 @@ try {
   await assertNoStaleCasing("Watcher republished a case-only rename under the new casing");
   await rendered("items", "cased");
 
+  // TEMPORARY casing diagnostics (strip before sign-off): with CASING_FOLLOW_FIRST=1, the same
+  // follow-on edit right after the first case-only rename, before any repeat.
+  if (process.env.CASING_FOLLOW_FIRST === "1") {
+    await editInside("cased-edit");
+    await editInside("cased");
+    casing.followFirst = "published";
+    await writeCasing();
+  }
+
   // More samples under the same server, ending on "items" as the rest of the proof expects.
   const repeats = Number(process.env.CASING_REPEATS ?? 0);
   const misses = [];
@@ -1644,42 +1690,6 @@ try {
   // TEMPORARY casing diagnostics (strip before sign-off): an authored edit inside the renamed
   // directory still reaches the served page, so the watcher tracks it under its new spelling.
   if (repeats > 0) {
-    // Serve's watcher reports the edit under the exact new spelling (scheduled, or skipped as
-    // inert), and the page serves it once the dev server has rebuilt; one navigation can land
-    // before that rebuild.
-    async function editInside(text) {
-      const from = casingTrace.length;
-
-      await write("src/routes/items/page.ts", page(text));
-      await waitFor(
-        async () =>
-          casingTrace
-            .slice(from)
-            .some(
-              (record) =>
-                (record[1] === "schedule" || record[1] === "skip-inert") &&
-                /[\\/]items[\\/]page\.ts$/.test(String(record[3])),
-            ),
-        `Watcher did not report an edit inside the renamed directory (${text})`,
-      );
-
-      const deadline = Date.now() + 30_000;
-
-      for (;;) {
-        try {
-          await rendered("items", text);
-
-          return;
-        } catch (error) {
-          if (Date.now() > deadline) {
-            throw error;
-          }
-
-          await new Promise((done) => setTimeout(done, 1000));
-        }
-      }
-    }
-
     await editInside("cased-edit");
     await editInside("cased");
     casing.followOn = "published";

@@ -17,6 +17,18 @@ on:
         description: Run the router and Launch jobs with the raw directory hint (tests/raw-hint.patch)
         type: boolean
         default: false
+      repeats:
+        description: Case-only rename repeats per proof job
+        type: string
+        default: "10"
+      followfirst:
+        description: Edit inside the renamed directory right after the first case-only rename
+        type: boolean
+        default: false
+      launch:
+        description: Run the Launch proof jobs
+        type: boolean
+        default: true
       proofs:
         description: Run the router and Launch proof jobs
         type: boolean
@@ -68,7 +80,8 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     env:
       LOOZO_SERVE_TRACE: "1"
-      CASING_REPEATS: "10"
+      CASING_REPEATS: ${{ inputs.repeats || '10' }}
+      CASING_FOLLOW_FIRST: ${{ inputs.followfirst && '1' || '0' }}
     defaults:
       run:
         shell: bash
@@ -105,7 +118,7 @@ jobs:
           if-no-files-found: ignore
 
   launch:
-    if: ${{ inputs.proofs }}
+    if: ${{ inputs.proofs && inputs.launch }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
