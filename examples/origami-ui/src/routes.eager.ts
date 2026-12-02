@@ -351,6 +351,10 @@ export const routes: Routes = [
       import("./fixtures/rating-split.js").then((module) => module.RatingSplitFixture),
   },
   {
+    path: "tree",
+    loadComponent: () => import("./fixtures/tree.js").then((module) => module.TreeFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field.js").then((module) => module.PasswordFieldFixture),

@@ -439,6 +439,18 @@ export const inventory = {
     "OrigamiHoverCardSide",
     "OrigamiHoverCardAlign",
   ],
+  tree: [
+    "OrigamiTreeSingle",
+    "OrigamiTreeSingleOptions",
+    "OrigamiTreeMultiple",
+    "OrigamiTreeMultipleOptions",
+    "OrigamiTreeState",
+    "OrigamiTreeItem",
+    "OrigamiTreeItemOptions",
+    "OrigamiTreeItemState",
+    "OrigamiTreeGroup",
+    "OrigamiTreeItemToggle",
+  ],
 };
 
 export const typeOnly = new Set([

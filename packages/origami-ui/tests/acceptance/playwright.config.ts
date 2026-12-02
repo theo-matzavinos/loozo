@@ -68,15 +68,20 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // its replaced root Options (CM27), the Rating's server HTML and hydration (RT1), its clicks
 // (RT12) and keys (RT13) replayed before hydration, its split hydrate boundary (RT14), a replayed
 // focus the user has left or still holds (RT16), a hover alone before hydration (RT17) and a
-// queued click on a step whose fieldset is then disabled (RT18), and the Hover card's server HTML
+// queued click on a step whose fieldset is then disabled (RT18), the Hover card's server HTML
 // and hydration (HC1), its initially open server render (HC27), its replayed focus and blur (HC28)
-// and its split boundary (HC29), check what hydration keeps, so they run there too. The Hover
+// and its split boundary (HC29), and the Tree's server HTML and hydration (TR1), its Groups in a
+// child component through hydration (TR17), its clicks and key replayed before hydration (TR18),
+// a whole deferred tree destroyed and remounted with an exit running (TR27), and input that
+// reaches its items before their first update: clicks in arrival order across child components
+// (TR28), a focus kept (TR29) or left (TR30), a Toggle click (TR31) and a throwing write that
+// leaves later clicks applied (TR33), check what hydration keeps, so they run there too. The Hover
 // card's spec runs under reduced motion too, as the other Popover compositions with
 // Presence-retained Content do.
 const presenceSpecs =
   /\b(?:core|composition|popover|tooltip|hover-card|lifetimes|hydration)\.spec\.ts\b/;
 const hydrationAndErrorCases =
-  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|20)\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b/;
+  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|20)\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b/;
 
 let browsers = browserNames;
 

@@ -362,6 +362,7 @@ test("origami's empty root is left out and its secondary entry points list the p
     "@loozo/origami-ui/password-field",
     "@loozo/origami-ui/rating",
     "@loozo/origami-ui/hover-card",
+    "@loozo/origami-ui/tree",
     "@loozo/origami-ui/utils",
   ]);
   assert.deepEqual(names["@loozo/origami-ui/utils"], [
@@ -426,6 +427,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/password-field"].length, 5);
   assert.equal(names["@loozo/origami-ui/rating"].length, 5);
   assert.equal(names["@loozo/origami-ui/hover-card"].length, 9);
+  assert.equal(names["@loozo/origami-ui/tree"].length, 10);
   assert.deepEqual(origami.generatedApi, []);
 });
 
@@ -492,6 +494,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
     "password-field:Password field",
     "rating:Rating",
     "hover-card:Hover card",
+    "tree:Tree",
     "utils:Utilities",
   ]);
 
@@ -507,7 +510,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
   assert.match(toggle, /<figcaption><code>snippets\/src\/toggle\/bold-format.ts<\/code>/);
 });
 
-test("origami's guide pages run the 55 snippets that export one component", async () => {
+test("origami's guide pages run the 56 snippets that export one component", async () => {
   const loaders = await readFile(join(out, "content/demos.generated.ts"), "utf8");
   const ids = [];
 
@@ -515,7 +518,7 @@ test("origami's guide pages run the 55 snippets that export one component", asyn
     ids.push(match[1]);
   }
 
-  assert.equal(ids.length, 55);
+  assert.equal(ids.length, 56);
   assert.ok(ids.includes("origami-ui/snippets/src/toggle/mute.ts"));
 
   const kinds = [];
@@ -603,6 +606,7 @@ test("origami's playgrounds get a control for each input and model of their comp
     "password-field/sign-in.ts": [],
     "rating/stay-review.ts": ["clearable:input:boolean", "disabled:input:boolean"],
     "hover-card/profile-preview.ts": ["openDelay:input:number", "closeDelay:input:number"],
+    "tree/project-files.ts": ["disabled:input:boolean"],
   });
 });
 
