@@ -303,6 +303,27 @@ export const routes: Routes = [
       import("./fixtures/hover-card-split.js").then((module) => module.HoverCardSplitFixture),
   },
   {
+    path: "navigation-menu",
+    loadComponent: () =>
+      import("./fixtures/navigation-menu-deferred.js").then(
+        (module) => module.NavigationMenuDeferred,
+      ),
+  },
+  {
+    path: "navigation-menu-server",
+    loadComponent: () =>
+      import("./fixtures/navigation-menu-deferred.js").then(
+        (module) => module.NavigationMenuServerDeferred,
+      ),
+  },
+  {
+    path: "navigation-menu-split",
+    loadComponent: () =>
+      import("./fixtures/navigation-menu-split.js").then(
+        (module) => module.NavigationMenuSplitFixture,
+      ),
+  },
+  {
     path: "context-menu-split",
     loadComponent: () =>
       import("./fixtures/context-menu-split.js").then((module) => module.ContextMenuSplitFixture),

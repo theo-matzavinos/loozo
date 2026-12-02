@@ -454,6 +454,18 @@ export const inventory = {
     "OrigamiTreeGroup",
     "OrigamiTreeItemToggle",
   ],
+  "navigation-menu": [
+    "OrigamiNavigationMenu",
+    "OrigamiNavigationMenuOptions",
+    "OrigamiNavigationMenuState",
+    "OrigamiNavigationMenuItem",
+    "OrigamiNavigationMenuItemOptions",
+    "OrigamiNavigationMenuTrigger",
+    "OrigamiNavigationMenuTriggerOptions",
+    "OrigamiNavigationMenuPanel",
+    "OrigamiNavigationMenuPanelOptions",
+    "OrigamiNavigationMenuLink",
+  ],
 };
 
 export const typeOnly = new Set([

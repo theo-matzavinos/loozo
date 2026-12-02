@@ -43,6 +43,7 @@ import { Workload as PasswordField } from "./password-field";
 import { Workload as Rating } from "./rating";
 import { Workload as HoverCard } from "./hover-card";
 import { Workload as Tree } from "./tree";
+import { Workload as NavigationMenu } from "./navigation-menu";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -93,6 +94,7 @@ import { Workload as Utils } from "./utils";
     Rating,
     HoverCard,
     Tree,
+    NavigationMenu,
     Utils,
   ],
   template: `
@@ -140,6 +142,7 @@ import { Workload as Utils } from "./utils";
     <bench-rating />
     <bench-hover-card />
     <bench-tree />
+    <bench-navigation-menu />
     <bench-utils />
   `,
 })

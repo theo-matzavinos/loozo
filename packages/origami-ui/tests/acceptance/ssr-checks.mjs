@@ -25,6 +25,8 @@ const fixtures = [
   "hover-card-server",
   "hover-card-deferred",
   "tree-deferred",
+  "navigation-menu-server",
+  "navigation-menu-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -822,5 +824,76 @@ for (const [hydration, providers, component, selector] of treeHydrations) {
   assert.doesNotMatch(tree.html, /data-testid="child-lazy-file"/, `${hydration}: lazy unrendered`);
   console.log(
     `TR1 ${hydration}: server trees carry roles, levels, selection, branch expansion and hidden Groups, one tab stop per root, also over child-component Groups and a nested tree; zero ErrorHandler calls.`,
+  );
+}
+
+// NV1 NV8: the Navigation menu's server render, with the consumers' eager and incremental hydration
+// providers in development mode: the initially open item's Trigger is expanded and controls its
+// shown Panel; a closed item's Panel is hidden; no Panel is inert, since only a Panel retained
+// through its exit is; each Panel is labelled by its Trigger and each Trigger is a native button;
+// the root carries only its authored attributes; no timers or listeners keep the render pending.
+const { NavigationMenuServerFixture } = await fixture("navigation-menu-server");
+const { NavigationMenuServerDeferred } = await fixture("navigation-menu-deferred");
+const navigationMenuRenders = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    NavigationMenuServerFixture,
+    "acceptance-navigation-menu-server-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    NavigationMenuServerDeferred,
+    "acceptance-navigation-menu-server-deferred",
+  ],
+];
+
+for (const [hydration, providers, component, selector] of navigationMenuRenders) {
+  const menu = await render(component, selector, [], providers);
+
+  assert.deepEqual(menu.errors, [], `${hydration}: no ErrorHandler call`);
+
+  for (const [trigger, panel, open] of [
+    ["start-trigger", "start-panel", true],
+    ["start-other", "start-other-panel", false],
+    ["replay-trigger", "replay-panel", false],
+  ]) {
+    const button = attributesOf(menu.html, trigger);
+    const region = attributesOf(menu.html, panel);
+
+    assert.equal(button.get("type"), "button", `${trigger}: a native button`);
+    assert.equal(button.get("aria-expanded"), String(open), `${trigger}: aria-expanded`);
+    assert.ok(button.get("id"), `${trigger}: an ID`);
+    assert.ok(region.get("id"), `${panel}: an ID`);
+    assert.equal(button.get("aria-controls"), region.get("id"), `${trigger} controls ${panel}`);
+    assert.equal(
+      region.get("aria-labelledby"),
+      button.get("id"),
+      `${panel} is labelled by its Trigger`,
+    );
+    assert.equal(region.has("hidden"), !open, `${panel}: hidden ${!open}`);
+    assert.equal(region.has("inert"), false, `${panel}: not inert`);
+  }
+
+  const ids = ["start-trigger", "start-panel", "start-other", "start-other-panel"].map((testid) =>
+    attributesOf(menu.html, testid).get("id"),
+  );
+
+  assert.equal(new Set(ids).size, ids.length, `${hydration}: distinct generated IDs`);
+
+  for (const name of attributesOf(menu.html, "start-root").keys()) {
+    const angular =
+      name.startsWith("_ng") || name === "ngh" || name === "ngb" || name === "jsaction";
+    const authored = ["nav", "ognavigationmenu", "aria-label", "data-testid"].includes(
+      name.toLowerCase(),
+    );
+
+    assert.ok(angular || authored, `${hydration}: the root binds no ${name}`);
+  }
+
+  assert.ok(menu.html.includes('data-testid="start-link"'), `${hydration}: Panel children`);
+  console.log(
+    `NV1 NV8 ${hydration}: the open item expanded with its Panel shown, closed Panels hidden, none inert; Triggers are buttons controlling the Panels that name them; the root binds nothing; zero ErrorHandler calls.`,
   );
 }
