@@ -1,14 +1,18 @@
-/** A viewport point in CSS pixels. */
+/**
+ * @internal Package-private, exported as `ɵGracePoint`: a viewport point in CSS pixels. Not an
+ * application API.
+ */
 export type GracePoint = { readonly x: number; readonly y: number };
 
 /** How far the exit points sit along the crossed edge and back inside it, in CSS pixels. */
 const exitPadding = 5;
 
 /**
- * The area a pointer may cross from the element it left (`from`) toward the other one (`to`)
- * without closing the Tooltip: the convex hull of the exit point, padded 5 CSS px along the edge
- * it crossed and 5 CSS px back into `from`, and the four corners of `to`. Rectangles are read
- * once, at the leave event.
+ * @internal Package-private, exported as `ɵgraceArea` for `/tooltip` and `/hover-card`: the area a
+ * pointer may cross from the element it left (`from`) toward the other one (`to`) without closing
+ * the floating layer: the convex hull of the exit point, padded 5 CSS px along the edge it crossed
+ * and 5 CSS px back into `from`, and the four corners of `to`. Rectangles are read once, at the
+ * leave event. Not an application API.
  */
 export function graceArea(exit: GracePoint, from: DOMRect, to: DOMRect): GracePoint[] {
   const points: GracePoint[] = [];
@@ -50,7 +54,10 @@ export function graceArea(exit: GracePoint, from: DOMRect, to: DOMRect): GracePo
   return convexHull(points);
 }
 
-/** Even-odd ray casting; a point on the boundary may fall either way. */
+/**
+ * @internal Package-private, exported as `ɵinsideGraceArea`: even-odd ray casting; a point on the
+ * boundary may fall either way. Not an application API.
+ */
 export function insideGraceArea(point: GracePoint, polygon: readonly GracePoint[]): boolean {
   let inside = false;
   let last = polygon[polygon.length - 1];

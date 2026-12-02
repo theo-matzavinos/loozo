@@ -5,7 +5,12 @@ export {
   ɵOrigamiPopoverInputOwner,
 } from "./popover";
 export { OrigamiPopoverTrigger, OrigamiPopoverTriggerOptions } from "./popover-trigger";
-export { OrigamiPopoverAnchor, OrigamiPopoverAnchorOptions } from "./popover-anchor";
+export {
+  OrigamiPopoverAnchor,
+  OrigamiPopoverAnchorOptions,
+  ɵOrigamiPopoverAnchorOwner,
+  ɵOrigamiPopoverElementAnchor,
+} from "./popover-anchor";
 export { ɵOrigamiPopoverPointAnchor, ɵOrigamiPopoverPointOwner } from "./popover-point-anchor";
 export {
   OrigamiPopoverContent,
@@ -21,3 +26,5 @@ export type {
   ɵOrigamiFloatingParts,
   ɵOrigamiFloatingPoint,
 } from "./floating";
+export { graceArea as ɵgraceArea, insideGraceArea as ɵinsideGraceArea } from "./grace-area";
+export type { GracePoint as ɵGracePoint } from "./grace-area";

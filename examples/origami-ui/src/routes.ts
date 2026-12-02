@@ -288,6 +288,21 @@ export const routes: Routes = [
       import("./fixtures/context-menu-deferred.js").then((module) => module.ContextMenuDeferred),
   },
   {
+    path: "hover-card",
+    loadComponent: () =>
+      import("./fixtures/hover-card-deferred.js").then((module) => module.HoverCardDeferred),
+  },
+  {
+    path: "hover-card-server",
+    loadComponent: () =>
+      import("./fixtures/hover-card-deferred.js").then((module) => module.HoverCardServerDeferred),
+  },
+  {
+    path: "hover-card-split",
+    loadComponent: () =>
+      import("./fixtures/hover-card-split.js").then((module) => module.HoverCardSplitFixture),
+  },
+  {
     path: "context-menu-split",
     loadComponent: () =>
       import("./fixtures/context-menu-split.js").then((module) => module.ContextMenuSplitFixture),

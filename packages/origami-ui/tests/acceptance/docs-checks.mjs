@@ -81,6 +81,7 @@ for (const directory of [
   "checkbox-group/src",
   "password-field/src",
   "rating/src",
+  "hover-card/src",
 ]) {
   await collect(directory);
 }
@@ -189,6 +190,14 @@ const directiveDefaults = {
   "OrigamiTooltipContent.side": ["block-start", /block.?start/i],
   "OrigamiTooltipContent.align": ["center", /\bcenter\b/i],
   "OrigamiTooltipContent.gap": ["0 CSS px", /\b0\b|\bzero\b/i],
+  "OrigamiHoverCard.open": ["false", /\bfalse\b/i],
+  "OrigamiHoverCard.disabled": ["false", /\bfalse\b/i],
+  "OrigamiHoverCard.openDelay": ["600 ms", /\b600\b/],
+  "OrigamiHoverCard.closeDelay": ["300 ms", /\b300\b/],
+  "OrigamiHoverCardContent.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiHoverCardContent.side": ["block-end", /block.?end/i],
+  "OrigamiHoverCardContent.align": ["center", /\bcenter\b/i],
+  "OrigamiHoverCardContent.gap": ["0 CSS px", /\b0\b|\bzero\b/i],
   "OrigamiFieldLabel.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldControl.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldDescription.id": ["opaque generated hosted ID", /generat/i],

@@ -262,6 +262,21 @@ export const routes: Routes = [
       import("./fixtures/context-menu.js").then((module) => module.ContextMenuFixture),
   },
   {
+    path: "hover-card",
+    loadComponent: () =>
+      import("./fixtures/hover-card.js").then((module) => module.HoverCardFixture),
+  },
+  {
+    path: "hover-card-server",
+    loadComponent: () =>
+      import("./fixtures/hover-card-server.js").then((module) => module.HoverCardServerFixture),
+  },
+  {
+    path: "hover-card-split",
+    loadComponent: () =>
+      import("./fixtures/hover-card-split.js").then((module) => module.HoverCardSplitFixture),
+  },
+  {
     path: "context-menu-split",
     loadComponent: () =>
       import("./fixtures/context-menu-split.js").then((module) => module.ContextMenuSplitFixture),
