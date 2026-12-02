@@ -31,6 +31,18 @@ const devServerBuilder = "@angular/build:dev-server";
 // edit whose event was dropped.
 const settleDelay = 150;
 
+// TEMPORARY casing diagnostics (strip before sign-off): with LOOZO_SERVE_TRACE=1, serve records
+// its watcher events and decisions in memory, for the casing proofs to read back.
+const traceOn = process.env["LOOZO_SERVE_TRACE"] === "1";
+const traceRecords: unknown[][] = ((globalThis as Record<string, unknown>)["__loozoServeTrace"] ??=
+  []) as unknown[][];
+
+function trace(...parts: unknown[]): void {
+  if (traceOn) {
+    traceRecords.push([Date.now(), ...parts]);
+  }
+}
+
 export default createBuilder<JsonObject & { buildTarget: string; poll?: number | false }>(
   (options, context) =>
     new Observable<BuilderOutput>((subscriber) => {
@@ -155,12 +167,15 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
       function startPass(): void {
         configWatch.refresh();
         regeneration = "running";
+        trace("pass-start");
         pass = regenerate().then(
           (words) => {
+            trace("pass-end", "ok", [...written.keys()].filter((file) => /items|todos/i.test(file)));
             succeeded = true;
             compareTable(words);
           },
           (error) => {
+            trace("pass-end", "failed", message(error));
             succeeded = false;
             context.logger.error(message(error));
           },
@@ -201,6 +216,8 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
             const bytes = await readFile(path, "utf8");
 
             if (ownedBy(basename(path), bytes, markers)) {
+              trace("skip-owned", event, path);
+
               return;
             }
           } catch (error) {
@@ -215,6 +232,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         // Only a pass's own write is known here; whether the file still holds it is checked when
         // the burst settles, after any edit whose event chokidar dropped.
         if (written.has(echoed)) {
+          trace("echo", event, path);
           echo(echoed);
 
           return;
@@ -230,9 +248,12 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         // this event's pass. A settling burst doesn't block the inert skip: it regenerates anyway,
         // unless it holds only echoes, which never needed this event's pass either.
         if (inert && regeneration === "idle" && succeeded) {
+          trace("skip-inert", event, path);
+
           return;
         }
 
+        trace("schedule", event, path, regeneration);
         schedule();
       }
 
@@ -285,6 +306,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
           }
 
           burstNeedsPass = false;
+          trace("settled", needsPass, [...echoes], regeneration);
           echoes.clear();
 
           if (needsPass) {
@@ -377,7 +399,17 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
           watcher.on("error", (error) => context.logger.error(String(error)));
           ready.resolve(true);
         });
+        if (traceOn) {
+          (globalThis as Record<string, unknown>)["__loozoServeWatcher"] = watcher;
+          watcher.on("raw", (event, path, details) =>
+            trace("raw", event, path, (details as { watchedPath?: string } | undefined)?.watchedPath),
+          );
+          watcher.on("error", (error) => trace("watcher-error", String(error)));
+          watcher.once("ready", () => trace("ready"));
+        }
+
         watcher.on("all", (event, path) => {
+          trace("all", event, path);
           void changed(event, path).catch((error) => context.logger.error(String(error)));
         });
 

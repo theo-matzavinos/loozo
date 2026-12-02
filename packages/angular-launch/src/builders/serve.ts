@@ -36,6 +36,18 @@ const devServerBuilder = "@angular/build:dev-server";
 // rename, whose unlinks chokidar holds back 100 ms to pair them with re-adds. A pass waits for the
 // burst to go quiet, so it runs once and reads the finished change.
 const settleDelay = 150;
+
+// TEMPORARY casing diagnostics (strip before sign-off): with LOOZO_SERVE_TRACE=1, serve records
+// its watcher events and decisions in memory, for the casing proofs to read back.
+const traceOn = process.env["LOOZO_SERVE_TRACE"] === "1";
+const traceRecords: unknown[][] = ((globalThis as Record<string, unknown>)["__loozoServeTrace"] ??=
+  []) as unknown[][];
+
+function trace(...parts: unknown[]): void {
+  if (traceOn) {
+    traceRecords.push([Date.now(), ...parts]);
+  }
+}
 // While another run holds the output's lock, a refused pass is tried again this often.
 const lockedRetryDelay = 500;
 
@@ -153,6 +165,8 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
             // Git may check the file out with CRLF line endings (core.autocrlf on Windows); the
             // router's generation still treats it as its own output.
             if (line === owned.marker || line === `${owned.marker}\r`) {
+              trace("skip-owned", event, path);
+
               return;
             }
           } catch (error) {
@@ -171,9 +185,12 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         // Checked again once the file was inspected: a pass that started or failed meanwhile needs
         // this event's pass. A settling burst doesn't block the skip: it regenerates anyway.
         if (inert && regeneration === "idle" && succeeded) {
+          trace("skip-inert", event, path);
+
           return;
         }
 
+        trace("schedule", event, path, regeneration);
         schedule();
       }
 
@@ -186,6 +203,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         clearTimeout(settling);
         settling = setTimeout(() => {
           settling = undefined;
+          trace("settled", regeneration);
           edited();
         }, settleDelay);
       }
@@ -255,13 +273,16 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
 
         configWatch.refresh();
         regeneration = "running";
+        trace("pass-start");
         pass = regenerate().then(
           (words) => {
+            trace("pass-end", "ok");
             succeeded = true;
             lastRefusal = undefined;
             compareTable(words);
           },
           (error) => {
+            trace("pass-end", "failed", message(error));
             succeeded = false;
 
             if (error instanceof GenerationLockedError) {
@@ -439,7 +460,17 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
           watcher.on("error", (error) => context.logger.error(String(error)));
           ready.resolve(true);
         });
+        if (traceOn) {
+          (globalThis as Record<string, unknown>)["__loozoServeWatcher"] = watcher;
+          watcher.on("raw", (event, path, details) =>
+            trace("raw", event, path, (details as { watchedPath?: string } | undefined)?.watchedPath),
+          );
+          watcher.on("error", (error) => trace("watcher-error", String(error)));
+          watcher.once("ready", () => trace("ready"));
+        }
+
         watcher.on("all", (event, path) => {
+          trace("all", event, path);
           void changed(event, path).catch((error) => context.logger.error(String(error)));
         });
 

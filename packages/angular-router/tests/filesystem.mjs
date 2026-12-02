@@ -224,15 +224,18 @@ async function waitFor(predicate, message) {
 
 // A rename that retries while Windows reports the directory busy (a watcher or the dev
 // server still has a file in it open); any other failure, or a lasting lock, still throws.
-async function renameSettled(from, to) {
+async function renameSettled(from, to, attempts = []) {
   const deadline = Date.now() + 10_000;
 
   for (;;) {
     try {
       await rename(from, to);
+      attempts.push([Date.now(), "ok"]);
 
       return;
     } catch (error) {
+      attempts.push([Date.now(), error?.code ?? String(error)]);
+
       if (!["EPERM", "EBUSY", "EACCES"].includes(error?.code) || Date.now() >= deadline) {
         throw error;
       }
@@ -1507,16 +1510,88 @@ try {
     async () => (await served())?.includes('path: "Items"'),
     "Native server did not consume the cased route",
   );
-  await renameSettled(join(fixture, "src/routes/Items"), join(fixture, "src/routes/items"));
-  await waitFor(
-    async () => (await read("src/routes/items/route.ts")).includes('defineRoute("items"'),
-    "Watcher did not synchronize a case-only rename",
-  );
-  await waitFor(async () => {
-    const text = await served();
+  // TEMPORARY casing diagnostics (strip before sign-off).
+  const casing = { attempts: [], stages: [] };
+  const casingTrace = (globalThis.__loozoServeTrace ??= []);
+  const casingTraceStart = casingTrace.length;
+  const watchedEntries = () =>
+    Object.fromEntries(
+      Object.entries(globalThis.__loozoServeWatcher?.getWatched() ?? {}).filter(([dir]) =>
+        /routes/i.test(dir),
+      ),
+    );
+  const casingState = async (stage) => {
+    let listing;
 
-    return !!text?.includes('path: "items"') && !text.includes('path: "Items"');
-  }, "Native server did not consume a case-only rename");
+    try {
+      listing = await readdir(join(fixture, "src/routes"));
+    } catch (error) {
+      listing = String(error);
+    }
+
+    casing.stages.push({
+      stage,
+      at: Date.now(),
+      listing,
+      route: await read("src/routes/items/route.ts").catch(String),
+      children: (await read(rootChildren).catch(String)).match(/path: "[^"]*"/g),
+      watched: watchedEntries(),
+    });
+  };
+  const writeCasing = (result) =>
+    writeFile(
+      join(evidence, "casing-trace.json"),
+      JSON.stringify(
+        { result, ...casing, trace: casingTrace.slice(casingTraceStart), logs: logs.slice(-40) },
+        null,
+        2,
+      ),
+    );
+
+  await casingState("before-rename");
+  await renameSettled(
+    join(fixture, "src/routes/Items"),
+    join(fixture, "src/routes/items"),
+    casing.attempts,
+  );
+  await casingState("after-rename");
+
+  try {
+    await waitFor(
+      async () => (await read("src/routes/items/route.ts")).includes('defineRoute("items"'),
+      "Watcher did not synchronize a case-only rename",
+    );
+    await casingState("disk-published");
+    await waitFor(async () => {
+      const text = await served();
+
+      return !!text?.includes('path: "items"') && !text.includes('path: "Items"');
+    }, "Native server did not consume a case-only rename");
+    await casingState("served");
+    await writeCasing("passed");
+  } catch (error) {
+    await casingState("timeout");
+
+    // Recovery probe: an edit outside the renamed directory; does a pass republish the casing?
+    const probeMark = casingTrace.length;
+    const homePage = join(fixture, "src/routes/home/page.ts");
+
+    await writeFile(homePage, `${await readFile(homePage, "utf8")}\n`);
+
+    const probeDeadline = Date.now() + 20_000;
+
+    while (
+      Date.now() < probeDeadline &&
+      !casingTrace.slice(probeMark).some((record) => record[1] === "pass-end")
+    ) {
+      await new Promise((done) => setTimeout(done, 100));
+    }
+
+    await new Promise((done) => setTimeout(done, 500));
+    await casingState("after-probe-pass");
+    await writeCasing(`failed: ${error.message}`);
+    throw error;
+  }
   await assertNoStaleCasing("Watcher republished a case-only rename under the new casing");
   await rendered("items", "cased");
 

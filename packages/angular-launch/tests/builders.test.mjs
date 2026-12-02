@@ -719,18 +719,110 @@ await test("serve republishes a case-only route directory rename under the new c
   try {
     const served = await start("serve");
 
+    // TEMPORARY casing diagnostics (strip before sign-off).
+    const casing = { attempts: [], stages: [] };
+    const casingTrace = (globalThis.__loozoServeTrace ??= []);
+    const casingTraceStart = casingTrace.length;
+    const casingState = async (stage) => {
+      const files = await snapshot();
+
+      casing.stages.push({
+        stage,
+        at: Date.now(),
+        listing: await readdir(routes).catch(String),
+        server: files["generated/server.generated.ts"]?.bytes.match(/"[^"]*routes\/[^"]*"/g),
+        stale: Object.keys(files).filter((file) => stale.test(file) || stale.test(files[file].bytes)),
+        watched: Object.fromEntries(
+          Object.entries(globalThis.__loozoServeWatcher?.getWatched() ?? {}).filter(([dir]) =>
+            /routes/i.test(dir),
+          ),
+        ),
+      });
+    };
+    let casingResult = "unfinished";
+
     try {
       await waitFor(
         () => served.outputs.some((output) => output.success),
         "dev server never started",
       );
-      await rename(resolve(routes, "todos"), resolve(routes, "Todos"));
-      await waitFor(
-        async () => current(await snapshot()),
-        "serve didn't republish the case-only rename",
-      );
+      await casingState("before-rename");
+
+      for (let tries = 0; ; tries++) {
+        try {
+          await rename(resolve(routes, "todos"), resolve(routes, "Todos"));
+          casing.attempts.push([Date.now(), "ok"]);
+          break;
+        } catch (error) {
+          casing.attempts.push([Date.now(), error?.code ?? String(error)]);
+
+          if (tries >= 50 || !["EPERM", "EBUSY", "EACCES"].includes(error?.code)) {
+            throw error;
+          }
+
+          await new Promise((done) => setTimeout(done, 200));
+        }
+      }
+
+      await casingState("after-rename");
+
+      try {
+        await waitFor(
+          async () => current(await snapshot()),
+          "serve didn't republish the case-only rename",
+        );
+        await casingState("published");
+        casingResult = "passed";
+      } catch (error) {
+        await casingState("timeout");
+
+        const probeMark = casingTrace.length;
+        const checks = resolve(routes, "about/page.ts");
+        const probed = await readFile(checks, "utf8").catch(() => undefined);
+
+        if (probed !== undefined) {
+          await writeFile(checks, `${probed}\n`);
+        }
+
+        const probeDeadline = Date.now() + 20_000;
+
+        while (
+          Date.now() < probeDeadline &&
+          !casingTrace.slice(probeMark).some((record) => record[1] === "pass-end")
+        ) {
+          await new Promise((done) => setTimeout(done, 100));
+        }
+
+        await new Promise((done) => setTimeout(done, 500));
+        await casingState("after-probe-pass");
+
+        if (probed !== undefined) {
+          await writeFile(checks, probed);
+        }
+
+        casingResult = `failed: ${error.message}`;
+        throw error;
+      }
+
       assert.equal(served.error, undefined);
     } finally {
+      if (process.env.CASING_TRACE_DIR) {
+        await mkdir(process.env.CASING_TRACE_DIR, { recursive: true });
+        await writeFile(
+          resolve(process.env.CASING_TRACE_DIR, `launch-casing-trace-${Date.now()}.json`),
+          JSON.stringify(
+            {
+              result: casingResult,
+              ...casing,
+              trace: casingTrace.slice(casingTraceStart),
+              logs: served.logs.slice(-40),
+            },
+            null,
+            2,
+          ),
+        );
+      }
+
       await served.stop();
     }
 
