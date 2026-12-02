@@ -31,8 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chokidar: [5, 6]
-        load: [50, 150]
+        chokidar: [5]
+        load: [150, 150]
     defaults:
       run:
         shell: bash
@@ -52,7 +52,7 @@ jobs:
             node tests/chokidar-trace-patch.mjs "$module"
             export LOOZO_SERVE_TRACE=1
           fi
-          CHOKIDAR_MODULE="$module/index.js" node tests/throttle-probe.mjs ${{ matrix.load }} 12 items mix
+          CHOKIDAR_MODULE="$module/index.js" node tests/throttle-probe.mjs ${{ matrix.load }} 16 items mix
 
   router:
     if: ${{ inputs.proofs }}

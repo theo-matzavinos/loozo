@@ -48,6 +48,8 @@ const lagTimer = setInterval(() => {
 }, 100);
 
 let missed = 0;
+// Misses a native rename notification naming the new spelling still reached.
+let rawCovered = 0;
 
 for (let trial = 0; trial < trialCount; trial++) {
   const phases = { start: Date.now() };
@@ -80,6 +82,13 @@ for (let trial = 0; trial < trialCount; trial++) {
       sawNew();
     }
   });
+  // The native notifications chokidar received, whatever it emitted: whether a fallback on them
+  // would see the rename when `all` stays silent.
+  const raws = [];
+
+  watcher.on("raw", (event, name, details) =>
+    raws.push([Date.now(), event, String(name), String(details?.watchedPath ?? "").slice(root.length)]),
+  );
   await new Promise((done) => watcher.once("ready", done));
   mark("ready");
   await wait(300);
@@ -108,14 +117,28 @@ for (let trial = 0; trial < trialCount; trial++) {
     missed++;
   }
 
+  const rawNew = raws.some(
+    ([time, event, name]) => time >= phases.renamed && event === "rename" && name.split(/[\\/]/).includes(newNameArg),
+  );
+
+  if (!saw && rawNew) {
+    rawCovered++;
+  }
+
   const relativeTo = phases.renamed;
   const phaseLine = Object.entries(phases)
     .map(([name, time]) => `${name}=${time - relativeTo}`)
     .join(" ");
 
   console.log(
-    `trial ${trial} load=${load} saw=${saw} closed=${closed} lagMax=${lagMax} listing-has-new=${listing.includes(newNameArg)} phases[${phaseLine}] events=${JSON.stringify(events.map(([time, event, path]) => [time - relativeTo, event, path]))}`,
+    `trial ${trial} load=${load} saw=${saw} rawNew=${rawNew} closed=${closed} lagMax=${lagMax} listing-has-new=${listing.includes(newNameArg)} phases[${phaseLine}] events=${JSON.stringify(events.map(([time, event, path]) => [time - relativeTo, event, path]))}`,
   );
+
+  if (!saw) {
+    console.log(
+      `trial ${trial} raw ${JSON.stringify(raws.map(([time, ...rest]) => [time - relativeTo, ...rest]))}`,
+    );
+  }
 
   if (!saw && trace().length > 0) {
     const window = trace().filter(([time]) => time >= phases.written - 1000 && time <= phases.observed);
@@ -128,5 +151,7 @@ for (let trial = 0; trial < trialCount; trial++) {
 
 stopLoad = true;
 clearInterval(lagTimer);
-console.log(`missed ${missed} of ${trialCount} (load ${load}, observe ${observeMs} ms)`);
+console.log(
+  `missed ${missed} of ${trialCount} (load ${load}, observe ${observeMs} ms); raw rename reached ${rawCovered} of the misses`,
+);
 process.exit(missed > 0 ? 1 : 0);
