@@ -18,6 +18,8 @@ Put the input and one list, Content or List, inside the root, and the items insi
 
 The Autocomplete doesn't filter: typing writes `value`, and you render only the items that match it. A row hidden with CSS or `[hidden]` is still an item that can be highlighted and chosen, so leave it out of the template instead.
 
+To refuse an edit, such as a digit in a letters-only field, write the previous text back from `valueChange`: the input shows it again, but the caret moves to the end and, in some browsers, Undo loses the edit. To keep both, cancel the edit in a `beforeinput` listener where it's cancelable.
+
 Typing non-empty text asks for a list: `state.open()` turns true. It turns false after emptying the input, a choice, Enter, Escape, Tab, focus moving to another element, a click outside a popup, or disabling. Mount the list by it, or keep the list mounted:
 
 ```html

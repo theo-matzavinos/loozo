@@ -1998,6 +1998,42 @@ for (const order of ["input then compositionend", "compositionend then input"] a
   });
 }
 
+test("AC27 the Enter that confirms a candidate after compositionend, with keyCode 229 as WebKit sends it, runs nothing; the next Enter runs the highlighted command", async ({
+  page,
+}, info) => {
+  await open(page, info);
+
+  const palette = parts(page, "palette");
+
+  await palette.input.focus();
+  await palette.input.pressSequentially("open");
+  await expectActive(palette.input, palette.item("Open settings"));
+
+  const prevented = await palette.input.evaluate((node: HTMLInputElement) => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: false,
+    });
+
+    Object.defineProperty(enter, "keyCode", { value: 229 });
+    node.dispatchEvent(enter);
+
+    return enter.defaultPrevented;
+  });
+
+  expect(prevented).toBe(false);
+  await settle(page);
+  await expect(page.getByTestId("commands-ran")).toHaveText("");
+  await expectActive(palette.input, palette.item("Open settings"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("commands-ran")).toHaveText("Open settings");
+});
+
 test("AC33 an edit before the gated list mounts drops the opening target; mounted popup Content lands it at once, also when it reopens", async ({
   page,
 }, info) => {

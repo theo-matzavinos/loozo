@@ -253,7 +253,9 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
 
   /**
    * @internal The Autocomplete's keys; a key that moves or chooses prevents its default. Ignored
-   * before `ngOnInit` and when replayed, like an edit.
+   * before `ngOnInit` and when replayed, like an edit, and during a composition: also a key with
+   * `keyCode` 229, as WebKit sends the Enter that confirms a candidate after `compositionend`, with
+   * `isComposing` false.
    */
   protected keydown(event: KeyboardEvent): void {
     if (
@@ -262,6 +264,7 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
       replayed(event) ||
       event.defaultPrevented ||
       event.isComposing ||
+      event.keyCode === 229 ||
       this.#composing() ||
       event.ctrlKey ||
       event.metaKey ||
