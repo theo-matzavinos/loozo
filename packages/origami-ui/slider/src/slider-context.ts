@@ -1,40 +1,42 @@
 import { DestroyRef, Service, computed, effect, inject, signal, untracked } from "@angular/core";
-import type { WritableSignal } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
-import { injectDeferred } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 import {
+  clampToRun,
   fraction,
   gridValue,
   lastValue,
   nearestValue,
   pageDistance,
   renderedValue,
-  sliderGrid,
-  valueAbove,
-  valueBelow,
 } from "./slider-math";
-import type { SliderGrid } from "./slider-math";
-import { OrigamiSliderOptions } from "./slider-options";
+import type { SliderGrid, SliderRun } from "./slider-math";
+import { SliderModel } from "./slider-model";
 import type { OrigamiSliderOrientation } from "./slider-options";
+import type { SliderHandoff, SliderPending, SliderPress, SliderSlots } from "./slider-slots";
 
 /** A registered Track or Thumb. */
 export interface SliderPart {
   readonly element: HTMLElement;
 }
 
-/** A live pointer drag, captured on the Track that took the press. */
+/** A live pointer drag, captured on the Track that took the press. Replaced, never mutated. */
 interface SliderGesture {
+  /** Distinguishes this gesture from one started later, also during a focus. */
+  readonly id: number;
   readonly track: SliderPart;
   readonly pointerId: number;
+  /** The Thumb it moves; null for a single value pressed without a Thumb. */
+  readonly thumb: SliderPart | null;
   /** The press's distance from the value's position, kept while dragging; 0 on the Track. */
   readonly offset: number;
   /** The Track's computed direction at the press; ignored while vertical. */
   readonly rtl: boolean;
   /** The orientation at the press; a change ends the drag. */
   readonly vertical: boolean;
+  readonly pending: SliderPending | null;
 }
 
 type SliderKeyAction = "next" | "previous" | "pageUp" | "pageDown" | "first" | "last";
@@ -117,13 +119,21 @@ function keyAction(key: string, thumb: HTMLElement, vertical: boolean): SliderKe
   return null;
 }
 
-/** The allowed value a key moves to from the rendered value, or null when none lies that way. */
-function keyTarget(action: SliderKeyAction, grid: SliderGrid, current: number): number | null {
+/**
+ * The allowed value a key moves to from the rendered value, or null when none lies that way; the
+ * arrows take the root's slots' neighbouring value.
+ */
+function keyTarget(
+  action: SliderKeyAction,
+  grid: SliderGrid,
+  current: number,
+  slots: SliderSlots,
+): number | null {
   switch (action) {
     case "next":
-      return valueAbove(grid, current);
+      return slots.adjacent(grid, current, true);
     case "previous":
-      return valueBelow(grid, current);
+      return slots.adjacent(grid, current, false);
     case "first":
       return gridValue(grid, 0);
     case "last":
@@ -150,20 +160,26 @@ function keyTarget(action: SliderKeyAction, grid: SliderGrid, current: number): 
 }
 
 /**
- * @internal The Slider's private owner: the effective range, the registered Track and Thumb, the
- * live drag, the guarded user write and the commit that ends a user edit. It also owns the root's
- * Signal Forms binding (`FORM_FIELD` on the root's element), whose readonly state drops user
- * writes and which the Thumb's Field membership reads.
+ * @internal The Slider's private owner, shared by both roots through their `SliderModel`: the
+ * effective range, the registered Track and Thumbs in DOM order, the live drag, the guarded user
+ * write and the commit that ends a user edit. It also owns the root's Signal Forms binding
+ * (`FORM_FIELD` on the root's element), whose readonly state drops user writes.
+ *
+ * With several Thumbs, a write moves one slot to an allowed value at least the gap from its
+ * neighbours' rendered values, compared exactly as decimals, and never changes another slot or
+ * the length; a press on Thumbs stacked at one position waits for a move to pick the one that
+ * can move that way.
  */
 @Service({ autoProvided: false })
 export class SliderContext {
-  readonly #options = injectDeferred(OrigamiSliderOptions);
+  readonly #model = inject(SliderModel);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #touches = new Subject<void>();
-  readonly #commits = new Subject<number>();
   readonly #track = signal<SliderPart | null>(null);
-  readonly #thumb = signal<SliderPart | null>(null);
+  readonly #registrations = signal<readonly SliderPart[]>([]);
   readonly #gesture = signal<SliderGesture | null>(null);
+  /** The last gesture's ID; a press that sees it change during its focus stops. */
+  #lastGesture = 0;
   #destroyed = false;
   /** Whether the live drag made a user write; marked before the write's handlers run. */
   #gestureWrote = false;
@@ -172,77 +188,78 @@ export class SliderContext {
   /** A drag that wrote ended inside a write's handlers; the outermost write commits it. */
   #endedInWrite = false;
 
-  readonly value = computed(() => this.#options().value());
-  readonly min = computed(() => this.#options().min() ?? 0);
-  readonly max = computed(() => this.#options().max() ?? 100);
-  readonly disabled = computed(() => this.#options().disabled());
+  readonly kind = this.#model.kind;
+  readonly values = this.#model.values;
+  readonly disabled = computed(() => this.#model.disabled());
+  readonly group = this.#model.group;
   /** `vertical` only for `vertical`; any other value, such as an untyped string, is horizontal. */
   readonly orientation = computed<OrigamiSliderOrientation>(() => {
-    if (this.#options().orientation() === "vertical") {
+    if (this.#model.orientation() === "vertical") {
       return "vertical";
     }
 
     return "horizontal";
   });
-  readonly #grid = computed(() => sliderGrid(this.min(), this.max(), this.#options().step()));
+  /** Registered Thumbs in slot order, ordered again only when one registers or unregisters. */
+  readonly #thumbs = computed(() => this.#slots.order(this.#registrations()));
+  /** The Thumbs that have a value: the first `values().length` in DOM order. */
+  readonly #paired = computed(() => this.#thumbs().slice(0, this.values().length));
+  /** How many Thumbs have a value. */
+  readonly pairedCount = computed(() => this.#paired().length);
+  readonly #grid = this.#model.grid;
+  /** The rules that differ between one value and several. */
+  readonly #slots: SliderSlots = this.#model.slots({
+    paired: this.#paired,
+    now: (index) => this.now(index),
+    destroyed: () => this.#destroyed,
+  });
   /** Whether a user write would apply: enabled, not form-readonly and a valid configuration. */
   readonly #writable = computed(() => {
     const formReadonly = this.#binding?.state().readonly() ?? false;
 
     return !this.disabled() && !formReadonly && this.#grid() !== null;
   });
-  /** `aria-valuenow`: the value clamped to the range; under an invalid configuration, as it is. */
-  readonly now = computed(() => {
+  /** Each value's position in the range, 0–100; all 0 under an invalid configuration. */
+  readonly percents = computed(() => {
     const grid = this.#grid();
+    const percents: number[] = [];
 
-    if (grid === null) {
-      return this.value();
+    for (const value of this.values()) {
+      if (grid === null) {
+        percents.push(0);
+      } else {
+        percents.push(fraction(grid, value) * 100);
+      }
     }
 
-    return renderedValue(grid, this.value());
-  });
-  /** The clamped value's position in the range, 0–100; 0 under an invalid configuration. */
-  readonly percent = computed(() => {
-    const grid = this.#grid();
-
-    if (grid === null) {
-      return 0;
-    }
-
-    return fraction(grid, this.value()) * 100;
+    return percents;
   });
   /**
-   * A live drag holds the Track's pointer capture while user writes apply and the orientation is
-   * still the one it pressed with.
+   * A live drag holds the Track's pointer capture while user writes apply, the orientation is
+   * still the one it pressed with and its Thumb has a value.
    */
   readonly dragging = computed(() => {
     const gesture = this.#gesture();
 
-    return gesture !== null && this.#writable() && this.#onPressAxis(gesture);
+    return gesture !== null && this.#live(gesture);
   });
-  /** Emits synchronously when focus leaves the Thumb; only `OrigamiSlider` reports it. */
+  /** Emits synchronously when focus leaves the Thumb, or the root with several Thumbs. */
   readonly touches = this.#touches.asObservable();
-  /**
-   * Emits the effective value synchronously when a user edit ends: after each key or replayed
-   * press that wrote, and when a drag that wrote ends other than by destruction. Completes when
-   * the root is destroyed. Only the root and State expose it.
-   */
-  readonly commits = this.#commits.asObservable();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       this.#end(false);
       // Stops a delivery already under way, such as one whose handler destroyed the root.
-      this.#commits.complete();
+      this.#model.complete();
     });
-    // Becoming disabled, readonly or invalid, or changing orientation, ends a drag at the first
-    // change detection; moves check the same themselves. A change reverted before either isn't
-    // observed.
+    // Becoming disabled, readonly or invalid, changing orientation, or the moved Thumb losing its
+    // value, ends a drag at the first change detection; moves check the same themselves. A change
+    // reverted before either isn't observed.
     effect(() => {
       const gesture = this.#gesture();
 
-      if (gesture !== null && (!this.#writable() || !this.#onPressAxis(gesture))) {
+      if (gesture !== null && !this.#live(gesture)) {
         untracked(() => this.#end(true));
       }
     });
@@ -250,37 +267,105 @@ export class SliderContext {
 
   /** Registers the Track from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
   registerTrack(part: SliderPart, destroyRef: DestroyRef): void {
-    this.#register(this.#track, part, "track", destroyRef);
-  }
-
-  /** Registers the Thumb from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
-  registerThumb(part: SliderPart, destroyRef: DestroyRef): void {
-    this.#register(this.#thumb, part, "thumb", destroyRef);
-  }
-
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
-  #register(
-    slot: WritableSignal<SliderPart | null>,
-    part: SliderPart,
-    role: string,
-    destroyRef: DestroyRef,
-  ): void {
     if (destroyRef.destroyed) {
       return;
     }
 
-    if (slot() !== null) {
-      throw new Error(`Slider supports only one mounted ${role}.`);
+    if (this.#track() !== null) {
+      throw new Error("Slider supports only one mounted track.");
     }
 
-    slot.set(part);
+    this.#track.set(part);
     destroyRef.onDestroy(() => {
-      if (slot() === part) {
-        slot.set(null);
-        // A drag never outlives the Track it captured on or the Thumb it moves.
+      if (this.#track() === part) {
+        this.#track.set(null);
+        // A drag never outlives the Track it captured on.
         this.#end(false);
       }
     });
+  }
+
+  /**
+   * Registers a Thumb from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
+   * removes it. A single value takes one Thumb; several values take any number.
+   */
+  registerThumb(part: SliderPart, destroyRef: DestroyRef): void {
+    if (destroyRef.destroyed) {
+      return;
+    }
+
+    if (this.kind === "one" && this.#registrations().length > 0) {
+      throw new Error("Slider supports only one mounted thumb.");
+    }
+
+    this.#registrations.update((parts) => [...parts, part]);
+    destroyRef.onDestroy(() => {
+      const remaining: SliderPart[] = [];
+
+      for (const registered of this.#registrations()) {
+        if (registered !== part) {
+          remaining.push(registered);
+        }
+      }
+
+      this.#registrations.set(remaining);
+
+      // A drag never outlives the Thumb it moves; a single value's drag ends with its Thumb.
+      const isMoved = this.kind === "one" || this.#gesture()?.thumb === part;
+
+      if (isMoved) {
+        this.#end(false);
+      }
+    });
+  }
+
+  /** The Thumb's index; -1 while it has no value. A single value's Thumb is always slot 0. */
+  indexOf(part: SliderPart): number {
+    return this.#index(part);
+  }
+
+  #index(part: SliderPart | null): number {
+    if (this.kind === "one") {
+      return 0;
+    }
+
+    if (part === null) {
+      return -1;
+    }
+
+    const index = this.#thumbs().indexOf(part);
+
+    if (index >= this.values().length) {
+      return -1;
+    }
+
+    return index;
+  }
+
+  /** `aria-valuenow` of a slot: the value clamped to the range; under an invalid configuration, as it is. */
+  now(index: number): number {
+    const grid = this.#grid();
+    const value = this.values()[index] ?? Number.NaN;
+
+    if (grid === null) {
+      return value;
+    }
+
+    return renderedValue(grid, value);
+  }
+
+  /** A slot's position in the range, 0–100; 0 under an invalid configuration. */
+  percent(index: number): number {
+    return this.percents()[index] ?? 0;
+  }
+
+  /**
+   * `aria-valuemin` and `aria-valuemax` of a slot. A single value's are the configured bounds. On
+   * a valid grid, a slot among several reaches its run's ends and its own value, or only its own
+   * value while its run is empty; under an invalid configuration, the bounds as configured.
+   */
+  bounds(index: number): readonly [number, number] {
+    return this.#slots.bounds(index);
   }
 
   /**
@@ -291,25 +376,30 @@ export class SliderContext {
     return this.#binding?.state() ?? null;
   }
 
-  /** Focuses the registered Thumb; nothing while none is registered or while disabled. */
+  /**
+   * Focuses the Thumb: a single value's registered one; with several, the first Thumb in DOM
+   * order that has a value and takes focus, ending once focus moved anywhere. Nothing while
+   * disabled or destroyed.
+   */
   focus(options?: FocusOptions): void {
-    if (this.disabled()) {
+    if (this.#destroyed || this.disabled()) {
       return;
     }
 
-    this.#thumb()?.element.focus(options);
+    this.#slots.focus(options);
   }
 
-  /** Focus left the Thumb. */
+  /** Focus left the Thumb, or the root with several Thumbs. */
   left(): void {
     this.#touches.next();
   }
 
   /**
-   * A key on the Thumb. Handled keys prevent their default, also when they write nothing: at a
-   * bound, while readonly or under an invalid configuration. A replayed key is applied once.
+   * A key on a Thumb. Handled keys prevent their default, also when they write nothing: at a
+   * bound or a neighbour, while readonly or under an invalid configuration. A replayed key is
+   * applied once. A Thumb without a value ignores every key.
    */
-  keydown(event: KeyboardEvent, thumb: HTMLElement): void {
+  keydown(event: KeyboardEvent, thumb: SliderPart): void {
     if (
       this.#destroyed ||
       this.disabled() ||
@@ -323,7 +413,13 @@ export class SliderContext {
       return;
     }
 
-    const action = keyAction(event.key, thumb, this.orientation() === "vertical");
+    const index = this.#index(thumb);
+
+    if (index < 0) {
+      return;
+    }
+
+    const action = keyAction(event.key, thumb.element, this.orientation() === "vertical");
 
     if (action === null) {
       return;
@@ -337,20 +433,56 @@ export class SliderContext {
       return;
     }
 
-    const target = keyTarget(action, grid, renderedValue(grid, this.value()));
+    const target = this.#keyValue(action, grid, index);
 
-    if (target !== null && this.#write(target, false)) {
+    if (target !== null && this.#write(index, target, false)) {
       this.#commit();
     }
   }
 
   /**
-   * A press on a Track. A live primary press focuses the Thumb and, while writes apply, captures
-   * the pointer for a drag; on the Track it moves the value to the pointer, on the Thumb it keeps
+   * The value a key writes to a slot, or null. Among several values, an arrow or Page key moves
+   * toward its target within the slot's run, only in its own direction; Home and End move to the
+   * run's ends, which repairs a crossed or off-grid value.
+   */
+  #keyValue(action: SliderKeyAction, grid: SliderGrid, index: number): number | null {
+    const now = this.now(index);
+    const target = keyTarget(action, grid, now, this.#slots);
+    const run = this.#run(index);
+
+    if (target === null || run === null) {
+      return null;
+    }
+
+    if (action === "first") {
+      return run.low;
+    }
+
+    if (action === "last") {
+      return run.high;
+    }
+
+    const value = clampToRun(target, run);
+    const isUp = action === "next" || action === "pageUp";
+    const isAhead = (isUp && value > now) || (!isUp && value < now);
+
+    if (!isAhead) {
+      return null;
+    }
+
+    return value;
+  }
+
+  /**
+   * A press on a Track. A live primary press focuses a Thumb and, while writes apply, captures
+   * the pointer for a drag; on the Track it moves that Thumb to the pointer, on a Thumb it keeps
    * the grab offset. While another pointer's drag still holds its capture, a press is ignored, so
    * that drag goes on and commits at its own end; a drag whose capture is already gone ends first.
-   * A replayed press is applied once, without a drag: it focuses the Thumb and moves the value to
-   * the press point unless it was on the Thumb.
+   * A replayed press is applied once, without a drag: it focuses the Thumb and moves it to the
+   * press point unless it was on a Thumb or is pending. A press on Thumbs stacked at one position,
+   * or on the Track where the stack's Thumb nearest to the pointer can't move, is pending: it
+   * writes nothing, and its drag's first move away picks the stack's Thumb that can move that way.
+   * A single Thumb that can't move isn't pending.
    */
   press(event: PointerEvent, track: SliderPart): void {
     if (
@@ -382,23 +514,55 @@ export class SliderContext {
       event.preventDefault();
     }
 
-    const thumb = this.#thumb();
-    const target = event.target;
-    const onThumb = thumb !== null && target instanceof Node && thumb.element.contains(target);
+    const choice = this.#pressed(event, track);
 
-    thumb?.element.focus({ preventScroll: true });
+    if (choice === null) {
+      return;
+    }
+
+    const lastGesture = this.#lastGesture;
+
+    choice.thumb?.element.focus({ preventScroll: true });
 
     // Focus listeners run synchronously: Options signals and form state they write are read here,
     // while bindings and views they change apply only at the next change detection.
-    if (this.#destroyed || this.#track() !== track || !this.#writable()) {
+    if (
+      this.#destroyed ||
+      this.#track() !== track ||
+      !this.#writable() ||
+      this.#lastGesture !== lastGesture
+    ) {
+      return;
+    }
+
+    const index = this.#index(choice.thumb);
+
+    if (index < 0) {
       return;
     }
 
     const axis = { vertical: this.orientation() === "vertical", rtl: rtl(track.element) };
+    const at = coordinate(event, axis.vertical);
+    let pending = choice.pending;
+    let value: number | null = null;
+
+    if (!choice.direct) {
+      const candidate = this.#pointerValue(index, this.#pointerPosition(at, track, axis));
+      const isStill = candidate === null || candidate === this.values()[index];
+
+      if (pending === null && isStill && choice.thumb !== null) {
+        pending = this.#slots.stuck(choice.thumb, index);
+      }
+
+      // A pending press never writes, live or replayed.
+      if (pending === null) {
+        value = candidate;
+      }
+    }
 
     if (!live) {
       // The replayed press is the whole gesture: its write is a finished edit.
-      if (!onThumb && this.#write(this.#pointerValue(event, 0, track, axis), false)) {
+      if (value !== null && this.#write(index, value, false)) {
         this.#commit();
       }
 
@@ -407,20 +571,54 @@ export class SliderContext {
 
     let offset = 0;
 
-    if (onThumb) {
-      offset = coordinate(event, axis.vertical) - this.#anchor(track, axis);
+    if (choice.direct) {
+      offset = at - this.#anchor(track, axis, index);
     }
 
     track.element.setPointerCapture(event.pointerId);
     this.#gestureWrote = false;
-    this.#gesture.set({ track, pointerId: event.pointerId, offset, ...axis });
+    this.#lastGesture += 1;
+    this.#gesture.set({
+      id: this.#lastGesture,
+      track,
+      pointerId: event.pointerId,
+      thumb: choice.thumb,
+      offset,
+      pending,
+      ...axis,
+    });
 
-    if (!onThumb) {
-      this.#write(this.#pointerValue(event, 0, track, axis), true);
+    if (value !== null) {
+      this.#write(index, value, true);
     }
   }
 
-  /** A pointer move over or captured by a Track: the drag's pointer writes the nearest allowed value. */
+  /**
+   * What a press focuses, chosen without writing, by the root's slots: the Thumb with a value it
+   * landed in, if any, and the pointer's raw value, read only if the slots need it.
+   */
+  #pressed(event: PointerEvent, track: SliderPart): SliderPress | null {
+    const target = event.target;
+    let hit: SliderPart | undefined;
+
+    for (const part of this.#paired()) {
+      if (target instanceof Node && part.element.contains(target)) {
+        hit = part;
+        break;
+      }
+    }
+
+    return this.#slots.press(hit, () => {
+      const axis = { vertical: this.orientation() === "vertical", rtl: rtl(track.element) };
+
+      return this.#pointerPosition(coordinate(event, axis.vertical), track, axis);
+    });
+  }
+
+  /**
+   * A pointer move over or captured by a Track: the drag's pointer writes the nearest allowed
+   * value its Thumb may take; a pending press resolves once a move picks a Thumb that can move.
+   */
   move(event: PointerEvent, track: SliderPart): void {
     const gesture = this.#gesture();
 
@@ -433,14 +631,130 @@ export class SliderContext {
       return;
     }
 
-    // A new orientation usually resizes the Track: the press's offset and axis no longer apply.
-    if (this.#destroyed || !this.#writable() || !this.#onPressAxis(gesture)) {
-      this.#end(true);
+    if (!this.#continues(gesture)) {
+      return;
+    }
+
+    const at = coordinate(event, gesture.vertical) - gesture.offset;
+    const pending = gesture.pending;
+
+    if (pending === null) {
+      this.#drag(gesture, at);
 
       return;
     }
 
-    this.#write(this.#pointerValue(event, gesture.offset, track, gesture), true);
+    this.#movePending(gesture, pending, at);
+  }
+
+  /**
+   * A move while pending: once the focused Thumb's value leaves the stack the press is an ordinary
+   * drag of it; otherwise a move whose raw value and snapped value both lie on one side of the
+   * stack hands the gesture to the stack's end Thumb on that side, focusing it first, if it can
+   * write there. After that focus the move goes on only while the gesture and its pending press
+   * are the ones it read, and re-applies these rules.
+   */
+  #movePending(gesture: SliderGesture, pending: SliderPending, at: number): void {
+    if (this.now(this.#index(pending.thumb)) !== pending.position) {
+      this.#dragAsIs(gesture, at);
+
+      return;
+    }
+
+    let handoff = this.#handoff(gesture, pending, at);
+
+    if (handoff === null) {
+      return;
+    }
+
+    let owner = gesture;
+    const element = handoff.thumb.element;
+
+    if (element.ownerDocument.activeElement !== element) {
+      element.focus({ preventScroll: true });
+
+      const current = this.#gesture();
+
+      if (current === null || current.id !== gesture.id || current.pending !== pending) {
+        return;
+      }
+
+      if (!this.#continues(current)) {
+        return;
+      }
+
+      if (this.now(this.#index(pending.thumb)) !== pending.position) {
+        this.#dragAsIs(current, at);
+
+        return;
+      }
+
+      const again = this.#handoff(current, pending, at);
+
+      if (again === null || again.thumb !== handoff.thumb) {
+        return;
+      }
+
+      handoff = again;
+      owner = current;
+    }
+
+    this.#gesture.set({ ...owner, thumb: handoff.thumb, pending: null });
+    this.#write(handoff.index, handoff.value, true);
+  }
+
+  /** The write a pending press resolves to at `at`, by the root's slots, or null. */
+  #handoff(gesture: SliderGesture, pending: SliderPending, at: number): SliderHandoff | null {
+    const position = this.#pointerPosition(at, gesture.track, gesture);
+
+    if (position === null) {
+      return null;
+    }
+
+    return this.#slots.handoff(pending, position);
+  }
+
+  /** Ends a pending press as an ordinary drag of the Thumb it focused. */
+  #dragAsIs(gesture: SliderGesture, at: number): void {
+    const drag = { ...gesture, pending: null };
+
+    this.#gesture.set(drag);
+    this.#drag(drag, at);
+  }
+
+  /** Writes the nearest allowed value the gesture's Thumb may take at `at`, if any. */
+  #drag(gesture: SliderGesture, at: number): void {
+    const index = this.#index(gesture.thumb);
+    const value = this.#pointerValue(index, this.#pointerPosition(at, gesture.track, gesture));
+
+    if (value !== null) {
+      this.#write(index, value, true);
+    }
+  }
+
+  /**
+   * Whether a gesture's move may go on: it ends, committing if it wrote, after destruction,
+   * without its Track, and once it is no longer live.
+   */
+  #continues(gesture: SliderGesture): boolean {
+    // A new orientation usually resizes the Track: the press's offset and axis no longer apply.
+    if (this.#destroyed || this.#track() !== gesture.track || !this.#live(gesture)) {
+      this.#end(true);
+
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Whether a drag still applies: user writes apply, the orientation is the one it pressed with
+   * and its Thumb has a value.
+   */
+  #live(gesture: SliderGesture): boolean {
+    const isOnPressAxis = gesture.vertical === (this.orientation() === "vertical");
+
+    return this.#writable() && isOnPressAxis && this.#index(gesture.thumb) >= 0;
   }
 
   /** `pointerup`, `pointercancel` or `lostpointercapture` on a Track: the drag's pointer ends it. */
@@ -490,29 +804,29 @@ export class SliderContext {
     }
   }
 
-  /** Whether the orientation is still the one the drag pressed with. */
-  #onPressAxis(gesture: SliderGesture): boolean {
-    return gesture.vertical === (this.orientation() === "vertical");
-  }
-
-  /** Emits the effective value as it is, unless the root is destroyed. */
+  /** Emits the effective value as it is, read once for every subscriber, unless the root is destroyed. */
   #commit(): void {
     if (!this.#destroyed) {
-      this.#commits.next(this.value());
+      this.#model.commit();
     }
   }
 
+  /** The values a slot may take on a valid grid; null while there are none. */
+  #run(index: number): SliderRun | null {
+    return this.#slots.run(index);
+  }
+
   /**
-   * The current value's position on the Track along the axis, in client pixels: from the
+   * A slot's value's position on the Track along the axis, in client pixels: from the
    * viewport's left while horizontal, from its top while vertical.
    */
-  #anchor(track: SliderPart, axis: SliderAxis): number {
+  #anchor(track: SliderPart, axis: SliderAxis, index: number): number {
     const rect = track.element.getBoundingClientRect();
     const grid = this.#grid();
     let position = 0;
 
     if (grid !== null) {
-      position = fraction(grid, this.value());
+      position = fraction(grid, this.values()[index] ?? Number.NaN);
     }
 
     if (axis.vertical) {
@@ -527,18 +841,12 @@ export class SliderContext {
   }
 
   /**
-   * The allowed value nearest to the pointer, less the grab offset, over the Track's border box,
-   * read now: from its start edge while horizontal, from its bottom edge while vertical.
+   * The pointer's position at the client coordinate `at` over the Track's border box, read now,
+   * 0 at `min` and 1 at `max` and unclamped: from its start edge while horizontal, from its bottom
+   * edge while vertical. Null for a Track without size or under an invalid configuration.
    */
-  #pointerValue(
-    event: PointerEvent,
-    offset: number,
-    track: SliderPart,
-    axis: SliderAxis,
-  ): number | null {
-    const grid = this.#grid();
+  #pointerPosition(at: number, track: SliderPart, axis: SliderAxis): number | null {
     const rect = track.element.getBoundingClientRect();
-    const at = coordinate(event, axis.vertical) - offset;
     let position: number;
 
     if (axis.vertical) {
@@ -559,28 +867,46 @@ export class SliderContext {
       }
     }
 
-    if (grid === null) {
+    if (this.#grid() === null) {
       return null;
     }
 
-    return nearestValue(grid, grid.min + position * (grid.max - grid.min));
+    return position;
   }
 
   /**
-   * A user write: dropped after destruction, while disabled, while the root's `[formField]` is
-   * readonly and under an invalid configuration, and when it equals the current value. Returns
-   * whether it was admitted. A pointer write marks the drag as written before the write's
-   * synchronous `valueChange` handlers run, so a drag they end still commits, once they return.
-   * A write whose handlers throw out of the set drops that deferred commit.
+   * The allowed value a pointer at `position` writes to a slot: snapped, then clamped into the
+   * slot's run (the whole grid for a single value); null while the run is empty.
    */
-  #write(value: number | null, pointer: boolean): boolean {
-    if (value === null || this.#destroyed || !this.#writable()) {
+  #pointerValue(index: number, position: number | null): number | null {
+    const grid = this.#grid();
+
+    if (grid === null || position === null) {
+      return null;
+    }
+
+    const run = this.#run(index);
+
+    if (run === null) {
+      return null;
+    }
+
+    return this.#slots.pointerValue(grid, position, run);
+  }
+
+  /**
+   * A user write to one slot: dropped after destruction, while disabled, while the root's
+   * `[formField]` is readonly and under an invalid configuration, and when it equals the slot's
+   * value. Returns whether it was admitted. A pointer write marks the drag as written before the
+   * write's synchronous `valueChange` handlers run, so a drag they end still commits, once they
+   * return. A write whose handlers throw out of the set drops that deferred commit.
+   */
+  #write(index: number, value: number, pointer: boolean): boolean {
+    if (this.#destroyed || !this.#writable()) {
       return false;
     }
 
-    const options = this.#options();
-
-    if (options.value() === value) {
+    if (this.values()[index] === value) {
       return false;
     }
 
@@ -593,7 +919,7 @@ export class SliderContext {
     this.#writeDepth++;
 
     try {
-      options.value.set(value);
+      this.#model.write(index, value);
       returned = true;
     } finally {
       this.#writeDepth--;

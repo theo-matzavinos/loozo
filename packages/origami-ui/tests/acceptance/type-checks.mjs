@@ -141,7 +141,7 @@ import { OrigamiDatePickerOptions, OrigamiDatePickerTriggerOptions, OrigamiDateP
 import { OrigamiMenuOptions, OrigamiMenuTriggerOptions, OrigamiMenuContentOptions, OrigamiMenuItemOptions, OrigamiMenuCheckboxItemOptions, OrigamiMenuRadioGroupOptions, OrigamiMenuRadioItemOptions, OrigamiMenuLinkOptions, OrigamiMenuGroupLabelOptions, OrigamiMenuSubOptions, OrigamiMenuSubTriggerOptions, type OrigamiMenuState, type OrigamiMenuItemState, type OrigamiMenuCheckboxItemState, type OrigamiMenuRadioItemState } from '@loozo/origami-ui/menu';
 import { OrigamiComboboxOptions, OrigamiComboboxMultipleOptions, OrigamiComboboxInputOptions, OrigamiComboboxTriggerOptions, OrigamiComboboxContentOptions, OrigamiComboboxOptionOptions, OrigamiComboboxChipOptions, type OrigamiComboboxState, type OrigamiComboboxMultipleState, type OrigamiComboboxOptionState } from '@loozo/origami-ui/combobox';
 import { OrigamiToaster, OrigamiToastRegionOptions, OrigamiToastOptions, OrigamiToastCloseOptions, type OrigamiToastRegionState, type OrigamiToastState, type OrigamiToastRecord } from '@loozo/origami-ui/toast';
-import { OrigamiSliderOptions, type OrigamiSliderState, type OrigamiSliderOrientation } from '@loozo/origami-ui/slider';
+import { OrigamiSliderOptions, OrigamiSliderMultipleOptions, type OrigamiSliderState, type OrigamiSliderMultipleState, type OrigamiSliderOrientation } from '@loozo/origami-ui/slider';
 import { OrigamiNumberFieldOptions, type OrigamiNumberFieldState } from '@loozo/origami-ui/number-field';
 import { OrigamiOtpFieldOptions, type OrigamiOtpFieldState, type OrigamiOtpFieldCell } from '@loozo/origami-ui/otp-field';
 import { OrigamiFileFieldOptions, type OrigamiFileFieldState } from '@loozo/origami-ui/file-field';
@@ -528,6 +528,25 @@ OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number
 OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false), orientation: signal('diagonal')}));
 const sliderOrientation: OrigamiSliderOrientation = sliderState.orientation();
 void sliderOrientation;
+declare const sliderMultipleState: OrigamiSliderMultipleState;
+const sliderPercents: readonly number[] = sliderMultipleState.percents();
+const sliderMultipleCommits: Observable<readonly number[]> = sliderMultipleState.valueCommit;
+const sliderMultipleOrientation: OrigamiSliderOrientation = sliderMultipleState.orientation();
+void sliderPercents;
+void sliderMultipleCommits;
+void sliderMultipleOrientation;
+// @ts-expect-error Slider Multiple State value is readonly [TS2339]
+sliderMultipleState.value.set([40]);
+// @ts-expect-error a Slider Multiple value is a readonly array [TS2339]
+sliderMultipleState.value().push(40);
+// @ts-expect-error a Slider Multiple factory must supply minStepsBetweenThumbs [TS2741]
+OrigamiSliderMultipleOptions.provideFactory(() => ({value: signal<readonly number[]>([]), minValue: signal(0), maxValue: signal(100), step: signal(1), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
+// @ts-expect-error a Slider Multiple factory names its lower bound minValue, not min [TS2741]
+OrigamiSliderMultipleOptions.provideFactory(() => ({value: signal<readonly number[]>([]), min: signal(0), maxValue: signal(100), step: signal(1), minStepsBetweenThumbs: signal(0), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
+// @ts-expect-error a Slider Multiple value is an array of numbers [TS2322]
+OrigamiSliderMultipleOptions.provideFactory(() => ({value: signal<readonly string[]>([]), minValue: signal(0), maxValue: signal(100), step: signal(1), minStepsBetweenThumbs: signal(0), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
+// @ts-expect-error a Slider Multiple value must be writable [TS2739]
+OrigamiSliderMultipleOptions.provideFactory(() => ({value: computed<readonly number[]>(() => []), minValue: signal(0), maxValue: signal(100), step: signal(1), minStepsBetweenThumbs: signal(0), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
 // @ts-expect-error a Slider's value is a number
 OrigamiSliderOptions.provideFactory(() => ({value: signal('40'), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
 // @ts-expect-error a Slider's value must be writable
@@ -1461,6 +1480,15 @@ abstract class AbstractSlider {
   abstract readonly disabled: Signal<boolean>;
   abstract readonly orientation: Signal<OrigamiSliderOrientation>;
 }
+abstract class AbstractSliderMultiple {
+  abstract readonly value: WritableSignal<readonly number[]>;
+  abstract readonly minValue: Signal<number>;
+  abstract readonly maxValue: Signal<number>;
+  abstract readonly step: Signal<number>;
+  abstract readonly minStepsBetweenThumbs: Signal<number>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly orientation: Signal<OrigamiSliderOrientation>;
+}
 abstract class AbstractOtpField {
   abstract readonly value: WritableSignal<string>;
   abstract readonly length: Signal<number>;
@@ -1700,6 +1728,8 @@ export const providers: Provider[] = [
   OrigamiToastCloseOptions.provideExisting(() => AbstractButton),
   OrigamiSliderOptions.provideFactory(() => ({value: signal(40), min: computed<number | undefined>(() => 20), max: signal<number | undefined>(undefined), step: computed(() => 10), disabled: signal(false), orientation: computed<OrigamiSliderOrientation>(() => 'vertical')})),
   OrigamiSliderOptions.provideExisting(() => AbstractSlider),
+  OrigamiSliderMultipleOptions.provideFactory(() => ({value: signal<number[]>([20, 80]), minValue: computed(() => 0), maxValue: signal(500), step: computed(() => 5), minStepsBetweenThumbs: signal(2), disabled: signal(false), orientation: computed<OrigamiSliderOrientation>(() => 'horizontal')})),
+  OrigamiSliderMultipleOptions.provideExisting(() => AbstractSliderMultiple),
   OrigamiNumberFieldOptions.provideFactory(() => ({value: signal<number | null>(12.5), locale: signal('el-GR'), min: signal<number | undefined>(0), max: signal<number | undefined>(1000), step: signal(1), minimumFractionDigits: signal<number | null>(2), maximumFractionDigits: signal<number | null>(2), useGrouping: signal(true), disabled: signal(false), readonly: signal(false)})),
   OrigamiNumberFieldOptions.provideExisting(() => AbstractNumberField),
   OrigamiOtpFieldOptions.provideFactory(() => ({value: signal('123'), length: signal(6), mask: signal(true), disabled: signal(false), readonly: signal(false)})),
@@ -2047,12 +2077,12 @@ class TypedToasts extends OrigamiToaster<TypedToast> {}`,
   observeString(value: string): void { void value; }`,
   },
   slider: {
-    imports: `import { FormField, form, max, min } from "@angular/forms/signals";
-import { OrigamiSlider, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiSliderState, type OrigamiSliderOrientation } from "@loozo/origami-ui/slider";
+    imports: `import { FormField, form, max, maxLength, min, minLength } from "@angular/forms/signals";
+import { OrigamiSlider, OrigamiSliderMultiple, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiSliderState, OrigamiSliderMultipleState, type OrigamiSliderOrientation } from "@loozo/origami-ui/slider";
 import type { Observable } from "rxjs";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
-      "FormField, OrigamiSlider, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiField, OrigamiFieldLabel",
+      "FormField, OrigamiSlider, OrigamiSliderMultiple, OrigamiSliderTrack, OrigamiSliderThumb, OrigamiField, OrigamiFieldLabel",
     members: `
   readonly volume = signal(40);
   readonly label = signal("40");
@@ -2064,7 +2094,14 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   observeState(state: OrigamiSliderState): void { void state; }
   observeCommits(commits: Observable<number>): void { void commits; }
   observeOrientation(orientation: OrigamiSliderOrientation): void { void orientation; }
-  observeBoolean(value: boolean): void { void value; }`,
+  observeBoolean(value: boolean): void { void value; }
+  readonly prices = signal<readonly number[]>([20, 80]);
+  readonly ranges = signal<{ mutable: number[]; frozen: readonly number[]; scalar: number; labels: string[] }>({ mutable: [20, 80], frozen: [1, 2], scalar: 3, labels: [] });
+  readonly rangeForm = form(this.ranges, (path) => { minLength(path.mutable, 2); maxLength(path.mutable, 2); minLength(path.frozen, 2); });
+  numbersOutput(value: readonly number[]): void { void value; }
+  mutableOutput(value: number[]): void { void value; }
+  observeMultipleState(state: OrigamiSliderMultipleState): void { void state; }
+  observeMultipleCommits(commits: Observable<readonly number[]>): void { void commits; }`,
   },
   select: {
     imports: `import { FormField, form, required } from "@angular/forms/signals";
@@ -3461,6 +3498,61 @@ const templates = [
       code: -998003,
       span: "ogSliderThumb",
       message: /No directive found with exportAs 'ogSliderThumb'/,
+    },
+  },
+  {
+    name: "slider-multiple-positive",
+    family: "slider",
+    template: `<div ogSliderMultiple #range="ogSliderMultiple" [(value)]="prices" (valueChange)="numbersOutput($event)" (valueCommit)="numbersOutput($event)" minValue="0" maxValue="500" step="5" minStepsBetweenThumbs="2" orientation="vertical" disabled (touch)="touched()"><div ogSliderTrack><div ogSliderThumb aria-label="Low" (click)="numbersOutput(range.state.value()); numbersOutput(range.state.percents()); observeBoolean(range.state.dragging()); observeOrientation(range.state.orientation()); observeMultipleState(range.state); observeMultipleCommits(range.state.valueCommit); range.focus({ preventScroll: true })"></div></div></div><div ogField><span ogFieldLabel>Price</span><div ogSliderMultiple [formField]="rangeForm.mutable" minValue="0" maxValue="500" step="5" (touch)="touched()"><div ogSliderTrack><div ogSliderThumb></div><div ogSliderThumb></div></div></div></div><div ogSliderMultiple [formField]="rangeForm.frozen" [minValue]="10" [maxValue]="20" [minStepsBetweenThumbs]="1" [orientation]="'horizontal'"></div>`,
+  },
+  {
+    name: "slider-multiple-scalar-field",
+    family: "slider",
+    template: `<div ogSliderMultiple [formField]="rangeForm.scalar"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'number' is not assignable to type 'readonly number\[\]'/,
+    },
+  },
+  {
+    name: "slider-multiple-string-field",
+    family: "slider",
+    template: `<div ogSliderMultiple [formField]="rangeForm.labels"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'string\[\]' is not assignable to type 'readonly number\[\]'/,
+    },
+  },
+  {
+    name: "slider-multiple-model",
+    family: "slider",
+    template: `<div ogSliderMultiple [(value)]="volume"></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'number' is not assignable to type 'readonly number\[\]'/,
+    },
+  },
+  {
+    name: "slider-multiple-commit-output",
+    family: "slider",
+    template: `<div ogSliderMultiple (valueCommit)="mutableOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'readonly number\[\]' is not assignable to parameter of type 'number\[\]'/,
+    },
+  },
+  {
+    name: "slider-multiple-orientation",
+    family: "slider",
+    template: `<div ogSliderMultiple [orientation]="'diagonal'"></div>`,
+    expected: {
+      code: 2322,
+      span: "orientation",
+      message: /Type '"diagonal"' is not assignable to type 'OrigamiSliderOrientation'/,
     },
   },
   {
