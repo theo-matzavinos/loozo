@@ -13,6 +13,10 @@ on:
         description: Run the router and Launch jobs with serve on chokidar 6 (tests/chokidar-6.patch)
         type: boolean
         default: false
+      rawhint:
+        description: Run the router and Launch jobs with the raw directory hint (tests/raw-hint.patch)
+        type: boolean
+        default: false
       proofs:
         description: Run the router and Launch proof jobs
         type: boolean
@@ -79,6 +83,9 @@ jobs:
       - if: ${{ inputs.chokidar6 }}
         run: git apply packages/angular-router/tests/chokidar-6.patch
         working-directory: .
+      - if: ${{ inputs.rawhint }}
+        run: git apply packages/angular-router/tests/raw-hint.patch
+        working-directory: .
       - run: pnpm install --frozen-lockfile
       - if: ${{ !inputs.chokidar6 }}
         run: node tests/chokidar-trace-patch.mjs "$(ls -d ../../node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar)"
@@ -121,6 +128,9 @@ jobs:
           cache: pnpm
       - if: ${{ inputs.chokidar6 }}
         run: git apply packages/angular-router/tests/chokidar-6.patch
+        working-directory: .
+      - if: ${{ inputs.rawhint }}
+        run: git apply packages/angular-router/tests/raw-hint.patch
         working-directory: .
       - run: pnpm install --frozen-lockfile
       - if: ${{ !inputs.chokidar6 }}

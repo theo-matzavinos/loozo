@@ -1641,6 +1641,15 @@ try {
   await writeCasing();
   assert.deepEqual(misses, [], "Case-only rename repeats missed");
 
+  // TEMPORARY casing diagnostics (strip before sign-off): an authored edit inside the renamed
+  // directory still reaches the served page, so the watcher tracks it under its new spelling.
+  if (repeats > 0) {
+    await write("src/routes/items/page.ts", page("cased-edit"));
+    await rendered("items", "cased-edit");
+    await write("src/routes/items/page.ts", page("cased"));
+    await rendered("items", "cased");
+  }
+
   const changedPage = await read("src/routes/changed/page.ts");
 
   await rm(join(fixture, "src/routes/changed/page.ts"));
