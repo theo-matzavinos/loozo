@@ -1943,7 +1943,16 @@ test(
     const drive = routes[0].toUpperCase() === "Q" ? "R" : "Q";
 
     await mkdir(resolve(routes, "Items"), { recursive: true });
-    scenario.inspectionErrors.set(`${share}\\Items`, "ENOENT");
+    // Every leaf a containment regression would look at, so the check never reaches a network
+    // share or a missing drive and fails on the count instead.
+    for (const leaf of [
+      `${share}\\Items`,
+      `${share.replace("\\share\\", "\\other\\")}\\Items`,
+      share,
+      `${drive}:${routes.slice(2)}\\Items`,
+    ]) {
+      scenario.inspectionErrors.set(leaf, "ENOENT");
+    }
 
     async function hint(watchedPath, roots, name = "Items") {
       const before = scenario.inspections;

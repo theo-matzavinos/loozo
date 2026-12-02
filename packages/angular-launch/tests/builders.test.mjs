@@ -671,7 +671,12 @@ await test("serve runs one pass for a burst of watcher events", async () => {
         "renaming a route directory",
       );
 
-      assert.equal(renamed, 1, "one pass for a directory rename");
+      // On Windows the rename's native notification can settle apart from the watcher's own
+      // events and add a pass (router SPEC §13).
+      assert.ok(
+        renamed === 1 || (process.platform === "win32" && renamed === 2),
+        `one pass for a directory rename, or two on Windows; saw ${renamed}`,
+      );
     } finally {
       await served.stop();
     }
