@@ -929,6 +929,27 @@ test("NV14 a nav in an open Dialog: a press on blank panel space from a focused 
   await expect(page.getByTestId("dialog")).toBeVisible();
 });
 
+test("NV14 after a blank-space press took focus out of the nav, another item leaving doesn't stop the next focus beside the nav from closing the open panel", async ({
+  page,
+}, info) => {
+  await fixture(page, "navigation-menu", info);
+
+  await page.getByTestId("life-b-trigger").click();
+  await expect(page.getByTestId("life-value")).toHaveText("life-b");
+  await page.getByTestId("life-b-trigger").focus();
+  // The panel holds only text: the press blurs the Trigger to the body.
+  await page.getByTestId("life-b-panel").click();
+  await expect(page.getByTestId("life-value")).toHaveText("life-b");
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+  await page.evaluate(() => window.navigationMenuFixture!.life({ item: false }));
+  await expect(page.getByTestId("life-item")).toHaveCount(0);
+  await expect(page.getByTestId("life-value")).toHaveText("life-b");
+
+  await page.getByTestId("mount-second-trigger").focus();
+  await expect(page.getByTestId("life-value")).toHaveText("none");
+});
+
 test("NV14 presses: a press outside the nav closes at once; a press on blank panel space, and inside a nested Popover's top-layer Content don't; Escape with focus outside the nav closes an open panel without preventing the key", async ({
   page,
 }, info) => {
