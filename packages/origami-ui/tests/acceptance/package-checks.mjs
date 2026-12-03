@@ -78,6 +78,7 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
     ["toolbar", "ɵOrigamiToolbarControl"],
     ["popover", "ɵOrigamiPopoverPointAnchor"],
     ["popover", "ɵOrigamiPopoverElementAnchor"],
+    ["popover", "ɵOrigamiPopoverBoundary"],
     ["utils", "ɵOrigamiDescribedBy"],
   ]) {
     if (entrypoint === owner) {
