@@ -46,6 +46,7 @@ import { Workload as Tree } from "./tree";
 import { Workload as Autocomplete } from "./autocomplete";
 import { Workload as NavigationMenu } from "./navigation-menu";
 import { Workload as Color } from "./color";
+import { Workload as Splitter } from "./splitter";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -99,6 +100,7 @@ import { Workload as Utils } from "./utils";
     Autocomplete,
     NavigationMenu,
     Color,
+    Splitter,
     Utils,
   ],
   template: `
@@ -149,6 +151,7 @@ import { Workload as Utils } from "./utils";
     <bench-autocomplete />
     <bench-navigation-menu />
     <bench-color />
+    <bench-splitter />
     <bench-utils />
   `,
 })

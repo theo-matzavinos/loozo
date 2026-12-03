@@ -1,6 +1,6 @@
 # loozo packages
 
-Terms for the router's typed routes and the packages built on them, and for Origami's query field, Combobox, Autocomplete and colour parts.
+Terms for the router's typed routes and the packages built on them, for Origami's query field, Combobox, Autocomplete and colour parts, and for its Splitter.
 
 ## Language
 
@@ -74,3 +74,18 @@ _Avoid_: format (a format is text output such as hex)
 **Swatch**:
 A part that shows one colour. Inside a swatch group it's a selectable preset; standalone it's a preview.
 _Avoid_: chip (a chosen Combobox value), tile
+
+**Splitter**:
+An Origami group of panels laid out along one axis whose sizes the user changes by dragging or moving the Handles between them. Nested Splitters are independent groups; docking layouts aren't Splitters.
+_Avoid_: resizable, panel group, split pane
+
+**Handle**:
+The focusable `role="separator"` part between two adjacent panels of a Splitter; dragging it or pressing its keys moves size between exactly those two panels.
+_Avoid_: separator (Toolbar's separator is passive), gutter, resize trigger, divider
+
+**Primary panel**:
+The one of a Handle's two panels whose size the Handle announces and whose collapse Enter toggles: the panel before the Handle unless the Handle names the panel after it.
+_Avoid_: controlled panel, target panel
+
+**Collapsed size**:
+The size a collapsible panel takes when collapsed; at or below it the panel renders collapsed. It isn't ordered against the panel's minimum: both default to 0. At collapsed size 0 the panel is inert.

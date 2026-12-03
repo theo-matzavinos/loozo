@@ -436,6 +436,21 @@ export const routes: Routes = [
       import("./fixtures/color-deferred.js").then((module) => module.ColorDeferred),
   },
   {
+    path: "splitter",
+    loadComponent: () =>
+      import("./fixtures/splitter-deferred.js").then((module) => module.SplitterDeferred),
+  },
+  {
+    path: "splitter-split",
+    loadComponent: () =>
+      import("./fixtures/splitter-split.js").then((module) => module.SplitterSplitFixture),
+  },
+  {
+    path: "splitter-composer",
+    loadComponent: () =>
+      import("./fixtures/splitter-composer.js").then((module) => module.SplitterComposerFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field-deferred.js").then(

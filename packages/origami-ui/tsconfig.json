@@ -60,7 +60,8 @@
       "@loozo/origami-ui/tree": ["./tree/src/public-api.ts"],
       "@loozo/origami-ui/autocomplete": ["./autocomplete/src/public-api.ts"],
       "@loozo/origami-ui/navigation-menu": ["./navigation-menu/src/public-api.ts"],
-      "@loozo/origami-ui/color": ["./color/src/public-api.ts"]
+      "@loozo/origami-ui/color": ["./color/src/public-api.ts"],
+      "@loozo/origami-ui/splitter": ["./splitter/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -116,6 +117,7 @@
     "tree/src/**/*.ts",
     "autocomplete/src/**/*.ts",
     "navigation-menu/src/**/*.ts",
-    "color/src/**/*.ts"
+    "color/src/**/*.ts",
+    "splitter/src/**/*.ts"
   ]
 }

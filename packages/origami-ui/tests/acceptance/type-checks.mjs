@@ -155,6 +155,7 @@ import * as tocEntry from '@loozo/origami-ui/toc';
 import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, type OrigamiSortHeaderState, type OrigamiSortDescriptor, type OrigamiSortDirection } from '@loozo/origami-ui/sort';
 import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@loozo/origami-ui/password-field';
 import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
+import { OrigamiSplitterOptions, OrigamiSplitterPanelOptions, OrigamiSplitterHandleOptions, type OrigamiSplitterState, type OrigamiSplitterPanelState, type OrigamiSplitterLayout, type OrigamiSplitterOrientation, type OrigamiSplitterHandlePrimary } from '@loozo/origami-ui/splitter';
 import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
@@ -982,6 +983,41 @@ const ratingDisabled: boolean = ratingState.disabled();
 void ratingValue;
 void ratingPreview;
 void ratingDisabled;
+// Positive: whole Splitter factories; the layout is a writable record of numbers.
+OrigamiSplitterOptions.provideFactory(() => ({layout: signal<OrigamiSplitterLayout>({}), orientation: signal<OrigamiSplitterOrientation>('horizontal'), keyboardStep: signal(5)}));
+OrigamiSplitterOptions.provideFactory(() => ({layout: model<OrigamiSplitterLayout>({sidebar: 25}), orientation: computed<OrigamiSplitterOrientation>(() => 'vertical'), keyboardStep: computed(() => 10)}));
+OrigamiSplitterPanelOptions.provideFactory(() => ({id: signal('side'), value: signal<string | undefined>('sidebar'), defaultSize: signal(25), min: signal(15), max: signal(40), collapsible: signal(true), collapsedSize: signal(0)}));
+OrigamiSplitterHandleOptions.provideFactory(() => ({primary: signal<OrigamiSplitterHandlePrimary>('after'), disabled: computed(() => false)}));
+// @ts-expect-error a Splitter layout is writable: Handles write it [TS2739]
+OrigamiSplitterOptions.provideFactory(() => ({layout: computed<OrigamiSplitterLayout>(() => ({})), orientation: signal<OrigamiSplitterOrientation>('horizontal'), keyboardStep: signal(5)}));
+// @ts-expect-error a Splitter layout holds numbers [TS2322]
+OrigamiSplitterOptions.provideFactory(() => ({layout: signal<Record<string, string>>({}), orientation: signal<OrigamiSplitterOrientation>('horizontal'), keyboardStep: signal(5)}));
+// @ts-expect-error a Splitter orientation is horizontal or vertical [TS2322]
+OrigamiSplitterOptions.provideFactory(() => ({layout: signal<OrigamiSplitterLayout>({}), orientation: signal<'both'>('both'), keyboardStep: signal(5)}));
+// @ts-expect-error a panel factory must supply collapsedSize [TS2741]
+OrigamiSplitterPanelOptions.provideFactory(() => ({id: signal('side'), value: signal<string | undefined>(undefined), defaultSize: signal(25), min: signal(0), max: signal(100), collapsible: signal(false)}));
+// @ts-expect-error a Handle primary is before or after [TS2322]
+OrigamiSplitterHandleOptions.provideFactory(() => ({primary: signal<'start'>('start'), disabled: signal(false)}));
+declare const splitterState: OrigamiSplitterState;
+declare const splitterPanelState: OrigamiSplitterPanelState;
+// @ts-expect-error Splitter State layout is readonly [TS2339]
+splitterState.layout.set({});
+// @ts-expect-error Splitter State dragging is readonly [TS2339]
+splitterState.dragging.set(true);
+// @ts-expect-error Splitter panel State size is readonly [TS2339]
+splitterPanelState.size.set(10);
+const splitterLayout: OrigamiSplitterLayout = splitterState.layout();
+const splitterOrientation: OrigamiSplitterOrientation = splitterState.orientation();
+const splitterDragging: boolean = splitterState.dragging();
+const splitterCommits: Observable<OrigamiSplitterLayout> = splitterState.layoutCommit;
+const splitterPanelSize: number = splitterPanelState.size();
+const splitterPanelCollapsed: boolean = splitterPanelState.collapsed();
+void splitterLayout;
+void splitterOrientation;
+void splitterDragging;
+void splitterCommits;
+void splitterPanelSize;
+void splitterPanelCollapsed;
 // Positive: whole Tree factories with plain and computed policy; values are strings.
 OrigamiTreeSingleOptions.provideFactory(() => ({value: signal<string | null>(null), expanded: signal<readonly string[]>([]), disabled: signal(false)}));
 OrigamiTreeMultipleOptions.provideFactory(() => ({value: model<readonly string[]>([]), expanded: signal<readonly string[]>(['a']), disabled: computed(() => false)}));
@@ -1679,6 +1715,24 @@ abstract class AbstractRating {
 abstract class AbstractRatingItem {
   abstract readonly value: Signal<number>;
 }
+abstract class AbstractSplitter {
+  abstract readonly layout: WritableSignal<OrigamiSplitterLayout>;
+  abstract readonly orientation: Signal<OrigamiSplitterOrientation>;
+  abstract readonly keyboardStep: Signal<number>;
+}
+abstract class AbstractSplitterPanel {
+  abstract readonly id: Signal<string>;
+  abstract readonly value: Signal<string | undefined>;
+  abstract readonly defaultSize: Signal<number>;
+  abstract readonly min: Signal<number>;
+  abstract readonly max: Signal<number>;
+  abstract readonly collapsible: Signal<boolean>;
+  abstract readonly collapsedSize: Signal<number>;
+}
+abstract class AbstractSplitterHandle {
+  abstract readonly primary: Signal<OrigamiSplitterHandlePrimary>;
+  abstract readonly disabled: Signal<boolean>;
+}
 abstract class AbstractHoverCard {
   abstract readonly open: WritableSignal<boolean>;
   abstract readonly disabled: Signal<boolean>;
@@ -1892,6 +1946,9 @@ export const providers: Provider[] = [
   OrigamiPasswordFieldOptions.provideExisting(() => AbstractPasswordField),
   OrigamiRatingOptions.provideExisting(() => AbstractRating),
   OrigamiRatingItemOptions.provideExisting(() => AbstractRatingItem),
+  OrigamiSplitterOptions.provideExisting(() => AbstractSplitter),
+  OrigamiSplitterPanelOptions.provideExisting(() => AbstractSplitterPanel),
+  OrigamiSplitterHandleOptions.provideExisting(() => AbstractSplitterHandle),
   OrigamiHoverCardOptions.provideExisting(() => AbstractHoverCard),
   OrigamiTreeSingleOptions.provideExisting(() => AbstractTreeSingle),
   OrigamiTreeMultipleOptions.provideExisting(() => AbstractTreeMultiple),
@@ -2713,6 +2770,18 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   wrongOutput(value: number): void { void value; }
   observePreview(value: number | null): void { void value; }
   observeState(state: OrigamiRatingState): void { void state; }`,
+  },
+  splitter: {
+    imports: `import { OrigamiSplitter, OrigamiSplitterPanel, OrigamiSplitterHandle, OrigamiSplitterState, OrigamiSplitterPanelState, type OrigamiSplitterLayout } from "@loozo/origami-ui/splitter";`,
+    directives: "OrigamiSplitter, OrigamiSplitterPanel, OrigamiSplitterHandle",
+    members: `
+  readonly layout = signal<OrigamiSplitterLayout>({});
+  readonly sizes = signal<Record<string, string>>({});
+  readonly axis = signal<"horizontal" | "vertical">("vertical");
+  readonly maybe = signal<number | undefined>(25);
+  committed(layout: OrigamiSplitterLayout): void { void layout; }
+  wrongOutput(layout: number): void { void layout; }
+  observeState(state: OrigamiSplitterState, panel: OrigamiSplitterPanelState): void { void state; void panel; }`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -4702,6 +4771,71 @@ const templates = [
       code: -998002,
       span: `[focusableWhenDisabled]="true"`,
       message: /Can't bind to 'focusableWhenDisabled' since it isn't a known property of 'button'/,
+    },
+  },
+  {
+    name: "splitter-positive",
+    family: "splitter",
+    template: `<div ogSplitter #root="ogSplitter" [(layout)]="layout" [orientation]="axis()" keyboardStep="10" (layoutCommit)="committed($event)"><aside ogSplitterPanel #side="ogSplitterPanel" value="sidebar" defaultSize="25" min="15" max="40" collapsible collapsedSize="4" (click)="observeState(root.state, side.state)"></aside><div ogSplitterHandle primary="after" disabled aria-label="Resize"></div><main ogSplitterPanel [defaultSize]="75" [min]="30" [collapsible]="false" ogSplitter orientation="vertical"><section ogSplitterPanel id="editor" defaultSize="70"></section></main></div>`,
+  },
+  {
+    name: "splitter-panel-default-size-missing",
+    family: "splitter",
+    template: `<div ogSplitter><div ogSplitterPanel value="a"></div></div>`,
+    expected: {
+      code: -998008,
+      span: "div",
+      message: /Required input 'defaultSize' from directive OrigamiSplitterPanel must be specified/,
+    },
+  },
+  {
+    name: "splitter-panel-default-size-undefined",
+    family: "splitter",
+    template: `<div ogSplitter><div ogSplitterPanel [defaultSize]="maybe()"></div></div>`,
+    expected: {
+      code: 2322,
+      span: "defaultSize",
+      message: /undefined.*not assignable to type 'string \| number'/s,
+    },
+  },
+  {
+    name: "splitter-layout-strings",
+    family: "splitter",
+    template: `<div ogSplitter [layout]="sizes()"></div>`,
+    expected: {
+      code: 2322,
+      span: "layout",
+      message: /not assignable to type 'Readonly<Record<string, number>>'/,
+    },
+  },
+  {
+    name: "splitter-orientation-string",
+    family: "splitter",
+    template: `<div ogSplitter orientation="diagonal"></div>`,
+    expected: {
+      code: 2322,
+      span: "orientation",
+      message: /"diagonal"' is not assignable to type 'OrigamiSplitterOrientation'/,
+    },
+  },
+  {
+    name: "splitter-commit-output",
+    family: "splitter",
+    template: `<div ogSplitter (layoutCommit)="wrongOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'Readonly<Record<string, number>>' is not assignable to parameter of type 'number'/,
+    },
+  },
+  {
+    name: "splitter-handle-primary-string",
+    family: "splitter",
+    template: `<div ogSplitter><div ogSplitterHandle primary="start"></div></div>`,
+    expected: {
+      code: 2322,
+      span: "primary",
+      message: /"start"' is not assignable to type 'OrigamiSplitterHandlePrimary'/,
     },
   },
   {

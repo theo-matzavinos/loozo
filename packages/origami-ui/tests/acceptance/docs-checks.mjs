@@ -86,6 +86,7 @@ for (const directory of [
   "autocomplete/src",
   "navigation-menu/src",
   "color/src",
+  "splitter/src",
 ]) {
   await collect(directory);
 }
@@ -428,6 +429,18 @@ const directiveDefaults = {
   "OrigamiTreeItem.focusableWhenDisabled": ["false", /\bfalse\b/i],
   "OrigamiTreeItem.label": ["null", /\bnull\b/i],
   "OrigamiTreeItem.hiding": ["hidden", /\bhidden\b/i],
+  "OrigamiSplitter.layout": ["empty", /empty|\{\}/i],
+  "OrigamiSplitter.orientation": ["horizontal", /\bhorizontal\b/i],
+  "OrigamiSplitter.keyboardStep": ["5", /\b5\b/],
+  "OrigamiSplitterPanel.id": ["generated ID", /generat|unique/i],
+  "OrigamiSplitterPanel.value": ["undefined", /\bundefined\b/i],
+  "OrigamiSplitterPanel.defaultSize": ["required", /required/i],
+  "OrigamiSplitterPanel.min": ["0", /\b0\b/],
+  "OrigamiSplitterPanel.max": ["100", /\b100\b/],
+  "OrigamiSplitterPanel.collapsible": ["false", /\bfalse\b/i],
+  "OrigamiSplitterPanel.collapsedSize": ["0", /\b0\b/],
+  "OrigamiSplitterHandle.primary": ["before", /\bbefore\b/i],
+  "OrigamiSplitterHandle.disabled": ["false", /\bfalse\b/i],
   "OrigamiQueryField.query": ["empty string", /""|empty/i],
   "OrigamiQueryField.analysis": ["null", /\bnull\b/i],
   "OrigamiQueryField.disabled": ["false", /\bfalse\b/i],

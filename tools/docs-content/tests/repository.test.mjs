@@ -366,6 +366,7 @@ test("origami's empty root is left out and its secondary entry points list the p
     "@loozo/origami-ui/autocomplete",
     "@loozo/origami-ui/navigation-menu",
     "@loozo/origami-ui/color",
+    "@loozo/origami-ui/splitter",
     "@loozo/origami-ui/utils",
   ]);
   assert.deepEqual(names["@loozo/origami-ui/utils"], [
@@ -434,6 +435,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/autocomplete"].length, 11);
   assert.equal(names["@loozo/origami-ui/navigation-menu"].length, 10);
   assert.equal(names["@loozo/origami-ui/color"].length, 14);
+  assert.equal(names["@loozo/origami-ui/splitter"].length, 11);
   assert.deepEqual(origami.generatedApi, []);
 });
 
@@ -504,6 +506,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
     "autocomplete:Autocomplete",
     "navigation-menu:Navigation menu",
     "color:Color",
+    "splitter:Splitter",
     "utils:Utilities",
   ]);
 
@@ -519,7 +522,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
   assert.match(toggle, /<figcaption><code>snippets\/src\/toggle\/bold-format.ts<\/code>/);
 });
 
-test("origami's guide pages run the 61 snippets that export one component", async () => {
+test("origami's guide pages run the 62 snippets that export one component", async () => {
   const loaders = await readFile(join(out, "content/demos.generated.ts"), "utf8");
   const ids = [];
 
@@ -527,7 +530,7 @@ test("origami's guide pages run the 61 snippets that export one component", asyn
     ids.push(match[1]);
   }
 
-  assert.equal(ids.length, 61);
+  assert.equal(ids.length, 62);
   assert.ok(ids.includes("origami-ui/snippets/src/toggle/mute.ts"));
 
   const kinds = [];
@@ -619,6 +622,7 @@ test("origami's playgrounds get a control for each input and model of their comp
     "autocomplete/fruit-search.ts": ["autoHighlight:input:boolean", "disabled:input:boolean"],
     "navigation-menu/site-header.ts": ["openDelay:input:number", "closeDelay:input:number"],
     "color/accent-picker.ts": ["disabled:input:boolean"],
+    "splitter/workspace.ts": ["disabled:input:boolean"],
   });
 });
 
