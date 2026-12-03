@@ -84,6 +84,7 @@ for (const directory of [
   "hover-card/src",
   "tree/src",
   "autocomplete/src",
+  "navigation-menu/src",
 ]) {
   await collect(directory);
 }
@@ -200,6 +201,14 @@ const directiveDefaults = {
   "OrigamiHoverCardContent.side": ["block-end", /block.?end/i],
   "OrigamiHoverCardContent.align": ["center", /\bcenter\b/i],
   "OrigamiHoverCardContent.gap": ["0 CSS px", /\b0\b|\bzero\b/i],
+  "OrigamiNavigationMenu.value": ["null", /\bnull\b/i],
+  "OrigamiNavigationMenu.openDelay": ["200 ms", /\b200\b/],
+  "OrigamiNavigationMenu.closeDelay": ["150 ms", /\b150\b/],
+  "OrigamiNavigationMenuItem.value": ["generated value", /generat|unique|opaque/i],
+  "OrigamiNavigationMenuItem.disabled": ["false", /\bfalse\b/i],
+  "OrigamiNavigationMenuTrigger.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiNavigationMenuTrigger.focusableWhenDisabled": ["false", /\bfalse\b/i],
+  "OrigamiNavigationMenuPanel.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldLabel.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldControl.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldDescription.id": ["opaque generated hosted ID", /generat/i],

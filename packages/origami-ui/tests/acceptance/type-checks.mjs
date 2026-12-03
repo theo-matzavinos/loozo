@@ -158,6 +158,7 @@ import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState
 import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
+import { OrigamiNavigationMenuOptions, OrigamiNavigationMenuItemOptions, OrigamiNavigationMenuTriggerOptions, OrigamiNavigationMenuPanelOptions, type OrigamiNavigationMenuState } from '@loozo/origami-ui/navigation-menu';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -1065,6 +1066,27 @@ void autocompleteText;
 void autocompleteSubmitted;
 void autocompleteItemActive;
 void autocompleteItemChosen;
+// Positive: whole Navigation menu factories, with a plain writable value and plain delays.
+OrigamiNavigationMenuOptions.provideFactory(() => ({value: signal<string | null>(null), openDelay: signal(200), closeDelay: signal(150)}));
+OrigamiNavigationMenuOptions.provideFactory(() => ({value: model<string | null>('products'), openDelay: computed(() => 0), closeDelay: computed(() => 0)}));
+OrigamiNavigationMenuItemOptions.provideFactory(() => ({value: signal('products'), disabled: computed(() => false)}));
+OrigamiNavigationMenuTriggerOptions.provideFactory(() => ({id: signal('products-trigger'), focusableWhenDisabled: signal(false)}));
+OrigamiNavigationMenuPanelOptions.provideFactory(() => ({id: computed(() => 'products-panel')}));
+// @ts-expect-error a Navigation menu factory must supply closeDelay [TS2741]
+OrigamiNavigationMenuOptions.provideFactory(() => ({value: signal<string | null>(null), openDelay: signal(200)}));
+// @ts-expect-error Navigation menu value is writable: activation, intent and dismissal write it [TS2739]
+OrigamiNavigationMenuOptions.provideFactory(() => ({value: computed<string | null>(() => null), openDelay: signal(200), closeDelay: signal(150)}));
+// @ts-expect-error a Navigation menu delay is a number [TS2322]
+OrigamiNavigationMenuOptions.provideFactory(() => ({value: signal<string | null>(null), openDelay: signal('200'), closeDelay: signal(150)}));
+// @ts-expect-error a Navigation menu Item value is a string [TS2322]
+OrigamiNavigationMenuItemOptions.provideFactory(() => ({value: signal(1), disabled: signal(false)}));
+// @ts-expect-error a Navigation menu Trigger factory must supply focusableWhenDisabled [TS2741]
+OrigamiNavigationMenuTriggerOptions.provideFactory(() => ({id: signal('products-trigger')}));
+declare const navigationMenuState: OrigamiNavigationMenuState;
+// @ts-expect-error Navigation menu State value is readonly [TS2339]
+navigationMenuState.value.set(null);
+const navigationMenuValue: string | null = navigationMenuState.value();
+void navigationMenuValue;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1654,6 +1676,22 @@ abstract class AbstractAutocompleteItem {
   abstract readonly disabled: Signal<boolean>;
   abstract readonly id: Signal<string>;
 }
+abstract class AbstractNavigationMenu {
+  abstract readonly value: WritableSignal<string | null>;
+  abstract readonly openDelay: Signal<number>;
+  abstract readonly closeDelay: Signal<number>;
+}
+abstract class AbstractNavigationMenuItem {
+  abstract readonly value: Signal<string>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractNavigationMenuTrigger {
+  abstract readonly id: Signal<string>;
+  abstract readonly focusableWhenDisabled: Signal<boolean>;
+}
+abstract class AbstractNavigationMenuPanel {
+  abstract readonly id: Signal<string>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1812,6 +1850,10 @@ export const providers: Provider[] = [
   OrigamiTreeItemOptions.provideExisting(() => AbstractTreeItem),
   OrigamiAutocompleteOptions.provideExisting(() => AbstractAutocomplete),
   OrigamiAutocompleteItemOptions.provideExisting(() => AbstractAutocompleteItem),
+  OrigamiNavigationMenuOptions.provideExisting(() => AbstractNavigationMenu),
+  OrigamiNavigationMenuItemOptions.provideExisting(() => AbstractNavigationMenuItem),
+  OrigamiNavigationMenuTriggerOptions.provideExisting(() => AbstractNavigationMenuTrigger),
+  OrigamiNavigationMenuPanelOptions.provideExisting(() => AbstractNavigationMenuPanel),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -1948,6 +1990,27 @@ for (const [assertion, codes] of /** @type {[string, number[]][]} */ (autocomple
     found[0].diagnostics.map((diagnostic) => diagnostic.code),
     codes,
     `AC1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
+
+// NV1: each Navigation menu declaration negative fails with its intended diagnostic alone.
+const navigationMenuNegatives = [
+  ["a Navigation menu factory must supply closeDelay", [2741]],
+  ["Navigation menu value is writable: activation, intent and dismissal write it", [2739]],
+  ["a Navigation menu delay is a number", [2322]],
+  ["a Navigation menu Item value is a string", [2322]],
+  ["a Navigation menu Trigger factory must supply focusableWhenDisabled", [2741]],
+  ["Navigation menu State value is readonly", [2339]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (navigationMenuNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `NV1's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `NV1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
   );
 }
 
@@ -2545,6 +2608,16 @@ export class AppCitySearch {
   readonly text = signal("shown");
   openOutput(value: boolean): void { void value; }
   observeState(state: OrigamiHoverCardState, content: OrigamiHoverCardContentState): void { void state; void content; }`,
+  },
+  "navigation-menu": {
+    imports: `import { OrigamiNavigationMenu, OrigamiNavigationMenuItem, OrigamiNavigationMenuTrigger, OrigamiNavigationMenuPanel, OrigamiNavigationMenuLink, OrigamiNavigationMenuState } from "@loozo/origami-ui/navigation-menu";`,
+    directives:
+      "OrigamiNavigationMenu, OrigamiNavigationMenuItem, OrigamiNavigationMenuTrigger, OrigamiNavigationMenuPanel, OrigamiNavigationMenuLink",
+    members: `
+  readonly open = signal<string | null>(null);
+  readonly flag = signal(true);
+  valueOutput(value: string | null): void { void value; }
+  observeState(state: OrigamiNavigationMenuState, expanded: boolean, retained: boolean): void { void state; void expanded; void retained; }`,
   },
   "password-field": {
     imports: `import { OrigamiPasswordField, OrigamiPasswordFieldInput, OrigamiPasswordFieldToggle, OrigamiPasswordFieldState } from "@loozo/origami-ui/password-field";`,
@@ -4426,6 +4499,21 @@ const templates = [
       code: 2322,
       span: "openDelay",
       message: /Type 'string' is not assignable to type 'number'/,
+    },
+  },
+  {
+    name: "navigation-menu-positive",
+    family: "navigation-menu",
+    template: `<nav ogNavigationMenu #nav="ogNavigationMenu" aria-label="Main" [(value)]="open" [openDelay]="0" closeDelay="300" (valueChange)="valueOutput($event)"><ul><li ogNavigationMenuItem #item="ogNavigationMenuItem" value="products" disabled><button ogNavigationMenuTrigger id="products" focusableWhenDisabled>Products</button><div ogNavigationMenuPanel #panel="ogNavigationMenuPanel" id="products-panel"><a ogNavigationMenuLink href="/products/a" (click)="observeState(nav.state, item.state.expanded(), panel.state.open())">A</a></div></li><li><a ogNavigationMenuLink href="/about">About</a></li></ul></nav>`,
+  },
+  {
+    name: "navigation-menu-boolean-value",
+    family: "navigation-menu",
+    template: `<nav ogNavigationMenu [value]="flag()"></nav>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'boolean' is not assignable to type 'string'/,
     },
   },
   {

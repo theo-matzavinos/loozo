@@ -23,6 +23,7 @@ Consumers use an Origami directive either directly in their template or through 
 - an `ogSliderMultiple` co-applied with another Origami part that writes `aria-labelledby` on the same element, such as an `ogCollapsiblePanel`, an `ogTabsPanel` or an `ogFieldset`; both bind the group's name and whichever writes last wins, so the slider goes inside the part's element instead
 - a slider Thumb (`ogSliderThumb`, under either root) co-applied with another Origami part that writes `role` on the same element, such as an `ogTooltipContent` or an `ogTabsTrigger`; both write the role and whichever writes last wins, so the Thumb goes inside the part's element instead
 - `ogSlider` and `ogSliderMultiple` co-applied to one element; this is unsupported by design
+- an `ogNavigationMenuPanel` co-applied with another Origami part that writes `inert` on the same element, a Popover-family Content such as `ogPopoverContent`, `ogTooltipContent` or `ogHoverCardContent`, directly or through a composing part such as `ogMenuContent`; both write the element's `inert` and whichever writes last wins, and this is unsupported by design
 
 Other Origami directives co-applied to one element are in scope.
 
