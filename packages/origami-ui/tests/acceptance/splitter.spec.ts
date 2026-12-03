@@ -341,6 +341,9 @@ test("SR3 a Handle pairs only with registered sibling panels of its root: one ad
   await expect(b1).toHaveAttribute("style", "--og-splitter-size: 0;");
   await expect(b1).toHaveAttribute("inert", "");
   expect(await width(b1)).toBe(0);
+  // The Handle announces the size as it renders.
+  await expect(out(page, "bare-handle")).toHaveAttribute("aria-valuenow", "0");
+  await expect(out(page, "bare-handle")).toHaveAttribute("aria-valuemin", "0");
   await expect(out(page, "invalid-state")).toHaveText("p:NaN q:50");
   await expect(invalid).toHaveAttribute("tabindex", "0");
   await expect(invalid).toHaveAttribute("aria-valuenow", "0");

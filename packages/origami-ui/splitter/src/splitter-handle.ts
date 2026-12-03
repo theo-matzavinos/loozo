@@ -156,8 +156,8 @@ export class OrigamiSplitterHandle implements OrigamiSplitterHandleOptions {
     return "horizontal";
   });
   /**
-   * @internal The primary panel's size as it renders, a non-finite one as 0; absent while
-   * unpaired.
+   * @internal The primary panel's size as it renders, a non-finite or negative one as 0; absent
+   * while unpaired.
    */
   protected readonly valueNow = computed(() => {
     const now = this.#context.now();
@@ -170,7 +170,7 @@ export class OrigamiSplitterHandle implements OrigamiSplitterHandleOptions {
       return 0;
     }
 
-    return now;
+    return Math.max(now, 0);
   });
   /**
    * @internal The lowest reachable size, widened to include the current one; the current one
