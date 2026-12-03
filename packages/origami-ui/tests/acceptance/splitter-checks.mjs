@@ -897,6 +897,14 @@ assert.deepEqual(
 assert.equal(math.dragTarget(collapsible, Number.NaN), null);
 assert.equal(math.expandedAt(panel(), Number.NaN), false, "NaN is never expanded");
 
+// A panel renders no area, and is inert, at or below 0 within the tolerance or at a non-finite size.
+assert.equal(math.rendersEmpty(0), true, "0 renders empty");
+assert.equal(math.rendersEmpty(1e-10), true, "a size within the tolerance of 0 renders empty");
+assert.equal(math.rendersEmpty(-5), true, "a negative size renders empty");
+assert.equal(math.rendersEmpty(Number.NaN), true, "NaN renders 0");
+assert.equal(math.rendersEmpty(Number.POSITIVE_INFINITY), true, "Infinity renders 0");
+assert.equal(math.rendersEmpty(2e-9), false, "a size past the tolerance has area");
+
 console.log(
   "SR2: layout entries and own-key overlay; reach, collapse points, halfway snap, strict key steps, Home/End, Enter's collapse and restore, infeasible pairs, and sizes within the tolerance against exact hundredths.",
 );

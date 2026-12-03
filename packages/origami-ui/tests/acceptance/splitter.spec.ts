@@ -18,7 +18,7 @@ type Flag =
   | "roundAfter"
   | "twinsAfter";
 
-type Root = "workspace" | "nested" | "three" | "late" | "round" | "twins" | "coarse";
+type Root = "workspace" | "nested" | "three" | "late" | "round" | "twins" | "bare" | "coarse";
 
 /** The fixture as `window.splitterFixture` exposes it; only the members the cases call. */
 interface SplitterFixture {
@@ -290,7 +290,7 @@ for (const [query, sidebar] of [
   });
 }
 
-test("SR3 a Handle pairs only with registered sibling panels of its root: one added later pairs it, and so do both added around a Handle with no element beside it, and a repeated End at a fractional bound writes once; a panel size that isn't a number renders 0, stays in State, and its Handle announces a fixed range at it; disabling drops the tab stop and keeps the values", async ({
+test("SR3 a Handle pairs only with registered sibling panels of its root: one added later pairs it, and so do both added around a Handle with no element beside it, and a repeated End at a fractional bound writes once; a panel size that isn't a number renders 0 and inert, stays in State, and its Handle announces a fixed range at it; disabling drops the tab stop and keeps the values", async ({
   page,
 }, info) => {
   await fixture(page, "splitter", info);
@@ -332,6 +332,7 @@ test("SR3 a Handle pairs only with registered sibling panels of its root: one ad
   const invalid = out(page, "invalid-handle");
 
   await expect(out(page, "invalid-p")).toHaveAttribute("style", "--og-splitter-size: 0;");
+  await expect(out(page, "invalid-p")).toHaveAttribute("inert", "");
   await expect(out(page, "invalid-state")).toHaveText("p:NaN q:50");
   await expect(invalid).toHaveAttribute("tabindex", "0");
   await expect(invalid).toHaveAttribute("aria-valuenow", "0");
@@ -397,7 +398,7 @@ async function dispatchKey(
   );
 }
 
-test("SR4 the axis arrows move a Handle's line by the keyboard step, physically in a right-to-left root; Home and End reach the primary panel's lowest and highest sizes, a collapse included; with primary after, the panel after moves; handled keys prevent their default even at a bound, while off-axis arrows, modified keys, an already prevented key and a disabled Handle do nothing", async ({
+test("SR4 the axis arrows move a Handle's line by the keyboard step, physically in a right-to-left root; Home and End reach the primary panel's lowest and highest sizes, a collapse included; with primary after, the panel after moves; handled keys prevent their default even at a bound, while off-axis arrows, modified keys, an already prevented key and a disabled Handle do nothing; a default panel at 0 is inert though not collapsed", async ({
   page,
 }, info) => {
   await fixture(page, "splitter", info);
@@ -501,6 +502,33 @@ test("SR4 the axis arrows move a Handle's line by the keyboard step, physically 
   await expect(outer).toHaveAttribute("aria-disabled", "true");
   expect(await dispatchKey(outer, "ArrowLeft")).toBe(false);
   await expect(outer).toHaveAttribute("aria-valuenow", "25");
+
+  // Two default panels, min 0 and not collapsible: a panel at 0 is inert though not collapsed, so
+  // Tab skips its button, and it isn't once it grows again.
+  const bare = out(page, "bare-handle");
+  const b1 = out(page, "b1");
+  const b2 = out(page, "b2");
+
+  await bare.focus();
+  await page.keyboard.press("Home");
+  await expect(bare).toHaveAttribute("aria-valuenow", "0");
+  await expect(b1).toHaveAttribute("style", "--og-splitter-size: 0;");
+  await expect(b1).toHaveAttribute("inert", "");
+  await expect(b1).not.toHaveAttribute("data-collapsed");
+  await expect(b2).not.toHaveAttribute("inert");
+  await page.keyboard.press("Shift+Tab");
+  await expect(out(page, "b1-button")).not.toBeFocused();
+  await bare.focus();
+  await page.keyboard.press("End");
+  await expect(bare).toHaveAttribute("aria-valuenow", "100");
+  await expect(b1).not.toHaveAttribute("inert");
+  await expect(b2).toHaveAttribute("inert", "");
+  await page.keyboard.press("Tab");
+  await expect(out(page, "b2-button")).not.toBeFocused();
+  await bare.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(out(page, "b1-button")).toBeFocused();
+  expect(await commits(page, "bare")).toEqual(["b1:0 b2:100", "b1:100 b2:0"]);
 });
 
 /**
@@ -826,7 +854,7 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   await page.mouse.up();
 });
 
-test("SR7 a drag ends without writing again when its Handle is disabled while the pointer holds still, committing once; a drag whose panel is destroyed ends without a commit; an external layout that reached the root ends a held drag when it renders, with one commit of that layout; secondary buttons don't drag", async ({
+test("SR7 a drag ends without writing again when its Handle is disabled while the pointer holds still, committing once; a drag whose panel is destroyed ends without a commit; an external layout that reached the root ends a held drag when it renders, with one commit of that layout; secondary buttons don't drag, and releasing the primary one while a secondary is held ends the drag with one commit", async ({
   page,
 }, info) => {
   await fixture(page, "splitter", info);
@@ -901,6 +929,33 @@ test("SR7 a drag ends without writing again when its Handle is disabled while th
   await page.mouse.move(start.x + 50, start.y);
   await page.mouse.up({ button: "right" });
   expect(await history(page, "workspace")).toEqual(disabled);
+
+  // Releasing the primary button while the secondary is held sends no pointerup: the move that
+  // reports the release ends the drag with one commit, and later moves write nothing.
+  const bare = out(page, "bare-handle");
+
+  await bare.scrollIntoViewIfNeeded();
+
+  const bareStart = await center(bare);
+
+  await page.mouse.move(bareStart.x, bareStart.y);
+  await page.mouse.down();
+  await page.mouse.move(bareStart.x + 40, bareStart.y);
+  await expect(bare).toHaveAttribute("data-dragging", "");
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(bareStart.x + 60, bareStart.y);
+  await expect(bare).toHaveAttribute("data-dragging", "");
+  await page.mouse.up();
+  await expect(bare).not.toHaveAttribute("data-dragging");
+
+  const chorded = await history(page, "bare");
+
+  expect(chorded).toHaveLength(2);
+  expect(await commits(page, "bare")).toEqual([chorded[1]]);
+  await page.mouse.move(bareStart.x + 120, bareStart.y);
+  await page.mouse.up({ button: "right" });
+  expect(await history(page, "bare")).toEqual(chorded);
+  expect(await commits(page, "bare")).toEqual([chorded[1]]);
 });
 
 test("SR8 a drag pressed before hydration does nothing once it hydrates, and later moves without a new press write nothing; a fresh press then drags and commits once; under incremental hydration, a pointer crossing a dormant Handle requests no chunk", async ({
@@ -1367,7 +1422,14 @@ test("SR10 a layoutChange handler that disables the Handle and renders synchrono
     const settings = (window as unknown as SplitterWindow).splitterFixture.coarseSettings;
     const element = document.querySelector('[data-testid="coarse-handle"]');
     const pointerId = [0, 1, 2].find((id) => element?.hasPointerCapture(id));
-    const init = { pointerId, isPrimary: true, bubbles: true, clientX: x + 60, clientY: y };
+    const init = {
+      pointerId,
+      isPrimary: true,
+      bubbles: true,
+      buttons: 1,
+      clientX: x + 60,
+      clientY: y,
+    };
 
     settings.beforeEqual = () => {
       settings.beforeEqual = () => {

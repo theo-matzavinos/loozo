@@ -27,8 +27,8 @@ export abstract class OrigamiSplitterPanelOptions {
    */
   abstract readonly collapsible: Signal<boolean>;
   /**
-   * The size a collapsible panel collapses to; direct default 0, where the collapsed panel is
-   * also `inert`.
+   * The size a collapsible panel collapses to; direct default 0. A panel at size 0, collapsed or
+   * not, is `inert`.
    */
   abstract readonly collapsedSize: Signal<number>;
   /** Effective DOM ID; its Handles' `aria-controls` name it while it is their primary panel. */

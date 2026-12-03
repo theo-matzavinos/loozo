@@ -151,6 +151,14 @@ export function canonicalSizes(reach: SplitterReach, sizes: SplitterSizes): bool
 }
 
 /**
+ * Whether a panel renders no area at `size`: at or below 0 within the tolerance, or not finite,
+ * which `--og-splitter-size` renders as 0. Collapsed or not, such a panel is `inert`.
+ */
+export function rendersEmpty(size: number): boolean {
+  return !Number.isFinite(size) || atMost(size, 0);
+}
+
+/**
  * Whether a panel renders collapsed at `size`: collapsible and at or below its collapsed size,
  * within the tolerance, `data-collapsed`.
  */

@@ -506,6 +506,14 @@ export class SplitterContext {
       return;
     }
 
+    // Releasing the primary button while another is held sends no `pointerup`, only this move
+    // without the primary bit: it ends the drag as a release does.
+    if ((event.buttons & 1) === 0) {
+      this.#end(true);
+
+      return;
+    }
+
     if (this.#stale(drag)) {
       this.#end(true);
 

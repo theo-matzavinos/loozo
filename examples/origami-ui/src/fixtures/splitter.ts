@@ -42,7 +42,7 @@ import type { OrigamiSplitterLayout } from "@loozo/origami-ui/splitter";
 // application unstable until `window.splitterReleaseStability()`, so eager hydration attaches
 // listeners but holds its replay.
 
-type Root = "workspace" | "nested" | "three" | "late" | "round" | "twins" | "coarse";
+type Root = "workspace" | "nested" | "three" | "late" | "round" | "twins" | "bare" | "coarse";
 
 type Flag =
   | "rtl"
@@ -381,6 +381,23 @@ export class CoarseSplitter implements OrigamiSplitterOptions {
       ></div>
     </div>
 
+    <div
+      ogSplitter
+      class="splitter row"
+      data-testid="bare"
+      [(layout)]="layouts.bare"
+      (layoutChange)="record('bare', $event)"
+      (layoutCommit)="commit('bare', $event)"
+    >
+      <div ogSplitterPanel value="b1" defaultSize="50" class="panel" data-testid="b1">
+        <button type="button" data-testid="b1-button">b1</button>
+      </div>
+      <div ogSplitterHandle class="handle" data-testid="bare-handle" aria-label="Resize b1"></div>
+      <div ogSplitterPanel value="b2" defaultSize="50" class="panel" data-testid="b2">
+        <button type="button" data-testid="b2-button">b2</button>
+      </div>
+    </div>
+
     <div class="recipe">
       <button
         type="button"
@@ -444,6 +461,7 @@ export class SplitterFixture {
     late: signal({}),
     round: signal({}),
     twins: signal({}),
+    bare: signal({}),
   };
   /** Every commit, in order, per root. */
   readonly commits: Record<Root, WritableSignal<readonly string[]>> = {
@@ -453,6 +471,7 @@ export class SplitterFixture {
     late: signal([]),
     round: signal([]),
     twins: signal([]),
+    bare: signal([]),
     coarse: signal([]),
   };
   /** Every user write, in order, per root. */
@@ -463,6 +482,7 @@ export class SplitterFixture {
     late: signal([]),
     round: signal([]),
     twins: signal([]),
+    bare: signal([]),
     coarse: signal([]),
   };
 

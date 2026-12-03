@@ -8,6 +8,7 @@ import {
   numberAttribute,
 } from "@angular/core";
 import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { rendersEmpty } from "./splitter-math";
 import { SplitterPanelContext } from "./splitter-panel-context";
 import { OrigamiSplitterPanelOptions } from "./splitter-panel-options";
 import { OrigamiSplitterPanelState } from "./splitter-panel-state";
@@ -15,7 +16,7 @@ import { OrigamiSplitterPanelState } from "./splitter-panel-state";
 /**
  * A Splitter panel: binds its effective `id`, the `--og-splitter-size` custom property, its
  * effective size as a plain number (`25`), for the consumer's CSS to size it with, and, while it
- * is collapsed, an empty `data-collapsed` marker; collapsed at size 0 it is also `inert`. The
+ * is collapsed, an empty `data-collapsed` marker; at size 0, collapsed or not, it is `inert`. The
  * layout is its root's, so the server renders every panel at its final size, in any hydration
  * block. It registers with its nearest Splitter root once Angular has set its inputs; its Handles
  * are its element siblings. An `ogSplitter` on its own element is a nested root for the panel's
@@ -99,9 +100,12 @@ export class OrigamiSplitterPanel implements OrigamiSplitterPanelOptions {
 
     return null;
   });
-  /** @internal Present while collapsed at size 0. */
+  /**
+   * @internal Present while the panel renders no area, collapsed or not, so its clipped content
+   * leaves the Tab order and the accessibility tree.
+   */
   protected readonly inertAttribute = computed(() => {
-    if (this.#context.collapsed() && this.#context.collapsedSize() === 0) {
+    if (rendersEmpty(this.#context.size())) {
       return "";
     }
 
