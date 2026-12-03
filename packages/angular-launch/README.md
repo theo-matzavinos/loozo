@@ -1416,7 +1416,7 @@ Launch calls `/_rpc/<namespace>/<procedure>` from the root of the domain, even w
 
 Browser tabs opened before a deploy keep calling the procedures they were built with. After you rename a namespace or procedure, or change an input schema, those calls fail with `RPC_NOT_FOUND` or `INVALID_INPUT` until the page reloads. The same applies while old and new servers run side by side during a rolling deploy.
 
-Launch supports three server runtimes: Node, and Deno and Cloudflare's workerd with a [platform-neutral build](#deno-and-cloudflare-workers). CI checks each with the [example app](../../examples/angular-launch/README.md) in Chromium: pages, RPCs, streams and channels on its built Node server, and on its platform-neutral build on Deno, in Deno's default abort mode and with `--unstable-no-legacy-abort`, and on workerd under `wrangler dev`. Channels have also been checked by hand on the built Node server and under `ng serve` in Firefox and WebKit. Deployed Cloudflare Workers and Durable Objects aren't covered.
+Launch supports three server runtimes: Node, and Deno and Cloudflare's workerd with a [platform-neutral build](#deno-and-cloudflare-workers). CI checks each with the [example app](../../examples/angular-launch/README.md) in Chromium: pages, RPCs, streams and channels on its built Node server, and on its platform-neutral build on Deno, in Deno's default abort mode and with `--unstable-no-legacy-abort`, and on workerd under `wrangler dev`. Channels have also been checked by hand on the built Node server and under `ng serve` in Firefox and WebKit. Deployed Cloudflare Workers and Durable Objects aren't covered by CI; a stream's abort was checked there once by hand ([Cloudflare Workers](#cloudflare-workers)).
 
 ### Streams behind proxies
 
@@ -1686,7 +1686,7 @@ export default {
 // wrangler.jsonc
 {
   "main": "./worker.ts",
-  // From 2026-11-17, incoming requests' signal aborts when the client leaves.
+  // From 2026-11-17, request-signal support is on by default: a request's signal can abort when its client leaves.
   "compatibility_date": "2026-11-20",
   "assets": { "directory": "./dist/<app>/browser" },
   // Angular's server platform imports xhr2 for HttpClient's XHR backend; with the fetch
@@ -1697,14 +1697,15 @@ export default {
 
 Wrangler serves the files under `assets` and hands every other request to the worker. Use a compatibility date of 2026-11-17 or later. With an older one, add the `enable_request_signal` flag, without which an incoming request's signal never aborts, so a channel whose client leaves while its stages run isn't noticed until the upgrade; and before 2026-04-07, add `web_socket_auto_reply_to_close` too, without which workerd doesn't answer a client's close frame and Launch doesn't either, so the socket stays closing.
 
-- **When a client leaves, Cloudflare may cancel the request's pending work unless `ctx.waitUntil` holds it.** Its signal aborts and code already queued runs, but without `waitUntil` the timers and I/O the request started may never finish: locally, a stream handler waiting on a timer when its client left never resumed. With `waitUntil` passed as above, Launch hands it one promise per call, which resolves once the call has ended: its stages, its middleware after `next()` (also the work a middleware started with `next()` and didn't wait for, such as a timed-out handler) and a stopped stream's or channel's handler, whose iterator Launch asks to return once: a generator suspended at a `yield` runs its `finally` blocks, and one that never started runs none of its body. Cloudflare keeps that work running for up to 30 seconds after the client leaves. Calls a page makes while it renders aren't handed over, so a render whose client leaves can still drop their cleanup.
+- **When a client leaves, Cloudflare may cancel the request's pending work unless `ctx.waitUntil` holds it.** The request's signal can abort, if request-signal support is on (the default from the compatibility date above), and code already queued runs, but without `waitUntil` the timers and I/O the request started may never finish: locally, a stream handler waiting on a timer when its client left never resumed. With `waitUntil` passed as above, Launch hands it one promise per call, which resolves once the call has ended: its stages, its middleware after `next()` (also the work a middleware started with `next()` and didn't wait for, such as a timed-out handler) and a stopped stream's or channel's handler, whose iterator Launch asks to return once: a generator suspended at a `yield` runs its `finally` blocks, and one that never started runs none of its body. On Cloudflare's hosted HTTP Workers, that work keeps running for up to 30 seconds after the client leaves. Calls a page makes while it renders aren't handed over, so a render whose client leaves can still drop their cleanup.
+- **Under `wrangler dev`, a stream notices late that its client left.** In our tests on wrangler 4.168.0, with the browser closing the connection just after the first value, an idle stream's handler signal aborted about two keep-alive comments (some 30 seconds) later. In a manual check on workers.dev, as a plain Worker and as a Worker forwarding to a Durable Object, it aborted before the next comment.
 - **Flow control:** workerd's `WebSocket` reports `bufferedAmount`, which the server's flow control reads, though Cloudflare doesn't document it.
 - **Memory:** a Worker's isolate has 128 MB, and Launch holds an upload in memory up to `maxBodyBytes`, then parses it, which takes a few times its size. A few concurrent uploads near the 10 MiB default can exhaust it, so pass a lower [`maxBodyBytes`](#request-body-size) to `handleRequest` there.
-- The CI check runs `wrangler dev` locally. Deployed Workers and Durable Objects aren't covered.
+- The CI check runs `wrangler dev` locally. Deployed Workers and Durable Objects aren't covered; only a stream's abort was checked there once, by hand.
 
 ### Aborted requests
 
-Launch passes `request.signal` on to middleware and handlers as `signal`. Angular's `createWebRequestFromNodeRequest` gives a signal that only aborts while the request body is still arriving, so by the time an RPC handler runs, a client that disconnects no longer aborts it. That's why the server entry above links a signal that aborts when the Node response closes before it finished:
+For HTTP RPCs, Launch gives middleware and handlers a `signal` that aborts when `request.signal` does and, once a stream has started, when the host cancels its response body. Angular's `createWebRequestFromNodeRequest` gives a signal that only aborts while the request body is still arriving, so by the time an RPC handler runs, a client that disconnects no longer aborts it. That's why the server entry above links a signal that aborts when the Node response closes before it finished:
 
 ```ts
 const closed = new AbortController();
@@ -1837,7 +1838,7 @@ Polling is on by default because Angular 22.2.2's native file watcher misses edi
 
 ## Limitations
 
-- On Cloudflare Workers, a handler waiting on a timer or I/O when its caller leaves may never resume. Passing the request's `waitUntil`, as [Cloudflare Workers](#cloudflare-workers) shows, holds an RPC's or channel's work for up to 30 seconds after its caller leaves; calls made while rendering aren't held.
+- On Cloudflare Workers, a handler waiting on a timer or I/O when its caller leaves may never resume. Passing the request's `waitUntil`, as [Cloudflare Workers](#cloudflare-workers) shows, holds an RPC's or channel's work, on Cloudflare's hosted HTTP Workers for up to 30 seconds after its caller leaves; calls made while rendering aren't held.
 - [Files](#files) are whole: no `Range` requests, no `HEAD`, and always `inline`, so a download is the page's `<a download>` or the callable's `Blob`. Interceptors don't see a file URL the browser loads itself.
 - Streams and channels don't reconnect or resume on their own (`connect()` reconnects when asked or when its input changes), and HTTP interceptors don't see them. Channels carry strict JSON text only, one call per socket, with no acknowledgements.
 - Beyond hydration, the only query cache is TanStack Query's, through the optional [integration](tanstack-query/README.md#limitations), which has its own limitations. Optimistic updates and invalidation are TanStack's too, as its guide [shows](tanstack-query/README.md#optimistic-updates); Launch adds no helpers for them. Without it, nothing is invalidated for you.
