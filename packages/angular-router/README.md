@@ -840,6 +840,8 @@ That 500 ms check is the router's own; `poll` configures only Angular's dev serv
 
 To go back to native file events, set `"poll": false` in the serve target or one of its configurations. The router then adds no default, and Angular's own configuration applies, including a `poll` set on the build target. A positive number overrides the build target's `poll`. `0` is rejected. On the command line, `--poll` accepts milliseconds only; set `false` in `angular.json`.
 
+Polling doesn't help after a case-only rename on a case-insensitive file system, such as the usual Windows and macOS volumes. With `@angular/build` 22.3.0, after you rename a route directory by case only, such as `routes/Items` to `routes/items`, the renamed route can load, but Angular's dev server stops rebuilding when files inside that directory change, with or without polling. Restart `ng serve` to pick up those edits again.
+
 ## Limitations
 
 - No standalone generation CLI or public route-graph API. Generate through the two builders.
