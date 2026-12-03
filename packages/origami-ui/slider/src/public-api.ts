@@ -7,3 +7,4 @@ export { OrigamiSliderMultipleOptions } from "./slider-multiple-options";
 export { OrigamiSliderMultipleState } from "./slider-multiple-state";
 export { OrigamiSliderTrack } from "./slider-track";
 export { OrigamiSliderThumb } from "./slider-thumb";
+export { ɵOrigamiSliderPart } from "./slider-context";

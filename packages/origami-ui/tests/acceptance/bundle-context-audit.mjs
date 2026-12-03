@@ -80,6 +80,7 @@ for (const directory of [
   "tree",
   "autocomplete",
   "navigation-menu",
+  "color",
   "dist",
 ]) {
   librarySources.push(path.resolve(directory));
@@ -571,7 +572,7 @@ export async function auditBundleContexts(
     }
   }
 
-  assert.equal(publicClasses.length, 383, "Packaged token inventory changed; review required");
+  assert.equal(publicClasses.length, 392, "Packaged token inventory changed; review required");
 
   assert.deepEqual(
     Object.keys(metafiles).sort(),
@@ -668,7 +669,7 @@ export async function auditBundleContexts(
   for (const context of [application, browser]) {
     assert.equal(
       Object.keys(context.apf).length,
-      46,
+      47,
       "Missing complete installed APF support input evidence",
     );
 

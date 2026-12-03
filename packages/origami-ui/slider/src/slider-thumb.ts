@@ -12,6 +12,19 @@ import { ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
 import { SliderContext } from "./slider-context";
 import type { SliderPart } from "./slider-context";
 
+/** A managed flag as its ARIA attribute, or the static attribute while unmanaged (null). */
+function partAttribute(managed: boolean | null, own: string | null): string | null {
+  if (managed === null) {
+    return own;
+  }
+
+  if (managed) {
+    return "true";
+  }
+
+  return null;
+}
+
 /**
  * The Slider's focusable handle: static `role="slider"` with `aria-valuenow` (the value clamped
  * to the range), `aria-valuemin` and `aria-valuemax` (the effective bounds), the tab stop
@@ -129,8 +142,17 @@ export class OrigamiSliderThumb {
   });
   /** @internal The Field's Label IDs inside a Field; otherwise the static value. */
   protected readonly ariaLabelledBy = this.#membership.labelledBy;
-  /** @internal The Field's shown errors while its root manages it; otherwise the static value. */
+  /**
+   * @internal The composing widget's invalid state; else the Field's shown errors while its root
+   * manages it; otherwise the static value.
+   */
   protected readonly ariaInvalid = computed(() => {
+    const part = this.#context.part;
+
+    if (part !== null) {
+      return partAttribute(part.invalid(), this.#membership.invalid());
+    }
+
     const group = this.#context.group;
 
     if (group === null || !group.managed()) {
@@ -143,8 +165,17 @@ export class OrigamiSliderThumb {
 
     return group.invalid();
   });
-  /** @internal The bound field's `readonly()` while its root manages it; otherwise the static value. */
+  /**
+   * @internal The composing widget's readonly state; else the bound field's `readonly()` while its
+   * root manages it; otherwise the static value.
+   */
   protected readonly ariaReadonly = computed(() => {
+    const part = this.#context.part;
+
+    if (part !== null) {
+      return partAttribute(part.readonly(), this.#membership.readonly());
+    }
+
     const group = this.#context.group;
 
     if (group === null || !group.managed()) {
@@ -187,11 +218,13 @@ export class OrigamiSliderThumb {
   }
 
   /**
-   * @internal Joins the nearest Field, unless its root is the Field's group control, and registers
-   * with the Slider once Angular has set its inputs.
+   * @internal Joins the nearest Field, unless its root is the Field's group control or a composing
+   * widget is the form control, and registers with the Slider once Angular has set its inputs.
    */
   ngOnInit(): void {
-    if (!this.#many) {
+    const isFieldControl = !this.#many && this.#context.part === null;
+
+    if (isFieldControl) {
       this.#membership.register(this.#destroyRef);
     }
 
