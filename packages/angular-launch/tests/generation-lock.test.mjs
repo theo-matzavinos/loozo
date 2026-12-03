@@ -463,11 +463,14 @@ test("an unreadable lock is waited on briefly, then refused with the file to del
   // A holder that finishes writing its record within the wait is reported as that holder.
   await seed(lock, "");
 
-  const attempt = lockOutput(output, label);
-
-  await new Promise((done) => setTimeout(done, 200));
-  await writeFile(lock, JSON.stringify(record(process.pid, { label: "slow writer" })));
-  await assert.rejects(attempt, /in this process: slow writer, pid/);
+  // Awaited together: the attempt's poll can read the record and reject before the write returns,
+  // and a refusal that doesn't name the writer fails while the write is still pending.
+  await Promise.all([
+    assert.rejects(lockOutput(output, label), /in this process: slow writer, pid/),
+    new Promise((done) => setTimeout(done, 200)).then(() =>
+      writeFile(lock, JSON.stringify(record(process.pid, { label: "slow writer" }))),
+    ),
+  ]);
   await rm(lock);
 });
 
