@@ -275,6 +275,11 @@ const initial = OrigamiColor.hsb(210, 70, 40);
       <button type="button" data-testid="picker-external" (click)="setAccent(external)">
         Write an external colour
       </button>
+      <button type="button" data-testid="picker-abc" (click)="setAccent(abc)">Write #abc</button>
+      <button type="button" data-testid="picker-065" (click)="setAccent(green)">Write #065</button>
+      <button type="button" data-testid="picker-near-opaque" (click)="setAccent(nearOpaque)">
+        Write a near-opaque colour
+      </button>
       <button type="button" data-testid="picker-null" (click)="setAccent(null)">Write null</button>
       <button type="button" data-testid="picker-reset" (click)="resetPicker()">Reset</button>
       <button
@@ -631,6 +636,11 @@ export class ColorFixture implements ReplacementColor {
   protected readonly increment = (count: number): number => count + 1;
   protected readonly external = OrigamiColor.hsb(120, 50, 50);
   protected readonly decoy = OrigamiColor.rgb(0, 0, 0);
+  /** RGB colours whose HSB hue converts with floating error: 210.00000000000003 and 169.99999999999997. */
+  protected readonly abc = OrigamiColor.parse("#abc");
+  protected readonly green = OrigamiColor.parse("#065");
+  /** An alpha stored within floating error of 1 but in the space opacity writes in: not snapped. */
+  protected readonly nearOpaque = OrigamiColor.hsb(210, 70, 40, 0.9999999995);
   protected readonly hueText = (color: OrigamiColor, channel: OrigamiColorChannel): string => {
     return `${channel} ${Math.round(color.get(channel))} of 360 in ${color.space}`;
   };

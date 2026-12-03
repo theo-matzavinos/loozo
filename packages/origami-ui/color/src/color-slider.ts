@@ -105,8 +105,9 @@ export class OrigamiColorSlider
    * Own value text function, default `undefined`: the Thumb's `aria-valuetext` is then the
    * channel's value in the page's locale (`LOCALE_ID`), hue in degrees (`210°`), saturation,
    * lightness, brightness and alpha as percentages (`50%`) and red, green and blue as whole
-   * numbers. A function replaces it; it receives the colour in the space the slider edits, so
-   * `color.get(channel)` is the Thumb's value.
+   * numbers. A function replaces it; it receives the colour in the space the slider edits, and
+   * `color.get(channel)` is the channel unrounded, the Thumb's value except where the Thumb snaps a
+   * converted value within floating error of a stop to that stop.
    */
   readonly valueText = input<OrigamiColorValueText | undefined>(undefined);
   /** This slider's readonly effective observation, shared with its descendants. */

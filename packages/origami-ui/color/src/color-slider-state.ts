@@ -18,7 +18,10 @@ export class OrigamiColorSliderState {
   readonly channel: Signal<OrigamiColorChannel> = this.#context.channel;
   /** The effective space: `space`, or the channel's default. */
   readonly space: Signal<OrigamiColorSpace> = this.#context.space;
-  /** The channel's value in the space it writes in, as it is; the null base's while null. */
+  /**
+   * The Thumb's value: the channel's value in the space it writes in, on the nearest stop when a
+   * conversion to that space puts it within 1e-9 of one, exact when read in the colour's own space; the null base's while null.
+   */
   readonly channelValue: Signal<number> = this.#context.channelValue;
   /** Effective disabled: the picker's or its own. */
   readonly disabled: Signal<boolean> = this.#context.disabled;

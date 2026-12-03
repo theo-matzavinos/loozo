@@ -240,6 +240,33 @@ test("CP14: each channel's keys move by its step and Page keys a tenth of its ra
   await expect(thumb(page, "picker-alpha")).toHaveAttribute("aria-valuetext", "0%");
   await expect(out(page, "picker-hue-own-commits")).toHaveText("");
   await expect(out(page, "picker-hue-own-touches")).toHaveText("0");
+
+  // An RGB colour's hue converts with floating error (210.00000000000003, 169.99999999999997): the
+  // Thumb sits on the stop, so the first arrow key moves one step in either direction.
+  await out(page, "picker-abc").click();
+  await expect(thumb(page, "picker-hue")).toHaveAttribute("aria-valuenow", "210");
+  await thumb(page, "picker-hue").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(out(page, "picker-value")).toHaveText("hsb(209 17% 80%)");
+  await expect(thumb(page, "picker-hue")).toHaveAttribute("aria-valuetext", "209°");
+  await out(page, "picker-065").click();
+  await expect(thumb(page, "picker-hue")).toHaveAttribute("aria-valuenow", "170");
+  await thumb(page, "picker-hue").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(out(page, "picker-value")).toHaveText("hsb(171 100% 40%)");
+  await expect(out(page, "picker-commits")).toContainText(
+    "hsb(209 17% 80%)/hsb(209 17% 80%) hsb(171 100% 40%)/hsb(171 100% 40%)",
+  );
+  // An alpha stored in the space opacity writes in is exact, however close to a stop: End
+  // writes 1 and commits.
+  await out(page, "picker-near-opaque").click();
+  await expect(thumb(page, "picker-alpha")).toHaveAttribute("aria-valuenow", "0.9999999995");
+  await thumb(page, "picker-alpha").focus();
+  await page.keyboard.press("End");
+  await expect(thumb(page, "picker-alpha")).toHaveAttribute("aria-valuenow", "1");
+  await expect(out(page, "picker-commits")).toContainText(
+    "hsb(171 100% 40%)/hsb(171 100% 40%) hsb(210 70% 40%)/hsb(210 70% 40%)",
+  );
 });
 
 test("CP11: a null value renders the null base; a key that changes no coordinate keeps it null, and the first that does writes the first colour", async ({

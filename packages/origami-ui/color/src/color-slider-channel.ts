@@ -92,6 +92,30 @@ export function sliderStops(color: OrigamiColor, channel: OrigamiColorChannel): 
   return stops.map((stop) => stop.toString("rgb")).join(", ");
 }
 
+/** How far a converted channel may sit from a stop and still be that stop: floating error only. */
+const STOP_TOLERANCE = 1e-9;
+
+/**
+ * A converted channel value as the slider's Thumb takes it: the nearest stop of the channel's
+ * grid when the value is within floating error of it, otherwise the value itself. Converting
+ * between spaces leaves a value such as hue `210.00000000000003`, which the Slider reads as just
+ * past 210, so one arrow key would only reach 210. The stop is written as the Slider writes its
+ * own, rounded to the step's decimals. Only for converted values: a value the consumer stored in
+ * the write space, such as alpha `0.9999999995`, is exact, so End still writes 1.
+ */
+export function channelOnGrid(value: number, channel: OrigamiColorChannel): number {
+  const { step } = OrigamiColor.range(channel);
+  const decimals = String(step).split(".")[1]?.length ?? 0;
+  const stop = Number((Math.round(value / step) * step).toFixed(decimals));
+  const isFloatingError = Math.abs(value - stop) <= STOP_TOLERANCE;
+
+  if (isFloatingError) {
+    return stop;
+  }
+
+  return value;
+}
+
 /**
  * The default `aria-valuetext` of a channel value in a locale: hue in degrees (`210°`),
  * saturation, lightness, brightness and alpha as percentages (`50%`) and red, green and blue as

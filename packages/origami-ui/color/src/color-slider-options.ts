@@ -5,8 +5,9 @@ import type { OrigamiColor, OrigamiColorChannel, OrigamiColorSpace } from "./col
 
 /**
  * Replaces a colour part's default `aria-valuetext`: called with the colour converted to the
- * space the part edits (the null base, `hsb(0 0% 0%)`, while the value is null), so
- * `color.get(channel)` is the part's value, and the channel the part edits.
+ * space the part edits (the null base, `hsb(0 0% 0%)`, while the value is null), and the channel
+ * the part edits. `color.get(channel)` is the channel unrounded: the part's value, except that a
+ * Thumb snaps a converted value within floating error of a stop to that stop.
  */
 export type OrigamiColorValueText = (color: OrigamiColor, channel: OrigamiColorChannel) => string;
 

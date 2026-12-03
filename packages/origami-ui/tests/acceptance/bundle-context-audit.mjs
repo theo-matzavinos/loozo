@@ -668,7 +668,7 @@ export async function auditBundleContexts(
   for (const context of [application, browser]) {
     assert.equal(
       Object.keys(context.apf).length,
-      45,
+      46,
       "Missing complete installed APF support input evidence",
     );
 

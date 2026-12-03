@@ -15,7 +15,13 @@ import type { Observable } from "rxjs";
 import { OrigamiColor } from "./color";
 import { ColorOwner, NULL_BASE } from "./color-owner";
 import { ColorPickerContext } from "./color-picker-context";
-import { channelValueText, sliderSpace, sliderStops, writeSpace } from "./color-slider-channel";
+import {
+  channelOnGrid,
+  channelValueText,
+  sliderSpace,
+  sliderStops,
+  writeSpace,
+} from "./color-slider-channel";
 import { OrigamiColorSliderOptions } from "./color-slider-options";
 
 /**
@@ -55,15 +61,29 @@ export class ColorSliderContext {
 
     return (color ?? NULL_BASE).to(space);
   });
-  /** The channel's value, as it is, in the write space. */
-  readonly channelValue = computed(() => this.#edited().get(this.channel()));
+  /**
+   * The channel's value in the write space. A value converted from another space is on its
+   * nearest stop when within floating error of it; a value read in its own space is exact.
+   */
+  readonly channelValue = computed(() => {
+    const edited = this.#edited();
+    const value = edited.get(this.channel());
+    const isConverted = (this.owner.color() ?? NULL_BASE).space !== edited.space;
+
+    if (isConverted) {
+      return channelOnGrid(value, this.channel());
+    }
+
+    return value;
+  });
   /** The gradient stops along the channel. */
   readonly stops = computed(() => sliderStops(this.#edited(), this.channel()));
   /** The colour, or the null base, as `rgb()` text. */
   readonly colorText = computed(() => (this.owner.color() ?? NULL_BASE).toString("rgb"));
   /**
    * The Thumb's `aria-valuetext`: the consumer's function's, called with the colour in the space
-   * the slider edits, so `color.get(channel)` is the Thumb's value; or the channel's default.
+   * the slider edits, where `color.get(channel)` is the channel unrounded (the Thumb's value
+   * unless the Thumb snapped a converted one); or the channel's default.
    */
   readonly valueText = computed(() => {
     const custom = this.#options().valueText();
