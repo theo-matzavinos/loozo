@@ -429,11 +429,14 @@ test("adding a page runs one pass", async () => {
 
 test("moving a route under another parent at another depth runs one pass", async () => {
   const route = join(routes, "e/x/p/route.ts");
+
+  // The new parent exists first: its own event would settle into a pass of its own whenever a busy
+  // Windows volume makes the move retry.
+  await mkdir(join(routes, "e/x"));
+  await quiet({ since: Date.now() });
+
   const ran = await passesFor(
-    async () => {
-      await mkdir(join(routes, "e/x"));
-      await renameSettled(join(routes, "h/p"), join(routes, "e/x/p"));
-    },
+    () => renameSettled(join(routes, "h/p"), join(routes, "e/x/p")),
     async () => (await exists(route)) && (await readFile(route, "utf8")).includes('"x/p"'),
     "the moved declaration",
   );
