@@ -34,6 +34,13 @@ delete process.env.CHOKIDAR_INTERVAL;
 const generationModule = pathToFileURL(
   resolve(packageDirectory, "node/src/generation/generate.js"),
 ).href;
+// On Windows serve also takes a native directory rename notification as a signal (SPEC §13 item
+// 5), which can settle apart from the watcher's events and add a pass. These proofs count the
+// passes the watcher's own events and their echoes run, so its check is rebound to admit none:
+// serve.test.mjs covers the signal, and the filesystem and Launch builder proofs run it on Windows.
+const serveEventsModule = pathToFileURL(
+  resolve(packageDirectory, "node/src/builders/serve-events.js"),
+).href;
 const passes = [];
 // Every watcher event, as the serve builder's own watcher emits it, before its listener runs.
 const events = [];
@@ -69,7 +76,7 @@ registerHooks({
   load(url, context, nextLoad) {
     const loaded = nextLoad(url, context);
 
-    if (url !== generationModule) {
+    if (url !== generationModule && url !== serveEventsModule) {
       return loaded;
     }
 
@@ -79,13 +86,13 @@ registerHooks({
       source = new TextDecoder().decode(source);
     }
 
-    return {
-      ...loaded,
-      source: `${source}
-const recordedGenerate = generate;
-generate = (...args) => globalThis.recordServePass(recordedGenerate(...args));
-`,
-    };
+    const rebinding =
+      url === generationModule
+        ? `const recordedGenerate = generate;
+generate = (...args) => globalThis.recordServePass(recordedGenerate(...args));`
+        : "renamedDirectory = async () => false;";
+
+    return { ...loaded, source: `${source}\n${rebinding}\n` };
   },
 });
 await import(generationModule);
@@ -422,11 +429,14 @@ test("adding a page runs one pass", async () => {
 
 test("moving a route under another parent at another depth runs one pass", async () => {
   const route = join(routes, "e/x/p/route.ts");
+
+  // The new parent exists first: its own event would settle into a pass of its own whenever a busy
+  // Windows volume makes the move retry.
+  await mkdir(join(routes, "e/x"));
+  await quiet({ since: Date.now() });
+
   const ran = await passesFor(
-    async () => {
-      await mkdir(join(routes, "e/x"));
-      await renameSettled(join(routes, "h/p"), join(routes, "e/x/p"));
-    },
+    () => renameSettled(join(routes, "h/p"), join(routes, "e/x/p")),
     async () => (await exists(route)) && (await readFile(route, "utf8")).includes('"x/p"'),
     "the moved declaration",
   );

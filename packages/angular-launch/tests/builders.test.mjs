@@ -671,7 +671,12 @@ await test("serve runs one pass for a burst of watcher events", async () => {
         "renaming a route directory",
       );
 
-      assert.equal(renamed, 1, "one pass for a directory rename");
+      // On Windows the rename's native notification can settle apart from the watcher's own
+      // events and add a pass (router SPEC §13), so there only the publication above is checked;
+      // serve.test.mjs proves the coalescing deterministically.
+      if (process.platform !== "win32") {
+        assert.equal(renamed, 1, "one pass for a directory rename");
+      }
     } finally {
       await served.stop();
     }
@@ -692,6 +697,28 @@ await test("serve runs one pass for a burst of watcher events", async () => {
     await put("src/routes/todos/page.ts", page);
   }
 });
+
+// Windows can refuse a rename while another process (the watcher, the dev server, an indexer)
+// briefly holds the directory open, so a refusal is retried every 200 ms for up to 10 s, like the
+// router's filesystem proof. Each retry is logged, so a run shows how often it happened.
+async function renameSettled(from, to) {
+  const deadline = Date.now() + 10_000;
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rename(from, to);
+
+      return;
+    } catch (error) {
+      if (!["EPERM", "EBUSY", "EACCES"].includes(error?.code) || Date.now() >= deadline) {
+        throw error;
+      }
+
+      console.log(`rename ${from} -> ${to} refused (${error.code}), retry ${attempt}`);
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  }
+}
 
 // A case-only directory rename is a plain rename on Linux; on case-insensitive macOS and Windows
 // volumes the old and new names are the same entry, so the watcher may see no unlink at all.
@@ -724,7 +751,7 @@ await test("serve republishes a case-only route directory rename under the new c
         () => served.outputs.some((output) => output.success),
         "dev server never started",
       );
-      await rename(resolve(routes, "todos"), resolve(routes, "Todos"));
+      await renameSettled(resolve(routes, "todos"), resolve(routes, "Todos"));
       await waitFor(
         async () => current(await snapshot()),
         "serve didn't republish the case-only rename",
@@ -746,7 +773,7 @@ await test("serve republishes a case-only route directory rename under the new c
     const renamed = (await readdir(routes)).includes("Todos");
 
     if (renamed) {
-      await rename(resolve(routes, "Todos"), resolve(routes, "todos"));
+      await renameSettled(resolve(routes, "Todos"), resolve(routes, "todos"));
     }
   }
 });

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { lstatSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { afterEach, mock, test } from "node:test";
@@ -918,6 +918,214 @@ test("an event for the file a catalog symlink resolves to runs a pass", async ()
 
   await run.stop();
 });
+
+// Serve on Windows, where it also listens to chokidar's raw native notifications: a scan root
+// holding an `Items` directory, the watcher's `raw` tuple as chokidar 5.0.0 emits it. The
+// workspace sits in this package, where it resolves the dev server.
+async function watchingRawRenames(t, { platform = "win32" } = {}) {
+  const workspace = resolve(packageDirectory, ".scratch/serve-workspace", `${process.pid}-raw`);
+  const routes = resolve(workspace, "src/routes");
+
+  await rm(workspace, { recursive: true, force: true });
+  await mkdir(resolve(routes, "Items"), { recursive: true });
+  await writeFile(resolve(workspace, "package.json"), '{"name":"app"}');
+  await writeFile(resolve(workspace, "tsconfig.json"), "{}");
+  t.mock.property(process, "platform", platform);
+
+  const { run, scenario: state } = await started({ workspace });
+
+  t.mock.restoreAll();
+  // A failed assertion still stops this serve, so the next test starts from a clean scenario.
+  t.after(async () => {
+    for (const pass of state.passes) {
+      pass.resolve();
+    }
+
+    await settle();
+    await run.stop();
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  const watcher = watcherOf(state);
+
+  async function raw(name = "items", watchedPath = routes) {
+    watcher.emit("raw", "rename", name, { watchedPath });
+    await settle();
+  }
+
+  return { run, state, routes, raw };
+}
+
+test("on Windows, a raw directory rename without an all event runs one pass", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t);
+
+  await rename(resolve(routes, "Items"), resolve(routes, "items"));
+  await raw();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 2);
+
+  state.passes[1].resolve();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 2);
+  await run.stop();
+});
+
+test("off Windows, raw notifications run no pass", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t, { platform: "linux" });
+
+  await rename(resolve(routes, "Items"), resolve(routes, "items"));
+  await raw();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 1);
+  await run.stop();
+});
+
+test("raw renames of files, links, missing or outside paths run no pass", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t);
+  const parent = resolve(routes, "..");
+
+  await writeFile(resolve(routes, "route.ts"), "export default 1;\n");
+  await symlink(resolve(routes, "Items"), resolve(routes, "link"), "junction");
+  await mkdir(resolve(parent, "outside"));
+
+  await raw("route.ts");
+  await raw("link");
+  await raw("missing");
+  await raw("../outside");
+  await raw(resolve(routes, "Items"));
+  await raw("", routes);
+  await raw("outside", parent);
+  // The scan root itself, named from its outside parent: the subscription must be in scope, not
+  // only the child.
+  await raw("routes", parent);
+  await raw(".");
+  await raw("..");
+  await raw("Items", "src/routes");
+  await raw("route.ts", resolve(routes, "route.ts"));
+  watcherOf(state).emit("raw", "change", "Items", { watchedPath: routes });
+  watcherOf(state).emit("raw", "rename", null, { watchedPath: routes });
+  watcherOf(state).emit("raw", "rename", "Items", undefined);
+  await settle();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 1);
+
+  // The same listener does schedule for a directory, so the rejections above are the rules'. On
+  // Windows chokidar reports the watched path with forward slashes, as given to fs.watch.
+  await raw("Items", routes.replaceAll("\\", "/"));
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 2);
+  state.passes[1].resolve();
+  await settle();
+  await run.stop();
+});
+
+test("a raw rename of a directory named like its parent, or under a replaced file, runs a pass", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t);
+  const docs = resolve(routes, "docs");
+  const replaced = resolve(routes, "replaced.ts");
+
+  await mkdir(resolve(docs, "docs"), { recursive: true });
+  await raw("docs", docs);
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 2, "A child named like its parent is a directory hint");
+  state.passes[1].resolve();
+  await settle();
+
+  // A notification from a file's old subscription, where a directory with that child now is:
+  // the tree changed in scope, so a pass reads it.
+  await mkdir(resolve(replaced, "child"), { recursive: true });
+  await raw("child", replaced);
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 3);
+  state.passes[2].resolve();
+  await settle();
+  await run.stop();
+});
+
+test("a raw directory rename and all events in one burst run one pass", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t);
+  const old = resolve(routes, "Items");
+  const items = resolve(routes, "items");
+
+  await rename(old, items);
+  await touch(state, old, "unlinkDir");
+  await touch(state, items, "addDir");
+  mock.timers.tick(settleDelay - 1);
+  await raw();
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(state.passes.length, 1, "The raw hint restarts the same delay");
+
+  mock.timers.tick(settleDelay - 1);
+  await settle();
+  assert.equal(state.passes.length, 2);
+
+  state.passes[1].resolve();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 2);
+  await run.stop();
+});
+
+test("raw directory renames during a running pass queue one rerun", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t);
+
+  await change(state, resolve(routes, "page.ts"));
+  await settle();
+  assert.equal(state.passes.length, 2, "The all event started a pass");
+
+  await rename(resolve(routes, "Items"), resolve(routes, "items"));
+  await raw();
+  await raw();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 2);
+
+  state.passes[1].resolve();
+  await settle();
+  assert.equal(state.passes.length, 3);
+
+  state.passes[2].resolve();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 3);
+  await run.stop();
+});
+
+for (const outcome of ["a directory", "an error"]) {
+  test(`stop while a raw rename's lstat is pending runs no pass and logs nothing when it finds ${outcome}`, async (t) => {
+    const { run, state, routes, raw } = await watchingRawRenames(t);
+    const items = resolve(routes, "items");
+    const inspection = Promise.withResolvers();
+
+    await rename(resolve(routes, "Items"), items);
+
+    if (outcome === "an error") {
+      state.inspectionErrors.set(items, "EACCES");
+    }
+
+    state.inspectionGate = inspection.promise;
+    await raw();
+    assert.equal(state.inspections, 1, "The hint's lstat is in flight");
+
+    const logs = state.logs.length;
+
+    await run.stop();
+    inspection.resolve();
+    await settle();
+    mock.timers.tick(settleDelay);
+    await settle();
+    assert.equal(state.passes.length, 1);
+    assert.equal(state.logs.length, logs);
+  });
+}
 
 test("a burst of watcher events within the settle delay runs one pass", async () => {
   const { run, scenario: state } = await started();

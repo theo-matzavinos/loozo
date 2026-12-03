@@ -18,7 +18,12 @@ import {
   type LocaleTable,
 } from "./locale-table.js";
 import { buildTargetOptions, message, projectI18n, type JsonObject } from "./options.js";
-import { isInertFileEvent, watchConfigInputs, type ConfigWatch } from "./serve-events.js";
+import {
+  isInertFileEvent,
+  renamedDirectory,
+  watchConfigInputs,
+  type ConfigWatch,
+} from "./serve-events.js";
 
 // Polling catches what Angular 22.2's native watcher (@parcel/watcher) misses: edits to files
 // inside a renamed directory, which otherwise leave the dev server serving stale output.
@@ -238,6 +243,10 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
 
       // A signal that needs a pass once the burst settles.
       function schedule(): void {
+        if (stopped) {
+          return;
+        }
+
         burstNeedsPass = true;
         settle();
       }
@@ -380,6 +389,19 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         watcher.on("all", (event, path) => {
           void changed(event, path).catch((error) => context.logger.error(String(error)));
         });
+
+        // On Windows, chokidar can drop a directory rename from `all` when a slow rescan of its
+        // parent outlives its readdir throttle; the native notification still arrives.
+        if (process.platform === "win32") {
+          watcher.on("raw", (event, name, details) => {
+            // schedule() does nothing once serve has stopped.
+            void renamedDirectory(event, name, details, roots).then((renamed) => {
+              if (renamed) {
+                schedule();
+              }
+            });
+          });
+        }
 
         const readyForGeneration = await ready.promise;
 

@@ -1,7 +1,8 @@
 import { realpathSync, statSync, type Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import ts from "typescript";
+import { contains } from "../generation/files.js";
 
 // How often serve checks the config inputs. They change rarely, so a pass may start up to this
 // much later than for a watched source edit.
@@ -89,6 +90,50 @@ export async function isInertFileEvent(
     return entry.isFile();
   } catch (error) {
     return event === "unlink" && (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/**
+ * Whether one of serve's watcher's raw native notifications reports a directory renamed (or
+ * created) into place: a `rename` whose name is one child segment of the absolute watched path
+ * it came from, that watched path inside one of `roots` (a root itself included), and a directory
+ * there now (`lstat`, so a symlink isn't one). Any failure, a missing entry included, is no hint.
+ *
+ * On Windows, chokidar 5.0.0 can drop a directory rename from its `all` events: when a rescan of
+ * the parent outlives its 1 s readdir throttle, the re-read the rename queued is forgotten. The
+ * native notification still arrives, as `raw("rename", name, { watchedPath })`; chokidar calls
+ * `raw` internal, so this reads the shape of the pinned 5.0.0.
+ */
+export async function renamedDirectory(
+  event: string,
+  name: unknown,
+  details: unknown,
+  roots: readonly string[],
+): Promise<boolean> {
+  if (event !== "rename" || typeof name !== "string" || name === "." || name === "..") {
+    return false;
+  }
+
+  if (name === "" || basename(name) !== name) {
+    return false;
+  }
+
+  const watchedPath = (details as { watchedPath?: unknown } | undefined)?.watchedPath;
+
+  if (typeof watchedPath !== "string" || !isAbsolute(watchedPath)) {
+    return false;
+  }
+
+  const directory = resolve(watchedPath);
+
+  if (!roots.some((root) => contains(resolve(root), directory))) {
+    return false;
+  }
+
+  try {
+    return (await lstat(join(directory, name))).isDirectory();
+  } catch {
+    return false;
   }
 }
 
