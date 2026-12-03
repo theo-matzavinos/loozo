@@ -59,7 +59,7 @@ protected save(layout: OrigamiSplitterLayout): void {
 
 ## Styling
 
-Splitter writes no styles. Each panel carries `--og-splitter-size`, its size as a plain number. Use it as the flex grow factor with a zero basis, so panels share the space in proportion and Handles keep their own size:
+Splitter writes no styles. Each panel carries `--og-splitter-size`, its size as a plain number, never negative: a size of yours below 0 or not a number renders as `0`, though the layout keeps it. Use it as the flex grow factor with a zero basis, so panels share the space in proportion and Handles keep their own size:
 
 ```css
 .splitter {

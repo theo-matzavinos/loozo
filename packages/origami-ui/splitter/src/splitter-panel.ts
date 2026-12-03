@@ -75,7 +75,8 @@ export class OrigamiSplitterPanel implements OrigamiSplitterPanelOptions {
   /** @internal Readonly effective host identity. */
   protected readonly effectiveId = this.#context.id;
   /**
-   * @internal The effective size; a non-finite one renders as 0. Rendering a finite expanded size
+   * @internal The effective size; a non-finite or negative one renders as 0, which keeps a grow
+   * factor valid, so the panel is empty where it is `inert`. Rendering a finite expanded size
    * records it as the panel's restore memory, so only what rendered is remembered, not what a
    * State read saw.
    */
@@ -90,7 +91,7 @@ export class OrigamiSplitterPanel implements OrigamiSplitterPanelOptions {
       this.#context.remember(size);
     }
 
-    return size;
+    return Math.max(size, 0);
   }
   /** @internal Present while collapsed. */
   protected readonly collapsedAttribute = computed(() => {

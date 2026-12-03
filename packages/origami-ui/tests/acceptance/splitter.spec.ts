@@ -333,6 +333,14 @@ test("SR3 a Handle pairs only with registered sibling panels of its root: one ad
 
   await expect(out(page, "invalid-p")).toHaveAttribute("style", "--og-splitter-size: 0;");
   await expect(out(page, "invalid-p")).toHaveAttribute("inert", "");
+
+  // A negative size of yours renders as 0, so the panel is empty where it is inert.
+  const b1 = out(page, "b1");
+
+  await setLayout(page, "bare", { b1: -5, b2: 105 });
+  await expect(b1).toHaveAttribute("style", "--og-splitter-size: 0;");
+  await expect(b1).toHaveAttribute("inert", "");
+  expect(await width(b1)).toBe(0);
   await expect(out(page, "invalid-state")).toHaveText("p:NaN q:50");
   await expect(invalid).toHaveAttribute("tabindex", "0");
   await expect(invalid).toHaveAttribute("aria-valuenow", "0");
