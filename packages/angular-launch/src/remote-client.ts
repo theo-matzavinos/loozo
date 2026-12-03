@@ -1,7 +1,7 @@
 import { isPlatformServer } from "@angular/common";
 import { inject, PLATFORM_ID, REQUEST } from "@angular/core";
 import { HttpClient, HttpContext, HttpContextToken, HttpErrorResponse } from "@angular/common/http";
-import type { Subscription } from "rxjs";
+import { EmptyError, Subject, takeUntil, type Subscription } from "rxjs";
 import { openChannel, type Channel } from "./channel.js";
 import {
   RpcError,
@@ -78,6 +78,45 @@ function mutationBody(input: unknown): unknown {
   return form;
 }
 
+/**
+ * What an error from `HttpClient` rejects the call with: a frame or an outcome it recognizes,
+ * or the error itself.
+ */
+function failureOf(
+  error: unknown,
+  group: string,
+  method: ClientMethod,
+  translate: TranslateRedirect | undefined,
+): unknown {
+  if (!(error instanceof HttpErrorResponse)) {
+    return error;
+  }
+
+  const frame = recognizedError(error.error, error.status, method.errors);
+
+  if (frame) {
+    const converted = new RpcError(frame.code, error.status, frame.data, frame.message);
+
+    errorOwners.set(converted, { group, method: method.name });
+
+    return converted;
+  }
+
+  return recognizedOutcome(error.error, error.status, translate) ?? error;
+}
+
+/**
+ * Sends a query or mutation through `HttpClient`.
+ *
+ * @remarks
+ * The promise settles once. Until a response or an error reaches Launch, an abort wins with
+ * `AbortError`, raised before the request is sent, while the input is encoded or while it's in
+ * flight; a response or an error that reaches Launch first decides the call, even one an
+ * interceptor produces from an abort listener the caller added before calling. A completion
+ * without a response that reaches Launch rejects with rxjs's `EmptyError`. If an interceptor's
+ * teardown throws and keeps `HttpClient` from delivering that completion, only the signal ends
+ * the call. The HTTP chain is released before the caller resumes.
+ */
 function call(
   http: HttpClient,
   group: string,
@@ -89,20 +128,76 @@ function call(
   return new Promise((resolve, reject) => {
     let subscription: Subscription | undefined;
     let settled = false;
+    let released = false;
+    // Whether the HTTP chain has ended on its own, with an error or a completion: RxJS then
+    // unwinds it, and stopping it again would hand RxJS a late notification.
+    let ended = false;
+    // Ends the HTTP chain from inside it, before `subscribe()` has returned the subscription: when
+    // an interceptor emits a cached response, or an abort fires, while it runs. A cache-first
+    // interceptor's `concat` then never subscribes to the backend.
+    const stop = new Subject<void>();
 
-    function cleanup(): void {
-      signal?.removeEventListener("abort", abort);
-      subscription?.unsubscribe();
+    // An interceptor's teardown that throws can't change how the call settles: an error that
+    // reaches Launch is only logged, and RxJS drops some on its own, such as one thrown while an
+    // interceptor's synchronous response is still being subscribed.
+    function teardownFailed(error: unknown): void {
+      console.error("Launch call's HTTP teardown failed", error);
     }
 
-    function abort(): void {
+    // Releases the HTTP chain, once, whether or not `subscribe()` has returned yet. Every
+    // terminal path calls it before RxJS would, so RxJS's own release afterwards finds it closed.
+    function release(): void {
+      if (released) {
+        return;
+      }
+
+      released = true;
+
+      // Once `subscribe()` has returned, releasing its subscription ends everything, the stop
+      // signal included.
+      if (subscription !== undefined) {
+        try {
+          subscription.unsubscribe();
+        } catch (error) {
+          teardownFailed(error);
+        }
+
+        return;
+      }
+
+      if (ended) {
+        return;
+      }
+
+      // Still inside `subscribe()`: the chain stops itself. RxJS drops a teardown error raised
+      // on this path, since the subscriber it would report to has already completed.
+      try {
+        stop.next();
+      } catch (error) {
+        teardownFailed(error);
+      }
+    }
+
+    function settle(outcome: { readonly value: unknown } | { readonly error: unknown }): void {
       if (settled) {
         return;
       }
 
       settled = true;
-      cleanup();
-      reject(new DOMException("RPC call aborted", "AbortError"));
+      signal?.removeEventListener("abort", abort);
+      // Released before the caller resumes, as interceptors expect: their cleanup, such as a
+      // `finalize`, runs first. A teardown that throws is only logged, so the call still settles.
+      release();
+
+      if ("value" in outcome) {
+        resolve(outcome.value);
+      } else {
+        reject(outcome.error);
+      }
+    }
+
+    function abort(): void {
+      settle({ error: new DOMException("RPC call aborted", "AbortError") });
     }
 
     if (signal?.aborted) {
@@ -113,58 +208,89 @@ function call(
 
     let body: unknown;
 
-    // Only a mutation takes files: elsewhere a `File` isn't strict JSON, a local TypeError.
-    if (method.kind === "mutation") {
-      body = mutationBody(input);
-      transferCache = false;
-    } else {
-      body = JSON.parse(serializeJson({ input }));
+    // Encoding the input runs the caller's code (a Proxy's traps), which can abort the signal
+    // and then throw: an abort raised before settlement wins either way. Only a mutation takes
+    // files: elsewhere a `File` isn't strict JSON, a local TypeError.
+    try {
+      if (method.kind === "mutation") {
+        body = mutationBody(input);
+        transferCache = false;
+      } else {
+        body = JSON.parse(serializeJson({ input }));
+      }
+    } catch (error) {
+      if (signal?.aborted) {
+        abort();
+      } else {
+        settle({ error });
+      }
+
+      return;
+    }
+
+    if (signal?.aborted) {
+      abort();
+
+      return;
     }
 
     signal?.addEventListener("abort", abort, { once: true });
 
-    subscription = http
+    const request = http
       .post<unknown>(`/_rpc/${group}/${method.name}`, body, {
         context: new HttpContext().set(RPC_CALL, true),
         transferCache,
       })
-      .subscribe({
+      .pipe(takeUntil(stop));
+
+    // RxJS releases a subscription that ends while `subscribe` runs before handing it back, so a
+    // throwing teardown that reaches Launch on that path surfaces here instead.
+    try {
+      subscription = request.subscribe({
         next(value) {
-          settled = true;
-          cleanup();
-          resolve(value);
+          settle({ value });
         },
         error(error: unknown) {
-          settled = true;
-          cleanup();
+          ended = true;
+          // The response is over and decides the outcome: an abort no longer wins, and the
+          // chain's release is requested before the error is recognized.
+          signal?.removeEventListener("abort", abort);
+          release();
 
-          if (error instanceof HttpErrorResponse) {
-            const frame = recognizedError(error.error, error.status, method.errors);
+          // Recognizing an outcome runs the app's redirect translation, which can throw; RxJS
+          // would only report that, so it settles the call instead.
+          let failure: unknown;
 
-            if (frame) {
-              const converted = new RpcError(frame.code, error.status, frame.data, frame.message);
-
-              errorOwners.set(converted, { group, method: method.name });
-              reject(converted);
-
-              return;
-            }
-
-            const outcome = recognizedOutcome(error.error, error.status, translate);
-
-            if (outcome) {
-              reject(outcome);
-
-              return;
-            }
+          try {
+            failure = failureOf(error, group, method, translate);
+          } catch (thrown) {
+            failure = thrown;
           }
 
-          reject(error);
+          settle({ error: failure });
+        },
+        complete() {
+          // Launch's own release completes the chain too; that isn't a missing response.
+          if (released) {
+            return;
+          }
+
+          ended = true;
+
+          // An abort completes the chain first when one of the caller's own abort listeners, run
+          // before Launch's, ends it, as an interceptor's `takeUntil` on that signal does: the
+          // abort still wins.
+          if (signal?.aborted) {
+            abort();
+
+            return;
+          }
+
+          settle({ error: new EmptyError() });
         },
       });
-
-    if (settled) {
-      cleanup();
+    } catch (error) {
+      teardownFailed(error);
     }
   });
 }
