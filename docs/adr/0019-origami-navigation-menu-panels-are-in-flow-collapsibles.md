@@ -1,0 +1,14 @@
+# Origami's Navigation menu panels are in-flow disclosures composing Collapsible, not Popovers
+
+Each `ogNavigationMenuItem` composes `ogCollapsible`, its Trigger `ogCollapsibleTrigger` and its Panel `ogCollapsiblePanel`, and the panel is authored inside its own item, right after its Trigger. The panel stays in the page where it is written: it isn't moved to the top layer or into a shared container. That is the APG disclosure navigation anatomy, so Tab goes from a Trigger into its open panel's links and on to the next item exactly as authored, server HTML is the plain disclosure markup (`aria-expanded`, `aria-controls`, `hidden`), and the disclosure attributes, IDs, Presence's exit retention and the Button come from Collapsible's existing, proven code. The root adds only what a site header needs on top: one `value` for the open item, Escape, outside and focus dismissal, focus return, Link closes and mouse or pen hover intent with a corridor (the grace geometry shared from `/popover`).
+
+## Considered options
+
+- **One composed Popover per item, as the Hover card does (ADR 0016)**: the top layer escapes a header's clipping and Floating flips panels at the viewport's edges, but each item needs its own input owner and element Anchor, Popover's Trigger ARIA (`aria-haspopup="dialog"`) has to be replaced, a hover switch runs through one Popover layer per item, every Popover composition rule applies to nav items, and a shared Viewport behind the panels becomes impossible: roughly twice the surface.
+- **One shared container that hosts every panel (a relocating Viewport, as Radix's)**: Angular can't move authored nodes without breaking hydration, and authoring all panels after the list breaks the Tab order (WCAG 2.4.3) with no Tab bridge in Origami.
+
+## Consequences
+
+Consumers position panels with CSS, usually `position: absolute` under the list, and a header that clips its overflow clips them too. A closing panel retained through its exit is `inert` from the render that closes it, and Escape sets it early, so a panel has a second `inert` writer: an `ogNavigationMenuPanel` co-applied with a Popover-family Content is unsupported, stated in AGENTS.md, `.macroscope/correctness/`, SPEC section 51 and the Navigation menu README. Collapsible's rules apply to items: one Trigger and one Panel per item, a closed panel `hidden` and reachable by a form's validation, and a Panel in its own hydrate boundary starting closed. An Indicator and a decorative, non-relocating Viewport sized to the open panel remain possible on this anatomy and are designed separately.
+
+Evidence: research-2.md (APG, Radix, Base UI, Ark and Bits UI navigation menus, WCAG Tab order), research-3.md (Collapsible, Accordion and Hover card composition in Origami), prototype-1.md and prototype-2.md (dismissal, focus return and Escape timing in three engines) and plan-3.md (decision D1) in the 6a07ea33 work evidence; loozo's approval of plan-3 on 2026-12-02.

@@ -467,6 +467,18 @@ export const inventory = {
     "OrigamiAutocompleteItemOptions",
     "OrigamiAutocompleteItemState",
   ],
+  "navigation-menu": [
+    "OrigamiNavigationMenu",
+    "OrigamiNavigationMenuOptions",
+    "OrigamiNavigationMenuState",
+    "OrigamiNavigationMenuItem",
+    "OrigamiNavigationMenuItemOptions",
+    "OrigamiNavigationMenuTrigger",
+    "OrigamiNavigationMenuTriggerOptions",
+    "OrigamiNavigationMenuPanel",
+    "OrigamiNavigationMenuPanelOptions",
+    "OrigamiNavigationMenuLink",
+  ],
   color: [
     "OrigamiColor",
     "OrigamiColorChannel",

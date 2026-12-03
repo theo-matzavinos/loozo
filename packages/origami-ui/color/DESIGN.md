@@ -1,6 +1,6 @@
 # Color design map
 
-Ownership and read timing. Usage is in the [README](README.md); the contract is SPEC section 51.
+Ownership and read timing. Usage is in the [README](README.md); the contract is SPEC section 52.
 
 ## Ownership
 
@@ -32,4 +32,4 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 | `LOCALE_ID`                                                     | the default value text                                    | render        | both     | An injection-time constant.                                                                                                                                                     |
 | External `value` / `disabled` binding or form writes            | everything above                                          | render        | both     | Take effect when Angular applies them to the inputs; a replacement Options signal is read live.                                                                                 |
 
-Every render read is a signal. The picker's Field associations converge when a Label, Description or Error registration invalidates the first host read, in the same change detection; across a split hydrate boundary they follow SPEC section 52.
+Every render read is a signal. The picker's Field associations converge when a Label, Description or Error registration invalidates the first host read, in the same change detection; across a split hydrate boundary they follow SPEC section 53.

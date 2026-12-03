@@ -104,6 +104,13 @@ export const indirectButtonParts = new Map([
     },
   ],
   [
+    "OrigamiNavigationMenuTrigger",
+    {
+      through: "OrigamiCollapsibleTrigger",
+      fix: "Add this condition to OrigamiNavigationMenuItemOptions.disabled, which is the disabled policy of the Collapsible the Item composes, so activation, hover intent and the Button read it.",
+    },
+  ],
+  [
     "OrigamiSelectTrigger",
     {
       through: "OrigamiPopoverTrigger",
