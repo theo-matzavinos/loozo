@@ -495,6 +495,19 @@ export const inventory = {
     "OrigamiColorSliderThumb",
     "OrigamiColorValueText",
   ],
+  splitter: [
+    "OrigamiSplitter",
+    "OrigamiSplitterOptions",
+    "OrigamiSplitterState",
+    "OrigamiSplitterPanel",
+    "OrigamiSplitterPanelOptions",
+    "OrigamiSplitterPanelState",
+    "OrigamiSplitterHandle",
+    "OrigamiSplitterHandleOptions",
+    "OrigamiSplitterLayout",
+    "OrigamiSplitterOrientation",
+    "OrigamiSplitterHandlePrimary",
+  ],
 };
 
 export const typeOnly = new Set([
@@ -509,6 +522,9 @@ export const typeOnly = new Set([
   "OrigamiTabsOrientation",
   "OrigamiTabsActivation",
   "OrigamiSliderOrientation",
+  "OrigamiSplitterLayout",
+  "OrigamiSplitterOrientation",
+  "OrigamiSplitterHandlePrimary",
   "OrigamiToggleGroupOrientation",
   "OrigamiToolbarOrientation",
   "OrigamiTooltipSide",

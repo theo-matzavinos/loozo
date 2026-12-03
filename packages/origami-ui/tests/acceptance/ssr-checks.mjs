@@ -31,6 +31,7 @@ const fixtures = [
   "navigation-menu-deferred",
   "color-server",
   "color-deferred",
+  "splitter-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -1023,5 +1024,86 @@ for (const [hydration, providers, component, selector] of colorHydrations) {
   );
   console.log(
     `CP13 ${hydration}: server colour parts carry their colour, stops and value text; a channel outside its space fails on the server; zero ErrorHandler calls in the fixture.`,
+  );
+}
+
+// SR1: with the consumers' eager and incremental hydration providers, in development mode, where
+// Angular checks for NG0100: every panel's size, ID and collapse marks, every paired Handle's
+// separator semantics from its sibling panels, the unpaired Handle's tabindex and each root's
+// orientation are in the server HTML of the default layout, the nested root included.
+const { provideRouter } = await load("@angular/router");
+const { SplitterDeferred } = await fixture("splitter-deferred");
+const { SplitterFixture } = await fixture("splitter");
+const splitterHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    SplitterFixture,
+    "acceptance-splitter-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    SplitterDeferred,
+    "acceptance-splitter-deferred",
+  ],
+];
+
+for (const [hydration, providers, component, selector] of splitterHydrations) {
+  const splitter = await render(component, selector, [provideRouter([])], providers);
+
+  assert.deepEqual(splitter.errors, [], `${hydration}: no ErrorHandler call`);
+
+  const workspace = attributesOf(splitter.html, "workspace");
+  const sidebar = attributesOf(splitter.html, "sidebar");
+  const content = attributesOf(splitter.html, "content");
+  const outer = attributesOf(splitter.html, "outer");
+  const inner = attributesOf(splitter.html, "inner");
+  const terminal = attributesOf(splitter.html, "terminal");
+
+  assert.equal(workspace.get("data-orientation"), "horizontal", `${hydration} workspace`);
+  assert.equal(content.get("data-orientation"), "vertical", `${hydration} nested root`);
+  assert.equal(sidebar.get("style"), "--og-splitter-size: 25;", `${hydration} sidebar size`);
+  assert.equal(content.get("style"), "--og-splitter-size: 75;", `${hydration} content size`);
+  assert.equal(sidebar.has("data-collapsed"), false, `${hydration} sidebar open`);
+  assert.equal(sidebar.has("inert"), false, `${hydration} sidebar operable`);
+
+  for (const { name, handle, primary, now, min, max, orientation } of [
+    {
+      name: "outer",
+      handle: outer,
+      primary: sidebar,
+      now: "25",
+      min: "0",
+      max: "40",
+      orientation: "vertical",
+    },
+    {
+      name: "inner",
+      handle: inner,
+      primary: terminal,
+      now: "30",
+      min: "0",
+      max: "60",
+      orientation: "horizontal",
+    },
+  ]) {
+    assert.equal(handle.get("role"), "separator", `${hydration} ${name} role`);
+    assert.equal(handle.get("tabindex"), "0", `${hydration} ${name} tab stop`);
+    assert.equal(handle.get("aria-orientation"), orientation, `${hydration} ${name} orientation`);
+    assert.equal(handle.get("aria-valuenow"), now, `${hydration} ${name} now`);
+    assert.equal(handle.get("aria-valuemin"), min, `${hydration} ${name} min`);
+    assert.equal(handle.get("aria-valuemax"), max, `${hydration} ${name} max`);
+    assert.ok(primary.get("id"), `${hydration} ${name} primary id`);
+    assert.equal(handle.get("aria-controls"), primary.get("id"), `${hydration} ${name} controls`);
+  }
+
+  assert.equal(
+    attributesOf(splitter.html, "late-handle").get("tabindex"),
+    "-1",
+    `${hydration} unpaired`,
+  );
+  console.log(
+    `SR1 ${hydration}: server panels carry sizes, IDs and collapse marks, paired Handles their separator semantics and the unpaired one tabindex -1, roots their orientation, the nested root included; zero ErrorHandler calls.`,
   );
 }

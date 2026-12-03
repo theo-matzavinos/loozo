@@ -400,6 +400,20 @@ export const routes: Routes = [
     loadComponent: () => import("./fixtures/color.js").then((module) => module.ColorFixture),
   },
   {
+    path: "splitter",
+    loadComponent: () => import("./fixtures/splitter.js").then((module) => module.SplitterFixture),
+  },
+  {
+    path: "splitter-split",
+    loadComponent: () =>
+      import("./fixtures/splitter-split.js").then((module) => module.SplitterSplitFixture),
+  },
+  {
+    path: "splitter-composer",
+    loadComponent: () =>
+      import("./fixtures/splitter-composer.js").then((module) => module.SplitterComposerFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field.js").then((module) => module.PasswordFieldFixture),
