@@ -158,6 +158,7 @@ import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState
 import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
+import { OrigamiColor, OrigamiColorPickerOptions, OrigamiColorSliderOptions, type OrigamiColorChannel, type OrigamiColorPickerState, type OrigamiColorSliderState, type OrigamiColorSpace, type OrigamiColorValueText } from '@loozo/origami-ui/color';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -1010,6 +1011,41 @@ void treeDisabled;
 void treeItemLevel;
 void treeItemBranch;
 void treeItemSelected;
+// Positive: whole colour factories with plain and computed policy; values are OrigamiColor | null.
+OrigamiColorPickerOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: computed(() => false)}));
+OrigamiColorSliderOptions.provideFactory(() => ({value: model<OrigamiColor | null>(OrigamiColor.hsb(210, 70, 40)), disabled: signal(false), channel: computed<OrigamiColorChannel>(() => 'hue'), space: signal<OrigamiColorSpace | undefined>(undefined), orientation: signal<'horizontal' | 'vertical'>('vertical'), valueText: signal<OrigamiColorValueText | undefined>((color, channel) => String(color.get(channel)))}));
+// @ts-expect-error a picker value is writable: parts write it [TS2739]
+OrigamiColorPickerOptions.provideFactory(() => ({value: computed<OrigamiColor | null>(() => null), disabled: signal(false)}));
+// @ts-expect-error a picker value is a colour, not text [TS2322]
+OrigamiColorPickerOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false)}));
+// @ts-expect-error a colour slider factory must supply channel [TS2741]
+OrigamiColorSliderOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: signal(false), space: signal<OrigamiColorSpace | undefined>(undefined), orientation: signal<'horizontal' | 'vertical'>('horizontal'), valueText: signal<OrigamiColorValueText | undefined>(undefined)}));
+// @ts-expect-error a channel is one of the named channels [TS2322]
+OrigamiColorSliderOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: signal(false), channel: signal('chroma'), space: signal<OrigamiColorSpace | undefined>(undefined), orientation: signal<'horizontal' | 'vertical'>('horizontal'), valueText: signal<OrigamiColorValueText | undefined>(undefined)}));
+declare const colorPickerState: OrigamiColorPickerState;
+declare const colorSliderState: OrigamiColorSliderState;
+// @ts-expect-error picker State value is readonly [TS2339]
+colorPickerState.value.set(null);
+// @ts-expect-error colour slider State channel is readonly [TS2339]
+colorSliderState.channel.set('hue');
+const colorPickerValue: OrigamiColor | null = colorPickerState.value();
+const colorPickerReadonly: boolean = colorPickerState.readonly();
+const colorSliderSpace: OrigamiColorSpace = colorSliderState.space();
+const colorSliderChannelValue: number = colorSliderState.channelValue();
+void colorPickerValue;
+void colorPickerReadonly;
+void colorSliderSpace;
+void colorSliderChannelValue;
+// OrigamiColor is immutable: no public constructor and readonly space.
+// @ts-expect-error OrigamiColor's constructor is private [TS2673]
+new OrigamiColor('rgb', [0, 0, 0], 1);
+declare const someColor: OrigamiColor;
+// @ts-expect-error a colour's space is readonly [TS2540]
+someColor.space = 'hsl';
+const parsedColor: OrigamiColor | null = OrigamiColor.parse('#3366ff');
+const colorText: string = someColor.toString();
+void parsedColor;
+void colorText;
 void passwordVisible;
 void passwordDisabled;
 // Positive: whole Hover card factories, with a plain writable open and plain delays.
@@ -1654,6 +1690,18 @@ abstract class AbstractAutocompleteItem {
   abstract readonly disabled: Signal<boolean>;
   abstract readonly id: Signal<string>;
 }
+abstract class AbstractColorPicker {
+  abstract readonly value: WritableSignal<OrigamiColor | null>;
+  abstract readonly disabled: Signal<boolean>;
+}
+abstract class AbstractColorSlider {
+  abstract readonly value: WritableSignal<OrigamiColor | null>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly channel: Signal<OrigamiColorChannel>;
+  abstract readonly space: Signal<OrigamiColorSpace | undefined>;
+  abstract readonly orientation: Signal<'horizontal' | 'vertical'>;
+  abstract readonly valueText: Signal<OrigamiColorValueText | undefined>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1812,6 +1860,8 @@ export const providers: Provider[] = [
   OrigamiTreeItemOptions.provideExisting(() => AbstractTreeItem),
   OrigamiAutocompleteOptions.provideExisting(() => AbstractAutocomplete),
   OrigamiAutocompleteItemOptions.provideExisting(() => AbstractAutocompleteItem),
+  OrigamiColorPickerOptions.provideExisting(() => AbstractColorPicker),
+  OrigamiColorSliderOptions.provideExisting(() => AbstractColorSlider),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -2478,6 +2528,24 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   observeState(state: OrigamiTreeState): void { void state; }
   observeItem(state: OrigamiTreeItemState): void { void state; }
   observeGroup(state: OrigamiPresenceState): void { void state; }`,
+  },
+  color: {
+    imports: `import { FormField, form, required } from "@angular/forms/signals";
+import { OrigamiColor, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiColorPickerState, OrigamiColorSliderState, type OrigamiColorChannel } from "@loozo/origami-ui/color";
+import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
+    directives:
+      "FormField, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiField, OrigamiFieldLabel",
+    members: `
+  readonly accent = signal<OrigamiColor | null>(null);
+  readonly channel = signal<OrigamiColorChannel>("hue");
+  readonly text = (color: OrigamiColor, channel: OrigamiColorChannel): string => String(color.get(channel));
+  readonly model = signal<{ accent: OrigamiColor | null; name: string }>({ accent: null, name: "" });
+  readonly form = form(this.model, (path) => { required(path.accent); });
+  touched(): void {}
+  committed(value: OrigamiColor | null): void { void value; }
+  wrongOutput(value: OrigamiColor): void { void value; }
+  observePicker(state: OrigamiColorPickerState): void { void state; }
+  observeSlider(state: OrigamiColorSliderState): void { void state; }`,
   },
   "checkbox-group-own-model": {
     imports: `import { booleanAttribute, inject, input, model } from "@angular/core";
@@ -3976,6 +4044,51 @@ const templates = [
       code: -998002,
       span: '[focusableWhenDisabled]="true"',
       message: /Can't bind to 'focusableWhenDisabled' since it isn't a known property of 'button'/,
+    },
+  },
+  {
+    name: "color-positive",
+    family: "color",
+    template: `<div ogField><span ogFieldLabel>Accent</span><div ogColorPicker #picker="ogColorPicker" [formField]="form.accent" (touch)="touched()" (valueCommit)="committed($event)" (click)="picker.focus({ preventScroll: true }); observePicker(picker.state)"><div ogColorSlider #hue="ogColorSlider" [channel]="channel()" space="hsb" orientation="vertical" [valueText]="text" disabled (click)="observeSlider(hue.state); hue.focus()"><div ogColorSliderTrack><div ogColorSliderThumb></div></div></div></div></div><div ogColorPicker [(value)]="accent" disabled></div><div ogColorSlider channel="alpha" [formField]="form.accent" (valueCommit)="committed($event)"></div>`,
+  },
+  {
+    name: "color-slider-channel-missing",
+    family: "color",
+    template: `<div ogColorSlider></div>`,
+    expected: {
+      code: -998008,
+      span: "div",
+      message: /Required input 'channel' from directive OrigamiColorSlider must be specified/,
+    },
+  },
+  {
+    name: "color-slider-channel-unknown",
+    family: "color",
+    template: `<div ogColorSlider channel="chroma"></div>`,
+    expected: {
+      code: 2322,
+      span: "channel",
+      message: /"chroma".*not assignable to type 'OrigamiColorChannel'/s,
+    },
+  },
+  {
+    name: "color-picker-form-model-string",
+    family: "color",
+    template: `<div ogColorPicker [formField]="form.name"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /string.*not assignable to type 'OrigamiColor'/s,
+    },
+  },
+  {
+    name: "color-picker-output",
+    family: "color",
+    template: `<div ogColorPicker (valueCommit)="wrongOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'OrigamiColor \| null' is not assignable to parameter of type 'OrigamiColor'/,
     },
   },
   {

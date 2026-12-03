@@ -58,7 +58,8 @@
       "@loozo/origami-ui/rating": ["./rating/src/public-api.ts"],
       "@loozo/origami-ui/hover-card": ["./hover-card/src/public-api.ts"],
       "@loozo/origami-ui/tree": ["./tree/src/public-api.ts"],
-      "@loozo/origami-ui/autocomplete": ["./autocomplete/src/public-api.ts"]
+      "@loozo/origami-ui/autocomplete": ["./autocomplete/src/public-api.ts"],
+      "@loozo/origami-ui/color": ["./color/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -112,6 +113,7 @@
     "rating/src/**/*.ts",
     "hover-card/src/**/*.ts",
     "tree/src/**/*.ts",
-    "autocomplete/src/**/*.ts"
+    "autocomplete/src/**/*.ts",
+    "color/src/**/*.ts"
   ]
 }

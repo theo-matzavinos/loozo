@@ -79,6 +79,7 @@ for (const directory of [
   "hover-card",
   "tree",
   "autocomplete",
+  "color",
   "dist",
 ]) {
   librarySources.push(path.resolve(directory));
@@ -570,7 +571,7 @@ export async function auditBundleContexts(
     }
   }
 
-  assert.equal(publicClasses.length, 373, "Packaged token inventory changed; review required");
+  assert.equal(publicClasses.length, 382, "Packaged token inventory changed; review required");
 
   assert.deepEqual(
     Object.keys(metafiles).sort(),

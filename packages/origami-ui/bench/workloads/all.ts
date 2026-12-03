@@ -44,6 +44,7 @@ import { Workload as Rating } from "./rating";
 import { Workload as HoverCard } from "./hover-card";
 import { Workload as Tree } from "./tree";
 import { Workload as Autocomplete } from "./autocomplete";
+import { Workload as Color } from "./color";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -95,6 +96,7 @@ import { Workload as Utils } from "./utils";
     HoverCard,
     Tree,
     Autocomplete,
+    Color,
     Utils,
   ],
   template: `
@@ -143,6 +145,7 @@ import { Workload as Utils } from "./utils";
     <bench-hover-card />
     <bench-tree />
     <bench-autocomplete />
+    <bench-color />
     <bench-utils />
   `,
 })

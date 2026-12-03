@@ -1,6 +1,6 @@
 # loozo packages
 
-Terms for the router's typed routes and the packages built on them, and for Origami's query field, Combobox and Autocomplete.
+Terms for the router's typed routes and the packages built on them, and for Origami's query field, Combobox, Autocomplete and colour parts.
 
 ## Language
 
@@ -58,3 +58,19 @@ _Avoid_: parse result
 **Autocomplete item**:
 One row of an Autocomplete's list. Choosing it emits its `chosen` output and, when it has a value, writes that value as the Autocomplete's text.
 _Avoid_: option (a Combobox or Select option commits a value), suggestion (a query field suggestion edits a range of the query)
+
+**Colour**:
+An immutable `OrigamiColor`: an sRGB colour with alpha, held in one edit space (RGB, HSL or HSB) whose channel values it keeps exactly, so hue and saturation survive at black and grey.
+_Avoid_: color string, CSS colour (a CSS string is one of its formats)
+
+**Channel**:
+One numeric component of a colour in an edit space: red, green, blue, hue, saturation, lightness, brightness or alpha, with its own range and step.
+_Avoid_: component, axis (an axis is where a colour area shows a channel)
+
+**Edit space**:
+The colour space (RGB, HSL or HSB) whose channels a colour holds and a part edits; converting to another space may round and lose powerless channels.
+_Avoid_: format (a format is text output such as hex)
+
+**Swatch**:
+A part that shows one colour. Inside a swatch group it's a selectable preset; standalone it's a preview.
+_Avoid_: chip (a chosen Combobox value), tile

@@ -84,6 +84,7 @@ for (const directory of [
   "hover-card/src",
   "tree/src",
   "autocomplete/src",
+  "color/src",
 ]) {
   await collect(directory);
 }
@@ -399,6 +400,14 @@ const directiveDefaults = {
   "OrigamiRating.disabled": ["false", /\bfalse\b/i],
   "OrigamiRating.clearable": ["false", /\bfalse\b/i],
   "OrigamiRatingItem.value": ["required", /required/i],
+  "OrigamiColorPicker.value": ["null", /\bnull\b/i],
+  "OrigamiColorPicker.disabled": ["false", /\bfalse\b/i],
+  "OrigamiColorSlider.value": ["null", /\bnull\b/i],
+  "OrigamiColorSlider.disabled": ["false", /\bfalse\b/i],
+  "OrigamiColorSlider.channel": ["required", /required/i],
+  "OrigamiColorSlider.space": ["undefined", /\bundefined\b/i],
+  "OrigamiColorSlider.orientation": ["horizontal", /\bhorizontal\b/i],
+  "OrigamiColorSlider.valueText": ["undefined", /\bundefined\b/i],
   "OrigamiTreeSingle.value": ["null", /\bnull\b/i],
   "OrigamiTreeSingle.expanded": ["empty", /empty/i],
   "OrigamiTreeSingle.disabled": ["false", /\bfalse\b/i],

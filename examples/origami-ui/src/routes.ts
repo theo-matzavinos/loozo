@@ -410,6 +410,11 @@ export const routes: Routes = [
       import("./fixtures/tree-deferred.js").then((module) => module.TreeDeferred),
   },
   {
+    path: "color",
+    loadComponent: () =>
+      import("./fixtures/color-deferred.js").then((module) => module.ColorDeferred),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field-deferred.js").then(

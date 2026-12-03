@@ -27,6 +27,8 @@ const fixtures = [
   "tree-deferred",
   "autocomplete-server",
   "autocomplete-deferred",
+  "color-server",
+  "color-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -883,5 +885,70 @@ for (const [hydration, providers, component, selector] of autocompleteRenders) {
   assert.equal(first.get("aria-selected"), "false");
   console.log(
     `AC13 ${hydration}: comboboxes with server IDs and nothing active; the mounted inline List expanded, controlled and unselected; request-mounted lists absent; zero ErrorHandler calls.`,
+  );
+}
+
+// CP13 CP19: a standalone colour slider's server HTML carries its colour, gradient stops, value
+// and value text; a channel outside its explicit space fails through ErrorHandler on the server.
+// The browser fixture renders on the server under both hydration providers without an
+// ErrorHandler call, its picker a named group whose Thumbs carry the server's readonly.
+const { ServerColorConsumer } = await fixture("color-server");
+const { ColorDeferred } = await fixture("color-deferred");
+const { ColorFixture } = await fixture("color");
+const colorServer = await render(ServerColorConsumer, "server-color-app", []);
+const incompatible =
+  'ogColorSlider: channel "hue" is not in space "rgb"; use hsb or leave space unset';
+
+assert.equal(colorServer.errors.length, 1, "CP19: one ErrorHandler call");
+assert.ok(colorServer.errors[0] instanceof RangeError, "CP19: a RangeError");
+assert.equal(colorServer.errors[0].message, incompatible);
+
+const saturation = attributesOf(colorServer.html, "server-saturation");
+const saturationThumb = attributesOf(colorServer.html, "server-saturation-thumb");
+
+assert.match(saturation.get("style") ?? "", /--og-color: rgb\(32 96 32\)/);
+assert.match(
+  saturation.get("style") ?? "",
+  /--og-color-slider-stops: rgb\(64 64 64\), rgb\(0 128 0\)/,
+);
+assert.equal(saturation.get("data-orientation"), "horizontal");
+assert.equal(saturationThumb.get("role"), "slider");
+assert.equal(saturationThumb.get("aria-valuenow"), "50");
+assert.equal(saturationThumb.get("aria-valuemax"), "100");
+assert.equal(saturationThumb.get("aria-valuetext"), "50%");
+
+const colorHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    ColorFixture,
+    "acceptance-color-fixture",
+  ],
+  ["incremental", () => [provideClientHydration()], ColorDeferred, "acceptance-color-deferred"],
+];
+
+for (const [hydration, providers, component, selector] of colorHydrations) {
+  const color = await render(component, selector, [], providers);
+
+  assert.deepEqual(color.errors, [], `${hydration}: no ErrorHandler call`);
+
+  const picker = attributesOf(color.html, "picker");
+
+  assert.equal(picker.get("role"), "group", `${hydration} picker role`);
+  assert.equal(picker.get("aria-labelledby"), "picker-label", `${hydration} picker name`);
+  assert.equal(picker.get("aria-describedby"), "picker-description", `${hydration}`);
+  assert.match(picker.get("style") ?? "", /--og-color: rgb\(31 66 102\)/, hydration);
+  assert.equal(
+    attributesOf(color.html, "server-hue-thumb").get("aria-readonly"),
+    "true",
+    `${hydration}: the server renders its readonly rule`,
+  );
+  assert.equal(attributesOf(color.html, "picker-hue-thumb").has("aria-labelledby"), false);
+  assert.equal(
+    attributesOf(color.html, "standalone-thumb").get("aria-labelledby"),
+    "standalone-label",
+  );
+  console.log(
+    `CP13 ${hydration}: server colour parts carry their colour, stops and value text; a channel outside its space fails on the server; zero ErrorHandler calls in the fixture.`,
   );
 }

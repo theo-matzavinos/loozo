@@ -1,4 +1,14 @@
-import { DestroyRef, Service, computed, effect, inject, signal, untracked } from "@angular/core";
+import {
+  DestroyRef,
+  InjectionToken,
+  Service,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from "@angular/core";
+import type { Signal } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
@@ -16,6 +26,22 @@ import type { SliderGrid, SliderRun } from "./slider-math";
 import { SliderModel } from "./slider-model";
 import type { OrigamiSliderOrientation } from "./slider-options";
 import type { SliderHandoff, SliderPending, SliderPress, SliderSlots } from "./slider-slots";
+
+/**
+ * @internal Package-private: provided on an `ogSlider`'s element by an Origami widget that
+ * composes the Slider as one of its parts and is itself the form control, such as a colour
+ * slider inside a colour picker. That Slider's Thumb never joins a Field. The widget manages its
+ * `aria-invalid` and `aria-readonly`: `true` binds `"true"`, `false` removes the attribute, and
+ * `null` keeps the Thumb's own static value. Its writable policy reads the widget's `readonly`
+ * (null: not readonly) instead of a `[formField]` on its own element. Not an application
+ * authoring API.
+ */
+export const ɵOrigamiSliderPart = new InjectionToken<{
+  /** Whether the widget's Field shows errors, or null while the widget's invalid ARIA isn't managed. */
+  readonly invalid: Signal<boolean | null>;
+  /** Whether the widget's bound field is readonly, or null while the widget has no bound field. */
+  readonly readonly: Signal<boolean | null>;
+}>("ɵOrigamiSliderPart");
 
 /** A registered Track or Thumb. */
 export interface SliderPart {
@@ -174,6 +200,8 @@ function keyTarget(
 export class SliderContext {
   readonly #model = inject(SliderModel);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
+  /** The composing widget's form policy, or null for an application's own Slider. */
+  readonly part = inject(ɵOrigamiSliderPart, { self: true, optional: true });
   readonly #touches = new Subject<void>();
   readonly #track = signal<SliderPart | null>(null);
   readonly #registrations = signal<readonly SliderPart[]>([]);
@@ -213,9 +241,16 @@ export class SliderContext {
     now: (index) => this.now(index),
     destroyed: () => this.#destroyed,
   });
-  /** Whether a user write would apply: enabled, not form-readonly and a valid configuration. */
+  /**
+   * Whether a user write would apply: enabled, not form-readonly (the composing widget's, or the
+   * root's `[formField]`) and a valid configuration.
+   */
   readonly #writable = computed(() => {
-    const formReadonly = this.#binding?.state().readonly() ?? false;
+    let formReadonly = this.#binding?.state().readonly() ?? false;
+
+    if (this.part !== null) {
+      formReadonly = this.part.readonly() ?? false;
+    }
 
     return !this.disabled() && !formReadonly && this.#grid() !== null;
   });

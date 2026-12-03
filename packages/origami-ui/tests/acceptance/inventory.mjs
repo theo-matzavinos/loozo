@@ -467,6 +467,22 @@ export const inventory = {
     "OrigamiAutocompleteItemOptions",
     "OrigamiAutocompleteItemState",
   ],
+  color: [
+    "OrigamiColor",
+    "OrigamiColorChannel",
+    "OrigamiColorFormat",
+    "OrigamiColorRange",
+    "OrigamiColorSpace",
+    "OrigamiColorPicker",
+    "OrigamiColorPickerOptions",
+    "OrigamiColorPickerState",
+    "OrigamiColorSlider",
+    "OrigamiColorSliderOptions",
+    "OrigamiColorSliderState",
+    "OrigamiColorSliderTrack",
+    "OrigamiColorSliderThumb",
+    "OrigamiColorValueText",
+  ],
 };
 
 export const typeOnly = new Set([
@@ -505,4 +521,9 @@ export const typeOnly = new Set([
   "OrigamiQuerySegment",
   "OrigamiQuerySuggestion",
   "OrigamiQueryToken",
+  "OrigamiColorChannel",
+  "OrigamiColorFormat",
+  "OrigamiColorRange",
+  "OrigamiColorSpace",
+  "OrigamiColorValueText",
 ]);

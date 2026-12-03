@@ -377,6 +377,10 @@ export const routes: Routes = [
     loadComponent: () => import("./fixtures/tree.js").then((module) => module.TreeFixture),
   },
   {
+    path: "color",
+    loadComponent: () => import("./fixtures/color.js").then((module) => module.ColorFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field.js").then((module) => module.PasswordFieldFixture),
