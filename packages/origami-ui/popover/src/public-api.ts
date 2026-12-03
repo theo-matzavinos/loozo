@@ -2,6 +2,7 @@ export {
   OrigamiPopover,
   OrigamiPopoverOptions,
   OrigamiPopoverState,
+  PopoverBoundary as ɵOrigamiPopoverBoundary,
   ɵOrigamiPopoverInputOwner,
 } from "./popover";
 export { OrigamiPopoverTrigger, OrigamiPopoverTriggerOptions } from "./popover-trigger";

@@ -1139,7 +1139,7 @@ test("PW14 split hydration: a dormant Toggle keeps the server's attributes and i
   let serverToggle: Attributes = {};
   let serverInputId: string | null = null;
 
-  // Attached by hand: the split Toggle's `aria-controls` changes on purpose (section 51,
+  // Attached by hand: the split Toggle's `aria-controls` changes on purpose (section 52,
   // associations across a hydrate boundary), which the shared retention check would flag.
   const release = await bootstrapHeld(page, "/password-field-block", info);
 

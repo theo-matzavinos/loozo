@@ -113,13 +113,15 @@ export abstract class ɵOrigamiPopoverInputOwner {
 }
 
 /**
- * @internal A Popover branch boundary on a point anchor's element: a Popover root authored inside
- * it, or on that element itself, but outside its owner's Content, whose nearest enclosing Popover is
- * the owner, the root on `host`, takes the owner's parent as its own, as if the owner weren't there.
- * `outer` is the next boundary up, so an inner one never hides it. Not exported.
+ * @internal Package-private, exported as `ɵOrigamiPopoverBoundary` for the context-menu point
+ * anchor and the Autocomplete root; not an application API. A Popover branch boundary on an
+ * element: a Popover root authored inside it, or on that element itself, but outside its owner's
+ * Content, whose nearest enclosing Popover is the owner, the root on `host`, takes the owner's
+ * parent as its own, as if the owner weren't there. `outer` is the next boundary up, so an inner
+ * one never hides it.
  */
 export abstract class PopoverBoundary {
-  /** The element of the Popover root the point anchor is the Anchor of. */
+  /** The element of the owning Popover root: the point anchor's root, or the Autocomplete root. */
   abstract readonly host: Element;
   /** The nearest boundary enclosing this one's element, null when there is none. */
   abstract readonly outer: PopoverBoundary | null;

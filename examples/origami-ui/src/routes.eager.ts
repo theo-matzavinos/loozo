@@ -262,6 +262,28 @@ export const routes: Routes = [
       import("./fixtures/context-menu.js").then((module) => module.ContextMenuFixture),
   },
   {
+    path: "autocomplete",
+    loadComponent: () =>
+      import("./fixtures/autocomplete.js").then((module) => module.AutocompleteFixture),
+  },
+  {
+    path: "autocomplete-server",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-server.js").then(
+        (module) => module.AutocompleteServerFixture,
+      ),
+  },
+  {
+    path: "search",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-search.js").then((module) => module.AutocompleteSearchResult),
+  },
+  {
+    path: "autocomplete-split",
+    loadComponent: () =>
+      import("./fixtures/autocomplete-split.js").then((module) => module.AutocompleteSplitFixture),
+  },
+  {
     path: "hover-card",
     loadComponent: () =>
       import("./fixtures/hover-card.js").then((module) => module.HoverCardFixture),

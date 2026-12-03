@@ -3,7 +3,7 @@ import type { ErrorRecord } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
 
-// Navigation menu (section 50, NV). Cases run against the `navigation-menu` fixture: the main
+// Navigation menu (section 51, NV). Cases run against the `navigation-menu` fixture: the main
 // header navigation (open delay 200 ms, close delay 150 ms unless a case sets them) with a
 // Products item whose panel holds links, a Docs hybrid item (a link and its own disclosure
 // button), a plain Pricing link and a Company item that can be disabled; a factory composer; and a

@@ -157,6 +157,7 @@ import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@lo
 import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
 import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
+import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
 import { OrigamiNavigationMenuOptions, OrigamiNavigationMenuItemOptions, OrigamiNavigationMenuTriggerOptions, OrigamiNavigationMenuPanelOptions, type OrigamiNavigationMenuState } from '@loozo/origami-ui/navigation-menu';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
@@ -1034,6 +1035,37 @@ const hoverCardOpen: boolean = hoverCardState.open();
 const hoverCardDisabled: boolean = hoverCardState.disabled();
 void hoverCardOpen;
 void hoverCardDisabled;
+// Positive: whole Autocomplete factories, with a plain writable value; side and align are the
+// Popover's logical types.
+OrigamiAutocompleteOptions.provideFactory(() => ({value: signal(''), disabled: signal(false), autoHighlight: signal(false)}));
+OrigamiAutocompleteOptions.provideFactory(() => ({value: model('Ap'), disabled: computed(() => false), autoHighlight: computed(() => true)}));
+OrigamiAutocompleteInputOptions.provideFactory(() => ({id: signal('search')}));
+OrigamiAutocompleteContentOptions.provideFactory(() => ({id: signal('results'), side: signal<OrigamiPopoverSide>('block-start'), align: signal<OrigamiPopoverAlign>('end'), gap: signal(8)}));
+OrigamiAutocompleteItemOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false), id: signal('apple')}));
+// @ts-expect-error an Autocomplete factory must supply autoHighlight [TS2741]
+OrigamiAutocompleteOptions.provideFactory(() => ({value: signal(''), disabled: signal(false)}));
+// @ts-expect-error Autocomplete value is writable: typing and choosing write it [TS2739]
+OrigamiAutocompleteOptions.provideFactory(() => ({value: computed(() => ''), disabled: signal(false), autoHighlight: signal(false)}));
+// @ts-expect-error an Autocomplete Item value is text or null [TS2322]
+OrigamiAutocompleteItemOptions.provideFactory(() => ({value: signal(1), disabled: signal(false), id: signal('one')}));
+// @ts-expect-error an Autocomplete Content side is a logical side [TS2322]
+OrigamiAutocompleteContentOptions.provideFactory(() => ({id: signal('results'), side: signal('bottom' as const), align: signal<OrigamiPopoverAlign>('start'), gap: signal(0)}));
+declare const autocompleteState: OrigamiAutocompleteState;
+declare const autocompleteItemState: OrigamiAutocompleteItemState;
+// @ts-expect-error Autocomplete State open is a read-only request [TS2339]
+autocompleteState.open.set(true);
+// @ts-expect-error Autocomplete State value is readonly [TS2339]
+autocompleteState.value.set('');
+const autocompleteOpen: boolean = autocompleteState.open();
+const autocompleteText: string = autocompleteState.value();
+const autocompleteSubmitted: Observable<string> = autocompleteState.submitted;
+const autocompleteItemActive: boolean = autocompleteItemState.active();
+const autocompleteItemChosen: Observable<void> = autocompleteItemState.chosen;
+void autocompleteOpen;
+void autocompleteText;
+void autocompleteSubmitted;
+void autocompleteItemActive;
+void autocompleteItemChosen;
 // Positive: whole Navigation menu factories, with a plain writable value and plain delays.
 OrigamiNavigationMenuOptions.provideFactory(() => ({value: signal<string | null>(null), openDelay: signal(200), closeDelay: signal(150)}));
 OrigamiNavigationMenuOptions.provideFactory(() => ({value: model<string | null>('products'), openDelay: computed(() => 0), closeDelay: computed(() => 0)}));
@@ -1634,6 +1666,16 @@ abstract class AbstractTreeItem {
   abstract readonly label: Signal<string | null>;
   abstract readonly hiding: Signal<'hidden' | 'until-found'>;
 }
+abstract class AbstractAutocomplete {
+  abstract readonly value: WritableSignal<string>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly autoHighlight: Signal<boolean>;
+}
+abstract class AbstractAutocompleteItem {
+  abstract readonly value: Signal<string | null>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly id: Signal<string>;
+}
 abstract class AbstractNavigationMenu {
   abstract readonly value: WritableSignal<string | null>;
   abstract readonly openDelay: Signal<number>;
@@ -1806,6 +1848,8 @@ export const providers: Provider[] = [
   OrigamiTreeSingleOptions.provideExisting(() => AbstractTreeSingle),
   OrigamiTreeMultipleOptions.provideExisting(() => AbstractTreeMultiple),
   OrigamiTreeItemOptions.provideExisting(() => AbstractTreeItem),
+  OrigamiAutocompleteOptions.provideExisting(() => AbstractAutocomplete),
+  OrigamiAutocompleteItemOptions.provideExisting(() => AbstractAutocompleteItem),
   OrigamiNavigationMenuOptions.provideExisting(() => AbstractNavigationMenu),
   OrigamiNavigationMenuItemOptions.provideExisting(() => AbstractNavigationMenuItem),
   OrigamiNavigationMenuTriggerOptions.provideExisting(() => AbstractNavigationMenuTrigger),
@@ -1925,6 +1969,27 @@ for (const [assertion, codes] of /** @type {[string, number[]][]} */ (hoverCardN
     found[0].diagnostics.map((diagnostic) => diagnostic.code),
     codes,
     `HC1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
+
+// AC1: each Autocomplete declaration negative fails with its intended diagnostic alone.
+const autocompleteNegatives = [
+  ["an Autocomplete factory must supply autoHighlight", [2741]],
+  ["Autocomplete value is writable: typing and choosing write it", [2739]],
+  ["an Autocomplete Item value is text or null", [2322]],
+  ["an Autocomplete Content side is a logical side", [2322]],
+  ["Autocomplete State open is a read-only request", [2339]],
+  ["Autocomplete State value is readonly", [2339]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (autocompleteNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `AC1's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `AC1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
   );
 }
 
@@ -2498,6 +2563,42 @@ export class AppToppings implements OrigamiCheckboxGroupOptions, FormValueContro
   readonly model = signal<{ toppings: string[]; name: string }>({ toppings: [], name: "" });
   readonly form = form(this.model);
   touched(): void {}`,
+  },
+  autocomplete: {
+    imports: `import { FormField, form } from "@angular/forms/signals";
+import { OrigamiAutocomplete, OrigamiAutocompleteInput, OrigamiAutocompleteContent, OrigamiAutocompleteList, OrigamiAutocompleteItem, OrigamiAutocompleteState, OrigamiAutocompleteItemState } from "@loozo/origami-ui/autocomplete";
+import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
+    directives:
+      "FormField, OrigamiAutocomplete, OrigamiAutocompleteInput, OrigamiAutocompleteContent, OrigamiAutocompleteList, OrigamiAutocompleteItem, OrigamiField, OrigamiFieldLabel",
+    members: `
+  readonly text = signal("");
+  readonly count = signal(1);
+  readonly maybe = signal<string | null>(null);
+  readonly model = signal<{ city: string; count: number }>({ city: "", count: 0 });
+  readonly form = form(this.model);
+  textOutput(value: string): void { void value; }
+  touched(): void {}
+  chosen(): void {}
+  observeState(state: OrigamiAutocompleteState, item: OrigamiAutocompleteItemState): void { void state; void item; }`,
+  },
+  "autocomplete-composer": {
+    imports: `import { inject } from "@angular/core";
+import { FormField, form } from "@angular/forms/signals";
+import { OrigamiAutocomplete, OrigamiAutocompleteInput } from "@loozo/origami-ui/autocomplete";
+@Component({
+  selector: "[appCitySearch]",
+  hostDirectives: [{ directive: OrigamiAutocomplete, inputs: ["value", "disabled"], outputs: ["valueChange", "touch"] }],
+  imports: [OrigamiAutocompleteInput],
+  template: "<input ogAutocompleteInput aria-label='City' />",
+})
+export class AppCitySearch {
+  readonly #autocomplete = inject(OrigamiAutocomplete);
+  focus(options?: FocusOptions): void { this.#autocomplete.focus(options); }
+}`,
+    directives: "FormField, AppCitySearch",
+    members: `
+  readonly model = signal<{ city: string; count: number }>({ city: "", count: 0 });
+  readonly form = form(this.model);`,
   },
   "hover-card": {
     imports: `import { OrigamiHoverCard, OrigamiHoverCardTrigger, OrigamiHoverCardContent, OrigamiHoverCardState, OrigamiHoverCardContentState } from "@loozo/origami-ui/hover-card";`,
@@ -4334,6 +4435,56 @@ const templates = [
     name: "password-field-positive",
     family: "password-field",
     template: `<div ogPasswordField #pw="ogPasswordField" [(visible)]="shown" [disabled]="busy()" (visibleChange)="visibleOutput($event)"><input ogPasswordFieldInput autocomplete="current-password" /><button ogPasswordFieldToggle aria-label="Show password" (click)="visibleOutput(pw.state.visible()); observeState(pw.state)"></button></div><div ogPasswordField [visible]="true" disabled></div>`,
+  },
+  {
+    name: "autocomplete-positive",
+    family: "autocomplete",
+    template: `<div ogField><label ogFieldLabel>City</label><div ogAutocomplete #ac="ogAutocomplete" [formField]="form.city" autoHighlight (submitted)="textOutput($event)" (touch)="touched()"><input ogAutocompleteInput [id]="'city'" />@if (ac.state.open()) {<div ogAutocompleteContent side="block-start" align="end" [gap]="4" [id]="'cities'"><div ogAutocompleteItem #item="ogAutocompleteItem" value="Paris" [disabled]="false" [id]="'paris'" (chosen)="chosen()" (click)="observeState(ac.state, item.state)">Paris</div><div ogAutocompleteItem [value]="maybe()">Any</div></div>}</div></div><div ogAutocomplete [(value)]="text" disabled [autoHighlight]="true" (valueChange)="textOutput($event)"><input ogAutocompleteInput /><div ogAutocompleteList [id]="'rows'"><div ogAutocompleteItem disabled>Run</div></div></div>`,
+  },
+  {
+    name: "autocomplete-number-value",
+    family: "autocomplete",
+    template: `<div ogAutocomplete [value]="count()"></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'number' is not assignable to type 'string'/,
+    },
+  },
+  {
+    name: "autocomplete-form-model-number",
+    family: "autocomplete",
+    template: `<div ogAutocomplete [formField]="form.count"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /number.*not assignable to type 'string'/s,
+    },
+  },
+  {
+    name: "autocomplete-item-number-value",
+    family: "autocomplete",
+    template: `<div ogAutocomplete><div ogAutocompleteList><div ogAutocompleteItem [value]="count()"></div></div></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'number' is not assignable to type 'string'/,
+    },
+  },
+  {
+    name: "autocomplete-composer-positive",
+    family: "autocomplete-composer",
+    template: `<div appCitySearch [formField]="form.city"></div>`,
+  },
+  {
+    name: "autocomplete-composer-form-model-number",
+    family: "autocomplete-composer",
+    template: `<div appCitySearch [formField]="form.count"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /number.*not assignable to type 'string'/s,
+    },
   },
   {
     name: "hover-card-positive",

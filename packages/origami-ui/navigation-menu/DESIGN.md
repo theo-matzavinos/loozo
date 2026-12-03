@@ -1,6 +1,6 @@
 # Navigation menu design map
 
-Ownership and read timing. Usage is in the [README](README.md); the contract is SPEC section 50, and the composed Collapsible's own map is [collapsible/DESIGN.md](../collapsible/DESIGN.md). Each Item composes `ogCollapsible`, its Trigger `ogCollapsibleTrigger` and its Panel `ogCollapsiblePanel`; disclosure attributes, IDs, `hidden`, the Button and Presence exit retention are the composed Collapsible's and aren't repeated here.
+Ownership and read timing. Usage is in the [README](README.md); the contract is SPEC section 51, and the composed Collapsible's own map is [collapsible/DESIGN.md](../collapsible/DESIGN.md). Each Item composes `ogCollapsible`, its Trigger `ogCollapsibleTrigger` and its Panel `ogCollapsiblePanel`; disclosure attributes, IDs, `hidden`, the Button and Presence exit retention are the composed Collapsible's and aren't repeated here.
 
 ## Ownership
 

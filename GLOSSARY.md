@@ -1,6 +1,6 @@
 # loozo packages
 
-Terms for the router's typed routes and the packages built on them, and for Origami's query field and Combobox.
+Terms for the router's typed routes and the packages built on them, and for Origami's query field, Combobox and Autocomplete.
 
 ## Language
 
@@ -54,3 +54,7 @@ _Avoid_: option (a Combobox or Select option commits a value; a suggestion edits
 **Query analysis**:
 The consumer's analysis of one query at one caret: its query tokens and the suggestions for the token at the caret, stamped with the query and caret it applies to.
 _Avoid_: parse result
+
+**Autocomplete item**:
+One row of an Autocomplete's list. Choosing it emits its `chosen` output and, when it has a value, writes that value as the Autocomplete's text.
+_Avoid_: option (a Combobox or Select option commits a value), suggestion (a query field suggestion edits a range of the query)
