@@ -41,6 +41,21 @@ export const routes: Routes = [
       import("./fixtures/group-field.js").then((module) => module.GroupFieldFixture),
   },
   {
+    path: "dialog-swipe",
+    loadComponent: () =>
+      import("./fixtures/dialog-swipe.js").then((module) => module.DialogSwipeFixture),
+  },
+  {
+    path: "dialog-swipe-reentry",
+    loadComponent: () =>
+      import("./fixtures/dialog-swipe-reentry.js").then((module) => module.DialogSwipeReentry),
+  },
+  {
+    path: "dialog-swipe-split",
+    loadComponent: () =>
+      import("./fixtures/dialog-swipe-split.js").then((module) => module.DialogSwipeSplitEager),
+  },
+  {
     path: "dialog",
     loadComponent: () => import("./fixtures/dialog.js").then((module) => module.DialogFixture),
   },
