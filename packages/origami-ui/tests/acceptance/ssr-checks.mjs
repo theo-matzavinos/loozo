@@ -32,6 +32,7 @@ const fixtures = [
   "color-server",
   "color-deferred",
   "splitter-deferred",
+  "color-area-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -1024,6 +1025,74 @@ for (const [hydration, providers, component, selector] of colorHydrations) {
   );
   console.log(
     `CP13 ${hydration}: server colour parts carry their colour, stops and value text; a channel outside its space fails on the server; zero ErrorHandler calls in the fixture.`,
+  );
+}
+
+const { ColorAreaFixture } = await fixture("color-area");
+const { ColorAreaDeferred } = await fixture("color-area-deferred");
+const colorAreaHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    ColorAreaFixture,
+    "acceptance-color-area-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    ColorAreaDeferred,
+    "acceptance-color-area-deferred",
+  ],
+];
+
+for (const [hydration, providers, component, selector] of colorAreaHydrations) {
+  const area = await render(component, selector, [], providers);
+
+  assert.deepEqual(area.errors, [], `CP25 ${hydration}: no ErrorHandler call`);
+
+  const root = attributesOf(area.html, "standalone");
+
+  assert.equal(root.get("role"), "group", `CP25 ${hydration}: area role`);
+  assert.equal(root.get("aria-labelledby"), "standalone-label", `CP25 ${hydration}: area name`);
+  assert.match(root.get("style") ?? "", /--og-color-area-x: 70%/, hydration);
+  assert.match(root.get("style") ?? "", /--og-color-area-y: 40%/, hydration);
+
+  for (const [testId, now] of [
+    ["standalone-x", "70"],
+    ["standalone-y", "40"],
+  ]) {
+    const slider = attributesOf(area.html, testId);
+
+    assert.equal(slider.get("role"), "slider", `CP25 ${hydration}: ${testId} role`);
+    assert.equal(slider.get("tabindex"), "0", `CP25 ${hydration}: ${testId} tab stop`);
+    assert.equal(slider.get("aria-valuenow"), now, `CP25 ${hydration}: ${testId} value`);
+  }
+
+  assert.equal(
+    attributesOf(area.html, "server-x").get("aria-readonly"),
+    "true",
+    `CP32 ${hydration}: the server renders the area's readonly rule`,
+  );
+  assert.equal(
+    attributesOf(area.html, "server-y").get("aria-readonly"),
+    "true",
+    `CP32 ${hydration}: the server renders the area's readonly rule on y`,
+  );
+  assert.equal(attributesOf(area.html, "existing-axis").get("aria-orientation"), "vertical");
+
+  for (const [testId, text] of [
+    ["factory-x", "saturation 100 in hsl"],
+    ["factory-y", "lightness 50 in hsl"],
+  ]) {
+    assert.equal(
+      attributesOf(area.html, testId).get("aria-valuetext"),
+      text,
+      `CP28 ${hydration}: ${testId} carries the factory's value text`,
+    );
+  }
+
+  console.log(
+    `CP25 ${hydration}: the area and both axis sliders render on the server with their position and tab stops; the server-only readonly reaches both sliders; a factory's value text renders; zero ErrorHandler calls.`,
   );
 }
 

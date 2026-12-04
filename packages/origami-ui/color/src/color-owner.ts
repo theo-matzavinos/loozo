@@ -58,9 +58,11 @@ export class ColorOwner {
   /**
    * A user write: dropped after destruction, while disabled or readonly, and when `next` is the
    * same stored state as the current value (same space and every channel `===`, or both null).
+   * @param onAdmitted - Runs once the write is admitted, before the model's `set` runs its
+   *   `valueChange` handlers, so a part can mark its edit as written before a handler ends it.
    * @returns Whether it was written.
    */
-  write(next: OrigamiColor | null): boolean {
+  write(next: OrigamiColor | null, onAdmitted?: () => void): boolean {
     const isBlocked = this.#destroyed || this.#disabled() || this.#readonly();
 
     if (isBlocked) {
@@ -73,6 +75,7 @@ export class ColorOwner {
       return false;
     }
 
+    onAdmitted?.();
     model.set(next);
 
     return true;

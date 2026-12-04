@@ -1,6 +1,6 @@
 # Color
 
-Color is an immutable colour value and the parts that edit one. A picker owns one colour for the parts inside it and is one [Angular Signal Forms](https://angular.dev/guide/forms/signals/overview) control, joining a [Field](../field/README.md) as a group; each channel slider edits one channel of that colour on a track, with the [Slider](../slider/README.md)'s keys, pointer, commits and hydration. You draw every surface; Color renders the colour and each channel's gradient into custom properties your CSS paints.
+Color is an immutable colour value and the parts that edit one. A picker owns one colour for the parts inside it and is one [Angular Signal Forms](https://angular.dev/guide/forms/signals/overview) control, joining a [Field](../field/README.md) as a group; each channel slider edits one channel of that colour on a track, with the [Slider](../slider/README.md)'s keys, pointer, commits and hydration; a colour area edits saturation and brightness or lightness at once on a plane. You draw every surface; Color renders the colour, each channel's gradient and the area's plane into custom properties your CSS paints.
 
 [src/color/accent-picker.ts](../snippets/src/color/accent-picker.ts "playground")
 
@@ -10,6 +10,9 @@ Color is an immutable colour value and the parts that edit one. A picker owns on
 | `ogColorSlider`      | `channel` (required), `space` (default `undefined`: the channel's default space), `orientation` (default `'horizontal'`), `valueText` (default `undefined`), `disabled` (default `false`); outside a picker also `value` (default `null`) |
 | `ogColorSliderTrack` | none: the slider's pointer surface                                                                                                                                                                                                        |
 | `ogColorSliderThumb` | none: the focusable `role="slider"`, with a default `aria-valuetext`                                                                                                                                                                      |
+| `ogColorArea`        | `space` (default `'hsb'`; or `'hsl'`), `valueText` (default `undefined`), `disabled` (default `false`); outside a picker also `value` (default `null`); outputs `touch` and `valueCommit`; `focus()`                                      |
+| `ogColorAreaSlider`  | `axis` (required: `'x'` or `'y'`): one axis's focusable `role="slider"`, with a default `aria-valuetext`                                                                                                                                  |
+| `ogColorAreaThumb`   | none: the colour's position, which a press grabs                                                                                                                                                                                          |
 
 ## The value
 
@@ -78,6 +81,7 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
   block-size: 1rem; /* the pointer surface */
   background: linear-gradient(to right in srgb, var(--og-color-slider-stops));
   touch-action: pan-y;
+  forced-color-adjust: none; /* a colour surface keeps its colours in forced colours */
 }
 .track:dir(rtl) {
   background: linear-gradient(to left in srgb, var(--og-color-slider-stops));
@@ -100,7 +104,7 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
 - The picker is the form control and the Field's group: the Field's Label names it and its Description and Error describe it. Name each Thumb yourself with `aria-label`. Each Thumb carries the form's `aria-invalid` and `aria-readonly`.
 - Inside a picker, a slider's own `value`, `[formField]`, `touch` and `valueCommit` don't apply: the picker owns the colour, commits once per finished edit and touches once when focus leaves it, not while focus moves between its sliders. `disabled` on one slider disables only that slider.
 - `valueCommit` emits once per finished edit: each key that writes, and the end of a drag that wrote. A key that changes nothing, such as Home at the minimum, commits nothing. Save there instead of on every `valueChange`. External writes and a form reset never commit.
-- `focus()` and `focusBoundControl()` focus the first slider whose `ogColorSliderThumb` takes focus, in document order, skipping disabled ones and ones whose Thumb is hidden or not rendered.
+- `focus()` and `focusBoundControl()` focus the first part in document order that takes focus: a channel slider's `ogColorSliderThumb`, or an area's x slider (its y slider when there's no x), skipping disabled parts and ones whose Thumb or axis slider is hidden or not rendered.
 - While the value is null, the parts show opaque black, `hsb(0 0% 0%)`, and the first edit that moves a channel off it writes a colour. A hue edit from null writes black with that hue, so only the Thumb moves; bind a non-null initial value for a visible start.
 
 ## Channel sliders
@@ -114,6 +118,96 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
 - Outside a picker, a slider owns its own colour: bind `[formField]` or `[(value)]` on it, and it joins a Field through its Thumb like a [Slider](../slider/README.md).
 - Don't change `channel` or `space` while the user drags.
 
+## A colour area
+
+```html
+<div ogColorPicker [formField]="theme.accent" aria-label="Accent colour">
+  <div ogColorArea class="area">
+    <div ogColorAreaThumb class="dot">
+      <span ogColorAreaSlider axis="x" class="saturation" aria-label="Saturation"></span>
+      <span ogColorAreaSlider axis="y" class="brightness" aria-label="Brightness"></span>
+    </div>
+  </div>
+  <div ogColorSlider channel="hue">
+    <div ogColorSliderTrack class="track">
+      <div ogColorSliderThumb class="thumb" aria-label="Hue"></div>
+    </div>
+  </div>
+</div>
+```
+
+```css
+.area {
+  position: relative;
+  inline-size: 16rem;
+  block-size: 12rem;
+  background: var(--og-color-area-background);
+  touch-action: none; /* a drag moves the colour, not the page */
+  forced-color-adjust: none; /* keeps the plane, and the focus cues drawn on it, in forced colours */
+}
+.dot {
+  position: absolute;
+  left: var(--og-color-area-x); /* physical: saturation grows rightward in every direction */
+  bottom: var(--og-color-area-y);
+  translate: -50% 50%;
+  box-sizing: border-box;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--og-color);
+}
+.dot > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  outline: none; /* the cues below replace it */
+}
+.dot:has(> :focus-visible) {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #000;
+}
+/* A guide line along the axis the arrow keys move: horizontal for saturation, vertical for brightness. */
+.area::before {
+  content: "";
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  background: #fff;
+  box-shadow: 0 0 0 1px #000;
+}
+.area:has(> .dot > .saturation:focus-visible)::before {
+  display: block;
+  inset-inline: 0;
+  block-size: 1px;
+  bottom: var(--og-color-area-y);
+}
+.area:has(> .dot > .brightness:focus-visible)::before {
+  display: block;
+  inset-block: 0;
+  inline-size: 1px;
+  left: var(--og-color-area-x);
+}
+```
+
+- The area edits saturation on x and brightness on y; `space="hsl"` puts lightness on y. It keeps hue and alpha, so a picker pairs it with a hue slider and, if you need one, an opacity slider. `--og-color-area-background` paints the plane at the colour's hue, at black and white too, so dragging to black and back keeps the hue.
+- The root is the pointer surface. A press moves the colour to the pointer as it goes down and a drag follows it; a press on the Thumb keeps its offset instead of jumping. The press and its drag are one edit: the owner's `valueChange` fires on each write, and its `valueCommit` emits once when the gesture ends, normally at release, and only if the gesture wrote. A press on the colour's own position writes nothing, so a null value stays null and nothing commits. A press replayed from before hydration is the whole edit and commits as it's handled, if it writes. The owner is the picker in the recipe above: listen to the picker's `valueChange` and `valueCommit`, since the area's own outputs stay silent inside a picker.
+- The two axis sliders are the keyboard and screen-reader controls, each its own tab stop on its own axis. Name both. Put them on non-interactive elements, such as `span`s, in the Thumb as above, so focus sits where the colour is: a `button` keeps its own tab stop and activation while the area is disabled. Give each axis its own focus cue: the recipe's guide line shows which way the arrows move.
+- Standalone, the area owns its colour: bind `[formField]` or `[(value)]` on it, and it joins a Field as one group control named by the Field's Labels, like a picker. Inside a picker, the picker owns the colour, the form binding and the Field.
+- `focus()` and `focusBoundControl()` focus the saturation slider, or the y slider when there's no saturation slider.
+- Keep the area's root borderless. The pointer maps over its border box, while the plane and the Thumb are laid out in its padding box, so a border moves the pointer off the colour it paints. Draw a frame with `outline` or a wrapper.
+- Don't change the area's `space` while the user drags.
+- Don't take or release the pointer's capture during a press on the area, or detach the area's view mid-drag. The area can miss that drag's end and stay dragging, its edit uncommitted, until something else ends it: a later move without the button, a disable or readonly change, or its next press, which ends that drag first.
+
+| Key on an axis slider                      | Effect on that slider's axis only |
+| ------------------------------------------ | --------------------------------- |
+| ArrowRight, ArrowUp / ArrowLeft, ArrowDown | next / previous whole value       |
+| PageUp / PageDown                          | ±10, rounded to a whole value     |
+| Home / End                                 | 0 / 100                           |
+
+The keys never move between axes: ArrowUp on the saturation slider raises saturation, not brightness. That keeps each slider's announced value the one that changes when a screen reader passes an arrow key through, as NVDA does in focus mode. The axes are physical in right-to-left text too, matching the plane. Not yet qualified with assistive technology: When a browser receives an increment or decrement accessibility action on a horizontal custom slider, it sends an arrow key that swaps in right-to-left: Safari by the browser interface's direction, whatever the page's `dir`, and Chrome by the slider's own text direction (browser source; VoiceOver's delivery of those actions wasn't run). Where that swap applies, increment on the saturation slider lowers saturation. Touch screen readers' adjust gestures haven't been tested either.
+
 ## Composing
 
 A directive that applies `ogColorPicker` through `hostDirectives` and takes `[formField]` has two supported shapes, and either way defines a `focus()` that calls the picker's:
@@ -125,15 +219,20 @@ Other replacement Options, such as `provideFactory()` over a separate signal, ar
 
 A directive that applies `ogColorSlider` must expose its `channel` input, which Angular requires for a composed directive's required input; its own Options' `channel` wins over it. Standalone under `[formField]`, it follows the same two shapes with `OrigamiColorSliderOptions`.
 
+A standalone `ogColorArea` under `[formField]` follows the same two shapes with `OrigamiColorAreaOptions`. A directive that applies `ogColorAreaSlider` must expose its `axis` input, and its own `OrigamiColorAreaSliderOptions` `axis` wins over it.
+
 ## Server rendering
 
-Server HTML carries the picker's `role="group"`, `--og-color` and Field ARIA, each slider's custom properties and each Thumb's slider attributes and `aria-valuetext`, so the picker paints before it hydrates. A key or a track press before hydration is replayed once, and commits once if it writes. Keep a picker's sliders in its hydrate boundary: a slider in a separate `@defer` block that hasn't hydrated yet isn't reachable by `focus()`. A `style-src-attr 'none'` content security policy blocks the custom properties until hydration, as it does the Slider's.
+Server HTML carries the picker's `role="group"`, `--og-color` and Field ARIA, each slider's and area's custom properties and each Thumb's and axis slider's attributes and `aria-valuetext`, so the picker paints before it hydrates. A key, a track press or an area press before hydration is replayed once, and commits once if it writes; a replayed area press doesn't start a drag. Keep a picker's sliders and areas, and an area's Thumb and axis sliders, in its hydrate boundary: a part in a separate `@defer` block that hasn't hydrated yet isn't reachable by `focus()`. A `style-src-attr 'none'` content security policy blocks the custom properties until hydration, as it does the Slider's.
 
 ## Unsupported
 
-- `ogColorPicker` on an element with another part that writes `aria-labelledby`, such as a Collapsible Panel, Tabs Panel, Fieldset, Checkbox group or Tree root. Put the picker inside it.
-- `ogColorSlider` with `ogSlider`, `ogSliderMultiple` or another part that writes `data-orientation`, and `ogColorSliderThumb` with a part that writes `role`, as for the [Slider](../slider/README.md).
-- `[formField]` on a slider inside a picker.
-- `ogColorPicker` and `ogColorSlider` on one element: their `value` and `disabled` inputs collide. Put the slider inside the picker.
+- `ogColorPicker`, or an `ogColorArea` standalone or inside a picker, on an element with another part that writes `aria-labelledby`, such as a Collapsible Panel, Tabs Panel, Fieldset, Checkbox group or Tree root. Put the picker or area inside it.
+- `ogColorPicker` or `ogColorArea` on an element with another part that writes `data-disabled`, such as a Field. Put the picker or area inside the Field.
+- `ogColorSlider` with `ogSlider`, `ogSliderMultiple` or another part that writes `data-orientation`, and `ogColorSliderThumb` or `ogColorAreaSlider` with a part that writes `role`, as for the [Slider](../slider/README.md).
+- `ogColorArea` with a part that writes `data-dragging`, such as a Slider root or a [Splitter](../splitter/README.md) part.
+- `[formField]` on a slider or area inside a picker.
+- Any two of `ogColorPicker`, `ogColorSlider` and `ogColorArea` on one element: their `value` and `disabled` inputs collide. Put the slider or area inside the picker, and give a slider and an area their own elements.
+- An area sharing a pointer surface with another one, nested inside it, around it or on its element: another area, or a slider Track such as an `ogColorSlider`'s. A press there reaches both. Give each its own sibling surface; an overlay can still position one over the other.
 
-There is no colour area, text field or swatch list yet, no wheel or eyedropper, no OKLCH, Lab or HWB, and no native form value or `<input type="color">`.
+There is no text field or swatch list yet, no hue × saturation area, no wheel or eyedropper, no OKLCH, Lab or HWB, and no native form value or `<input type="color">`.

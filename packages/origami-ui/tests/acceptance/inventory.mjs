@@ -484,6 +484,12 @@ export const inventory = {
   ],
   color: [
     "OrigamiColor",
+    "OrigamiColorArea",
+    "OrigamiColorAreaOptions",
+    "OrigamiColorAreaSlider",
+    "OrigamiColorAreaSliderOptions",
+    "OrigamiColorAreaState",
+    "OrigamiColorAreaThumb",
     "OrigamiColorChannel",
     "OrigamiColorFormat",
     "OrigamiColorRange",

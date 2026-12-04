@@ -71,6 +71,14 @@ _Avoid_: component, axis (an axis is where a colour area shows a channel)
 The colour space (RGB, HSL or HSB) whose channels a colour holds and a part edits; converting to another space may round and lose powerless channels.
 _Avoid_: format (a format is text output such as hex)
 
+**Colour area**:
+A part that edits two channels of a colour on one plane: saturation on x and brightness or lightness on y, at the colour's hue. A press or drag writes both at once; its axis sliders are its keyboard controls.
+_Avoid_: colour plane, 2D slider, colour field (a colour field is a text input)
+
+**Axis slider**:
+A colour area's focusable `role="slider"` for one axis, its own tab stop, whose arrow keys edit only that axis's channel.
+_Avoid_: area thumb (the Thumb is the colour's position, which a press grabs), handle
+
 **Swatch**:
 A part that shows one colour. Inside a swatch group it's a selectable preset; standalone it's a preview.
 _Avoid_: chip (a chosen Combobox value), tile

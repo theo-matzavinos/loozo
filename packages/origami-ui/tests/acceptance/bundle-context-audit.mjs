@@ -573,7 +573,7 @@ export async function auditBundleContexts(
     }
   }
 
-  assert.equal(publicClasses.length, 402, "Packaged token inventory changed; review required");
+  assert.equal(publicClasses.length, 408, "Packaged token inventory changed; review required");
 
   assert.deepEqual(
     Object.keys(metafiles).sort(),
