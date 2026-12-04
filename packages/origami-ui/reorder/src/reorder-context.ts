@@ -76,39 +76,85 @@ interface ClippingBox {
 }
 
 /**
- * The ancestors of `element` that clip it, nearest first, each with the axes its overflow clips:
- * those below `<body>`, and `<body>` itself while its overflow doesn't propagate to the viewport.
- * A `display: contents` ancestor has no box, so it clips nothing.
+ * Whether `style` makes its element the containing block of `position: fixed` descendants: a
+ * transform, perspective, filter, layout or paint containment, or a `will-change` of one of them
+ * (CSS Transforms 2, Filter Effects 1 and 2, CSS Containment 2 and 3, CSS Will Change 1).
  */
-function clippingBoxes(element: Element): ClippingBox[] {
-  const document = element.ownerDocument;
-  const clips: ClippingBox[] = [];
+function holdsFixed(style: CSSStyleDeclaration): boolean {
+  const isSet = (value: string) => value !== "" && value !== "none";
+  const isContainer = style.containerType !== "" && style.containerType !== "normal";
+
+  return (
+    isSet(style.transform) ||
+    isSet(style.translate) ||
+    isSet(style.rotate) ||
+    isSet(style.scale) ||
+    isSet(style.perspective) ||
+    isSet(style.filter) ||
+    isSet(style.backdropFilter) ||
+    /\b(layout|paint|strict|content)\b/.test(style.contain) ||
+    (style.contentVisibility !== "" && style.contentVisibility !== "visible") ||
+    isContainer ||
+    /\b(transform|translate|rotate|scale|perspective|filter|contain)\b/.test(style.willChange)
+  );
+}
+
+/**
+ * The ancestors of `element` on its containing-block chain, nearest first, with their computed
+ * styles: the only ancestors whose overflow can clip or scroll it (CSS Overflow 3, overflow
+ * clipping). A `position: fixed` box skips to the nearest ancestor that holds fixed descendants,
+ * else leaves the document's boxes; an absolutely positioned one to the nearest positioned
+ * ancestor or one that holds fixed descendants. A `display: contents` ancestor has no box.
+ */
+function* containingAncestors(
+  element: Element,
+): Generator<{ readonly box: Element; readonly style: CSSStyleDeclaration }> {
+  let position = getComputedStyle(element).position;
   let box = element.parentElement;
 
-  while (box !== null && box !== document.body && box !== document.documentElement) {
+  while (box !== null) {
     const style = getComputedStyle(box);
+    const contains =
+      position === "fixed"
+        ? holdsFixed(style)
+        : position !== "absolute" || style.position !== "static" || holdsFixed(style);
 
-    if (style.display !== "contents") {
-      const x = style.overflowX !== "visible";
-      const y = style.overflowY !== "visible";
-
-      if (x || y) {
-        clips.push({ box, x, y });
-      }
+    if (contains && style.display !== "contents") {
+      yield { box, style };
+      position = style.position;
     }
 
     box = box.parentElement;
   }
+}
 
-  const body = document.body;
+/**
+ * The ancestors of `element` that clip it, nearest first, each with the axes its overflow clips:
+ * those below `<body>` on its containing-block chain (see `containingAncestors`), and `<body>`
+ * itself when it's on that chain and its overflow doesn't propagate to the viewport.
+ */
+function clippingBoxes(element: Element): ClippingBox[] {
+  const document = element.ownerDocument;
+  const clips: ClippingBox[] = [];
 
-  if (box === body && body !== null && !bodyOverflowPropagates(document)) {
-    const style = getComputedStyle(body);
+  for (const { box, style } of containingAncestors(element)) {
+    if (box === document.documentElement) {
+      break;
+    }
+
+    if (box === document.body && bodyOverflowPropagates(document)) {
+      break;
+    }
+
     const x = style.overflowX !== "visible";
     const y = style.overflowY !== "visible";
 
     if (x || y) {
-      clips.push({ box: body, x, y });
+      clips.push({ box, x, y });
+    }
+
+    if (box === document.body) {
+      break;
     }
   }
 
@@ -977,20 +1023,30 @@ export class ReorderContext {
 
   /**
    * The box an activated drag auto-scrolls: the root if it scrolls vertically, else its nearest
-   * ancestor below `<body>` that does, else `<body>` if it scrolls itself (its overflow doesn't
-   * propagate to the viewport), else the document's scroller.
+   * ancestor below `<body>` on its containing-block chain (see `containingAncestors`) that does,
+   * else `<body>` if it's on that chain and scrolls itself (its overflow doesn't propagate to the
+   * viewport), else the document's scroller.
    */
   #scroller(): Element | null {
     const document = this.#element.ownerDocument;
     const page = document.scrollingElement;
-    let box: Element | null = this.#element;
 
-    while (box !== null && box !== page && box !== document.body) {
+    if (scrollsVertically(this.#element)) {
+      return this.#element;
+    }
+
+    let box: Element | null = null;
+
+    for (const ancestor of containingAncestors(this.#element)) {
+      box = ancestor.box;
+
+      if (box === page || box === document.body || box === document.documentElement) {
+        break;
+      }
+
       if (scrollsVertically(box)) {
         return box;
       }
-
-      box = box.parentElement;
     }
 
     // The body scrolls itself only while its overflow doesn't propagate: a root `visible` on both

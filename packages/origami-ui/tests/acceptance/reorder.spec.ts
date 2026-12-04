@@ -2268,6 +2268,73 @@ test("DN8 a release counts a clipping ancestor only on the axes it clips: past a
   );
 });
 
+test("DN8 a pane clips a positioned list only when it's on the list's containing-block chain: a fixed or absolute list escapes it, a transformed or positioned pane clips it", async ({
+  page,
+}, info) => {
+  await fixture(page, "reorder", info);
+  await out(page, "clip-pane").scrollIntoViewIfNeeded();
+
+  const origin = (await out(page, "clip-pane").boundingBox())!;
+
+  // A 100 px pane that clips only x, around a 300 px list it doesn't size.
+  const place = (position: string, pane: Record<string, string>, at: { x: number; y: number }) =>
+    page.evaluate(
+      ([position, pane, at]) => {
+        const element = document.querySelector<HTMLElement>('[data-testid="clip-pane"]')!;
+        const scroller = document.querySelector<HTMLElement>('[data-testid="clip-scroller"]')!;
+
+        element.removeAttribute("style");
+        Object.assign(
+          element.style,
+          { inlineSize: "100px", overflowX: "clip", overflowY: "visible" },
+          pane,
+        );
+        Object.assign(scroller.style, {
+          position,
+          insetInlineStart: `${at.x}px`,
+          insetBlockStart: `${at.y}px`,
+          inlineSize: "300px",
+        });
+      },
+      [position, pane, at] as const,
+    );
+  // Drags the first row to slot 3 and releases 200 px right of the pane's left edge.
+  const release = async () => {
+    const first = page.locator('[data-testid="clip"] li').first();
+    const id = (await first.getAttribute("data-testid"))!.slice("row-".length);
+    const pane = (await out(page, "clip-pane").boundingBox())!;
+    const start = await centre(out(page, `${id}-grip`));
+    const third = await centre(page.locator('[data-testid="clip"] li').nth(2).locator("button"));
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x, start.y + 10);
+    await expect(out(page, "clip-status")).toHaveText(`Picked up ${id}, position 1 of 12.`);
+    await page.mouse.move(pane.x + 200, third.y + 4);
+    await expect(out(page, "clip-status")).toHaveText(`${id}, position 3 of 12.`);
+    await page.mouse.up();
+
+    return id;
+  };
+  const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+
+  await place("fixed", {}, origin);
+  let id = await release();
+  await expect(out(page, "clip-status")).toHaveText(`Moved ${id} to position 3 of 12.`);
+
+  await place("fixed", { transform: "translate(0)" }, { x: 0, y: 0 });
+  id = await release();
+  await expect(out(page, "clip-status")).toHaveText(`${id} returned to position 1 of 12.`);
+
+  await place("absolute", {}, { x: origin.x + scroll.x, y: origin.y + scroll.y });
+  id = await release();
+  await expect(out(page, "clip-status")).toHaveText(`Moved ${id} to position 3 of 12.`);
+
+  await place("absolute", { position: "relative" }, { x: 0, y: 0 });
+  id = await release();
+  await expect(out(page, "clip-status")).toHaveText(`${id} returned to position 1 of 12.`);
+});
+
 test("DN8 a page whose overflow is locked during a drag stops auto-scrolling from the next frame", async ({
   page,
 }, info) => {
