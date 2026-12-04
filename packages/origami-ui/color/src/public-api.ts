@@ -5,6 +5,12 @@ export type {
   OrigamiColorRange,
   OrigamiColorSpace,
 } from "./color";
+export { OrigamiColorArea } from "./color-area";
+export { OrigamiColorAreaOptions } from "./color-area-options";
+export { OrigamiColorAreaSlider } from "./color-area-slider";
+export { OrigamiColorAreaSliderOptions } from "./color-area-slider-options";
+export { OrigamiColorAreaState } from "./color-area-state";
+export { OrigamiColorAreaThumb } from "./color-area-thumb";
 export { OrigamiColorPicker } from "./color-picker";
 export { OrigamiColorPickerOptions } from "./color-picker-options";
 export { OrigamiColorPickerState } from "./color-picker-state";

@@ -131,6 +131,7 @@ const initial = OrigamiColor.hsb(210, 70, 40);
       border-radius: 4px;
       background: linear-gradient(to right in srgb, var(--og-color-slider-stops));
       touch-action: pan-y;
+      forced-color-adjust: none;
     }
     [dir="rtl"] [ogColorSliderTrack] {
       background: linear-gradient(to left in srgb, var(--og-color-slider-stops));

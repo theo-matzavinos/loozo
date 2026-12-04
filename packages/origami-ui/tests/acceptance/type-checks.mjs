@@ -160,7 +160,7 @@ import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHo
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
 import { OrigamiNavigationMenuOptions, OrigamiNavigationMenuItemOptions, OrigamiNavigationMenuTriggerOptions, OrigamiNavigationMenuPanelOptions, type OrigamiNavigationMenuState } from '@loozo/origami-ui/navigation-menu';
-import { OrigamiColor, OrigamiColorPickerOptions, OrigamiColorSliderOptions, type OrigamiColorChannel, type OrigamiColorPickerState, type OrigamiColorSliderState, type OrigamiColorSpace, type OrigamiColorValueText } from '@loozo/origami-ui/color';
+import { OrigamiColor, OrigamiColorAreaOptions, OrigamiColorAreaSliderOptions, OrigamiColorPickerOptions, OrigamiColorSliderOptions, type OrigamiColorAreaState, type OrigamiColorChannel, type OrigamiColorPickerState, type OrigamiColorSliderState, type OrigamiColorSpace, type OrigamiColorValueText } from '@loozo/origami-ui/color';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -1075,6 +1075,24 @@ void colorPickerValue;
 void colorPickerReadonly;
 void colorSliderSpace;
 void colorSliderChannelValue;
+// Positive: a whole area factory and an axis factory with computed policy.
+OrigamiColorAreaOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: computed(() => false), space: signal<'hsb' | 'hsl'>('hsl'), valueText: signal<OrigamiColorValueText | undefined>((color, channel) => String(color.get(channel)))}));
+OrigamiColorAreaSliderOptions.provideFactory(() => ({axis: computed<'x' | 'y'>(() => 'y')}));
+// @ts-expect-error an area's value is writable: it writes it [TS2739]
+OrigamiColorAreaOptions.provideFactory(() => ({value: computed<OrigamiColor | null>(() => null), disabled: signal(false), space: signal<'hsb'>('hsb'), valueText: signal(undefined)}));
+// @ts-expect-error an area's space is hsb or hsl [TS2322]
+OrigamiColorAreaOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: signal(false), space: signal<'rgb'>('rgb'), valueText: signal(undefined)}));
+// @ts-expect-error an axis is x or y [TS2322]
+OrigamiColorAreaSliderOptions.provideFactory(() => ({axis: signal<'z'>('z')}));
+declare const colorAreaState: OrigamiColorAreaState;
+// @ts-expect-error area State value is readonly [TS2339]
+colorAreaState.value.set(null);
+const colorAreaX: number = colorAreaState.x();
+const colorAreaDragging: boolean = colorAreaState.dragging();
+const colorAreaCommits: Observable<OrigamiColor | null> = colorAreaState.valueCommit;
+void colorAreaX;
+void colorAreaDragging;
+void colorAreaCommits;
 // OrigamiColor is immutable: no public constructor and readonly space.
 // @ts-expect-error OrigamiColor's constructor is private [TS2673]
 new OrigamiColor('rgb', [0, 0, 0], 1);
@@ -2672,10 +2690,10 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   },
   color: {
     imports: `import { FormField, form, required } from "@angular/forms/signals";
-import { OrigamiColor, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiColorPickerState, OrigamiColorSliderState, type OrigamiColorChannel } from "@loozo/origami-ui/color";
+import { OrigamiColor, OrigamiColorArea, OrigamiColorAreaSlider, OrigamiColorAreaState, OrigamiColorAreaThumb, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiColorPickerState, OrigamiColorSliderState, type OrigamiColorChannel } from "@loozo/origami-ui/color";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
-      "FormField, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiField, OrigamiFieldLabel",
+      "FormField, OrigamiColorArea, OrigamiColorAreaSlider, OrigamiColorAreaThumb, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiField, OrigamiFieldLabel",
     members: `
   readonly accent = signal<OrigamiColor | null>(null);
   readonly channel = signal<OrigamiColorChannel>("hue");
@@ -2686,7 +2704,24 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   committed(value: OrigamiColor | null): void { void value; }
   wrongOutput(value: OrigamiColor): void { void value; }
   observePicker(state: OrigamiColorPickerState): void { void state; }
-  observeSlider(state: OrigamiColorSliderState): void { void state; }`,
+  observeSlider(state: OrigamiColorSliderState): void { void state; }
+  observeArea(state: OrigamiColorAreaState): void { void state; }`,
+  },
+  "color-area-composer": {
+    imports: `import { Directive, signal as axisSignal } from "@angular/core";
+import { OrigamiColorAreaSlider, OrigamiColorAreaSliderOptions } from "@loozo/origami-ui/color";
+@Directive({ selector: "[appBrightness]", hostDirectives: [{ directive: OrigamiColorAreaSlider, inputs: ["axis"] }], providers: [OrigamiColorAreaSliderOptions.provideExisting(() => AppBrightness)] })
+export class AppBrightness implements OrigamiColorAreaSliderOptions { readonly axis = axisSignal<"y">("y"); }`,
+    directives: "AppBrightness",
+    members: "",
+  },
+  "color-area-composer-unexposed": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiColorAreaSlider } from "@loozo/origami-ui/color";
+@Directive({ selector: "[appAxis]", hostDirectives: [OrigamiColorAreaSlider] })
+export class AppAxis {}`,
+    directives: "AppAxis",
+    members: "",
   },
   "checkbox-group-own-model": {
     imports: `import { booleanAttribute, inject, input, model } from "@angular/core";
@@ -4255,7 +4290,53 @@ const templates = [
   {
     name: "color-positive",
     family: "color",
-    template: `<div ogField><span ogFieldLabel>Accent</span><div ogColorPicker #picker="ogColorPicker" [formField]="form.accent" (touch)="touched()" (valueCommit)="committed($event)" (click)="picker.focus({ preventScroll: true }); observePicker(picker.state)"><div ogColorSlider #hue="ogColorSlider" [channel]="channel()" space="hsb" orientation="vertical" [valueText]="text" disabled (click)="observeSlider(hue.state); hue.focus()"><div ogColorSliderTrack><div ogColorSliderThumb></div></div></div></div></div><div ogColorPicker [(value)]="accent" disabled></div><div ogColorSlider channel="alpha" [formField]="form.accent" (valueCommit)="committed($event)"></div>`,
+    template: `<div ogField><span ogFieldLabel>Accent</span><div ogColorPicker #picker="ogColorPicker" [formField]="form.accent" (touch)="touched()" (valueCommit)="committed($event)" (click)="picker.focus({ preventScroll: true }); observePicker(picker.state)"><div ogColorSlider #hue="ogColorSlider" [channel]="channel()" space="hsb" orientation="vertical" [valueText]="text" disabled (click)="observeSlider(hue.state); hue.focus()"><div ogColorSliderTrack><div ogColorSliderThumb></div></div></div></div></div><div ogColorPicker [(value)]="accent" disabled></div><div ogColorSlider channel="alpha" [formField]="form.accent" (valueCommit)="committed($event)"></div><div ogField><span ogFieldLabel>Shade</span><div ogColorArea #area="ogColorArea" [formField]="form.accent" space="hsl" [valueText]="text" (touch)="touched()" (valueCommit)="committed($event)" (click)="area.focus({ preventScroll: true }); observeArea(area.state)"><div ogColorAreaThumb><span ogColorAreaSlider axis="x" aria-label="Saturation"></span><span ogColorAreaSlider axis="y" aria-label="Lightness"></span></div></div></div><div ogColorArea [(value)]="accent" disabled></div>`,
+  },
+  {
+    name: "color-area-slider-axis-missing",
+    family: "color",
+    template: `<div ogColorArea><span ogColorAreaSlider></span></div>`,
+    expected: {
+      code: -998008,
+      span: "span",
+      message: /Required input 'axis' from directive OrigamiColorAreaSlider must be specified/,
+    },
+  },
+  {
+    name: "color-area-slider-axis-unknown",
+    family: "color",
+    template: `<div ogColorArea><span ogColorAreaSlider axis="z"></span></div>`,
+    expected: {
+      code: 2322,
+      span: "axis",
+      message: /"z".*not assignable to type '("x" \| "y"|"y" \| "x")'/s,
+    },
+  },
+  {
+    name: "color-area-space-rgb",
+    family: "color",
+    template: `<div ogColorArea space="rgb"></div>`,
+    expected: {
+      code: 2322,
+      span: "space",
+      message: /"rgb".*not assignable to type '("hsb" \| "hsl"|"hsl" \| "hsb")'/s,
+    },
+  },
+  {
+    name: "color-area-composer-positive",
+    family: "color-area-composer",
+    template: `<span appBrightness axis="x" aria-label="Brightness"></span>`,
+  },
+  {
+    name: "color-area-composer-unexposed-axis",
+    family: "color-area-composer-unexposed",
+    template: `<span appAxis></span>`,
+    expected: {
+      code: -992019,
+      span: "OrigamiColorAreaSlider",
+      message: /Required input 'axis' from host directive OrigamiColorAreaSlider must be exposed/,
+      inImports: true,
+    },
   },
   {
     name: "color-slider-channel-missing",
