@@ -517,6 +517,20 @@ export const inventory = {
     "OrigamiSplitterOrientation",
     "OrigamiSplitterHandlePrimary",
   ],
+  carousel: [
+    "OrigamiCarousel",
+    "OrigamiCarouselOptions",
+    "OrigamiCarouselState",
+    "OrigamiCarouselViewport",
+    "OrigamiCarouselSlide",
+    "OrigamiCarouselSlideOptions",
+    "OrigamiCarouselPrevious",
+    "OrigamiCarouselNext",
+    "OrigamiCarouselPicker",
+    "OrigamiCarouselPickerItem",
+    "OrigamiCarouselPickerItemOptions",
+    "OrigamiCarouselRotation",
+  ],
 };
 
 export const typeOnly = new Set([
