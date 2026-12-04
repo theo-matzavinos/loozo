@@ -1528,7 +1528,13 @@ test("SW10: a capture withdrawn without a lostpointercapture, in the dispatch th
     "the swipe doesn't close the sheet (untraced)",
   );
 
-  await save(info, "sw10-withdrawn", { withdrawnAt, afterWithdraw, directHeld, directUp, afterGot });
+  await save(info, "sw10-withdrawn", {
+    withdrawnAt,
+    afterWithdraw,
+    directHeld,
+    directUp,
+    afterGot,
+  });
   expect(withdrawnAt).toMatchObject({ offset: 12, swiping: true });
   // Its swipe state is gone at once; the transition then returns the sheet to rest.
   expect(afterWithdraw).toMatchObject({ swiping: false, x: "", y: "" });
