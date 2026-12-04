@@ -1,0 +1,15 @@
+# Origami's swipe-to-dismiss is a Dialog Swipe handle, not whole-content arbitration
+
+A sheet is dismissed by a swipe only from an `ogDialogSwipeHandle` the consumer places inside Dialog Content, such as a header or a grab bar, or on Content itself for a sheet with no scrolling body, with a required `direction` naming the edge it leaves by (`up`, `down`, `left`, `right`, `inline-start`, `inline-end`). The handle claims Content's one swipe slot at a press, acquires the pointer after 4 px toward that edge, writes the offset to Content as `--og-dialog-swipe-x` and `--og-dialog-swipe-y` with `data-swiping`, and at the release dismisses through the layer's topmost rule, as Escape does, when the drag passes half the sheet or flicks at 0.5 px/ms over the last 100 ms. `dismissible`, an AlertDialog, a Popover or Tooltip inside and the exit all keep their existing owners; the consumer's CSS moves the sheet. There is no new root, no Drawer entry point and no arbitration between a swipe and a scrolling body.
+
+## Considered options
+
+- **Swipe on the whole of Content, as vaul and Base UI's drawer do**: no handle to place, but a press anywhere must be arbitrated against the scrolling body (scroll edges, nested scrollers, text selection, controls that drag) in three engines. That arbitration is most of the cost and most of the risk, and every primitive inside a sheet would have to cooperate with it. Parked as a follow-up for when a consumer needs it.
+- **A Drawer root on its own entry point**: matches other libraries' naming, but duplicates Dialog's parts, session and opener for one gesture; section 22 already calls a sheet a Dialog styled against an edge.
+- **A swipe that closes its Dialog's branch even under a newer layer**: closes the sheet in one gesture with a Popover open, but it can strand a Dialog that a Popover's close output opens inside the sheet (prototype-3 Q1). Escape's topmost rule closes the Popover first, and the swipe matches it.
+
+## Consequences
+
+Swiping needs a handle: a sheet with a scrolling body swipes from its header or a grab bar, not from its content. A handle on Content itself makes the whole sheet draggable, which suits only a sheet with nothing to scroll. `touch-action`, `user-select` and the CSS that applies the offset are the consumer's, so a missing `touch-action: none` scrolls instead of swiping. With a Popover or Tooltip open inside, the first swipe closes it unless Escape's vetoes keep it open, and a second closes the sheet once the sheet is the topmost layer and dismissible. The release of a drag isn't an outside press: the handle prevents that `pointerup`, so a sibling layer stays open and a drag that springs back closes nothing; a tap on the handle still is one. The thresholds are fixed and the dismissal has no reason or cancellable event; `open` stays a boolean. Toast swipe and fold's Sheet adoption are separate slices.
+
+Evidence: plan-3.md (decisions D1–D7), prototype-1.md to prototype-3.md and decisions.md in the bdd048d7 work evidence; loozo's approval of plan-3 on 2026-12-03.

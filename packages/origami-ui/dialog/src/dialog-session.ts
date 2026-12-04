@@ -33,6 +33,17 @@ import type { ModalDialog, ModalReturn } from "./modal-sessions";
 type Session = { readonly order: number };
 
 /**
+ * One Swipe handle gesture holding Content's swipe slot, bound to the native session and the
+ * root's decision it was claimed under; compared by identity. `cancel` retires the owner's gesture
+ * state when the session ends it.
+ */
+export type SwipeBinding = {
+  readonly session: Session;
+  readonly intent: ɵOrigamiIntent;
+  readonly cancel: () => void;
+};
+
+/**
  * Focuses `element` and reports whether it took focus. Not predicted: a disconnected, disabled
  * or inert element, including one blocked by a modal dialog, simply doesn't take it.
  */
@@ -102,9 +113,12 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
   readonly #ready = signal(false);
   #epoch = 0;
   #session: Session | null = null;
+  #swipe: SwipeBinding | null = null;
   #seenIntent: ɵOrigamiIntent | null = null;
   #destroyed = false;
 
+  /** Content's `<dialog>`, which a swipe moves and whose `direction` resolves a logical one. */
+  readonly element = this.#element;
   /** What Content registers with the root; only the registered Content opens. */
   readonly part = {
     options: this.#options,
@@ -181,6 +195,84 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
     return !this.#destroyed && this.#context.desired();
   }
 
+  /** Active and the topmost Origami modal session: the one the page is blocked by. */
+  isTopmost(): boolean {
+    return !this.#destroyed && this.#session !== null && this.#sessions.isTopmost(this.#session);
+  }
+
+  /**
+   * Takes the swipe slot for a new gesture, so at most one runs per Content. Null when another
+   * gesture holds it, or this dialog isn't requested open, natively open and topmost.
+   */
+  claimSwipe(cancel: () => void): SwipeBinding | null {
+    const session = this.#session;
+    const intent = this.#context.intent();
+
+    const isHeld = this.#swipe !== null;
+    const isShown = session !== null && intent.open && this.#element.open;
+
+    if (isHeld || !isShown || !this.isTopmost()) {
+      return null;
+    }
+
+    this.#swipe = { session, intent, cancel };
+
+    return this.#swipe;
+  }
+
+  /**
+   * The gesture still applies: the same native session, still natively open (a direct `close()`
+   * clears `open` before its `close` event reconciles), still topmost, and no decision since.
+   */
+  swipeValid(binding: SwipeBinding): boolean {
+    return (
+      this.#swipe === binding &&
+      this.#session === binding.session &&
+      this.#element.open &&
+      this.isTopmost() &&
+      this.#context.intent() === binding.intent
+    );
+  }
+
+  /** Writes the gesture's offset in px, marking Content `data-swiping` while it drags. */
+  moveSwipe(binding: SwipeBinding, x: number, y: number): void {
+    if (this.#swipe !== binding) {
+      return;
+    }
+
+    this.#element.setAttribute("data-swiping", "");
+    this.#element.style.setProperty("--og-dialog-swipe-x", `${x}px`);
+    this.#element.style.setProperty("--og-dialog-swipe-y", `${y}px`);
+  }
+
+  /**
+   * Ends the gesture and frees the slot before any dismissal callback runs. With `dismiss`, a
+   * still-valid gesture dismisses as Escape does (`dismissTopmost`): the topmost layer closes, a
+   * Popover or Tooltip inside when one is open, with Escape's vetoes (section 10's branch
+   * included). The offset is kept only while this dialog is then closing, so its exit starts from
+   * it; otherwise it's cleared and the consumer's transition springs the dialog back.
+   */
+  endSwipe(binding: SwipeBinding, dismiss: boolean): void {
+    if (this.#swipe !== binding) {
+      return;
+    }
+
+    const dismisses = dismiss && this.swipeValid(binding);
+
+    this.#swipe = null;
+    this.#element.removeAttribute("data-swiping");
+
+    if (dismisses) {
+      this.layer.dismissTopmost();
+
+      if (!this.#context.desired()) {
+        return;
+      }
+    }
+
+    this.#clearSwipeOffset();
+  }
+
   canPresent(): boolean {
     return this.requested();
   }
@@ -220,12 +312,21 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
       return;
     }
 
+    const reopened = this.#seenIntent?.open === false && this.#session !== null;
+
     this.#seenIntent = intent;
 
     if (intent.open) {
+      // Reopened during the exit: back to rest from a swipe's retained offset.
+      if (reopened) {
+        this.#clearSwipeOffset();
+      }
+
       return;
     }
 
+    // Closed mid-drag: the gesture ends without dismissing and the dialog leaves from rest.
+    this.#cancelSwipe();
     this.#setReady(false);
 
     for (const child of this.#children()) {
@@ -448,6 +549,9 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
   #end(session: Session): ModalReturn {
     this.#context.disposeOwnedMounts();
     this.#session = null;
+    this.#cancelSwipe();
+    // An accepted swipe's offset, kept through the exit.
+    this.#clearSwipeOffset();
     this.#setReady(false);
 
     const ended = this.#sessions.release(session);
@@ -547,6 +651,25 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
     if (trigger !== null && !trigger.options().disabled()) {
       trigger.element.focus();
     }
+  }
+
+  /** Ends a gesture in progress, for its owner too, without dismissing: back to rest. */
+  #cancelSwipe(): void {
+    const swipe = this.#swipe;
+
+    if (swipe === null) {
+      return;
+    }
+
+    this.#swipe = null;
+    this.#element.removeAttribute("data-swiping");
+    this.#clearSwipeOffset();
+    swipe.cancel();
+  }
+
+  #clearSwipeOffset(): void {
+    this.#element.style.removeProperty("--og-dialog-swipe-x");
+    this.#element.style.removeProperty("--og-dialog-swipe-y");
   }
 
   #setReady(value: boolean): void {

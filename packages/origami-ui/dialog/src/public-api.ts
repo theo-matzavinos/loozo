@@ -11,3 +11,5 @@ export { OrigamiDialogDescription, OrigamiDialogDescriptionOptions } from "./dia
 export { OrigamiDialogClose, OrigamiDialogCloseOptions } from "./dialog-close";
 export { OrigamiDialogRef, injectOrigamiDialogOpener } from "./dialog-opener";
 export type { OrigamiDialogBindings, OrigamiDialogOpener } from "./dialog-opener";
+export { OrigamiDialogSwipeHandle, OrigamiDialogSwipeHandleOptions } from "./dialog-swipe-handle";
+export type { OrigamiDialogSwipeDirection } from "./dialog-swipe-handle";

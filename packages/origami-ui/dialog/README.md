@@ -13,6 +13,7 @@ Dialog is a modal dialog on the browser's native `<dialog>`: Content is shown wi
 | `ogDialogTitle`       | `id` (default generated)                                                                                                                                            |
 | `ogDialogDescription` | `id` (default generated)                                                                                                                                            |
 | `ogDialogClose`       | `disabled`, `focusableWhenDisabled` (both default `false`); must be a `<button>`                                                                                    |
+| `ogDialogSwipeHandle` | `direction`, required: `up`, `down`, `left`, `right`, `inline-start` or `inline-end`; inside Content; [swipe to dismiss](#swipe-to-dismiss)                         |
 
 The Trigger is optional: any control that writes `open` opens the Dialog, such as an ordinary `ogButton` with `(click)="filtersOpen.set(true)"`. One Trigger and one Content are supported per Dialog; Titles, Descriptions and Close buttons can repeat. The root may sit on the `<dialog>` itself (`<dialog ogDialog ogDialogContent>`), and a component can be the root through `hostDirectives: [OrigamiDialog]` and close itself with `inject(OrigamiDialog).open.set(false)`. Such a component can also be [opened from code](#opening-from-code).
 
@@ -124,10 +125,11 @@ You style Content and its `::backdrop`. Presence's `data-entering`, `data-presen
 
 ### Sheet
 
-A sheet is a Dialog styled against an edge, with no option of its own. Remove the browser's centering and size it to the edge, then slide it with Presence's attributes:
+A sheet is a Dialog styled against an edge, with no option of its own. Remove the browser's centering and size it to the edge, then slide it in from that edge and back out with Presence's attributes. `--edge` is the sheet's own size toward its edge, signed, so the same rules serve a right-to-left page:
 
 ```css
 .sheet {
+  --edge: 100%;
   box-sizing: border-box;
   margin-inline: auto 0;
   margin-block: 0;
@@ -135,46 +137,100 @@ A sheet is a Dialog styled against an edge, with no option of its own. Remove th
   max-block-size: none;
   inline-size: min(20rem, 100vw);
   max-inline-size: none;
+  translate: var(--og-dialog-swipe-x, 0px) 0;
+  transition: translate 200ms ease-out;
 }
 
-.sheet[data-entering] {
-  animation: slide 200ms ease-out;
+.sheet:dir(rtl) {
+  --edge: -100%;
+}
+
+@starting-style {
+  .sheet[open][data-entering] {
+    translate: var(--edge) 0;
+  }
 }
 
 .sheet[data-leaving] {
-  animation: slide 200ms ease-in reverse forwards;
+  translate: var(--edge) 0;
+  transition-timing-function: ease-in;
 }
 
-@keyframes slide {
-  from {
-    translate: 100% 0;
+.sheet[data-swiping] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    transition: none;
+  }
+}
+```
+
+The entrance starts from `data-entering`, so a sheet open from the server shows after hydration without one. The margins are logical, so in a right-to-left page the sheet sits against the left edge, and `:dir(rtl)` flips the physical `translate`. `:dir()` follows the `dir` attribute only, while the handle follows the computed `direction`: if you set `direction: rtl` in CSS instead, set `--edge: -100%` in the same rule. For a sheet against the bottom edge, swap the axes: `margin-block: auto 0`, `margin-inline: 0`, a `block-size` of your choice with `inline-size: 100vw`, `translate: 0 var(--og-dialog-swipe-y, 0px)`, and `0 100%` where the inline sheet uses `var(--edge) 0`.
+
+The exit can also be a keyframe animation with only a `to` frame, which starts from wherever the sheet is. It replaces the `.sheet[data-leaving]` rule above, and reduced motion turns it off too:
+
+```css
+.sheet[data-leaving] {
+  animation: sheet-out 200ms ease-in forwards;
+}
+
+@keyframes sheet-out {
+  to {
+    translate: var(--edge) 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sheet[data-entering],
   .sheet[data-leaving] {
     animation: none;
   }
 }
 ```
 
-The margins are logical, so in a right-to-left page the sheet sits against the left edge; `translate` is physical, so slide it from `-100%` there. For a sheet against the bottom edge, swap the axes: `margin-block: auto 0`, `margin-inline: 0`, a `block-size` of your choice with `inline-size: 100vw`, and `translate: 0 100%`.
+### Swipe to dismiss
+
+`ogDialogSwipeHandle` lets the user drag a sheet away: put it on a header or a grab bar inside Content and name the edge the sheet leaves by. `inline-start` and `inline-end` follow the sheet's direction, so an `inline-end` sheet swipes left in a right-to-left page.
+
+```html
+<dialog ogDialogContent class="sheet">
+  <header ogDialogSwipeHandle direction="inline-end" class="sheet-header">
+    <h2 ogDialogTitle>Filters</h2>
+    <button ogDialogClose autofocus>Done</button>
+  </header>
+  <div class="sheet-body">…</div>
+</dialog>
+```
+
+```css
+.sheet-header {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+```
+
+While the drag lasts, Content has `data-swiping` and its `--og-dialog-swipe-x` and `--og-dialog-swipe-y` follow the pointer toward the edge; the recipe above applies them and turns its transition off for the drag. Releasing past half of the sheet, or with a flick, dismisses it as Escape would, with Escape's vetoes: a Popover or Tooltip open inside closes first, unless it or a layer opened inside it refuses to close, and `dismissible` false keeps the sheet open, an alert dialog's too. Otherwise the variables are removed and the transition brings the sheet back. The drag's release isn't a press outside a Popover or Tooltip open inside, so only the Escape rule closes one, and a drag that springs back closes none; a tap on the handle still closes them as any outside press does. A dismissed sheet keeps the variables through its exit, so the exit starts where the drag ended.
+
+- `touch-action: none` is what lets a touch drag the handle; without it the browser scrolls instead. Keep a body that scrolls outside the handle. A handle on Content itself makes the whole sheet draggable, which suits only a sheet with nothing to scroll: nothing decides between a swipe and the body's scrolling.
+- A tap on a control inside the handle works as usual, but a click after a drag, if the browser sends one, lands on the handle, not the control under the pointer, unless the drag was interrupted first. Put controls that drag on their own, such as a Slider, outside the handle.
+- In forced colours, backgrounds are replaced, so draw a grab bar with a border, which keeps a system colour, rather than a background.
 
 ## Replacing Options
 
-Every part has its own Options: `OrigamiDialogOptions` (`open`, `dismissible`), `OrigamiAlertDialogOptions` with the same properties for `ogAlertDialog`, `OrigamiDialogTriggerOptions` (`id`, `disabled`, `focusableWhenDisabled`), `OrigamiDialogContentOptions` (`id`, `returnFocus`), `OrigamiDialogTitleOptions` and `OrigamiDialogDescriptionOptions` (`id`), and `OrigamiDialogCloseOptions` (`disabled`, `focusableWhenDisabled`). A replacement must supply every property. See [How the primitives fit together](../README.md#how-the-primitives-fit-together).
+Every part has its own Options: `OrigamiDialogOptions` (`open`, `dismissible`), `OrigamiAlertDialogOptions` with the same properties for `ogAlertDialog`, `OrigamiDialogTriggerOptions` (`id`, `disabled`, `focusableWhenDisabled`), `OrigamiDialogContentOptions` (`id`, `returnFocus`), `OrigamiDialogTitleOptions` and `OrigamiDialogDescriptionOptions` (`id`), `OrigamiDialogCloseOptions` (`disabled`, `focusableWhenDisabled`) and `OrigamiDialogSwipeHandleOptions` (`direction`). A replacement must supply every property. See [How the primitives fit together](../README.md#how-the-primitives-fit-together).
 
 ## State and attributes
 
 `OrigamiDialogState` has `open()`, the requested state, which turns false as soon as a close starts, and `dismissible()`; `ogAlertDialog` exposes it too. `OrigamiDialogContentState.open()` is Presence's: true through the exit, so gate children on it to keep them while the dialog animates out.
 
-| Element            | Attributes                                                                                                                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Trigger            | `type="button"`, `id`, `aria-expanded` (the requested state), `aria-controls` (while Content is mounted), the disabled attributes                                                                               |
-| Content            | `id`, `aria-labelledby` (Titles), `aria-describedby` (Descriptions), Presence's attributes; the browser adds `open` while modal; `role="alertdialog"` under `ogAlertDialog`, otherwise no `role`; no `tabindex` |
-| Title, Description | `id`                                                                                                                                                                                                            |
-| Close              | `type="button"`, the disabled attributes                                                                                                                                                                        |
+| Element            | Attributes                                                                                                                                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trigger            | `type="button"`, `id`, `aria-expanded` (the requested state), `aria-controls` (while Content is mounted), the disabled attributes                                                                                                                                                                             |
+| Content            | `id`, `aria-labelledby` (Titles), `aria-describedby` (Descriptions), Presence's attributes, `data-swiping` and the inline `--og-dialog-swipe-x` and `--og-dialog-swipe-y` during a swipe; the browser adds `open` while modal; `role="alertdialog"` under `ogAlertDialog`, otherwise no `role`; no `tabindex` |
+| Title, Description | `id`                                                                                                                                                                                                                                                                                                          |
+| Close              | `type="button"`, the disabled attributes                                                                                                                                                                                                                                                                      |
 
 ## Server rendering and hydration
 
@@ -182,4 +238,4 @@ The server renders Content without `open`, so it's hidden, with its IDs, names a
 
 ## Not included
 
-No non-modal dialog (use a [Popover](../popover/README.md)), `position` option or Sheet primitive, overlay part, portal or container option, initial-focus option, close result or data token for dialogs opened from code, alert dialog Action part, drawer or swipe to dismiss.
+No non-modal dialog (use a [Popover](../popover/README.md)), `position` option or Sheet primitive, overlay part, portal or container option, initial-focus option, close result or data token for dialogs opened from code, alert dialog Action part, a swipe that hands over to a scrolling body's pan, snap points, swipe to open, or a reason for a swipe's dismissal.

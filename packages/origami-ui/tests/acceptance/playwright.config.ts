@@ -85,14 +85,16 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // its key and press replayed before hydration (CP24), and the Splitter's server HTML and hydration
 // (SR1), its key (SR5) and press (SR8) replayed before hydration, its split hydrate boundaries
 // (SR14, SR15), its composed parts' server values (SR16) and, since its keys, drags and collapse
-// are its core, its keys (SR4), drags (SR6) and Enter's collapse with `inert` (SR11), check what
+// are its core, its keys (SR4), drags (SR6) and Enter's collapse with `inert` (SR11), and the
+// Dialog Swipe handle's server element and a press held across its hydration (SW13), check what
 // hydration keeps, so they run there too. The Hover card's and the Autocomplete's specs run under
 // reduced motion too, as the other Popover compositions with Presence-retained Content do, and so
-// does the Navigation menu's, whose Panels Presence retains through an exit.
+// do the Navigation menu's, whose Panels Presence retains through an exit, and the Swipe handle's,
+// whose exits continue Presence's.
 const presenceSpecs =
-  /\b(?:core|composition|popover|tooltip|hover-card|autocomplete|navigation-menu|lifetimes|hydration)\.spec\.ts\b/;
+  /\b(?:core|composition|popover|tooltip|hover-card|autocomplete|navigation-menu|dialog-swipe|lifetimes|hydration)\.spec\.ts\b/;
 const hydrationAndErrorCases =
-  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|2[01]|3[03])\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b|\bAC(?:4|13|2[89]|3[01])\b|\bNV(?:1|8|9|10)\b|\bCP(?:5|20|22|24)\b|\bSR(?:1|4|5|6|8|1[1456])\b/;
+  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|2[01]|3[03])\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[03]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b|\bAC(?:4|13|2[89]|3[01])\b|\bNV(?:1|8|9|10)\b|\bCP(?:5|20|22|24)\b|\bSR(?:1|4|5|6|8|1[1456])\b|\bSW13\b/;
 
 let browsers = browserNames;
 

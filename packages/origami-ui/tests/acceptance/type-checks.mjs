@@ -133,7 +133,7 @@ import { OrigamiFieldLabelOptions, OrigamiFieldControlOptions, OrigamiFieldDescr
 import * as fieldEntry from '@loozo/origami-ui/field';
 import { OrigamiCheckboxOptions, type OrigamiCheckboxState } from '@loozo/origami-ui/checkbox';
 import { OrigamiSwitchOptions, type OrigamiSwitchState } from '@loozo/origami-ui/switch';
-import { OrigamiDialogOptions, OrigamiAlertDialogOptions, OrigamiDialogTriggerOptions, OrigamiDialogContentOptions, OrigamiDialogTitleOptions, OrigamiDialogDescriptionOptions, OrigamiDialogCloseOptions, injectOrigamiDialogOpener, type OrigamiDialogState, type OrigamiDialogContentState, type OrigamiDialogBindings, type OrigamiDialogOpener, type OrigamiDialogRef } from '@loozo/origami-ui/dialog';
+import { OrigamiDialogOptions, OrigamiAlertDialogOptions, OrigamiDialogTriggerOptions, OrigamiDialogContentOptions, OrigamiDialogTitleOptions, OrigamiDialogDescriptionOptions, OrigamiDialogCloseOptions, OrigamiDialogSwipeHandleOptions, type OrigamiDialogSwipeDirection, injectOrigamiDialogOpener, type OrigamiDialogState, type OrigamiDialogContentState, type OrigamiDialogBindings, type OrigamiDialogOpener, type OrigamiDialogRef } from '@loozo/origami-ui/dialog';
 import { OrigamiSelectOptions, OrigamiSelectMultipleOptions, OrigamiSelectTriggerOptions, OrigamiSelectContentOptions, OrigamiSelectOptionOptions, type OrigamiSelectState, type OrigamiSelectMultipleState, type OrigamiSelectOptionState, type OrigamiSelectOptionRecord } from '@loozo/origami-ui/select';
 import { OrigamiCalendarOptions, OrigamiCalendarMultipleOptions, OrigamiCalendarRangeOptions, OrigamiMonthCalendarOptions, OrigamiCalendarCellOptions, OrigamiCalendarHeadingOptions, type OrigamiMonthCalendarState, type OrigamiCalendarPeriodRecord, type OrigamiCalendarState, type OrigamiCalendarMultipleState, type OrigamiCalendarRangeState, type OrigamiCalendarDayRecord, type OrigamiDateRange } from '@loozo/origami-ui/calendar';
 import { OrigamiDateFieldOptions, OrigamiDateFieldSegmentOptions, OrigamiTimeFieldOptions, OrigamiDateTimeFieldOptions, type OrigamiDateFieldState, type OrigamiDateFieldPart, type OrigamiDateFieldSegmentType } from '@loozo/origami-ui/date-field';
@@ -354,6 +354,8 @@ OrigamiDialogContentOptions.provideFactory(() => ({id: signal('filters'), return
 OrigamiDialogContentOptions.provideFactory(() => ({id: signal('filters')}));
 // @ts-expect-error a Dialog Close factory must supply focusableWhenDisabled
 OrigamiDialogCloseOptions.provideFactory(() => ({disabled: signal(false)}));
+// @ts-expect-error [TS2322] a Swipe handle direction is one of its six values
+OrigamiDialogSwipeHandleOptions.provideFactory(() => ({direction: signal('north')}));
 type OpenedCriteria = { query: string };
 class OpenedDialog {
   readonly criteria = input.required<OpenedCriteria>();
@@ -1902,6 +1904,7 @@ export const providers: Provider[] = [
   OrigamiDialogDescriptionOptions.provideExisting(() => AbstractIdentity),
   OrigamiDialogCloseOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(true)})),
   OrigamiDialogCloseOptions.provideExisting(() => AbstractButton),
+  OrigamiDialogSwipeHandleOptions.provideFactory(() => ({direction: signal<OrigamiDialogSwipeDirection>('inline-end')})),
   OrigamiToastRegionOptions.provideFactory(() => ({toaster: signal(typedToasts), duration: computed(() => 8000), limit: signal(Infinity)})),
   OrigamiToastRegionOptions.provideExisting(() => AbstractToastRegion),
   OrigamiToastOptions.provideFactory(() => ({toast: signal<OrigamiToastRecord<TypedToast>>({id: 'og-toast-1', data: {title: 'Saved', kind: 'success'}})})),
@@ -2284,16 +2287,34 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   observeString(value: string): void { void value; }`,
   },
   dialog: {
-    imports: `import { OrigamiDialog, OrigamiAlertDialog, OrigamiDialogTrigger, OrigamiDialogContent, OrigamiDialogTitle, OrigamiDialogDescription, OrigamiDialogClose, OrigamiDialogState, OrigamiDialogContentState } from "@loozo/origami-ui/dialog";`,
+    imports: `import { OrigamiDialog, OrigamiAlertDialog, OrigamiDialogTrigger, OrigamiDialogContent, OrigamiDialogTitle, OrigamiDialogDescription, OrigamiDialogClose, OrigamiDialogSwipeHandle, OrigamiDialogState, OrigamiDialogContentState, type OrigamiDialogSwipeDirection } from "@loozo/origami-ui/dialog";`,
     directives:
-      "OrigamiDialog, OrigamiAlertDialog, OrigamiDialogTrigger, OrigamiDialogContent, OrigamiDialogTitle, OrigamiDialogDescription, OrigamiDialogClose",
+      "OrigamiDialog, OrigamiAlertDialog, OrigamiDialogTrigger, OrigamiDialogContent, OrigamiDialogTitle, OrigamiDialogDescription, OrigamiDialogClose, OrigamiDialogSwipeHandle",
     members: `
   readonly open = signal(false);
+  readonly edge = signal<OrigamiDialogSwipeDirection>("down");
+  observeHandle(handle: OrigamiDialogSwipeHandle): void { void handle; }
   readonly wrongOpen = signal("yes");
   openOutput(value: boolean): void { void value; }
   observeDialog(state: OrigamiDialogState): void { void state; }
   observeContent(state: OrigamiDialogContentState): void { void state; }
   observeString(value: string): void { void value; }`,
+  },
+  "dialog-swipe-composer": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiDialog, OrigamiDialogContent, OrigamiDialogSwipeHandle } from "@loozo/origami-ui/dialog";
+@Directive({ selector: "[appSheetHandle]", hostDirectives: [OrigamiDialogSwipeHandle] })
+export class AppSheetHandle {}`,
+    directives: "OrigamiDialog, OrigamiDialogContent, AppSheetHandle",
+    members: "",
+  },
+  "dialog-swipe-exposed": {
+    imports: `import { Directive } from "@angular/core";
+import { OrigamiDialog, OrigamiDialogContent, OrigamiDialogSwipeHandle } from "@loozo/origami-ui/dialog";
+@Directive({ selector: "[appSheetHandle]", hostDirectives: [{ directive: OrigamiDialogSwipeHandle, inputs: ["direction"] }] })
+export class AppSheetHandle {}`,
+    directives: "OrigamiDialog, OrigamiDialogContent, AppSheetHandle",
+    members: "",
   },
   toast: {
     imports: `import { Service, inject } from "@angular/core";
@@ -3467,6 +3488,49 @@ const templates = [
       code: 2345,
       span: "state",
       message: /'OrigamiDialogContentState' is not assignable to parameter of type 'string'/,
+    },
+  },
+  {
+    name: "dialog-swipe-positive",
+    family: "dialog",
+    template: `<div ogDialog><dialog ogDialogContent><header ogDialogSwipeHandle direction="inline-end" #handle="ogDialogSwipeHandle" (click)="observeHandle(handle)"></header><div ogDialogSwipeHandle [direction]="edge()"></div></dialog></div><div ogDialog><dialog ogDialogContent ogDialogSwipeHandle direction="down"></dialog></div>`,
+  },
+  {
+    name: "dialog-swipe-direction",
+    family: "dialog",
+    template: `<div ogDialog><dialog ogDialogContent><header ogDialogSwipeHandle direction="north"></header></dialog></div>`,
+    expected: {
+      code: 2322,
+      span: "direction",
+      message: /Type '"north"' is not assignable to type 'OrigamiDialogSwipeDirection'/,
+    },
+  },
+  {
+    name: "dialog-swipe-direction-missing",
+    family: "dialog",
+    template: `<div ogDialog><dialog ogDialogContent><header ogDialogSwipeHandle></header></dialog></div>`,
+    expected: {
+      code: -998008,
+      span: "header",
+      message:
+        /Required input 'direction' from directive OrigamiDialogSwipeHandle must be specified/,
+    },
+  },
+  {
+    name: "dialog-swipe-exposed-positive",
+    family: "dialog-swipe-exposed",
+    template: `<div ogDialog><dialog ogDialogContent><header appSheetHandle direction="down"></header></dialog></div>`,
+  },
+  {
+    name: "dialog-swipe-composer-unexposed",
+    family: "dialog-swipe-composer",
+    template: `<div ogDialog><dialog ogDialogContent><header appSheetHandle></header></dialog></div>`,
+    expected: {
+      code: -992019,
+      span: "OrigamiDialogSwipeHandle",
+      message:
+        /Required input 'direction' from host directive OrigamiDialogSwipeHandle must be exposed/,
+      inImports: true,
     },
   },
   {

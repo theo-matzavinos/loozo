@@ -1,6 +1,6 @@
 # loozo packages
 
-Terms for the router's typed routes and the packages built on them, for Origami's query field, Combobox, Autocomplete and colour parts, and for its Splitter.
+Terms for the router's typed routes and the packages built on them, for Origami's query field, Combobox, Autocomplete, Dialog and colour parts, and for its Splitter.
 
 ## Language
 
@@ -89,3 +89,7 @@ _Avoid_: controlled panel, target panel
 
 **Collapsed size**:
 The size a collapsible panel takes when collapsed; at or below it the panel renders collapsed. It isn't ordered against the panel's minimum: both default to 0. At collapsed size 0 the panel is inert.
+
+**Swipe handle**:
+The Dialog part a swipe starts on: a region of the sheet, such as a grab bar or header, that the user drags toward the sheet's edge to dismiss it.
+_Avoid_: grabber, drag handle, swipe area (Base UI's swipe area opens a drawer)
