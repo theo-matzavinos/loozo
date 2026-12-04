@@ -12,6 +12,18 @@ Root, Trigger and Panel each have their own Options. This root replacement makes
 
 [src/collapsible/searchable-section.ts](../snippets/src/collapsible/searchable-section.ts)
 
+## Navigation sidebar
+
+A site's or a guide's navigation sidebar is nested lists of links where each section is a Collapsible: its Trigger sits next to the section's own link, and its pages are in its Panel. That's the [APG disclosure navigation](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/examples/disclosure-navigation-hybrid/) pattern with section links, not a tree view: every visible page keeps the native link role that screen readers' link navigation looks for, and Tab follows the visible links and Triggers in the order you write them, skipping closed sections; which of them take focus is the browser's keyboard setting (Safari on macOS skips links unless full keyboard access is on). Screen readers haven't been measured in a deep sidebar. [Tree](../tree/README.md) has no links variant: APG's navigation tree example gives each link the `treeitem` role, so link-only navigation can skip it, and joins each link to its children through `aria-owns`; ARIA-AT's [test plan request](https://github.com/w3c-cg/aria-at/issues/389) for it is still open, and a TalkBack user [reported](https://github.com/w3c/aria-practices/issues/2477) being unable to expand its sections.
+
+[src/collapsible/docs-sidebar.ts](../snippets/src/collapsible/docs-sidebar.ts)
+
+- The router marks the current page: `routerLinkActive` with `ariaCurrentWhenActive="page"` puts `aria-current="page"` on its link. Match the path exactly, or a section's link is current on all of its pages, and ignore the query and fragment, or a deep link with a query marks nothing.
+- Open the sections that hold the current page yourself: the recipe finds the router's path in its own list, segment by segment, so a page can sit in a section whose path isn't a prefix of its own, and adds those sections to its open list whenever a navigation ends, successful or not, and when it's created between navigations. The current page is the last successful navigation's, so a sidebar in the app shell stays closed until the first navigation succeeds. It never closes a section, so a reader can still collapse one after a deep link or Back.
+- Write each `path` once as a RouterLink path: absolute, unescaped (`/guides/café`, not `/guides/caf%C3%A9`), without a trailing slash except `/`, in the primary outlet alone. A secondary outlet in the URL, such as `/(aside:help)`, can hide a page from the lookup or keep its link unmarked. A section with no pages, such as `children: []`, renders as a plain link.
+- Name each Trigger for what it reveals, such as "Guides pages"; its `aria-expanded` says whether the section is open. A section with no page of its own has no link: give its Trigger the visible title and key it by something other than a path.
+- Moving focus after a navigation is the app's: focus the new page's heading or `main` when the reader came for its content. If focus stays in the sidebar, tell the reader the page changed some other way too: a changed `aria-current` alone isn't reliably announced.
+
 ## State and attributes
 
 `OrigamiCollapsibleState` has `expanded()` and `disabled()`, the effective values from the root Options. Neither State nor the root's `data-disabled` includes the Trigger's own `disabled`. The Panel exposes its composed `OrigamiPresenceState` as `state` (`#panel="ogCollapsiblePanel"`); gate content on `panel.state.open()` to keep it through the exit animation.
