@@ -1,6 +1,6 @@
 # Tree
 
-Tree is a tree view: nested items that expand and collapse, with single or multiple selection, arrow-key navigation and typeahead, as the [APG tree view pattern](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/) describes. You write the nested markup; Tree supplies the roles, levels, expansion, selection, one tab stop, the keys and typeahead. It's an [Angular Signal Forms](https://angular.dev/guide/forms/signals/overview) control, and it joins a [Field](../field/README.md) on its own. For a site's navigation sidebar, use links in [Collapsible](../collapsible/README.md) sections instead: APG recommends a disclosure pattern there, and Tree has no links variant.
+Tree is a tree view: nested items that expand and collapse, with single or multiple selection, arrow-key navigation and typeahead, as the [APG tree view pattern](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/) describes. You write the nested markup; Tree supplies the roles, levels, expansion, selection, one tab stop, the keys and typeahead. It's an [Angular Signal Forms](https://angular.dev/guide/forms/signals/overview) control, and it joins a [Field](../field/README.md) on its own. For a site's navigation sidebar, use links in [Collapsible sections](../collapsible/README.md#navigation-sidebar) instead: APG recommends a disclosure pattern there, and Tree has no links variant.
 
 [src/tree/project-files.ts](../snippets/src/tree/project-files.ts "playground")
 
@@ -230,4 +230,4 @@ What holds for every primitive is in [Server rendering and hydration](../README.
 
 ## Not included
 
-No links variant for navigation; no selection that follows focus; no Shift+Space or Ctrl+Shift+Home/End; no tri-state selection cascade; no `loading` input or loader; no drag-and-drop; no virtualization; no horizontal orientation; no `name`, hidden `<input>`, native form submission or reset.
+No links variant for navigation (use [Collapsible sections](../collapsible/README.md#navigation-sidebar)); no selection that follows focus; no Shift+Space or Ctrl+Shift+Home/End; no tri-state selection cascade; no `loading` input or loader; no drag-and-drop; no virtualization; no horizontal orientation; no `name`, hidden `<input>`, native form submission or reset.
