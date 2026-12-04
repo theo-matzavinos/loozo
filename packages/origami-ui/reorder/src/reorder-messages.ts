@@ -6,7 +6,10 @@ export interface OrigamiReorderMessageEvent {
   readonly position: number;
   /** How many items take part: the values that have a registered item. */
   readonly total: number;
-  /** Where the item was when the grab or drag started: 1-based. */
+  /**
+   * Where the item was when the grab or drag started: 1-based, in the mounted order of that time,
+   * so after rows join or leave it can differ from the current order, even exceed `total`.
+   */
   readonly from: number;
 }
 

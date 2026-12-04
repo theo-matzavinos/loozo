@@ -9,6 +9,6 @@
 
 ## Consequences
 
-The Toggle never reveals late, out of order or after a `<fieldset>` disabled it meanwhile. Angular makes `preventDefault` throw on a replayed event, so the guard's live-dispatch check also keeps a replayed `mousedown` from raising an error. SPEC §46 (the password field), §17 and §56 record the exception; the other button parts but the File field Clear keep Angular's replay. A root that starts visible still applies its Options at hydration (the server always renders hidden), so this rule is about presses, not about every late reveal.
+The Toggle never reveals late, out of order or after a `<fieldset>` disabled it meanwhile. Angular makes `preventDefault` throw on a replayed event, so the guard's live-dispatch check also keeps a replayed `mousedown` from raising an error. SPEC §46 (the password field), §17 and §56 record the exception; SPEC §17 keeps the current list of parts that ignore a replayed press, and every other button part keeps Angular's replay. A root that starts visible still applies its Options at hydration (the server always renders hidden), so this rule is about presses, not about every late reveal.
 
 Evidence: plan-4.md, prototype-2.md (#4) and design-review-2/3-codex.md in the work evidence of item 62c982db (2026-11-28T14-13-54-043Z…).

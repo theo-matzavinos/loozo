@@ -367,6 +367,27 @@ test("DN4 a consumer that answers the write with the old order, a form reset or 
   await expect(out(page, "signal-status")).toHaveText("Moved X-ray ↓ to position 2 of 3.");
 });
 
+test("DN4 a parent that accepts a move and drops another row in the same answer gets the outcome by mounted position: the moved row back at its starting index reads as canceled", async ({
+  page,
+}, info) => {
+  await fixture(page, "reorder", info);
+
+  // Sales moves down past Legal; the parent keeps that order and drops Billing, so Sales ends at
+  // index 2 of [Support, Legal, Sales], its starting index.
+  await page.evaluate(() => {
+    const fixture = (window as unknown as ReorderWindow).reorderFixture;
+
+    fixture.reaction = () => {
+      fixture.reaction = null;
+      fixture.values.tickets.set(["archived", "support", "legal", "sales", "late"]);
+    };
+  });
+  await out(page, "sales-down").click();
+  await expect(out(page, "tickets-value")).toHaveText("archived,support,legal,sales,late");
+  expect(await rows(page, "tickets")).toEqual(["row-support", "row-legal", "row-sales"]);
+  await expect(out(page, "tickets-status")).toHaveText("Reorder of Sales canceled.");
+});
+
 test("DN4 a keyboard drop the parent rejects announces the cancel after the pickup and the step, so Status doesn't keep the candidate", async ({
   page,
 }, info) => {
@@ -2180,6 +2201,66 @@ test("DN8 a release below a pane that clips the list cancels, though the root's 
   await page.mouse.move(start.x, start.y + 10);
   await expect(out(page, "clip-status")).toHaveText("Picked up clip-01, position 1 of 12.");
   await page.mouse.move(third.x, third.y + 4);
+  await expect(out(page, "clip-status")).toHaveText("clip-01, position 3 of 12.");
+  await page.mouse.up();
+  await expect(out(page, "clip-value")).toHaveText(
+    "clip-02,clip-03,clip-01,clip-04,clip-05,clip-06,clip-07,clip-08,clip-09,clip-10,clip-11,clip-12",
+  );
+});
+
+test("DN8 a release counts a clipping ancestor only on the axes it clips: past an x-only clip it cancels, in a y-only clip's horizontal overhang it drops", async ({
+  page,
+}, info) => {
+  await fixture(page, "reorder", info);
+
+  const initial =
+    "clip-01,clip-02,clip-03,clip-04,clip-05,clip-06,clip-07,clip-08,clip-09,clip-10,clip-11,clip-12";
+  const clipPane = (overflowX: string, overflowY: string) =>
+    page.evaluate(
+      ([x, y]) => {
+        const pane = document.querySelector<HTMLElement>('[data-testid="clip-pane"]')!;
+
+        pane.style.overflowX = x;
+        pane.style.overflowY = y;
+      },
+      [overflowX, overflowY],
+    );
+
+  // A 100 px pane around a 300 px scroller: the list overhangs the pane to the right.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[data-testid="clip-pane"]')!.style.inlineSize = "100px";
+    document.querySelector<HTMLElement>('[data-testid="clip-scroller"]')!.style.inlineSize =
+      "300px";
+  });
+  await clipPane("clip", "visible");
+  await out(page, "clip-pane").scrollIntoViewIfNeeded();
+
+  const pane = (await out(page, "clip-pane").boundingBox())!;
+  const root = (await out(page, "clip").boundingBox())!;
+  const right = pane.x + 200;
+  const start = await centre(out(page, "clip-01-grip"));
+  const third = await centre(out(page, "clip-03-grip"));
+
+  expect(root.x + root.width).toBeGreaterThan(right);
+
+  // The pane clips only x: the point right of it is hidden, though inside the list's box.
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y + 10);
+  await expect(out(page, "clip-status")).toHaveText("Picked up clip-01, position 1 of 12.");
+  await page.mouse.move(right, third.y + 4);
+  await expect(out(page, "clip-status")).toHaveText("clip-01, position 3 of 12.");
+  await page.mouse.up();
+  await expect(out(page, "clip-status")).toHaveText("clip-01 returned to position 1 of 12.");
+  await expect(out(page, "clip-value")).toHaveText(initial);
+
+  // The pane clips only y: the same point is in its visible horizontal overhang.
+  await clipPane("visible", "clip");
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y + 10);
+  await expect(out(page, "clip-status")).toHaveText("Picked up clip-01, position 1 of 12.");
+  await page.mouse.move(right, third.y + 4);
   await expect(out(page, "clip-status")).toHaveText("clip-01, position 3 of 12.");
   await page.mouse.up();
   await expect(out(page, "clip-value")).toHaveText(

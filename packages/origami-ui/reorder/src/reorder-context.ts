@@ -68,39 +68,64 @@ function viewportScrolls(document: Document): boolean {
   return overflow !== "hidden" && overflow !== "clip";
 }
 
+/** An ancestor that clips its descendants' overflow, and on which axes. */
+interface ClippingBox {
+  readonly box: Element;
+  readonly x: boolean;
+  readonly y: boolean;
+}
+
 /**
- * The ancestors of `element` that clip its block axis, nearest first: those below `<body>`, and
- * `<body>` itself while its overflow doesn't propagate to the viewport. A `display: contents`
- * ancestor has no box, so it clips nothing.
+ * The ancestors of `element` that clip it, nearest first, each with the axes its overflow clips:
+ * those below `<body>`, and `<body>` itself while its overflow doesn't propagate to the viewport.
+ * A `display: contents` ancestor has no box, so it clips nothing.
  */
-function clippingAncestors(element: Element): Element[] {
+function clippingBoxes(element: Element): ClippingBox[] {
   const document = element.ownerDocument;
-  const clips: Element[] = [];
+  const clips: ClippingBox[] = [];
   let box = element.parentElement;
 
   while (box !== null && box !== document.body && box !== document.documentElement) {
     const style = getComputedStyle(box);
 
-    if (style.display !== "contents" && style.overflowY !== "visible") {
-      clips.push(box);
+    if (style.display !== "contents") {
+      const x = style.overflowX !== "visible";
+      const y = style.overflowY !== "visible";
+
+      if (x || y) {
+        clips.push({ box, x, y });
+      }
     }
 
     box = box.parentElement;
   }
 
   const body = document.body;
-  const isBodyClip = box === body && body !== null && !bodyOverflowPropagates(document);
 
-  if (isBodyClip && getComputedStyle(body).overflowY !== "visible") {
-    clips.push(body);
+  if (box === body && body !== null && !bodyOverflowPropagates(document)) {
+    const style = getComputedStyle(body);
+    const x = style.overflowX !== "visible";
+    const y = style.overflowY !== "visible";
+
+    if (x || y) {
+      clips.push({ box: body, x, y });
+    }
   }
 
   return clips;
 }
 
+/** The ancestors of `element` that clip its block axis, nearest first (see `clippingBoxes`). */
+function clippingAncestors(element: Element): Element[] {
+  return clippingBoxes(element)
+    .filter((clip) => clip.y)
+    .map((clip) => clip.box);
+}
+
 /**
  * Whether the client point (`x`, `y`) is in the visible part of `element`'s border box: inside the
- * viewport and inside every ancestor that clips it (see `clippingAncestors`).
+ * viewport, and inside every ancestor that clips it on each axis that ancestor clips (see
+ * `clippingBoxes`).
  */
 function isVisiblyInside(element: Element, x: number, y: number): boolean {
   const rect = element.getBoundingClientRect();
@@ -110,15 +135,22 @@ function isVisiblyInside(element: Element, x: number, y: number): boolean {
   let right = Math.min(rect.right, page.clientWidth);
   let bottom = Math.min(rect.bottom, page.clientHeight);
 
-  for (const clip of clippingAncestors(element)) {
-    const box = clip.getBoundingClientRect();
-    const innerLeft = box.left + clip.clientLeft;
-    const innerTop = box.top + clip.clientTop;
+  for (const clip of clippingBoxes(element)) {
+    const box = clip.box.getBoundingClientRect();
 
-    left = Math.max(left, innerLeft);
-    top = Math.max(top, innerTop);
-    right = Math.min(right, innerLeft + clip.clientWidth);
-    bottom = Math.min(bottom, innerTop + clip.clientHeight);
+    if (clip.x) {
+      const inner = box.left + clip.box.clientLeft;
+
+      left = Math.max(left, inner);
+      right = Math.min(right, inner + clip.box.clientWidth);
+    }
+
+    if (clip.y) {
+      const inner = box.top + clip.box.clientTop;
+
+      top = Math.max(top, inner);
+      bottom = Math.min(bottom, inner + clip.box.clientHeight);
+    }
   }
 
   return x >= left && x <= right && y >= top && y <= bottom;
@@ -548,9 +580,9 @@ export class ReorderContext {
   /**
    * The one write path of every completed move: a Move click, a keyboard drop and a pointer drop.
    * Checks eligibility at event time, ends a live session, then writes the new value once. After
-   * the render that applies it, the latest commit announces `dropped` only if the item renders at
-   * `slot`, puts focus back on `actor` if the re-render dropped it to `body`, and scrolls `actor`
-   * into view while it has focus.
+   * the render that applies it, the latest commit announces where the item settled (see
+   * `#settle`), puts focus back on `actor` if the re-render dropped it to `body`, and scrolls
+   * `actor` into view while it has focus.
    * @param record - The moved item.
    * @param slot - Its final index in the mounted order.
    * @param actor - The Grip or Move button that acted, which gets focus back.
