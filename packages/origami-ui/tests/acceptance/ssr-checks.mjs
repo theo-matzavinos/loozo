@@ -33,6 +33,7 @@ const fixtures = [
   "color-deferred",
   "splitter-deferred",
   "color-area-deferred",
+  "reorder-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
 
@@ -1174,5 +1175,79 @@ for (const [hydration, providers, component, selector] of splitterHydrations) {
   );
   console.log(
     `SR1 ${hydration}: server panels carry sizes, IDs and collapse marks, paired Handles their separator semantics and the unpaired one tabindex -1, roots their orientation, the nested root included; zero ErrorHandler calls.`,
+  );
+}
+
+// DN9: with the consumers' eager and incremental hydration providers, in development mode, where
+// Angular checks for NG0100: the Instructions' text and generated ID, each Grip's aria-describedby
+// naming them or keeping an authored one, an empty Status and the disabled Move buttons at the
+// ends are in the server HTML.
+const { ReorderDeferred } = await fixture("reorder-deferred");
+const { ReorderFixture } = await fixture("reorder");
+const reorderHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    ReorderFixture,
+    "acceptance-reorder-fixture",
+  ],
+  ["incremental", () => [provideClientHydration()], ReorderDeferred, "acceptance-reorder-deferred"],
+];
+
+/** The text of the element whose `data-testid` is `testid`, from serialized HTML. */
+function textOf(html, testid) {
+  return html.match(new RegExp(`data-testid="${testid}"[^>]*>([^<]*)<`))?.[1];
+}
+
+for (const [hydration, providers, component, selector] of reorderHydrations) {
+  const reorder = await render(component, selector, [provideRouter([])], providers);
+
+  assert.deepEqual(reorder.errors, [], `${hydration}: no ErrorHandler call`);
+
+  const instructions = attributesOf(reorder.html, "tickets-instructions");
+  const id = instructions.get("id");
+
+  assert.match(id, /^og-reorder-instructions-s\d+$/, `${hydration} instructions id`);
+  assert.equal(
+    textOf(reorder.html, "tickets-instructions"),
+    "Press Space or Enter to pick up. Use the arrow keys to move, Space or Enter to drop, Escape to cancel.",
+    `${hydration} instructions text`,
+  );
+
+  for (const grip of ["billing-grip", "support-grip", "sales-grip", "legal-grip"]) {
+    assert.equal(
+      attributesOf(reorder.html, grip).get("aria-describedby"),
+      id,
+      `${hydration} ${grip}`,
+    );
+  }
+
+  assert.equal(
+    attributesOf(reorder.html, "form-a-grip").get("aria-describedby"),
+    "form-help",
+    `${hydration} authored describedby`,
+  );
+
+  for (const status of ["tickets-status", "form-status"]) {
+    assert.equal(
+      attributesOf(reorder.html, status).get("role"),
+      "status",
+      `${hydration} ${status}`,
+    );
+    assert.equal(textOf(reorder.html, status), "", `${hydration} ${status} empty`);
+  }
+
+  for (const edge of ["billing-up", "legal-down", "form-a-up"]) {
+    assert.equal(
+      attributesOf(reorder.html, edge).get("aria-disabled"),
+      "true",
+      `${hydration} ${edge}`,
+    );
+  }
+
+  assert.equal(attributesOf(reorder.html, "billing-down").has("aria-disabled"), false);
+  assert.equal(attributesOf(reorder.html, "row-billing").has("data-grabbed"), false);
+  console.log(
+    `DN9 ${hydration}: server Instructions carry their text and ID, Grips name them or keep an authored description, Status renders empty and end Move buttons disabled; zero ErrorHandler calls.`,
   );
 }

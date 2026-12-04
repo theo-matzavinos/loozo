@@ -105,3 +105,11 @@ _Avoid_: grabber, drag handle, swipe area (Base UI's swipe area opens a drawer)
 **Slide picker**:
 The Carousel's grouped buttons, one per slide, each jumping to its slide; the current slide's button is disabled but stays a Tab stop.
 _Avoid_: indicators, dots (Origami's Indicators mark a selection's position; dots is a look)
+
+**Reorder list**:
+An Origami list whose items the user puts in a new order within the list by dragging an item's Grip, by a keyboard grab on the Grip, or with Move buttons; its value holds the item values in their order.
+_Avoid_: sortable (Sort orders a table by a column), drag list, drop list
+
+**Grip**:
+The button in a Reorder item that starts a pointer drag or a keyboard grab of that item.
+_Avoid_: handle (a Splitter's Handle resizes panels), drag handle

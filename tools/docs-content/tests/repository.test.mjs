@@ -368,6 +368,7 @@ test("origami's empty root is left out and its secondary entry points list the p
     "@loozo/origami-ui/color",
     "@loozo/origami-ui/splitter",
     "@loozo/origami-ui/carousel",
+    "@loozo/origami-ui/reorder",
     "@loozo/origami-ui/utils",
   ]);
   assert.deepEqual(names["@loozo/origami-ui/utils"], [
@@ -438,6 +439,7 @@ test("origami's empty root is left out and its secondary entry points list the p
   assert.equal(names["@loozo/origami-ui/color"].length, 20);
   assert.equal(names["@loozo/origami-ui/splitter"].length, 11);
   assert.equal(names["@loozo/origami-ui/carousel"].length, 12);
+  assert.equal(names["@loozo/origami-ui/reorder"].length, 14);
   assert.deepEqual(origami.generatedApi, []);
 });
 
@@ -510,6 +512,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
     "color:Color",
     "splitter:Splitter",
     "carousel:Carousel",
+    "reorder:Reorder list",
     "utils:Utilities",
   ]);
 
@@ -525,7 +528,7 @@ test("origami's README sections and entry-point READMEs are its guide pages", ()
   assert.match(toggle, /<figcaption><code>snippets\/src\/toggle\/bold-format.ts<\/code>/);
 });
 
-test("origami's guide pages run the 63 snippets that export one component", async () => {
+test("origami's guide pages run the 64 snippets that export one component", async () => {
   const loaders = await readFile(join(out, "content/demos.generated.ts"), "utf8");
   const ids = [];
 
@@ -533,7 +536,7 @@ test("origami's guide pages run the 63 snippets that export one component", asyn
     ids.push(match[1]);
   }
 
-  assert.equal(ids.length, 63);
+  assert.equal(ids.length, 64);
   assert.ok(ids.includes("origami-ui/snippets/src/toggle/mute.ts"));
 
   const kinds = [];
@@ -627,6 +630,7 @@ test("origami's playgrounds get a control for each input and model of their comp
     "color/accent-picker.ts": ["disabled:input:boolean"],
     "splitter/workspace.ts": ["disabled:input:boolean"],
     "carousel/hero-banner.ts": ["interval:input:number"],
+    "reorder/tasks.ts": ["disabled:input:boolean"],
   });
 });
 

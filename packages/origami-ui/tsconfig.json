@@ -62,7 +62,8 @@
       "@loozo/origami-ui/navigation-menu": ["./navigation-menu/src/public-api.ts"],
       "@loozo/origami-ui/color": ["./color/src/public-api.ts"],
       "@loozo/origami-ui/splitter": ["./splitter/src/public-api.ts"],
-      "@loozo/origami-ui/carousel": ["./carousel/src/public-api.ts"]
+      "@loozo/origami-ui/carousel": ["./carousel/src/public-api.ts"],
+      "@loozo/origami-ui/reorder": ["./reorder/src/public-api.ts"]
     }
   },
   "angularCompilerOptions": {
@@ -120,6 +121,7 @@
     "navigation-menu/src/**/*.ts",
     "color/src/**/*.ts",
     "splitter/src/**/*.ts",
-    "carousel/src/**/*.ts"
+    "carousel/src/**/*.ts",
+    "reorder/src/**/*.ts"
   ]
 }

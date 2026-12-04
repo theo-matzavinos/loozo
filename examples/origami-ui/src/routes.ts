@@ -456,6 +456,21 @@ export const routes: Routes = [
       import("./fixtures/splitter-deferred.js").then((module) => module.SplitterDeferred),
   },
   {
+    path: "reorder-composer",
+    loadComponent: () =>
+      import("./fixtures/reorder-composer.js").then((module) => module.ReorderComposerFixture),
+  },
+  {
+    path: "reorder-split",
+    loadComponent: () =>
+      import("./fixtures/reorder-split.js").then((module) => module.ReorderSplitFixture),
+  },
+  {
+    path: "reorder",
+    loadComponent: () =>
+      import("./fixtures/reorder-deferred.js").then((module) => module.ReorderDeferred),
+  },
+  {
     path: "splitter-split",
     loadComponent: () =>
       import("./fixtures/splitter-split.js").then((module) => module.SplitterSplitFixture),
