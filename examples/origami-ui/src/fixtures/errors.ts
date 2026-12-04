@@ -1,5 +1,11 @@
 import { Component, afterNextRender, signal } from "@angular/core";
 import { OrigamiCollection, OrigamiCollectionItem } from "@loozo/origami-ui/collection";
+import {
+  OrigamiCarousel,
+  OrigamiCarouselPicker,
+  OrigamiCarouselSlide,
+  OrigamiCarouselViewport,
+} from "@loozo/origami-ui/carousel";
 import { OrigamiAccordionItem, OrigamiAccordionPanel } from "@loozo/origami-ui/accordion";
 import {
   OrigamiCollapsible,
@@ -112,6 +118,10 @@ import {
     OrigamiScrollAreaContent,
     OrigamiScrollAreaScrollbar,
     OrigamiScrollAreaThumb,
+    OrigamiCarousel,
+    OrigamiCarouselViewport,
+    OrigamiCarouselSlide,
+    OrigamiCarouselPicker,
   ],
   template: `
     <h1>Clear ownership and configuration errors</h1>
@@ -175,6 +185,8 @@ import {
         <option value="orphan-scroll-area-viewport">Orphan scroll area Viewport</option>
         <option value="orphan-scroll-area-scrollbar">Orphan scroll area Scrollbar</option>
         <option value="orphan-scroll-area-thumb">Scroll area Thumb outside a Scrollbar</option>
+        <option value="carousel-viewport">Duplicate carousel Viewport</option>
+        <option value="orphan-carousel-picker">Orphan carousel Picker</option>
       </select></label
     >
     <button type="button" data-testid="mount-error" (click)="mount()">Mount invalid case</button>
@@ -347,6 +359,17 @@ import {
     }
     @if (mounted() && selected() === "orphan-scroll-area-scrollbar") {
       <div ogScrollAreaScrollbar></div>
+    }
+    <section ogCarousel aria-label="Carousel">
+      <div ogCarouselViewport>
+        <div ogCarouselSlide value="a" aria-label="a">Slide</div>
+      </div>
+      @if (mounted() && selected() === "carousel-viewport") {
+        <div ogCarouselViewport>Second viewport</div>
+      }
+    </section>
+    @if (mounted() && selected() === "orphan-carousel-picker") {
+      <div ogCarouselPicker aria-label="Choose slide"></div>
     }
     <section ogCollapsible>
       <button ogCollapsibleTrigger>First trigger</button>

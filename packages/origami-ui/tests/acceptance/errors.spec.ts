@@ -97,6 +97,8 @@ for (const [variant, caseId, context] of [
   ["orphan-scroll-area-viewport", "SA13", /NG0201:[\s\S]*ScrollAreaContext/],
   ["orphan-scroll-area-scrollbar", "SA13", /NG0201:[\s\S]*ScrollAreaContext/],
   ["orphan-scroll-area-thumb", "SA13", /NG0201:[\s\S]*ScrollAreaScrollbarContext/],
+  ["carousel-viewport", "CR27", /Carousel supports only one mounted Viewport/],
+  ["orphan-carousel-picker", "CR27", /NG0201:[\s\S]*CarouselContext/],
 ] as const) {
   test(`${caseId}: ${variant} fails clearly, not via missing imports or arbitrary hydration errors`, async ({
     page,
@@ -147,6 +149,7 @@ for (const [variant, caseId, context] of [
         "orphan-scroll-area-viewport",
         "orphan-scroll-area-scrollbar",
         "orphan-scroll-area-thumb",
+        "orphan-carousel-picker",
         "combobox-chip-remove-on-chip",
         "orphan-combobox-chip-remove",
       ].includes(variant);

@@ -497,5 +497,9 @@ export const routes: Routes = [
     path: "errors",
     loadComponent: () => import("./fixtures/errors.js").then((module) => module.ErrorFixture),
   },
+  {
+    path: "carousel",
+    loadComponent: () => import("./fixtures/carousel.js").then((module) => module.CarouselFixture),
+  },
   { path: "", pathMatch: "full", redirectTo: "core" },
 ];

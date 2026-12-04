@@ -19,6 +19,10 @@ const reflectedAttributes = new Map([
 export const directButtonParts = new Set([
   "OrigamiCalendarNext",
   "OrigamiCalendarPrevious",
+  "OrigamiCarouselNext",
+  "OrigamiCarouselPickerItem",
+  "OrigamiCarouselPrevious",
+  "OrigamiCarouselRotation",
   "OrigamiCheckbox",
   "OrigamiCollapsibleTrigger",
   "OrigamiComboboxChipRemove",

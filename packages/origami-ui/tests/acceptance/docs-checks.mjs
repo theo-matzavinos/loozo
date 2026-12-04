@@ -87,6 +87,7 @@ for (const directory of [
   "navigation-menu/src",
   "color/src",
   "splitter/src",
+  "carousel/src",
 ]) {
   await collect(directory);
 }
@@ -211,6 +212,12 @@ const directiveDefaults = {
   "OrigamiNavigationMenuTrigger.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiNavigationMenuTrigger.focusableWhenDisabled": ["false", /\bfalse\b/i],
   "OrigamiNavigationMenuPanel.id": ["opaque generated hosted ID", /generat/i],
+  "OrigamiCarousel.value": ["null", /\bnull\b/i],
+  "OrigamiCarousel.loop": ["false", /\bfalse\b/i],
+  "OrigamiCarousel.rotationInterval": ["null", /\bnull\b/i],
+  "OrigamiCarousel.roleDescription": ["carousel", /"carousel"/],
+  "OrigamiCarousel.slideRoleDescription": ["slide", /"slide"/],
+  "OrigamiCarouselViewport.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldLabel.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldControl.id": ["opaque generated hosted ID", /generat/i],
   "OrigamiFieldDescription.id": ["opaque generated hosted ID", /generat/i],

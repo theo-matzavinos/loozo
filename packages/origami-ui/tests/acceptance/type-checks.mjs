@@ -161,6 +161,7 @@ import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOp
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
 import { OrigamiNavigationMenuOptions, OrigamiNavigationMenuItemOptions, OrigamiNavigationMenuTriggerOptions, OrigamiNavigationMenuPanelOptions, type OrigamiNavigationMenuState } from '@loozo/origami-ui/navigation-menu';
 import { OrigamiColor, OrigamiColorAreaOptions, OrigamiColorAreaSliderOptions, OrigamiColorPickerOptions, OrigamiColorSliderOptions, type OrigamiColorAreaState, type OrigamiColorChannel, type OrigamiColorPickerState, type OrigamiColorSliderState, type OrigamiColorSpace, type OrigamiColorValueText } from '@loozo/origami-ui/color';
+import { OrigamiCarouselOptions, OrigamiCarouselSlideOptions, OrigamiCarouselPickerItemOptions, type OrigamiCarouselState } from '@loozo/origami-ui/carousel';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
 import type { OrigamiPopoverSide, OrigamiPopoverAlign } from '@loozo/origami-ui/popover';
@@ -1179,6 +1180,30 @@ declare const navigationMenuState: OrigamiNavigationMenuState;
 navigationMenuState.value.set(null);
 const navigationMenuValue: string | null = navigationMenuState.value();
 void navigationMenuValue;
+// Positive: whole Carousel factories, with a plain writable value and plain signals.
+OrigamiCarouselOptions.provideFactory(() => ({value: signal<string | null>(null), loop: signal(false), rotationInterval: signal<number | null>(null), roleDescription: signal('carousel'), slideRoleDescription: signal('slide')}));
+OrigamiCarouselOptions.provideFactory(() => ({value: model<string | null>('a'), loop: computed(() => true), rotationInterval: computed(() => 5000), roleDescription: computed(() => 'Karussell'), slideRoleDescription: computed(() => 'Folie')}));
+OrigamiCarouselSlideOptions.provideFactory(() => ({value: computed(() => 'a')}));
+OrigamiCarouselPickerItemOptions.provideFactory(() => ({value: signal('a')}));
+// @ts-expect-error a Carousel factory must supply slideRoleDescription [TS2741]
+OrigamiCarouselOptions.provideFactory(() => ({value: signal<string | null>(null), loop: signal(false), rotationInterval: signal<number | null>(null), roleDescription: signal('carousel')}));
+// @ts-expect-error Carousel value is writable: the controls and a swipe write it [TS2739]
+OrigamiCarouselOptions.provideFactory(() => ({value: computed<string | null>(() => null), loop: signal(false), rotationInterval: signal<number | null>(null), roleDescription: signal('carousel'), slideRoleDescription: signal('slide')}));
+// @ts-expect-error a Carousel rotationInterval is a number or null [TS2322]
+OrigamiCarouselOptions.provideFactory(() => ({value: signal<string | null>(null), loop: signal(false), rotationInterval: signal('5000'), roleDescription: signal('carousel'), slideRoleDescription: signal('slide')}));
+// @ts-expect-error a Carousel Slide value is a string [TS2322]
+OrigamiCarouselSlideOptions.provideFactory(() => ({value: signal(1)}));
+// @ts-expect-error a Carousel picker item value is a string [TS2322]
+OrigamiCarouselPickerItemOptions.provideFactory(() => ({value: signal(1)}));
+declare const carouselState: OrigamiCarouselState;
+// @ts-expect-error Carousel State value is readonly [TS2339]
+carouselState.value.set(null);
+// @ts-expect-error Carousel State rotating is readonly [TS2339]
+carouselState.rotating.set(false);
+const carouselValue: string | null = carouselState.value();
+const carouselIndex: number = carouselState.index();
+void carouselValue;
+void carouselIndex;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1814,6 +1839,16 @@ abstract class AbstractColorSlider {
   abstract readonly orientation: Signal<'horizontal' | 'vertical'>;
   abstract readonly valueText: Signal<OrigamiColorValueText | undefined>;
 }
+abstract class AbstractCarousel {
+  abstract readonly value: WritableSignal<string | null>;
+  abstract readonly loop: Signal<boolean>;
+  abstract readonly rotationInterval: Signal<number | null>;
+  abstract readonly roleDescription: Signal<string>;
+  abstract readonly slideRoleDescription: Signal<string>;
+}
+abstract class AbstractCarouselSlide {
+  abstract readonly value: Signal<string>;
+}
 abstract class AbstractMeter {
   abstract readonly value: Signal<number>;
   abstract readonly min: Signal<number>;
@@ -1982,6 +2017,9 @@ export const providers: Provider[] = [
   OrigamiNavigationMenuPanelOptions.provideExisting(() => AbstractNavigationMenuPanel),
   OrigamiColorPickerOptions.provideExisting(() => AbstractColorPicker),
   OrigamiColorSliderOptions.provideExisting(() => AbstractColorSlider),
+  OrigamiCarouselOptions.provideExisting(() => AbstractCarousel),
+  OrigamiCarouselSlideOptions.provideExisting(() => AbstractCarouselSlide),
+  OrigamiCarouselPickerItemOptions.provideExisting(() => AbstractCarouselSlide),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
   OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
   OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
@@ -2139,6 +2177,28 @@ for (const [assertion, codes] of /** @type {[string, number[]][]} */ (navigation
     found[0].diagnostics.map((diagnostic) => diagnostic.code),
     codes,
     `NV1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
+  );
+}
+
+// CR1: each Carousel declaration negative fails with its intended diagnostic alone.
+const carouselNegatives = [
+  ["a Carousel factory must supply slideRoleDescription", [2741]],
+  ["Carousel value is writable: the controls and a swipe write it", [2739]],
+  ["a Carousel rotationInterval is a number or null", [2322]],
+  ["a Carousel Slide value is a string", [2322]],
+  ["a Carousel picker item value is a string", [2322]],
+  ["Carousel State value is readonly", [2339]],
+  ["Carousel State rotating is readonly", [2339]],
+];
+
+for (const [assertion, codes] of /** @type {[string, number[]][]} */ (carouselNegatives)) {
+  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
+
+  assert.equal(found.length, 1, `CR1's case "${assertion}" is missing or repeated`);
+  assert.deepEqual(
+    found[0].diagnostics.map((diagnostic) => diagnostic.code),
+    codes,
+    `CR1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
   );
 }
 
@@ -2799,6 +2859,16 @@ export class AppCitySearch {
   readonly flag = signal(true);
   valueOutput(value: string | null): void { void value; }
   observeState(state: OrigamiNavigationMenuState, expanded: boolean, retained: boolean): void { void state; void expanded; void retained; }`,
+  },
+  carousel: {
+    imports: `import { OrigamiCarousel, OrigamiCarouselViewport, OrigamiCarouselSlide, OrigamiCarouselPrevious, OrigamiCarouselNext, OrigamiCarouselPicker, OrigamiCarouselPickerItem, OrigamiCarouselRotation, OrigamiCarouselState } from "@loozo/origami-ui/carousel";`,
+    directives:
+      "OrigamiCarousel, OrigamiCarouselViewport, OrigamiCarouselSlide, OrigamiCarouselPrevious, OrigamiCarouselNext, OrigamiCarouselPicker, OrigamiCarouselPickerItem, OrigamiCarouselRotation",
+    members: `
+  readonly slide = signal<string | null>(null);
+  readonly flag = signal(true);
+  valueOutput(value: string | null): void { void value; }
+  observeState(state: OrigamiCarouselState): void { void state; }`,
   },
   "password-field": {
     imports: `import { OrigamiPasswordField, OrigamiPasswordFieldInput, OrigamiPasswordFieldToggle, OrigamiPasswordFieldState } from "@loozo/origami-ui/password-field";`,
@@ -4841,6 +4911,31 @@ const templates = [
       code: 2322,
       span: "value",
       message: /Type 'boolean' is not assignable to type 'string'/,
+    },
+  },
+  {
+    name: "carousel-positive",
+    family: "carousel",
+    template: `<section ogCarousel #c="ogCarousel" aria-label="Products" [(value)]="slide" loop rotationInterval="5000" roleDescription="Karussell" (valueChange)="valueOutput($event)"><button ogCarouselRotation (click)="observeState(c.state)">Stop</button><div ogCarouselViewport id="track"><div ogCarouselSlide value="a"></div><div ogCarouselSlide [value]="'b'"></div></div><button ogCarouselPrevious>Previous</button><button ogCarouselNext>Next</button><div ogCarouselPicker><button ogCarouselPickerItem value="a"></button></div></section><section ogCarousel [rotationInterval]="null" [loop]="false"></section>`,
+  },
+  {
+    name: "carousel-boolean-value",
+    family: "carousel",
+    template: `<section ogCarousel [value]="flag()"></section>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'boolean' is not assignable to type 'string'/,
+    },
+  },
+  {
+    name: "carousel-slide-value-missing",
+    family: "carousel",
+    template: `<section ogCarousel><div ogCarouselViewport><div ogCarouselSlide></div></div></section>`,
+    expected: {
+      code: -998008,
+      span: "div",
+      message: /Required input 'value' from directive OrigamiCarouselSlide must be specified/,
     },
   },
   {

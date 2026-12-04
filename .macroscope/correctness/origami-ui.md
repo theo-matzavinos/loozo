@@ -31,6 +31,9 @@ Consumers use an Origami directive either directly in their template or through 
 - an `ogColorPicker` or `ogColorArea` co-applied with another Origami part that writes `data-disabled`, such as an `ogField`; the Field's marker follows its own bound field and whichever writes last wins, so the picker or area goes inside the Field, and this is unsupported by design
 - an `ogColorArea` co-applied with a slider root (`ogSlider` or `ogSliderMultiple`); their `value` models differ and both write `data-dragging`, and this is unsupported by design
 - an `ogColorArea` sharing a pointer surface with another one, nested inside it, around it or on its element (another area, or a slider Track such as an `ogColorSlider`'s); a press there reaches both, and this is unsupported by design
+- an `ogCarouselSlide` co-applied with another Origami part that writes `inert` on the same element, a Popover-family Content such as `ogPopoverContent`, `ogTooltipContent` or `ogHoverCardContent` (directly or through a composing part such as `ogMenuContent`) or an `ogNavigationMenuPanel`; both write the element's `inert` and whichever writes last wins, and this is unsupported by design
+- an `ogCarousel` co-applied with another Origami part that takes a `value` input or binds `role`, such as its own `ogCarouselSlide` or `ogCarouselPickerItem` (a nested carousel), an `ogTabsPanel` or an `ogTreeItem`; Angular binds one `value` attribute to both and one `role` wins, so the carousel goes inside the part's element, and this is unsupported by design
+- an `ogCarouselViewport` co-applied with another Origami part that writes the element's `id` or `tabindex`, such as an `ogTabsPanel`; each binds its own generated `id`, so one part's `aria-controls` names no element and their tab stops disagree, so the viewport goes inside the part's element, and this is unsupported by design
 
 Other Origami directives co-applied to one element are in scope.
 
