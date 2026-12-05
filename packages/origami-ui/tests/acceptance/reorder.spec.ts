@@ -2268,7 +2268,7 @@ test("DN8 a release counts a clipping ancestor only on the axes it clips: past a
   );
 });
 
-test("DN8 a pane clips a positioned list only when it's on the list's containing-block chain: a fixed or absolute list escapes it, a transformed or positioned pane clips it", async ({
+test("DN8 a pane clips a positioned list only when it's on the list's containing-block chain: a fixed or absolute list escapes it, as from a query container, a transformed or positioned pane clips it", async ({
   page,
 }, info) => {
   await fixture(page, "reorder", info);
@@ -2322,6 +2322,11 @@ test("DN8 a pane clips a positioned list only when it's on the list's containing
   let id = await release();
   await expect(out(page, "clip-status")).toHaveText(`Moved ${id} to position 3 of 12.`);
 
+  // A query container applies no layout containment, so it doesn't hold the fixed list.
+  await place("fixed", { containerType: "inline-size" }, origin);
+  id = await release();
+  await expect(out(page, "clip-status")).toHaveText(`Moved ${id} to position 3 of 12.`);
+
   await place("fixed", { transform: "translate(0)" }, { x: 0, y: 0 });
   id = await release();
   await expect(out(page, "clip-status")).toHaveText(`${id} returned to position 1 of 12.`);
@@ -2333,6 +2338,49 @@ test("DN8 a pane clips a positioned list only when it's on the list's containing
   await place("absolute", { position: "relative" }, { x: 0, y: 0 });
   id = await release();
   await expect(out(page, "clip-status")).toHaveText(`${id} returned to position 1 of 12.`);
+});
+
+test("DN8 a viewport-fixed list that doesn't scroll leaves the page still at the viewport's edge", async ({
+  page,
+}, info) => {
+  await fixture(page, "reorder", info);
+
+  // The list's scroller, fixed with rows past the viewport's bottom, inside a pane that doesn't hold it.
+  const height = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('[data-testid="clip-scroller"]')!;
+
+    Object.assign(scroller.style, {
+      position: "fixed",
+      insetInlineStart: "0px",
+      insetBlockStart: `${innerHeight - 150}px`,
+      blockSize: "auto",
+      overflow: "visible",
+      background: "Canvas",
+    });
+    scrollTo(0, 0);
+
+    return innerHeight;
+  });
+
+  expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeGreaterThan(
+    height + 200,
+  );
+
+  const start = await centre(out(page, "clip-01-grip"));
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y + 10);
+  await expect(out(page, "clip-status")).toHaveText("Picked up clip-01, position 1 of 12.");
+  await page.mouse.move(start.x, height - 10);
+  await expect(out(page, "clip-status")).not.toHaveText("Picked up clip-01, position 1 of 12.");
+  expect(await framesRequestedWithin(page, 500)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(out(page, "clip-value")).toHaveText(
+    "clip-01,clip-02,clip-03,clip-04,clip-05,clip-06,clip-07,clip-08,clip-09,clip-10,clip-11,clip-12",
+  );
 });
 
 test("DN8 a page whose overflow is locked during a drag stops auto-scrolling from the next frame", async ({

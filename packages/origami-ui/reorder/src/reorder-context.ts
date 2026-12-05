@@ -78,11 +78,12 @@ interface ClippingBox {
 /**
  * Whether `style` makes its element the containing block of `position: fixed` descendants: a
  * transform, perspective, filter, layout or paint containment, or a `will-change` of one of them
- * (CSS Transforms 2, Filter Effects 1 and 2, CSS Containment 2 and 3, CSS Will Change 1).
+ * (CSS Transforms 2, Filter Effects 1 and 2, CSS Containment 2, CSS Will Change 1). A query
+ * container (`container-type`) applies only style and size containment, so it doesn't
+ * (CSS Conditional 5).
  */
 function holdsFixed(style: CSSStyleDeclaration): boolean {
   const isSet = (value: string) => value !== "" && value !== "none";
-  const isContainer = style.containerType !== "" && style.containerType !== "normal";
 
   return (
     isSet(style.transform) ||
@@ -94,7 +95,6 @@ function holdsFixed(style: CSSStyleDeclaration): boolean {
     isSet(style.backdropFilter) ||
     /\b(layout|paint|strict|content)\b/.test(style.contain) ||
     (style.contentVisibility !== "" && style.contentVisibility !== "visible") ||
-    isContainer ||
     /\b(transform|translate|rotate|scale|perspective|filter|contain)\b/.test(style.willChange)
   );
 }
@@ -1025,7 +1025,8 @@ export class ReorderContext {
    * The box an activated drag auto-scrolls: the root if it scrolls vertically, else its nearest
    * ancestor below `<body>` on its containing-block chain (see `containingAncestors`) that does,
    * else `<body>` if it's on that chain and scrolls itself (its overflow doesn't propagate to the
-   * viewport), else the document's scroller.
+   * viewport), else the document's scroller. None when the chain leaves the document through a
+   * `position: fixed` box with no ancestor holding it: scrolling the page wouldn't move the list.
    */
   #scroller(): Element | null {
     const document = this.#element.ownerDocument;
@@ -1035,18 +1036,27 @@ export class ReorderContext {
       return this.#element;
     }
 
-    let box: Element | null = null;
+    let box: Element = this.#element;
+    let isEscaped = true;
 
     for (const ancestor of containingAncestors(this.#element)) {
       box = ancestor.box;
 
       if (box === page || box === document.body || box === document.documentElement) {
+        isEscaped = false;
         break;
       }
 
       if (scrollsVertically(box)) {
         return box;
       }
+    }
+
+    // A chain that ends below `<body>` ends at a fixed box no ancestor holds (the viewport is its
+    // containing block) or an absolute one under the initial containing block, which the page
+    // scroller moves.
+    if (isEscaped && getComputedStyle(box).position === "fixed") {
+      return null;
     }
 
     // The body scrolls itself only while its overflow doesn't propagate: a root `visible` on both
