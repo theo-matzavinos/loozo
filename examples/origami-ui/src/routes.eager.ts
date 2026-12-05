@@ -448,6 +448,16 @@ export const routes: Routes = [
       import("./fixtures/color-area.js").then((module) => module.ColorAreaFixture),
   },
   {
+    path: "color-field",
+    loadComponent: () =>
+      import("./fixtures/color-field.js").then((module) => module.ColorFieldFixture),
+  },
+  {
+    path: "color-field-split",
+    loadComponent: () =>
+      import("./fixtures/color-field-split.js").then((module) => module.ColorFieldSplitFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field.js").then((module) => module.PasswordFieldFixture),

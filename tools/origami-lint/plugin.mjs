@@ -41,7 +41,6 @@ export const directButtonParts = new Set([
   "OrigamiPaginationPrevious",
   "OrigamiPasswordFieldToggle",
   "OrigamiPopoverTrigger",
-  "OrigamiRadioGroupItem",
   "OrigamiRatingItem",
   "OrigamiReorderGrip",
   "OrigamiReorderMove",
@@ -55,6 +54,7 @@ export const directButtonParts = new Set([
   "OrigamiToggle",
   "OrigamiToolbarItem",
   "OrigamiTreeItemToggle",
+  "ɵOrigamiRadioGroupItemRoot",
 ]);
 
 // Directives that reach OrigamiButton through another Button part: the composed part on that path,
@@ -121,6 +121,20 @@ export const indirectButtonParts = new Map([
     {
       through: "OrigamiPopoverTrigger",
       fix: "Add this condition to OrigamiSelectTriggerOptions.disabled, which feeds its opening guard and the OrigamiPopoverTriggerOptions it provides.",
+    },
+  ],
+  [
+    "OrigamiRadioGroupItem",
+    {
+      through: "ɵOrigamiRadioGroupItemRoot",
+      fix: "Add this condition to OrigamiRadioGroupItemOptions.disabled, which the shared item root combines with the root's disabled for its activation, its roving registration and the OrigamiButtonOptions it provides.",
+    },
+  ],
+  [
+    "OrigamiColorSwatchItem",
+    {
+      through: "ɵOrigamiRadioGroupItemRoot",
+      fix: "Add this condition to OrigamiColorSwatchItemOptions.disabled, which feeds the OrigamiRadioGroupItemOptions the swatch provides; the shared item root combines it with the group's disabled for its activation, its roving registration and the OrigamiButtonOptions it provides.",
     },
   ],
   [

@@ -4,10 +4,15 @@ import {
   OrigamiColorArea,
   OrigamiColorAreaSlider,
   OrigamiColorAreaThumb,
+  OrigamiColorField,
+  OrigamiColorFieldInput,
   OrigamiColorPicker,
   OrigamiColorSlider,
   OrigamiColorSliderThumb,
   OrigamiColorSliderTrack,
+  OrigamiColorSwatch,
+  OrigamiColorSwatchGroup,
+  OrigamiColorSwatchItem,
 } from "@loozo/origami-ui/color";
 
 @Component({
@@ -16,10 +21,15 @@ import {
     OrigamiColorArea,
     OrigamiColorAreaSlider,
     OrigamiColorAreaThumb,
+    OrigamiColorField,
+    OrigamiColorFieldInput,
     OrigamiColorPicker,
     OrigamiColorSlider,
     OrigamiColorSliderTrack,
     OrigamiColorSliderThumb,
+    OrigamiColorSwatch,
+    OrigamiColorSwatchGroup,
+    OrigamiColorSwatchItem,
   ],
   template: `
     <div ogColorPicker [(value)]="color" aria-label="Accent">
@@ -36,10 +46,23 @@ import {
           </div>
         </div>
       }
+      <div ogColorField>
+        <input ogColorFieldInput aria-label="Hex" />
+      </div>
+      <div ogColorSwatchGroup aria-label="Presets">
+        @for (preset of presets; track preset.name) {
+          <button ogColorSwatchItem [color]="preset.color" [attr.aria-label]="preset.name"></button>
+        }
+      </div>
     </div>
+    <span ogColorSwatch [color]="color()" aria-label="Current colour"></span>
   `,
 })
 export class Workload {
   protected readonly channels = ["hue", "alpha"] as const;
+  protected readonly presets = [
+    { name: "Rose", color: "#e11d48" },
+    { name: "Blue", color: "#2563eb" },
+  ];
   readonly color = signal<OrigamiColor | null>(OrigamiColor.hsb(210, 70, 40));
 }

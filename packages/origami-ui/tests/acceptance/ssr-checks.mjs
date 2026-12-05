@@ -33,6 +33,7 @@ const fixtures = [
   "color-deferred",
   "splitter-deferred",
   "color-area-deferred",
+  "color-field-deferred",
   "reorder-deferred",
 ];
 const configuration = readConfiguration(path.resolve(".scratch/consumer/tsconfig.app.json"));
@@ -1094,6 +1095,102 @@ for (const [hydration, providers, component, selector] of colorAreaHydrations) {
 
   console.log(
     `CP25 ${hydration}: the area and both axis sliders render on the server with their position and tab stops; the server-only readonly reaches both sliders; a factory's value text renders; zero ErrorHandler calls.`,
+  );
+}
+
+const { ColorFieldFixture } = await fixture("color-field");
+const { ColorFieldDeferred } = await fixture("color-field-deferred");
+const colorFieldHydrations = [
+  [
+    "eager",
+    () => [provideClientHydration(withNoIncrementalHydration(), withEventReplay())],
+    ColorFieldFixture,
+    "acceptance-color-field-fixture",
+  ],
+  [
+    "incremental",
+    () => [provideClientHydration()],
+    ColorFieldDeferred,
+    "acceptance-color-field-deferred",
+  ],
+];
+
+for (const [hydration, providers, component, selector] of colorFieldHydrations) {
+  const page = await render(component, selector, [], providers);
+
+  assert.deepEqual(page.errors, [], `CP39 ${hydration}: no ErrorHandler call`);
+
+  for (const [testId, value] of [
+    ["field-input", "#1f4266ff"],
+    ["nullable-input", ""],
+    ["alpha-input", "#3366ff80"],
+    ["picker-input", "hsl(210 54% 26%)"],
+    ["composer-input", "hsl(0 100% 50%)"],
+    ["theme-input", ""],
+  ]) {
+    const input = attributesOf(page.html, testId);
+
+    assert.equal(input.get("type"), "text", `CP39 ${hydration}: ${testId} type`);
+    assert.equal(input.get("value"), value, `CP39 ${hydration}: ${testId} text`);
+    assert.equal(input.has("aria-invalid"), false, `CP39 ${hydration}: ${testId} valid`);
+  }
+
+  const field = attributesOf(page.html, "field-input");
+
+  assert.match(field.get("id") ?? "", /^og-color-field-input-/, `CP39 ${hydration}: generated ID`);
+  assert.equal(field.get("aria-required"), "true", `CP39 ${hydration}: required`);
+  assert.equal(field.get("aria-describedby"), "field-description", `CP39 ${hydration}`);
+  assert.equal(attributesOf(page.html, "composer-input").get("id"), "composer-input");
+
+  for (const [testId, checked, tabIndex, color] of [
+    ["swatch-rose", "false", "-1", "rgb(225 29 72)"],
+    ["swatch-red", "true", "0", "rgb(255 0 0)"],
+    ["swatch-pure", "false", "-1", "rgb(255 0 0)"],
+    ["swatch-blue", "false", "-1", "rgb(37 99 235)"],
+    ["picker-rose", "false", "0", "rgb(225 29 72)"],
+    ["theme-rose", "false", "0", "rgb(225 29 72)"],
+    ["theme-blue", "false", "-1", "rgb(37 99 235)"],
+  ]) {
+    const swatch = attributesOf(page.html, testId);
+
+    assert.equal(swatch.get("role"), "radio", `CP51 ${hydration}: ${testId} role`);
+    assert.equal(swatch.get("aria-checked"), checked, `CP51 ${hydration}: ${testId} checked`);
+    assert.equal(swatch.get("tabindex"), tabIndex, `CP51 ${hydration}: ${testId} tab stop`);
+    assert.match(swatch.get("style") ?? "", new RegExp(`--og-color: ${RegExp.escape(color)}`));
+  }
+
+  assert.equal(attributesOf(page.html, "swatch-grey").has("disabled"), true, "CP51: Grey");
+
+  for (const [testId, color] of [
+    ["preview-field", "rgb(31 66 102)"],
+    ["preview-null", "initial"],
+    ["theme-preview", "initial"],
+  ]) {
+    const preview = attributesOf(page.html, testId);
+
+    assert.equal(preview.get("role"), "img", `CP51 ${hydration}: ${testId} role`);
+    assert.match(preview.get("style") ?? "", new RegExp(`--og-color: ${RegExp.escape(color)}`));
+  }
+
+  for (const [testId, slider, text, stops] of [
+    ["theme-hue", "theme-hue-slider", "0°", /--og-color-slider-stops: hsl\(0 100% 50%\), /],
+    [
+      "theme-brightness",
+      "theme-brightness-slider",
+      "0%",
+      /--og-color-slider-stops: rgb\(0 0 0\), rgb\(255 255 255\)/,
+    ],
+  ]) {
+    const thumb = attributesOf(page.html, testId);
+
+    assert.equal(thumb.get("role"), "slider", `CP62 ${hydration}: ${testId} role`);
+    assert.equal(thumb.get("aria-valuenow"), "0", `CP62 ${hydration}: ${testId} value`);
+    assert.equal(thumb.get("aria-valuetext"), text, `CP62 ${hydration}: ${testId} value text`);
+    assert.match(attributesOf(page.html, slider).get("style") ?? "", stops, `CP62 ${hydration}`);
+  }
+
+  console.log(
+    `CP39, CP51, CP62 ${hydration}: field Inputs render their text in their format, their IDs and Field ARIA; swatches their check, tab stop and colour; previews their colour or initial; the theme's sliders their value and gradient; zero ErrorHandler calls.`,
   );
 }
 

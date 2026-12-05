@@ -486,6 +486,16 @@ export const routes: Routes = [
       import("./fixtures/color-area-deferred.js").then((module) => module.ColorAreaDeferred),
   },
   {
+    path: "color-field",
+    loadComponent: () =>
+      import("./fixtures/color-field-deferred.js").then((module) => module.ColorFieldDeferred),
+  },
+  {
+    path: "color-field-split",
+    loadComponent: () =>
+      import("./fixtures/color-field-split.js").then((module) => module.ColorFieldSplitFixture),
+  },
+  {
     path: "password-field",
     loadComponent: () =>
       import("./fixtures/password-field-deferred.js").then(
