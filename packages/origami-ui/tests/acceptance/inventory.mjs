@@ -531,6 +531,22 @@ export const inventory = {
     "OrigamiCarouselPickerItemOptions",
     "OrigamiCarouselRotation",
   ],
+  reorder: [
+    "OrigamiReorderList",
+    "OrigamiReorderListOptions",
+    "OrigamiReorderListState",
+    "OrigamiReorderItem",
+    "OrigamiReorderItemOptions",
+    "OrigamiReorderGrip",
+    "OrigamiReorderInstructions",
+    "OrigamiReorderStatus",
+    "OrigamiReorderMove",
+    "OrigamiReorderMoveOptions",
+    "OrigamiReorderDirection",
+    "OrigamiReorderMessages",
+    "OrigamiReorderMessageEvent",
+    "OrigamiReorderCancelEvent",
+  ],
 };
 
 export const typeOnly = new Set([
@@ -548,6 +564,10 @@ export const typeOnly = new Set([
   "OrigamiSplitterLayout",
   "OrigamiSplitterOrientation",
   "OrigamiSplitterHandlePrimary",
+  "OrigamiReorderMessages",
+  "OrigamiReorderMessageEvent",
+  "OrigamiReorderCancelEvent",
+  "OrigamiReorderDirection",
   "OrigamiToggleGroupOrientation",
   "OrigamiToolbarOrientation",
   "OrigamiTooltipSide",

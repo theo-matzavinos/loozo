@@ -88,6 +88,7 @@ for (const directory of [
   "color/src",
   "splitter/src",
   "carousel/src",
+  "reorder/src",
 ]) {
   await collect(directory);
 }
@@ -453,6 +454,14 @@ const directiveDefaults = {
   "OrigamiSplitterPanel.collapsedSize": ["0", /\b0\b/],
   "OrigamiSplitterHandle.primary": ["before", /\bbefore\b/i],
   "OrigamiSplitterHandle.disabled": ["false", /\bfalse\b/i],
+  "OrigamiReorderList.value": ["empty", /empty|\[\]/i],
+  "OrigamiReorderList.disabled": ["false", /\bfalse\b/i],
+  "OrigamiReorderList.messages": ["English messages", /English/i],
+  "OrigamiReorderItem.value": ["required", /required/i],
+  "OrigamiReorderItem.label": ["null", /\bnull\b/i],
+  "OrigamiReorderItem.disabled": ["false", /\bfalse\b/i],
+  "OrigamiReorderMove.direction": ["required", /required/i],
+  "OrigamiReorderInstructions.id": ["generated ID", /generat|unique/i],
   "OrigamiQueryField.query": ["empty string", /""|empty/i],
   "OrigamiQueryField.analysis": ["null", /\bnull\b/i],
   "OrigamiQueryField.disabled": ["false", /\bfalse\b/i],

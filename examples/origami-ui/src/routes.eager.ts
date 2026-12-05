@@ -419,6 +419,20 @@ export const routes: Routes = [
     loadComponent: () => import("./fixtures/splitter.js").then((module) => module.SplitterFixture),
   },
   {
+    path: "reorder-composer",
+    loadComponent: () =>
+      import("./fixtures/reorder-composer.js").then((module) => module.ReorderComposerFixture),
+  },
+  {
+    path: "reorder-split",
+    loadComponent: () =>
+      import("./fixtures/reorder-split.js").then((module) => module.ReorderSplitFixture),
+  },
+  {
+    path: "reorder",
+    loadComponent: () => import("./fixtures/reorder.js").then((module) => module.ReorderFixture),
+  },
+  {
     path: "splitter-split",
     loadComponent: () =>
       import("./fixtures/splitter-split.js").then((module) => module.SplitterSplitFixture),

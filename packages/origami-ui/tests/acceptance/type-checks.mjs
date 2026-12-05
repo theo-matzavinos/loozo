@@ -156,6 +156,7 @@ import { OrigamiSortOptions, OrigamiSortHeaderOptions, type OrigamiSortState, ty
 import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@loozo/origami-ui/password-field';
 import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
 import { OrigamiSplitterOptions, OrigamiSplitterPanelOptions, OrigamiSplitterHandleOptions, type OrigamiSplitterState, type OrigamiSplitterPanelState, type OrigamiSplitterLayout, type OrigamiSplitterOrientation, type OrigamiSplitterHandlePrimary } from '@loozo/origami-ui/splitter';
+import { OrigamiReorderListOptions, OrigamiReorderItemOptions, OrigamiReorderMoveOptions, type OrigamiReorderDirection, type OrigamiReorderListState, type OrigamiReorderMessages, type OrigamiReorderMessageEvent, type OrigamiReorderCancelEvent } from '@loozo/origami-ui/reorder';
 import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
@@ -1021,6 +1022,51 @@ void splitterDragging;
 void splitterCommits;
 void splitterPanelSize;
 void splitterPanelCollapsed;
+// Positive: whole Reorder list factories; values are strings, numbers or booleans.
+declare const reorderMessages: OrigamiReorderMessages;
+OrigamiReorderListOptions.provideFactory(() => ({value: signal<readonly string[]>([]), disabled: signal(false), messages: signal(reorderMessages)}));
+OrigamiReorderListOptions.provideFactory(() => ({value: model<readonly number[]>([1, 2]), disabled: computed(() => false), messages: computed(() => reorderMessages)}));
+OrigamiReorderItemOptions.provideFactory(() => ({value: signal(true), label: signal<string | null>(null), disabled: signal(false)}));
+OrigamiReorderMoveOptions.provideFactory(() => ({direction: signal<OrigamiReorderDirection>('last')}));
+// @ts-expect-error a Move direction is up, down, first or last [TS2322]
+OrigamiReorderMoveOptions.provideFactory(() => ({direction: signal<'sideways'>('sideways')}));
+const reorderTranslated: OrigamiReorderMessages = {
+  instructions: 'Πατήστε Space για να το πιάσετε.',
+  grabbed: (event: OrigamiReorderMessageEvent) => event.label + ' ' + event.position + '/' + event.total,
+  moved: ({label, position}) => label + ' ' + position,
+  dropped: ({label, from, position}) => label + ' ' + from + '→' + position,
+  canceled: (event: OrigamiReorderCancelEvent) => event.label + ' ' + event.reason,
+};
+void reorderTranslated;
+// @ts-expect-error a Reorder list value is writable: moves write it [TS2739]
+OrigamiReorderListOptions.provideFactory(() => ({value: computed<readonly string[]>(() => []), disabled: signal(false), messages: signal(reorderMessages)}));
+// @ts-expect-error a Reorder list value holds strings, numbers or booleans [TS2322]
+OrigamiReorderListOptions.provideFactory(() => ({value: signal<readonly {id: string}[]>([]), disabled: signal(false), messages: signal(reorderMessages)}));
+// @ts-expect-error a Reorder list factory must supply messages [TS2741]
+OrigamiReorderListOptions.provideFactory(() => ({value: signal<readonly string[]>([]), disabled: signal(false)}));
+// @ts-expect-error an item label is a string or null, not undefined [TS2322]
+OrigamiReorderItemOptions.provideFactory(() => ({value: signal('a'), label: signal<string | undefined>(undefined), disabled: signal(false)}));
+// @ts-expect-error messages are replaced whole: every formatter is required [TS2741]
+const reorderPartial: OrigamiReorderMessages = {instructions: '', grabbed: () => '', moved: () => '', dropped: () => ''};
+void reorderPartial;
+// @ts-expect-error a cancel's reason is user or changed [TS2367]
+const reorderReason = (event: OrigamiReorderCancelEvent): boolean => event.reason === 'timeout';
+void reorderReason;
+declare const reorderState: OrigamiReorderListState<number>;
+// @ts-expect-error Reorder list State value is readonly [TS2339]
+reorderState.value.set([]);
+// @ts-expect-error Reorder list State active is readonly [TS2339]
+reorderState.active.set(null);
+// @ts-expect-error Reorder list State status is readonly [TS2339]
+reorderState.status.set('');
+const reorderValue: readonly number[] = reorderState.value();
+const reorderActive: number | null = reorderState.active();
+const reorderStatus: string = reorderState.status();
+const reorderDisabled: boolean = reorderState.disabled();
+void reorderValue;
+void reorderActive;
+void reorderStatus;
+void reorderDisabled;
 // Positive: whole Tree factories with plain and computed policy; values are strings.
 OrigamiTreeSingleOptions.provideFactory(() => ({value: signal<string | null>(null), expanded: signal<readonly string[]>([]), disabled: signal(false)}));
 OrigamiTreeMultipleOptions.provideFactory(() => ({value: model<readonly string[]>([]), expanded: signal<readonly string[]>(['a']), disabled: computed(() => false)}));
@@ -1778,6 +1824,19 @@ abstract class AbstractSplitterHandle {
   abstract readonly primary: Signal<OrigamiSplitterHandlePrimary>;
   abstract readonly disabled: Signal<boolean>;
 }
+abstract class AbstractReorderList {
+  abstract readonly value: WritableSignal<readonly string[]>;
+  abstract readonly disabled: Signal<boolean>;
+  abstract readonly messages: Signal<OrigamiReorderMessages>;
+}
+abstract class AbstractReorderMove {
+  abstract readonly direction: Signal<OrigamiReorderDirection>;
+}
+abstract class AbstractReorderItem {
+  abstract readonly value: Signal<number>;
+  abstract readonly label: Signal<string | null>;
+  abstract readonly disabled: Signal<boolean>;
+}
 abstract class AbstractHoverCard {
   abstract readonly open: WritableSignal<boolean>;
   abstract readonly disabled: Signal<boolean>;
@@ -2005,6 +2064,9 @@ export const providers: Provider[] = [
   OrigamiSplitterOptions.provideExisting(() => AbstractSplitter),
   OrigamiSplitterPanelOptions.provideExisting(() => AbstractSplitterPanel),
   OrigamiSplitterHandleOptions.provideExisting(() => AbstractSplitterHandle),
+  OrigamiReorderListOptions.provideExisting(() => AbstractReorderList),
+  OrigamiReorderItemOptions.provideExisting(() => AbstractReorderItem),
+  OrigamiReorderMoveOptions.provideExisting(() => AbstractReorderMove),
   OrigamiHoverCardOptions.provideExisting(() => AbstractHoverCard),
   OrigamiTreeSingleOptions.provideExisting(() => AbstractTreeSingle),
   OrigamiTreeMultipleOptions.provideExisting(() => AbstractTreeMultiple),
@@ -2908,6 +2970,51 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   committed(layout: OrigamiSplitterLayout): void { void layout; }
   wrongOutput(layout: number): void { void layout; }
   observeState(state: OrigamiSplitterState, panel: OrigamiSplitterPanelState): void { void state; void panel; }`,
+  },
+  reorder: {
+    imports: `import { FormField, form, minLength } from "@angular/forms/signals";
+import { OrigamiReorderList, OrigamiReorderItem, OrigamiReorderGrip, OrigamiReorderInstructions, OrigamiReorderMove, OrigamiReorderStatus, OrigamiReorderListState, type OrigamiReorderDirection, type OrigamiReorderMessages } from "@loozo/origami-ui/reorder";`,
+    directives:
+      "FormField, OrigamiReorderList, OrigamiReorderItem, OrigamiReorderGrip, OrigamiReorderInstructions, OrigamiReorderMove, OrigamiReorderStatus",
+    members: `
+  readonly ids = signal<readonly string[]>([]);
+  readonly flags = signal<readonly boolean[]>([true, false]);
+  readonly text = signal("a");
+  readonly maybe = signal<string | undefined>("a");
+  readonly record = signal({ id: "a" });
+  readonly direction = signal<OrigamiReorderDirection>("down");
+  readonly messages: OrigamiReorderMessages = { instructions: "", grabbed: () => "", moved: () => "", dropped: () => "", canceled: () => "" };
+  readonly model = signal<{ ids: string[]; frozen: readonly string[]; counts: number[]; name: string; rows: { id: string }[] }>({ ids: [], frozen: [], counts: [], name: "", rows: [] });
+  readonly form = form(this.model, (path) => { minLength(path.ids, 1); });
+  touched(): void {}
+  idsOutput(value: readonly string[]): void { void value; }
+  countsOutput(value: readonly number[]): void { void value; }
+  activeOutput(value: number | null): void { void value; }
+  wrongOutput(value: string[]): void { void value; }
+  observeState(state: OrigamiReorderListState): void { void state; }`,
+  },
+  "reorder-own-model": {
+    imports: `import { booleanAttribute, inject, input, model } from "@angular/core";
+import { FormField, form, type FormValueControl } from "@angular/forms/signals";
+import { OrigamiReorderList, OrigamiReorderItem, OrigamiReorderListOptions } from "@loozo/origami-ui/reorder";
+@Component({
+  selector: "app-ticket-order",
+  hostDirectives: [{ directive: OrigamiReorderList, outputs: ["touch"] }],
+  providers: [OrigamiReorderListOptions.provideExisting(() => AppTicketOrder)],
+  template: "<ng-content />",
+})
+export class AppTicketOrder implements OrigamiReorderListOptions<string>, FormValueControl<readonly string[]> {
+  readonly value = model<readonly string[]>([]);
+  readonly disabled = input(false, { transform: booleanAttribute });
+  readonly #list = inject<OrigamiReorderList<string>>(OrigamiReorderList);
+  readonly messages = this.#list.messages;
+  focus(options?: FocusOptions): void { this.#list.focus(options); }
+}`,
+    directives: "FormField, AppTicketOrder, OrigamiReorderItem",
+    members: `
+  readonly model = signal<{ tickets: string[]; name: string }>({ tickets: [], name: "" });
+  readonly form = form(this.model);
+  touched(): void {}`,
   },
   "query-field": {
     imports: `import { OrigamiQueryField, OrigamiQueryFieldInput, OrigamiQueryFieldContent, OrigamiQueryFieldSuggestion, OrigamiQueryFieldMessage, OrigamiQueryFieldErrors, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion } from "@loozo/origami-ui/query-field";
@@ -5076,6 +5183,136 @@ const templates = [
       code: 2322,
       span: "primary",
       message: /"start"' is not assignable to type 'OrigamiSplitterHandlePrimary'/,
+    },
+  },
+  {
+    name: "reorder-positive",
+    family: "reorder",
+    template: `<div ogReorderList #list="ogReorderList" [(value)]="ids" (valueChange)="idsOutput($event)" (touch)="touched()" [messages]="messages" disabled (click)="list.focus({ preventScroll: true }); idsOutput(list.state.value()); observeState(list.state)"><ul>@for (id of list.state.value(); track id) {<li ogReorderItem #item="ogReorderItem" [value]="id" label="Row" [disabled]="false">{{ id }}<button ogReorderGrip #grip="ogReorderGrip" aria-label="Reorder"></button><button ogReorderMove="up" #up="ogReorderMove" aria-label="Up"></button><button [ogReorderMove]="direction()" aria-label="Down"></button></li>}</ul><p ogReorderInstructions #instructions="ogReorderInstructions" id="reorder-help"></p><p ogReorderInstructions [id]="text()"></p><div ogReorderStatus #status="ogReorderStatus"></div></div><div ogReorderList [formField]="form.ids" (touch)="touched()"><p ogReorderItem [value]="text()" [label]="null"></p></div><div ogReorderList [formField]="form.frozen"></div><div ogReorderList #counts="ogReorderList" [formField]="form.counts" (click)="countsOutput(counts.state.value()); activeOutput(counts.state.active())"><p ogReorderItem [value]="1" disabled></p></div><div ogReorderList [(value)]="flags"><p ogReorderItem [value]="true"></p></div>`,
+  },
+  {
+    name: "reorder-move-direction",
+    family: "reorder",
+    template: `<div ogReorderList><p ogReorderItem value="a"><button ogReorderMove="sideways"></button></p></div>`,
+    expected: {
+      code: 2322,
+      span: "ogReorderMove",
+      message: /"sideways"' is not assignable to type 'OrigamiReorderDirection'/,
+    },
+  },
+  {
+    name: "reorder-instructions-id",
+    family: "reorder",
+    template: `<div ogReorderList><p ogReorderInstructions [id]="1"></p></div>`,
+    expected: {
+      code: 2322,
+      span: "id",
+      message: /'number' is not assignable to type 'string'/,
+    },
+  },
+  {
+    name: "reorder-move-on-div",
+    family: "reorder",
+    template: `<div ogReorderList><p ogReorderItem value="a"><span [ogReorderMove]="direction()"></span></p></div>`,
+    expected: {
+      code: -998002,
+      span: `[ogReorderMove]="direction()"`,
+      message: /Can't bind to 'ogReorderMove' since it isn't a known property of 'span'/,
+    },
+  },
+  {
+    name: "reorder-item-value-missing",
+    family: "reorder",
+    template: `<div ogReorderList><p ogReorderItem>Row</p></div>`,
+    expected: {
+      code: -998008,
+      span: "p",
+      message: /Required input 'value' from directive OrigamiReorderItem must be specified/,
+    },
+  },
+  {
+    name: "reorder-item-value-undefined",
+    family: "reorder",
+    template: `<div ogReorderList><p ogReorderItem [value]="maybe()">Row</p></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /undefined.*not assignable to type 'string \| number \| boolean'/s,
+    },
+  },
+  {
+    name: "reorder-item-value-object",
+    family: "reorder",
+    template: `<div ogReorderList><p ogReorderItem [value]="record()">Row</p></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /'\{ id: string; \}' is not assignable to type 'string \| number \| boolean'/,
+    },
+  },
+  {
+    name: "reorder-form-scalar",
+    family: "reorder",
+    template: `<div ogReorderList [formField]="form.name"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'string' is not assignable to type 'readonly/,
+    },
+  },
+  {
+    name: "reorder-form-objects",
+    family: "reorder",
+    template: `<div ogReorderList [formField]="form.rows"></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /'\{ id: string; \}' is not assignable to type 'string \| number \| boolean'/,
+    },
+  },
+  {
+    name: "reorder-form-number-state",
+    family: "reorder",
+    template: `<div ogReorderList #counts="ogReorderList" [formField]="form.counts" (click)="idsOutput(counts.state.value())"></div>`,
+    expected: {
+      code: 2345,
+      span: "value",
+      message: /readonly number\[\].*not assignable to parameter of type 'readonly string\[\]'/s,
+    },
+  },
+  {
+    name: "reorder-string-model",
+    family: "reorder",
+    template: `<div ogReorderList [(value)]="text"></div>`,
+    expected: {
+      code: 2322,
+      span: "value",
+      message: /Type 'string' is not assignable to type 'readonly/,
+    },
+  },
+  {
+    name: "reorder-output",
+    family: "reorder",
+    template: `<div ogReorderList [(value)]="ids" (valueChange)="wrongOutput($event)"></div>`,
+    expected: {
+      code: 2345,
+      span: "$event",
+      message: /'readonly string\[\]' is not assignable to parameter of type 'string\[\]'/,
+    },
+  },
+  {
+    name: "reorder-own-model-positive",
+    family: "reorder-own-model",
+    template: `<app-ticket-order #order [formField]="form.tickets" (touch)="touched()" (click)="order.focus()"><p ogReorderItem value="a"></p></app-ticket-order>`,
+  },
+  {
+    name: "reorder-own-model-string",
+    family: "reorder-own-model",
+    template: `<app-ticket-order [formField]="form.name"></app-ticket-order>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /Type 'string' is not assignable to type 'readonly string\[\]'/,
     },
   },
   {

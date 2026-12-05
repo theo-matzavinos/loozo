@@ -43,6 +43,8 @@ export const directButtonParts = new Set([
   "OrigamiPopoverTrigger",
   "OrigamiRadioGroupItem",
   "OrigamiRatingItem",
+  "OrigamiReorderGrip",
+  "OrigamiReorderMove",
   "OrigamiSortButton",
   "OrigamiStepperNext",
   "OrigamiStepperPrevious",
@@ -209,6 +211,14 @@ const directPartFixes = new Map([
   [
     "OrigamiRatingItem",
     "Add this condition to OrigamiRatingOptions.disabled, which the OrigamiButtonOptions OrigamiRatingItem provides (through RatingContext.disabled), its roving registration and RatingContext's write guard all read, instead of binding {{attribute}}. A per-item disabled is outside the contract (SPEC section 47).",
+  ],
+  [
+    "OrigamiReorderGrip",
+    "Add this condition to OrigamiReorderListOptions.disabled or its item's OrigamiReorderItemOptions.disabled, which the OrigamiButtonOptions OrigamiReorderGrip provides and ReorderContext's grab and commit both read through ReorderContext.canMove, instead of binding {{attribute}}. A per-Grip disabled is outside the contract.",
+  ],
+  [
+    "OrigamiReorderMove",
+    "Add this condition to OrigamiReorderListOptions.disabled or its item's OrigamiReorderItemOptions.disabled, which the OrigamiButtonOptions OrigamiReorderMove provides (through ReorderContext.canMove) and its click guard both read, instead of binding {{attribute}}. A per-button disabled is outside the contract.",
   ],
   [
     "OrigamiTreeItemToggle",

@@ -48,6 +48,7 @@ import { Workload as NavigationMenu } from "./navigation-menu";
 import { Workload as Color } from "./color";
 import { Workload as Splitter } from "./splitter";
 import { Workload as Carousel } from "./carousel";
+import { Workload as Reorder } from "./reorder";
 import { Workload as Utils } from "./utils";
 
 // Every entry's workload in one application.
@@ -103,6 +104,7 @@ import { Workload as Utils } from "./utils";
     Color,
     Splitter,
     Carousel,
+    Reorder,
     Utils,
   ],
   template: `
@@ -155,6 +157,7 @@ import { Workload as Utils } from "./utils";
     <bench-color />
     <bench-splitter />
     <bench-carousel />
+    <bench-reorder />
     <bench-utils />
   `,
 })
