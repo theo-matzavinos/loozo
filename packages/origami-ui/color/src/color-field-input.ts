@@ -41,16 +41,28 @@ function replayed(event: Event): boolean {
   return event.eventPhase === EventPhase.REPLAY || event.eventPhase === Event.NONE;
 }
 
+/** What the events Angular holds for replay on an Input say, read as it attaches. */
+interface ReplayReading {
+  /** Its last queued `compositionstart` has no `compositionend` after it. */
+  readonly composing: boolean;
+  /** The queued blurs and keys that more typing follows: each would commit text typed after it. */
+  readonly superseded: ReadonlySet<Event>;
+}
+
 /**
- * Whether the events Angular holds for replay leave a composition open in `element`: its last
- * queued `compositionstart` has no `compositionend` after it (Number field Input's scan).
+ * Reads the events Angular holds for replay that target `element`, in order: whether they leave a
+ * composition open (Number field Input's scan), and which blurs and keys an `input` or
+ * `compositionstart` follows. The DOM holds only the last text, so a departure that more typing
+ * follows can't commit the text it left.
  */
-function composingInReplay(
+function readReplay(
   element: HTMLInputElement,
   appId: string,
   blockQueue: readonly { readonly event: Event }[],
-): boolean {
+): ReplayReading {
   let composing = false;
+  const superseded = new Set<Event>();
+  let departures: Event[] = [];
 
   for (const event of [
     ...getAppScopedQueuedEventInfos(appId).map((info) => new EventInfoWrapper(info).getEvent()),
@@ -65,9 +77,19 @@ function composingInReplay(
     } else if (event.type === "compositionend") {
       composing = false;
     }
+
+    if (event.type === "blur" || event.type === "keydown") {
+      departures.push(event);
+    } else if (event.type === "input" || event.type === "compositionstart") {
+      for (const departure of departures) {
+        superseded.add(departure);
+      }
+
+      departures = [];
+    }
   }
 
-  return composing;
+  return { composing, superseded };
 }
 
 /**
@@ -75,11 +97,12 @@ function composingInReplay(
  * with the colour in the field's format. It has no `state`: read the root's. Requires a nearest
  * `ogColorField`, which supports one mounted Input.
  *
- * Commits: a blur, or Enter (not while composing, keyCode 229 included), commits the text if it
- * differs from the text the Input last showed; Enter keeps its native default, so it still
- * submits a form. While an input method composes, nothing commits: a blur then commits once the
- * composition ends. A write from elsewhere while the user types replaces the text at once, or at
- * the composition's end while one is open, and the commit that follows commits nothing.
+ * Commits: a blur, or Enter (not while composing, keyCode 229 included, nor already
+ * `defaultPrevented`), commits the text if it differs from the text the Input last showed; Enter
+ * keeps its native default, so it still submits a form. While an input method composes, nothing
+ * commits: a blur then commits once the composition ends. A write from elsewhere while the user
+ * types replaces the text at once, or at the composition's end while one is open, and the commit
+ * that follows commits nothing.
  *
  * Host semantics: static `type="text"`, `autocomplete="off"`, `autocorrect="off"` and
  * `spellcheck="false"`; its `id`, a generated one kept through hydration unless bound; native
@@ -96,12 +119,12 @@ function composingInReplay(
  * otherwise keeps its static ARIA attributes.
  *
  * Hydration: a server-rendered Input keeps the text typed into it before it hydrates, and a blur
- * or Enter replayed from then commits it, unless the user edits the text live first, which then
- * commits on its own blur or Enter. If the colour's text in the field's format changed before
- * the Input attached, as when a deferred field hydrates after a picker was edited, the Input
- * shows the new text instead, discarding text typed against the old one. A change the format
- * doesn't show, such as a fractional channel or alpha in `hex`, keeps the typed text, and its
- * commit replaces that change.
+ * or Enter replayed from then commits it, unless more typing followed it before hydration, or the
+ * user edits the text live first: that text then commits on its own blur or Enter. If the
+ * colour's text in the field's format changed before the Input attached, as when a deferred field
+ * hydrates after a picker was edited, the Input shows the new text instead, discarding text typed
+ * against the old one. A change the format doesn't show, such as a fractional channel or alpha in
+ * `hex`, keeps the typed text, and its commit replaces that change.
  *
  * Format: a new `format` shows the colour in it and discards unpublished text, at the next render
  * or at a commit before it, whichever comes first. A `format` bound in a template changes when that
@@ -172,6 +195,8 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
   #pendingDeparture: CommitRequest | undefined;
   /** A live `input` or `compositionstart` reached the Input since it attached. */
   #editedSinceAttach = false;
+  /** Replayed blurs and keys that typing queued after them supersedes; they commit nothing. */
+  #superseded: ReadonlySet<Event> = new Set();
 
   /** @internal The effective DOM ID. */
   protected readonly ownId = computed(() => this.#options().id());
@@ -293,7 +318,10 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
       return;
     }
 
-    this.#composing.set(composingInReplay(this.#element, this.#appId, this.#blockQueue));
+    const replay = readReplay(this.#element, this.#appId, this.#blockQueue);
+
+    this.#composing.set(replay.composing);
+    this.#superseded = replay.superseded;
 
     // The colour is unchanged since the server rendered: text typed before hydration stays, a
     // pending edit for the first commit.
@@ -302,18 +330,20 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
     }
   }
 
-  /** @internal Enter commits, not while composing; its default stays. */
+  /** @internal Enter commits, not while composing nor once prevented; its default stays. */
   protected keydown(event: KeyboardEvent): void {
     const isEnter = event.key === "Enter" && !event.isComposing && event.keyCode !== 229;
 
-    if (isEnter) {
+    if (isEnter && !event.defaultPrevented && !this.#superseded.has(event)) {
       this.#commit({ kind: "enter", origin: replayed(event) ? "replayed" : "live" });
     }
   }
 
   /** @internal Leaving the Input commits. */
   protected blurred(event: FocusEvent): void {
-    this.#commit({ kind: "blur", origin: replayed(event) ? "replayed" : "live" });
+    if (!this.#superseded.has(event)) {
+      this.#commit({ kind: "blur", origin: replayed(event) ? "replayed" : "live" });
+    }
   }
 
   /** @internal A live edit since attach drops outstanding replayed commits. */

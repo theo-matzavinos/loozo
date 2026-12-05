@@ -54,8 +54,8 @@ import { describeColor } from "./color-composer.js";
 // `[formField]` on a field holding `hsb(210 70% 40%)` under `required()` and toggled `readonly()`
 // and `disabled()` rules, a format toggled between `hexa` and `hsl`, and an Input removable on its
 // own; its Input's blurs and each native submit attempt (value, error kinds, commit count) are
-// logged. `nullable` is an unbound field over null in `rgb`, logging each `input` and
-// `compositionend` its Input receives and whether replay delivered it; `rounded` one in `hsb` over
+// logged. `nullable` is an unbound field over null in `rgb`, logging each `input`,
+// `compositionend`, `blur` and Enter `keydown` its Input receives and whether replay delivered it; `rounded` one in `hsb` over
 // `hsb(210 70% 50.4%)`, printing the exact brightness; `alpha` one over
 // `rgb(51 102 255 / 0.5)` whose format toggles between `hexa` and `hex`. `picker` is a Field
 // "Brand" whose `ogColorPicker` has `[formField]` on a required field holding `hsb(210 70% 40%)`
@@ -332,6 +332,8 @@ interface Preset {
           data-testid="nullable-input"
           (input)="arrived($event)"
           (compositionend)="arrived($event)"
+          (blur)="arrived($event)"
+          (keydown)="arrived($event)"
         />
       </div>
       <output data-testid="nullable-value">{{ describe(nullableValue()) }}</output>
@@ -820,8 +822,15 @@ export class ColorFieldFixture implements ReplacementFieldColor {
   protected readonly describe = describeColor;
   protected readonly increment = (value: number): number => value + 1;
 
-  /** Logs an `input` or `compositionend` reaching the nullable Input, and whether replay sent it. */
+  /**
+   * Logs an `input`, `compositionend`, `blur` or Enter `keydown` reaching the nullable Input, and
+   * whether replay sent it.
+   */
   protected arrived(event: Event): void {
+    if (event instanceof KeyboardEvent && event.key !== "Enter") {
+      return;
+    }
+
     const phase = event.eventPhase === EventPhase.REPLAY || event.eventPhase === Event.NONE;
 
     this.#append("nullableEvents", `${event.type}:${phase ? "replayed" : "live"}`);

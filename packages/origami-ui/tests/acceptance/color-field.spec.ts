@@ -647,7 +647,7 @@ test("CP47: nothing commits while an input method composes: Enter is ignored, a 
   await commits(page, "field", ["rgb(0 255 0)/rgb(0 255 0)"]);
 });
 
-test("CP47 Enter: an Enter whose event says it composes or carries keyCode 229 commits nothing, nor does a plain Enter during an open composition or that composition's end; a plain Enter then commits the text; in Chromium a native composition's text commits on the following Enter", async ({
+test("CP47 Enter: an Enter whose event says it composes or carries keyCode 229 commits nothing, nor does a plain Enter during an open composition or that composition's end, or one whose default a listener prevented; a plain Enter then commits the text; in Chromium a native composition's text commits on the following Enter", async ({
   page,
   browserName,
 }, info) => {
@@ -678,6 +678,15 @@ test("CP47 Enter: an Enter whose event says it composes or carries keyCode 229 c
     Object.defineProperty(enter, "keyCode", { value: 229 });
     element.dispatchEvent(enter);
   });
+  expect(await model(page, "nullableValue")).toBe("null");
+  // A genuine Enter whose default a listener before the Input's prevented.
+  await page.evaluate(() => {
+    document.addEventListener("keydown", (event) => event.preventDefault(), {
+      capture: true,
+      once: true,
+    });
+  });
+  await input.press("Enter");
   expect(await model(page, "nullableValue")).toBe("null");
   await input.press("Enter");
   expect(await model(page, "nullableValue")).toBe("rgb(51 102 255)");
@@ -872,6 +881,39 @@ test("CP49 replay: text typed before hydration with no blur or Enter stays an un
   expect(await logNow(page, "nullable")).toEqual([]);
   await retained(page, info);
   await leave(out(page, "nullable-input"));
+  expect(await model(page, "nullableValue")).toBe("rgb(0 255 0)");
+  await commits(page, "nullable", ["rgb(0 255 0)/rgb(0 255 0)"]);
+});
+
+test("CP49 replay: an Enter or blur followed by more typing before hydration commits nothing, leaving the later text an uncommitted edit, which a later live Enter commits once", async ({
+  page,
+}, info) => {
+  const input = out(page, "nullable-input");
+
+  await beforeHydration(page, info, async () => {
+    await type(input, "#3366ff", "Enter");
+    await type(input, "#ff0000", null);
+    await leave(input);
+    await type(input, "#00ff00", null);
+  });
+  // Replay has delivered the Enter, the blur and the typing after them, and nothing live has
+  // reached the Input.
+  await expect(out(page, "nullable-events")).toHaveText(
+    /keydown:replayed .*blur:replayed .*input:replayed$/,
+  );
+  const events = await logNow(page, "nullableEvents");
+
+  expect(events.filter((entry) => !entry.endsWith(":replayed"))).toEqual([]);
+  expect(
+    events.filter((entry) => !entry.startsWith("input:") && !entry.startsWith("compositionend:")),
+  ).toEqual(["keydown:replayed", "blur:replayed"]);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("#00ff00");
+  expect(await model(page, "nullableValue")).toBe("null");
+  expect(await logNow(page, "nullable")).toEqual([]);
+  await retained(page, info);
+  await input.press("Enter");
+  await leave(input);
   expect(await model(page, "nullableValue")).toBe("rgb(0 255 0)");
   await commits(page, "nullable", ["rgb(0 255 0)/rgb(0 255 0)"]);
 });
