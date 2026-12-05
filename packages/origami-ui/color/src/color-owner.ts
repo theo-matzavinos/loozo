@@ -24,6 +24,14 @@ export class ColorOwner {
 
   /** The effective value, as it is. */
   readonly color: Signal<OrigamiColor | null> = computed(() => this.#value()());
+  /**
+   * The effective value, with a new version after every change of the model, also one that
+   * returns to the same object before anything reads it: a reader that must react to each write,
+   * such as the draft, which replaces its text after any write.
+   */
+  readonly changes: Signal<OrigamiColor | null> = computed(() => this.#value()(), {
+    equal: () => false,
+  });
   /** The owner's disabled policy; a part adds its own on top. */
   readonly disabled: Signal<boolean> = computed(() => this.#disabled());
   /** The owner's bound field's `readonly()`; false without `[formField]`. */

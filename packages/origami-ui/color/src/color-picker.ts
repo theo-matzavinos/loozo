@@ -12,6 +12,7 @@ import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
 import type { OrigamiColor } from "./color";
+import { ColorDraft } from "./color-draft";
 import { NULL_BASE } from "./color-owner";
 import { ColorPickerContext } from "./color-picker-context";
 import { OrigamiColorPickerOptions } from "./color-picker-options";
@@ -66,6 +67,7 @@ import { OrigamiColorPickerState } from "./color-picker-state";
   hostDirectives: [ɵOrigamiDescribedBy],
   providers: [
     ColorPickerContext,
+    ColorDraft,
     OrigamiColorPickerState,
     OrigamiColorPickerOptions.provideExisting(() => OrigamiColorPicker),
   ],

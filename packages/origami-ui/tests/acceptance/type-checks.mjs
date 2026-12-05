@@ -161,7 +161,7 @@ import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHo
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
 import { OrigamiNavigationMenuOptions, OrigamiNavigationMenuItemOptions, OrigamiNavigationMenuTriggerOptions, OrigamiNavigationMenuPanelOptions, type OrigamiNavigationMenuState } from '@loozo/origami-ui/navigation-menu';
-import { OrigamiColor, OrigamiColorAreaOptions, OrigamiColorAreaSliderOptions, OrigamiColorPickerOptions, OrigamiColorSliderOptions, type OrigamiColorAreaState, type OrigamiColorChannel, type OrigamiColorPickerState, type OrigamiColorSliderState, type OrigamiColorSpace, type OrigamiColorValueText } from '@loozo/origami-ui/color';
+import { OrigamiColor, OrigamiColorAreaOptions, OrigamiColorAreaSliderOptions, OrigamiColorFieldInputOptions, OrigamiColorFieldOptions, OrigamiColorPickerOptions, OrigamiColorSliderOptions, OrigamiColorSwatchGroupOptions, OrigamiColorSwatchItemOptions, OrigamiColorSwatchOptions, type OrigamiColorAreaState, type OrigamiColorFieldState, type OrigamiColorFormat, type OrigamiColorSwatchGroupState, type OrigamiColorChannel, type OrigamiColorPickerState, type OrigamiColorSliderState, type OrigamiColorSpace, type OrigamiColorValueText } from '@loozo/origami-ui/color';
 import { OrigamiCarouselOptions, OrigamiCarouselSlideOptions, OrigamiCarouselPickerItemOptions, type OrigamiCarouselState } from '@loozo/origami-ui/carousel';
 import type { Observable } from 'rxjs';
 import { OrigamiQueryFieldOptions, OrigamiQueryFieldInputOptions, OrigamiQueryFieldContentOptions, OrigamiQueryFieldSuggestionOptions, type OrigamiQueryFieldState, type OrigamiQueryAnalysis, type OrigamiQuerySuggestion, type OrigamiQuerySegment, type OrigamiQueryToken, type OrigamiQueryRange } from '@loozo/origami-ui/query-field';
@@ -1140,6 +1140,36 @@ const colorAreaCommits: Observable<OrigamiColor | null> = colorAreaState.valueCo
 void colorAreaX;
 void colorAreaDragging;
 void colorAreaCommits;
+// Positive: the S3 parts' whole factories.
+OrigamiColorFieldOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: computed(() => false), format: signal<OrigamiColorFormat>('hsl')}));
+OrigamiColorFieldInputOptions.provideFactory(() => ({id: computed(() => 'accent-input')}));
+OrigamiColorSwatchGroupOptions.provideFactory(() => ({value: model<OrigamiColor | null>(null), disabled: signal(false)}));
+OrigamiColorSwatchItemOptions.provideFactory(() => ({color: computed(() => OrigamiColor.hsb(0, 100, 100)), disabled: signal(false)}));
+OrigamiColorSwatchOptions.provideFactory(() => ({color: signal<OrigamiColor | null>(null)}));
+// @ts-expect-error a field factory must supply format [TS2741]
+OrigamiColorFieldOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: signal(false)}));
+// @ts-expect-error a field's format is an OrigamiColorFormat [TS2322]
+OrigamiColorFieldOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: signal(false), format: signal<'cmyk'>('cmyk')}));
+// @ts-expect-error the Input's id is a string, not optional [TS2322]
+OrigamiColorFieldInputOptions.provideFactory(() => ({id: signal<string | undefined>(undefined)}));
+// @ts-expect-error a swatch item's colour is an OrigamiColor, not text [TS2322]
+OrigamiColorSwatchItemOptions.provideFactory(() => ({color: signal('#e11d48'), disabled: signal(false)}));
+// @ts-expect-error a swatch item's colour is never null [TS2322]
+OrigamiColorSwatchItemOptions.provideFactory(() => ({color: signal<OrigamiColor | null>(null), disabled: signal(false)}));
+declare const colorFieldState: OrigamiColorFieldState;
+declare const colorSwatchGroupState: OrigamiColorSwatchGroupState;
+// @ts-expect-error State text is readonly [TS2339]
+colorFieldState.text.set('#000');
+// @ts-expect-error State value is readonly [TS2339]
+colorSwatchGroupState.value.set(null);
+const colorFieldText: string = colorFieldState.text();
+const colorFieldInvalid: boolean = colorFieldState.invalid();
+const colorFieldCommits: Observable<OrigamiColor | null> = colorFieldState.valueCommit;
+const colorSwatchCommits: Observable<OrigamiColor | null> = colorSwatchGroupState.valueCommit;
+void colorFieldText;
+void colorFieldInvalid;
+void colorFieldCommits;
+void colorSwatchCommits;
 // OrigamiColor is immutable: no public constructor and readonly space.
 // @ts-expect-error OrigamiColor's constructor is private [TS2673]
 new OrigamiColor('rgb', [0, 0, 0], 1);
@@ -2812,12 +2842,13 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   },
   color: {
     imports: `import { FormField, form, required } from "@angular/forms/signals";
-import { OrigamiColor, OrigamiColorArea, OrigamiColorAreaSlider, OrigamiColorAreaState, OrigamiColorAreaThumb, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiColorPickerState, OrigamiColorSliderState, type OrigamiColorChannel } from "@loozo/origami-ui/color";
+import { OrigamiColor, OrigamiColorArea, OrigamiColorAreaSlider, OrigamiColorAreaState, OrigamiColorAreaThumb, OrigamiColorField, OrigamiColorFieldInput, OrigamiColorFieldState, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiColorPickerState, OrigamiColorSliderState, OrigamiColorSwatch, OrigamiColorSwatchGroup, OrigamiColorSwatchGroupState, OrigamiColorSwatchItem, type OrigamiColorChannel } from "@loozo/origami-ui/color";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
     directives:
-      "FormField, OrigamiColorArea, OrigamiColorAreaSlider, OrigamiColorAreaThumb, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiField, OrigamiFieldLabel",
+      "FormField, OrigamiColorArea, OrigamiColorAreaSlider, OrigamiColorAreaThumb, OrigamiColorField, OrigamiColorFieldInput, OrigamiColorPicker, OrigamiColorSlider, OrigamiColorSliderTrack, OrigamiColorSliderThumb, OrigamiColorSwatch, OrigamiColorSwatchGroup, OrigamiColorSwatchItem, OrigamiField, OrigamiFieldLabel",
     members: `
   readonly accent = signal<OrigamiColor | null>(null);
+  readonly brand = OrigamiColor.hsb(210, 70, 40);
   readonly channel = signal<OrigamiColorChannel>("hue");
   readonly text = (color: OrigamiColor, channel: OrigamiColorChannel): string => String(color.get(channel));
   readonly model = signal<{ accent: OrigamiColor | null; name: string }>({ accent: null, name: "" });
@@ -2827,7 +2858,9 @@ import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";`,
   wrongOutput(value: OrigamiColor): void { void value; }
   observePicker(state: OrigamiColorPickerState): void { void state; }
   observeSlider(state: OrigamiColorSliderState): void { void state; }
-  observeArea(state: OrigamiColorAreaState): void { void state; }`,
+  observeArea(state: OrigamiColorAreaState): void { void state; }
+  observeField(state: OrigamiColorFieldState): void { void state; }
+  observeSwatches(state: OrigamiColorSwatchGroupState): void { void state; }`,
   },
   "color-area-composer": {
     imports: `import { Directive, signal as axisSignal } from "@angular/core";
@@ -4468,6 +4501,52 @@ const templates = [
     name: "color-positive",
     family: "color",
     template: `<div ogField><span ogFieldLabel>Accent</span><div ogColorPicker #picker="ogColorPicker" [formField]="form.accent" (touch)="touched()" (valueCommit)="committed($event)" (click)="picker.focus({ preventScroll: true }); observePicker(picker.state)"><div ogColorSlider #hue="ogColorSlider" [channel]="channel()" space="hsb" orientation="vertical" [valueText]="text" disabled (click)="observeSlider(hue.state); hue.focus()"><div ogColorSliderTrack><div ogColorSliderThumb></div></div></div></div></div><div ogColorPicker [(value)]="accent" disabled></div><div ogColorSlider channel="alpha" [formField]="form.accent" (valueCommit)="committed($event)"></div><div ogField><span ogFieldLabel>Shade</span><div ogColorArea #area="ogColorArea" [formField]="form.accent" space="hsl" [valueText]="text" (touch)="touched()" (valueCommit)="committed($event)" (click)="area.focus({ preventScroll: true }); observeArea(area.state)"><div ogColorAreaThumb><span ogColorAreaSlider axis="x" aria-label="Saturation"></span><span ogColorAreaSlider axis="y" aria-label="Lightness"></span></div></div></div><div ogColorArea [(value)]="accent" disabled></div>`,
+  },
+  {
+    name: "color-s3-positive",
+    family: "color",
+    template: `<div ogField><label ogFieldLabel>Accent</label><div ogColorField #field="ogColorField" format="hsl" [formField]="form.accent" (touch)="touched()" (valueCommit)="committed($event)" (click)="field.focus({ preventScroll: true }); observeField(field.state)"><input ogColorFieldInput id="accent-input" /></div></div><div ogColorPicker [(value)]="accent"><div ogColorField disabled><input ogColorFieldInput /></div><div ogColorSwatchGroup aria-label="Presets"><button ogColorSwatchItem color="#e11d48" aria-label="Rose"></button></div></div><div ogColorSwatchGroup #group="ogColorSwatchGroup" [formField]="form.accent" (touch)="touched()" (valueCommit)="committed($event)" (click)="group.focus(); observeSwatches(group.state)"><button ogColorSwatchItem [color]="brand" disabled aria-label="Brand"></button></div><span ogColorSwatch [color]="accent()"></span><span ogColorSwatch color="#e11d48"></span>`,
+  },
+  {
+    name: "color-swatch-item-color-missing",
+    family: "color",
+    template: `<div ogColorSwatchGroup><button ogColorSwatchItem></button></div>`,
+    expected: {
+      code: -998008,
+      span: "button",
+      message: /Required input 'color' from directive OrigamiColorSwatchItem must be specified/,
+    },
+  },
+  {
+    name: "color-swatch-item-color-number",
+    family: "color",
+    template: `<div ogColorSwatchGroup><button ogColorSwatchItem [color]="1"></button></div>`,
+    expected: {
+      code: 2322,
+      span: "color",
+      message:
+        /number.*not assignable to type '(?:string \| OrigamiColor|OrigamiColor \| string)'/s,
+    },
+  },
+  {
+    name: "color-field-format-unknown",
+    family: "color",
+    template: `<div ogColorField format="cmyk"><input ogColorFieldInput /></div>`,
+    expected: {
+      code: 2322,
+      span: "format",
+      message: /"cmyk".*not assignable to type 'OrigamiColorFormat'/s,
+    },
+  },
+  {
+    name: "color-field-form-model-string",
+    family: "color",
+    template: `<div ogColorField [formField]="form.name"><input ogColorFieldInput /></div>`,
+    expected: {
+      code: 2322,
+      span: "formField",
+      message: /string.*not assignable to type 'OrigamiColor'/s,
+    },
   },
   {
     name: "color-area-slider-axis-missing",

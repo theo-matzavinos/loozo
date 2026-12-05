@@ -59,28 +59,15 @@ export abstract class OrigamiRadioGroupItemOptions {
 }
 
 /**
- * A native `type="button"` with `role="radio"` and always-present `aria-checked`. Click, Enter or Space focuses it and checks its value once if it is still
- * mounted and enabled after its focus handlers ran; checking the checked item writes nothing and
- * there is no unchecking. Arrow keys move focus among enabled items in DOM order, wrapping at the
- * ends: ArrowDown and ArrowRight to the next, ArrowUp and ArrowLeft to the previous, with
- * ArrowLeft and ArrowRight swapped in right-to-left text; Home and End move to the first and last.
- * The item a move focuses is checked if it is still mounted, enabled and focused after its focus
- * handlers ran; other focus never checks. One item is the tab stop (`tabindex="0"`): the
- * focused one, else the first enabled checked one, else the first enabled one. In a Toolbar Radio Group the item belongs
- * to the Toolbar's roving focus instead: it shares the Toolbar's tab stop and arrow order along
- * its orientation, is never preferred, and moves never check.
- * Root or own disabled state makes the composed `ogButton` set native `disabled`, `aria-disabled`
- * and `data-disabled`, and removes the item from navigation; with `focusableWhenDisabled` it has
- * no native `disabled`, stays in the arrow sequence and keeps focus, is the tab stop only when
- * focused or when no item is enabled, and is never checked by a click or move. A disabled checked
- * item stays `aria-checked="true"`. If a focused item is removed or natively disabled while focus
- * has not moved elsewhere, focus moves to the new tab stop without checking. Requires a nearest Radio Group root; values should be distinct within it.
+ * @internal Package-private shared Radio Group item, composed by `OrigamiRadioGroupItem` and by
+ * composers that supply `OrigamiRadioGroupItemOptions` themselves, such as a colour swatch item
+ * with a generated value. It carries the item's whole behaviour as `OrigamiRadioGroupItem`
+ * documents it: `role="radio"`, `aria-checked`, `data-checked`, the roving tab stop, activation,
+ * keys and the composed `ogButton`. Not an application API.
  */
 @Directive({
-  selector: "button[ogRadioGroupItem]",
   hostDirectives: [OrigamiButton],
   providers: [
-    OrigamiRadioGroupItemOptions.provideExisting(() => OrigamiRadioGroupItem),
     OrigamiButtonOptions.provideFactory(() => {
       const item = inject(OrigamiRadioGroupItemOptions);
       const context = inject(RadioGroupContext);
@@ -102,17 +89,7 @@ export abstract class OrigamiRadioGroupItemOptions {
     "(blur)": "blurred()",
   },
 })
-export class OrigamiRadioGroupItem implements OrigamiRadioGroupItemOptions {
-  /**
-   * Own value input, required: there is no generated default, since a generated value could
-   * never match a form or stored value. Replaced Options supply the effective value.
-   */
-  readonly value = input.required<string>();
-  /** Own disabled input, default false with boolean-attribute coercion; combined with the root's disabled policy. */
-  readonly disabled = input(false, { transform: booleanAttribute });
-  /** Own input keeping the disabled item focusable, default false with boolean-attribute coercion; replaced Options supply effective policy instead. */
-  readonly focusableWhenDisabled = input(false, { transform: booleanAttribute });
-
+export class ɵOrigamiRadioGroupItemRoot {
   readonly #options = injectDeferred(OrigamiRadioGroupItemOptions);
   readonly #context = inject(RadioGroupContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -207,4 +184,39 @@ export class OrigamiRadioGroupItem implements OrigamiRadioGroupItemOptions {
   #selectable(): boolean {
     return !this.#destroyed && !this.#effectiveDisabled();
   }
+}
+
+/**
+ * A native `type="button"` with `role="radio"` and always-present `aria-checked`. Click, Enter or Space focuses it and checks its value once if it is still
+ * mounted and enabled after its focus handlers ran; checking the checked item writes nothing and
+ * there is no unchecking. Arrow keys move focus among enabled items in DOM order, wrapping at the
+ * ends: ArrowDown and ArrowRight to the next, ArrowUp and ArrowLeft to the previous, with
+ * ArrowLeft and ArrowRight swapped in right-to-left text; Home and End move to the first and last.
+ * The item a move focuses is checked if it is still mounted, enabled and focused after its focus
+ * handlers ran; other focus never checks. One item is the tab stop (`tabindex="0"`): the
+ * focused one, else the first enabled checked one, else the first enabled one. In a Toolbar Radio Group the item belongs
+ * to the Toolbar's roving focus instead: it shares the Toolbar's tab stop and arrow order along
+ * its orientation, is never preferred, and moves never check.
+ * Root or own disabled state makes the composed `ogButton` set native `disabled`, `aria-disabled`
+ * and `data-disabled`, and removes the item from navigation; with `focusableWhenDisabled` it has
+ * no native `disabled`, stays in the arrow sequence and keeps focus, is the tab stop only when
+ * focused or when no item is enabled, and is never checked by a click or move. A disabled checked
+ * item stays `aria-checked="true"`. If a focused item is removed or natively disabled while focus
+ * has not moved elsewhere, focus moves to the new tab stop without checking. Requires a nearest Radio Group root; values should be distinct within it.
+ */
+@Directive({
+  selector: "button[ogRadioGroupItem]",
+  hostDirectives: [ɵOrigamiRadioGroupItemRoot],
+  providers: [OrigamiRadioGroupItemOptions.provideExisting(() => OrigamiRadioGroupItem)],
+})
+export class OrigamiRadioGroupItem implements OrigamiRadioGroupItemOptions {
+  /**
+   * Own value input, required: there is no generated default, since a generated value could
+   * never match a form or stored value. Replaced Options supply the effective value.
+   */
+  readonly value = input.required<string>();
+  /** Own disabled input, default false with boolean-attribute coercion; combined with the root's disabled policy. */
+  readonly disabled = input(false, { transform: booleanAttribute });
+  /** Own input keeping the disabled item focusable, default false with boolean-attribute coercion; replaced Options supply effective policy instead. */
+  readonly focusableWhenDisabled = input(false, { transform: booleanAttribute });
 }

@@ -6,6 +6,8 @@ export interface ParsedColor {
   readonly space: OrigamiColorSpace;
   readonly channels: ColorChannels;
   readonly alpha: number;
+  /** Whether the text gave alpha (`#rgba`, `#rrggbbaa`, `/ alpha` or a fourth legacy argument). */
+  readonly hasAlpha: boolean;
 }
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/;
@@ -101,13 +103,14 @@ function parseHex(text: string): ParsedColor {
   }
 
   const byte = (index: number): number => Number.parseInt(digits.slice(index, index + 2), 16);
+  const hasAlpha = digits.length === 8;
   let alpha = 1;
 
-  if (digits.length === 8) {
+  if (hasAlpha) {
     alpha = byte(6) / 255;
   }
 
-  return { space: "rgb", channels: [byte(0), byte(2), byte(4)], alpha };
+  return { space: "rgb", channels: [byte(0), byte(2), byte(4)], alpha, hasAlpha };
 }
 
 /**
@@ -234,5 +237,5 @@ export function parseColor(input: string): ParsedColor | null {
     return null;
   }
 
-  return { space, channels: [first, second, third], alpha };
+  return { space, channels: [first, second, third], alpha, hasAlpha: parsed.alpha !== null };
 }

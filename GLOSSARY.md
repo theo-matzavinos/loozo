@@ -83,6 +83,14 @@ _Avoid_: area thumb (the Thumb is the colour's position, which a press grabs), h
 A part that shows one colour. Inside a swatch group it's a selectable preset; standalone it's a preview.
 _Avoid_: chip (a chosen Combobox value), tile
 
+**Colour field**:
+A part whose text Input takes a typed colour and commits it on blur or Enter; until then the text is the user's, and unparseable text stays as a parse error on the colour's form field.
+_Avoid_: colour input (an Input is the field's text element), hex field (it reads every format)
+
+**Draft**:
+A colour field's text as the owner holds it: the colour in the field's format, or the unparseable text a commit kept. One per colour owner; any write to the colour replaces it.
+_Avoid_: buffer, pending value (typed text isn't the draft until a commit)
+
 **Splitter**:
 An Origami group of panels laid out along one axis whose sizes the user changes by dragging or moving the Handles between them. Nested Splitters are independent groups; docking layouts aren't Splitters.
 _Avoid_: resizable, panel group, split pane
