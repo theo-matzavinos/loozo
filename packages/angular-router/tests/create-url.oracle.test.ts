@@ -26,8 +26,8 @@
  * The laws. Read back: for every chain of static, `$param` and terminal `$rest[]` segments, in
  * the primary outlet or a named-outlet branch, every values record its codecs accept, and each
  * kind of target, the URL is root-relative ("@returns A root-relative URL string"), so it names
- * one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's
- * level, and Angular's `UrlSerializer` and the router's readers read it as the same params,
+ * one URL on the app's origin from any of its pages and starts with exactly one `/`, a
+ * named-outlet branch sits at its anchor's level with no other branch, and Angular's `UrlSerializer` and the router's readers read it as the same params,
  * search and fragment ("Static segments and logical values
  * are component-encoded … so a dynamic slash becomes `%2F`", `createUrl`'s JSDoc);
  * `numberParam` reads `-0` back as `0` ("`-0` becoming `"0"`"), and an omitted, `undefined` or
@@ -455,6 +455,8 @@ function presentTexts(plan: Plan): [string, string[]][] {
 interface Read {
   primary: string[];
   outlet: string[] | null;
+  /** Every named outlet anywhere in the parsed tree: the branch's alone, "with no other branch". */
+  outlets: string[];
   query: [string, string[]][];
   fragment: string | null;
   params: [string, Value | Value[]][];
@@ -489,6 +491,8 @@ function expectedRead(plan: Plan): Read {
   return {
     primary: child.outlet ? parentTexts : [...parentTexts, ...childTexts],
     outlet: child.outlet ? childTexts : null,
+    // SPEC §5: a named-outlet destination's URL has its branch "with no other branch".
+    outlets: child.outlet ? [child.outlet] : [],
     query: byKey(presentTexts(plan)),
     fragment: values.fragment ?? null,
     params: byKey(
@@ -668,15 +672,19 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
 
   observe("createUrl", { url });
 
-  // A root-relative URL names one URL on the app's origin from any of its pages: `//x` leaves
-  // the origin, and a page-relative `x` resolves to a different URL from each page.
+  // A root-relative URL names one URL on the app's origin from any of its pages: `//x` is a
+  // network-path reference, even one that names the app's own host, and a page-relative `x`
+  // resolves to a different URL from each page. The URL Standard's "path-absolute-URL string" is
+  // a `/` not followed by another.
   try {
     const fromDeepPage = new URL(url, `${appOrigin}/deep/page?q=1#f`);
     const fromRoot = new URL(url, `${appOrigin}/`);
+    const isPathAbsolute = url.startsWith("/") && !url.startsWith("//");
 
     observe("origin", {
       origin: fromDeepPage.origin,
       pageIndependent: fromDeepPage.href === fromRoot.href,
+      pathAbsolute: isPathAbsolute,
     });
   } catch (error) {
     observe("origin", errorData(error));
@@ -725,6 +733,7 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
     observe("read", {
       primary: primarySegments.map((s) => s.path),
       outlet: outletName ? (outletGroup?.segments.map((s) => s.path) ?? []) : null,
+      outlets: namedOutlets(tree.root),
       query: byKey(
         Object.keys(tree.queryParams).map((k): [string, string[]] => [
           k,
@@ -738,6 +747,21 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
   } catch (error) {
     observe("read", errorData(error));
   }
+}
+
+/** The names of every named outlet below `group`, at any level, in tree order. */
+function namedOutlets(group: UrlSegmentGroup): string[] {
+  const names: string[] = [];
+
+  for (const [name, child] of Object.entries(group.children)) {
+    if (name !== PRIMARY_OUTLET) {
+      names.push(name);
+    }
+
+    names.push(...namedOutlets(child));
+  }
+
+  return names;
 }
 
 function at(trace: ReadonlyArray<Observation>, checkpoint: string): unknown {
@@ -1031,7 +1055,7 @@ oracleProperty({
   id: "createUrl read back",
   law: {
     statement:
-      "For every chain of static, $param and terminal $rest[] segments, primary or in a named-outlet branch, every values record its codecs accept, and its destination, a route with the same facts or the destination's route copy, createUrl's URL is root-relative, so it names one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's level, and Angular's UrlSerializer and the router's readers read it as the same params, search and fragment: -0 reads as 0, and an omitted, undefined or [] key reads as absent, its fallback or [].",
+      "For every chain of static, $param and terminal $rest[] segments, primary or in a named-outlet branch, every values record its codecs accept, and its destination, a route with the same facts or the destination's route copy, createUrl's URL is root-relative, so it starts with exactly one / and names one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's level with no other branch, and Angular's UrlSerializer and the router's readers read it as the same params, search and fragment: -0 reads as 0, and an omitted, undefined or [] key reads as absent, its fallback or [].",
     authority:
       'createUrl JSDoc (_core/src/url.ts): "@returns A root-relative URL string", "A route copy and its destination create the same URL", component-encoded values, a dynamic slash becomes %2F, omitted and undefined values left out, one pair per arrayParam element; numberParam JSDoc (-0 becomes "0"); README "Search params".',
     limits:
@@ -1047,7 +1071,7 @@ oracleProperty({
   },
   resolve,
   model: (plan) => ({
-    origin: { origin: appOrigin, pageIndependent: true },
+    origin: { origin: appOrigin, pageIndependent: true, pathAbsolute: true },
     read: expectedRead(plan),
   }),
   reached: (plan) => reachedStates(plan),
@@ -1100,13 +1124,27 @@ oracleProperty({
         ),
     },
     {
+      name: "a network-path URL on the app's own host",
+      law: "read back",
+      history: { constructed: "the empty path" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "origin"
+            ? { ...o, value: { ...(o.value as object), pathAbsolute: false } }
+            : o,
+        ),
+    },
+    {
       name: "a root outlet URL that leaves the origin",
       law: "read back",
       history: { constructed: "a named-outlet branch at the root" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "origin"
-            ? { ...o, value: { origin: "https://detail", pageIndependent: true } }
+            ? {
+                ...o,
+                value: { origin: "https://detail", pageIndependent: true, pathAbsolute: true },
+              }
             : o,
         ),
     },
