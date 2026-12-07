@@ -14,13 +14,14 @@
  * property is gone after parsing although `createUrl` wrote it: `?=v` and `?__proto__=v` both
  * parse to `{}`. Every other key, `constructor` and `toString` included, is an ordinary own key.
  *
- * The law. Declarable search keys: for every well-formed string, a declaration accepts it as a
- * search key exactly when Angular's parser can read it back, so `""` and `__proto__` throw a
- * TypeError at declaration, and an accepted key's value comes back under that key (decision by
- * Theophilos Matzavinos, 2026-12-07; SPEC §2 "Route declarations").
+ * The law. Declarable search keys: for every well-formed string, a declaration, by `defineRoute`
+ * or `defineDestination`, accepts it as a search key exactly when Angular's parser can read it
+ * back, so `""` and `__proto__` throw a TypeError at declaration, and an accepted key's value
+ * comes back under that key (decision by Theophilos Matzavinos, 2026-12-07; SPEC §2 "Route
+ * declarations").
  *
- * How the oracle knows: the model predicts from the key alone. The driver declares a route with
- * that key, calls `createUrl` with one value, and parses the URL with Angular 22.3's
+ * How the oracle knows: the model predicts from the key alone. The driver declares a route or a
+ * destination with that key, calls `createUrl` with one value, and parses the URL with Angular 22.3's
  * `DefaultUrlSerializer`, the serializer `Router.parseUrl` uses. The grammar draws keys from
  * every well-formed string plus the two Angular drops and the names an object inherits.
  *
@@ -31,7 +32,7 @@ import "@angular/compiler";
 import { DefaultUrlSerializer } from "@angular/router";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
-import { createUrl, defineRoute, stringParam } from "../_core/src/index.js";
+import { createUrl, defineDestination, defineRoute, stringParam } from "../_core/src/index.js";
 
 const serializer = new DefaultUrlSerializer();
 
@@ -49,6 +50,8 @@ const keyDraw = fc.record({
     fc.string({ unit: "binary", maxLength: 6 }),
   ),
   value: fc.string({ unit: "binary", maxLength: 6 }),
+  // Both declaration entry points check search keys.
+  declaration: fc.constantFrom("route", "destination"),
 });
 type KeyHistory = typeof keyDraw extends fc.Arbitrary<infer H> ? H : never;
 const unreadable = new Set(["", "__proto__"]);
@@ -68,7 +71,7 @@ oracleProperty({
     arbitrary: keyDraw,
     runs: 100,
     fixedSeeds: [1],
-    states: ["empty key", "__proto__ key", "ordinary key"],
+    states: ["empty key", "__proto__ key", "ordinary key", "destination"],
     constructed: [
       {
         name: "the empty key",
@@ -85,18 +88,40 @@ oracleProperty({
         enters: ["ordinary key"],
         build: (h: KeyHistory): KeyHistory => ({ ...h, key: "constructor" }),
       },
+      {
+        name: "the __proto__ key on a destination",
+        enters: ["__proto__ key", "destination"],
+        build: (h: KeyHistory): KeyHistory => ({
+          ...h,
+          key: "__proto__",
+          declaration: "destination",
+        }),
+      },
     ],
   },
   model: (h) =>
     unreadable.has(h.key) ? { declare: "TypeError" } : { keys: [h.key], values: [h.value] },
-  reached: (h) => [
-    h.key === "" ? "empty key" : h.key === "__proto__" ? "__proto__ key" : "ordinary key",
-  ],
+  reached: (h) => {
+    const states = [
+      h.key === "" ? "empty key" : h.key === "__proto__" ? "__proto__ key" : "ordinary key",
+    ];
+
+    if (h.declaration === "destination") {
+      states.push("destination");
+    }
+
+    return states;
+  },
   driver: (h, observe) => {
     let route: object;
+    const facts = { search: { [h.key]: stringParam } };
 
     try {
-      route = defineRoute("s", { search: { [h.key]: stringParam } } as never);
+      if (h.declaration === "destination") {
+        route = defineDestination("s", facts as never, "s");
+      } else {
+        route = defineRoute("s", facts as never);
+      }
     } catch (error) {
       observe("declare", { declare: errorName(error) });
 

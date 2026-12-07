@@ -25,9 +25,10 @@
  *
  * The laws. Read back: for every chain of static, `$param` and terminal `$rest[]` segments, in
  * the primary outlet or a named-outlet branch, every values record its codecs accept, and each
- * kind of target, the URL is root-relative ("@returns A root-relative URL string"), so it stays
- * on the app's origin from any of its pages, and Angular's `UrlSerializer` and the router's
- * readers read it as the same params, search and fragment ("Static segments and logical values
+ * kind of target, the URL is root-relative ("@returns A root-relative URL string"), so it names
+ * one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's
+ * level, and Angular's `UrlSerializer` and the router's readers read it as the same params,
+ * search and fragment ("Static segments and logical values
  * are component-encoded … so a dynamic slash becomes `%2F`", `createUrl`'s JSDoc);
  * `numberParam` reads `-0` back as `0` ("`-0` becoming `"0"`"), and an omitted, `undefined` or
  * `[]` key reads as absent, its fallback or `[]` (README "Search params"). Query order: the
@@ -667,9 +668,16 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
 
   observe("createUrl", { url });
 
-  // A root-relative URL stays on the app's origin from any of its pages; `//x` would leave it.
+  // A root-relative URL names one URL on the app's origin from any of its pages: `//x` leaves
+  // the origin, and a page-relative `x` resolves to a different URL from each page.
   try {
-    observe("origin", new URL(url, `${appOrigin}/deep/page?q=1#f`).origin);
+    const fromDeepPage = new URL(url, `${appOrigin}/deep/page?q=1#f`);
+    const fromRoot = new URL(url, `${appOrigin}/`);
+
+    observe("origin", {
+      origin: fromDeepPage.origin,
+      pageIndependent: fromDeepPage.href === fromRoot.href,
+    });
   } catch (error) {
     observe("origin", errorData(error));
   }
@@ -692,11 +700,18 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
     const tree = serializer.parse(url);
     const primary: UrlSegmentGroup | undefined = tree.root.children[PRIMARY_OUTLET];
     const outletName = plan.child.outlet;
-    const outletGroup = outletName
-      ? (primary?.children[outletName] ?? tree.root.children[outletName])
-      : undefined;
-    const primarySegments = primary?.segments ?? [];
     const parentCount = plan.parent?.segments.length ?? 0;
+    // A branch sits in its anchor's group, `/products/(detail:…)`, or at the root, `/(chat:…)`;
+    // read it only there, so a branch at the wrong level reads as missing.
+    let outletGroup: UrlSegmentGroup | undefined;
+
+    if (outletName && parentCount === 0) {
+      outletGroup = tree.root.children[outletName];
+    } else if (outletName) {
+      outletGroup = primary?.children[outletName];
+    }
+
+    const primarySegments = primary?.segments ?? [];
     const parentSegments = outletName ? primarySegments : primarySegments.slice(0, parentCount);
     const childSegments = outletName
       ? (outletGroup?.segments ?? [])
@@ -1016,7 +1031,7 @@ oracleProperty({
   id: "createUrl read back",
   law: {
     statement:
-      "For every chain of static, $param and terminal $rest[] segments, primary or in a named-outlet branch, every values record its codecs accept, and its destination, a route with the same facts or the destination's route copy, createUrl's URL is root-relative, so it stays on the app's origin from any of its pages, and Angular's UrlSerializer and the router's readers read it as the same params, search and fragment: -0 reads as 0, and an omitted, undefined or [] key reads as absent, its fallback or [].",
+      "For every chain of static, $param and terminal $rest[] segments, primary or in a named-outlet branch, every values record its codecs accept, and its destination, a route with the same facts or the destination's route copy, createUrl's URL is root-relative, so it names one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's level, and Angular's UrlSerializer and the router's readers read it as the same params, search and fragment: -0 reads as 0, and an omitted, undefined or [] key reads as absent, its fallback or [].",
     authority:
       'createUrl JSDoc (_core/src/url.ts): "@returns A root-relative URL string", "A route copy and its destination create the same URL", component-encoded values, a dynamic slash becomes %2F, omitted and undefined values left out, one pair per arrayParam element; numberParam JSDoc (-0 becomes "0"); README "Search params".',
     limits:
@@ -1031,7 +1046,10 @@ oracleProperty({
     constructed: readBackConstructed,
   },
   resolve,
-  model: (plan) => ({ origin: appOrigin, read: expectedRead(plan) }),
+  model: (plan) => ({
+    origin: { origin: appOrigin, pageIndependent: true },
+    read: expectedRead(plan),
+  }),
   reached: (plan) => reachedStates(plan),
   driver,
   check: (_plan, trace, expected) => {
@@ -1051,7 +1069,7 @@ oracleProperty({
         "read back",
         at(trace, "origin"),
         expected.origin,
-        `${created.url} leaves the app's origin`,
+        `${created.url} isn't root-relative`,
       ) ??
       differs(
         "read",
@@ -1086,7 +1104,11 @@ oracleProperty({
       law: "read back",
       history: { constructed: "a named-outlet branch at the root" },
       corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "origin" ? { ...o, value: "https://detail" } : o)),
+        trace.map((o) =>
+          o.checkpoint === "origin"
+            ? { ...o, value: { origin: "https://detail", pageIndependent: true } }
+            : o,
+        ),
     },
   ],
 });
