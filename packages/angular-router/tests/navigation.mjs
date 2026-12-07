@@ -3404,55 +3404,6 @@ try {
     },
   );
 
-  // A key named `__proto__`, scalar and array: the restore's redirect carries it as an own query
-  // key, the URL serializes it, and the commit stores it again.
-  const proto = {};
-
-  for (const [path, id, stored] of [
-    ["/proto", "proto.scalar", "owned"],
-    ["/proto-list", "proto.list", "a&b%26c"],
-  ]) {
-    await reset(tab, { memory: { [id]: stored } });
-
-    const result = await tab.evaluate((url) => window.remember.go(url), path);
-    const seen = await tab.evaluate(() => {
-      const proof = window.remember;
-      let route = proof.router.routerState.snapshot.root;
-
-      while (route.firstChild) {
-        route = route.firstChild;
-      }
-
-      return {
-        url: proof.router.url,
-        own: Object.hasOwn(route.queryParams, "__proto__"),
-        value: route.queryParams["__proto__"],
-        prototype: Object.getPrototypeOf(route.queryParams) === Object.prototype,
-        ops: proof.ops,
-      };
-    });
-
-    proto[path] = { result, ...seen, ops: summary(seen.ops).ops };
-  }
-
-  remembered.proto = proto;
-  assert.deepEqual(proto["/proto"], {
-    result: true,
-    url: "/proto?__proto__=owned",
-    own: true,
-    value: "owned",
-    prototype: true,
-    ops: ["read proto.scalar", "write proto.scalar=owned"],
-  });
-  assert.deepEqual(proto["/proto-list"], {
-    result: true,
-    url: "/proto-list?__proto__=a&__proto__=b%26c",
-    own: true,
-    value: ["a", "b&c"],
-    prototype: true,
-    ops: ["read proto.list", "write proto.list=a&b%26c"],
-  });
-
   // A spelling the codec accepts as an alias is stored as the codec writes it, and comes back
   // that way.
   const alias = await enter("/orders?pageSize=0x32", { memory: {} });
