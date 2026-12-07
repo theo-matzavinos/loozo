@@ -680,11 +680,19 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
     const fromDeepPage = new URL(url, `${appOrigin}/deep/page?q=1#f`);
     const fromRoot = new URL(url, `${appOrigin}/`);
     const isPathAbsolute = url.startsWith("/") && !url.startsWith("//");
+    // Values escape "(" and "/" (SPEC §5 "Serialization", step 2) and no segment is empty, so in
+    // the path a bare "(" only opens an outlet group and a "//" only separates two outlets, which
+    // Angular's parser would fold into one when they repeat a name.
+    const path = url.split(/[?#]/)[0];
+    const outletGroups = path.split("(").length - 1;
+    const outletSeparators = path.slice(1).split("//").length - 1;
 
     observe("origin", {
       origin: fromDeepPage.origin,
       pageIndependent: fromDeepPage.href === fromRoot.href,
       pathAbsolute: isPathAbsolute,
+      outletGroups,
+      outletSeparators,
     });
   } catch (error) {
     observe("origin", errorData(error));
@@ -1071,7 +1079,14 @@ oracleProperty({
   },
   resolve,
   model: (plan) => ({
-    origin: { origin: appOrigin, pageIndependent: true, pathAbsolute: true },
+    // SPEC §5: a named-outlet destination's URL is one branch, "with no other branch".
+    origin: {
+      origin: appOrigin,
+      pageIndependent: true,
+      pathAbsolute: true,
+      outletGroups: plan.child.outlet ? 1 : 0,
+      outletSeparators: 0,
+    },
     read: expectedRead(plan),
   }),
   reached: (plan) => reachedStates(plan),
@@ -1143,7 +1158,7 @@ oracleProperty({
           o.checkpoint === "origin"
             ? {
                 ...o,
-                value: { origin: "https://detail", pageIndependent: true, pathAbsolute: true },
+                value: { ...(o.value as object), origin: "https://detail" },
               }
             : o,
         ),
