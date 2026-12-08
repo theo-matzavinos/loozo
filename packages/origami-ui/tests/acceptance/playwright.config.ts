@@ -27,6 +27,8 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // preference to cover Presence and its composers. Other specs either don't react to it, react
 // outside Presence (ScrollArea's hide transition, left uncovered) or set it per case (Toast's TO5).
 //
+// The commit tier runs chromium only; the release tier runs all three engines.
+//
 // The commit tier also runs the other axes only where they reach the library. A project's `grep`
 // also sees the file name. Production and incremental hydration change only creation through
 // hydration and Angular's production errors; the Calendar's seed cases (CA10–CA12), its split
@@ -109,6 +111,14 @@ const hydrationAndErrorCases =
 
 let browsers = browserNames;
 
+if (tier === "commit") {
+  assert.ok(
+    selectedBrowser === undefined || selectedBrowser === "chromium",
+    "The commit tier runs chromium only; focus another engine in the release tier",
+  );
+  browsers = ["chromium"];
+}
+
 if (selectedBrowser) {
   browsers = browserNames.filter((name) => name === selectedBrowser);
 }
@@ -186,14 +196,17 @@ assert.ok(
   "ORIGAMI_MATRIX_TARGET must name one of the four runtime-hydration groups",
 );
 
-// One fixed results directory per selection; a rerun of the same selection replaces it.
+// One fixed results directory per selection; a rerun of the same selection replaces it. The commit
+// tier selects other cases than the release tier, so it never shares a release directory.
 let scope = "all";
 
 if (suite === "product" && target) {
   scope = target;
 }
 
-if (selectedBrowser) {
+if (tier === "commit") {
+  scope = `${scope}-commit`;
+} else if (selectedBrowser) {
   scope = `${scope}-${selectedBrowser}`;
 }
 
@@ -295,7 +308,12 @@ function product(): PlaywrightTestConfig {
     testMatch: "*.spec.ts",
     outputDir: resolve(evidenceDirectory, "browser-results"),
     reporter,
-    metadata: { suite, tier, matrixTarget: target ?? "all", browser: selectedBrowser ?? "all" },
+    metadata: {
+      suite,
+      tier,
+      matrixTarget: target ?? "all",
+      browser: selectedBrowser ?? (tier === "commit" ? "chromium" : "all"),
+    },
     // After the servers start: any forensic fingerprint, then one sequential request per fixture route.
     globalSetup: [...forensicSetup, "./warm-servers.mjs"],
     globalTeardown: forensicTeardown,

@@ -36,7 +36,7 @@ if (reset) {
     assert.equal(
       process.env[name],
       undefined,
-      `${name} focuses a run; the full gate runs every engine and group (focus with acceptance:test)`,
+      `${name} focuses a run; a gate runs every engine and group of its tier (focus with acceptance:test)`,
     );
   }
 
@@ -48,8 +48,10 @@ if (reset) {
 }
 
 const expectedProjects = [];
+// The commit tier runs chromium only.
+const engines = tier === "commit" ? ["chromium"] : ["chromium", "firefox", "webkit"];
 
-for (const browser of ["chromium", "firefox", "webkit"]) {
+for (const browser of engines) {
   for (const group of groups) {
     for (const motion of ["no-preference", "reduce"]) {
       // The commit tier runs reduced motion only in development-eager.
@@ -247,10 +249,15 @@ const playwright = JSON.parse(await readFile("node_modules/playwright/package.js
 versions.playwright = playwright.version;
 versions.node = process.version;
 
+// The commit tier's readiness checks chromium only and writes that engine's receipt.
+const readinessFile =
+  tier === "commit"
+    ? ".acceptance-evidence/browser-readiness-chromium.json"
+    : ".acceptance-evidence/browser-readiness.json";
 let browsers = null;
 
-if (existsSync(".acceptance-evidence/browser-readiness.json")) {
-  browsers = JSON.parse(await readFile(".acceptance-evidence/browser-readiness.json", "utf8"));
+if (existsSync(readinessFile)) {
+  browsers = JSON.parse(await readFile(readinessFile, "utf8"));
 }
 
 // A Release gate shard ran on its own runner: its consumer installation and engine readiness.
@@ -281,7 +288,7 @@ const summary = {
   // Who wrote each receipt: this process's consumer installation, and the readiness run beside it.
   producers: {
     versions: "the consumer installation this summary ran in",
-    browsers: ".acceptance-evidence/browser-readiness.json (all-engine readiness)",
+    browsers: `${readinessFile} (${tier === "commit" ? "chromium" : "all-engine"} readiness)`,
     shards: "each result directory's receipts/, written by the run that produced it",
   },
   versions,

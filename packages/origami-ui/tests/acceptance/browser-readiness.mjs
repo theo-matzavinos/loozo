@@ -4,9 +4,16 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { webkitLaunchOptions } from "./webkit-launch.ts";
 
 const engines = { chromium, firefox, webkit };
+const commit = process.env.ORIGAMI_TIER === "commit";
 let selected = process.argv.slice(2);
 
-// Default: all three. An explicit selection (fast gate) never inspects the other engines' setup.
+// The commit tier runs chromium only, as an explicit selection would.
+if (selected.length === 0 && commit) {
+  selected = ["chromium"];
+}
+
+// Default: all three. An explicit selection (fast gate, a Release gate shard, the commit tier)
+// never inspects the other engines' setup.
 if (selected.length === 0) {
   selected = Object.keys(engines);
 }
@@ -55,7 +62,8 @@ await mkdir(".acceptance-evidence", { recursive: true });
 
 let receipt = "browser-readiness.json";
 
-if (process.argv.length > 2) {
+// An explicit selection writes its own receipt; only the all-engine default writes this one.
+if (process.argv.length > 2 || commit) {
   receipt = `browser-readiness-${selected.join("-")}.json`;
 }
 
