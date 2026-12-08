@@ -1301,18 +1301,6 @@ test("N4: keyboard focus opens at once and holds it open; pointer focus never op
   await page.keyboard.press("Shift+Tab");
   await expect(open).toHaveText("false");
 
-  // The same inside an open shadow root, where the document reports focus on the shadow host.
-  const shadowTrigger = page.getByTestId("shadow-trigger");
-  const shadowOpen = page.getByTestId("shadow-open");
-
-  await tabTo(page, page.getByTestId("shadow-before"), shadowTrigger);
-  await expect(shadowOpen).toHaveText("true");
-  await shadowTrigger.evaluate((node) => node.dispatchEvent(new FocusEvent("blur")));
-  await settle(page);
-  await expect(shadowOpen).toHaveText("true");
-  await page.keyboard.press("Shift+Tab");
-  await expect(shadowOpen).toHaveText("false");
-
   // Tab away while the pointer is over the Trigger keeps it open until the pointer leaves.
   await tabTo(page, page.getByTestId("focus-before"), trigger);
   await expect(open).toHaveText("true");

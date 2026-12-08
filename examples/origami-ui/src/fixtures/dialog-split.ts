@@ -2,8 +2,6 @@ import { Component, signal } from "@angular/core";
 import { OrigamiDialog, OrigamiDialogContent, OrigamiDialogTitle } from "@loozo/origami-ui/dialog";
 
 // Y26: each Title waits in its own hydrate boundary while its Content hydrates with the fixture.
-// It has its own route because a block still dehydrated keeps Angular's event replay walking
-// every event's ancestors, which never ends in Y25's form whose controls shadow `parentNode`.
 // The Contents are found by `id`: their naming changes as the fixture attaches, which node
 // retention would report for a `data-testid`.
 @Component({

@@ -83,10 +83,6 @@ function blocked(target: Locator): Promise<boolean> {
   });
 }
 
-function focusInside(content: Locator): Promise<boolean> {
-  return content.evaluate((node) => node.contains(node.ownerDocument.activeElement));
-}
-
 function rootOverflow(page: Page): Promise<string> {
   return page.evaluate(() => document.documentElement.style.overflow);
 }
@@ -777,35 +773,6 @@ test("Y7: focus returns to returnFocus when it takes focus, otherwise natively, 
   expect(await modal(outer)).toBe(true);
   await page.keyboard.press("Escape");
   await expectClosed(outer);
-
-  // Trigger and Content in a ShadowDom component's shadow root, opened while nothing has focus:
-  // the document reports the component host, yet focus is lost, so the Trigger gets it. Then with
-  // focus on a light-DOM child slotted into that dialog.
-  for (const id of ["shadow-focus", "slotted-focus"]) {
-    const host = page.getByTestId(id);
-    const shadowContent = host.getByTestId("shadow-focus-content");
-
-    // The focused element itself: blurring a shadow host doesn't blur its shadow root's in Firefox.
-    await page.evaluate(() => {
-      let active = document.activeElement;
-
-      while (active?.shadowRoot?.activeElement) {
-        active = active.shadowRoot.activeElement;
-      }
-
-      (active as HTMLElement | null)?.blur();
-    });
-    await script(page, `open-${id}`);
-    await expectModal(shadowContent);
-
-    if (id === "slotted-focus") {
-      await page.getByTestId("slotted-focus-target").focus();
-    }
-
-    await page.keyboard.press("Escape");
-    await expectClosed(shadowContent);
-    await expect(host.getByTestId("shadow-focus-trigger")).toBeFocused();
-  }
 });
 
 test("Y8: a Dialog requested open renders without the open attribute on the server and opens modally after eager hydration, or only once its block hydrates incrementally, keeping server nodes and IDs", async ({
@@ -1098,175 +1065,6 @@ test("Y11: a background Popover opened by model while a Dialog is modal, also no
   expect(await shown()).toBe(true);
 });
 
-test("Y12: a Tooltip or a Popover in a shadow root inside a Dialog, or assigned to a slot inside a shadow-root Dialog, takes the first Escape and close request, and the next closes the Dialog; one out of the flat tree never does", async ({
-  page,
-}, info) => {
-  await fixture(page, "dialog", info);
-
-  const shown = (part: Locator) => () => part.evaluate((node) => node.matches(":popover-open"));
-  const escape = () => page.keyboard.press("Escape");
-
-  for (const name of ["shadowed", "slotted"] as const) {
-    const content = page.getByTestId(`${name}-content`);
-    const state = page.getByTestId(`${name}-state`);
-    const tooltip = page.getByTestId(
-      name === "shadowed" ? "shadow-tooltip-content" : "slotted-tooltip-content",
-    );
-    const popover = page.getByTestId(
-      name === "shadowed" ? "shadow-popover-content" : "slotted-popover-content",
-    );
-    const requestClose = () => content.evaluate((node: HTMLDialogElement) => node.requestClose());
-
-    await page.getByTestId(`open-${name}`).scrollIntoViewIfNeeded();
-
-    if (name === "shadowed") {
-      expect(await tooltip.evaluate((node) => node.getRootNode() instanceof ShadowRoot)).toBe(true);
-      expect(await popover.evaluate((node) => node.getRootNode() instanceof ShadowRoot)).toBe(true);
-    } else {
-      // Light-DOM parts whose ancestor is assigned to a slot in the shadow-root <dialog>.
-      expect(await content.evaluate((node) => node.getRootNode() instanceof ShadowRoot)).toBe(true);
-      for (const part of [tooltip, popover]) {
-        expect(
-          await part.evaluate(
-            (node) => node.getRootNode() === document && node.assignedSlot === null,
-          ),
-        ).toBe(true);
-        expect(
-          await part.evaluate(
-            (node) => (node.parentElement?.assignedSlot?.closest("dialog") ?? null) !== null,
-          ),
-        ).toBe(true);
-      }
-    }
-
-    for (const [open, part, expected] of [
-      [`${name}-open-tooltip`, tooltip, "true true false"],
-      [`${name}-open-popover`, popover, "true false true"],
-    ] as const) {
-      for (const close of [escape, requestClose]) {
-        await script(page, `open-${name}`);
-        await expectModal(content);
-        await script(page, open);
-        await expect.poll(shown(part)).toBe(true);
-        await expect(state).toHaveText(expected);
-
-        await close();
-        await expect(state).toHaveText("true false false");
-        await expect.poll(shown(part)).toBe(false);
-        expect(await modal(content)).toBe(true);
-
-        await close();
-        await expectClosed(content);
-        await expect(state).toHaveText("false false false");
-      }
-    }
-
-    // D3: a foreground Popover takes the first backdrop click, also when it's slotted, and a
-    // Tooltip doesn't defer.
-    await script(page, `open-${name}`);
-    await expectModal(content);
-    await script(page, `${name}-open-popover`);
-    await expect.poll(shown(popover)).toBe(true);
-    await clickBackdrop(page);
-    await expect(state).toHaveText("true false false");
-    await expect.poll(shown(popover)).toBe(false);
-    expect(await modal(content)).toBe(true);
-    await clickBackdrop(page);
-    await expectClosed(content);
-    await expect(state).toHaveText("false false false");
-
-    await script(page, `open-${name}`);
-    await expectModal(content);
-    await script(page, `${name}-open-tooltip`);
-    await expect.poll(shown(tooltip)).toBe(true);
-    await clickBackdrop(page);
-    await expectClosed(content);
-    await expect(state).toHaveText("false false false");
-  }
-
-  // A slotted Popover that isn't dismissible vetoes its own close and still keeps the Dialog open.
-  const content = page.getByTestId("slotted-content");
-  const state = page.getByTestId("slotted-state");
-
-  await script(page, "slotted-popover-dismissible");
-  await script(page, "open-slotted");
-  await expectModal(content);
-  await script(page, "slotted-open-popover");
-  await expect.poll(shown(page.getByTestId("slotted-popover-content"))).toBe(true);
-  await clickBackdrop(page);
-  await elapse(page, 100);
-  await expect(state).toHaveText("true false true");
-  expect(await modal(content)).toBe(true);
-  await page.getByTestId("slotted-popover-trigger").click();
-  await expect(state).toHaveText("true false false");
-  await clickBackdrop(page);
-  await expectClosed(content);
-  await expect(state).toHaveText("false false false");
-  await script(page, "slotted-popover-dismissible");
-
-  // A Tooltip's Content leaves the flat tree, and with it the modal, when it loses its slot, or
-  // when it's slot fallback content and a node is assigned to that slot. While it's out, its
-  // Tooltip stays shown, never takes the Dialog's close request, and its `open` stays true.
-  const regioned = page.getByTestId("regioned-content");
-  const regionedState = page.getByTestId("regioned-state");
-  const regionedRequestClose = () =>
-    regioned.evaluate((node: HTMLDialogElement) => node.requestClose());
-
-  for (const [open, part, slot, inside, outside] of [
-    [
-      "regioned-open-region-tooltip",
-      page.getByTestId("region-tooltip-content"),
-      "region-slot-inactive",
-      "true true false",
-      "false true false",
-    ],
-    [
-      "regioned-open-fallback-tooltip",
-      page.getByTestId("fallback-tooltip-content"),
-      "region-slot-extra",
-      "true false true",
-      "false false true",
-    ],
-  ] as const) {
-    for (const close of [escape, regionedRequestClose]) {
-      await script(page, "open-regioned");
-      await expectModal(regioned);
-      await script(page, open);
-      await expect.poll(shown(part)).toBe(true);
-      await expect(regionedState).toHaveText(inside);
-
-      // In the flat tree, it takes the first close request.
-      await close();
-      await expect(regionedState).toHaveText("true false false");
-      await expect.poll(shown(part)).toBe(false);
-      expect(await modal(regioned)).toBe(true);
-
-      await script(page, open);
-      await expect.poll(shown(part)).toBe(true);
-      await script(page, slot);
-      expect(
-        await part.evaluate((node, fallback) => {
-          const parent = node.parentElement;
-
-          return fallback
-            ? parent instanceof HTMLSlotElement && parent.assignedNodes().length > 0
-            : node.assignedSlot === null && parent?.shadowRoot !== null;
-        }, slot === "region-slot-extra"),
-      ).toBe(true);
-      await settle(page);
-      expect(await shown(part)()).toBe(true);
-
-      await close();
-      await expectClosed(regioned);
-      await expect(regionedState).toHaveText(outside);
-
-      await script(page, "regioned-close-tooltips");
-      await script(page, "region-slot-visible");
-      await expect(regionedState).toHaveText("false false false");
-    }
-  }
-});
-
 test("Y13: a Popover root co-applied with its Content renders on the server, hydrates closed, opens and closes; inside a Dialog it nests under the Dialog", async ({
   page,
 }, info) => {
@@ -1375,7 +1173,7 @@ test("Y14: a Popover root co-applied with Dialog Content nests under that Dialog
   await expect(state).toHaveText("false false");
 });
 
-test("Y15: a Tooltip and a Popover projected through <ng-content> into a wrapper's <dialog>, or slotted into a shadow-root one, nest under that Dialog: Escape, close requests and backdrop clicks reach them first; the Dialog's close request hides them and keeps their open, and during its exit they take no Escape or close request; they present again when it reopens; a projected Dialog still open at the wrapper's native close is reported", async ({
+test("Y15: a Tooltip and a Popover projected through <ng-content> into a wrapper's <dialog> nest under that Dialog: Escape and close requests reach them first, and a backdrop click closes an open Popover first while a Tooltip doesn't defer it; the Dialog's close request hides them and keeps their open, and during its exit they take no Escape or close request; they present again when it reopens; a projected Dialog still open at the wrapper's native close is reported", async ({
   page,
   runtimeErrors,
   drainIssues,
@@ -1391,155 +1189,145 @@ test("Y15: a Tooltip and a Popover projected through <ng-content> into a wrapper
   const shown = (part: Locator) => () => part.evaluate((node) => node.matches(":popover-open"));
   const escape = () => page.keyboard.press("Escape");
 
-  await script(page, "slotted-motion");
+  const content = page.getByTestId("projected-content");
+  const state = page.getByTestId("projected-state");
+  const tooltip = page.getByTestId("projected-tooltip-content");
+  const popover = page.getByTestId("projected-popover-content");
+  const requestClose = () => content.evaluate((node: HTMLDialogElement) => node.requestClose());
 
-  for (const name of ["projected", "slotted"] as const) {
-    const content = page.getByTestId(`${name}-content`);
-    const state = page.getByTestId(`${name}-state`);
-    const tooltip = page.getByTestId(`${name}-tooltip-content`);
-    const popover = page.getByTestId(`${name}-popover-content`);
-    const requestClose = () => content.evaluate((node: HTMLDialogElement) => node.requestClose());
+  await page.getByTestId("open-projected").scrollIntoViewIfNeeded();
 
-    await page.getByTestId(`open-${name}`).scrollIntoViewIfNeeded();
+  // Declared in the fixture's view, rendered inside the wrapper's <dialog> by projection.
+  for (const part of [tooltip, popover]) {
+    expect(
+      await part.evaluate((node) => node.closest("dialog")?.getAttribute("data-testid") ?? null),
+    ).toBe("projected-content");
+  }
 
-    if (name === "projected") {
-      // Declared in the fixture's view, rendered inside the wrapper's <dialog> by projection.
-      for (const part of [tooltip, popover]) {
-        expect(
-          await part.evaluate(
-            (node) => node.closest("dialog")?.getAttribute("data-testid") ?? null,
-          ),
-        ).toBe("projected-content");
-      }
+  for (const [open, part, expected] of [
+    ["projected-open-tooltip", tooltip, "true true false"],
+    ["projected-open-popover", popover, "true false true"],
+  ] as const) {
+    for (const close of [escape, requestClose]) {
+      await script(page, "open-projected");
+      await expectModal(content);
+      await script(page, open);
+      await expect.poll(shown(part)).toBe(true);
+      await expect(state).toHaveText(expected);
+
+      await close();
+      await expect(state).toHaveText("true false false");
+      await expect.poll(shown(part)).toBe(false);
+      expect(await modal(content)).toBe(true);
+
+      await close();
+      await expectClosed(content);
+      await expect(state).toHaveText("false false false");
     }
+  }
 
-    for (const [open, part, expected] of [
-      [`${name}-open-tooltip`, tooltip, "true true false"],
-      [`${name}-open-popover`, popover, "true false true"],
-    ] as const) {
-      for (const close of [escape, requestClose]) {
-        await script(page, `open-${name}`);
-        await expectModal(content);
-        await script(page, open);
-        await expect.poll(shown(part)).toBe(true);
-        await expect(state).toHaveText(expected);
+  await script(page, "open-projected");
+  await expectModal(content);
+  await script(page, "projected-open-popover");
+  await expect.poll(shown(popover)).toBe(true);
+  await clickBackdrop(page);
+  await expect(state).toHaveText("true false false");
+  await expect.poll(shown(popover)).toBe(false);
+  expect(await modal(content)).toBe(true);
+  await clickBackdrop(page);
+  await expectClosed(content);
+  await expect(state).toHaveText("false false false");
 
-        await close();
-        await expect(state).toHaveText("true false false");
-        await expect.poll(shown(part)).toBe(false);
-        expect(await modal(content)).toBe(true);
+  await script(page, "open-projected");
+  await expectModal(content);
+  await script(page, "projected-open-tooltip");
+  await expect.poll(shown(tooltip)).toBe(true);
+  await clickBackdrop(page);
+  await expectClosed(content);
+  await expect(state).toHaveText("false false false");
 
-        await close();
-        await expectClosed(content);
-        await expect(state).toHaveText("false false false");
-      }
-    }
+  // Both requested open when the Dialog's close is requested by model.
+  await script(page, "open-projected");
+  await expectModal(content);
+  await script(page, "projected-open-popover");
+  await script(page, "projected-open-tooltip");
+  await expect.poll(shown(popover)).toBe(true);
+  await expect.poll(shown(tooltip)).toBe(true);
+  await expect(state).toHaveText("true true true");
 
-    await script(page, `open-${name}`);
-    await expectModal(content);
-    await script(page, `${name}-open-popover`);
-    await expect.poll(shown(popover)).toBe(true);
-    await clickBackdrop(page);
-    await expect(state).toHaveText("true false false");
-    await expect.poll(shown(popover)).toBe(false);
-    expect(await modal(content)).toBe(true);
-    await clickBackdrop(page);
-    await expectClosed(content);
-    await expect(state).toHaveText("false false false");
+  // In the page, on the exit's first frame: whether both are hidden, then an Escape keydown and a
+  // cancelable close request while the Dialog is still modal.
+  const exit = await content.evaluate(
+    (dialog: HTMLDialogElement) =>
+      new Promise<{ hidden: boolean; leaving: boolean; modal: boolean }>((resolve, reject) => {
+        const part = (id: string) => document.querySelector(`[data-testid="${id}"]`);
+        const close = part("close-projected");
+        const parts = [part("projected-popover-content"), part("projected-tooltip-content")];
+        const deadline = performance.now() + 5000;
 
-    await script(page, `open-${name}`);
-    await expectModal(content);
-    await script(page, `${name}-open-tooltip`);
-    await expect.poll(shown(tooltip)).toBe(true);
-    await clickBackdrop(page);
-    await expectClosed(content);
-    await expect(state).toHaveText("false false false");
+        if (!(close instanceof HTMLButtonElement)) {
+          reject(new Error("Expected the close button"));
 
-    // Both requested open when the Dialog's close is requested by model.
-    await script(page, `open-${name}`);
-    await expectModal(content);
-    await script(page, `${name}-open-popover`);
-    await script(page, `${name}-open-tooltip`);
-    await expect.poll(shown(popover)).toBe(true);
-    await expect.poll(shown(tooltip)).toBe(true);
-    await expect(state).toHaveText("true true true");
+          return;
+        }
 
-    // In the page, on the exit's first frame: whether both are hidden, then an Escape keydown and a
-    // cancelable close request while the Dialog is still modal.
-    const exit = await content.evaluate(
-      (dialog: HTMLDialogElement, name) =>
-        new Promise<{ hidden: boolean; leaving: boolean; modal: boolean }>((resolve, reject) => {
-          const part = (id: string) => document.querySelector(`[data-testid="${id}"]`);
-          const close = part(`close-${name}`);
-          const parts = [part(`${name}-popover-content`), part(`${name}-tooltip-content`)];
-          const deadline = performance.now() + 5000;
-
-          if (!(close instanceof HTMLButtonElement)) {
-            reject(new Error("Expected the close button"));
+        const frame = (): void => {
+          if (performance.now() > deadline) {
+            reject(new Error("The exit did not start within 5 s"));
 
             return;
           }
 
-          const frame = (): void => {
-            if (performance.now() > deadline) {
-              reject(new Error("The exit did not start within 5 s"));
+          if (!dialog.hasAttribute("data-leaving")) {
+            requestAnimationFrame(frame);
 
-              return;
+            return;
+          }
+
+          let hidden = true;
+
+          for (const shownPart of parts) {
+            if (shownPart === null || shownPart.matches(":popover-open")) {
+              hidden = false;
             }
+          }
 
-            if (!dialog.hasAttribute("data-leaving")) {
-              requestAnimationFrame(frame);
+          (dialog.ownerDocument.activeElement ?? dialog.ownerDocument).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+          );
+          dialog.requestClose();
+          resolve({
+            hidden,
+            leaving: dialog.hasAttribute("data-leaving"),
+            modal: dialog.matches(":modal"),
+          });
+        };
 
-              return;
-            }
+        close.click();
+        requestAnimationFrame(frame);
+      }),
+  );
 
-            let hidden = true;
+  expect(exit).toEqual({ hidden: true, leaving: true, modal: true });
+  await expectClosed(content);
+  await expect(state).toHaveText("false true true");
+  expect(await shown(popover)()).toBe(false);
+  expect(await shown(tooltip)()).toBe(false);
 
-            for (const shownPart of parts) {
-              if (shownPart === null || shownPart.matches(":popover-open")) {
-                hidden = false;
-              }
-            }
-
-            (dialog.ownerDocument.activeElement ?? dialog.ownerDocument).dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-            );
-            dialog.requestClose();
-            resolve({
-              hidden,
-              leaving: dialog.hasAttribute("data-leaving"),
-              modal: dialog.matches(":modal"),
-            });
-          };
-
-          close.click();
-          requestAnimationFrame(frame);
-        }),
-      name,
-    );
-
-    expect(exit).toEqual({ hidden: true, leaving: true, modal: true });
-    await expectClosed(content);
-    await expect(state).toHaveText("false true true");
-    expect(await shown(popover)()).toBe(false);
-    expect(await shown(tooltip)()).toBe(false);
-
-    await script(page, `open-${name}`);
-    await expectModal(content);
-    await expect.poll(shown(popover)).toBe(true);
-    await expect.poll(shown(tooltip)).toBe(true);
-    await expect(state).toHaveText("true true true");
-    await escape();
-    await escape();
-    await expect(state).toHaveText("true false false");
-    expect(await modal(content)).toBe(true);
-    await escape();
-    await expectClosed(content);
-    await expect(state).toHaveText("false false false");
-  }
+  await script(page, "open-projected");
+  await expectModal(content);
+  await expect.poll(shown(popover)).toBe(true);
+  await expect.poll(shown(tooltip)).toBe(true);
+  await expect(state).toHaveText("true true true");
+  await escape();
+  await escape();
+  await expect(state).toHaveText("true false false");
+  expect(await modal(content)).toBe(true);
+  await escape();
+  await expectClosed(content);
+  await expect(state).toHaveText("false false false");
 
   // A Dialog projected into the wrapper's <dialog> is nested in it.
-  const content = page.getByTestId("projected-content");
   const inner = page.getByTestId("projected-inner-content");
 
   await script(page, "open-projected");
@@ -2295,16 +2083,12 @@ test("Y24: a dialog opened from code ends after the dialog its component's own o
 });
 
 /**
- * The `data-testid` of the focused element itself, also in a shadow root, while `dialog` is
- * modal; `"dialog"` for the dialog itself.
+ * The `data-testid` of the focused element while `dialog` is modal; `"dialog"` for the dialog
+ * itself.
  */
 function focusedIn(dialog: Locator): Promise<string | null> {
   return dialog.evaluate((node) => {
-    let active = node.ownerDocument.activeElement;
-
-    while (active?.shadowRoot?.activeElement) {
-      active = active.shadowRoot.activeElement;
-    }
+    const active = node.ownerDocument.activeElement;
 
     if (active === node) {
       return "dialog";
@@ -2323,11 +2107,7 @@ function nativeFocus(control: Locator): Promise<string | null> {
 
     node.showModal();
 
-    let active = node.ownerDocument.activeElement;
-
-    while (active?.shadowRoot?.activeElement) {
-      active = active.shadowRoot.activeElement;
-    }
+    const active = node.ownerDocument.activeElement;
 
     let id: string | null = null;
 
@@ -2376,7 +2156,7 @@ function focusRecord(dialog: Locator): Promise<{ log: string[]; focused: string 
   });
 }
 
-test("Y25: initial focus that Chromium put on a scroll container that overflows, also in a shadow root or slotted, moves to the first element in the dialog that takes focus, as Firefox and WebKit choose; autofocus, also on the scroller, a scroller with tabindex, a short body and a dialog with nothing else focusable keep the browser's choice, and a focus listener's close request or redirect stands", async ({
+test("Y25: initial focus that Chromium put on a scroll container that overflows moves to the first element in the dialog that takes focus, as Firefox and WebKit choose; autofocus, also on the scroller, a scroller with tabindex, a short body and a dialog with nothing else focusable keep the browser's choice, and a focus listener's close request or redirect stands", async ({
   page,
   browserName,
 }, info) => {
@@ -2390,14 +2170,6 @@ test("Y25: initial focus that Chromium put on a scroll container that overflows,
     { name: "autofocus", focused: "scroll-last", chromium: "scroll-last" },
     { name: "nested", focused: "scroll-last", chromium: "scroller" },
     { name: "text", focused: "scroll-after", chromium: "scroller" },
-    { name: "form", focused: "scroll-first", chromium: "scroller" },
-    // Controls named like the members a containment walk reads: opening finishes, focus kept.
-    { name: "short-form", focused: "scroll-first", chromium: "scroll-first" },
-    { name: "short-form-autofocus", focused: "scroll-last", chromium: "scroll-last" },
-    { name: "form-scroller", focused: "scroll-first", chromium: "scroller" },
-    { name: "form-ancestor", focused: "scroll-first", chromium: "scroller" },
-    // Chromium focuses the text scroller in a delegating shadow root before After.
-    { name: "shadow-text", focused: "scroll-after", chromium: "scroller" },
     // The browser's choice, whatever it is: Origami doesn't intervene.
     { name: "text-only", focused: null, chromium: "scroller" },
     { name: "tabindex", focused: null, chromium: "scroller" },
@@ -2493,31 +2265,6 @@ test("Y25: initial focus that Chromium put on a scroll container that overflows,
 
   await page.keyboard.press("Escape");
   await expectClosed(content);
-
-  // A shadow-root <dialog> slots an overflowing scroller holding First, then has its own After.
-  // Firefox and WebKit pass over slotted elements; the walk stays in the dialog's own tree.
-  const slotContent = page.getByTestId("scroll-slot-content");
-  const nativeSlot = await nativeFocus(page.getByTestId("scroll-slot-control"));
-
-  if (browserName === "chromium") {
-    expect(nativeSlot).toBe("slot-scroller");
-  } else {
-    expect(nativeSlot).toBe("scroll-slot-after");
-  }
-
-  await script(page, "open-scroll-slot");
-  await expectModal(slotContent);
-
-  const slotOverflows = await page
-    .locator("scroll-slot-dialog")
-    .getByTestId("slot-scroller")
-    .evaluate((node) => node.scrollHeight > node.clientHeight);
-
-  expect(slotOverflows).toBe(true);
-  expect(await focusedIn(slotContent)).toBe("scroll-slot-after");
-
-  await page.keyboard.press("Escape");
-  await expectClosed(slotContent);
 });
 
 test("Y26: hydrated Content names no Title still dehydrated in its own hydrate boundary and keeps a static aria-labelledby; the Title is named once it hydrates", async ({

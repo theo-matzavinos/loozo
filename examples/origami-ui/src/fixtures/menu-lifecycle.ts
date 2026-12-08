@@ -5,10 +5,8 @@ import {
   Service,
   TemplateRef,
   ViewContainerRef,
-  ViewEncapsulation,
   afterNextRender,
   inject,
-  input,
   signal,
   viewChild,
 } from "@angular/core";
@@ -21,12 +19,10 @@ import {
   OrigamiMenuTrigger,
 } from "@loozo/origami-ui/menu";
 
-// Menu cases MN9–MN15, MN17, MN19, MN21 and MN22: openings that haven't reached their item yet, a
-// menu disabled while open, a menu destroyed by a focus handler, a close and reopen written before
-// render, also by an `openChange` listener inside the opening, an item's focus handler moving focus
-// elsewhere, a whole menu in a shadow root, an item that refuses focus, items in a shadow root
-// inside Content, their order beside a light-DOM item, a blur that leaves one focused and an
-// `openChange` listener moving focus out of an opening.
+// Menu cases MN9–MN13, MN15 and MN22: openings that haven't reached their item yet, a menu disabled
+// while open, a menu destroyed by a focus handler, a close and reopen written before render, also by
+// an `openChange` listener inside the opening, an item's focus handler moving focus elsewhere, an
+// item that refuses focus and an `openChange` listener moving focus out of an opening.
 // Controls the tests click by script are buttons.
 
 /** The consumer's writable Options, shared by every generation of the Teardown menu. */
@@ -57,63 +53,6 @@ export class ReplacedMenu {
   readonly options = inject(OrigamiMenuOptions);
 }
 
-/** MN14: a whole menu and a control beside it in an open shadow root, its items arriving late. */
-@Component({
-  selector: "acceptance-menu-shadow",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiMenu, OrigamiMenuTrigger, OrigamiMenuContent, OrigamiMenuItem],
-  template: `
-    <div ogMenu>
-      <button ogMenuTrigger data-testid="shadow-trigger">Shadow</button>
-      <div ogMenuContent data-testid="shadow-content" class="menu">
-        @if (items()) {
-          <button ogMenuItem data-testid="shadow-first">First</button>
-          <button ogMenuItem data-testid="shadow-last">Last</button>
-        }
-      </div>
-    </div>
-    <button type="button" data-testid="shadow-elsewhere">Elsewhere</button>
-  `,
-  styles: `
-    .menu {
-      color: inherit;
-      background: #222222;
-      border: 1px solid #555555;
-      padding: 4px;
-      min-inline-size: 120px;
-    }
-    .menu:popover-open {
-      display: flex;
-      flex-direction: column;
-    }
-  `,
-})
-export class MenuShadow {
-  readonly items = input(false);
-}
-
-/** MN17: two items in an open shadow root inside light-DOM Content, the second removable. */
-@Component({
-  selector: "acceptance-menu-shadow-items",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiMenuItem],
-  template: `
-    <button ogMenuItem data-testid="nested-alpha">Alpha</button>
-    @if (bravo()) {
-      <button ogMenuItem data-testid="nested-bravo">Bravo</button>
-    }
-  `,
-  styles: `
-    :host {
-      display: flex;
-      flex-direction: column;
-    }
-  `,
-})
-export class MenuShadowItems {
-  readonly bravo = input(true);
-}
-
 @Component({
   selector: "acceptance-menu-lifecycle",
   imports: [
@@ -123,8 +62,6 @@ export class MenuShadowItems {
     OrigamiMenuItem,
     TeardownMenu,
     ReplacedMenu,
-    MenuShadow,
-    MenuShadowItems,
   ],
   providers: [MenuTeardownSettings],
   template: `
@@ -283,64 +220,6 @@ export class MenuShadowItems {
     </section>
 
     <section>
-      <h2>Shadow</h2>
-      <!-- Client-only: the shadow root isn't server-rendered. -->
-      @if (shadowMounted()) {
-        <acceptance-menu-shadow [items]="shadowItems()" />
-      }
-      <button
-        type="button"
-        data-testid="toggle-shadow-items"
-        (click)="shadowItems.set(!shadowItems())"
-      >
-        Mount or remove the shadow items
-      </button>
-    </section>
-
-    <section>
-      <h2>Nested shadow</h2>
-      <!-- Client-only: the shadow root isn't server-rendered. -->
-      @if (shadowMounted()) {
-        <button type="button" data-testid="nested-before">Before</button>
-        <div ogMenu [(open)]="nestedOpen">
-          <button ogMenuTrigger data-testid="nested-trigger">Nested</button>
-          <div ogMenuContent data-testid="nested-content" class="menu">
-            @for (part of nestedLayout(); track part) {
-              @if (part === "zero") {
-                <button ogMenuItem data-testid="nested-zero">Zero</button>
-              } @else {
-                <acceptance-menu-shadow-items [bravo]="nestedBravo()" />
-              }
-            }
-          </div>
-        </div>
-        <button type="button" data-testid="nested-after">After</button>
-      }
-      <output data-testid="nested-open">{{ nestedOpen() }}</output>
-      <button
-        type="button"
-        data-testid="toggle-nested-bravo"
-        (click)="nestedBravo.set(!nestedBravo())"
-      >
-        Mount or remove Bravo
-      </button>
-      <button
-        type="button"
-        data-testid="nested-zero-first"
-        (click)="nestedLayout.set(['zero', 'shadow'])"
-      >
-        Zero before the shadow items
-      </button>
-      <button
-        type="button"
-        data-testid="nested-zero-last"
-        (click)="nestedLayout.set(['shadow', 'zero'])"
-      >
-        Zero after the shadow items
-      </button>
-    </section>
-
-    <section>
       <h2>Refused</h2>
       <div ogMenu [(open)]="refusedOpen">
         <button ogMenuTrigger data-testid="refused-trigger">Refused</button>
@@ -447,12 +326,6 @@ export class MenuLifecycle {
   readonly departingItems = signal(true);
   readonly lateItems = signal(false);
   readonly elsewhere = signal(true);
-  readonly shadowMounted = signal(false);
-  readonly shadowItems = signal(false);
-  readonly nestedOpen = signal(false);
-  readonly nestedBravo = signal(true);
-  /** Nested shadow Content's children in order: the shadow items, and Zero, a light-DOM item. */
-  readonly nestedLayout = signal<readonly ("shadow" | "zero")[]>(["shadow"]);
   readonly refusedOpen = signal(false);
   readonly refusedLoaded = signal(false);
   readonly disablingOpen = signal(false);
@@ -473,10 +346,7 @@ export class MenuLifecycle {
   #generations = 0;
 
   constructor() {
-    afterNextRender(() => {
-      this.#mount();
-      this.shadowMounted.set(true);
-    });
+    afterNextRender(() => this.#mount());
   }
 
   /** Writes the effective `open` false and then true and mounts Content, all before any render. */

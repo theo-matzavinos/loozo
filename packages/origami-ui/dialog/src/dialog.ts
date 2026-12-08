@@ -231,14 +231,16 @@ export class OrigamiDialogState {
  * Modal Dialog owner: the requested `open` state and the user-dismissal policy for one native
  * `<dialog ogDialogContent>`, opened with `showModal()`. Parts belong to the nearest root; nested
  * roots are independent, and a Dialog opened from inside another stacks above it natively. Close
- * a Dialog nested in another, its `<dialog>` inside the other's however it got there (declared,
- * projected or slotted), before or together with the outer one: an inner one still requested
+ * a Dialog nested in another, its `<dialog>` inside the other's however it got there (declared
+ * or projected), before or together with the outer one: an inner one still requested
  * open when the outer natively closes is reported through `ErrorHandler`, since the browser keeps
  * it modal but unrendered.
  * The root may share the `<dialog>` element with Content, and a component can be the root through
  * `hostDirectives`, and such a component can be opened from code with
  * `injectOrigamiDialogOpener`. Consumers own the trigger, markup, names, styling and animation.
  * For a dialog that asks for a decision, use `OrigamiAlertDialog`, which composes this root.
+ * Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't
+ * supported.
  *
  * Every close request goes through `open`: a Trigger opens it, a Close button, a model write and
  * an accepted user dismissal (Escape, the back gesture or `requestClose()`, a backdrop click)

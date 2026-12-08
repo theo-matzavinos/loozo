@@ -83,11 +83,9 @@ function defaultSide(): OrigamiPopoverSide {
  * The menu: `role="menu"`, composing Popover Content, so it is persistent, authored in place and
  * presented in the native top layer (`popover="manual"`), and `inert` while it doesn't
  * participate. It is named by the Trigger (`aria-labelledby`, absent until the Trigger
- * registers), which must be in the same tree root: both in the document, or both in one shadow
- * root.
+ * registers).
  *
- * Its items take real focus, also items in an open shadow root inside it, such as a child
- * component's, and every item has `tabindex="-1"`: the menu adds no Tab stop.
+ * Its items take real focus, and every item has `tabindex="-1"`: the menu adds no Tab stop.
  * Content itself has `tabindex="-1"` and holds focus while a menu opened from the Trigger has no
  * item yet, such as items in a deferred block that hasn't hydrated; the first item to arrive then
  * takes focus. ArrowDown and ArrowUp move focus to the next and previous item and wrap, Home and
@@ -109,6 +107,9 @@ function defaultSide(): OrigamiPopoverSide {
  * `state.open()`. Scope a custom `display` to `:popover-open` and use `gap`, not margins. Requires
  * a nearest Menu root; a second mounted Content fails. The consumer owns dimensions, overflow and
  * styling.
+ *
+ * Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't
+ * supported.
  */
 @Directive({
   selector: "[ogMenuContent]",

@@ -1,13 +1,4 @@
-import {
-  Component,
-  DOCUMENT,
-  ViewEncapsulation,
-  afterNextRender,
-  inject,
-  model,
-  signal,
-  viewChild,
-} from "@angular/core";
+import { Component, DOCUMENT, inject, signal, viewChild } from "@angular/core";
 import type { WritableSignal } from "@angular/core";
 import {
   OrigamiDialog,
@@ -24,11 +15,10 @@ import {
   OrigamiMenuTrigger,
 } from "@loozo/origami-ui/menu";
 
-// Menu cases MN33–MN43 and MN46–MN51: submenus. Edit has two submenus, Move to with a nested More,
+// Menu cases MN33–MN43 and MN46–MN49: submenus. Edit has two submenus, Move to with a nested More,
 // and Share with a checkbox item, and a disabled one; Format reads right to left; Tools is in a
 // Dialog; Files has a submenu placed below its sub-trigger and one that arrives open; Panels has
-// two submenus whose effects run in the reverse of their document order; Mail has a submenu in an
-// open shadow root inside its Content and a sibling submenu outside it. MN54–MN58: the Narrow
+// two submenus whose effects run in the reverse of their document order. MN54–MN58: the Narrow
 // Menus, mounted on demand with fixed positions, are sized like fold's, so a submenu covers the
 // rows it overlaps: Narrow (left to right), Narrow RTL, Narrow root inline, Narrow vertical
 // (vertical-rl, right to left), Narrow short and, for MN58, Narrow square.
@@ -36,54 +26,6 @@ import {
 
 function increment(value: number): number {
   return value + 1;
-}
-
-/** MN50, MN51: a submenu and a spacer below its sub-trigger in an open shadow root inside Content. */
-@Component({
-  selector: "acceptance-menu-submenu-shadow",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiMenuContent, OrigamiMenuItem, OrigamiMenuSub, OrigamiMenuSubTrigger],
-  template: `
-    <div ogMenuSub [(open)]="open">
-      <button ogMenuSubTrigger data-testid="mail-send">Send to</button>
-      <div ogMenuContent data-testid="send-content" class="menu">
-        <button ogMenuItem data-testid="send-phone">Phone</button>
-      </div>
-    </div>
-    <div data-testid="send-spacer" class="spacer"></div>
-  `,
-  styles: `
-    :host {
-      display: flex;
-      flex-direction: column;
-    }
-    .menu {
-      color: inherit;
-      background: #222222;
-      border: 1px solid #555555;
-      padding: 4px;
-      min-inline-size: 120px;
-    }
-    .menu:popover-open {
-      display: flex;
-      flex-direction: column;
-    }
-    [role="menuitem"] {
-      inline-size: 100%;
-      text-align: start;
-      padding-block: 4px;
-    }
-    [role="menuitem"]:focus {
-      background: #444466;
-      outline: none;
-    }
-    .spacer {
-      block-size: 24px;
-    }
-  `,
-})
-export class MenuSubmenuShadow {
-  readonly open = model(false);
 }
 
 @Component({
@@ -99,7 +41,6 @@ export class MenuSubmenuShadow {
     OrigamiDialog,
     OrigamiDialogTrigger,
     OrigamiDialogContent,
-    MenuSubmenuShadow,
   ],
   template: `
     <section>
@@ -308,36 +249,6 @@ export class MenuSubmenuShadow {
       </button>
       <button type="button" data-testid="panels-right-left" (click)="openPanels(false)">
         Open Right, then Left
-      </button>
-    </section>
-
-    <section>
-      <h2>Mail</h2>
-      <!-- Client-only: the shadow root isn't server-rendered. -->
-      @if (shadowMounted()) {
-        <div ogMenu [(open)]="mailOpen">
-          <button ogMenuTrigger data-testid="mail-trigger">Mail</button>
-          <div ogMenuContent data-testid="mail-content" class="menu">
-            <button ogMenuItem data-testid="mail-reply">Reply</button>
-            <acceptance-menu-submenu-shadow
-              [(open)]="sendOpen"
-              (openChange)="sendChanged($event)"
-            />
-            <div ogMenuSub [(open)]="forwardOpen">
-              <button ogMenuSubTrigger data-testid="mail-forward">Forward</button>
-              <div ogMenuContent data-testid="forward-content" class="menu">
-                <button ogMenuItem data-testid="forward-team">Team</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      }
-      <output data-testid="send-opened-at">{{ sendOpenedAt() }}</output>
-      <output data-testid="mail-state"
-        >{{ mailOpen() }} {{ sendOpen() }} {{ forwardOpen() }}</output
-      >
-      <button type="button" data-testid="forward-open" (click)="forwardOpen.set(true)">
-        Open Forward
       </button>
     </section>
 
@@ -932,22 +843,11 @@ export class MenuSubmenu {
   readonly left = viewChild.required<OrigamiMenuSub>("left");
   readonly right = viewChild.required<OrigamiMenuSub>("right");
 
-  readonly shadowMounted = signal(false);
-  readonly mailOpen = signal(false);
-  readonly sendOpen = signal(false);
-  readonly forwardOpen = signal(false);
-  /** `performance.now()` when Send to's submenu last opened, -1 before. */
-  readonly sendOpenedAt = signal(-1);
-
   readonly toolsDialogOpen = signal(false);
   readonly toolsOpen = signal(false);
   readonly insertOpen = signal(false);
 
   readonly #document = inject(DOCUMENT);
-
-  constructor() {
-    afterNextRender(() => this.shadowMounted.set(true));
-  }
 
   protected record(name: string): void {
     const focused = this.#document.activeElement?.getAttribute("data-testid") ?? "none";
@@ -1002,12 +902,6 @@ export class MenuSubmenu {
   protected mountLate(): void {
     this.lateOpen.set(true);
     this.lateMounted.set(true);
-  }
-
-  protected sendChanged(open: boolean): void {
-    if (open) {
-      this.sendOpenedAt.set(performance.now());
-    }
   }
 
   protected changed(name: string, open: boolean): void {

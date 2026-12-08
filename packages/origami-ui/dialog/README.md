@@ -32,9 +32,9 @@ The Trigger is optional: any control that writes `open` opens the Dialog, such a
 
 ## Opening and closing
 
-- **Opening.** Once `open` is true and Content is connected, Origami calls `showModal()` after Angular renders. Never author or bind the `open` attribute: it makes a `<dialog>` non-modal. The browser picks initial focus: an `autofocus` element, else the first focusable one, else the dialog. Chrome also counts a scroll container that overflows, such as a long body, as focusable, so it would focus the body before the fields inside it; Origami then moves focus to the first element in the dialog that takes it, as Firefox and Safari choose. With a `tabindex` on the scroller, the choice stays the browser's: Chrome and Safari focus the scroller, Firefox the first field. The correction looks only at the dialog's own elements, not into shadow roots, and can't see a component that moves focus into its own closed shadow root while opening. Put `autofocus` on the safe choice, such as Cancel, and use `[autofocus]` for a dynamic one.
+- **Opening.** Once `open` is true and Content is connected, Origami calls `showModal()` after Angular renders. Never author or bind the `open` attribute: it makes a `<dialog>` non-modal. The browser picks initial focus: an `autofocus` element, else the first focusable one, else the dialog. Chrome also counts a scroll container that overflows, such as a long body, as focusable, so it would focus the body before the fields inside it; Origami then moves focus to the first element in the dialog that takes it, as Firefox and Safari choose. With a `tabindex` on the scroller, the choice stays the browser's: Chrome and Safari focus the scroller, Firefox the first field. Put `autofocus` on the safe choice, such as Cancel, and use `[autofocus]` for a dynamic one.
 - **Closing.** Close buttons, writes to `open` and accepted dismissals all set `open` to false. Content then runs its exit animation while the dialog **stays modal**: the page stays inert and focus stays inside until the animation ends, then `close()` runs. Reopening during the exit keeps the same dialog open. Open Popovers and Tooltips inside are hidden as soon as the close starts; one that was already closing finishes its own exit, and is gone by the time the dialog closes.
-- **Escape** closes whatever Origami showed last inside the Dialog: a Popover or Tooltip inside, also projected or slotted into the `<dialog>` or in a component's shadow root inside it (see [Nesting](#nesting)), closes first, the next Escape closes the Dialog. A Popover or Tooltip outside it, even one your code opens later, is inert like the rest of the page and never takes it. The browser's close requests (the back gesture, `requestClose()`) are handled exactly the same way, Tooltips included. The exception is `requestClose()` on a Dialog with another Dialog open above it: it closes the Dialog you called it on, with any Popover inside, and leaves the newer one open.
+- **Escape** closes whatever Origami showed last inside the Dialog: a Popover or Tooltip inside, also projected into the `<dialog>` (see [Nesting](#nesting)), closes first, the next Escape closes the Dialog. A Popover or Tooltip outside it, even one your code opens later, is inert like the rest of the page and never takes it. The browser's close requests (the back gesture, `requestClose()`) are handled exactly the same way, Tooltips included. The exception is `requestClose()` on a Dialog with another Dialog open above it: it closes the Dialog you called it on, with any Popover inside, and leaves the newer one open.
 - **Backdrop.** A click on the backdrop closes the Dialog, but not a drag that starts inside it. If a Popover inside is open, the click closes only that Popover. An [alert dialog](#alert-dialogs) never closes on a backdrop click. Origami handles this itself in every browser and doesn't set `closedby`.
 - **`dismissible`** set to false blocks Escape, close requests and backdrop clicks. Close buttons and writes to `open` still close it. Use it, for example, while a request is pending.
 - **Closes Origami doesn't start**, such as a `<form method="dialog">` submit or calling `close()` on the element, write `open` false at once, without the exit animation. Content State `open` turns false and gated children leave without waiting for Content's animations, even mid-exit.
@@ -74,7 +74,7 @@ A component opened from code can open another one with its own opener, such as a
 When the dialog closes, the browser returns focus to what had it before it opened. Then:
 
 - `returnFocus`, if set and it can take focus, gets focus instead. Use it when the opener is gone, such as the delete button of a row the dialog deleted. A disconnected, disabled or inert element can't.
-- Otherwise, if focus was lost, the first of these that can take focus gets it: what had focus before this dialog opened, then, down the stack of dialogs it was opened over, each one's `returnFocus` and what had focus before it opened, and last the Trigger, unless it's disabled. Focus is lost when it ended up on the page body, for example because Safari doesn't focus a clicked button or the element is gone, or when the browser had nothing to restore and left it inside the closed dialog, also inside a shadow root.
+- Otherwise, if focus was lost, the first of these that can take focus gets it: what had focus before this dialog opened, then, down the stack of dialogs it was opened over, each one's `returnFocus` and what had focus before it opened, and last the Trigger, unless it's disabled. Focus is lost when it ended up on the page body, for example because Safari doesn't focus a clicked button or the element is gone, or when the browser had nothing to restore and left it inside the closed dialog.
 
 Stacked dialogs can close in any order. A dialog that closes while one opened after it is still open moves no focus, since the page is inert under the newer one; it keeps its `returnFocus` and its place in the stack. When the newer one closes, focus returns down the stack past it, for example to the page button that opened the first dialog when navigation closes both and the first one's shorter exit ends first.
 
@@ -86,13 +86,13 @@ Content's `aria-labelledby` names its Titles, in the order they were created, al
 
 ## Nesting
 
-What's inside a Dialog is decided by where its elements end up in the page, not by where you declare them: a Popover, Tooltip or Dialog is inside when its parts are inside the `<dialog>`, including through a wrapper component's `<ng-content>`, a shadow root, or a `<slot>`. With Dialogs inside Dialogs, it belongs to the innermost.
+What's inside a Dialog is decided by where its elements end up in the page, not by where you declare them: a Popover, Tooltip or Dialog is inside when its parts are inside the `<dialog>`, including through a wrapper component's `<ng-content>`. With Dialogs inside Dialogs, it belongs to the innermost.
 
 A Popover or Tooltip inside is shown only while the Dialog is open. An open one is hidden, keeping its own `open`, when the Dialog starts closing, and shown again when it reopens; one that was already closing finishes its own exit and is gone by the time the dialog closes. A Popover inside counts as part of the Dialog for Escape and outside clicks. A Dialog opened from inside another stacks above it: the newer one is modal and the older one goes inert until it closes. Don't author a Dialog inside Popover Content.
 
 ### Wrapper components
 
-A component that is the root through `hostDirectives` can render the `<dialog>` in its own template and take the dialog's body from its users, with `<ng-content>` or, under `ViewEncapsulation.ShadowDom`, with a `<slot>`. Popovers, Tooltips and Dialogs passed in nest in it exactly as if they were written inside Content:
+A component that is the root through `hostDirectives` can render the `<dialog>` in its own template and take the dialog's body from its users with `<ng-content>`. Popovers, Tooltips and Dialogs passed in nest in it exactly as if they were written inside Content:
 
 ```ts
 @Component({
@@ -111,7 +111,7 @@ export class Sheet {}
 </app-sheet>
 ```
 
-Origami reads this from the page when the Popover or Tooltip updates and when you press a key or click, so moving an element in or out of the `<dialog>` without changing anything Angular tracks, such as editing a `slot` attribute by hand, takes effect from the next update.
+Origami reads this from the page when the Popover or Tooltip updates and when you press a key or click, so moving an element in or out of the `<dialog>` without changing anything Angular tracks takes effect from the next update.
 
 Close a Dialog nested in another before the outer one, or together with it. Users can't close the outer one first, since it's inert, but your code can, for example by writing the outer `open` or calling `requestClose()` on it. The browser then keeps the inner dialog modal but not rendered, which blocks the page, so when the outer dialog closes after its exit, Origami reports the error through Angular's `ErrorHandler` if the inner one is still open, and leaves both as you set them. Closing both together is fine, in either order within one turn: if the inner exit outlasts the outer one, it ends when the outer dialog closes. Opening the inner one during the outer exit is the same error.
 
@@ -238,4 +238,4 @@ The server renders Content without `open`, so it's hidden, with its IDs, names a
 
 ## Not included
 
-No non-modal dialog (use a [Popover](../popover/README.md)), `position` option or Sheet primitive, overlay part, portal or container option, initial-focus option, close result or data token for dialogs opened from code, alert dialog Action part, a swipe that hands over to a scrolling body's pan, snap points, swipe to open, or a reason for a swipe's dismissal.
+No non-modal dialog (use a [Popover](../popover/README.md)), `position` option or Sheet primitive, overlay part, portal or container option, initial-focus option, close result or data token for dialogs opened from code, alert dialog Action part, a swipe that hands over to a scrolling body's pan, snap points, swipe to open, or a reason for a swipe's dismissal. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.

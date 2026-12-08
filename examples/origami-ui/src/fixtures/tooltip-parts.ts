@@ -1,28 +1,17 @@
-import {
-  Component,
-  Directive,
-  Service,
-  ViewEncapsulation,
-  computed,
-  inject,
-  input,
-  model,
-  signal,
-} from "@angular/core";
+import { Component, Directive, Service, computed, inject, input, signal } from "@angular/core";
 import {
   OrigamiTooltip,
   OrigamiTooltipContent,
   OrigamiTooltipContentOptions,
   OrigamiTooltipOptions,
   OrigamiTooltipState,
-  OrigamiTooltipTrigger,
   type OrigamiTooltipAlign,
   type OrigamiTooltipSide,
 } from "@loozo/origami-ui/tooltip";
 
 // Consumer parts the Tooltip fixture composes: Content rendered by a child component (N1), a
-// Tooltip inside an open shadow root (N4), a component root and a Content replacement through
-// `hostDirectives` (N12), and public State observation from a descendant (N12).
+// component root and a Content replacement through `hostDirectives` (N12), and public State
+// observation from a descendant (N12).
 
 /** N1: Content rendered by its own component, with a bound ID. */
 @Component({
@@ -36,23 +25,6 @@ import {
 })
 export class TooltipText {
   readonly contentId = input.required<string>();
-}
-
-/** N4: a whole Tooltip inside an open shadow root, where the document reports focus on the host. */
-@Component({
-  selector: "acceptance-shadow-tooltip",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiTooltip, OrigamiTooltipTrigger, OrigamiTooltipContent],
-  template: `
-    <button type="button" data-testid="shadow-before">Before</button>
-    <span ogTooltip [openDelay]="300" [(open)]="open">
-      <button type="button" ogTooltipTrigger data-testid="shadow-trigger">Shadow</button>
-      <span ogTooltipContent data-testid="shadow-content">Shadow hint</span>
-    </span>
-  `,
-})
-export class ShadowTooltip {
-  readonly open = model(false);
 }
 
 /** N12: the replacement Options a consumer root and its Content read; ordinary writable signals. */
