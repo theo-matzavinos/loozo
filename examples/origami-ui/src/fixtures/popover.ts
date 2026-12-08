@@ -32,9 +32,7 @@ import { LifecycleCases } from "./lifecycle-cases.js";
 import { PopoverPresentation } from "./popover-presentation.js";
 import { NativeOwnerLifetime } from "./native-owner-lifetime.js";
 import { LatePointer } from "./pointer-lifetime.js";
-import { PopoverNamedForm } from "./popover-named-form.js";
 import { PopoverRestoreTiming } from "./popover-restore-timing.js";
-import { PopoverShadow } from "./popover-shadow.js";
 import { PopoverHasPopup } from "./popover-has-popup.js";
 
 @Service({ autoProvided: false })
@@ -253,8 +251,6 @@ export class NativeContent implements OrigamiPopoverContentOptions {
     PopoverPresentation,
     NativeOwnerLifetime,
     LatePointer,
-    PopoverShadow,
-    PopoverNamedForm,
     PopoverRestoreTiming,
     PopoverHasPopup,
     NativePopover,
@@ -443,14 +439,6 @@ export class NativeContent implements OrigamiPopoverContentOptions {
     <button type="button" data-testid="late-pointer-enable" (click)="latePointerMounted.set(true)">Mount late pointer case</button>
     @if (latePointerMounted()) {
       <acceptance-late-pointer />
-    }
-    <button type="button" data-testid="shadow-mount" (click)="shadowMounted.set(true)">Mount shadow root case</button>
-    @if (shadowMounted()) {
-      <acceptance-popover-shadow />
-    }
-    <button type="button" data-testid="named-form-mount" (click)="namedFormMounted.set(true)">Mount named form case</button>
-    @if (namedFormMounted()) {
-      <acceptance-popover-named-form />
     }
     <button type="button" data-testid="timing-mount" (click)="timingMounted.set(true)">Mount restore timing case</button>
     @if (timingMounted()) {
@@ -700,8 +688,6 @@ export class PopoverFixture {
   readonly presentationMounted = signal(false);
   readonly ownerLifetimeMounted = signal(false);
   readonly latePointerMounted = signal(false);
-  readonly shadowMounted = signal(false);
-  readonly namedFormMounted = signal(false);
   readonly timingMounted = signal(false);
   readonly pressChildMounted = signal(false);
   readonly pressChildOpen = signal(true);

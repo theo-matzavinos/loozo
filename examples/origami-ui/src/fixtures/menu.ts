@@ -42,7 +42,7 @@ import { MenuRowActions } from "./menu-row-actions";
 import { MenuSubmenu } from "./menu-submenu";
 import { MenuSubmenuLifecycle } from "./menu-submenu-lifecycle";
 
-// Menu cases MN1–MN8, MN18 and MN20, MN9–MN15, MN17, MN19 and MN21 in the lifecycle sections,
+// Menu cases MN1–MN8, MN18 and MN20, MN9–MN13 and MN15 in the lifecycle sections,
 // MN16 in the precedence section, MN23–MN29 in the checkable sections and MN33–MN46 in the
 // submenu sections.
 // Controls the tests use as script actions are buttons.

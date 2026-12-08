@@ -95,8 +95,7 @@ export class OrigamiDialogContentState {
  *   dialog's backdrop closes only such a Popover, never the dialog. During the
  *   exit the dialog still consumes Escape, close requests and backdrop clicks without acting on
  *   them. The root's `dismissible` vetoes all of them. `closedby` isn't used. Inside means inside
- *   the `<dialog>` in the flat tree, read from the DOM: also projected through a wrapper's
- *   `<ng-content>`, in a shadow root, or slotted.
+ *   the `<dialog>`, read from the DOM: also projected through a wrapper's `<ng-content>`.
  * - **Native closes.** A close Origami didn't start (`<form method="dialog">`, a direct
  *   `close()`, a forced close request) writes `open` false without an exit animation; State
  *   `open` turns false without waiting for Content's animations, also during an exit.
@@ -112,6 +111,9 @@ export class OrigamiDialogContentState {
  * SSR renders Content without `open`, so it's hidden; after eager or incremental hydration a
  * requested-open dialog opens modally, without replaying an entrance. Presence waits only for
  * Content's own animations, not `::backdrop`'s.
+ *
+ * Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't
+ * supported.
  */
 @Directive({
   selector: "dialog[ogDialogContent]",

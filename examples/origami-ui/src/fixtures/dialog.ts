@@ -1,14 +1,4 @@
-import {
-  Component,
-  Directive,
-  ElementRef,
-  Service,
-  ViewEncapsulation,
-  afterNextRender,
-  inject,
-  model,
-  signal,
-} from "@angular/core";
+import { Component, Directive, Service, inject, signal } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import {
   OrigamiDialog,
@@ -47,12 +37,6 @@ const scrollCases = [
   "autofocus-text",
   "autofocus-fields",
   "redirect",
-  "form",
-  "short-form",
-  "short-form-autofocus",
-  "form-scroller",
-  "form-ancestor",
-  "shadow-text",
 ] as const;
 
 type ScrollCase = (typeof scrollCases)[number];
@@ -71,91 +55,6 @@ function increment(value: number): number {
   `,
 })
 export class DialogHeading {}
-
-/** Y12: a Tooltip and a Popover inside an open shadow root, rendered inside Dialog Content. */
-@Component({
-  selector: "dialog-shadow-layers",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [
-    OrigamiPopover,
-    OrigamiPopoverTrigger,
-    OrigamiPopoverAnchor,
-    OrigamiPopoverContent,
-    OrigamiTooltip,
-    OrigamiTooltipTrigger,
-    OrigamiTooltipContent,
-  ],
-  template: `
-    <div ogTooltip [(open)]="tooltipOpen">
-      <button type="button" ogTooltipTrigger aria-label="Info" data-testid="shadow-tooltip-trigger">
-        i
-      </button>
-      <span ogTooltipContent data-testid="shadow-tooltip-content">Tip</span>
-    </div>
-    <div ogPopover [(open)]="popoverOpen">
-      <button ogPopoverTrigger ogPopoverAnchor data-testid="shadow-popover-trigger">Choose</button>
-      <div
-        ogPopoverContent
-        data-testid="shadow-popover-content"
-        role="group"
-        aria-label="Shadow choices"
-      >
-        Choice
-      </div>
-    </div>
-  `,
-})
-export class DialogShadowLayers {
-  readonly tooltipOpen = model(false);
-  readonly popoverOpen = model(false);
-}
-
-/**
- * Y12: a ShadowDom region with a named slot, and a Tooltip whose Content is another slot's
- * fallback content.
- */
-@Component({
-  selector: "dialog-optional-region",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiTooltip, OrigamiTooltipTrigger, OrigamiTooltipContent],
-  template: `
-    <slot name="visible"></slot>
-    <div ogTooltip [(open)]="tooltipOpen">
-      <button type="button" ogTooltipTrigger aria-label="Fallback info">i</button>
-      <slot name="extra">
-        <span ogTooltipContent data-testid="fallback-tooltip-content">Fallback tip</span>
-      </slot>
-    </div>
-  `,
-})
-export class DialogOptionalRegion {
-  readonly tooltipOpen = model(false);
-}
-
-/** Y12, Y15: a ShadowDom root whose `<dialog>` slots its light-DOM children; with `motion`, it has an exit. */
-@Component({
-  selector: "slot-dialog",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiDialogContent, OrigamiDialogTitle],
-  hostDirectives: [{ directive: OrigamiDialog, inputs: ["open"], outputs: ["openChange"] }],
-  template: `
-    <dialog ogDialogContent data-testid="slotted-content">
-      <h2 ogDialogTitle>Dialog with slotted layers</h2>
-      <slot></slot>
-    </dialog>
-  `,
-  styles: `
-    :host(.motion) dialog[data-leaving] {
-      animation: slot-dialog-leave 300ms linear forwards;
-    }
-    @keyframes slot-dialog-leave {
-      to {
-        opacity: 0.2;
-      }
-    }
-  `,
-})
-export class SlotDialog {}
 
 /** Y15: a root through `hostDirectives` that projects its children into its `<dialog>`, with an exit. */
 @Component({
@@ -180,74 +79,6 @@ export class SlotDialog {}
   `,
 })
 export class ProjectedDialog {}
-
-/** Y7: a ShadowDom root with its Trigger and Content in its shadow root; light-DOM children are slotted. */
-@Component({
-  selector: "shadow-focus-dialog",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiDialogTrigger, OrigamiDialogContent, OrigamiDialogTitle, OrigamiDialogClose],
-  hostDirectives: [{ directive: OrigamiDialog, inputs: ["open"], outputs: ["openChange"] }],
-  template: `
-    <button ogDialogTrigger data-testid="shadow-focus-trigger">Open shadow focus</button>
-    <dialog ogDialogContent data-testid="shadow-focus-content">
-      <h2 ogDialogTitle>Shadow focus dialog</h2>
-      <button ogDialogClose data-testid="shadow-focus-close">Close</button>
-      <slot></slot>
-    </dialog>
-  `,
-})
-export class ShadowFocusDialog {}
-
-/**
- * Y25: an open shadow root with `delegatesFocus`, holding only a text scroller that overflows.
- * Angular's ShadowDom encapsulation can't delegate focus, so the root is attached by hand.
- */
-@Component({ selector: "scroll-text-region", template: "" })
-export class ScrollTextRegion {
-  constructor() {
-    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-
-    afterNextRender(() => {
-      const root = host.attachShadow({ mode: "open", delegatesFocus: true });
-
-      root.innerHTML = `
-        <div data-testid="scroller" style="max-block-size: 120px; overflow-y: auto">
-          <p style="block-size: 400px">Text only</p>
-        </div>
-      `;
-    });
-  }
-}
-
-/** Y25: a ShadowDom root whose `<dialog>` slots its light-DOM children, then has its own After. */
-@Component({
-  selector: "scroll-slot-dialog",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  imports: [OrigamiDialogContent, OrigamiDialogTitle],
-  hostDirectives: [{ directive: OrigamiDialog, inputs: ["open"], outputs: ["openChange"] }],
-  template: `
-    <dialog ogDialogContent data-testid="scroll-slot-content">
-      <h2 ogDialogTitle>Slotted scrolling dialog</h2>
-      <slot></slot>
-      <button type="button" data-testid="scroll-slot-after">After</button>
-    </dialog>
-  `,
-})
-export class ScrollSlotDialog {}
-
-/** Y25: the control for `ScrollSlotDialog`, a plain `<dialog>` the test shows natively. */
-@Component({
-  selector: "scroll-slot-control",
-  encapsulation: ViewEncapsulation.ShadowDom,
-  template: `
-    <dialog data-testid="scroll-slot-control" aria-label="Plain slotted scrolling dialog">
-      <h2>Plain slotted scrolling dialog</h2>
-      <slot></slot>
-      <button type="button" data-testid="scroll-slot-after">After</button>
-    </dialog>
-  `,
-})
-export class ScrollSlotControl {}
 
 /** Y9: replacement root Options with ordinary writable signals. */
 @Service({ autoProvided: false })
@@ -322,14 +153,7 @@ export class FiltersSheet {
     FactoryDialog,
     FactoryContent,
     FiltersSheet,
-    DialogShadowLayers,
-    DialogOptionalRegion,
-    SlotDialog,
     ProjectedDialog,
-    ShadowFocusDialog,
-    ScrollTextRegion,
-    ScrollSlotDialog,
-    ScrollSlotControl,
     NgTemplateOutlet,
   ],
   providers: [DialogSettings],
@@ -672,172 +496,6 @@ export class FiltersSheet {
     </section>
 
     <section>
-      <h2>Shadow-root layers</h2>
-      <div ogDialog [(open)]="shadowedOpen">
-        <dialog ogDialogContent data-testid="shadowed-content">
-          <h2 ogDialogTitle>Dialog over shadow-root layers</h2>
-          <button
-            type="button"
-            data-testid="shadowed-open-tooltip"
-            (click)="shadowTooltipOpen.set(true)"
-          >
-            Open tooltip
-          </button>
-          <button
-            type="button"
-            data-testid="shadowed-open-popover"
-            (click)="shadowPopoverOpen.set(true)"
-          >
-            Open popover
-          </button>
-          <!-- Client-only: the shadow root isn't server-rendered. After the buttons, so the
-               Tooltip Trigger doesn't take the dialog's initial focus. -->
-          @if (attached()) {
-            <dialog-shadow-layers
-              [(tooltipOpen)]="shadowTooltipOpen"
-              [(popoverOpen)]="shadowPopoverOpen"
-            />
-          }
-        </dialog>
-      </div>
-      <button type="button" data-testid="open-shadowed" (click)="shadowedOpen.set(true)">
-        Open shadowed
-      </button>
-      <output data-testid="shadowed-state"
-        >{{ shadowedOpen() }} {{ shadowTooltipOpen() }} {{ shadowPopoverOpen() }}</output
-      >
-    </section>
-
-    <section>
-      <h2>Distributed layers</h2>
-      <div ogDialog [(open)]="regionedOpen">
-        <dialog ogDialogContent data-testid="regioned-content">
-          <h2 ogDialogTitle>Dialog over a slotted region</h2>
-          <button type="button" data-testid="regioned-close" (click)="regionedOpen.set(false)">
-            Close
-          </button>
-          <!-- Client-only, as above. -->
-          @if (attached()) {
-            <div ogTooltip [(open)]="regionTooltipOpen">
-              <button type="button" ogTooltipTrigger aria-label="Region info">i</button>
-              <dialog-optional-region [(tooltipOpen)]="fallbackTooltipOpen">
-                <span
-                  ogTooltipContent
-                  [attr.slot]="regionSlot()"
-                  data-testid="region-tooltip-content"
-                >
-                  Region tip
-                </span>
-              </dialog-optional-region>
-            </div>
-          }
-        </dialog>
-      </div>
-      <button type="button" data-testid="open-regioned" (click)="regionedOpen.set(true)">
-        Open regioned
-      </button>
-      <button
-        type="button"
-        data-testid="regioned-open-region-tooltip"
-        (click)="regionTooltipOpen.set(true)"
-      >
-        Open region tooltip
-      </button>
-      <button
-        type="button"
-        data-testid="regioned-open-fallback-tooltip"
-        (click)="fallbackTooltipOpen.set(true)"
-      >
-        Open fallback tooltip
-      </button>
-      <button
-        type="button"
-        data-testid="regioned-close-tooltips"
-        (click)="regionTooltipOpen.set(false); fallbackTooltipOpen.set(false)"
-      >
-        Close tooltips
-      </button>
-      @for (slot of regionSlots; track slot) {
-        <button
-          type="button"
-          [attr.data-testid]="'region-slot-' + slot"
-          (click)="regionSlot.set(slot)"
-        >
-          Assign the region to {{ slot }}
-        </button>
-      }
-      <output data-testid="regioned-state"
-        >{{ regionedOpen() }} {{ regionTooltipOpen() }} {{ fallbackTooltipOpen() }}</output
-      >
-    </section>
-
-    <section>
-      <h2>Slotted layers</h2>
-      <!-- Client-only, as above: the slot-dialog's shadow root isn't server-rendered. -->
-      @if (attached()) {
-        <slot-dialog [(open)]="slottedOpen" [class.motion]="slottedMotion()">
-          <button
-            type="button"
-            data-testid="slotted-open-tooltip"
-            (click)="slottedTooltipOpen.set(true)"
-          >
-            Open tooltip
-          </button>
-          <button
-            type="button"
-            data-testid="slotted-open-popover"
-            (click)="slottedPopoverOpen.set(true)"
-          >
-            Open popover
-          </button>
-          <div ogTooltip [(open)]="slottedTooltipOpen">
-            <button
-              type="button"
-              ogTooltipTrigger
-              aria-label="Info"
-              data-testid="slotted-tooltip-trigger"
-            >
-              i
-            </button>
-            <span ogTooltipContent data-testid="slotted-tooltip-content">Tip</span>
-          </div>
-          <div ogPopover [(open)]="slottedPopoverOpen" [dismissible]="slottedPopoverDismissible()">
-            <button ogPopoverTrigger ogPopoverAnchor data-testid="slotted-popover-trigger">
-              Choose
-            </button>
-            <div
-              ogPopoverContent
-              data-testid="slotted-popover-content"
-              role="group"
-              aria-label="Slotted choices"
-            >
-              Choice
-            </div>
-          </div>
-        </slot-dialog>
-      }
-      <button type="button" data-testid="open-slotted" (click)="slottedOpen.set(true)">
-        Open slotted
-      </button>
-      <button type="button" data-testid="close-slotted" (click)="slottedOpen.set(false)">
-        Close slotted
-      </button>
-      <button type="button" data-testid="slotted-motion" (click)="slottedMotion.set(true)">
-        Give the slotted dialog an exit
-      </button>
-      <button
-        type="button"
-        data-testid="slotted-popover-dismissible"
-        (click)="slottedPopoverDismissible.set(!slottedPopoverDismissible())"
-      >
-        Toggle slotted Popover dismissible
-      </button>
-      <output data-testid="slotted-state"
-        >{{ slottedOpen() }} {{ slottedTooltipOpen() }} {{ slottedPopoverOpen() }}</output
-      >
-    </section>
-
-    <section>
       <h2>Projected layers</h2>
       <projected-dialog [(open)]="projectedOpen">
         <button
@@ -1062,19 +720,6 @@ export class FiltersSheet {
         Remount
       </button>
       <output data-testid="focus-state">{{ focusOpen() }} {{ focusMounted() }}</output>
-      <!-- Client-only: the shadow roots aren't server-rendered. -->
-      @if (attached()) {
-        <shadow-focus-dialog data-testid="shadow-focus" [(open)]="shadowFocusOpen" />
-        <button type="button" data-testid="open-shadow-focus" (click)="shadowFocusOpen.set(true)">
-          Open shadow focus by model
-        </button>
-        <shadow-focus-dialog data-testid="slotted-focus" [(open)]="slottedFocusOpen">
-          <button type="button" data-testid="slotted-focus-target">Slotted</button>
-        </shadow-focus-dialog>
-        <button type="button" data-testid="open-slotted-focus" (click)="slottedFocusOpen.set(true)">
-          Open slotted focus by model
-        </button>
-      }
     </section>
 
     <section>
@@ -1199,79 +844,8 @@ export class FiltersSheet {
             </div>
             <button type="button" data-testid="scroll-after">After</button>
           }
-          @case ("form") {
-            <!-- Controls named like the form's own members shadow them. -->
-            <div class="scroller" data-testid="scroller">
-              <form>
-                <input name="focus" data-testid="scroll-first" aria-label="First" />
-                <input name="hasAttribute" aria-label="Second" />
-                <input name="tabIndex" aria-label="Third" />
-                <div class="tall"></div>
-              </form>
-            </div>
-            <button type="button" data-testid="scroll-after">After</button>
-          }
-          @case ("short-form") {
-            <div class="scroller" data-testid="scroller">
-              <form>
-                <input name="parentNode" data-testid="scroll-first" aria-label="First" />
-                <input name="assignedSlot" data-testid="scroll-last" aria-label="Last" />
-              </form>
-            </div>
-            <button type="button" data-testid="scroll-after">After</button>
-          }
-          @case ("short-form-autofocus") {
-            <div class="scroller" data-testid="scroller">
-              <form>
-                <input name="parentNode" data-testid="scroll-first" aria-label="First" />
-                <input name="assignedSlot" data-testid="scroll-last" aria-label="Last" autofocus />
-              </form>
-            </div>
-            <button type="button" data-testid="scroll-after">After</button>
-          }
-          @case ("form-scroller") {
-            <form class="scroller" data-testid="scroller">
-              <input name="parentNode" data-testid="scroll-first" aria-label="First" />
-              <div class="tall"></div>
-              <input data-testid="scroll-last" aria-label="Last" />
-            </form>
-            <button type="button" data-testid="scroll-after">After</button>
-          }
-          @case ("form-ancestor") {
-            <form>
-              <div class="scroller" data-testid="scroller">
-                <input data-testid="scroll-first" aria-label="First" />
-                <div class="tall"></div>
-                <input data-testid="scroll-last" aria-label="Last" />
-              </div>
-              <input name="shadowRoot" aria-label="Root" />
-            </form>
-            <button type="button" data-testid="scroll-after">After</button>
-          }
-          @case ("shadow-text") {
-            <scroll-text-region />
-            <button type="button" data-testid="scroll-after">After</button>
-          }
         }
       </ng-template>
-      <!-- Client-only, as above: their shadow roots aren't server-rendered. -->
-      @if (attached()) {
-        <scroll-slot-dialog [(open)]="scrollSlotOpen">
-          <div class="scroller" data-testid="slot-scroller">
-            <input data-testid="slot-first" aria-label="First" />
-            <div class="tall"></div>
-          </div>
-        </scroll-slot-dialog>
-        <scroll-slot-control>
-          <div class="scroller" data-testid="slot-scroller">
-            <input data-testid="slot-first" aria-label="First" />
-            <div class="tall"></div>
-          </div>
-        </scroll-slot-control>
-      }
-      <button type="button" data-testid="open-scroll-slot" (click)="scrollSlotOpen.set(true)">
-        Open slotted scrolling dialog
-      </button>
     </section>
   `,
   styles: `
@@ -1348,23 +922,10 @@ export class DialogFixture {
   readonly coveredOpen = signal(false);
   readonly backgroundOpen = signal(false);
   readonly backgroundDismissible = signal(true);
-  readonly shadowedOpen = signal(false);
-  readonly shadowTooltipOpen = signal(false);
-  readonly shadowPopoverOpen = signal(false);
-  readonly slottedOpen = signal(false);
-  readonly slottedTooltipOpen = signal(false);
-  readonly slottedPopoverOpen = signal(false);
-  readonly slottedPopoverDismissible = signal(true);
-  readonly slottedMotion = signal(false);
   readonly projectedOpen = signal(false);
   readonly projectedTooltipOpen = signal(false);
   readonly projectedPopoverOpen = signal(false);
   readonly projectedInnerOpen = signal(false);
-  readonly regionedOpen = signal(false);
-  readonly regionTooltipOpen = signal(false);
-  readonly fallbackTooltipOpen = signal(false);
-  readonly regionSlots = ["visible", "inactive", "extra"];
-  readonly regionSlot = signal("visible");
   readonly coappliedOpen = signal(false);
   readonly coappliedDialogOpen = signal(false);
   readonly coappliedInnerOpen = signal(false);
@@ -1373,8 +934,6 @@ export class DialogFixture {
   readonly titleMounted = signal(true);
   readonly focusOpen = signal(false);
   readonly focusMounted = signal(true);
-  readonly shadowFocusOpen = signal(false);
-  readonly slottedFocusOpen = signal(false);
   readonly returnTo = signal<HTMLElement | null>(null);
   readonly nextDisabled = signal(false);
   readonly factoryOutputs = signal(0);
@@ -1382,7 +941,6 @@ export class DialogFixture {
   readonly scrollCases = scrollCases;
   readonly scrollCase = signal<ScrollCase>("overflow");
   readonly scrollOpen = signal(false);
-  readonly scrollSlotOpen = signal(false);
 
   /** Y10: the inner Dialog first, then the outer, in one turn. */
   closeChain(): void {

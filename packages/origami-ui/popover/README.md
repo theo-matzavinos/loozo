@@ -109,7 +109,7 @@ The Popover is non-modal: there's no focus trap, no scroll lock, no automatic fo
 
 ## Positioning failure
 
-If positioning fails, for example because the Anchor uses an unsupported writing mode, Origami hides the Content immediately, without an exit animation, and reports the error once through Angular's `ErrorHandler`. That applies whether it fails while opening, on a later update, or during a visible exit. Nothing is revealed, no failed coordinates are applied, and the Trigger's `aria-expanded` is false. `open` keeps its value and Presence keeps its phase. The same attempt isn't retried; changing `open`, a part, the Content Options or the parent Popover's presentation tries again. A failure from a calculation that a newer one has already replaced is still reported once, but doesn't hide the newer presentation. An Anchor unassigned from a shadow root's `<slot>` while Content is shown fails the same way, because it no longer has a computed writing mode. Positioning needs `ResizeObserver` and `IntersectionObserver`.
+If positioning fails, for example because the Anchor uses an unsupported writing mode, Origami hides the Content immediately, without an exit animation, and reports the error once through Angular's `ErrorHandler`. That applies whether it fails while opening, on a later update, or during a visible exit. Nothing is revealed, no failed coordinates are applied, and the Trigger's `aria-expanded` is false. `open` keeps its value and Presence keeps its phase. The same attempt isn't retried; changing `open`, a part, the Content Options or the parent Popover's presentation tries again. A failure from a calculation that a newer one has already replaced is still reported once, but doesn't hide the newer presentation. Positioning needs `ResizeObserver` and `IntersectionObserver`.
 
 ## Server rendering and hydration
 
@@ -119,4 +119,4 @@ What holds for every primitive is in [Server rendering and hydration](../README.
 
 ## Limitations
 
-Popover supports the `horizontal-tb`, `vertical-rl` and `vertical-lr` writing modes; others fail positioning. Shifting can't fit content larger than the viewport. Popover doesn't track transform-animated anchors or unobserved ancestor resizes, and doesn't create a source association for Tab order.
+Popover supports the `horizontal-tb`, `vertical-rl` and `vertical-lr` writing modes; others fail positioning. Shifting can't fit content larger than the viewport. Popover doesn't track transform-animated anchors or unobserved ancestor resizes, and doesn't create a source association for Tab order. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.

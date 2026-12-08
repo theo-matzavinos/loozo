@@ -271,7 +271,7 @@ The server renders the input's query, its ARIA, your marks and errors, and a clo
 
 Give the mark layer the input's font, padding and border, `white-space: pre` and transparent text, translate it by `-state.scrollLeft()`, and hide it while `state.composing()`. Mark spans shouldn't change metrics (no padding, weight or font change). Right-to-left and vertical writing modes aren't supported.
 
-Shadow DOM and iframes aren't supported.
+Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
 
 ## Not included
 

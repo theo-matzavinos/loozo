@@ -1099,63 +1099,6 @@ test("MN13: an item's focus handler that moves focus out of the menu while an op
   await expect(content).not.toBeFocused();
 });
 
-test("MN14: a whole menu in a shadow root is named by its Trigger; Content with items that arrive late holds focus for a request, and the requested item takes it; a move to a control in that shadow root cancels the request for good, also when focus comes back to the Trigger", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("shadow-trigger");
-  const content = page.getByTestId("shadow-content");
-  const elsewhere = page.getByTestId("shadow-elsewhere");
-  const inShadow = (testId: string) =>
-    page.evaluate((testId) => {
-      const host = document.querySelector("acceptance-menu-shadow");
-
-      return host?.shadowRoot?.activeElement?.getAttribute("data-testid") === testId;
-    }, testId);
-
-  // Fallback focus inside the shadow root keeps the request; the late Last takes it.
-  await trigger.focus();
-  await page.keyboard.press("ArrowUp");
-  await expectOpen(trigger, content);
-  await expect(content).toHaveAccessibleName("Shadow");
-  await expect.poll(() => inShadow("shadow-content")).toBe(true);
-  await script(page, "toggle-shadow-items");
-  await expect.poll(() => inShadow("shadow-last")).toBe(true);
-  await page.keyboard.press("Escape");
-  await expectClosed(trigger, content);
-  await script(page, "toggle-shadow-items");
-
-  // A move within the shadow root, staying there and then coming back to the Trigger.
-  for (const back of [false, true]) {
-    await expect(page.getByTestId("shadow-first")).toHaveCount(0);
-    await trigger.focus();
-    await page.keyboard.press("ArrowDown");
-    await expectOpen(trigger, content);
-    await expect.poll(() => inShadow("shadow-content")).toBe(true);
-    await elsewhere.focus();
-    await expect.poll(() => inShadow("shadow-elsewhere")).toBe(true);
-
-    if (back) {
-      await trigger.focus();
-    }
-
-    await script(page, "toggle-shadow-items");
-    await expect(page.getByTestId("shadow-first")).toHaveCount(1);
-    await frames(page);
-
-    if (back) {
-      await expect(trigger).toBeFocused();
-    } else {
-      expect(await inShadow("shadow-elsewhere")).toBe(true);
-    }
-
-    await page.keyboard.press("Escape");
-    await expectClosed(trigger, content);
-    await script(page, "toggle-shadow-items");
-  }
-});
-
 test("MN15: a requested item that refuses focus, such as a hidden one, leaves focus on Content and the request pending: Enter on the Trigger meanwhile is consumed, and an item that arrives later takes it", async ({
   page,
 }, info) => {
@@ -1285,67 +1228,6 @@ for (const name of ["menu-factory", "menu-existing"]) {
   });
 }
 
-/** The focused element's test ID, inside open shadow roots too, or null. */
-function deepFocus(page: Page): Promise<string | null> {
-  return page.evaluate(() => {
-    let active = document.activeElement;
-
-    while (active?.shadowRoot?.activeElement) {
-      active = active.shadowRoot.activeElement;
-    }
-
-    return active?.getAttribute("data-testid") ?? null;
-  });
-}
-
-test("MN17: items in an open shadow root inside Content take the menu's keys and focus: entry, arrows and typeahead reach them, Tab and Shift+Tab close the menu from the Trigger's place, and removing the focused one repairs focus to the other", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("nested-trigger");
-  const content = page.getByTestId("nested-content");
-  const open = page.getByTestId("nested-open");
-
-  await trigger.focus();
-  await page.keyboard.press("Enter");
-  await expectOpen(trigger, content);
-  await expect.poll(() => deepFocus(page)).toBe("nested-alpha");
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(() => deepFocus(page)).toBe("nested-bravo");
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(() => deepFocus(page)).toBe("nested-alpha");
-  await page.keyboard.press("b");
-  await expect.poll(() => deepFocus(page)).toBe("nested-bravo");
-
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("nested-after")).toBeFocused();
-  await expectClosed(trigger, content);
-  await expect(open).toHaveText("false");
-
-  await trigger.focus();
-  await page.keyboard.press("ArrowUp");
-  await expect.poll(() => deepFocus(page)).toBe("nested-bravo");
-  await page.keyboard.press("Shift+Tab");
-  await expect(page.getByTestId("nested-before")).toBeFocused();
-  await expectClosed(trigger, content);
-  await expect(open).toHaveText("false");
-
-  // Bravo, reached by a move within the shadow root, is focused when it's removed: the roving
-  // focus saw that move, which Content's own focus events never do.
-  await trigger.focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => deepFocus(page)).toBe("nested-alpha");
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(() => deepFocus(page)).toBe("nested-bravo");
-  await script(page, "toggle-nested-bravo");
-  await expect.poll(() => deepFocus(page)).toBe("nested-alpha");
-  await page.keyboard.press("Escape");
-  await expectClosed(trigger, content);
-  await expect(trigger).toBeFocused();
-  await script(page, "toggle-nested-bravo");
-});
-
 test("MN18: a Space the Trigger handled, released on the item it focused, leaves no guard behind: Space on the open Trigger closes the menu through its click", async ({
   page,
 }, info) => {
@@ -1370,67 +1252,6 @@ test("MN18: a Space the Trigger handled, released on the item it focused, leaves
   await expect(trigger).toBeFocused();
   await expect(openOutputs).toHaveText("2");
   await expect(selected).toHaveText("");
-});
-
-test("MN19: items in a shadow root beside a light-DOM item follow the displayed order: an item inserted before the shadow host later, and a move of the host, change entry, Home, End and the arrows", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("nested-trigger");
-  const content = page.getByTestId("nested-content");
-
-  /** Opens with `key` on the Trigger, then presses each key, expecting focus on each item. */
-  async function walk(key: string, steps: readonly (readonly [string, string])[]): Promise<void> {
-    await trigger.focus();
-    await page.keyboard.press(key);
-    await expectOpen(trigger, content);
-
-    for (const [press, focused] of steps) {
-      if (press !== "") {
-        await page.keyboard.press(press);
-      }
-
-      await expect.poll(() => deepFocus(page)).toBe(focused);
-    }
-
-    await page.keyboard.press("Escape");
-    await expectClosed(trigger, content);
-  }
-
-  // Zero registers after Alpha and Bravo but is displayed before them.
-  await script(page, "nested-zero-first");
-  await walk("ArrowDown", [
-    ["", "nested-zero"],
-    ["ArrowDown", "nested-alpha"],
-    ["ArrowDown", "nested-bravo"],
-    ["ArrowDown", "nested-zero"],
-    ["ArrowUp", "nested-bravo"],
-    ["Home", "nested-zero"],
-    ["End", "nested-bravo"],
-  ]);
-  await walk("ArrowUp", [
-    ["", "nested-bravo"],
-    ["ArrowUp", "nested-alpha"],
-  ]);
-
-  // The shadow host moves before Zero.
-  await script(page, "nested-zero-last");
-  await walk("Enter", [
-    ["", "nested-alpha"],
-    ["End", "nested-zero"],
-    ["ArrowDown", "nested-alpha"],
-    ["ArrowUp", "nested-zero"],
-    ["ArrowUp", "nested-bravo"],
-  ]);
-
-  // And back after it.
-  await script(page, "nested-zero-first");
-  await walk("Enter", [
-    ["", "nested-zero"],
-    ["ArrowUp", "nested-bravo"],
-    ["Home", "nested-zero"],
-  ]);
 });
 
 test("MN20: a Space that joined a search and is released after Escape closed the menu leaves no guard behind: a fresh Space on an item of the reopened menu activates it once", async ({
@@ -1461,32 +1282,6 @@ test("MN20: a Space that joined a search and is released after Escape closed the
   await expectClosed(trigger, content);
   await expect(trigger).toBeFocused();
   await expect(selected).toHaveText("new@file-trigger");
-});
-
-test("MN21: a blur that leaves an item in a shadow root inside Content focused, as a window switch does, keeps it the focused item: removing it repairs focus", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("nested-trigger");
-
-  await trigger.focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => deepFocus(page)).toBe("nested-alpha");
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(() => deepFocus(page)).toBe("nested-bravo");
-  // The blur a window switch fires: the item keeps focus.
-  await page.evaluate(() => {
-    const bravo = document
-      .querySelector("acceptance-menu-shadow-items")
-      ?.shadowRoot?.querySelector("[data-testid='nested-bravo']");
-
-    bravo?.dispatchEvent(new FocusEvent("blur"));
-  });
-  await frames(page);
-  await expect.poll(() => deepFocus(page)).toBe("nested-bravo");
-  await script(page, "toggle-nested-bravo");
-  await expect.poll(() => deepFocus(page)).toBe("nested-alpha");
 });
 
 test("MN22: an openChange listener that moves focus out of the menu while a key or a click opens it keeps focus where it put it: neither the revealed menu nor Content or items that arrive later take it back", async ({
@@ -3571,110 +3366,6 @@ test("MN49: the mouse leaving a sub-trigger before its submenu opens ends the wa
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expectClosed(parts.trigger, parts.content);
-});
-
-test("MN50: the mouse leaving a sub-trigger in a shadow root inside Content for a node in the same shadow root ends the wait: coming back starts a new one of 100 ms, also at the very point it left", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-  await page.clock.install();
-
-  const trigger = page.getByTestId("mail-trigger");
-  const content = page.getByTestId("mail-content");
-  const send = page.getByTestId("mail-send");
-  const sendContent = page.getByTestId("send-content");
-
-  await trigger.evaluate((node) => node.scrollIntoView({ block: "center" }));
-  await trigger.click();
-  await expect(page.getByTestId("mail-reply")).toBeFocused();
-
-  const point = await center(send);
-  const spacer = await center(page.getByTestId("send-spacer"));
-  let start = Number.NaN;
-
-  // Falsifier: onto Send to at 0, onto the spacer beside it in its shadow root at 20, which
-  // Content never hears of, back onto Send to at 90: still closed at 100 and 189, open at 190.
-  await paused(page, async () => {
-    await page.mouse.move(point.x, point.y);
-    start = await page.evaluate(() => performance.now());
-    await expect(send).toBeFocused();
-    await page.clock.runFor(20);
-    await page.mouse.move(spacer.x, spacer.y);
-    await page.clock.runFor(70);
-    await page.mouse.move(point.x + 4, point.y);
-    await page.clock.runFor(10);
-    expect(await recorded(page, "send-opened-at")).toBe(-1);
-    await page.clock.runFor(89);
-    await expect(send).toHaveAttribute("aria-expanded", "false");
-    expect(await recorded(page, "send-opened-at")).toBe(-1);
-    await page.clock.runFor(1);
-  });
-  await expectOpen(send, sendContent);
-  await expect(send).toBeFocused();
-  expect((await recorded(page, "send-opened-at")) - start).toBe(190);
-  await page.keyboard.press("Escape");
-  await expectClosed(send, sendContent);
-  await page.getByTestId("mail-reply").hover();
-  await expect(page.getByTestId("mail-reply")).toBeFocused();
-
-  const opened = await recorded(page, "send-opened-at");
-
-  // Falsifier: onto Send to at 0, onto the spacer at 20, past the first wait's end, back onto the
-  // very point it left at 150: leaving forgot that point, so the return starts a new wait.
-  await paused(page, async () => {
-    await page.mouse.move(point.x, point.y);
-    start = await page.evaluate(() => performance.now());
-    await expect(send).toBeFocused();
-    await page.clock.runFor(20);
-    await page.mouse.move(spacer.x, spacer.y);
-    await page.clock.runFor(130);
-    await expect(send).toHaveAttribute("aria-expanded", "false");
-    await page.mouse.move(point.x, point.y);
-    await page.clock.runFor(99);
-    await expect(send).toHaveAttribute("aria-expanded", "false");
-    expect(await recorded(page, "send-opened-at")).toBe(opened);
-    await page.clock.runFor(1);
-  });
-  await expectOpen(send, sendContent);
-  expect((await recorded(page, "send-opened-at")) - start).toBe(250);
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
-  await expectClosed(trigger, content);
-});
-
-test("MN51: a submenu written open while focus is inside a sibling submenu in an open shadow root closes that sibling, whose close returns focus to its sub-trigger in the shadow root, and stays open", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const send = page.getByTestId("mail-send");
-  const sendContent = page.getByTestId("send-content");
-  const forward = page.getByTestId("mail-forward");
-  const forwardContent = page.getByTestId("forward-content");
-  const state = page.getByTestId("mail-state");
-
-  await page.getByTestId("mail-trigger").focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("mail-reply")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(send).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await expectOpen(send, sendContent);
-  await expect(page.getByTestId("send-phone")).toBeFocused();
-  // The document's `activeElement` is the shadow host.
-  expect(await page.evaluate(() => document.activeElement?.localName)).toBe(
-    "acceptance-menu-submenu-shadow",
-  );
-  await expect(state).toHaveText("true true false");
-
-  await script(page, "forward-open");
-  await expectOpen(forward, forwardContent);
-  await expectClosed(send, sendContent);
-  await expect(send).toBeFocused();
-  await frames(page);
-  await expectOpen(forward, forwardContent);
-  await expect(send).toBeFocused();
-  await expect(state).toHaveText("true false true");
 });
 
 test("MN52: a Toolbar Menu Trigger stays in the Toolbar's roving focus and its items never join it; the Toolbar's arrows win on its axis, so a horizontal Toolbar's ArrowDown and ArrowUp open the menu and a vertical one's move past it, while Shift-modified ones still open it; Tab and Shift+Tab from a submenu leave the Toolbar; (select) runs with focus on the Trigger", async ({

@@ -209,7 +209,7 @@ guard(event: DragEvent): void {
 }
 ```
 
-In Firefox, a drag from an element on the page that carries files and is cancelled with Escape can leave `data-drag-over` on until the next drop on that zone or its remount: Firefox sends the zone no `dragleave`. What Escape leaves after a drag of files from the operating system is unmeasured in every browser. Shadow-DOM zones and slotted Inputs are untested.
+In Firefox, a drag from an element on the page that carries files and is cancelled with Escape can leave `data-drag-over` on until the next drop on that zone or its remount: Firefox sends the zone no `dragleave`. What Escape leaves after a drag of files from the operating system is unmeasured in every browser. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
 
 The acceptance drops real files from disk only in Chromium. In Firefox and WebKit it drives the zone with drags made by the page, so it relies on those browsers marking a drag of files from the operating system with `"Files"`, as the HTML standard requires; if one didn't, its drags wouldn't highlight or drop on the zone, and the browser's default would apply.
 

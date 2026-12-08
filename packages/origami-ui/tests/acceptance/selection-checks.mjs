@@ -244,22 +244,17 @@ function member(name, { disabled = false, focusable = false, label = name } = {}
 }
 
 /**
- * A node for the order comparator, which reads only `parentNode`, `nodeType`, a shadow root's
- * `host` and `compareDocumentPosition`, here as DOM specifies it: tree order within one root,
- * and disconnected, with an arbitrary but consistent direction, across two roots, as for a light
- * element and one in a shadow root of the same document.
+ * A node for the order comparator, which reads only `parentNode`, `nodeType` and
+ * `compareDocumentPosition`, here as DOM specifies it: tree order within one root, and
+ * disconnected, with an arbitrary but consistent direction, across two roots.
  */
 class TreeNode {
   children = [];
 
-  constructor(name, parent = null, { nodeType = 1, host } = {}) {
+  constructor(name, parent = null, { nodeType = 1 } = {}) {
     this.name = name;
     this.parentNode = parent;
     this.nodeType = nodeType;
-
-    if (host !== undefined) {
-      this.host = host;
-    }
 
     if (parent !== null) {
       parent.children.push(this);
@@ -322,26 +317,14 @@ class TreeNode {
   }
 }
 
-/** Attaches a shadow root to `host`. */
-function shadow(host) {
-  return new TreeNode(`${host.name}#shadow`, null, { nodeType: 11, host });
-}
-
-// Document order across open shadow roots: an element in a shadow root sorts at its host, after
-// it and before the host's light children; a nested shadow root at its own host; elements with
-// no common tree compare equal.
+// Document order: tree order within one root; elements with no common tree compare equal.
 {
   const document = new TreeNode("#document", null, { nodeType: 9 });
   const content = new TreeNode("content", document);
   const zero = new TreeNode("zero", content);
   const host = new TreeNode("host", content);
-  const slotted = new TreeNode("slotted", host);
+  const child = new TreeNode("child", host);
   const tail = new TreeNode("tail", content);
-  const root = shadow(host);
-  const alpha = new TreeNode("alpha", root);
-  const inner = new TreeNode("inner", root);
-  const bravo = new TreeNode("bravo", root);
-  const deep = new TreeNode("deep", shadow(inner));
   const detached = new TreeNode("detached");
   const fragment = new TreeNode("#fragment", null, { nodeType: 11 });
   const loose = new TreeNode("loose", fragment);
@@ -357,23 +340,19 @@ function shadow(host) {
   };
 
   assert.deepEqual(
-    names([tail, bravo, alpha, zero, deep, slotted, host]),
-    ["zero", "host", "alpha", "deep", "bravo", "slotted", "tail"],
-    "Shadow members sort at their hosts, a nested root at its own",
+    names([tail, child, zero, host]),
+    ["zero", "host", "child", "tail"],
+    "Tree order, a parent before its children",
   );
-  assert.deepEqual(names([alpha, bravo, zero]), ["zero", "alpha", "bravo"], "A light item before");
   assert.equal(documentOrder(zero, tail), -1, "Same root: tree order");
   assert.equal(documentOrder(tail, zero), 1);
-  assert.equal(documentOrder(host, alpha), -1, "A host before its shadow tree");
-  assert.equal(documentOrder(alpha, host), 1);
-  assert.equal(documentOrder(alpha, slotted), -1, "A shadow tree before its host's children");
-  assert.equal(documentOrder(deep, alpha), 1, "A nested root after what precedes its host");
-  assert.equal(documentOrder(deep, bravo), -1);
-  assert.equal(documentOrder(alpha, detached), 0, "No common tree: equal");
+  assert.equal(documentOrder(host, child), -1, "A parent before its child");
+  assert.equal(documentOrder(child, host), 1);
+  assert.equal(documentOrder(zero, detached), 0, "No common tree: equal");
   assert.equal(documentOrder(detached, zero), 0);
-  assert.equal(documentOrder(loose, alpha), 0, "A fragment without a host: no common tree");
+  assert.equal(documentOrder(loose, zero), 0, "A fragment: no common tree");
 }
 
 console.log(
-  "Selection and focus rules: generic single and multiple writes compare with ===; the listbox core's active-option moves; typeahead and its buffer; roving edge entry and search candidates; document order across shadow roots.",
+  "Selection and focus rules: generic single and multiple writes compare with ===; the listbox core's active-option moves; typeahead and its buffer; roving edge entry and search candidates; document order.",
 );

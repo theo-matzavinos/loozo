@@ -32,13 +32,7 @@ import {
   OrigamiToolbarPopoverTrigger,
   OrigamiToolbarToggle,
 } from "@loozo/origami-ui/toolbar";
-import {
-  HintContent,
-  HintRoot,
-  ShadowTooltip,
-  TooltipStateProbe,
-  TooltipText,
-} from "./tooltip-parts.js";
+import { HintContent, HintRoot, TooltipStateProbe, TooltipText } from "./tooltip-parts.js";
 
 // Tooltip cases N1–N13. Each case is identified by `data-tooltip-case`; controls the tests use
 // as script actions are buttons, so a script click is never a trusted pointer gesture.
@@ -78,7 +72,6 @@ export class FactoryPlacement {}
     OrigamiToolbarToggle,
     OrigamiToolbarPopoverTrigger,
     TooltipText,
-    ShadowTooltip,
     HintRoot,
     HintContent,
     TooltipStateProbe,
@@ -379,11 +372,6 @@ export class FactoryPlacement {}
       </div>
       <output data-testid="restore-open">{{ restoreOpen() }}</output>
       <output data-testid="restore-tip-open">{{ restoreTipOpen() }}</output>
-      <!-- Client-only: the shadow root isn't server-rendered. -->
-      @if (attached()) {
-        <acceptance-shadow-tooltip [(open)]="shadowOpen" />
-      }
-      <output data-testid="shadow-open">{{ shadowOpen() }}</output>
     </section>
 
     <section data-tooltip-case="label">
@@ -1353,7 +1341,6 @@ export class TooltipFixture {
   readonly focusOpen = signal(false);
   readonly inputTipOpen = signal(false);
   readonly focusChanges = signal(0);
-  readonly shadowOpen = signal(false);
   readonly restoreOpen = signal(false);
   readonly restoreTipOpen = signal(false);
   readonly labelJournal = signal("");
