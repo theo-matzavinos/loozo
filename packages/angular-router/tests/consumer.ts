@@ -431,7 +431,7 @@ const prototypeOptionalTo = defineDestination(
     search: {
       constructor: stringParam,
       toString: numberParam,
-      ["__proto__"]: enumParam(["one", "two"]),
+      valueOf: enumParam(["one", "two"]),
     },
   },
   "prototype-optional",
@@ -440,13 +440,13 @@ const prototypeOptional = defineRoute("prototype-optional", {
   search: {
     constructor: stringParam,
     toString: numberParam,
-    ["__proto__"]: enumParam(["one", "two"]),
+    valueOf: enumParam(["one", "two"]),
   },
 }).resolve({
   label: ({ search }) => {
     exact<Equal<typeof search.constructor, string | undefined>>();
     exact<Equal<typeof search.toString, number | undefined>>();
-    exact<Equal<typeof search.__proto__, "one" | "two" | undefined>>();
+    exact<Equal<typeof search.valueOf, "one" | "two" | undefined>>();
 
     return search.constructor;
   },
@@ -457,7 +457,7 @@ createUrl(prototypeOptional, {});
 createUrl(prototypeOptional, { search: {} });
 createUrl(prototypeOptional, { search: { constructor: "logical" } });
 createUrl(prototypeOptional, { search: { toString: 42 } });
-createUrl(prototypeOptional, { search: { ["__proto__"]: "one" } });
+createUrl(prototypeOptional, { search: { valueOf: "one" } });
 createUrl(prototypeOptional, { search: { constructor: undefined, toString: undefined } });
 // @ts-expect-error Supplied-key inference does not admit unknown literals.
 createUrl(prototypeOptional, { search: { unknown: "wrong" } });
@@ -484,8 +484,8 @@ const recordRoute = defineRoute("record", { search: { q: stringParam } });
 const typedValues: UrlValues<typeof recordRoute> = { search: { q: "x" } };
 const forwardRecord = <Values extends Record<string, unknown>>(values: Values): Values => values;
 createUrl(recordRoute, forwardRecord(typedValues));
-// @ts-expect-error Computed prototype key retains its enum union.
-createUrl(prototypeOptional, { search: { ["__proto__"]: "other" } });
+// @ts-expect-error A prototype-named key retains its enum union.
+createUrl(prototypeOptional, { search: { valueOf: "other" } });
 
 const prototypeText = stringParam;
 const prototypeAll = defineRoute("all-prototype", {
@@ -497,14 +497,13 @@ const prototypeAll = defineRoute("all-prototype", {
     hasOwnProperty: prototypeText,
     isPrototypeOf: prototypeText,
     propertyIsEnumerable: prototypeText,
-    ["__proto__"]: prototypeText,
   },
 });
 
 createUrl(prototypeAll, {});
 createUrl(prototypeAll, { search: {} });
 createUrl(prototypeAll, { search: { constructor: "owned", hasOwnProperty: "logical" } });
-createUrl(prototypeAll, { search: { toString: "logical", ["__proto__"]: "owned" } });
+createUrl(prototypeAll, { search: { toString: "logical", valueOf: "owned" } });
 // @ts-expect-error All-prototype inputs still reject unknown literals.
 createUrl(prototypeAll, { search: { extra: "wrong" } });
 // @ts-expect-error Logical constructor values are never widened to Function.

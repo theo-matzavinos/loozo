@@ -227,7 +227,8 @@ export function serializeUrl(
   }
 
   const paramKeys = Object.keys(metadata.params);
-  let params: Record<string, unknown> = Object.create(null);
+  // Every read goes through a declared param name, so with none this record is never read.
+  let params: Record<string, unknown> = {};
 
   if (paramKeys.length === 0) {
     if (has(options, "params")) {

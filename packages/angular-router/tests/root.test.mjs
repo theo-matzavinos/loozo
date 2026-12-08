@@ -668,11 +668,19 @@ test("every search key may be omitted when writing a URL or redirect", () => {
   }
 });
 
+test('search keys "" and __proto__, which Angular\'s URL parser drops, are rejected at declaration', () => {
+  for (const key of ["", "__proto__"]) {
+    const invalid = { name: "TypeError", message: `Invalid search key: ${JSON.stringify(key)}` };
+
+    assert.throws(() => defineRoute("s", { search: { [key]: stringParam } }), invalid);
+    assert.throws(() => defineDestination("s", { search: { [key]: stringParam } }, "s"), invalid);
+  }
+});
+
 test("absent prototype-named optional search never reads inherited input", () => {
   for (const key of [
     "constructor",
     "toString",
-    "__proto__",
     "toLocaleString",
     "valueOf",
     "hasOwnProperty",

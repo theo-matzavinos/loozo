@@ -346,15 +346,6 @@ const routes = [
     "defineRoute('$id', { parent, params: { id: numberParam } }).resolve({ item: missingWhen('id', 42) })",
   ],
   ["+shell/not-found", "defineRoute('not-found', { parent })"],
-  // A key named like an inherited setter, scalar and array.
-  [
-    "+shell/proto",
-    "defineRoute('proto', { parent, search: { ['__proto__']: remembered(stringParam, 'proto.scalar') } })",
-  ],
-  [
-    "+shell/proto-list",
-    "defineRoute('proto-list', { parent, search: { ['__proto__']: remembered(arrayParam(stringParam), 'proto.list') } })",
-  ],
   // A sibling pathless group beside the +density owner: it owns /profile.
   ["+shell/+plain", "defineRoute('', { parent })"],
   ["+shell/+plain/profile", "defineRoute('profile', { parent })"],
@@ -474,7 +465,7 @@ export async function rememberedFixture(evidence) {
     await mkdir(folder, { recursive: true });
     await writeFile(
       join(folder, "definition.ts"),
-      `import { arrayParam, defineRoute, numberParam, remembered, retained, stringParam, withFallback } from '@loozo/angular-router';
+      `import { defineRoute, numberParam, remembered, retained, stringParam, withFallback } from '@loozo/angular-router';
 import { ancestorPolicy, bounce, fail, guard, hopAfterRecovery, missingWhen, ownerSymbol, refuse, resolver, title } from '${"../".repeat(depth)}proof.js';
 ${parent}
 export default ${expression};

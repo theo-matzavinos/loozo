@@ -384,6 +384,17 @@ function ownerPath(
 }
 
 /**
+ * Rejects a search key no URL can carry back: Angular's URL parser skips a pair with an empty
+ * key and keeps the others on a plain object, where `__proto__` isn't an own key. A path name
+ * rejects the same two.
+ */
+function checkSearchKey(key: string): void {
+  if (key === "" || key === "__proto__") {
+    throw new TypeError(`Invalid search key: ${JSON.stringify(key)}`);
+  }
+}
+
+/**
  * Path grammar, parent, local codecs and fragments: everything but behavior.
  * `inheritedOf` authenticates the parent in the registry the caller means (routes
  * for `defineRoute`, destinations for `defineDestination`) and returns its URL facts.
@@ -459,6 +470,8 @@ function facts<Parent>(
   }
 
   for (const key of Object.keys(localSearch)) {
+    checkSearchKey(key);
+
     if (inherited && has(inherited.search, key)) {
       throw new TypeError(`Inherited search already owned: ${key}`);
     }
@@ -857,7 +870,8 @@ export function copyRoute(
  * generator-owned and cannot be set.
  * @returns A frozen route preserving inferred effective input types, offering its steps.
  * @throws TypeError for invalid paths or URL facts, missing or extra local codecs,
- * fallback or array codecs in path params, inherited key conflicts, a broken outlet rule, and, from the
+ * fallback or array codecs in path params, a search key `""` or `"__proto__"`, which no URL
+ * reads back, inherited key conflicts, a broken outlet rule, and, from the
  * step that supplies them, invalid behavior values, nonarray redirect replacements
  * for array search keys, a nongenuine parent route, or a redirect target that isn't a
  * genuine destination.

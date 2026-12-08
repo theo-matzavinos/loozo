@@ -178,7 +178,7 @@ search: {
 | `withFallback`       | The fallback | The fallback | The fallback                  |
 | `arrayParam` (`tag`) | `[]`         | Every value  | `[]`, if any value is invalid |
 
-`sort` reads as `"asc" | "desc" | undefined`. A key with a fallback always reads a value (`page` is a `number`, never `undefined`). An array key always reads a readonly array: `?tag=news&tag=guides` reads `["news", "guides"]`, `?tag=news` reads `["news"]`, and `?tag=news&tag=other` reads `[]`. Values keep their URL order, duplicates included. Links, `createUrl`, navigation and redirects can leave out any search key. An array key takes an array and writes one `tag=` pair per element; `[]` writes nothing, so an empty list and a missing key are the same URL. For the same reason an array key can't have a fallback: to default to some tags, check `tag.length` in the page. `retained` and `remembered` go outside the other wrappers, in either order: `retained(withFallback(numberParam, 1))`, `retained(arrayParam(stringParam))`, `retained(remembered(withFallback(numberParam, 20), "orders.pageSize"))`.
+`sort` reads as `"asc" | "desc" | undefined`. A key with a fallback always reads a value (`page` is a `number`, never `undefined`). An array key always reads a readonly array: `?tag=news&tag=guides` reads `["news", "guides"]`, `?tag=news` reads `["news"]`, and `?tag=news&tag=other` reads `[]`. Values keep their URL order, duplicates included. A search key can't be `""` or `__proto__`: Angular's URL parser drops both, so `defineRoute` throws a TypeError for them, as it does for a param name. Links, `createUrl`, navigation and redirects can leave out any search key. An array key takes an array and writes one `tag=` pair per element; `[]` writes nothing, so an empty list and a missing key are the same URL. For the same reason an array key can't have a fallback: to default to some tags, check `tag.length` in the page. `retained` and `remembered` go outside the other wrappers, in either order: `retained(withFallback(numberParam, 1))`, `retained(arrayParam(stringParam))`, `retained(remembered(withFallback(numberParam, 20), "orders.pageSize"))`.
 
 A custom codec implements `ParamCodec<Value>`. Both methods are synchronous: `parse` receives the already-decoded text and returns the value, and `stringify` returns the text:
 
@@ -850,7 +850,7 @@ Polling doesn't help after a case-only rename on a case-insensitive file system,
 - [Named outlets](#named-outlets) don't nest, have no empty-path routes, own no search or fragments, and can't hold redirect sources. One navigation opens or closes one branch. Filesystem mode has no directory convention for them: write `outlet` in the route file. Hand-written outlet routes aren't validated against generated ones, and next to a generated empty route they leave it full-match, so declare branches with `outlet`.
 - One scan directory per application, and routes from other packages aren't generated. Compose a library's own `Routes` by hand next to the generated ones; typed links can't reach them.
 - Only marked search keys are carried over by links and navigation ([Retained search keys](#retained-search-keys)); there's no general query merge, and `createUrl` and redirects never carry values over. Under eager URL updates, links read during the first client navigation leave retained keys out until it completes.
-- [Remembered search keys](#remembered-search-keys) are stored per origin and browser profile, or as your adapter decides; storage is synchronous only. A value is remembered per route, not per param value, and a restore always rewrites the URL. A guard runs twice on an entry that restores. A key named `__proto__` doesn't survive a reload or a typed URL: Angular's URL parser drops it. The restore depends on how Angular 22.3 orders guards and resolvers, which the package's tests check on every Angular upgrade.
+- [Remembered search keys](#remembered-search-keys) are stored per origin and browser profile, or as your adapter decides; storage is synchronous only. A value is remembered per route, not per param value, and a restore always rewrites the URL. A guard runs twice on an entry that restores. The restore depends on how Angular 22.3 orders guards and resolvers, which the package's tests check on every Angular upgrade.
 - No data, URL or transfer caches. Resolver data lives in Angular. The active-route hydration seed is display state the browser drops at its first navigation's outcome; it skips no guard, resolver or load.
 - [Translated URLs](#translated-urls) have no locale detection or redirects, switching locale inside one build, or translated param, catchall or search values (`localeUrls` keeps them as they are), and no built-in head manager: hreflang links are the documented snippet in your app; for Launch applications, see Launch's [Translated URLs](../angular-launch/README.md#translated-urls). Angular's per-locale builds serve each locale under its own base href (`subPath`), which `RouterLink` and router navigation apply but `createUrl` strings don't include. A `$locale` param puts the locale in the route tree instead, and every typed link passes it. Use one or the other, not both.
 - Angular drops a resolver result named `__proto__`, so a resolver with that name has no value in `data`. This was found on Angular 22.2.2, and the package's lifecycle test still checks it on 22.3.0.
@@ -869,13 +869,15 @@ Requires Node 24.21.0 and pnpm 12.9.1. Install from the workspace root with `pnp
 
 ```sh
 pnpm run build                 # Node builders/generation (tsc), then the Angular package (ng-packagr)
-pnpm run check                 # formatting and lint
-pnpm run typecheck             # strict source typecheck
+pnpm run check                 # formatting and lint, then the oracle lint
+pnpm run typecheck             # strict source typecheck, oracle files included
 pnpm run typecheck:consumers   # consumer typecheck against the built package (NodeNext and Bundler)
-pnpm run test                  # node tests, snippet check, then the consumer typecheck (build first)
+pnpm run test                  # node tests, oracles, snippet check, then the consumer typecheck (build first)
 ```
 
 `build` regenerates `schemas/application.json` from the installed `@angular/build`; `pnpm test` fails when the committed schema is stale.
+
+The oracles (`tests/*.oracle.test.ts`, [`@tanstack/oracles`](https://github.com/TanStack/oracles)) state `createUrl`'s and the search-key declaration's laws and check them against generated declarations and values; `pnpm run test:oracles` runs them alone. [`AGENTS.md`](AGENTS.md) holds the rules for changing them and the gap-check command.
 
 The browser tests use real Angular builds and Playwright's Chromium (`pnpm exec playwright install chromium`). Each takes a fresh absolute directory, which must not exist yet, for its evidence:
 
