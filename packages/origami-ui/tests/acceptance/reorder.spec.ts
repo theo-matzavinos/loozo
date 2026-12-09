@@ -12,20 +12,10 @@ interface ReorderFixture {
   readonly flags: Record<Flag, { set(value: boolean): void }>;
   readonly values: { readonly tickets: { set(value: readonly string[]): void } };
   reaction: ((value: readonly string[]) => void) | null;
-  formReaction: (() => void) | null;
-  resetForm(): void;
   setRejecting(value: boolean): void;
   setThrowing(value: boolean): void;
-  focusAfterRender(testId: string): void;
-  removeAfterRender(testId: string): void;
-  restoreAfterRender(value: readonly string[]): void;
-  renderNow(): void;
-  focusThroughAfterRender(inside: string, outside: string): void;
   ticketsActive(): string | null;
   setModel(list: "tickets" | "long", value: readonly string[]): void;
-  onMoved: (() => void) | null;
-  onDropped: (() => void) | null;
-  redirectGripFocus: boolean;
 }
 
 interface ReorderWindow {
@@ -230,7 +220,7 @@ test("DN2 a move to an end of a scrolled list scrolls the moved row into view wi
   expect(visible).toBe(true);
 });
 
-test("DN3 a disabled item, a disabled list and a readonly or disabled field write nothing, even when the field is disabled in the activating turn: their Move buttons read as disabled but stay focusable, and a click changes nothing; other items still move past a disabled one", async ({
+test("DN3 a disabled item, a disabled list and a readonly or disabled field write nothing: their Move buttons read as disabled but stay focusable, and a click changes nothing; other items still move past a disabled one", async ({
   page,
 }, info) => {
   await fixture(page, "reorder", info);
@@ -274,26 +264,20 @@ test("DN3 a disabled item, a disabled list and a readonly or disabled field writ
   await expect(out(page, "form-value")).toHaveText("b,a,c");
   await expect(out(page, "form-status")).toHaveText("Moved Bravo to position 1 of 3.");
 
-  // A focus handler that disables the field in the click's own turn, before `[formField]` passes
-  // the root's `disabled` input on, still stops the write.
-  await out(page, "form-after").focus();
-  await out(page, "form-b-down").evaluate((button: HTMLElement) => {
-    button.addEventListener(
-      "focus",
-      () => {
-        (window as unknown as ReorderWindow).reorderFixture.flags.locked.set(true);
-      },
-      { once: true },
-    );
-    button.click();
-  });
+  // A disabled() rule reaches the root through `[formField]`: Move reads as disabled, stays
+  // focusable, and a forced click writes nothing.
+  await expectEdge(out(page, "form-b-down"), false);
+  await setFlag(page, "locked", true);
+  await expectEdge(out(page, "form-b-down"), true);
+  await out(page, "form-b-down").focus();
   await expect(out(page, "form-b-down")).toBeFocused();
+  await out(page, "form-b-down").click({ force: true });
   await expect(out(page, "form-value")).toHaveText("b,a,c");
   await expect(out(page, "form-writes")).toHaveText("1");
   await setFlag(page, "locked", false);
 });
 
-test("DN4 a consumer that answers the write with the old order, a form reset or replacement Options that keep their value gets the cancel announced, one that adjusts it gets the drop where the row renders, and the rows render the kept order", async ({
+test("DN4 a consumer that answers the write with the old order or replacement Options that keep their value gets the cancel announced, one that adjusts it gets the drop where the row renders, and the rows render the kept order", async ({
   page,
 }, info) => {
   await fixture(page, "reorder", info);
@@ -336,17 +320,6 @@ test("DN4 a consumer that answers the write with the old order, a form reset or 
     "row-legal",
   ]);
   await expect(out(page, "tickets-status")).toHaveText("Moved Sales to position 1 of 4.");
-
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.formReaction = () => fixture.resetForm();
-  });
-  await out(page, "form-c-up").click();
-  await expect(out(page, "form-writes")).toHaveText("1");
-  await expect(out(page, "form-value")).toHaveText("a,b,c");
-  expect(await rows(page, "form")).toEqual(["form-row-a", "form-row-b", "form-row-c"]);
-  await expect(out(page, "form-status")).toHaveText("Reorder of Charlie canceled.");
 
   await page.evaluate(() => {
     (window as unknown as ReorderWindow).reorderFixture.setRejecting(true);
@@ -422,162 +395,12 @@ test("DN4 a keyboard drop the parent rejects announces the cancel after the pick
   ]);
 });
 
-test("DN4 a valueChange handler that picks another item up keeps its pickup in Status: the move's drop announcement doesn't overwrite it", async ({
+test("DN4 a parent answer that leaves the moved row out gets no announcement and no error; a move doesn't touch the bound field, and focus leaving the list does", async ({
   page,
 }, info) => {
   await fixture(page, "reorder", info);
 
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.reaction = () => {
-      fixture.reaction = null;
-      document.querySelector<HTMLElement>('[data-testid="billing-grip"]')?.click();
-    };
-  });
-  await out(page, "sales-up").click();
-  await expect(out(page, "tickets-value")).toHaveText("billing,sales,archived,support,legal,late");
-  await expect(out(page, "billing-grip")).toBeFocused();
-  await expect(out(page, "row-billing")).toHaveAttribute("data-grabbed", "");
-  // Two frames: the move's render and its settle have run.
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await expect(out(page, "tickets-status")).toHaveText("Picked up Billing, position 1 of 4.");
-});
-
-test("DN4 a render callback that takes the moved row out of the document in its write phase gets no drop announcement and no focus attempt", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.reaction = () => {
-      fixture.reaction = null;
-      fixture.removeAfterRender("row-sales");
-    };
-  });
-  await out(page, "sales-up").click();
-  await expect(out(page, "tickets-value")).toHaveText("billing,sales,archived,support,legal,late");
-  await expect(out(page, "row-sales")).toHaveCount(0);
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await expect(out(page, "tickets-status")).toHaveText("");
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-});
-
-test("DN4 a render callback that puts the old value back and renders it at once gets the cancel announced: the row settled back at its start", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.reaction = () => {
-      fixture.reaction = null;
-      fixture.restoreAfterRender(["billing", "archived", "support", "sales", "legal", "late"]);
-    };
-  });
-  await out(page, "sales-up").click();
-  await expect(out(page, "tickets-value")).toHaveText("billing,archived,support,sales,legal,late");
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await expect(out(page, "row-sales")).toHaveCount(1);
-  await expect(out(page, "tickets-status")).toHaveText("Reorder of Sales canceled.");
-});
-
-test("DN4 a dropped formatter that takes the moved row out of the document publishes no drop announcement: Status keeps the last step", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await out(page, "long-open").click();
-  await expect(out(page, "long-dialog")).toBeVisible();
-  await out(page, "long-01-grip").focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
-  await expect(out(page, "long-status")).toHaveText("long-01 over 2/20.");
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.onDropped = () => {
-      fixture.onDropped = null;
-      document.querySelector('[data-testid="row-long-01"]')?.remove();
-    };
-  });
-  await page.keyboard.press("Enter");
-  await expect(out(page, "long-history")).toHaveText(
-    "long-02,long-01,long-03,long-04,long-05,long-06,long-07,long-08,long-09,long-10,long-11,long-12,long-13,long-14,long-15,long-16,long-17,long-18,long-19,long-20",
-  );
-  await expect(out(page, "row-long-01")).toHaveCount(0);
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await expect(out(page, "long-status")).toHaveText("long-01 over 2/20.");
-});
-
-test("DN4 a dropped formatter that renders a shorter list publishes no drop announcement: its total no longer holds", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await out(page, "long-open").click();
-  await expect(out(page, "long-dialog")).toBeVisible();
-  await out(page, "long-01-grip").focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
-  await expect(out(page, "long-status")).toHaveText("long-01 over 2/20.");
-  await page.evaluate(
-    (shorter) => {
-      const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-      // long-20 leaves; long-01 stays at position 2.
-      fixture.onDropped = () => {
-        fixture.onDropped = null;
-        fixture.setModel("long", shorter);
-        fixture.renderNow();
-      };
-    },
-    [
-      "long-02",
-      "long-01",
-      "long-03",
-      "long-04",
-      "long-05",
-      "long-06",
-      "long-07",
-      "long-08",
-      "long-09",
-      "long-10",
-      "long-11",
-      "long-12",
-      "long-13",
-      "long-14",
-      "long-15",
-      "long-16",
-      "long-17",
-      "long-18",
-      "long-19",
-    ],
-  );
-  await page.keyboard.press("Enter");
-  await expect(out(page, "row-long-20")).toHaveCount(0);
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await expect(out(page, "long-status")).toHaveText("long-01 over 2/20.");
-});
-
-test("DN4 a valueChange handler that removes the moved row gets no focus attempt and no error; one that focuses another element keeps focus there; a move doesn't touch the bound field, and focus leaving the list does", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
+  // The parent's answer leaves the moved row out: it unmounts, and nothing is announced or thrown.
   await page.evaluate(() => {
     const fixture = (window as unknown as ReorderWindow).reorderFixture;
 
@@ -598,29 +421,6 @@ test("DN4 a valueChange handler that removes the moved row gets no focus attempt
   await expect(out(page, "tickets-value")).toHaveText("billing,archived,support,legal,late");
   await expect(out(page, "tickets-status")).toHaveText("");
 
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.reaction = () => {
-      document.querySelector<HTMLElement>('[data-testid="tickets-after"]')?.focus();
-    };
-  });
-  await out(page, "legal-up").click();
-  await expect(out(page, "tickets-value")).toHaveText("billing,legal,archived,support,late");
-  await expect(out(page, "tickets-after")).toBeFocused();
-  await expect(out(page, "tickets-status")).toHaveText("Moved Legal to position 2 of 3.");
-
-  // A consumer that focuses elsewhere in the render's own write phase keeps that focus too.
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.reaction = () => fixture.focusAfterRender("tickets-before");
-  });
-  await out(page, "legal-up").click();
-  await expect(out(page, "tickets-value")).toHaveText("legal,billing,archived,support,late");
-  await expect(out(page, "tickets-status")).toHaveText("Moved Legal to position 1 of 3.");
-  await expect(out(page, "tickets-before")).toBeFocused();
-
   await out(page, "form-b-up").click();
   await expect(out(page, "form-value")).toHaveText("b,a,c");
   await expect(out(page, "form-b-up")).toBeFocused();
@@ -628,45 +428,6 @@ test("DN4 a valueChange handler that removes the moved row gets no focus attempt
   await out(page, "form-b-down").focus();
   await expect(out(page, "form-touched")).toHaveText("false");
   await out(page, "form-after").focus();
-  await expect(out(page, "form-touched")).toHaveText("true");
-});
-
-test("DN4 a move whose consumer's render callback focuses a control inside the list and then one outside emits touch exactly once, the transient focusout of the keyed move included", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.reaction = () => fixture.focusThroughAfterRender("billing-edit", "tickets-after");
-  });
-  await out(page, "sales-first").click();
-  await expect(out(page, "tickets-value")).toHaveText("sales,billing,archived,support,legal,late");
-  await expect(out(page, "tickets-status")).toHaveText("Moved Sales to position 1 of 4.");
-  await expect(out(page, "tickets-after")).toBeFocused();
-  await expect(out(page, "tickets-touches")).toHaveText("1");
-  // One more render, so a held-back notification would have been delivered by now.
-  await out(page, "tickets-before").focus();
-  await expect(out(page, "tickets-touches")).toHaveText("1");
-});
-
-test("DN4 a bound list's own move whose handler sends focus outside touches the field", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await page.evaluate(() => {
-    const fixture = (window as unknown as ReorderWindow).reorderFixture;
-
-    fixture.formReaction = () => {
-      document.querySelector<HTMLElement>('[data-testid="form-after"]')?.focus();
-    };
-  });
-  await out(page, "form-b-up").click();
-  await expect(out(page, "form-value")).toHaveText("b,a,c");
-  await expect(out(page, "form-status")).toHaveText("Moved Bravo to position 1 of 3.");
-  await expect(out(page, "form-after")).toBeFocused();
   await expect(out(page, "form-touched")).toHaveText("true");
 });
 
@@ -1110,24 +871,6 @@ test("DN6 a disabled item's Grip and a readonly field's Grips are natively disab
   await expect(out(page, "tickets-status")).toHaveText("");
 });
 
-test("DN6 an activation whose Grip focus handler sends focus elsewhere picks nothing up", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await out(page, "tickets-before").focus();
-  await page.evaluate(() => {
-    (window as unknown as ReorderWindow).reorderFixture.redirectGripFocus = true;
-  });
-  await out(page, "billing-grip").evaluate((element) => {
-    (element as HTMLElement).click();
-  });
-  await expect(out(page, "billing-edit")).toBeFocused();
-  await expect(out(page, "tickets-status")).toHaveText("");
-  expect(await marks(page, "tickets")).toEqual([]);
-  await expect(ticketsState(page)).toContainText("|false||");
-});
-
 test("DN6 a grab invalidated in the same turn as Escape or a blur ends with the changed message, and a stale Escape isn't taken from a surrounding Dialog; removing the grabbed row cancels with its label", async ({
   page,
 }, info) => {
@@ -1194,61 +937,6 @@ test("DN6 a grab invalidated in the same turn as Escape or a blur ends with the 
   expect(await marks(page, "long")).toEqual([]);
   // The Escape went on to the Dialog, which closed.
   await expect(out(page, "long-open-state")).toHaveText("false");
-});
-
-test("DN6 a moved formatter that moves focus to another Grip, blurs the Grip to nowhere, or changes the list takes over the step: Status keeps its cancel, nothing is marked, and the old candidate isn't scrolled into view", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  await out(page, "long-open").click();
-  await expect(out(page, "long-dialog")).toBeVisible();
-
-  const cases = [
-    { hook: "focus", status: "Canceled long-01 at 1 (user)." },
-    { hook: "blur", status: "Canceled long-01 at 1 (user)." },
-    { hook: "write", status: "Canceled long-01 at 1 (changed)." },
-  ] as const;
-
-  for (const { hook, status } of cases) {
-    await out(page, "long-scroller").evaluate((element) => {
-      element.scrollTop = 0;
-    });
-    await page.evaluate((hook) => {
-      const fixture = (window as unknown as ReorderWindow).reorderFixture;
-      const grip = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-
-      fixture.onMoved = () => {
-        fixture.onMoved = null;
-
-        if (hook === "focus") {
-          grip("long-02-grip")?.focus();
-        } else if (hook === "blur") {
-          grip("long-01-grip")?.blur();
-        } else {
-          const values: string[] = [];
-
-          for (let index = 1; index <= 20; index += 1) {
-            values.push(`long-${String(index).padStart(2, "0")}`);
-          }
-
-          // long-02 and long-03 trade places; long-20 stays last.
-          [values[1], values[2]] = [values[2], values[1]];
-          fixture.setModel("long", values);
-        }
-      };
-    }, hook);
-    await out(page, "long-01-grip").focus();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("End");
-    await expect(out(page, "long-status")).toHaveText(status);
-    expect(await marks(page, "long")).toEqual([]);
-    expect(await insideScroller(page, "long-scroller", "row-long-20")).toBe(false);
-  }
-
-  await expect(out(page, "long-history")).toHaveText(
-    "long-01,long-03,long-02,long-04,long-05,long-06,long-07,long-08,long-09,long-10,long-11,long-12,long-13,long-14,long-15,long-16,long-17,long-18,long-19,long-20",
-  );
 });
 
 async function centre(locator: Locator): Promise<{ x: number; y: number }> {
@@ -1602,35 +1290,6 @@ test("DN7 a dragged Grip taken out of the document without being destroyed ends 
   await expect(out(page, "tickets-status")).toHaveText("Reorder of Billing canceled.");
   await expect(out(page, "row-billing")).not.toHaveAttribute("data-dragging");
   await page.mouse.up();
-  await expect(out(page, "tickets-history")).toHaveText("");
-  await expect(out(page, "tickets-value")).toHaveText("billing,archived,support,sales,legal,late");
-});
-
-test("DN7 a listener that takes the dragged Grip out of the document earlier in the release's own dispatch cancels the drop with the changed message and writes nothing", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  const start = await centre(out(page, "billing-grip"));
-  const target = await centre(out(page, "row-legal"));
-
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x, start.y + 10);
-  await page.mouse.move(start.x, target.y + 4);
-  await expect(out(page, "tickets-status")).toHaveText("Billing, position 4 of 4.");
-  await page.evaluate(() => {
-    window.addEventListener(
-      "pointerup",
-      () => {
-        document.querySelector('[data-testid="billing-grip"]')?.remove();
-      },
-      { capture: true, once: true },
-    );
-  });
-  await page.mouse.up();
-  await expect(out(page, "tickets-status")).toHaveText("Reorder of Billing canceled.");
-  await expect(out(page, "row-billing")).not.toHaveAttribute("data-dragging");
   await expect(out(page, "tickets-history")).toHaveText("");
   await expect(out(page, "tickets-value")).toHaveText("billing,archived,support,sales,legal,late");
 });

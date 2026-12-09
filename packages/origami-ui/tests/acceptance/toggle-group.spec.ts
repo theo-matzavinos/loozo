@@ -387,9 +387,7 @@ test("U13: an arrow move writes the DOM tab stop in its own task, so an unpaced 
   await expectTabStop(group, align(page, "end"));
 });
 
-test("U4: focus repair never presses or steals focus; items removed or disabled during activation", async ({
-  page,
-}, info) => {
+test("U4: focus repair never presses or steals focus", async ({ page }, info) => {
   await fixture(page, "core", info);
 
   const group = page.getByTestId("alignment");
@@ -429,51 +427,6 @@ test("U4: focus repair never presses or steals focus; items removed or disabled 
   await expect(value).toHaveText("start");
   await expect(outputs).toHaveText("0");
   await page.getByTestId("restore-alignments").click();
-
-  // The press is requested before the click's focus step; the valueChange listener removes the
-  // item, which then isn't focused by its own click.
-  const vanish = (role: string) => casePart(page, "press-vanish", role);
-
-  await vanish("start").focus();
-  await preventNextMousedownFocus(page);
-  await vanish("target").click();
-  await expect(vanish("target")).toHaveCount(0);
-  await expect(vanish("value")).toHaveText("target");
-  await expect(vanish("outputs")).toHaveText("1");
-  await expect(vanish("start")).toBeFocused();
-
-  // Reached by ArrowRight, the item that disables itself on focus is not pressed, and focus is
-  // repaired to the tab stop.
-  const disable = (role: string) => casePart(page, "focus-disable", role);
-
-  await disable("start").focus();
-  await page.keyboard.press("ArrowRight");
-  await settle(page);
-  await expect(disable("target")).toBeDisabled();
-  await expect(disable("value")).toHaveText("start");
-  await expect(disable("outputs")).toHaveText("0");
-  await expect(disable("start")).toBeFocused();
-  await page.getByTestId("restore-toggle-group-targets").click();
-  await expect(disable("target")).toBeEnabled();
-
-  // Clicked, the press was already requested when its focus handler disables it (toggle, then
-  // focus). An engine that blurs a disabled element at once is reproduced with a synchronous blur.
-  await disable("start").focus();
-  await page.evaluate(() => {
-    const target = document.querySelector<HTMLElement>(
-      '[data-toggle-group-case="focus-disable"] [data-role="target"]',
-    )!;
-
-    target.addEventListener("focus", () => target.blur(), { once: true });
-  });
-  await preventNextMousedownFocus(page);
-  await disable("target").click();
-  await expect(disable("target")).toBeDisabled();
-  await expect(disable("value")).toHaveText("target");
-  await expect(disable("outputs")).toHaveText("1");
-  await expect(disable("target")).toHaveAttribute("aria-pressed", "true");
-  await expect(disable("start")).toBeFocused();
-  await expectTabStop(page.locator('[data-toggle-group-case="focus-disable"]'), disable("start"));
 });
 
 test("U5: replaced root and item Options drive behavior, roving order and the composed Toggle; State is shared", async ({

@@ -12,11 +12,13 @@ import { ɵOrigamiToolbarControl } from "./toolbar-control";
  * A Toggle that is one control in the nearest Toolbar, with the inputs, Options, State and press
  * rules of `OrigamiToggle` and the roving focus of `ogToolbarItem`: it shares the Toolbar's tab
  * stop and arrow sequence in DOM order, and moves never press. A click first requests the press,
- * then focuses the Toggle if it is still mounted and enabled or focusable, so it becomes the
+ * then focuses an enabled or focusable Toggle, so it becomes the
  * roving position in every engine. It is not a form control: it never joins an `ogField` and
  * keeps a static `aria-describedby`. `[formField]` on it is unsupported: Signal Forms finds its
  * `checked` model and binds it, but it emits no `touch`, so the field is never marked touched.
  * Requires a nearest Toolbar; don't also apply `ogToggle` or another button primitive.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  *
  * @example
  * ```html

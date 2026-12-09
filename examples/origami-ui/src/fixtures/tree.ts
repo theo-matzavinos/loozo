@@ -1,6 +1,5 @@
 import { NgTemplateOutlet, isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectorRef,
   Component,
   PLATFORM_ID,
   afterNextRender,
@@ -47,36 +46,32 @@ import {
 // `aria-label` naming every row), Single, from Projects expanded and report.pdf selected, with a
 // Toggle on every branch, a decorative `aria-hidden` icon before every name, notes.txt's label
 // carrying a passive `role="group"`, a toggled `dir="rtl"` on Projects alone (a mixed-direction
-// tree), and capturing listeners that can cancel every keydown, collapse every branch through the
-// root's own model on a keydown, or on a focus of Notes or Drafts. `multi` is a Multiple tree in
-// static markup: Fruits (expanded) holds Apple, Banana, a disabled Cherry and Date (whose value
-// `dateValue` renames); Veg (collapsed) holds Kale; Grain is a leaf; with `redirect` on, Banana's
-// focus listener moves focus to Grain; `vegGroup` mounts Veg's Group and `multiMounted` the whole
-// tree. `locked-multi` is a Multiple tree whose only items are disabled, the first focusable.
+// tree), and capturing listeners that can cancel every keydown or collapse every branch through the
+// root's own model on a keydown. `multi` is a Multiple tree in static markup: Fruits (expanded)
+// holds Apple, Banana, a disabled Cherry and Date (whose value `dateValue` renames); Veg
+// (collapsed) holds Kale; Grain is a leaf; `vegGroup` mounts Veg's Group and `multiMounted` the
+// whole tree. `locked-multi` is a Multiple tree whose only items are disabled, the first focusable.
 // `siblings` holds two enabled closed branches around a disabled one and a leaf, from an unknown
-// expanded value. `search` puts a Toggle's text, a decorative icon, a Group before the label and
-// a `label` override where each would win a typeahead match. `fallback` has a disabled expanded
+// expanded value. `search` puts a Toggle's text, a decorative icon, a Group before the label and a
+// `label` override where each would win a typeahead match. `fallback` has a disabled expanded
 // branch whose first child is focusable while disabled, a collapsed branch whose only child is
-// disabled and focusable, and a toggled root `disabled`. `reveal` nests two `until-found`
-// branches around a fragment target and has a disabled `until-found` branch; with `rewrite` on,
-// its `expandedChange` handler adds `extra` to the array before the next request. `lazy` loads a
-// branch's children when its value enters `expanded`, until `resolveLazy()`. `animated` has a
-// Group with a 400 ms exit and a selected sibling. `remount` is a whole tree in its own
-// `@defer (hydrate on interaction)` block under `remountShown`, with a 400 ms Group exit and a
-// Toggle with an authored focus listener; `stealFocus` moves focus outside after its child takes
-// it. `order` is a deferred tree whose two rows come from separate child components. Veg has a
-// Toggle, and `dropGroupOnFocus` makes its focus remove its Group and render at once.
-// `nested` holds an independent tree inside an item with a toggled `disabled`. `field` binds a
-// Single and a Multiple root with `[formField]` inside Fields under `required()` and
-// `minLength(1)`, with flagged `readonly()` and `disabled()` rules. `replaced` and `formTree` are
-// tree-composer.ts's composers, the latter under `minLength(1)` and a flagged `disabled()` rule;
-// `children` declares Groups in a child component. In the browser, `window.treeFixture` is this
-// fixture.
+// disabled and focusable, and a toggled root `disabled`. `reveal` nests two `until-found` branches
+// around a fragment target and has a disabled `until-found` branch; with `rewrite` on, its
+// `expandedChange` handler adds `extra` to the array before the next request. `lazy` loads a
+// branch's children when its value enters `expanded`, until `resolveLazy()`. `animated` has a Group
+// with a 400 ms exit and a selected sibling. `remount` is a whole tree in its own `@defer (hydrate
+// on interaction)` block under `remountShown`, with a 400 ms Group exit and a Toggle with an
+// authored focus listener; `stealFocus` moves focus outside after its child takes it. `order` is a
+// deferred tree whose two rows come from separate child components. `nested` holds an independent
+// tree inside an item with a toggled `disabled`. `field` binds a Single and a Multiple root with
+// `[formField]` inside Fields under `required()` and `minLength(1)`, with flagged `readonly()` and
+// `disabled()` rules. `replaced` and `formTree` are tree-composer.ts's composers, the latter under
+// `minLength(1)` and a flagged `disabled()` rule; `children` declares Groups in a child component.
+// In the browser, `window.treeFixture` is this fixture.
 
 type Flag =
   | "rtl"
   | "filesDisabled"
-  | "redirect"
   | "fallbackDisabled"
   | "rewrite"
   | "hostDisabled"
@@ -86,12 +81,9 @@ type Flag =
   | "vegGroup"
   | "multiMounted"
   | "collapseOnKey"
-  | "collapseOnFocus"
   | "composedFrozen"
   | "remountShown"
   | "stealFocus"
-  | "dropGroupOnFocus"
-  | "thirdClick"
   | "earlyShown";
 
 type Section =
@@ -309,12 +301,12 @@ const files: readonly Node[] = [
             Fruits
             <ul ogTreeGroup data-testid="fruits-group">
               <li ogTreeItem value="apple" data-testid="apple">Apple</li>
-              <li ogTreeItem value="banana" data-testid="banana" (focus)="redirect()">Banana</li>
+              <li ogTreeItem value="banana" data-testid="banana">Banana</li>
               <li ogTreeItem value="cherry" disabled data-testid="cherry">Cherry</li>
               <li ogTreeItem [value]="dateValue()" data-testid="date">Date</li>
             </ul>
           </li>
-          <li ogTreeItem value="veg" data-testid="veg" (focus)="dropVegGroup()">
+          <li ogTreeItem value="veg" data-testid="veg">
             <button ogTreeItemToggle aria-label="Toggle veg" data-testid="veg-toggle">▸</button>
             Veg
             @if (flags.vegGroup()) {
@@ -449,11 +441,10 @@ const files: readonly Node[] = [
           [(value)]="values.order"
           aria-label="Order"
           data-testid="order"
-          (valueChange)="record('order', $event); clickThird($event)"
+          (valueChange)="record('order', $event)"
         >
           <acceptance-tree-row value="o-a" />
           <acceptance-tree-row value="o-b" />
-          <acceptance-tree-row value="o-c" />
         </ul>
       } @placeholder {
         <p>Order placeholder</p>
@@ -778,7 +769,6 @@ export class TreeFixture implements ReplacementTree {
   readonly flags: Record<Flag, WritableSignal<boolean>> = {
     rtl: signal(false),
     filesDisabled: signal(false),
-    redirect: signal(false),
     fallbackDisabled: signal(false),
     rewrite: signal(false),
     hostDisabled: signal(false),
@@ -788,12 +778,9 @@ export class TreeFixture implements ReplacementTree {
     vegGroup: signal(true),
     multiMounted: signal(true),
     collapseOnKey: signal(false),
-    collapseOnFocus: signal(false),
     composedFrozen: signal(false),
     remountShown: signal(true),
     stealFocus: signal(false),
-    dropGroupOnFocus: signal(false),
-    thirdClick: signal(false),
     earlyShown: signal(false),
   };
   readonly values: Record<
@@ -818,7 +805,6 @@ export class TreeFixture implements ReplacementTree {
   readonly siblingWrites = signal(0);
   readonly remountExpansions = signal(0);
   readonly toggleFocuses = signal(0);
-  readonly #changeDetector = inject(ChangeDetectorRef);
   /** The Files root, whose models a capturing listener writes synchronously. */
   readonly filesTree = viewChild.required<TreeSingle>("filesTree");
   readonly expanded: Record<
@@ -931,22 +917,6 @@ export class TreeFixture implements ReplacementTree {
         },
         { capture: true },
       );
-      // A focus listener on Notes or Drafts collapses every branch the same way.
-      filesRoot?.addEventListener(
-        "focusin",
-        (event) => {
-          const target = event.target;
-          const collapses =
-            this.flags.collapseOnFocus() &&
-            target instanceof HTMLElement &&
-            ["notes", "drafts"].includes(target.dataset["testid"] ?? "");
-
-          if (collapses) {
-            this.filesTree().expanded.set([]);
-          }
-        },
-        { capture: true },
-      );
       // With `stealFocus` on, a focus on the remount child moves on to the outside button in a
       // microtask, before Angular's next render.
       document.addEventListener(
@@ -1014,35 +984,6 @@ export class TreeFixture implements ReplacementTree {
   protected recordExpanded(section: "files", value: readonly string[]): void {
     void value;
     this.expansions[section].update(this.increment);
-  }
-
-  /** With `thirdClick` on, the first selection of row B clicks row C by script, once. */
-  protected clickThird(value: string | null): void {
-    if (!this.flags.thirdClick() || value !== "o-b") {
-      return;
-    }
-
-    this.flags.thirdClick.set(false);
-    document.querySelector<HTMLElement>('[data-testid="o-c"]')?.click();
-  }
-
-  /** With `dropGroupOnFocus` on, Veg's focus removes its Group and renders at once. */
-  protected dropVegGroup(): void {
-    if (!this.flags.dropGroupOnFocus()) {
-      return;
-    }
-
-    this.flags.vegGroup.set(false);
-    this.#changeDetector.detectChanges();
-  }
-
-  /** With `redirect` on, Banana's focus moves focus to Grain. */
-  protected redirect(): void {
-    if (!this.flags.redirect()) {
-      return;
-    }
-
-    document.querySelector<HTMLElement>('[data-testid="grain"]')?.focus();
   }
 
   /** With `rewrite` on, the first expansion write gets `extra` added before the next request. */

@@ -569,12 +569,11 @@ test("A2: Multiple frozen caller array, immutable ordered toggles, unknown selec
   await expect(page.getByTestId("variant-multiple-outputs")).toHaveText("4");
 });
 
-test("A3 A4 A5: effective factory setter reentry, combined disabled, mounted order/default values", async ({
+test("A3 A5: effective factory selection, combined disabled, mounted order/default values", async ({
   page,
 }, info) => {
   await core(page, info);
-  await page.getByTestId("single-reentry-arm").click();
-  await page.getByTestId("factory-single-billing").click();
+  await page.getByTestId("factory-single-security").click();
   await expect(page.getByTestId("factory-single-value")).toHaveText("security");
   await expect(page.getByTestId("single-setter-history")).toHaveText("security:false");
   await expect(page.getByTestId("factory-single-billing")).toHaveAttribute(
@@ -743,20 +742,11 @@ test("A3: native Accordion reveal attempts and combined disabled policy route th
   }
 });
 
-test("A4 A5: Multiple effective setter observation, normal output binding reentry/teardown, reactive mounted item values", async ({
+test("A4 A5: terminal valueChange writes and unmounts, reactive mounted item values", async ({
   page,
 }, info) => {
   await core(page, info);
-  await page.getByTestId("multiple-reentry-arm").click();
-  await page.getByTestId("factory-multiple-billing").click();
-  await expect(page.getByTestId("factory-multiple-value")).toHaveText("unmounted,security");
-  await expect(page.getByTestId("multiple-setter-history")).toHaveText("unmounted,security:false");
-  await expect(page.getByTestId("factory-multiple-billing")).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await expect(page.getByTestId("factory-multiple-original")).toHaveText("unmounted");
-  await page.getByTestId("output-reentry-arm").click();
+  await page.getByTestId("output-replace-arm").click();
   await page.getByTestId("output-billing").click();
   await expect(page.getByTestId("output-value")).toHaveText("security");
   await expect(page.getByTestId("output-count")).toHaveText("1");
@@ -1224,32 +1214,6 @@ test("L8: a Panel the field's own focus listener collapses again settles collaps
   await expect(part("expanded")).toHaveText("false");
   await expect(panel).not.toHaveAttribute("data-expanded", /.*/);
   await expect(panel).toHaveAttribute("hidden", collapsed);
-});
-
-test("L8: an expansion refused synchronously from the root's output isn't unhidden before the browser reports, so it can't focus the field, and settles hidden", async ({
-  page,
-  runtimeErrors,
-}, info) => {
-  runtimeErrors.expectExactly([notFocusable("email")]);
-  await core(page, info);
-  await recordInvalid(page);
-
-  const part = (role: string) =>
-    page.locator(`[data-collapsible-case="invalid"] [data-role="${role}"]`);
-  const panel = part("panel");
-  const collapsed = await untilFound(panel);
-
-  await part("veto").click();
-  await expect(panel).toHaveAttribute("hidden", collapsed);
-  await part("submit").click();
-  await expect(part("submit")).toBeFocused();
-  expect(await takeInvalid(page)).toEqual([{ role: "required", trusted: true }]);
-  await expect(part("outputs")).toHaveText("2");
-  await settle(page);
-  await expect(part("expanded")).toHaveText("false");
-  await expect(panel).not.toHaveAttribute("data-expanded", /.*/);
-  await expect(panel).toHaveAttribute("hidden", collapsed);
-  await expect(part("submits")).toHaveText("0");
 });
 
 test("A10: native validation opens the Single Accordion item holding the form's first invalid control, not a later one", async ({

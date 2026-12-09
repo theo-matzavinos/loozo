@@ -103,9 +103,10 @@ export class OrigamiCheckboxGroup
 
   /**
    * Focuses the first member, in DOM order, that takes focus: an enabled one, else a focusable
-   * disabled one; never the Parent. Any focus change during an attempt, such as a member's focus
-   * handler moving focus elsewhere, ends it, and a focused member keeps focus. Does nothing while
-   * no member takes focus. Signal Forms' `focusBoundControl()` calls it.
+   * disabled one; never the Parent. It stops at the first one it tries that takes focus or already
+   * has it. Does nothing while no member takes focus. Signal Forms' `focusBoundControl()` calls it.
+   * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+   * while it's still opening, closing, activating or dragging isn't supported (repository rule).
    * @param options - Passed to the member's native `focus()`.
    */
   focus(options?: FocusOptions): void {

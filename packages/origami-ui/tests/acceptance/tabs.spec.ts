@@ -1,7 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
-import { recordAfterNextKeydown, recordAtNextFocus } from "./roving.js";
+import { recordAtNextFocus } from "./roving.js";
 
 const coreKeys = ["profile", "billing", "security"];
 
@@ -11,21 +11,6 @@ function tab(page: Page, key: string): Locator {
 
 function panel(page: Page, key: string): Locator {
   return page.getByTestId(`panel-${key}`);
-}
-
-/**
- * Makes the next focus of the focus-disable target end with a synchronous blur after its own
- * handler disabled it, as an engine that blurs a disabled element at once would. The engines in
- * the matrix defer that blur to rendering.
- */
-async function blurDisabledTargetOnFocus(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const target = document.querySelector<HTMLElement>(
-      '[data-tabs-case="focus-disable"] [data-role="target"]',
-    )!;
-
-    target.addEventListener("focus", () => target.blur(), { once: true });
-  });
 }
 
 /** Exactly one Trigger of `list` is the tab stop, and it is `expected`; null means none is. */
@@ -498,90 +483,6 @@ test("S5: no auto-selection; disabled and removed selections keep the value; foc
   await page.keyboard.press("Enter");
   await expect(tab(page, "billing")).toBeDisabled();
   await expect(page.getByTestId("disable-billing-tab")).toBeFocused();
-
-  // A click whose activation focus removes or disables the Trigger doesn't select it. The
-  // mousedown default is prevented, as in S1, so that focus happens inside the activation.
-  for (const name of ["focus-vanish", "focus-disable"]) {
-    await test.step(`click ${name}`, async () => {
-      const part = (role: string) =>
-        page.locator(`[data-tabs-case="${name}"] [data-role="${role}"]`);
-
-      await part("start").focus();
-
-      if (name === "focus-disable") {
-        await blurDisabledTargetOnFocus(page);
-      }
-
-      await page.evaluate(() => {
-        document.addEventListener("mousedown", (event) => event.preventDefault(), {
-          capture: true,
-          once: true,
-        });
-      });
-      await part("target").click();
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-      );
-      await expect(part("value")).toHaveText("start");
-      await expect(part("start")).toHaveAttribute("aria-selected", "true");
-      // Focus lost with the Trigger, or blurred to the body, is repaired to the tab stop.
-      await expect(part("start")).toBeFocused();
-    });
-  }
-
-  await expect(page.locator('[data-tabs-case="focus-vanish"] [data-role="target"]')).toHaveCount(0);
-  await expect(
-    page.locator('[data-tabs-case="focus-disable"] [data-role="target"]'),
-  ).toBeDisabled();
-  await expect(page.getByTestId("focus-guard-outputs")).toHaveText("0");
-  await page.getByTestId("restore-focus-targets").click();
-  await expect(page.locator('[data-tabs-case="focus-vanish"] [data-role="target"]')).toHaveCount(1);
-  await expect(page.locator('[data-tabs-case="focus-disable"] [data-role="target"]')).toBeEnabled();
-
-  // Automatic navigation selects only a target that is still mounted, enabled and focused
-  // after its own focus handlers ran.
-  for (const name of ["focus-vanish", "focus-disable", "focus-redirect"]) {
-    await test.step(name, async () => {
-      const part = (role: string) =>
-        page.locator(`[data-tabs-case="${name}"] [data-role="${role}"]`);
-
-      await part("start").focus();
-
-      if (name === "focus-disable") {
-        await blurDisabledTargetOnFocus(page);
-        await recordAfterNextKeydown(part("list"));
-      }
-
-      await page.keyboard.press("ArrowRight");
-
-      // Target disabled itself after the roving focus made it the DOM tab stop, and its own
-      // detectChanges() runs no after-render effects, so only the blur's microtask can move the
-      // stop back to Start before the next render.
-      if (name === "focus-disable") {
-        await expect(part("start")).toHaveAttribute("data-microtask-tabindex", "0");
-        await expect(part("target")).toHaveAttribute("data-microtask-tabindex", "-1");
-      }
-
-      // A wrong selection would render only after the zoneless scheduler's next turn (an
-      // animation frame or a timer), so let both pass before asserting it never happened.
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-      );
-      await expect(part("value")).toHaveText("start");
-      await expect(part("start")).toHaveAttribute("aria-selected", "true");
-
-      if (name !== "focus-redirect") {
-        await expect(part("start")).toBeFocused();
-      }
-    });
-  }
-
-  await expect(page.locator('[data-tabs-case="focus-vanish"] [data-role="target"]')).toHaveCount(0);
-  await expect(
-    page.locator('[data-tabs-case="focus-disable"] [data-role="target"]'),
-  ).toBeDisabled();
-  await expect(page.getByTestId("focus-redirect-target")).toBeFocused();
-  await expect(page.getByTestId("focus-guard-outputs")).toHaveText("0");
 });
 
 /** Every consumer Trigger and mounted consumer Panel of the factory Tabs carries `orientation`. */

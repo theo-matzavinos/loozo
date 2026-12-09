@@ -7,7 +7,7 @@ import { ɵOrigamiToolbarControl } from "./toolbar-control";
  * inputs and Options of `OrigamiButton`. Other controls read its Options only once it has
  * registered with the roving focus in `ngOnInit`, after Angular set its inputs, so replacement
  * Options may use required inputs. It keeps its own activation: Toolbar never clicks, and a click
- * focuses the item if it is still mounted and enabled or focusable, so it becomes the roving
+ * focuses an enabled or focusable item, so it becomes the roving
  * position in every engine. Arrow keys along the Toolbar's orientation (horizontal arrows follow
  * reading direction), Home and End move focus among the Toolbar's controls in DOM order, wrapping
  * at the ends, and never activate. One control is the tab stop (`tabindex="0"`): the focused one,
@@ -20,6 +20,8 @@ import { ɵOrigamiToolbarControl } from "./toolbar-control";
  * primitive to the same button: use `ogToolbarToggle`, `ogToolbarPopoverTrigger` or
  * `ogToolbarMenuTrigger`, and don't
  * apply it to a ToggleGroup or RadioGroup item, which registers on its own.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "button[ogToolbarItem]",

@@ -18,8 +18,6 @@ type Flag =
   | "locked"
   | "frozen"
   | "hideOlive"
-  | "redirectOlive"
-  | "returnOlive"
   | "pepperFocusable"
   | "plainDisabled"
   | "bareLocked"
@@ -836,20 +834,6 @@ test("CG7 [formField] binds the array both ways, its disabled() rule disables ev
   await out(page, "toppings-focus").click();
   await expect(mushroom).toBeFocused();
   await flag(page, "hideOlive", false);
-
-  // Olive's focus handler hands focus elsewhere: the handoff wins.
-  await flag(page, "redirectOlive", true);
-  await out(page, "toppings-focus").click();
-  await expect(out(page, "toppings-outside")).toBeFocused();
-  await flag(page, "redirectOlive", false);
-
-  // Olive's focus handler returns focus to the button that had it: the active element ends where
-  // it started, yet the attempt took focus, so nothing advances to Mushroom.
-  await flag(page, "returnOlive", true);
-  await out(page, "toppings-focus").click();
-  await expect(out(page, "toppings-focus")).toBeFocused();
-  await expect(mushroom).not.toBeFocused();
-  await flag(page, "returnOlive", false);
 
   // Every member disabled: a focusable disabled member is the fallback; without one, nothing.
   await flag(page, "frozen", true);

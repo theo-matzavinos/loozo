@@ -62,18 +62,20 @@ export abstract class OrigamiStepperTriggerOptions {
  * locks it): native `disabled`, `aria-disabled` and `data-disabled`, or without native `disabled`
  * when `focusableWhenDisabled`.
  *
- * Click, Enter or Space focuses it, then, if it is still mounted, the root enabled and its Step
- * registered and eligible after its focus handlers ran, moves: its current Step writes nothing,
- * a backward or non-linear move writes the model, and a forward move in linear mode touches every
- * eligible Step's field before its Step, then, if the root is still enabled, moves if the gate
- * passes, or else takes focus to the first known error: the current Step writes nothing, an
- * earlier Step is moved back to first, and a Step between the current one and this Trigger's Step
- * is moved to first while it is reachable; when a pending-only blocker precedes it nothing moves
- * or focuses. Focus stays on the Trigger after a move while it stays mounted and visible; a
- * Trigger inside the Step it leaves loses it with that Step's content, so inline navigation uses
- * Next and Previous or the consumer's own focus handoff.
+ * Click, Enter or Space focuses it; a focusable disabled Trigger stops there. An enabled one then,
+ * if it is still mounted, the root enabled and its Step registered and eligible, moves: its current
+ * Step writes nothing, a backward or non-linear move writes the model, and a forward move in linear
+ * mode touches every eligible Step's field before its Step, then, if the root is still enabled,
+ * moves if the gate passes, or else takes focus to the first known error: the current Step writes
+ * nothing, an earlier Step is moved back to first, and a Step between the current one and this
+ * Trigger's Step is moved to first while it is reachable; when a pending-only blocker precedes it
+ * nothing moves or focuses. Focus stays on the Trigger after a move while it stays mounted and
+ * visible; a Trigger inside the Step it leaves loses it with that Step's content, so inline
+ * navigation uses Next and Previous or the consumer's own focus handoff.
  * Several Triggers may share a value, such as a list and a sheet's copy; each mirrors the Step,
  * and the Step is named by the first registered one. Requires a nearest Stepper root.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "button[ogStepperTrigger]",

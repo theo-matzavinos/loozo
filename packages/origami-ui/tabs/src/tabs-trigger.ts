@@ -62,11 +62,10 @@ export abstract class OrigamiTabsTriggerOptions {
 /**
  * A native `type="button"` with `role="tab"` and the nearest root's effective
  * `data-orientation`. Click, Enter or
- * Space focuses it and selects its value once if it is still mounted and enabled after its focus
- * handlers ran; selecting the selected tab writes nothing and there is no deselection. Arrow keys along the effective orientation (horizontal arrows follow
+ * Space focuses it and, when enabled, selects its value once; selecting the selected tab writes nothing and there is no deselection. Arrow keys along the effective orientation (horizontal arrows follow
  * reading direction), Home and End move focus among enabled Triggers in DOM order, wrapping at
- * the ends; with automatic activation the Trigger a move focuses is selected if it is still
- * mounted, enabled and focused after its focus handlers ran. Other focus never selects. One
+ * the ends; with automatic activation the enabled Trigger a move focuses is selected. Other focus
+ * never selects. One
  * Trigger is the tab stop (`tabindex="0"`): the focused one, else the first enabled selected one,
  * else the first enabled one. Root or own disabled state makes the composed `ogButton` set native `disabled`,
  * `aria-disabled` and `data-disabled`, and removes the Trigger from navigation; with
@@ -75,6 +74,8 @@ export abstract class OrigamiTabsTriggerOptions {
  * by a click or move. A disabled selected Trigger stays `aria-selected`. `aria-controls` names
  * only a mounted Panel of the same value. If a focused Trigger is removed or natively disabled
  * while focus has not moved elsewhere, focus moves to the new tab stop without selecting. Requires a nearest Tabs root; values should be distinct within it.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "button[ogTabsTrigger]",

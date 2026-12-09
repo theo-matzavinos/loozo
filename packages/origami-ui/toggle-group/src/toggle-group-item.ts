@@ -102,7 +102,7 @@ class ToggleGroupItemContext {
  * once under the root's policy; a rejected request writes nothing and leaves `aria-pressed`
  * unchanged. The item is not a form control: it never joins an `ogField` and keeps a static
  * `aria-describedby`. Toggle binds the item's effective `id`. After Toggle's request, a click
- * focuses the item if it is still mounted and enabled, so it becomes the roving position in every
+ * focuses an enabled or focusable item, so it becomes the roving position in every
  * engine; that focus never presses. Arrow keys along
  * the effective orientation (horizontal arrows follow reading direction), Home and End move focus
  * among enabled items in DOM order, wrapping at the ends, and never press. One item is the tab
@@ -115,6 +115,8 @@ class ToggleGroupItemContext {
  * tab stop then only when it is focused or no item is enabled. If a focused item is removed or
  * natively disabled while focus has not moved elsewhere, focus moves to the new tab stop without
  * pressing. Requires a nearest Toggle Group root; values should be distinct within it.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "button[ogToggleGroupItem]",

@@ -6,9 +6,11 @@ import { StepperContext } from "./stepper-context";
  * Moves to the last eligible Step before the current one; composes `ogButton`, so it is a native
  * `type="button"`. Natively disabled while the root is disabled or no eligible Step precedes;
  * never gated and touches nothing. Click, Enter or Space focuses it, then, if it is still mounted,
- * the root enabled and a previous Step left after its focus handlers ran, moves, and the new Step
+ * the root enabled and a previous Step left, moves, and the new Step
  * takes focus after the render that shows it, unless the application moved focus elsewhere.
  * Requires a nearest Stepper root.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "button[ogStepperPrevious]",

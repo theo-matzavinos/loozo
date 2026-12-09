@@ -45,8 +45,6 @@ type Flag =
   | "locked"
   | "frozen"
   | "hideOlive"
-  | "redirectOlive"
-  | "returnOlive"
   | "pepperFocusable"
   | "plainDisabled"
   | "bareLocked"
@@ -190,7 +188,6 @@ export class LaterMushroom {}
                 aria-readonly="false"
                 data-testid="toppings-olive"
                 [hidden]="flags.hideOlive()"
-                (focus)="redirect($event)"
               ></button>
               Olives</label
             >
@@ -223,7 +220,6 @@ export class LaterMushroom {}
         </div>
         <button type="submit" data-testid="toppings-submit">Order</button>
       </form>
-      <button type="button" data-testid="toppings-outside">Outside toppings</button>
       <button
         type="button"
         data-testid="toppings-focus"
@@ -515,8 +511,6 @@ export class CheckboxGroupFixture {
     locked: signal(false),
     frozen: signal(false),
     hideOlive: signal(false),
-    redirectOlive: signal(false),
-    returnOlive: signal(false),
     pepperFocusable: signal(false),
     plainDisabled: signal(false),
     bareLocked: signal(false),
@@ -619,24 +613,6 @@ export class CheckboxGroupFixture {
   /** Rewrites the `dynamic` group's members; each entry's `key` keeps its view. */
   setItems(items: readonly DynamicItem[]): void {
     this.items.set(items);
-  }
-
-  /**
-   * Olive's focus handler: while armed, hands focus to the outside button, or returns it to the
-   * element that had it before, so the active element ends where it started.
-   */
-  protected redirect(event: FocusEvent): void {
-    if (this.flags.redirectOlive()) {
-      document.querySelector<HTMLElement>('[data-testid="toppings-outside"]')?.focus();
-
-      return;
-    }
-
-    const origin = event.relatedTarget;
-
-    if (this.flags.returnOlive() && origin instanceof HTMLElement) {
-      origin.focus();
-    }
   }
 
   protected focusFar(preventScroll: boolean): void {

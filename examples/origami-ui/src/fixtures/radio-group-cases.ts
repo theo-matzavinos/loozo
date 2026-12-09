@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, inject, signal } from "@angular/core";
+import { Component, signal } from "@angular/core";
 import {
   OrigamiPopover,
   OrigamiPopoverAnchor,
@@ -14,8 +14,7 @@ import {
   OrigamiToolbarToggleGroupMultiple,
 } from "@loozo/origami-ui/toolbar";
 
-// Q2 keyboard, reading direction, entry and moves onto the focused radio, the Q3 navigation
-// targets whose own focus handler removes, disables or redirects them and the focus repair, and
+// Q2 keyboard, reading direction, entry and moves onto the focused radio, the Q3 focus repair, and
 // the Q4 Toolbar groups and a standalone group in Popover Content within a Toolbar, beside the core seed's RadioGroup. Each case is identified by
 // `data-radio-case`.
 
@@ -88,73 +87,6 @@ import {
         <output data-role="value">{{ rtl() }}</output>
       </div>
     </div>
-
-    <h2>Navigation targets that change during focus</h2>
-    <!-- Each target's focus handler runs inside the focus() call of an arrow key or a click's
-      activation; detectChanges applies the removal or disabling before that call returns. -->
-    <div
-      ogRadioGroup
-      [(value)]="vanish"
-      (valueChange)="guardOutputs.update(increment)"
-      aria-label="Removed during focus"
-      data-radio-case="focus-vanish"
-    >
-      <button ogRadioGroupItem value="start" data-role="start">Start</button>
-      @if (vanishMounted()) {
-        <button
-          ogRadioGroupItem
-          value="target"
-          data-role="target"
-          (focus)="vanishMounted.set(false); changeDetector.detectChanges()"
-        >
-          Removed on focus
-        </button>
-      }
-      <output data-role="value">{{ vanish() }}</output>
-    </div>
-    <div
-      ogRadioGroup
-      [(value)]="disable"
-      (valueChange)="guardOutputs.update(increment)"
-      aria-label="Disabled during focus"
-      data-radio-case="focus-disable"
-    >
-      <button ogRadioGroupItem value="start" data-role="start">Start</button>
-      <button
-        ogRadioGroupItem
-        value="target"
-        [disabled]="targetDisabled()"
-        data-role="target"
-        (focus)="targetDisabled.set(true); changeDetector.detectChanges()"
-      >
-        Disabled on focus
-      </button>
-      <output data-role="value">{{ disable() }}</output>
-    </div>
-    <div
-      ogRadioGroup
-      [(value)]="redirect"
-      (valueChange)="guardOutputs.update(increment)"
-      aria-label="Redirected during focus"
-      data-radio-case="focus-redirect"
-    >
-      <button ogRadioGroupItem value="start" data-role="start">Start</button>
-      <button ogRadioGroupItem value="target" data-role="target" (focus)="redirectTarget.focus()">
-        Redirected on focus
-      </button>
-      <output data-role="value">{{ redirect() }}</output>
-    </div>
-    <button type="button" #redirectTarget data-testid="radio-redirect-target">
-      Redirect target
-    </button>
-    <output data-testid="radio-guard-outputs">{{ guardOutputs() }}</output>
-    <button
-      type="button"
-      data-testid="radio-restore-targets"
-      (click)="vanishMounted.set(true); targetDisabled.set(false)"
-    >
-      Restore focus targets
-    </button>
 
     <h2>RadioGroup focus repair</h2>
     <div
@@ -246,12 +178,6 @@ export class RadioGroupCases {
   readonly lone = signal<string | null>(null);
   readonly loneOutputs = signal(0);
   readonly rtl = signal<string | null>("first");
-  readonly vanish = signal<string | null>("start");
-  readonly vanishMounted = signal(true);
-  readonly disable = signal<string | null>("start");
-  readonly targetDisabled = signal(false);
-  readonly redirect = signal<string | null>("start");
-  readonly guardOutputs = signal(0);
   readonly repair = signal<string | null>(null);
   readonly repairOutputs = signal(0);
   readonly repairKeys = signal(["alpha", "beta", "gamma", "doomed"]);
@@ -264,7 +190,6 @@ export class RadioGroupCases {
   readonly spacingOpen = signal(false);
   readonly spacing = signal<string | null>("single");
   readonly increment = (value: number): number => value + 1;
-  readonly changeDetector = inject(ChangeDetectorRef);
 
   /** A `valueChange` listener that removes the radio a selection just checked. */
   removeOnCheck(value: string | null): void {

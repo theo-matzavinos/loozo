@@ -92,9 +92,9 @@ With `hiding="until-found"` on an item, the browser's find-in-page and fragment 
 - It works only in engines with `beforematch`, only while the item is enabled (a disabled item uses ordinary `hidden`), and only for mounted children, so not with lazy children.
 - The server can't detect `beforematch`, so the server HTML has ordinary `hidden` and the client switches to `until-found` where it's supported.
 - A CSS reset such as `[hidden] { display: none }` overrides `until-found` and blocks the reveal. Scope such a reset so it skips `[hidden="until-found"]`.
-- Don't refuse the reveal: the browser shows the content as it dispatches `beforematch`. If an `expandedChange` listener or replaced Options take the expansion back before Angular renders, the Group stays visible while the item reports itself collapsed, until it next collapses (Collapsible's behavior).
+- Don't refuse the reveal: the browser shows the content as it dispatches `beforematch`, so taking the expansion back isn't supported.
 
-When a form validates, its first invalid control, if it's mounted inside a collapsed Group, asks that Group's item to expand, whatever `hiding` says (Collapsible's rule). The request is dropped while the item is disabled, an `expandedChange` listener or replaced Options may refuse it, and a later invalid control or a lazy control that isn't mounted asks nothing.
+When a form validates, its first invalid control, if it's mounted inside a collapsed Group, asks that Group's item to expand, whatever `hiding` says (Collapsible's rule). The request is dropped while the item is disabled, replaced Options may refuse it, and a later invalid control or a lazy control that isn't mounted asks nothing.
 
 ## Selection
 

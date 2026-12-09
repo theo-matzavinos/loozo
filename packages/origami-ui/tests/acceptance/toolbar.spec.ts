@@ -374,20 +374,6 @@ test("K4: focus repair for toolbar and Toolbar group items never activates or st
   await expect(part("beta")).toHaveCount(0);
   await expect(page.getByTestId("toolbar-repair-remove-beta")).toBeFocused();
   await restore.click();
-
-  // An item whose focus handler disables it, reached by ArrowRight and by a click.
-  await part("y").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(part("self-disable")).toBeDisabled();
-  await expect(part("alpha")).toBeFocused();
-  await restore.click();
-  await expect(part("self-disable")).toBeEnabled();
-  await part("alpha").focus();
-  await preventNextMousedownFocus(page);
-  await part("self-disable").click();
-  await expect(part("self-disable")).toBeDisabled();
-  await expect(part("alpha")).toBeFocused();
-  await expect(part("y")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("K5: replaced root and item Options drive behavior with no fallback; State reaches a separator; a Toolbar Toggle is one control", async ({

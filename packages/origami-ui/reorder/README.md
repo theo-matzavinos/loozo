@@ -62,7 +62,7 @@ The list is an Angular Signal Forms value control: bind it with `[formField]` on
 <div ogReorderList [formField]="form.priorities" #list="ogReorderList">…</div>
 ```
 
-`[formField]` binds `value` and writes `disabled`; the list emits `touch` when focus leaves it, not while a move's own re-render briefly drops focus. While the field is readonly or disabled, the Grips are disabled and the Move buttons read as disabled; a field disabled by a handler in the same turn as a Move's click already stops that click's move. `focusBoundControl()` focuses the first Grip that can move.
+`[formField]` binds `value` and writes `disabled`; the list emits `touch` when focus leaves it, not while a move's own re-render briefly drops focus. While the field is readonly or disabled, the Grips are disabled and the Move buttons read as disabled. `focusBoundControl()` focuses the first Grip that can move.
 
 A reset or other value change that doesn't come from the list can move or re-render the row whose Grip has focus. The list didn't act, so it doesn't restore focus: focus falls to `body`, and in Chromium that focus loss marks the field touched.
 
@@ -84,7 +84,7 @@ The Grip picks up on any button activation that reports no pointer (`detail` 0),
 
 ## Move buttons
 
-`ogReorderMove` moves its item one position up or down, or to the first or last position, with one click, Enter or Space: the route for users who can't drag (WCAG 2.5.7) or don't want to pick up and drop. Focus stays on the button, also after Angular moves the row, and scrolls into view with it; Status announces the drop unless newer feedback started since, such as a `valueChange` handler that picks up another item, even if that feedback ends up publishing nothing. At the top, "up" and "first" read as disabled (`aria-disabled="true"`, `data-disabled`) but stay focusable, so a button that just moved its item to the top keeps focus.
+`ogReorderMove` moves its item one position up or down, or to the first or last position, with one click, Enter or Space: the route for users who can't drag (WCAG 2.5.7) or don't want to pick up and drop. Focus stays on the button, also after Angular moves the row, and scrolls into view with it; Status announces where the row settled, as the drop or, back at its start, the cancel; a message published since isn't overwritten. At the top, "up" and "first" read as disabled (`aria-disabled="true"`, `data-disabled`) but stay focusable, so a button that just moved its item to the top keeps focus.
 
 ## Pointer
 

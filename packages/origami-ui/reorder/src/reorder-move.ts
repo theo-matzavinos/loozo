@@ -39,9 +39,9 @@ function injectSlot(): Signal<number | null> {
  * while the list's `[formField]` is readonly, or while the item's value isn't in the list's value.
  * So a "Move up" that just moved its item to the top keeps focus and reads as disabled. A click,
  * Enter or Space writes the list's value once; focus stays on the button, also after Angular moves
- * the row, and Status announces the drop. A click Angular replays after hydration is ignored. The
- * consumer supplies its accessible name, such as `aria-label="Move Billing up"`. Requires a nearest
- * Reorder item.
+ * the row, and Status announces where the row settled: the drop, or the cancel when it's back at
+ * its start. A click Angular replays after hydration is ignored. The consumer supplies its
+ * accessible name, such as `aria-label="Move Billing up"`. Requires a nearest Reorder item.
  * @example
  * ```html
  * <button ogReorderMove="up" aria-label="Move Billing up">↑</button>

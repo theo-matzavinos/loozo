@@ -18,8 +18,7 @@ import {
 //
 // L8: a collapsed Collapsible whose Panel holds a required field, in a form that validates
 // natively, with controls for the root's hiding and disabled state, and one that collapses the
-// root as soon as the field gets focus, and one that refuses expansion from the root's own
-// output; and an expanded Collapsible Panel co-applied with a Tabs
+// root as soon as the field gets focus; and an expanded Collapsible Panel co-applied with a Tabs
 // Panel, whose Tabs root can hide it.
 
 /** A consumer component whose own template holds a required field; the Panel sits on its host. */
@@ -94,13 +93,11 @@ export class ContactFields {}
           [(expanded)]="invalidExpanded"
           [hiding]="invalidHiding()"
           [disabled]="invalidDisabled()"
-          (expandedChange)="
-            invalidOutputs.update(increment); veto($event, invalidPanel, invalidRoot)
-          "
+          (expandedChange)="invalidOutputs.update(increment)"
           data-role="root"
         >
           <button ogCollapsibleTrigger data-role="trigger">Contact</button>
-          <div ogCollapsiblePanel #invalidPanel="ogCollapsiblePanel" data-role="panel">
+          <div ogCollapsiblePanel data-role="panel">
             <label>
               Email
               <input
@@ -126,9 +123,6 @@ export class ContactFields {}
         (click)="collapseOnFocus.set(!collapseOnFocus())"
       >
         Collapse when the field gets focus
-      </button>
-      <button type="button" data-role="veto" (click)="vetoing.set(!vetoing())">
-        Refuse expansion from the output listener
       </button>
       <output data-role="expanded">{{ invalidExpanded() }}</output>
       <output data-role="outputs">{{ invalidOutputs() }}</output>
@@ -180,17 +174,5 @@ export class CollapsibleCases {
   readonly invalidOutputs = signal(0);
   readonly collapseOnFocus = signal(false);
   readonly tabsExpanded = signal(true);
-  readonly vetoing = signal(false);
   readonly increment = (value: number): number => value + 1;
-
-  /** While vetoing, an expansion is refused from its own output, after the Panel's state is read. */
-  veto(expanded: boolean, panel: OrigamiCollapsiblePanel, root: OrigamiCollapsible): void {
-    if (!this.vetoing() || !expanded) {
-      return;
-    }
-
-    // Reading retention makes Presence observe the opening before the refusal.
-    panel.state.open();
-    root.expanded.set(false);
-  }
 }

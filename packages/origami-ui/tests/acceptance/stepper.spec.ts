@@ -761,7 +761,7 @@ test("SP13 a forward Trigger whose own activation focus flushes an invalid draft
   await expect(out(page, "checkout-log")).toHaveText("");
 });
 
-test("SP14 focus after a move still runs when mousedown's default is prevented while a control outside the Steps had focus, is the application's when it moved it, and runs once for two moves before a render and for a nested move from valueChange", async ({
+test("SP14 focus after a move still runs when mousedown's default is prevented while a control outside the Steps had focus, is the application's when it moved it, and runs once for two moves before a render", async ({
   page,
 }, info) => {
   await open(page, info);
@@ -800,22 +800,8 @@ test("SP14 focus after a move still runs when mousedown's default is prevented w
     "checkout-footer-previous",
     "checkout-payment",
   ]);
-
-  // A nested move from valueChange reserves a later request, which wins.
-  await write(page, "checkoutStep", "shipping");
-  await flag(page, "chain", true);
-  await clearFocusLog(page);
-  await out(page, "checkout-shipping-next").click();
-  await expect(out(page, "checkout-value")).toHaveText("review");
-  await expect(out(page, "checkout-review")).toBeFocused();
-  expect(await focusLog(page)).toEqual([
-    "checkout-shipping-next",
-    "checkout-footer-next",
-    "checkout-review",
-  ]);
-  await expect(out(page, "checkout-log")).toHaveText(
-    "payment,payment,review,payment,payment,review",
-  );
+  // Each of the two moves emits once.
+  await expect(out(page, "checkout-log")).toHaveText("payment,payment,review,payment");
 });
 
 test("SP15 the error focus target is the first bound invalid control inside the Step in live DOM order that actually takes focus: a hidden duplicate falls through, and a keyed reorder wins over the summary's order", async ({
@@ -907,7 +893,7 @@ test("SP17 a hostDirectives composer replaces every part's Options: a plain-sign
 test("SP20 a draft still buffered when a move starts, as autofill leaves one, is flushed by the move's own touch both ways, for Continue and a forward Trigger", async ({
   page,
 }, info) => {
-  // Five scenarios; a failing soft check waits 5 s, so a red run still reaches every one.
+  // Four scenarios; a failing soft check waits 5 s, so a red run still reaches every one.
   test.setTimeout(120_000);
   await open(page, info);
 
@@ -958,18 +944,6 @@ test("SP20 a draft still buffered when a move starts, as autofill leaves one, is
   await expect.soft(committed).toHaveText("Ada", { timeout: 5_000 });
   await frames(page);
   expect.soft(await active(page)).toBe("draft-trigger-three");
-
-  // A forward Trigger whose own focus closes the gate on committed values (a requirement the
-  // committed empty nickname fails turns on): only the touch, flushing the buffered nickname,
-  // reopens it.
-  await start("Theo", "Theo");
-  await autofill(out(page, "draft-nick"), "Ada");
-  await flag(page, "requireNick", true);
-  await expect(out(page, "draft-trigger-two")).toBeEnabled();
-  await out(page, "draft-trigger-two").click();
-  await expect.soft(value).toHaveText("two", { timeout: 5_000 });
-  await expect.soft(out(page, "draft-nick-committed")).toHaveText("Ada", { timeout: 5_000 });
-  await flag(page, "requireNick", false);
 });
 
 test("SP21 a forward Trigger blocked by a known error on a Step between the current Step and its target moves there and focuses it, unless a pending-only blocker comes first, when nothing moves or focuses", async ({
@@ -1037,55 +1011,6 @@ test("SP22 a root whose disabled switch turns on during the move's own touch sto
   await expect(out(page, "lock-c-value")).toHaveText("two");
   await expect(out(page, "lock-c")).toHaveAttribute("data-disabled", "");
   await expect(out(page, "lock-c-next")).toBeDisabled();
-});
-
-test("SP23 the error focus never takes focus back from the application: a candidate whose focus handler hands focus on ends the request there, and one whose handler makes another Step current ends it too", async ({
-  page,
-}, info) => {
-  await open(page, info);
-
-  // Name's focus handler hands focus to an application element: no further candidate, no Step.
-  await flag(page, "handoff", true);
-  await clearFocusLog(page);
-  await out(page, "checkout-shipping-next").click();
-  await expect(out(page, "checkout-elsewhere")).toBeFocused();
-  await frames(page, 4);
-  expect(await active(page)).toBe("checkout-elsewhere");
-  // Name's focusin may not be logged: its own focus handler moves focus on first.
-  const handoff = await focusLog(page);
-
-  expect(handoff.at(-1)).toBe("checkout-elsewhere");
-  expect(handoff.filter((entry) => entry.startsWith("checkout-address"))).toEqual([]);
-  expect(handoff.filter((entry) => entry === "checkout-shipping")).toEqual([]);
-  await flag(page, "handoff", false);
-
-  // Name's focus handler makes Payment current and puts focus back on Continue: the request is
-  // for a Step no longer current, so it ends without trying Address.
-  await flag(page, "jump", true);
-  await clearFocusLog(page);
-  await out(page, "checkout-shipping-next").click();
-  await expect(out(page, "checkout-value")).toHaveText("payment");
-  await frames(page, 4);
-  const log = await focusLog(page);
-
-  expect(log.filter((entry) => entry.startsWith("checkout-address"))).toEqual([]);
-  expect(log.filter((entry) => entry === "checkout-shipping")).toEqual([]);
-  await flag(page, "jump", false);
-  await out(page, "checkout-payment-previous").click();
-  await expect(out(page, "checkout-value")).toHaveText("shipping");
-
-  // Name's focus handler puts focus straight back on Continue: the active element ends where it
-  // started, but focus moved, so the request ends and Address never takes it.
-  await flag(page, "bounce", true);
-  await clearFocusLog(page);
-  await out(page, "checkout-shipping-next").click();
-  await frames(page, 4);
-  expect(await active(page)).toBe("checkout-shipping-next");
-  const bounce = await focusLog(page);
-
-  expect(bounce.filter((entry) => entry.startsWith("checkout-address"))).toEqual([]);
-  expect(bounce.filter((entry) => entry === "checkout-shipping")).toEqual([]);
-  await flag(page, "bounce", false);
 });
 
 /**
