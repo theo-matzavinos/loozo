@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Directive, inject, signal } from "@angular/core";
+import { Component, Directive, inject, signal } from "@angular/core";
 import {
   OrigamiPopover,
   OrigamiPopoverAnchor,
@@ -181,14 +181,6 @@ export class ToolbarAlignment {
           </button>
         }
       </div>
-      <button
-        ogToolbarItem
-        [disabled]="selfDisabled()"
-        data-role="self-disable"
-        (focus)="selfDisabled.set(true); changeDetector.detectChanges()"
-      >
-        Disabled on focus
-      </button>
     </div>
     <button type="button" data-testid="toolbar-repair-outside">Outside the repair toolbar</button>
     <button type="button" data-testid="toolbar-repair-remove-beta" (click)="removeRepair('beta')">
@@ -396,7 +388,6 @@ export class ToolbarCases {
   readonly repairKeys = signal(["alpha", "beta", "gamma"]);
   readonly repairMarks = signal(["x", "y"]);
   readonly repairDisabled = signal<readonly string[]>([]);
-  readonly selfDisabled = signal(false);
   readonly insertOpen = signal(false);
   readonly insertKind = signal<string | null>(null);
   readonly formatOpen = signal(false);
@@ -410,7 +401,6 @@ export class ToolbarCases {
   readonly menuFocusable = signal(false);
   readonly menuLog = signal<readonly string[]>([]);
   readonly increment = (value: number): number => value + 1;
-  readonly changeDetector = inject(ChangeDetectorRef);
 
   removeRepair(key: string): void {
     this.repairKeys.update((keys) => keys.filter((candidate) => candidate !== key));
@@ -447,6 +437,5 @@ export class ToolbarCases {
     this.repairKeys.set(["alpha", "beta", "gamma"]);
     this.repairMarks.set(["x", "y"]);
     this.repairDisabled.set([]);
-    this.selfDisabled.set(false);
   }
 }

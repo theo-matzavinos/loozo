@@ -1,12 +1,9 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectorRef,
   Component,
   Directive,
-  Injector,
   PLATFORM_ID,
   Service,
-  afterNextRender,
   inject,
   signal,
   viewChild,
@@ -38,7 +35,7 @@ import type { OrigamiReorderMessages } from "@loozo/origami-ui/reorder";
 // plain "Edit" button and a label; `support` can be disabled, and so can the root. It sits in a 200
 // px tall scroll box, so a move to an end can scroll. Every write is logged; a `reaction`, when
 // set, runs in the `valueChange` handler after its write is logged. `form` is a list bound
-// `[formField]` to three IDs under a flagged `readonly()` rule, with a reset. `zeros` holds `[-0,
+// `[formField]` to three IDs under a flagged `readonly()` rule. `zeros` holds `[-0,
 // 7, 9]` and renders items for 0, 7 and 9: only 7 and 9 take part. `signal` is a consumer root
 // whose replacement Options' value signal keeps its value while `rejecting` is set, or throws while `throwing` is; its rows have
 // no `label`, so messages name them by their text. In the browser, `window.reorderFixture` is this
@@ -284,7 +281,6 @@ export class SignalReorder {
 
     <section>
       <h2>Tickets</h2>
-      <button type="button" data-testid="tickets-before">Before the tickets</button>
       <div class="scroller" data-testid="tickets-scroller">
         <div
           ogReorderList
@@ -293,7 +289,6 @@ export class SignalReorder {
           [disabled]="flags.rootDisabled()"
           data-testid="tickets"
           (valueChange)="record('tickets', $event)"
-          (touch)="ticketsTouches.set(ticketsTouches() + 1)"
         >
           <ul>
             @for (id of visible(tickets.state.value()); track id) {
@@ -309,7 +304,6 @@ export class SignalReorder {
                     ogReorderGrip
                     [attr.aria-label]="'Reorder ' + names[id]"
                     [attr.data-testid]="id + '-grip'"
-                    (focus)="gripFocused(id)"
                     (click)="gripClicks.set(gripClicks() + 1)"
                   >
                     ⠿
@@ -354,7 +348,6 @@ export class SignalReorder {
       </div>
       <button type="button" data-testid="tickets-after">After the tickets</button>
       <output data-testid="tickets-value">{{ describe(values.tickets()) }}</output>
-      <output data-testid="tickets-touches">{{ ticketsTouches() }}</output>
       <output data-testid="grip-clicks">{{ gripClicks() }}</output>
       <output data-testid="tickets-history">{{ history.tickets().join("|") }}</output>
       <output data-testid="tickets-state"
@@ -668,26 +661,12 @@ export class ReorderFixture {
     long: signal<readonly string[]>([]),
   };
   readonly longOpen = signal(false);
-  /** Runs inside the `long` list's `moved` formatter. */
-  onMoved: (() => void) | null = null;
-  /** Runs inside the `long` list's `dropped` formatter. */
-  onDropped: (() => void) | null = null;
-  /** While set, a tickets Grip's focus handler sends focus to its row's Edit button. */
-  redirectGripFocus = false;
   /** The `long` list's messages: custom text, so a test tells them from the defaults. */
   protected readonly longMessages: OrigamiReorderMessages = {
     instructions: "Custom instructions.",
     grabbed: ({ label, position, total }) => `Grabbed ${label} at ${position}/${total}.`,
-    moved: ({ label, position, total }) => {
-      this.onMoved?.();
-
-      return `${label} over ${position}/${total}.`;
-    },
-    dropped: ({ label, position, total }) => {
-      this.onDropped?.();
-
-      return `Dropped ${label} at ${position}/${total}.`;
-    },
+    moved: ({ label, position, total }) => `${label} over ${position}/${total}.`,
+    dropped: ({ label, position, total }) => `Dropped ${label} at ${position}/${total}.`,
     canceled: ({ label, from, reason }) => `Canceled ${label} at ${from} (${reason}).`,
   };
   private readonly longList = viewChild.required<OrigamiReorderList<string>>("long");
@@ -700,8 +679,6 @@ export class ReorderFixture {
   });
   /** Runs in the tickets' `valueChange` handler, after the write is logged. */
   reaction: ((value: readonly string[]) => void) | null = null;
-  /** Runs in the form list's `valueChange` handler. */
-  formReaction: (() => void) | null = null;
 
   constructor() {
     const query = inject(ActivatedRoute).snapshot.queryParamMap;
@@ -744,82 +721,11 @@ export class ReorderFixture {
     this.reaction?.(value);
   }
 
-  /** How many times the tickets list emitted `touch`. */
-  readonly ticketsTouches = signal(0);
   /** How many writes the form list made. */
   readonly formWrites = signal(0);
-  readonly #injector = inject(Injector);
-  readonly #changeDetector = inject(ChangeDetectorRef);
 
   protected formChanged(): void {
     this.formWrites.update((writes) => writes + 1);
-    this.formReaction?.();
-  }
-
-  /** Resets the form's IDs through Signal Forms. */
-  resetForm(): void {
-    this.form.ids().reset(["a", "b", "c"]);
-  }
-
-  /** Takes a test ID's element out of the document in the next render's `write` phase. */
-  removeAfterRender(testId: string): void {
-    afterNextRender(
-      {
-        write: () => {
-          document.querySelector(`[data-testid="${testId}"]`)?.remove();
-        },
-      },
-      { injector: this.#injector },
-    );
-  }
-
-  /** Focuses a test ID's element in the next render's `write` phase, as a consumer might. */
-  focusAfterRender(testId: string): void {
-    afterNextRender(
-      {
-        write: () => {
-          document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus();
-        },
-      },
-      { injector: this.#injector },
-    );
-  }
-
-  /**
-   * In the next render's `write` phase, focuses a test ID's element inside a list, then one
-   * outside it, as a consumer's own after-render code might.
-   */
-  focusThroughAfterRender(inside: string, outside: string): void {
-    afterNextRender(
-      {
-        write: () => {
-          document.querySelector<HTMLElement>(`[data-testid="${inside}"]`)?.focus();
-          document.querySelector<HTMLElement>(`[data-testid="${outside}"]`)?.focus();
-        },
-      },
-      { injector: this.#injector },
-    );
-  }
-
-  /**
-   * Puts the tickets list's value back to `value` in the next render's `write` phase and renders
-   * it at once, as a parent rejecting a move inside a render callback might.
-   */
-  restoreAfterRender(value: readonly string[]): void {
-    afterNextRender(
-      {
-        write: () => {
-          this.setModel("tickets", value);
-          this.#changeDetector.detectChanges();
-        },
-      },
-      { injector: this.#injector },
-    );
-  }
-
-  /** Renders the fixture at once, as consumer code inside a render callback or formatter might. */
-  renderNow(): void {
-    this.#changeDetector.detectChanges();
   }
 
   /** Writes a list's own `value` model, its Options value, in the caller's turn. */
@@ -828,12 +734,6 @@ export class ReorderFixture {
       this.ticketsList().value.set(value);
     } else {
       this.longList().value.set(value);
-    }
-  }
-
-  protected gripFocused(id: string): void {
-    if (this.redirectGripFocus) {
-      document.querySelector<HTMLElement>(`[data-testid="${id}-edit"]`)?.focus();
     }
   }
 

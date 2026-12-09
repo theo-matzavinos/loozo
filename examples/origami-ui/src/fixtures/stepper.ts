@@ -37,7 +37,6 @@ type Flag =
   | "checkoutDisabled"
   | "hiddenDuplicate"
   | "footer"
-  | "chain"
   | "steal"
   | "preventMousedown"
   | "registryDisabled"
@@ -51,11 +50,7 @@ type Flag =
   | "gateLinear"
   | "threeIneligible"
   | "pendingOn"
-  | "branchError"
-  | "handoff"
-  | "jump"
-  | "bounce"
-  | "requireNick";
+  | "branchError";
 
 /** The replay section's Steps, in their own component view. */
 @Component({
@@ -207,7 +202,6 @@ export class StepperReplaySteps {
                     ogFieldControl
                     data-testid="checkout-name"
                     [formField]="checkoutForm.shipping.name"
-                    (focus)="nameFocused(elsewhere, checkout)"
                   />
                   @if (name.state.errorsShown()) {
                     <p ogFieldError data-testid="checkout-name-error">Enter a name</p>
@@ -546,7 +540,6 @@ export class StepperReplaySteps {
               value="two"
               data-testid="draft-trigger-two"
               (mousedown)="$event.preventDefault()"
-              (focus)="draftTriggerFocused()"
             >
               Two
             </button>
@@ -557,7 +550,6 @@ export class StepperReplaySteps {
         </ol>
         <section ogStepperStep value="one" data-testid="draft-one" [field]="draftForm">
           <label>Name <input data-testid="draft-name" [formField]="draftForm.name" /></label>
-          <label>Nickname <input data-testid="draft-nick" [formField]="draftForm.nick" /></label>
           <button ogStepperNext data-testid="draft-next">Continue</button>
         </section>
         <section ogStepperStep value="two" data-testid="draft-two">
@@ -567,7 +559,6 @@ export class StepperReplaySteps {
       </div>
       <output data-testid="draft-value">{{ draftStep() ?? "null" }}</output>
       <output data-testid="draft-committed">{{ draftForm.name().value() }}</output>
-      <output data-testid="draft-nick-committed">{{ draftForm.nick().value() }}</output>
     </section>
 
     <section class="case">
@@ -602,7 +593,6 @@ export class StepperFixture {
     checkoutDisabled: signal(false),
     hiddenDuplicate: signal(false),
     footer: signal(false),
-    chain: signal(false),
     steal: signal(false),
     preventMousedown: signal(false),
     registryDisabled: signal(false),
@@ -617,10 +607,6 @@ export class StepperFixture {
     threeIneligible: signal(false),
     pendingOn: signal(false),
     branchError: signal(true),
-    handoff: signal(false),
-    jump: signal(false),
-    bounce: signal(false),
-    requireNick: signal(false),
   };
 
   readonly checkoutStep = signal<string | null>(null);
@@ -695,12 +681,9 @@ export class StepperFixture {
   readonly draftStep = signal<string | null>(null);
   // A long time debounce: a value written into the input without focus, as autofill does, stays
   // a draft until something flushes it, and no blur happens to flush it.
-  readonly nickRequired = signal(false);
-  readonly draftForm = form(signal({ name: "", nick: "" }), (path) => {
+  readonly draftForm = form(signal({ name: "" }), (path) => {
     required(path.name);
     debounce(path.name, 60_000);
-    required(path.nick, { when: () => this.nickRequired() });
-    debounce(path.nick, 60_000);
   });
 
   readonly skipStep = signal<string | null>(null);
@@ -770,8 +753,7 @@ export class StepperFixture {
 
   /** Commits the draft form's name, as a model write. */
   seedDraft(name: string): void {
-    this.nickRequired.set(false);
-    this.draftForm().value.set({ name, nick: "" });
+    this.draftForm().value.set({ name });
   }
 
   /** Commits the intermediate-error form's values and makes Step one current. */
@@ -797,44 +779,6 @@ export class StepperFixture {
 
   protected checkoutChanged(value: string | null): void {
     this.checkoutLog.update((log) => log.concat(value ?? "null"));
-
-    // A synchronous nested move from inside `valueChange`, through the persistent footer Next.
-    if (this.flags.chain() && value === "payment") {
-      const next = document.querySelector<HTMLButtonElement>("[data-testid=checkout-footer-next]");
-
-      next?.click();
-    }
-  }
-
-  /**
-   * Name's own focus handler: `handoff` moves focus on to an application element, as a control
-   * opening its own dialog does; `jump` writes the root's own model, so Payment is current at once,
-   * and puts focus back where it was; `bounce` only puts focus back on Continue, as a control
-   * refusing focus does.
-   */
-  protected nameFocused(elsewhere: HTMLElement, stepper: OrigamiStepper): void {
-    if (this.flags.handoff()) {
-      elsewhere.focus();
-    }
-
-    if (this.flags.jump()) {
-      stepper.value.set("payment");
-      document.querySelector<HTMLElement>("[data-testid=checkout-shipping-next]")?.focus();
-    }
-
-    if (this.flags.bounce()) {
-      document.querySelector<HTMLElement>("[data-testid=checkout-shipping-next]")?.focus();
-    }
-  }
-
-  /**
-   * With `requireNick`, Trigger two's focus turns on a requirement the committed empty nick fails.
-   * The Trigger prevents `mousedown`'s default, so that focus is its own activation's.
-   */
-  protected draftTriggerFocused(): void {
-    if (this.flags.requireNick()) {
-      this.nickRequired.set(true);
-    }
   }
 
   /** A consumer that keeps focus on its pointer target, as a custom control can. */

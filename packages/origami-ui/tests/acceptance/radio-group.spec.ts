@@ -34,21 +34,6 @@ async function preventNextMousedownFocus(page: Page): Promise<void> {
   });
 }
 
-/**
- * Makes the next focus of the focus-disable target end with a synchronous blur after its own
- * handler disabled it, as an engine that blurs a disabled element at once would. The engines in
- * the matrix defer that blur to rendering.
- */
-async function blurDisabledTargetOnFocus(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const target = document.querySelector<HTMLElement>(
-      '[data-radio-case="focus-disable"] [data-role="target"]',
-    )!;
-
-    target.addEventListener("focus", () => target.blur(), { once: true });
-  });
-}
-
 /** Exactly one button of `container` is the tab stop, and it is `expected`; null means none is. */
 async function expectTabStop(container: Locator, expected: Locator | null): Promise<void> {
   const stops = container.locator('button[tabindex="0"]');
@@ -394,67 +379,10 @@ test("Q12: an arrow move writes the DOM tab stop in its own task, so an unpaced 
   await expectTabStop(group, part("s"));
 });
 
-test("Q3: a move or click target changed by its own focus handlers is not checked; focus repair never checks or steals focus; a removed checked value is kept", async ({
+test("Q3: focus repair never checks or steals focus; a removed checked value is kept", async ({
   page,
 }, info) => {
   await fixture(page, "core", info);
-
-  // A click whose activation focus removes or disables the radio doesn't check it. The
-  // mousedown default is prevented, as in Q1, so that focus happens inside the activation.
-  for (const name of ["focus-vanish", "focus-disable"]) {
-    await test.step(`click ${name}`, async () => {
-      const part = (role: string) => casePart(page, name, role);
-
-      await part("start").focus();
-
-      if (name === "focus-disable") {
-        await blurDisabledTargetOnFocus(page);
-      }
-
-      await preventNextMousedownFocus(page);
-      await part("target").click();
-      await settle(page);
-      await expect(part("value")).toHaveText("start");
-      await expect(part("start")).toHaveAttribute("aria-checked", "true");
-      // Focus lost with the radio, or blurred to the body, is repaired to the tab stop.
-      await expect(part("start")).toBeFocused();
-    });
-  }
-
-  await expect(casePart(page, "focus-vanish", "target")).toHaveCount(0);
-  await expect(casePart(page, "focus-disable", "target")).toBeDisabled();
-  await expect(page.getByTestId("radio-guard-outputs")).toHaveText("0");
-  await page.getByTestId("radio-restore-targets").click();
-  await expect(casePart(page, "focus-vanish", "target")).toHaveCount(1);
-  await expect(casePart(page, "focus-disable", "target")).toBeEnabled();
-
-  // A move checks only a target that is still mounted, enabled and focused after its own focus
-  // handlers ran.
-  for (const name of ["focus-vanish", "focus-disable", "focus-redirect"]) {
-    await test.step(name, async () => {
-      const part = (role: string) => casePart(page, name, role);
-
-      await part("start").focus();
-
-      if (name === "focus-disable") {
-        await blurDisabledTargetOnFocus(page);
-      }
-
-      await page.keyboard.press("ArrowDown");
-      await settle(page);
-      await expect(part("value")).toHaveText("start");
-      await expect(part("start")).toHaveAttribute("aria-checked", "true");
-
-      if (name !== "focus-redirect") {
-        await expect(part("start")).toBeFocused();
-      }
-    });
-  }
-
-  await expect(casePart(page, "focus-vanish", "target")).toHaveCount(0);
-  await expect(casePart(page, "focus-disable", "target")).toBeDisabled();
-  await expect(page.getByTestId("radio-redirect-target")).toBeFocused();
-  await expect(page.getByTestId("radio-guard-outputs")).toHaveText("0");
 
   const repair = page.locator('[data-radio-case="repair"]');
   const part = (role: string) => casePart(page, "repair", role);

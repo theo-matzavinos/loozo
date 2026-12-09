@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Directive, inject, signal } from "@angular/core";
+import { Component, Directive, inject, signal } from "@angular/core";
 import {
   OrigamiToggleGroupSingle,
   OrigamiToggleGroupMultiple,
@@ -6,9 +6,8 @@ import {
   OrigamiToggleGroupState,
 } from "@loozo/origami-ui/toggle-group";
 
-// U3 vertical and reading direction, the U4 items whose own handlers remove or disable them during
-// activation, and the U5 nested owner, beside the core seed's horizontal groups. Each case is
-// identified by `data-toggle-group-case`.
+// U3 vertical and reading direction and the U5 nested owner, beside the core seed's horizontal
+// groups. Each case is identified by `data-toggle-group-case`.
 
 @Directive({ selector: "[toggleGroupProbe]", exportAs: "toggleGroupProbe" })
 export class ToggleGroupProbe {
@@ -66,49 +65,6 @@ export class ToggleGroupProbe {
       </div>
     </div>
 
-    <h2>Items that change during activation</h2>
-    <!-- The removing item's valueChange listener and the disabling item's focus handler run
-      inside the click; detectChanges applies the change before the handler returns. -->
-    <div
-      ogToggleGroupSingle
-      [(value)]="vanish"
-      (valueChange)="
-        vanishOutputs.update(increment); vanishMounted.set(false); changeDetector.detectChanges()
-      "
-      aria-label="Removed by its press"
-      data-toggle-group-case="press-vanish"
-    >
-      <button ogToggleGroupItem value="start" data-role="start">Start</button>
-      @if (vanishMounted()) {
-        <button ogToggleGroupItem value="target" data-role="target">Removed when pressed</button>
-      }
-      <output data-role="value">{{ vanish() }}</output>
-      <output data-role="outputs">{{ vanishOutputs() }}</output>
-    </div>
-    <div
-      ogToggleGroupSingle
-      [(value)]="disable"
-      (valueChange)="disableOutputs.update(increment)"
-      aria-label="Disabled during focus"
-      data-toggle-group-case="focus-disable"
-    >
-      <button ogToggleGroupItem value="start" data-role="start">Start</button>
-      <button
-        ogToggleGroupItem
-        value="target"
-        [disabled]="targetDisabled()"
-        data-role="target"
-        (focus)="targetDisabled.set(true); changeDetector.detectChanges()"
-      >
-        Disabled on focus
-      </button>
-      <output data-role="value">{{ disable() }}</output>
-      <output data-role="outputs">{{ disableOutputs() }}</output>
-    </div>
-    <button type="button" data-testid="restore-toggle-group-targets" (click)="restoreTargets()">
-      Restore activation targets
-    </button>
-
     <h2>Nested ToggleGroups</h2>
     <div
       ogToggleGroupSingle
@@ -145,21 +101,7 @@ export class ToggleGroupCases {
   readonly verticalOutputs = signal(0);
   readonly rtl = signal<readonly string[]>([]);
   readonly rtlVertical = signal<string | null>("first");
-  readonly vanish = signal<string | null>("start");
-  readonly vanishMounted = signal(true);
-  readonly vanishOutputs = signal(0);
-  readonly disable = signal<string | null>("start");
-  readonly targetDisabled = signal(false);
-  readonly disableOutputs = signal(0);
   readonly outer = signal<string | null>("a");
   readonly inner = signal<readonly string[]>([]);
   readonly increment = (value: number): number => value + 1;
-  readonly changeDetector = inject(ChangeDetectorRef);
-
-  restoreTargets(): void {
-    this.vanish.set("start");
-    this.vanishMounted.set(true);
-    this.disable.set("start");
-    this.targetDisabled.set(false);
-  }
 }

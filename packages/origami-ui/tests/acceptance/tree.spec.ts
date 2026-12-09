@@ -10,7 +10,6 @@ type Attributes = Record<string, string | null>;
 type Flag =
   | "rtl"
   | "filesDisabled"
-  | "redirect"
   | "fallbackDisabled"
   | "rewrite"
   | "hostDisabled"
@@ -20,12 +19,9 @@ type Flag =
   | "vegGroup"
   | "multiMounted"
   | "collapseOnKey"
-  | "collapseOnFocus"
   | "composedFrozen"
   | "remountShown"
   | "stealFocus"
-  | "dropGroupOnFocus"
-  | "thirdClick"
   | "earlyShown";
 
 type ValueSection = "files" | "fallback" | "lazy" | "animated" | "nested" | "inner" | "remount";
@@ -898,7 +894,7 @@ test("TR8 in Multiple a click, Ctrl/Meta+click, Enter or Space toggles an item a
   await expect(out(page, "multi-writes")).toHaveText("8");
 });
 
-test("TR9 in Multiple Shift+Down and Shift+Up move to the next reachable item without wrapping and add it, never toggling; a focus listener that redirects the move writes nothing; Ctrl/Meta+A selects every visible enabled item, then removes exactly those; in Single Shift+arrows do nothing", async ({
+test("TR9 in Multiple Shift+Down and Shift+Up move to the next reachable item without wrapping and add it, never toggling; Ctrl/Meta+A selects every visible enabled item, then removes exactly those; in Single Shift+arrows do nothing", async ({
   page,
 }, info) => {
   await fixture(page, "tree", info);
@@ -923,16 +919,6 @@ test("TR9 in Multiple Shift+Down and Shift+Up move to the next reachable item wi
   await expectFocused(out(page, "veg"));
   await expect(out(page, "multi-writes")).toHaveText("4");
   expect(await prevented(page)).toEqual([true, true, true, true, true, true]);
-
-  await page.evaluate(() => {
-    (window as unknown as TreeWindow).treeFixture.multiValue.set([]);
-  });
-  await flag(page, "redirect", true);
-  await out(page, "apple").focus();
-  await page.keyboard.press("Shift+ArrowDown");
-  await expectFocused(out(page, "grain"));
-  await expect(out(page, "multi-value")).toHaveText("none");
-  await flag(page, "redirect", false);
 
   await page.evaluate(() => {
     (window as unknown as TreeWindow).treeFixture.multiValue.set(["unknown"]);
@@ -1531,30 +1517,6 @@ test("TR23 Ctrl+A and Meta+A add every visible enabled item after the selected h
   expect(await prevented(page)).toEqual([true, true, true]);
 });
 
-test("TR24 an item's or a Toggle's activation whose own focus moved its item out of reach writes nothing: a script click on a row whose focus listener collapses its ancestor selects nothing, and one on a Toggle expands nothing", async ({
-  page,
-}, info) => {
-  await fixture(page, "tree", info);
-  await flag(page, "collapseOnFocus", true);
-
-  await out(page, "files-before").focus();
-  await out(page, "notes").evaluate((element: HTMLElement) => {
-    element.click();
-  });
-  await frames(page);
-  await expect(out(page, "files-expanded")).toHaveText("none");
-  await expect(out(page, "files-value")).toHaveText("report");
-  await expect(out(page, "files-writes")).toHaveText("0");
-
-  await seedExpanded(page, "files", ["projects"]);
-  await out(page, "files-before").focus();
-  await out(page, "drafts-toggle").evaluate((element: HTMLElement) => {
-    element.click();
-  });
-  await frames(page);
-  await expect(out(page, "files-expanded")).toHaveText("none");
-});
-
 test("TR25 the form composer's own disabled input, written by a disabled() rule through [formField], disables its items and keeps a forced activation out of the form", async ({
   page,
 }, info) => {
@@ -1709,21 +1671,6 @@ test("TR22 a Ctrl/Meta+click, Enter and Space each move the anchor to their item
   }
 });
 
-test("TR24 a Toggle whose item's focus listener removes its Group expands nothing: the item is a leaf by then", async ({
-  page,
-}, info) => {
-  await fixture(page, "tree", info);
-  await flag(page, "dropGroupOnFocus", true);
-
-  await out(page, "grain").focus();
-  await out(page, "veg-toggle").evaluate((element: HTMLElement) => {
-    element.click();
-  });
-  await frames(page);
-  await expect(out(page, "veg")).not.toHaveAttribute("aria-expanded", /.*/);
-  await expect(out(page, "multi-expanded")).toHaveText("fruits");
-});
-
 test("TR28 clicks that reach rows of separate child components in one tree before their first update apply in arrival order", async ({
   page,
 }, info) => {
@@ -1824,31 +1771,6 @@ async function clickAlongside(page: Page, testId: string, other: string): Promis
     [testId, other] as const,
   );
 }
-
-test("TR28 a click that a deferred click's write causes on an already registered row waits behind the older deferred click: the tree applies clicks in the order they arrived", async ({
-  page,
-  browserName,
-}, info) => {
-  await fixture(page, "tree", info);
-  await expectDormant(page, info, "o-b");
-  await flag(page, "thirdClick", true);
-  await clickAlongside(page, "o-b", "o-a");
-  await out(page, "o-b").click();
-
-  // Chromium delivers B and A before the block's first update, so both wait, and C, clicked by
-  // B's selection while they're applied, arrives third. Elsewhere B is live: its selection clicks
-  // C before the document listener clicks A.
-  const deferred = info.project.metadata.hydration === "incremental" && browserName === "chromium";
-  let history = "o-b,o-c,o-a";
-
-  if (deferred) {
-    history = "o-b,o-a,o-c";
-  }
-
-  await expect(out(page, "order-history")).toHaveText(history);
-  await frames(page);
-  await expect(out(page, "order-history")).toHaveText(history);
-});
 
 test("TR32 a Toggle in a child component clicked during that component's first update, before it and its Group register, expands its branch once and never selects it", async ({
   page,

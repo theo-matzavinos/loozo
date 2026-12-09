@@ -187,13 +187,11 @@ export class ɵOrigamiRadioGroupItemRoot {
 }
 
 /**
- * A native `type="button"` with `role="radio"` and always-present `aria-checked`. Click, Enter or Space focuses it and checks its value once if it is still
- * mounted and enabled after its focus handlers ran; checking the checked item writes nothing and
+ * A native `type="button"` with `role="radio"` and always-present `aria-checked`. Click, Enter or Space focuses an enabled item and checks its value once; checking the checked item writes nothing and
  * there is no unchecking. Arrow keys move focus among enabled items in DOM order, wrapping at the
  * ends: ArrowDown and ArrowRight to the next, ArrowUp and ArrowLeft to the previous, with
  * ArrowLeft and ArrowRight swapped in right-to-left text; Home and End move to the first and last.
- * The item a move focuses is checked if it is still mounted, enabled and focused after its focus
- * handlers ran; other focus never checks. One item is the tab stop (`tabindex="0"`): the
+ * The enabled item a move focuses is checked; other focus never checks. One item is the tab stop (`tabindex="0"`): the
  * focused one, else the first enabled checked one, else the first enabled one. In a Toolbar Radio Group the item belongs
  * to the Toolbar's roving focus instead: it shares the Toolbar's tab stop and arrow order along
  * its orientation, is never preferred, and moves never check.
@@ -203,6 +201,8 @@ export class ɵOrigamiRadioGroupItemRoot {
  * focused or when no item is enabled, and is never checked by a click or move. A disabled checked
  * item stays `aria-checked="true"`. If a focused item is removed or natively disabled while focus
  * has not moved elsewhere, focus moves to the new tab stop without checking. Requires a nearest Radio Group root; values should be distinct within it.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "button[ogRadioGroupItem]",

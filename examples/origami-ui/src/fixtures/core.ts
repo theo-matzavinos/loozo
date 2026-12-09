@@ -28,7 +28,6 @@ import {
   OrigamiAccordionSingle,
   OrigamiAccordionSingleOptions,
   OrigamiAccordionMultiple,
-  OrigamiAccordionMultipleOptions,
   OrigamiAccordionItem,
   OrigamiAccordionTrigger,
   OrigamiAccordionPanel,
@@ -94,17 +93,11 @@ export class LateOrderObservation {
 export class SingleSettings {
   readonly disabled = signal(false);
   readonly collapsible = signal(true);
-  readonly reenter = signal(false);
   readonly history = signal<readonly string[]>([]);
   readBilling?: () => boolean;
   readonly value = linkedSignal<string | null>(() => null, {
     set: (value, rawSet) => {
       rawSet(value);
-
-      if (this.reenter() && value === "billing") {
-        this.reenter.set(false);
-        rawSet("security");
-      }
 
       const readBilling = this.readBilling;
 
@@ -138,63 +131,6 @@ export class FactorySingle {
 export class BillingObservation {
   constructor() {
     const settings = inject(SingleSettings);
-    const state = inject(OrigamiCollapsibleState);
-    const read = () => state.expanded();
-
-    settings.readBilling = read;
-    inject(DestroyRef).onDestroy(() => {
-      if (settings.readBilling === read) {
-        settings.readBilling = undefined;
-      }
-    });
-  }
-}
-
-@Service({ autoProvided: false })
-export class MultipleSettings {
-  readonly disabled = signal(false);
-  readonly original: readonly string[] = Object.freeze(["unmounted"]);
-  readonly reenter = signal(false);
-  readonly history = signal<readonly string[]>([]);
-  readBilling?: () => boolean;
-  readonly value = linkedSignal<readonly string[]>(() => this.original, {
-    set: (value, rawSet) => {
-      rawSet(value);
-
-      if (this.reenter() && value.includes("billing")) {
-        this.reenter.set(false);
-        rawSet(["unmounted", "security"]);
-      }
-
-      const readBilling = this.readBilling;
-
-      if (readBilling) {
-        const actualValue = this.value().join(",");
-        const expanded = readBilling();
-
-        this.history.update((entries) => [...entries, `${actualValue}:${expanded}`]);
-      }
-    },
-  });
-}
-@Directive({
-  selector: "[factoryMultiple]",
-  exportAs: "factoryMultiple",
-  hostDirectives: [
-    { directive: OrigamiAccordionMultiple, outputs: ["valueChange: unusedValueChange"] },
-  ],
-  providers: [
-    MultipleSettings,
-    OrigamiAccordionMultipleOptions.provideFactory(() => inject(MultipleSettings)),
-  ],
-})
-export class FactoryMultiple {
-  readonly settings = inject(MultipleSettings);
-}
-@Directive({ selector: "[multipleBillingObservation]" })
-export class MultipleBillingObservation {
-  constructor() {
-    const settings = inject(MultipleSettings);
     const state = inject(OrigamiCollapsibleState);
     const read = () => state.expanded();
 
@@ -249,8 +185,6 @@ export class ReplacedAccordionItem {}
     OrigamiAccordionPanel,
     FactorySingle,
     BillingObservation,
-    FactoryMultiple,
-    MultipleBillingObservation,
     ItemOptions,
     ReplacedAccordionItem,
     CollapsibleCases,
@@ -362,9 +296,8 @@ export class ReplacedAccordionItem {}
     <output data-testid="form-submits">{{ submits() }}</output>
     <output data-testid="variant-expanded-outputs">{{ expandedOutputs() }}</output>
 
-    <h2>Accordion factory setter reentry</h2>
+    <h2>Accordion factory selection</h2>
     <section factorySingle #factory="factorySingle" (unusedValueChange)="unusedOutputs.update(increment)">
-      <button type="button" data-testid="single-reentry-arm" (click)="factory.settings.reenter.set(true)">Reenter actual Options setter</button>
       <button type="button" data-testid="single-root-disable" (click)="factory.settings.disabled.set(!factory.settings.disabled())">Toggle root disabled</button>
       <button type="button" data-testid="single-external" (click)="factory.settings.value.set('unmounted')">Set unknown selection</button>
       <button type="button" data-testid="single-item-disable" (click)="itemDisabled.set(!itemDisabled())">Toggle item disabled</button>
@@ -388,16 +321,8 @@ export class ReplacedAccordionItem {}
       <output data-testid="unused-single-outputs">{{ unusedOutputs() }}</output>
     </section>
 
-    <h2>Multiple setter and direct output reentry</h2>
-    <section factoryMultiple #multiFactory="factoryMultiple" (unusedValueChange)="unusedOutputs.update(increment)">
-      <button type="button" data-testid="multiple-reentry-arm" (click)="multiFactory.settings.reenter.set(true)">Reenter Multiple Options setter</button>
-      <article ogAccordionItem value="billing"><span multipleBillingObservation></span><button ogAccordionTrigger data-testid="factory-multiple-billing">Billing</button><div ogAccordionPanel>Panel</div></article>
-      <article ogAccordionItem value="security"><button ogAccordionTrigger data-testid="factory-multiple-security">Security</button><div ogAccordionPanel>Panel</div></article>
-      <output data-testid="factory-multiple-value">{{ multiFactory.settings.value().join(',') }}</output>
-      <output data-testid="multiple-setter-history">{{ multiFactory.settings.history().join('|') }}</output>
-      <output data-testid="factory-multiple-original">{{ multiFactory.settings.original.join(',') }}</output>
-    </section>
-    <button type="button" data-testid="output-reentry-arm" (click)="outputAction.set('replace-selection')">Replace selection in model output listener</button>
+    <h2>Accordion valueChange</h2>
+    <button type="button" data-testid="output-replace-arm" (click)="outputAction.set('replace-selection')">Replace selection in model output listener</button>
     <button type="button" data-testid="output-destroy-arm" (click)="outputAction.set('destroy')">Destroy root in model output listener</button>
     <button type="button" data-testid="output-owner-mount" (click)="outputOwner.set(true)">Mount output owner</button>
     @if (outputOwner()) {

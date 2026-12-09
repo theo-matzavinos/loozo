@@ -22,26 +22,3 @@ export async function recordAtNextFocus(container: Locator, target: Locator): Pr
     );
   }, element);
 }
-
-/**
- * Marks each `[tabindex]` element's tabindex inside `container` as `data-microtask-tabindex` from
- * a microtask the next keydown's document listener queues. It runs after the microtasks queued
- * before that listener, such as a blur's inside the item's own keydown handler, but not after
- * ones a later listener queues, and before the next scheduled render and its after-render
- * effects; a synchronous `detectChanges()` in a focus handler has already rendered by then.
- */
-export async function recordAfterNextKeydown(container: Locator): Promise<void> {
-  await container.evaluate((root) => {
-    root.ownerDocument.addEventListener(
-      "keydown",
-      () => {
-        queueMicrotask(() => {
-          for (const element of root.querySelectorAll("[tabindex]")) {
-            element.setAttribute("data-microtask-tabindex", element.getAttribute("tabindex") ?? "");
-          }
-        });
-      },
-      { once: true },
-    );
-  });
-}

@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Directive, inject, signal } from "@angular/core";
+import { Component, Directive, inject, signal } from "@angular/core";
 import {
   OrigamiTabs,
   OrigamiTabsList,
@@ -7,9 +7,8 @@ import {
   OrigamiTabsState,
 } from "@loozo/origami-ui/tabs";
 
-// S3 manual vertical, S4 reading direction, the S5 navigation targets whose own focus handler
-// removes, disables or redirects them, and the S6 nested owner, beside the core seed's automatic
-// horizontal Tabs. Each case is identified by `data-tabs-case`.
+// S3 manual vertical, S4 reading direction and the S6 nested owner, beside the core seed's
+// automatic horizontal Tabs. Each case is identified by `data-tabs-case`.
 
 @Directive({ selector: "[tabsProbe]", exportAs: "tabsProbe" })
 export class TabsProbe {
@@ -61,76 +60,6 @@ export class TabsProbe {
       </section>
     </div>
 
-    <h2>Navigation targets that change during focus</h2>
-    <!-- Each target's focus handler runs inside the focus() call of an arrow key or a click's
-      activation; detectChanges applies the removal or disabling before that call returns. -->
-    <section
-      ogTabs
-      [(value)]="vanish"
-      (valueChange)="guardOutputs.update(increment)"
-      data-tabs-case="focus-vanish"
-    >
-      <div ogTabsList aria-label="Removed during focus" data-role="list">
-        <button ogTabsTrigger value="start" data-role="start">Start</button>
-        @if (vanishMounted()) {
-          <button
-            ogTabsTrigger
-            value="target"
-            data-role="target"
-            (focus)="vanishMounted.set(false); changeDetector.detectChanges()"
-          >
-            Removed on focus
-          </button>
-        }
-      </div>
-      <output data-role="value">{{ vanish() }}</output>
-    </section>
-    <section
-      ogTabs
-      [(value)]="disable"
-      (valueChange)="guardOutputs.update(increment)"
-      data-tabs-case="focus-disable"
-    >
-      <div ogTabsList aria-label="Disabled during focus" data-role="list">
-        <button ogTabsTrigger value="start" data-role="start">Start</button>
-        <button
-          ogTabsTrigger
-          value="target"
-          [disabled]="targetDisabled()"
-          data-role="target"
-          (focus)="targetDisabled.set(true); changeDetector.detectChanges()"
-        >
-          Disabled on focus
-        </button>
-      </div>
-      <output data-role="value">{{ disable() }}</output>
-    </section>
-    <section
-      ogTabs
-      [(value)]="redirect"
-      (valueChange)="guardOutputs.update(increment)"
-      data-tabs-case="focus-redirect"
-    >
-      <div ogTabsList aria-label="Redirected during focus" data-role="list">
-        <button ogTabsTrigger value="start" data-role="start">Start</button>
-        <button ogTabsTrigger value="target" data-role="target" (focus)="redirectTarget.focus()">
-          Redirected on focus
-        </button>
-      </div>
-      <output data-role="value">{{ redirect() }}</output>
-    </section>
-    <button type="button" #redirectTarget data-testid="focus-redirect-target">
-      Redirect target
-    </button>
-    <output data-testid="focus-guard-outputs">{{ guardOutputs() }}</output>
-    <button
-      type="button"
-      data-testid="restore-focus-targets"
-      (click)="vanishMounted.set(true); targetDisabled.set(false)"
-    >
-      Restore focus targets
-    </button>
-
     <h2>Nested Tabs</h2>
     <section ogTabs #outerTabs="ogTabs" [(value)]="outer" data-tabs-case="nested">
       <div ogTabsList aria-label="Outer" data-role="outer-list">
@@ -161,14 +90,7 @@ export class TabsCases {
   readonly manualOutputs = signal(0);
   readonly rtl = signal<string | null>("first");
   readonly rtlVertical = signal<string | null>("first");
-  readonly vanish = signal<string | null>("start");
-  readonly vanishMounted = signal(true);
-  readonly disable = signal<string | null>("start");
-  readonly targetDisabled = signal(false);
-  readonly redirect = signal<string | null>("start");
-  readonly guardOutputs = signal(0);
   readonly outer = signal<string | null>("a");
   readonly inner = signal<string | null>("x");
   readonly increment = (value: number): number => value + 1;
-  readonly changeDetector = inject(ChangeDetectorRef);
 }

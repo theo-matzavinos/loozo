@@ -83,11 +83,12 @@ export class AccordionItemContext {
 /**
  * Composes Collection Item and Collapsible under the nearest Accordion root; orphans fail DI.
  * Expansion observes actual effective selection. Lower expansion writes route through the
- * concrete mode without optimistic local writes, so synchronous selection/output reentry
- * is reflected on the next read. Lower Options adapters resolve `OrigamiAccordionItemOptions`
+ * concrete mode without optimistic local writes. Lower Options adapters resolve `OrigamiAccordionItemOptions`
  * after construction rather than injecting this directive. Replacing public Collection Item
  * Options remains authoritative for the observed/selected item value.
  * Caller-scoped lower registration handles unmount/remount.
+ * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported (repository rule).
  */
 @Directive({
   selector: "[ogAccordionItem]",
