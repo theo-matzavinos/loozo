@@ -325,5 +325,6 @@ Server HTML carries the picker's `role="group"`, `--og-color` and Field ARIA, ea
 - `ogColorSwatch` on a swatch item's element, an `ogRadioGroupItem` inside a swatch group, and a Radio Group or Toolbar between a swatch group and its swatches.
 - Moving mounted swatches without re-creating them: the first matching swatch follows the earlier order until a swatch is added or removed or the colour changes.
 - An area sharing a pointer surface with another one, nested inside it, around it or on its element: another area, or a slider Track such as an `ogColorSlider`'s. A press there reaches both. Give each its own sibling surface; an overlay can still position one over the other.
+- A listener that destroys a colour part, replaces its Options or parts, writes its state or moves focus while it's still activating or dragging. A `valueChange` handler may still restore the previous colour through the owner's own `value`, as above.
 
 There are no per-channel number fields, no field that writes as you type and no Escape to revert typed text, no colour names, no hue × saturation area, no wheel or eyedropper, no OKLCH, Lab or HWB, and no native form value or `<input type="color">`.

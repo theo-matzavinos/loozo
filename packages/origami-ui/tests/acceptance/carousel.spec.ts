@@ -6,8 +6,8 @@ import { bootstrapHeld, fixture } from "./observation.js";
 // (a–f) in a 600 px viewport with a 12 px gap, smooth CSS scroll-behavior under
 // `prefers-reduced-motion: no-preference`, Previous, Next, a grouped picker and a rotation
 // control; query parameters set the initial value, loop, the interval, one slide, a hidden
-// viewport, a shifted snap area on slide c, RTL, a bordered and padded viewport, output-listener
-// reentry and a destination focus handler. A factory-composed carousel (x–z) sits below it.
+// viewport, a shifted snap area on slide c, RTL and a bordered and padded viewport. A
+// factory-composed carousel (x–z) sits below it.
 
 type Hooks = NonNullable<Window["carouselFixture"]>;
 
@@ -21,7 +21,6 @@ declare global {
       interval(value: number | null): void;
       hide(value: boolean): void;
       factory(value: string | null): void;
-      arm(): void;
       lateRotation(): boolean;
     };
   }
@@ -544,83 +543,6 @@ test("CR8 focus inside the settled slide parks on the viewport during a move and
   expect((await snapshot(page)).focus).toBe("e");
 });
 
-test("CR9 an output listener that writes another value, removes the target or destroys the carousel during a command, or presses a control during a native settle, leaves one coherent state", async ({
-  page,
-}, info) => {
-  await open(page, info, "reentry=value");
-  await page.locator("#next").click();
-  await rests(page, "d");
-  expect((await snapshot(page)).requested).toBe("d");
-
-  await open(page, info, "reentry=remove");
-  await page.locator("#next").click();
-  await rests(page, "c");
-  expect((await snapshot(page)).requested).toBe("b");
-
-  await open(page, info, "reentry=destroy");
-  await page.locator("#next").click();
-  await page.waitForTimeout(300);
-  await expect(page.getByTestId("carousel")).toHaveCount(0);
-
-  // Destroyed on the listener's own stack: the command registers nothing on the dead view (any
-  // error fails the test), and a remount rests on the written value.
-  await open(page, info, "reentry=destroyNow");
-  await page.locator("#next").click();
-  await expect(page.getByTestId("carousel")).toHaveCount(0);
-  await page.waitForTimeout(300);
-  await hooks(page, (fixture) => fixture.show(true));
-  await rests(page, "b");
-  expect(changes(await log(page))).toEqual(["valueChange b"]);
-
-  // A native settle on b commits b before its write: a listener's Next steps from b, and a
-  // listener's picker press survives the settle's completion.
-  await open(page, info, "reentry=next");
-  await page.locator("#link-a").focus();
-  await wheel(page, 620);
-  await rests(page, "c");
-  expect((await snapshot(page)).requested).toBe("c");
-  // Focus left a for the newer move, which hands it to c.
-  expect((await snapshot(page)).focus).toBe("c");
-  expect(changes(await log(page))).toEqual(["valueChange b", "valueChange c"]);
-
-  await open(page, info, "reentry=pick");
-  await wheel(page, 620);
-  await rests(page, "d");
-  expect((await snapshot(page)).requested).toBe("d");
-  expect(changes(await log(page))).toEqual(["valueChange b", "valueChange d"]);
-
-  // A listener that moves focus outside keeps it there: the settle doesn't take it back.
-  await open(page, info, "reentry=focusOut");
-  await page.locator("#link-a").focus();
-  await wheel(page, 620);
-  await rests(page, "b");
-  expect((await snapshot(page)).focus).toBe("before");
-
-  // The settled slide is interactive by the write: a listener can focus inside it.
-  await open(page, info, "reentry=focusInside");
-  await page.locator("#link-a").focus();
-  await wheel(page, 620);
-  await rests(page, "b");
-  expect((await snapshot(page)).focus).toBe("link-b");
-
-  // A listener that removes the destination on its own stack: the viewport holds focus for the
-  // removal's fallback, which hands it to the slide now in its place.
-  await open(page, info, "reentry=removeNow");
-  await page.locator("#link-a").focus();
-  await wheel(page, 620);
-  await rests(page, "c");
-  expect((await snapshot(page)).focus).toBe("c");
-  expect(changes(await log(page))).toEqual(["valueChange b"]);
-
-  // A listener that focuses inside the outgoing slide would leave focus in an inert slide: the
-  // settle hands it to the new slide.
-  await open(page, info, "reentry=focusOutgoing");
-  await page.locator("#before").focus();
-  await wheel(page, 620);
-  await rests(page, "b");
-  expect((await snapshot(page)).focus).toBe("b");
-});
-
 test("CR10 removing the target mid-move, the trailing settled slide, then every slide, and inserting slides again, keeps one target and an interactive slide", async ({
   page,
 }, info) => {
@@ -653,18 +575,6 @@ test("CR10 removing the target mid-move, the trailing settled slide, then every 
   await hooks(page, (fixture) => fixture.slides(["x", ""]));
   await rests(page, "x");
   expect(changes(await log(page))).toEqual([]);
-
-  // A render hook between the reconciliation and a picker jump's render callback requests an
-  // unknown value and removes the settled `b`: the removal is handled once, falling back to `c`
-  // in `b`'s place, not again to the first slide.
-  await open(page, info, "initial=b");
-  await rests(page, "b");
-  await hooks(page, (fixture) => fixture.arm());
-  await page.locator("#pick-d").click();
-  await rests(page, "c");
-  await page.waitForTimeout(300);
-  await rests(page, "c");
-  expect(await log(page)).toEqual(["valueChange d", "hook"]);
 });
 
 test("CR11 a command to a hidden viewport completes logically and aligns on reveal; hiding a viewport that is already scrolling finishes the move", async ({
@@ -822,26 +732,6 @@ test("CR12 a destination the browser refuses, stopping 40 px short after the one
 
   expect(states.filter((state) => state.includes("still"))).toEqual([states.at(-1)]);
   expect(changes(await log(page))).toEqual(["valueChange c"]);
-});
-
-test("CR13 a destination focus handler that starts the next move is not undone by the completing move", async ({
-  page,
-}, info) => {
-  await open(page, info, "focusNext=b");
-  await page.locator("#link-a").focus();
-  await hooks(page, (fixture) => fixture.value("b"));
-  await rests(page, "c");
-  expect((await log(page)).filter((entry) => entry !== "valueChange b")).toContain("focus b");
-  expect((await snapshot(page)).requested).toBe("c");
-  expect((await snapshot(page)).focus).toBe("c");
-
-  // The same handler after a swipe: the settle's write comes first, the handler's Next last.
-  await open(page, info, "focusNext=b");
-  await page.locator("#link-a").focus();
-  await wheel(page, 620);
-  await rests(page, "c");
-  expect((await snapshot(page)).requested).toBe("c");
-  expect(changes(await log(page))).toEqual(["valueChange b", "valueChange c"]);
 });
 
 test("CR14 a backwards wheel during a picker jump takes the move over: the slide where the browser settles is committed with one write after the jump's", async ({

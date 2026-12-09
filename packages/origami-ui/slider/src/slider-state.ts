@@ -37,8 +37,9 @@ export class OrigamiSliderState {
    * The root's `valueCommit` commits: the effective value once a user edit is finished, after each
    * key or replayed Track press that writes and when a pointer drag that wrote ends other than by
    * destruction; never for external writes. The value is as State `value()` reads it, not
-   * clamped. Completes when the root is destroyed, also during a delivery: once completion
-   * succeeds, no later subscriber receives that commit.
+   * clamped. Completes when the root is destroyed. A listener that destroys the root, replaces its
+   * Options or parts, writes its state or moves focus while it's still activating or dragging isn't
+   * supported.
    */
   readonly valueCommit: Observable<number> = this.#model.commits.asObservable();
 }

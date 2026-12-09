@@ -6,8 +6,6 @@ import {
   LOCALE_ID,
   PLATFORM_ID,
   PendingTasks,
-  TemplateRef,
-  ViewContainerRef,
   booleanAttribute,
   computed,
   inject,
@@ -16,7 +14,6 @@ import {
   model,
   numberAttribute,
   signal,
-  viewChild,
 } from "@angular/core";
 import type { AfterViewInit, WritableSignal } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
@@ -185,30 +182,6 @@ export class CountingComposer {
 }
 
 /**
- * Replaced Options whose value is a plain `signal()` the fixture owns, which outlives the root,
- * `el-GR`; it exposes the root's `touch`.
- */
-@Directive({
-  selector: "[droppedComposer]",
-  hostDirectives: [{ directive: OrigamiNumberField, outputs: ["touch"] }],
-  providers: [
-    OrigamiNumberFieldOptions.provideFactory(() => ({
-      value: inject(NumberFieldFixture).droppedValue,
-      locale: computed(() => "el-GR"),
-      min: computed(() => undefined),
-      max: computed(() => undefined),
-      step: computed(() => 1),
-      minimumFractionDigits: computed(() => null),
-      maximumFractionDigits: computed(() => null),
-      useGrouping: computed(() => true),
-      disabled: computed(() => false),
-      readonly: computed(() => false),
-    })),
-  ],
-})
-export class DroppedComposer {}
-
-/**
  * Focuses its element and takes focus away again during the change detection that creates it,
  * before any render callback: a lifecycle hook, since a render callback would run after the
  * number field root's first render.
@@ -220,16 +193,6 @@ export class FocusThenLeave implements AfterViewInit {
   ngAfterViewInit(): void {
     this.#element.focus();
     this.#element.blur();
-  }
-}
-
-/** Clicks its element during the change detection that creates it, as `focusThenLeave` leaves. */
-@Directive({ selector: "[clickOnInit]" })
-export class ClickOnInit implements AfterViewInit {
-  readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-
-  ngAfterViewInit(): void {
-    this.#element.click();
   }
 }
 
@@ -295,9 +258,7 @@ function parseKinds(state: OrigamiNumberFieldState): string {
     LinkedComposer,
     SignalComposer,
     CountingComposer,
-    DroppedComposer,
     FocusThenLeave,
-    ClickOnInit,
   ],
   providers: [{ provide: LOCALE_ID, useValue: "el-GR" }],
   template: `
@@ -325,7 +286,11 @@ function parseKinds(state: OrigamiNumberFieldState): string {
       <button type="button" data-testid="direct-reset-null" (click)="amounts.direct().reset(null)">
         Reset to null
       </button>
-      <button type="button" data-testid="direct-focus" (click)="amounts.direct().focusBoundControl()">
+      <button
+        type="button"
+        data-testid="direct-focus"
+        (click)="amounts.direct().focusBoundControl()"
+      >
         Focus the bound control
       </button>
       <button type="button" data-testid="direct-write" (click)="write(7.25)">Write 7.25</button>
@@ -469,7 +434,12 @@ function parseKinds(state: OrigamiNumberFieldState): string {
       </button>
 
       <h2>Composer linkedSignal</h2>
-      <div linkedComposer #linked="linkedComposer" [formField]="amounts.linked" data-testid="linked-root">
+      <div
+        linkedComposer
+        #linked="linkedComposer"
+        [formField]="amounts.linked"
+        data-testid="linked-root"
+      >
         <input ogNumberFieldInput aria-label="Linked" data-testid="linked-input" />
       </div>
       <output data-testid="linked-value">{{ model().linked ?? "null" }}</output>
@@ -513,33 +483,13 @@ function parseKinds(state: OrigamiNumberFieldState): string {
         </div>
       }
 
-      <h2>Removed by its touch before its first render</h2>
-      <output data-testid="dropped-value">{{ droppedValue() ?? "null" }}</output>
-      <output data-testid="dropped-sets">{{ droppedSets() }}</output>
-      <output data-testid="dropped-touches">{{ droppedTouches() }}</output>
-      <button type="button" data-testid="dropped-show" (click)="showDropped()">
-        Render a field whose Input loses focus and whose Increment is clicked at once; its touch
-        removes it
-      </button>
-      <ng-container #droppedHost />
-      <ng-template #dropped>
-        <div droppedComposer (touch)="dropDropped()">
-          <input ogNumberFieldInput aria-label="Dropped" data-testid="dropped-input" focusThenLeave />
-          <button type="button" ogNumberFieldIncrement clickOnInit>Αύξηση</button>
-        </div>
-      </ng-template>
-
       <h2>Input on demand</h2>
       <div ogNumberField #later="ogNumberField" [value]="3" data-testid="later-root">
         @if (laterShown()) {
           <input ogNumberFieldInput aria-label="Later" data-testid="later-input" />
         }
       </div>
-      <button
-        type="button"
-        data-testid="later-focus"
-        (click)="later.focus(); laterShown.set(true)"
-      >
+      <button type="button" data-testid="later-focus" (click)="later.focus(); laterShown.set(true)">
         Focus the field, then render its Input
       </button>
     </section>
@@ -579,34 +529,13 @@ export class NumberFieldFixture {
   readonly laterShown = signal(false);
   readonly earlyShown = signal(false);
   readonly earlyTouches = signal(0);
-  /** The dropped field's value, owned here so it outlives the root, and its `set` count. */
-  readonly droppedValue = signal<number | null>(3);
-  readonly droppedSets = signal(0);
-  readonly droppedTouches = signal(0);
   readonly kinds = errorKinds;
   readonly parse = parseKinds;
 
   readonly #stabilityHold = holdStability();
 
-  private readonly droppedHost = viewChild.required("droppedHost", { read: ViewContainerRef });
-  private readonly dropped = viewChild.required<TemplateRef<unknown>>("dropped");
-
-  constructor() {
-    countSets(this.droppedValue, this.droppedSets);
-  }
-
   releaseStability(): void {
     this.#stabilityHold?.();
-  }
-
-  showDropped(): void {
-    this.droppedHost().createEmbeddedView(this.dropped());
-  }
-
-  /** The root's `touch`: destroys the root at once, while its first render's queue is running. */
-  dropDropped(): void {
-    this.droppedTouches.set(this.droppedTouches() + 1);
-    this.droppedHost().clear();
   }
 
   write(value: number | null): void {

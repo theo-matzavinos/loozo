@@ -87,7 +87,10 @@ export function replayed(event: Event): boolean {
  * enabled. The arrows follow the Chips' computed `direction`. Backspace and Delete remove its
  * value, except while the root is disabled or the bound field readonly, and an auto-repeat does
  * nothing; focus then moves to the next chip whose value is still chosen, else the previous one,
- * else the input, unless a `valueChange` listener moved it.
+ * else the input.
+ *
+ * A listener that destroys the root, replaces its Options or parts, writes its state or moves
+ * focus while it's still opening, closing or activating isn't supported.
  *
  * Requires a nearest `ogComboboxChips`, and belongs to its root: a chip between a nested root and
  * that root's own Chips is unsupported placement. It registers once Angular has set its inputs.

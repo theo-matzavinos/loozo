@@ -87,12 +87,15 @@ export abstract class OrigamiComboboxInputOptions {
  * choice and isn't `touch`.
  *
  * After each render, outside an IME composition, the input shows `query`, also when the consumer,
- * from `queryChange` or later before that render, wrote back the text the input showed before an
- * edit. During a composition the keys, choosing and every write of `query` into the input wait
- * for it to end. Text typed into the server-rendered input before hydration is kept: the input
- * reads it once Angular has set its inputs and adopts it as `query`, without choosing, committing
- * or opening; an `input` event before then, between the input's creation and its first update, is
- * ignored and leaves its text for that adoption.
+ * after an edit and before that render, such as a microtask later, wrote back the text the input
+ * showed before it. During a composition the keys, choosing and every write of `query` into the
+ * input wait for it to end. Text typed into the server-rendered input before hydration is kept:
+ * the input reads it once Angular has set its inputs and adopts it as `query`, without choosing,
+ * committing or opening; an `input` event before then, between the input's creation and its first
+ * update, is ignored and leaves its text for that adoption.
+ *
+ * A listener that destroys the root, replaces its Options or parts, writes its state or moves
+ * focus while it's still opening, closing or activating isn't supported.
  *
  * It is the control of its nearest `ogField`, governed by the `[formField]` on the Combobox root,
  * and registers with the Field and the root once Angular has set its inputs: the Field's

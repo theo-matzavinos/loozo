@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, computed, inject, signal } from "@angular/core";
+import { Component, computed, signal } from "@angular/core";
 import { FormField, disabled, form, minLength, readonly } from "@angular/forms/signals";
 import {
   OrigamiCombobox,
@@ -41,14 +41,8 @@ const names = new Map(countries.map((country) => [country.code, country.name]));
 /** The letters a Letters chip shows; Italy is the option a seeded pick chooses. */
 const letters: readonly string[] = ["A", "B", "C", "Italy"];
 
-/** A consumer's reaction to a value change, chosen by a page control. */
-type Reaction =
-  | "none"
-  | "root-value"
-  | "focus-outside"
-  | "nested"
-  | "unregister-option"
-  | "write-query";
+/** Whether Letters renders a nested Combobox in B's chip, chosen by a page control. */
+type Reaction = "none" | "nested";
 
 @Component({
   selector: "acceptance-combobox-multiple",
@@ -87,7 +81,7 @@ type Reaction =
           [formField]="trip.countries"
           [(query)]="query"
           (queryChange)="queryEvents.update(record($event))"
-          (valueChange)="valueChanged($event)"
+          (valueChange)="valueOutputs.update(increment)"
           (touch)="touches.update(increment)"
         >
           <div ogComboboxChips class="chips" aria-label="Chosen countries" data-testid="chips">
@@ -113,7 +107,7 @@ type Reaction =
               <div
                 ogComboboxOption
                 [value]="country.code"
-                [disabled]="country.disabled || lockedCodes().includes(country.code)"
+                [disabled]="country.disabled"
                 [attr.data-testid]="'option-' + country.code"
               >
                 {{ country.name }}
@@ -153,12 +147,6 @@ type Reaction =
       <button type="button" data-testid="reverse" (click)="reversed.set(!reversed())">
         Reverse the options
       </button>
-      <button type="button" data-testid="lock-on-choose" (click)="lockOnChoose.set(true)">
-        Disable chosen options
-      </button>
-      <button type="button" data-testid="unmount-on-choose" (click)="unmountOnChoose.set(true)">
-        Unmount chosen options
-      </button>
     </section>
 
     <section>
@@ -169,7 +157,6 @@ type Reaction =
         [(value)]="letterValue"
         [(query)]="letterQuery"
         [disabled]="lettersLocked()"
-        (valueChange)="react(letters, outside)"
         (queryChange)="letterQueryEvents.update(record($event))"
         (touch)="letterTouches.update(increment)"
       >
@@ -218,7 +205,7 @@ type Reaction =
           }
         </div>
       </div>
-      <button #outside type="button" data-testid="letter-outside">After the letters</button>
+      <button type="button" data-testid="letter-outside">After the letters</button>
       <div ogCombobox>
         <input ogComboboxInput aria-label="Single" data-testid="single-input" />
         <div ogComboboxContent class="list" data-testid="single-list"></div>
@@ -229,14 +216,10 @@ type Reaction =
       <output data-testid="letter-query-events">{{ letterQueryEvents().join(",") }}</output>
       <output data-testid="letter-touches">{{ letterTouches() }}</output>
       <label>
-        Reaction to a value change
+        Nested Combobox
         <select data-testid="reaction" (change)="choose($event)">
           <option value="none">None</option>
-          <option value="root-value">Rewrite the root's value model</option>
-          <option value="focus-outside">Rewrite it and focus the button after</option>
           <option value="nested">Render a nested Combobox in B</option>
-          <option value="unregister-option">Unmount the options</option>
-          <option value="write-query">Write the root's query model</option>
         </select>
       </label>
       <button type="button" data-testid="letter-seed" (click)="letterQuery.set('seed')">
@@ -311,7 +294,6 @@ type Reaction =
   `,
 })
 export class ComboboxMultipleFixture {
-  readonly #changeDetector = inject(ChangeDetectorRef);
   readonly attached = signal(false);
 
   readonly query = signal("");
@@ -322,10 +304,6 @@ export class ComboboxMultipleFixture {
   readonly frozen = signal(false);
   readonly locked = signal(false);
   readonly reversed = signal(false);
-  readonly lockOnChoose = signal(false);
-  readonly lockedCodes = signal<readonly string[]>([]);
-  readonly unmountOnChoose = signal(false);
-  readonly hiddenCodes = signal<readonly string[]>([]);
   readonly model = signal<{ countries: string[] }>({ countries: ["c03", "c02", "c01"] });
   readonly trip = form(this.model, (path) => {
     minLength(path.countries, 1, { message: "Choose a country" });
@@ -337,9 +315,7 @@ export class ComboboxMultipleFixture {
     const found: Country[] = [];
 
     for (const country of countries) {
-      const isHidden = this.hiddenCodes().includes(country.code);
-
-      if (country.name.toLowerCase().includes(query) && !isHidden) {
+      if (country.name.toLowerCase().includes(query)) {
         found.push(country);
       }
     }
@@ -361,12 +337,7 @@ export class ComboboxMultipleFixture {
   readonly alternate = signal(false);
   readonly rtl = signal(false);
   readonly reaction = signal<Reaction>("none");
-  readonly letterOptions = signal(true);
   readonly letterMatches = computed(() => {
-    if (!this.letterOptions()) {
-      return [];
-    }
-
     const query = this.letterQuery().trim().toLowerCase();
     const found: string[] = [];
 
@@ -403,66 +374,6 @@ export class ComboboxMultipleFixture {
 
     if (select instanceof HTMLSelectElement) {
       this.reaction.set(select.value as Reaction);
-    }
-  }
-
-  /**
-   * The consumer's reaction to a Letters value change, synchronously inside `valueChange`: a
-   * direct write to the root's value model that also removes C, optionally moving focus to the
-   * button after the Combobox, or unmounting every option at once.
-   */
-  react(box: OrigamiComboboxMultiple<string>, outside: HTMLElement): void {
-    const reaction = this.reaction();
-
-    if (reaction === "root-value" || reaction === "focus-outside") {
-      const remaining: string[] = [];
-
-      for (const letter of box.state.value()) {
-        if (letter !== "C") {
-          remaining.push(letter);
-        }
-      }
-
-      // Only while C is there: the rewrite emits `valueChange` again.
-      const hasC = remaining.length < box.state.value().length;
-
-      if (hasC) {
-        box.value.set(remaining);
-      }
-
-      if (reaction === "focus-outside") {
-        outside.focus();
-      }
-
-      return;
-    }
-
-    if (reaction === "unregister-option") {
-      this.letterOptions.set(false);
-      this.#changeDetector.detectChanges();
-
-      return;
-    }
-
-    if (reaction === "write-query") {
-      box.query.set("custom");
-    }
-  }
-
-  /** Counts Countries' value outputs and, once asked, disables every chosen option at once. */
-  valueChanged(value: readonly string[]): void {
-    this.valueOutputs.update(increment);
-
-    if (this.unmountOnChoose()) {
-      // Only the chosen options' views go, at once; every other option stays mounted.
-      this.hiddenCodes.set(value);
-      this.#changeDetector.detectChanges();
-    }
-
-    if (this.lockOnChoose()) {
-      // Rendered at once, so the options' disabled inputs change before the Combobox finishes.
-      this.lockedCodes.set(value);
-      this.#changeDetector.detectChanges();
     }
   }
 }

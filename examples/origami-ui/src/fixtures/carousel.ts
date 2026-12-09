@@ -1,11 +1,8 @@
 import {
-  ChangeDetectorRef,
   Component,
   Directive,
-  Injector,
   TemplateRef,
   ViewContainerRef,
-  afterEveryRender,
   afterNextRender,
   inject,
   signal,
@@ -33,11 +30,6 @@ type Hooks = {
   interval(value: number | null): void;
   hide(value: boolean): void;
   factory(value: string | null): void;
-  /**
-   * Once `valueChange d` fires, at that command's render, after the carousel's reconciliation and
-   * before the command's render callback: request `zz` and remove `b`.
-   */
-  arm(): void;
   /** Creates a rotation control in an embedded view and reads `rotating` before its first check. */
   lateRotation(): boolean;
 };
@@ -142,7 +134,6 @@ export class FactoryCarousel {
                   [value]="slide"
                   [attr.data-slide]="slide"
                   [attr.aria-labelledby]="'title-' + slide"
-                  (focusin)="slideFocused(slide, $event)"
                 >
                   <a [id]="'link-' + slide" [href]="'#' + slide">
                     <span [id]="'title-' + slide">Product {{ slide }}</span>
@@ -270,15 +261,11 @@ export class CarouselFixture {
   protected readonly border = this.#query.has("border");
   protected readonly geometry = this.#query.get("geometry");
   protected readonly scaled = this.#query.has("scale");
-  readonly #changes = inject(ChangeDetectorRef);
   protected readonly rotationControl = !this.#query.has("noRotation");
   protected readonly factorySlides = this.#query.has("caseless")
     ? ["x", "y", "Y"]
     : ["x", "y", "z"];
   readonly #log: string[] = [];
-  readonly #injector = inject(Injector);
-  #armOnD = false;
-  #armed = false;
 
   constructor() {
     afterNextRender(() => {
@@ -290,33 +277,12 @@ export class CarouselFixture {
         interval: (value) => this.interval.set(value),
         hide: (value) => this.hidden.set(value),
         factory: (value) => this.factoryCarousel().value.set(value),
-        arm: () => {
-          this.#armOnD = true;
-        },
         lateRotation: () => {
           this.lateHost().createEmbeddedView(this.lateRotation());
 
           return this.carousel().state.rotating();
         },
       };
-      // Registered after the carousel's reconciliation effect, so it runs between that effect and
-      // a command's render callback registered later.
-      afterEveryRender(
-        {
-          mixedReadWrite: () => {
-            if (!this.#armed) {
-              return;
-            }
-
-            this.#armed = false;
-            this.#log.push("hook");
-            this.value.set("zz");
-            this.slides.update((slides) => slides.filter((slide) => slide !== "b"));
-            this.#changes.detectChanges();
-          },
-        },
-        { injector: this.#injector },
-      );
     });
   }
 
@@ -334,52 +300,5 @@ export class CarouselFixture {
   protected changed(value: string | null): void {
     this.#log.push(`valueChange ${value}`);
     this.value.set(value);
-
-    if (this.#armOnD && value === "d") {
-      this.#armOnD = false;
-      this.#armed = true;
-    }
-
-    if (value !== "b") {
-      return;
-    }
-
-    const reentry = this.#query.get("reentry");
-
-    if (reentry === "value") {
-      this.value.set("d");
-    } else if (reentry === "remove") {
-      this.slides.set(["a", "c", "d", "e", "f"]);
-    } else if (reentry === "destroy") {
-      this.shown.set(false);
-    } else if (reentry === "destroyNow") {
-      // Destroyed on the listener's own stack, before the write returns to the carousel.
-      this.shown.set(false);
-      this.#changes.detectChanges();
-    } else if (reentry === "removeNow") {
-      // The destination removed on the listener's own stack, before the write returns.
-      this.slides.set(["a", "c", "d", "e", "f"]);
-      this.#changes.detectChanges();
-    } else if (reentry === "focusOutgoing") {
-      // A listener that sends focus back into the slide the settle leaves.
-      document.querySelector<HTMLElement>('[data-slide="a"]')?.focus({ preventScroll: true });
-    } else if (reentry === "focusInside") {
-      // A listener that continues in the settled slide.
-      document.querySelector<HTMLAnchorElement>("#link-b")?.focus();
-    } else if (reentry === "focusOut") {
-      // A listener that sends focus elsewhere as the settle's write reaches it.
-      document.querySelector<HTMLButtonElement>("#before")?.focus();
-    } else if (reentry === "next" || reentry === "pick") {
-      // A control pressed from the output listener, as a native settle's write reaches it.
-      document.querySelector<HTMLButtonElement>(reentry === "next" ? "#next" : "#pick-d")?.click();
-    }
-  }
-
-  /** A destination focus handler that starts the next move, for the commit-first rule. */
-  protected slideFocused(slide: string, event: FocusEvent): void {
-    if (this.#query.get("focusNext") === slide && event.target === event.currentTarget) {
-      this.#log.push(`focus ${slide}`);
-      document.querySelector<HTMLButtonElement>("#next")?.click();
-    }
   }
 }

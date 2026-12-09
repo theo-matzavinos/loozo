@@ -1,8 +1,6 @@
 import {
-  ChangeDetectorRef,
   Component,
   Directive,
-  ElementRef,
   Injectable,
   computed,
   inject,
@@ -148,9 +146,6 @@ export class ReportContent {}
       <button type="button" data-testid="composer-swap" (click)="swapped.set(!swapped())">
         Swap the Input
       </button>
-      <button type="button" data-testid="composer-swap-at-8" (click)="swapAt.set(8)">
-        Move focus away, swap the Input and focus the new one when caretChange reports 8
-      </button>
       <button type="button" data-testid="composer-keep" (click)="keep()">
         Keep the first row mounted
       </button>
@@ -261,10 +256,6 @@ export class QueryFieldComposer {
   readonly query = signal("report staus:open");
   readonly caret = signal<number | null>(null);
   readonly swapped = signal(false);
-  /** A caret at which `caretChange` blurs, swaps the Input synchronously and focuses the new one, once. */
-  readonly swapAt = signal<number | null>(null);
-  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
-  readonly #changes = inject(ChangeDetectorRef);
   readonly log = signal<readonly string[]>([]);
   readonly factoryQueryChanges = signal(0);
   readonly factoryCarets = signal<readonly (number | null)[]>([]);
@@ -296,15 +287,5 @@ export class QueryFieldComposer {
   caretChanged(caret: number | null): void {
     this.caret.set(caret);
     this.log.update((log) => [...log, `caret:${caret}`]);
-
-    if (caret !== null && caret === this.swapAt()) {
-      const host = this.#host.nativeElement;
-
-      this.swapAt.set(null);
-      host.querySelector<HTMLElement>('[data-testid="composer-keep"]')?.focus();
-      this.swapped.set(true);
-      this.#changes.detectChanges();
-      host.querySelector<HTMLElement>('[data-testid="composer-swap-input"]')?.focus();
-    }
   }
 }

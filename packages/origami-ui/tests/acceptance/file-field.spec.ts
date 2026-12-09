@@ -791,7 +791,7 @@ test("FF7 leaving the server-rendered Input before its block hydrates touches th
   await expect(out(page, "billing-writes")).toHaveText("0");
 });
 
-test("FF7 focus leaving the Input before its root's first render touches once the root has rendered; a touch that destroys the root ends it", async ({
+test("FF7 focus leaving the Input before its root's first render touches once the root has rendered", async ({
   page,
 }, info) => {
   await fixture(page, "file-field", info);
@@ -799,13 +799,6 @@ test("FF7 focus leaving the Input before its root's first render touches once th
   await page.getByTestId("early-show").click();
   await expect(out(page, "early-input")).toHaveCount(1);
   await expect(out(page, "early-touches")).toHaveText("1");
-
-  // The root's touch, delivered at its first render, destroys it: nothing written after it.
-  await page.getByTestId("dropped-show").click();
-  await expect(out(page, "dropped-touches")).toHaveText("1");
-  await expect(out(page, "dropped-input")).toHaveCount(0);
-  await expect(out(page, "dropped-value")).toHaveText("null");
-  await expect(out(page, "dropped-sets")).toHaveText("0");
 });
 
 test("FF7 a Clear clicked before its block hydrates does nothing once replayed: an empty field stays empty, untouched, and focus stays where the user moved it", async ({
@@ -1026,37 +1019,6 @@ test("FF10 the native selection mirrors a plain replacement signal written from 
     )
     .toBe(true);
   await page.getByTestId("plain-write-null").click();
-  await expect.poll(() => nativeFiles(input)).toEqual([]);
-});
-
-test("FF10 a pick the plain replacement signal's owner undoes inside its write empties the native selection, so choosing the same file again writes again", async ({
-  page,
-}, info) => {
-  await fixture(page, "file-field", info);
-
-  const input = out(page, "plain-input");
-  const same = await diskFile(info, "same.pdf", 4);
-
-  // The fixture's signal writes null inside the pick's write of the File: the effective value
-  // settles at null, where the mirror last saw it, yet the pick filled `files`.
-  await page.getByTestId("plain-clear-picks").click();
-
-  let choosing = page.waitForEvent("filechooser");
-
-  await out(page, "plain-choose").click();
-
-  let chooser = await choosing;
-
-  await chooser.setFiles(same);
-  await expect(out(page, "plain-cleared")).toHaveText("1");
-  await expect.poll(() => nativeFiles(input)).toEqual([]);
-
-  // The emptied Input reports the same file as a change, in every engine.
-  choosing = page.waitForEvent("filechooser");
-  await out(page, "plain-choose").click();
-  chooser = await choosing;
-  await chooser.setFiles(same);
-  await expect(out(page, "plain-cleared")).toHaveText("2");
   await expect.poll(() => nativeFiles(input)).toEqual([]);
 });
 

@@ -26,8 +26,8 @@ export class OrigamiSplitterState {
    * The root's `layoutCommit` commits: the effective layout once a user edit is finished, after
    * each key that writes and when a pointer drag that wrote ends other than by destruction; never
    * for external writes. The layout is as State `layout()` reads it at emission. Completes when
-   * the root is destroyed, also during a delivery: once completion succeeds, no later subscriber
-   * receives that commit.
+   * the root is destroyed. A listener that destroys the root, replaces its Options or parts, writes
+   * its state or moves focus while it's still activating or dragging isn't supported.
    */
   readonly layoutCommit: Observable<OrigamiSplitterLayout> = this.#context.commits;
 }

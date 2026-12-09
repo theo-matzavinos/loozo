@@ -199,10 +199,7 @@ function starts(name: string, query: string): boolean {
       >
         Disable or enable
       </button>
-      <!-- Country, Customer search and Long list cancel each open while one of these is set. -->
-      <button type="button" data-testid="veto-open" (click)="openVeto.set('now')">
-        Cancel each open from openChange
-      </button>
+      <!-- Country and Long list cancel each open a microtask later while this is set. -->
       <button type="button" data-testid="veto-open-later" (click)="openVeto.set('later')">
         Cancel each open a microtask later
       </button>
@@ -214,13 +211,7 @@ function starts(name: string, query: string): boolean {
     <section>
       <h2>Customer search</h2>
       <!-- Server-search-shaped: results arrive after a task and every result is a new option. -->
-      <div
-        ogCombobox
-        #customer="ogCombobox"
-        [(value)]="customerValue"
-        [(query)]="customerQuery"
-        (openChange)="vetoOpen(customer, $event)"
-      >
+      <div ogCombobox #customer="ogCombobox" [(value)]="customerValue" [(query)]="customerQuery">
         <input ogComboboxInput data-testid="customer-input" aria-label="Customer" />
         <button ogComboboxTrigger data-testid="customer-trigger" aria-label="Customers">▾</button>
         <div ogComboboxContent data-testid="customer-content" class="list">
@@ -380,15 +371,9 @@ function starts(name: string, query: string): boolean {
 
     <section>
       <h2>Reentry</h2>
-      <!-- The consumer rewrites the query from inside queryChange: once for "Cyprus" and for "",
-           and every text ending in "!" back to the text before it; one ending in "?" the same
-           way, a microtask later. -->
-      <div
-        ogCombobox
-        #reentry="ogCombobox"
-        [(value)]="reentryValue"
-        (queryChange)="rewrite(reentry, $event)"
-      >
+      <!-- The consumer writes every text ending in "?" back to the text before it, a microtask
+           after queryChange. -->
+      <div ogCombobox #reentry="ogCombobox" (queryChange)="rewrite(reentry, $event)">
         <input ogComboboxInput data-testid="reentry-input" aria-label="Reentry" />
         <div ogComboboxContent data-testid="reentry-content" class="list">
           @for (item of reentryMatches(); track item.code) {
@@ -403,7 +388,6 @@ function starts(name: string, query: string): boolean {
           }
         </div>
       </div>
-      <output data-testid="reentry-value">{{ describe(reentry.state.value()) }}</output>
       <output data-testid="reentry-query">{{ reentry.state.query() }}</output>
     </section>
 
@@ -496,11 +480,8 @@ export class ComboboxFixture {
   readonly countryOpenOutputs = signal(0);
   readonly countrySubmits = signal(0);
   readonly countryTouches = signal(0);
-  /**
-   * Whether the Country, Customer search and Long list consumers cancel each open, from
-   * `openChange` or a microtask later.
-   */
-  readonly openVeto = signal<"none" | "now" | "later">("none");
+  /** Whether the Country and Long list consumers cancel each open a microtask later. */
+  readonly openVeto = signal<"none" | "later">("none");
   /** Every country while the input shows the chosen one's name, else the matches. */
   readonly countryMatches = computed(() => {
     const query = this.countryQuery();
@@ -539,14 +520,8 @@ export class ComboboxFixture {
   readonly popoverValue = signal<string | null>(null);
   readonly popoverQuery = signal("");
   readonly popoverMatches = computed(() => this.#matches(this.popoverQuery()));
-  readonly reentryValue = signal<string | null>(null);
   readonly reentryQuery = signal("");
   readonly reentryMatches = computed(() => this.#matches(this.reentryQuery()));
-  /** The texts the reentry consumer still rewrites, each once, to the text it maps to. */
-  readonly #rewrites = new Map([
-    ["Cyprus", "CYPRUS"],
-    ["", "Any"],
-  ]);
 
   constructor() {
     // A search per query, answered after a task, every answer a new array of new records.
@@ -581,29 +556,12 @@ export class ComboboxFixture {
   }
 
   /**
-   * A consumer that rewrites the query from inside `queryChange`, synchronously, while the
-   * Combobox is still writing it: each mapped text once, and a trailing "!" every time, rejected by
-   * writing back the text before it. A trailing "?" is rejected the same way a microtask later,
-   * after the input's own handler and before the next render.
+   * A consumer that rejects a trailing "?" by writing back the text before it, a microtask after
+   * `queryChange`: after the input's own handler and before the next render.
    */
   rewrite(box: OrigamiCombobox<string>, text: string): void {
-    if (text.endsWith("!")) {
-      box.query.set(text.slice(0, -1));
-
-      return;
-    }
-
     if (text.endsWith("?")) {
       queueMicrotask(() => box.query.set(text.slice(0, -1)));
-
-      return;
-    }
-
-    const rewrite = this.#rewrites.get(text);
-
-    if (rewrite !== undefined) {
-      this.#rewrites.delete(text);
-      box.query.set(rewrite);
 
       return;
     }
@@ -612,19 +570,15 @@ export class ComboboxFixture {
   }
 
   /**
-   * A consumer that cancels an open by writing the root's `open` false, synchronously from inside
-   * `openChange` or a microtask later, either way before the list renders open.
+   * A consumer that cancels an open by writing the root's `open` false a microtask after
+   * `openChange`, before the list renders open.
    */
   vetoOpen(box: OrigamiCombobox<string> | OrigamiCombobox<number>, open: boolean): void {
     if (!open || this.openVeto() === "none") {
       return;
     }
 
-    if (this.openVeto() === "now") {
-      box.open.set(false);
-    } else {
-      queueMicrotask(() => box.open.set(false));
-    }
+    queueMicrotask(() => box.open.set(false));
   }
 
   edgeNearBottom(): void {

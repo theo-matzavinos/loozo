@@ -111,8 +111,8 @@ async function stateCommits(page: Page, probe: string, entries: string[]): Promi
 }
 
 /**
- * Resets lifetime (mounted, enabled, 40, every toggle off, logs cleared) and proves both commit
- * subscriptions are live on this instance with one unarmed key, then resets again.
+ * Resets lifetime (mounted, enabled, 40, logs cleared) and proves both commit
+ * subscriptions are live on this instance with one key, then resets again.
  */
 async function lifetimeBaseline(page: Page): Promise<void> {
   for (const phase of ["baseline", "reset"]) {
@@ -579,7 +579,7 @@ test("SL6: a press on the Thumb keeps its grab offset and moves from there; in r
   expect(await focusedTestId(page)).toBe("rtl-thumb");
 });
 
-test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled or readonly, and when the Thumb or the root is destroyed, and a stale drag never writes; each end commits a drag that wrote once, after the write's handlers, except destruction", async ({
+test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled or readonly, and when the Thumb or the root is destroyed, and a stale drag never writes; each end commits a drag that wrote once, except destruction", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -657,61 +657,6 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   const lifetime = await point(page, "lifetime", 0.25);
   const log = page.getByTestId("lifetime-log");
   const parent = page.getByTestId("lifetime-parent-commits");
-
-  // A valueChange handler that destroys the root synchronously: the write happens, and no
-  // subscriber, the parent's State subscription that outlives the root included, gets a commit.
-  await lifetimeBaseline(page);
-  await page.getByTestId("lifetime-destroy-on-change").click();
-  await thumb(page, "lifetime").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(root(page, "lifetime")).toHaveCount(0);
-  await expect(value(page, "lifetime")).toHaveText("41");
-  await expect(log).toHaveText("change:41 handled:41");
-  await expect(parent).not.toContainText("commit");
-
-  // Read now, checked after the next part, so a missing completion doesn't hide that part's commit.
-  const afterChangeDestroy = await parent.textContent();
-
-  // A commit handler that destroys the root stops the delivery: the parent's later subscription
-  // gets no commit.
-  await lifetimeBaseline(page);
-  await page.getByTestId("lifetime-destroy-on-commit").click();
-  await thumb(page, "lifetime").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(root(page, "lifetime")).toHaveCount(0);
-  await expect(log).toHaveText("change:41 commit:41");
-  await expect(parent).not.toContainText("commit");
-
-  const afterCommitDestroy = await parent.textContent();
-
-  // Both synchronous destructions completed State's commits.
-  expect(afterChangeDestroy).toBe("complete");
-  expect(afterCommitDestroy).toBe("complete");
-
-  // A valueChange handler that disables the slider and runs change detection ends the drag inside
-  // the write: one commit, after the handler returned, and none at the release.
-  await lifetimeBaseline(page);
-  await page.getByTestId("lifetime-disable-on-change").click();
-  await press(page, { x: lifetime.box.x + lifetime.box.width * 0.75, y: lifetime.y });
-  await expect(log).toHaveText("change:75 handled:75 commit:75");
-  await expect(parent).toHaveText("commit:75");
-  await expect(root(page, "lifetime")).toHaveAttribute("data-disabled", "");
-  await page.mouse.up();
-  await expect(value(page, "lifetime")).toHaveText("75");
-  await expect(log).toHaveText("change:75 handled:75 commit:75");
-  await expect(parent).toHaveText("commit:75");
-
-  // The same handler first presses a key on the Thumb: the nested key commits its own write, and
-  // the drag's commit waits for the outer handler.
-  await lifetimeBaseline(page);
-  await page.getByTestId("lifetime-disable-on-change").click();
-  await page.getByTestId("lifetime-nest-on-change").click();
-  await press(page, { x: lifetime.box.x + lifetime.box.width * 0.75, y: lifetime.y });
-  await expect(log).toHaveText("change:75 change:76 commit:76 handled:75 commit:76");
-  await expect(parent).toHaveText("commit:76 commit:76");
-  await page.mouse.up();
-  await expect(value(page, "lifetime")).toHaveText("76");
-  await expect(parent).toHaveText("commit:76 commit:76");
 
   // The Thumb destroyed mid-drag: no commit.
   await lifetimeBaseline(page);
@@ -799,7 +744,7 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await expect(page.getByTestId("factory-outputs")).toHaveText("0");
 });
 
-test("SL8: while disabled the Thumb has no tab stop and aria-disabled, and keys, presses and focus() do nothing while external writes apply; a focus listener that disables the slider during a press stops it", async ({
+test("SL8: while disabled the Thumb has no tab stop and aria-disabled, and keys, presses and focus() do nothing while external writes apply", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -830,18 +775,6 @@ test("SL8: while disabled the Thumb has no tab stop and aria-disabled, and keys,
   await page.getByTestId("main-disable").click();
   await page.getByTestId("main-focus").click();
   expect(await focusedTestId(page)).toBe("main-thumb");
-
-  // A press whose Thumb focus listener disables the slider writes nothing and starts no drag.
-  await page.getByTestId("factory-readonly-on-focus").click();
-
-  const factory = await point(page, "factory", 0.9);
-
-  await press(page, factory);
-  await expect(root(page, "factory")).toHaveAttribute("data-disabled", "");
-  await page.mouse.move(factory.x - 100, factory.y, { steps: 3 });
-  await page.mouse.up();
-  await expect(value(page, "factory")).toHaveText("50");
-  await expect(root(page, "factory")).not.toHaveAttribute("data-dragging");
 });
 
 test("SL9: with [formField] the Slider shows the value, takes min() and max() rules as its bounds for keys and the pointer, writes the model, emits touch when focus leaves the Thumb, takes focus from focusBoundControl(), drops writes while readonly and follows disabled(); the Thumb is the Field's control without aria-required", async ({
@@ -2237,112 +2170,7 @@ test("SL25: a press on Thumbs stacked at one value, or on the Track where the st
   await commits(page, "range", ["20,40,50,50/same"]);
 });
 
-test("SL26: a press re-reads the values, the configuration and the pointer after its focus and stops if another gesture started there; a pending press's hand-off re-applies its rules after focusing the next Thumb and stops if its Thumb lost its value or the gesture changed meanwhile", async ({
-  page,
-}, info) => {
-  await fixture(page, "slider", info);
-  await recordPointer(page, "range");
-
-  // The first Thumb's focus listener moves its neighbour to 30: the press stops at 28.
-  await preset(page, "price", "20,80");
-  await page.getByTestId("range-arm-neighbour").click();
-  await press(page, await gutter(page, "range", 0.4));
-  await expect(value(page, "range")).toHaveText("28,30");
-  await page.mouse.up();
-  await expect(page.getByTestId("range-log")).toHaveText("change:20,30 change:28,30 commit:28,30");
-  await commits(page, "range", ["28,30/same"]);
-
-  // Its focus listener sets step 10: the press at 43 snaps to 40.
-  await preset(page, "price", "20,80");
-  await page.getByTestId("range-arm-step").click();
-  await press(page, await gutter(page, "range", 0.43));
-  await expect(value(page, "range")).toHaveText("40,80");
-  await page.mouse.up();
-  await commits(page, "range", ["40,80/same"]);
-
-  // Its focus listener presses the same pointer again at 60%, which moves the second Thumb; the
-  // first press then stops.
-  await preset(page, "price", "20,80");
-  await page.getByTestId("range-arm-press").click();
-  await press(page, await gutter(page, "range", 0.3));
-  await expect(value(page, "range")).toHaveText("20,60");
-  await expect(rangeThumb(page, "range", 1)).toBeFocused();
-  await page.mouse.up();
-  await expect(page.getByTestId("range-writes")).toHaveText("1");
-  await commits(page, "range", ["20,60/same"]);
-
-  // Its focus listener widens the Track to 800 px: the press at 120 px lands at 15 on the new
-  // geometry, sampled again after the focus.
-  await preset(page, "price", "20,80");
-  await page.getByTestId("range-arm-widen").click();
-  await press(page, await gutter(page, "range", 0.3));
-  await expect(value(page, "range")).toHaveText("15,80");
-  await page.mouse.up();
-  await commits(page, "range", ["15,80/same"]);
-  await page.getByTestId("range-track-reset").click();
-
-  // The hand-off's focus listener on the second Thumb moves the third to 58: the hand-off
-  // recomputes its write after the focus, 56, two steps short of 58, not the 60 it aimed at.
-  await preset(page, "third", "50,50,80");
-  await page.getByTestId("range-arm-third").click();
-
-  const handoff = await gutter(page, "range", 0.5);
-
-  await press(page, handoff);
-  await expect(rangeThumb(page, "range", 0)).toBeFocused();
-  await page.mouse.move(handoff.box.x + handoff.box.width * 0.6, handoff.y);
-  await expect(value(page, "range")).toHaveText("50,56,58");
-  await expect(rangeThumb(page, "range", 1)).toBeFocused();
-  await page.mouse.up();
-  await commits(page, "range", ["50,56,58/same"]);
-
-  // The hand-off's focus listener moves the pending Thumb off the stack: the press goes on as an
-  // ordinary drag of that Thumb, while focus stays on the hand-off target.
-  await preset(page, "stack", "50,50,52");
-  await page.getByTestId("range-arm-away").click();
-
-  const away = await gutter(page, "range", 0.5075);
-
-  await press(page, away);
-  await expect(rangeThumb(page, "range", 1)).toBeFocused();
-  await page.mouse.move(away.box.x + away.box.width * 0.4, away.y);
-  await expect(value(page, "range")).toHaveText("30,40,60");
-  await expect(rangeThumb(page, "range", 0)).toBeFocused();
-  await page.mouse.up();
-  await commits(page, "range", ["30,40,60/same"]);
-
-  // The hand-off's focus listener shrinks the array through the root's model: the pending Thumb
-  // lost its value, so the gesture ends with nothing written or committed.
-  await preset(page, "stack", "50,50,52");
-  await page.getByTestId("range-arm-shrink").click();
-
-  let at = await gutter(page, "range", 0.5075);
-
-  await press(page, at);
-  await expect(rangeThumb(page, "range", 1)).toBeFocused();
-  await page.mouse.move(at.box.x + at.box.width * 0.4, at.y, { steps: 3 });
-  await expect(value(page, "range")).toHaveText("50");
-  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  // Only the listener's own model write.
-  await expect(page.getByTestId("range-log")).toHaveText("change:50");
-  await commits(page, "range", []);
-
-  // The hand-off's focus listener on the second Thumb dispatches a move of the same pointer back
-  // to 40%: that nested move resolves the press to the first Thumb, and the outer move stops.
-  await preset(page, "half", "50,50");
-  await page.getByTestId("range-arm-nested").click();
-  at = await gutter(page, "range", 0.5);
-  await press(page, at);
-  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y);
-  await expect(value(page, "range")).toHaveText("40,50");
-  await expect(rangeThumb(page, "range", 0)).toBeFocused();
-  await expect(page.getByTestId("range-log")).toHaveText("change:40,50");
-  await page.mouse.up();
-  await commits(page, "range", ["40,50/same"]);
-});
-
-test("SL27: a drag of several thumbs ends when its Thumb loses its value, committing only if it wrote, on lost capture, when a valueChange handler disables the slider, after its write's handlers, when the orientation changes, also while pending, and without a commit when its Thumb is removed; a second pointer's press is ignored while the drag holds its capture", async ({
+test("SL27: a drag of several thumbs ends when its Thumb loses its value, committing only if it wrote, on lost capture, when the orientation changes, also while pending, and without a commit when its Thumb is removed; a second pointer's press is ignored while the drag holds its capture", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -2414,19 +2242,6 @@ test("SL27: a drag of several thumbs ends when its Thumb loses its value, commit
   await expect(root(page, "range")).toHaveAttribute("data-dragging", "");
   await page.mouse.up();
   await commits(page, "range", ["30,80/same"]);
-
-  // A valueChange handler disables the slider and renders: the drag ends inside the write's
-  // handlers and commits once they return.
-  await preset(page, "price", "20,80");
-  await page.getByTestId("range-disable-on-change").click();
-  at = await gutter(page, "range", 0.3);
-  await press(page, at);
-  await expect(page.getByTestId("range-log")).toHaveText("change:30,80 handled:30,80 commit:30,80");
-  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  await expect(page.getByTestId("range-log")).toHaveText("change:30,80 handled:30,80 commit:30,80");
-  await page.getByTestId("range-disable").click();
-  await expect(rangeThumb(page, "range", 0)).not.toHaveAttribute("aria-disabled");
 
   // Removing the dragged Thumb ends the drag without a commit.
   await preset(page, "price", "20,80");
@@ -2686,27 +2501,6 @@ test("SL30 replay: a grab of a Thumb and a press on a stack before hydration, dr
   await commits(page, "stacked", []);
   await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
   await expect(root(page, "stacked")).not.toHaveAttribute("data-dragging");
-});
-
-test("SL32: a commit's payload is read once for every subscriber: one that writes during the delivery leaves a later subscriber the payload it was emitted with", async ({
-  page,
-}, info) => {
-  await fixture(page, "slider", info);
-  await thumb(page, "reentrant").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(value(page, "reentrant")).toHaveText("42");
-  // The first subscriber, the template's handler, presses ArrowRight inside the commit of 41: the
-  // later subscriber, a State probe, gets the nested 42 first, then 41.
-  await commits(page, "reentrant", ["41", "42"]);
-  await stateCommits(page, "reentrant-probe", ["42/42/false", "41/42/false"]);
-
-  // The same for several thumbs: the later subscriber gets the nested array, then the one it was
-  // emitted with, no longer State's value().
-  await rangeThumb(page, "reentrant-range", 0).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(value(page, "reentrant-range")).toHaveText("22,80");
-  await commits(page, "reentrant-range", ["21,80", "22,80"]);
-  await stateCommits(page, "reentrant-range-probe", ["22,80/same", "21,80/copy"]);
 });
 
 test("SL33: a role the consumer binds on a single value's Thumb wins over Origami's static role, in server HTML and after hydration", async ({

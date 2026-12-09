@@ -41,8 +41,9 @@ export class OrigamiSliderMultipleState {
    * The root's `valueCommit` commits: the effective array once a user edit is finished, after
    * each key or replayed Track press that writes and when a pointer drag that wrote ends other
    * than by destruction; never for external writes. The array is the one State `value()` returns
-   * at that moment, read once for every subscriber. Completes when the root is destroyed, also
-   * during a delivery: once completion succeeds, no later subscriber receives that commit.
+   * at that moment, read once for every subscriber. Completes when the root is destroyed. A
+   * listener that destroys the root, replaces its Options or parts, writes its state or moves focus
+   * while it's still activating or dragging isn't supported.
    */
   readonly valueCommit: Observable<readonly number[]> = this.#model.commits.asObservable();
 }
