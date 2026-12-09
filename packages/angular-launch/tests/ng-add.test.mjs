@@ -170,6 +170,11 @@ describe("ng-add", () => {
     assert.match(printed, /`ng run app:build:check` in CI/);
     assert.match(printed, /angular-router#formatters-and-linters/);
     assert.match(printed, /re-running ng add won't/);
+    assert.match(printed, /template needs a <router-outlet \/>/);
+    assert.match(printed, /needs RouterOutlet \(from "@angular\/router"\) in its imports/);
+    assert.match(printed, /pnpm install --no-frozen-lockfile/);
+    assert.match(printed, /yarn install --no-immutable/);
+    assert.match(printed, /ng generate @angular\/core:standalone-migration/);
 
     // A second run on the app it set up changes nothing and installs nothing.
     const before = snapshot(result);
