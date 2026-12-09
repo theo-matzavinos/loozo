@@ -23,6 +23,8 @@ Install both packages:
 pnpm add @loozo/angular-launch @loozo/angular-router@0.2.2
 ```
 
+Or run `ng add @loozo/angular-launch`, which also declares the router and sets your application up (see [With `ng add`](#with-ng-add)).
+
 ## Versions
 
 From 1.0.0, releases follow [semantic versioning](https://semver.org) over the contract in [`SPEC.md`](SPEC.md): the entry points and their types, the builder names and options, the generated file names and what they export, and the behavior it specifies. Its [Stability](SPEC.md#stability) section lists what's public and what isn't. Before 1.0.0, releases are numbered `0.MINOR.PATCH`: a patch doesn't break the contract and a minor may.
@@ -67,6 +69,28 @@ A route sees its own namespaces and its ancestors'. App code, server code includ
 ## Setup
 
 The [todos example](../../examples/angular-launch/) is a complete app, and the snippets below are simplified from it. `db` and `sessions` stand for your own server-only modules: the example uses a test cookie instead of sessions, and its in-memory `db.todos.listForUser` also takes a test-only delay flag.
+
+### With `ng add`
+
+```sh
+ng add @angular/ssr          # unless the app already renders on the server
+ng add @loozo/angular-launch
+```
+
+`ng add` installs Launch and writes [step 3](#3-generate) into an Angular 22.3 application that renders on the server: it switches `build` and `serve` to Launch's builders and sets the generation options, with `tsconfig` set to your app tsconfig, adds the `check` configuration, adds the generated files to your app tsconfig's own `include`, and adds `**/*.generated.ts` to the workspace's `.prettierignore`. It also declares `@loozo/angular-router` at the version Launch pins in your `package.json`, in `devDependencies` if it's already there and in `dependencies` otherwise, and installs it. It converts an application the router's `ng add` set up, keeping its generation tsconfig, directories and `ci` configuration. Options you already set stay as they are, nothing under your source root is written, and running it again on an application it set up changes nothing. Name the application with `--project` when the workspace has more than one.
+
+It then prints the steps left to you, [1](#1-declare-the-context-on-the-root-route), [2](#2-declare-procedures-on-a-route) and [4](#4-wire-the-browser-and-server-apps) below, with your project's paths and its check command. If the router's install fails, run your package manager's install again: `ng add` has already declared it, so a second `ng add` installs nothing. An override that forces another router version can win over the declaration: pnpm's `overrides` and Yarn's `resolutions` install the forced version and report success, while npm's `overrides` fails the install with `EOVERRIDE` because it conflicts with the direct dependency. Keep any such override at Launch's pin, and check what installed with `npm ls @loozo/angular-router` or `pnpm why @loozo/angular-router`.
+
+It leaves an existing `**/*.generated.ts` line in `.prettierignore` where it is: if a later `!` line re-includes generated files, keep the ignore line after it.
+
+`ng add` refuses, naming the fix, when it can't set the application up safely; the CLI has installed Launch by then, and `ng add` itself has changed nothing. Fix what it names and run `ng add @loozo/angular-launch --project <name>` again, or follow step 3 by hand. It refuses what the router's [`ng add`](../angular-router/README.md#with-ng-add) refuses, with `check` in place of `ci` and Launch's builder options in place of the router's, except for the router's own `tsconfig.routes.json` checks and its refusal of a Launch app, and it also refuses when:
+
+- `build.options` lacks a `server` or `ssr.entry` path (run `ng add @angular/ssr` first; on the router's or Launch's builders, restore them or switch back to Angular's own builders for that, since Angular's SSR schematic doesn't recognize theirs), or its `outputMode` isn't `"server"`;
+- the build sets `autoDefineRoutes`, a router option Launch's builder doesn't take;
+- the workspace's `package.json` has no `name`;
+- `package.json` declares the router in both `dependencies` and `devDependencies`, in `optionalDependencies` (npm lets that override the exact pin), or in `peerDependencies` at another version than Launch pins.
+
+The router's README lists [the limits](../angular-router/README.md#with-ng-add) of the path checks the two share.
 
 ### 1. Declare the context on the root route
 
@@ -133,7 +157,7 @@ The `+authenticated` stage narrows `context.user` for every procedure at or belo
 
 ### 3. Generate
 
-Generation runs inside two Angular builders that replace your project's `build` and `serve` builders. Both run Angular's official builders (`@angular/build:application` and `@angular/build:dev-server`) after generating, so everything else about your build stays the same. Use them instead of the router's builders, which don't accept Launch files. In `angular.json`:
+Generation runs inside two Angular builders that replace your project's `build` and `serve` builders. Both run Angular's official builders (`@angular/build:application` and `@angular/build:dev-server`) after generating, so everything else about your build stays the same. Use them instead of the router's builders, which don't accept Launch files. [`ng add`](#with-ng-add) writes this step; by hand, in `angular.json`:
 
 ```json
 "build": {
@@ -193,6 +217,17 @@ export const serverConfig = mergeApplicationConfig(config, {
   providers: [provideServerRendering(withRoutes(rendering)), provideLaunchServer()],
 });
 ```
+
+Render pages on each request, so procedures run with the visitor's request:
+
+```ts
+// src/rendering.ts
+import { RenderMode, type ServerRoute } from "@angular/ssr";
+
+export const rendering: ServerRoute[] = [{ path: "**", renderMode: RenderMode.Server }];
+```
+
+`ng add @angular/ssr` writes these routes as `serverRoutes` in `src/app/app.routes.server.ts`, with a `"**"` route set to `RenderMode.Prerender`. Set `RenderMode.Server` on every server route that matches a page whose procedures read the request: a prerendered page runs its procedures once, at build time, and serves that result to every visitor. Changing the wildcard isn't enough when a route names the page itself: with `{ path: "", renderMode: RenderMode.Prerender }` in the list, the home page still prerenders. To prerender pages on purpose, see [Prerendering](#prerendering).
 
 Wrap the server bootstrap in `finishLaunchRendering`. If an RPC fails while Angular prerenders a page, this makes the build fail instead of producing a broken page (see [Prerendering](#prerendering)):
 
