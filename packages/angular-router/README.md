@@ -34,7 +34,7 @@ From 1.0.0, releases follow [semantic versioning](https://semver.org) over the c
 - A minor (1.0.x → 1.1.0) adds something without breaking the contract, such as an export, an option or a codec. A move to a new Angular minor is a minor too (see [Angular versions](#angular-versions)).
 - A major (1.x → 2.0.0) breaks the contract. A move to a new Angular major is a major too.
 - Error messages explain a failure; their wording may improve in any release. When and how something fails is part of the contract.
-- Generated files aren't part of the contract byte for byte, only their names, locations and what your code uses from them, so any release, a patch included, may change their contents, and a release supports only the generated files it writes itself. After upgrading, run `ng build` (or `ng serve`) once and commit the regenerated files; that run also replaces or deletes the files an earlier release generated, at the locations [SPEC §11](SPEC.md#ownership-and-filesystem-effects) lists. Until then, the CI check (`ng build --configuration ci`) fails on them, and `ng test`, `ng extract-i18n` and your editor read the old ones, which the new release doesn't support.
+- Generated files aren't part of the contract byte for byte, only their names, locations and what your code uses from them, so any release, a patch included, may change their contents, and a release supports only the generated files it writes itself. After upgrading, run `ng build` (or `ng serve`) once and commit the regenerated files; that run also replaces or deletes the files an earlier release generated, at the locations [SPEC §11](SPEC.md#ownership-and-filesystem-effects) lists. Until then, the CI check (`ng build --configuration ci`) fails on them, and `ng test`, `ng extract-i18n` and your editor read the old ones, which the new release doesn't support. A formatter or linter that reformats them fails the check too; see [Formatters and linters](#formatters-and-linters).
 - Type declarations (`.d.ts`) emitted from your route declarations can name the package's private types, so they aren't part of the contract either: routes are application code. Rebuild them with the router release you run.
 
 Each release's breaking changes, features and fixes are listed in its [GitHub release](https://github.com/theo-matzavinos/loozo/releases?q=angular-router&expanded=true).
@@ -79,7 +79,7 @@ ng serve                      # generate and watch, then the official dev server
 ng build --configuration ci   # check generated files without writing them, then build
 ```
 
-Commit the generated files along with your route declarations, and run the `ci` configuration in CI so drift fails the build.
+Commit the generated files along with your route declarations, and run the `ci` configuration in CI so drift fails the build. Leave them out of your formatter and linter (see [Formatters and linters](#formatters-and-linters)).
 
 ## Quick start
 
@@ -789,6 +789,28 @@ Generation reads your source without importing or running it. It validates every
 With `check: true`, the builder computes the same result but writes nothing. It fails if any generated file is changed, missing or stale, and the Angular build doesn't run.
 
 Generation checks route structure, not your whole program. Type errors elsewhere still show up in the Angular build itself.
+
+### Formatters and linters
+
+Leave generated files out of your formatter and linter, including any that run on commit. The check compares each file with what generation writes, accepting only a CRLF checkout of it, so reformatting one fails it; running `ng build` restores them, and the next commit reformats them again. The restore needs each file's ownership marker comment intact: generation refuses a file whose marker a tool changed, so delete that file and run `ng build` again. The two copies beside a route also keep its declaration's line numbers, empty lines included, which reformatting would shift.
+
+The pattern `**/*.generated.ts` matches every generated file. For Prettier, add it to `.prettierignore`:
+
+```text
+**/*.generated.ts
+```
+
+For ESLint, make it a global ignore, an entry of its own with no other keys, so no other entry of your configuration lints them:
+
+```js
+// eslint.config.js
+export default [
+  { ignores: ["**/*.generated.ts"] },
+  // your configuration
+];
+```
+
+A commit hook such as lint-staged passes staged files to these tools by name. Prettier skips the ones its ignore file lists; ESLint skips them too but warns about each, so add `--no-warn-ignored` where it runs with `--max-warnings=0`. Put the pattern where the hook's tools actually look: Prettier reads the ignore file its working directory and `--ignore-path` pick, and ESLint 10 lints each file with the configuration nearest to it, or the one `--config` names, so in a workspace with an app-level `eslint.config.js` the ignore goes there too. Other tools take the same pattern in their own ignore setting.
 
 ### Importing routes
 

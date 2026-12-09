@@ -369,6 +369,11 @@ export async function planOutputs(
 const regenerate =
   "Run ng build to update them and commit the result; this is expected after upgrading.";
 
+// A tool that rewrites generated files, such as a formatter in a commit hook, undoes every
+// regeneration, so changed files also name the exclusion (README "Formatters and linters").
+const rewritten =
+  'If a formatter or linter rewrote them, exclude **/*.generated.ts from it; see "Formatters and linters" in the @loozo/angular-router README.';
+
 // Returns the filesystem definitions it wrote, by path, with their bytes: none in check mode or
 // when stopped.
 export function publish(
@@ -389,13 +394,13 @@ export function publish(
       );
     }
 
-    for (const [kind, paths] of [
-      ["changed", plan.changed],
-      ["missing", plan.missing],
-      ["stale", plan.stale],
+    for (const [kind, paths, advice] of [
+      ["changed", plan.changed, `${regenerate}\n${rewritten}`],
+      ["missing", plan.missing, regenerate],
+      ["stale", plan.stale, regenerate],
     ] as const) {
       if (paths.length > 0) {
-        throw new Error(`Generated artifacts ${kind}:\n${paths.join("\n")}\n${regenerate}`);
+        throw new Error(`Generated artifacts ${kind}:\n${paths.join("\n")}\n${advice}`);
       }
     }
 
