@@ -550,6 +550,25 @@ describe("ng-add", () => {
         readJson(result, "angular.json").projects.foo.architect.build.builder,
         "@loozo/angular-router:application",
       );
+
+      // In a workspace named app, ../app/tsconfig.app.json is the root app's tsconfig.
+      const aliased = await runner.runExternalSchematic(
+        "@schematics/angular",
+        "application",
+        { name: "foo", skipTests: true },
+        await createWorkspace(runner),
+      );
+
+      editAngularJson(aliased, (projects) => {
+        projects.foo.architect.build.configurations.development.tsConfig =
+          "../app/tsconfig.app.json";
+      });
+      await assertRefuses(
+        runner,
+        aliased,
+        "app",
+        /"foo"'s build tsConfig \(\.\.\/app\/tsconfig\.app\.json\) isn't a workspace-relative path with forward slashes, so ng add can't tell whether it's tsconfig\.app\.json/,
+      );
     });
 
     test("a directory where ng add writes a file", async () => {

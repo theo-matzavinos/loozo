@@ -91,13 +91,11 @@ function mayBeWithin(parent: string, child: string): boolean {
 // `../app/src` can lead back to `src`, which the comparisons here can't see without the
 // workspace's own name.
 function workspacePath(owner: Owner, label: string, value: string, from = "."): string {
-  if (value.includes("\\") || posix.isAbsolute(value) || /^[A-Za-z]:/.test(value)) {
+  if (!isRelativePosix(value)) {
     refuse(owner, `${label} (${value}) must be a workspace-relative path with forward slashes.`);
   }
 
-  const path = posix.join(from, value);
-
-  if (path === ".." || path.startsWith("../")) {
+  if (!isComparable(value, from)) {
     refuse(
       owner,
       `${label} (${value}) leads outside the workspace; ng add compares paths inside it.`,
@@ -105,6 +103,17 @@ function workspacePath(owner: Owner, label: string, value: string, from = "."): 
   }
 
   return value;
+}
+
+function isRelativePosix(value: string): boolean {
+  return !value.includes("\\") && !posix.isAbsolute(value) && !/^[A-Za-z]:/.test(value);
+}
+
+/** Whether `value`, from `from`, is a relative POSIX path that stays inside the workspace. */
+function isComparable(value: string, from = "."): boolean {
+  const path = posix.join(from, value);
+
+  return isRelativePosix(value) && path !== ".." && !path.startsWith("../");
 }
 
 /** Whether a directory stands where setup would read or write a file. */
@@ -577,8 +586,20 @@ export function checkSharedAppTsconfig(
     const shares = all.some((options) => {
       const value = options?.["tsConfig"];
 
+      if (typeof value !== "string") {
+        return false;
+      }
+
+      // `../app/tsconfig.app.json` can name this app's file, so a spelling the comparison can't
+      // place refuses.
+      if (!isComparable(value)) {
+        refuse(
+          owner,
+          `"${other}"'s build tsConfig (${value}) isn't a workspace-relative path with forward slashes, so ng add can't tell whether it's ${layout.appTsconfig}, which it adds the generated files to. Spell it from the workspace root.`,
+        );
+      }
+
       return (
-        typeof value === "string" &&
         posix.normalize(value).toLowerCase() === posix.normalize(layout.appTsconfig).toLowerCase()
       );
     });
