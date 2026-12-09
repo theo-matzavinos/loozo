@@ -40,7 +40,7 @@
     "check": "vp check && pnpm run lint:oracles",
     "lint:oracles": "eslint -c eslint.oracle.config.mjs tests/*.oracle.test.ts _core/src",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.oracles.json --noEmit",
-    "test": "pnpm run test:root && pnpm run test:oracles && pnpm run test:locale-urls && pnpm run test:locale-table && pnpm run test:compose && pnpm run test:docs && pnpm run test:schema && pnpm run test:conditions && pnpm run test:generation && pnpm run test:serve && pnpm run test:serve-echoes && pnpm run test:serve-config && pnpm run snippets:check && pnpm run typecheck:consumers",
+    "test": "pnpm run test:root && pnpm run test:oracles && pnpm run test:locale-urls && pnpm run test:locale-table && pnpm run test:compose && pnpm run test:docs && pnpm run test:schema && pnpm run test:conditions && pnpm run test:generation && pnpm run test:serve && pnpm run test:serve-echoes && pnpm run test:serve-config && pnpm run test:ng-add && pnpm run snippets:check && pnpm run typecheck:consumers",
     "test:root": "node --test tests/root.test.mjs",
     "test:oracles": "vitest run --config vitest.oracle.config.ts",
     "test:locale-urls": "node --test tests/locale-urls.test.mjs",
@@ -53,6 +53,7 @@
     "test:serve": "node --test --experimental-test-module-mocks tests/serve.test.mjs",
     "test:serve-echoes": "node --test tests/serve-echoes.test.mjs",
     "test:serve-config": "node --test tests/serve-config.test.mjs",
+    "test:ng-add": "node --test tests/ng-add.test.mjs",
     "snippets:check": "node scripts/snippets.mjs && ngc -p snippets/tsconfig.app.json --noEmit",
     "snippets:generate": "node scripts/snippets.mjs --write",
     "example:build": "pnpm --dir ../../examples/angular-router run build",
@@ -71,6 +72,8 @@
   },
   "dependencies": {
     "@angular-devkit/architect": "0.2202.6",
+    "@angular-devkit/schematics": "~22.3.0",
+    "@schematics/angular": "~22.3.0",
     "chokidar": "5.0.0",
     "rxjs": "7.8.2",
     "tslib": "2.8.1",
@@ -113,5 +116,9 @@
       "optional": true
     }
   },
-  "builders": "./builders.json"
+  "builders": "./builders.json",
+  "ng-add": {
+    "save": "dependencies"
+  },
+  "schematics": "./node/schematics/collection.json"
 }

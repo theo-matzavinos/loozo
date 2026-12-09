@@ -8,7 +8,9 @@ export type JsonObject = NonNullable<Parameters<BuilderContext["scheduleBuilder"
 
 export const applicationBuilder = "@loozo/angular-router:application";
 
-function validateRouterOptions(value: JsonObject): asserts value is JsonObject & GenerationOptions {
+export function validateRouterOptions(
+  value: JsonObject,
+): asserts value is JsonObject & GenerationOptions {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Router options must be an object");
   }

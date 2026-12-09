@@ -459,6 +459,12 @@ importers:
       '@angular-devkit/architect':
         specifier: 0.2202.6
         version: 0.2202.6(chokidar@5.0.0)
+      '@angular-devkit/schematics':
+        specifier: ~22.3.0
+        version: 22.3.0(chokidar@5.0.0)
+      '@schematics/angular':
+        specifier: ~22.3.0
+        version: 22.3.0(chokidar@5.0.0)
       chokidar:
         specifier: 5.0.0
         version: 5.0.0
