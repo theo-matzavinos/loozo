@@ -23,7 +23,7 @@ export const contentFocusValue = "ɵorigami-menubar-content-focus";
  * aware), Home and End move focus between the triggers in DOM order, wrapping, skipping disabled
  * triggers that aren't focusable. Every user opening of one of its menus, by a click, a key, an
  * arrow or the mouse, first closes the bar's other open menus, so after a successful user opening
- * with no listener writing `open` its menu is the only one open. While a menu is open:
+ * its menu is the only one open. While a menu is open:
  *
  * - ArrowLeft, ArrowRight, Home and End on a trigger switch to the destination trigger's menu,
  *   opened without focusing an item; a focusable disabled destination takes focus and only closes
@@ -37,13 +37,11 @@ export const contentFocusValue = "ɵorigami-menubar-content-focus";
  *   trigger, without an item request; touch and pen switch by tapping.
  * - Enter and Space on a trigger whose menu is open focus its first item, as ArrowDown does.
  * - Tab and Shift+Tab on a trigger or in a menu attempt to close every menu of the bar and move on
- *   from the trigger's place in the page; a close listener that reopens its menu keeps it open,
- *   and a tabbable element authored inside a menu's Content can take that Tab (give it
- *   `tabindex="-1"`).
+ *   from the trigger's place in the page. A tabbable element authored inside a menu's Content can
+ *   take that Tab (give it `tabindex="-1"`).
  *
- * An `openChange` listener of a closing menu decides the outcome: one that moves focus elsewhere
- * cancels the switch, leaving the menus not yet closed open, and one that keeps or reopens its menu
- * refuses it. A click on the trigger of the open menu closes it, unless a Popover inside it vetoes
+ * A listener that destroys a menu, replaces its Options or parts, writes its state or moves focus
+ * while it's still opening, closing, activating or dragging isn't supported. A click on the trigger of the open menu closes it, unless a Popover inside it vetoes
  * dismissal, as on `ogMenuTrigger`; a switch closes it regardless. `open` writes on a Menu's model
  * or replaced Options are authoritative: the bar closes other menus only for a user's opening or a
  * Tab, and any open menu can still close on its own, as on an outside press. The

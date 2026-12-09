@@ -1,9 +1,7 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectorRef,
   Component,
   Directive,
-  ElementRef,
   PLATFORM_ID,
   computed,
   forwardRef,
@@ -29,49 +27,8 @@ import {
   OrigamiPopoverTrigger,
 } from "@loozo/origami-ui/popover";
 
-/**
- * What a File `openChange` listener does when File closes, set by the browser test before the
- * gesture: nothing, focus the outside field, disable Edit, click Edit and then write Edit's `open`
- * false, click View, close and reopen View, write View open, remove View's Menu or only its
- * trigger, remove File's Menu or only its trigger, move focus to the outside field and back to
- * Edit's trigger, or reopen File itself. Removals render at once.
- */
-export type MenubarScenario =
-  | "none"
-  | "focus-outside"
-  | "disable-edit"
-  | "click-edit-close-edit"
-  | "click-view"
-  | "reopen-view"
-  | "write-view"
-  | "remove-view"
-  | "remove-view-trigger"
-  | "remove-file"
-  | "remove-file-trigger"
-  | "bounce-focus"
-  | "write-edit"
-  | "blur-edit"
-  | "reopen-file";
-
 /** The hooks the browser tests drive, on `window.menubarFixture`. */
 export interface MenubarHooks {
-  scenario: MenubarScenario;
-  /** Export's close listener reopens Export once. */
-  reopenExport: boolean;
-  /** Export's close listener focuses the outside field once. */
-  exportFocusOutside: boolean;
-  /** Export's close listener focuses Edit's Paste item once. */
-  exportFocusPaste: boolean;
-  /** Edit's trigger moves its next focus to the outside field, once. */
-  redirectEditFocus: boolean;
-  /** Edit's trigger writes View open on its next focus, once, without moving focus. */
-  writeViewOnEditFocus: boolean;
-  /** Edit's trigger moves its next focus to the outside field and back to itself, once. */
-  bounceEditFocus: boolean;
-  /** Edit's trigger writes Edit's own `open` true on its next focus, once, without moving focus. */
-  writeEditOnEditFocus: boolean;
-  /** Edit's trigger blurs on its next focus, once, leaving focus on the page. */
-  blurEditFocus: boolean;
   /** Every Menu `open` write the listeners saw, as `name:open`, in order. */
   readonly writes: string[];
   /** Every click a trigger's own `(click)` listener saw, by trigger name. */
@@ -86,10 +43,6 @@ export interface MenubarHooks {
   }): void;
   bar(state: { dir?: string; shifted?: boolean }): void;
   reorder(): void;
-  /** Puts every removed Menu and trigger back. */
-  restore(): void;
-  /** View's requested `open`, its replaced Options' signal. */
-  viewOpen(): boolean;
 }
 
 declare global {
@@ -203,44 +156,38 @@ export class ExistingTrigger implements OrigamiMenuTriggerOptions {
       Attach Menubar
     </button>
     <output data-testid="fixture-attached">{{ attached() }}</output>
-    <input data-testid="outside" aria-label="Outside" />
     <button type="button" data-testid="before">Before</button>
     <div
       ogMenubar
-      #bar
       aria-label="Editor"
       data-testid="editor"
       class="bar"
       [class.shifted]="shifted()"
       [attr.dir]="barDir()"
     >
-      @if (filePresent()) {
-        <div ogMenu #fileMenu="ogMenu" (openChange)="fileChanged($event)">
-          @if (fileTriggerPresent()) {
-            <button ogMenubarTrigger data-testid="file-trigger">File</button>
-          }
-          <div ogMenuContent class="menu" data-testid="file-content">
-            <button ogMenuItem data-testid="file-new">New</button>
-            <div ogMenuSub #exportSub="ogMenuSub" (openChange)="exportChanged($event)">
-              <button ogMenuSubTrigger data-testid="export-trigger">Export</button>
-              <div ogMenuContent class="menu" data-testid="export-content">
-                <div ogMenuSub (openChange)="record('format', $event)">
-                  <button ogMenuSubTrigger data-testid="format-trigger">Format</button>
-                  <div ogMenuContent class="menu" data-testid="format-content">
-                    <button ogMenuItem data-testid="format-pdf">PDF</button>
-                  </div>
+      <div ogMenu #fileMenu="ogMenu" (openChange)="record('file', $event)">
+        <button ogMenubarTrigger data-testid="file-trigger">File</button>
+        <div ogMenuContent class="menu" data-testid="file-content">
+          <button ogMenuItem data-testid="file-new">New</button>
+          <div ogMenuSub (openChange)="record('export', $event)">
+            <button ogMenuSubTrigger data-testid="export-trigger">Export</button>
+            <div ogMenuContent class="menu" data-testid="export-content">
+              <div ogMenuSub (openChange)="record('format', $event)">
+                <button ogMenuSubTrigger data-testid="format-trigger">Format</button>
+                <div ogMenuContent class="menu" data-testid="format-content">
+                  <button ogMenuItem data-testid="format-pdf">PDF</button>
                 </div>
               </div>
             </div>
-            <div ogMenuSub disabled>
-              <button ogMenuSubTrigger data-testid="recent-trigger">Recent</button>
-              <div ogMenuContent class="menu" data-testid="recent-content">
-                <button ogMenuItem>Draft</button>
-              </div>
+          </div>
+          <div ogMenuSub disabled>
+            <button ogMenuSubTrigger data-testid="recent-trigger">Recent</button>
+            <div ogMenuContent class="menu" data-testid="recent-content">
+              <button ogMenuItem>Draft</button>
             </div>
           </div>
         </div>
-      }
+      </div>
       <div
         ogMenu
         #editMenu="ogMenu"
@@ -252,7 +199,6 @@ export class ExistingTrigger implements OrigamiMenuTriggerOptions {
           data-testid="edit-trigger"
           [hidden]="editHidden()"
           [attr.dir]="editDir()"
-          (focus)="editFocused()"
           (click)="clicked('edit')"
         >
           Edit
@@ -273,16 +219,12 @@ export class ExistingTrigger implements OrigamiMenuTriggerOptions {
           </div>
         </div>
       </div>
-      @if (viewPresent()) {
-        <div viewMenu>
-          @if (viewTriggerPresent()) {
-            <button ogMenubarTrigger data-testid="view-trigger">View</button>
-          }
-          <div ogMenuContent class="menu" data-testid="view-content">
-            <button ogMenuItem data-testid="view-zoom">Zoom</button>
-          </div>
+      <div viewMenu>
+        <button ogMenubarTrigger data-testid="view-trigger">View</button>
+        <div ogMenuContent class="menu" data-testid="view-content">
+          <button ogMenuItem data-testid="view-zoom">Zoom</button>
         </div>
-      }
+      </div>
     </div>
     <button type="button" data-testid="after">After</button>
 
@@ -406,26 +348,10 @@ export class MenubarFixture {
   readonly viewOpen: WritableSignal<boolean> = recorded(signal(false), (open) => {
     this.record("view", open);
   });
-  readonly filePresent = signal(true);
-  readonly fileTriggerPresent = signal(true);
-  readonly viewPresent = signal(true);
-  readonly viewTriggerPresent = signal(true);
-  readonly #changes = inject(ChangeDetectorRef);
   readonly order = signal(["alpha", "beta", "gamma"]);
   private readonly fileMenu = viewChild<OrigamiMenu>("fileMenu");
   private readonly editMenu = viewChild.required<OrigamiMenu>("editMenu");
-  private readonly exportSub = viewChild.required<OrigamiMenuSub>("exportSub");
-  private readonly bar = viewChild.required("bar", { read: ElementRef });
   readonly #hooks: MenubarHooks = {
-    scenario: "none",
-    reopenExport: false,
-    exportFocusOutside: false,
-    exportFocusPaste: false,
-    redirectEditFocus: false,
-    writeViewOnEditFocus: false,
-    bounceEditFocus: false,
-    writeEditOnEditFocus: false,
-    blurEditFocus: false,
     writes: [],
     clicks: [],
     write: (menu, open) => {
@@ -476,13 +402,6 @@ export class MenubarFixture {
     reorder: () => {
       this.order.update((order) => [...order].reverse());
     },
-    restore: () => {
-      this.filePresent.set(true);
-      this.fileTriggerPresent.set(true);
-      this.viewPresent.set(true);
-      this.viewTriggerPresent.set(true);
-    },
-    viewOpen: () => this.viewOpen(),
   };
 
   constructor() {
@@ -497,110 +416,5 @@ export class MenubarFixture {
 
   protected clicked(name: string): void {
     this.#hooks.clicks.push(name);
-  }
-
-  protected fileChanged(open: boolean): void {
-    this.record("file", open);
-
-    if (open) {
-      return;
-    }
-
-    const element: HTMLElement = this.bar().nativeElement;
-    const scenario = this.#hooks.scenario;
-
-    if (scenario === "focus-outside") {
-      element.ownerDocument.querySelector<HTMLElement>("[data-testid='outside']")?.focus();
-    } else if (scenario === "disable-edit") {
-      this.editDisabled.set(true);
-    } else if (scenario === "click-edit-close-edit") {
-      element.querySelector<HTMLElement>("[data-testid='edit-trigger']")?.click();
-      this.editMenu().open.set(false);
-    } else if (scenario === "click-view") {
-      element.querySelector<HTMLElement>("[data-testid='view-trigger']")?.click();
-    } else if (scenario === "reopen-view") {
-      this.viewOpen.set(false);
-      this.viewOpen.set(true);
-    } else if (scenario === "write-view") {
-      this.viewOpen.set(true);
-    } else if (scenario === "remove-view") {
-      this.viewPresent.set(false);
-      this.#changes.detectChanges();
-    } else if (scenario === "remove-view-trigger") {
-      this.viewTriggerPresent.set(false);
-      this.#changes.detectChanges();
-    } else if (scenario === "remove-file") {
-      this.filePresent.set(false);
-      this.#changes.detectChanges();
-    } else if (scenario === "remove-file-trigger") {
-      this.fileTriggerPresent.set(false);
-      this.#changes.detectChanges();
-    } else if (scenario === "bounce-focus") {
-      element.ownerDocument.querySelector<HTMLElement>("[data-testid='outside']")?.focus();
-      element.querySelector<HTMLElement>("[data-testid='edit-trigger']")?.focus();
-    } else if (scenario === "blur-edit") {
-      element.querySelector<HTMLElement>("[data-testid='edit-trigger']")?.blur();
-    } else if (scenario === "write-edit") {
-      this.editMenu().open.set(true);
-    } else if (scenario === "reopen-file") {
-      this.fileMenu()?.open.set(true);
-    }
-  }
-
-  protected exportChanged(open: boolean): void {
-    this.record("export", open);
-
-    if (!open && this.#hooks.exportFocusPaste) {
-      this.#hooks.exportFocusPaste = false;
-      this.bar().nativeElement.ownerDocument.querySelector("[data-testid='edit-paste']")?.focus();
-    }
-
-    if (!open && this.#hooks.exportFocusOutside) {
-      this.#hooks.exportFocusOutside = false;
-      this.bar().nativeElement.ownerDocument.querySelector("[data-testid='outside']")?.focus();
-    }
-
-    if (!open && this.#hooks.reopenExport) {
-      this.#hooks.reopenExport = false;
-      this.exportSub().open.set(true);
-    }
-  }
-
-  protected editFocused(): void {
-    if (this.#hooks.writeEditOnEditFocus) {
-      this.#hooks.writeEditOnEditFocus = false;
-      this.editMenu().open.set(true);
-    }
-
-    if (this.#hooks.blurEditFocus) {
-      this.#hooks.blurEditFocus = false;
-
-      const trigger: HTMLElement | null = this.bar().nativeElement.querySelector(
-        "[data-testid='edit-trigger']",
-      );
-
-      trigger?.blur();
-    }
-
-    if (this.#hooks.bounceEditFocus) {
-      this.#hooks.bounceEditFocus = false;
-
-      const document: Document = this.bar().nativeElement.ownerDocument;
-
-      document.querySelector<HTMLElement>("[data-testid='outside']")?.focus();
-      document.querySelector<HTMLElement>("[data-testid='edit-trigger']")?.focus();
-    }
-
-    if (this.#hooks.writeViewOnEditFocus) {
-      this.#hooks.writeViewOnEditFocus = false;
-      this.viewOpen.set(true);
-    }
-
-    if (!this.#hooks.redirectEditFocus) {
-      return;
-    }
-
-    this.#hooks.redirectEditFocus = false;
-    this.bar().nativeElement.ownerDocument.querySelector("[data-testid='outside']")?.focus();
   }
 }

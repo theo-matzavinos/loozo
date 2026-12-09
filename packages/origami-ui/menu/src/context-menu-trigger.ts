@@ -174,9 +174,11 @@ function keyboardPoint(element: Element): ɵOrigamiFloatingPoint {
  * starting point, so focus moves on from its place; an outside click or right-click leaves focus
  * where it went; a close you write returns focus to it only by Popover's script-close rules. An invocation while Content is still
  * shown closes the menu and opens it at the new point once the exit has ended, keeping that
- * element; the newest gesture wins, a press or key elsewhere or another area's gesture cancels it,
- * and a close an `openChange` listener refuses leaves nothing waiting. Before the first invocation
- * an `open` write presents nothing; after a close, an `open` write reopens it at the last point.
+ * element; the newest gesture wins, and a press or key elsewhere or another area's gesture cancels
+ * it. Before the first invocation an `open` write presents nothing; after a close, an `open` write
+ * reopens it at the last point. A listener that destroys the menu, replaces its Options or parts,
+ * writes its state or moves focus while it's still opening, closing, activating or dragging isn't
+ * supported.
  *
  * The innermost enabled area takes each gesture, so an `ogMenu` with its own area inside another
  * area is an independent menu, and a right-click inside any Menu Content in the area belongs to

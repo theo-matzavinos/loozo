@@ -55,7 +55,7 @@ function increment(value: number): number {
             #move="ogMenuSub"
             data-testid="move-sub"
             [(open)]="moveOpen"
-            (openChange)="changed('move', $event); keep($event, move)"
+            (openChange)="changed('move', $event)"
           >
             <button ogMenuSubTrigger #moveTrigger="ogMenuSubTrigger" data-testid="edit-move">
               Move to
@@ -155,9 +155,6 @@ function increment(value: number): number {
       </button>
       <button type="button" data-testid="share-open" (click)="shareOpen.set(true)">
         Open Share
-      </button>
-      <button type="button" data-testid="arm-keep-move" (click)="keepMove = true">
-        Reopen Move to when it next closes
       </button>
     </section>
 
@@ -826,9 +823,6 @@ export class MenuSubmenu {
     this.longLeft.set(document.documentElement.clientWidth - 160);
   }
 
-  /** Whether Move to's next close is undone by its `openChange` listener. */
-  protected keepMove = false;
-
   readonly formatOpen = signal(false);
 
   readonly filesOpen = signal(false);
@@ -886,16 +880,6 @@ export class MenuSubmenu {
     for (const sub of subs) {
       sub.open.set(true);
     }
-  }
-
-  /** Move to's `openChange`: once armed, a close reopens it through its model, inside the write. */
-  protected keep(open: boolean, move: OrigamiMenuSub): void {
-    if (open || !this.keepMove) {
-      return;
-    }
-
-    this.keepMove = false;
-    move.open.set(true);
   }
 
   /** Mounts Late with its `open` already true. */

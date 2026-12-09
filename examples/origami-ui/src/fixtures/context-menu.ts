@@ -50,13 +50,6 @@ export interface ContextMenuHooks {
   readonly selectFocus: string[];
   /** The canvas menu's requested `open` at each `select`. */
   readonly selectOpen: boolean[];
-  /**
-   * Runs once, inside the canvas menu's next `openChange(false)`: a close listener's reentrant
-   * gesture or write.
-   */
-  onCanvasClose: (() => void) | null;
-  /** While true, every canvas `openChange(false)` writes the menu's own `open` model back to true. */
-  refuseCanvasClose: boolean;
   /** Writes the canvas menu's own `open` model, in force at once. */
   canvasWrite(open: boolean): void;
   /** Writes the other area's menu's own `open` model, in force at once. */
@@ -154,7 +147,7 @@ const suggestions: OrigamiQueryAnalysis = {
       ogMenu
       #canvasMenu="ogMenu"
       [open]="canvasOpen()"
-      (openChange)="canvasOpen.set($event); record('canvas', $event); canvasChanged($event)"
+      (openChange)="canvasOpen.set($event); record('canvas', $event)"
       [disabled]="canvasDisabled()"
     >
       <div
@@ -549,8 +542,6 @@ export class ContextMenuFixture {
     log: [],
     selectFocus: [],
     selectOpen: [],
-    onCanvasClose: null,
-    refuseCanvasClose: false,
     clicks: [],
     canvas: (state) => {
       if (state.open !== undefined) {
@@ -645,22 +636,6 @@ export class ContextMenuFixture {
 
   protected record(name: string, open: boolean): void {
     this.#hooks.log.push(`${name}:${open}`);
-  }
-
-  /** The canvas menu's `openChange`: a close runs the armed listener, or is refused. */
-  protected canvasChanged(open: boolean): void {
-    if (open) {
-      return;
-    }
-
-    const listener = this.#hooks.onCanvasClose;
-
-    this.#hooks.onCanvasClose = null;
-    listener?.();
-
-    if (this.#hooks.refuseCanvasClose) {
-      this.canvasMenu().open.set(true);
-    }
   }
 
   protected clicked(name: string): void {

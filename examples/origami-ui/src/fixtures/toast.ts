@@ -12,7 +12,6 @@ import {
 } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { Router } from "@angular/router";
-import { ToastLifetime } from "./toast-lifetime.js";
 import {
   OrigamiToast,
   OrigamiToastClose,
@@ -194,7 +193,6 @@ export class ToastCaller {
     FactoryClose,
     ExistingClose,
     ToastCaller,
-    ToastLifetime,
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
@@ -455,7 +453,6 @@ export class ToastCaller {
       <button type="button" data-testid="deferred-hydrate" (click)="deferredHydrated.set(true)">
         Hydrate the deferred region
       </button>
-      <acceptance-toast-lifetime />
 
       @defer (hydrate when deferredHydrated()) {
         <section

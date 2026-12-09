@@ -25,8 +25,9 @@ export abstract class OrigamiMenuOptions {
    * activating an item, Escape, Tab and an outside click write it. External writes remain
    * authoritative; a menu opened by a write moves no focus. An opening that hasn't focused its item
    * yet is cancelled by a write after it, even a close and a reopen before the menu renders, by
-   * focus moving elsewhere and by the menu's destruction. An `openChange` listener that closes and
-   * reopens the menu inside the opening's own write keeps it.
+   * focus moving elsewhere and by the menu's destruction. A listener that destroys the menu,
+   * replaces its Options or parts, writes its state or moves focus while it's still opening,
+   * closing, activating or dragging isn't supported.
    */
   abstract readonly open: WritableSignal<boolean>;
   /**
