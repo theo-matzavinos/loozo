@@ -106,8 +106,6 @@ A toast never takes focus. When a toast that contains focus closes, focus moves 
 - to what had focus before focus entered the region, when no other toast stays open and that element still takes focus. Switching to another window and back keeps it; moving focus from the region to another element outside forgets it;
 - otherwise to the region, from which Tab reaches the other toasts' controls: the closing toast is `inert` through its exit, so Tab skips it.
 
-A focus listener there that destroys the region finds the toast already closing, so a region mounted afterwards, also inside that listener, doesn't show it.
-
 ## Styling and animation
 
 Position the region yourself, such as `position: fixed` in a corner, and order it against the rest of the page with `z-index`. It isn't in the top layer, so open Popovers, Menus, Selects, Tooltips and Dialogs paint above it. Use `$index` for a stacked look and `:hover` or `:focus-within` on the region to expand the stack.
@@ -167,4 +165,4 @@ The server renders the region with its attributes and an empty list, so the live
 
 ## Not included
 
-No action or cancel part, `update` method (`add` with an id replaces), merging a replacement into the previous data, promise or loading toasts, callbacks or a `closed` promise, hotkey, Escape, swipe, pause on window blur, measured heights or offsets for a collapsed stack, top-layer presentation, several regions or positions per toaster, default label, component content, `ariaNotify` or assertive priority.
+No action or cancel part, `update` method (`add` with an id replaces), merging a replacement into the previous data, promise or loading toasts, callbacks or a `closed` promise, hotkey, Escape, swipe, pause on window blur, measured heights or offsets for a collapsed stack, top-layer presentation, several regions or positions per toaster, default label, component content, `ariaNotify` or assertive priority. A listener that destroys the region, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.

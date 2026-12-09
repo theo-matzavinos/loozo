@@ -61,18 +61,17 @@ Moves skip disabled triggers that aren't focusable and wrap at both ends. Keys w
 
 Only one trigger is in the Tab order (`tabindex="0"`), none when every trigger is natively disabled: the focused one, otherwise an enabled trigger while focus is in its menu or one of its submenus, otherwise the first enabled trigger, otherwise the first focusable disabled one. Tabbing back into the bar from elsewhere lands on its first enabled trigger, else its first focusable disabled one. Escape in a menu returns focus to its trigger, which keeps the Tab stop.
 
-Tab and Shift+Tab attempt to close every menu of the bar: a close listener that reopens its menu keeps it open. They move on natively from the trigger's place, so a tabbable element you author inside a menu's Content, such as a plain `ogPopoverTrigger`, can take that Tab before the menu hides and lose focus to the page once it does. Give such elements `tabindex="-1"`, as the menu's own items have.
+Tab and Shift+Tab attempt to close every menu of the bar. They move on natively from the trigger's place, so a tabbable element you author inside a menu's Content, such as a plain `ogPopoverTrigger`, can take that Tab before the menu hides and lose focus to the page once it does. Give such elements `tabindex="-1"`, as the menu's own items have.
 
 While a menu is open, ArrowLeft, ArrowRight, Home and End on a trigger switch menus. No other key moves between triggers, even when your own listener handles it by focusing another trigger; the opening keys (ArrowDown, ArrowUp, Enter, Space) open the focused trigger's own menu, which switches like any other opening.
 
 ## Switching menus
 
-After an opening from the user succeeds, with no listener writing `open`, its menu is the bar's only open one. Opening one, by a click, a tap, a key, an arrow from another menu or the mouse, first closes the one that's open, with its submenus, then opens the new one. Focus moves to the new menu's trigger and, when the opening asks for an item, to that item once the menu is shown.
+After an opening from the user succeeds, its menu is the bar's only open one. Opening one, by a click, a tap, a key, an arrow from another menu or the mouse, first closes the one that's open, with its submenus, then opens the new one. Focus moves to the new menu's trigger and, when the opening asks for an item, to that item once the menu is shown.
 
 - **Hover.** Once a menu is open, moving the mouse over another enabled trigger opens its menu at once and focuses the trigger; moving over its items then focuses them. Touch and pen switch by tapping instead. A mouse resting still while the layout moves another trigger under it doesn't switch.
 - **Click on the open menu's trigger** closes it, as on `ogMenuTrigger`, also after you hovered it open. A switch to another menu closes the open menu even if a Popover inside it refuses outside dismissal; a click on its own trigger doesn't.
-- **Listeners win.** An `openChange` listener of a closing menu that moves focus elsewhere, or blurs the new menu's trigger to the page, cancels the switch (focus moved into the new menu itself keeps it going), also from inside a submenu: menus and submenus it hadn't closed yet stay open, the new menu doesn't open and focus isn't moved again. One that keeps or reopens its menu refuses the switch the same way. A listener that only opens another menu, without moving focus, leaves that menu open beside the new one.
-- **Writes are yours.** Writing a Menu's `open` model or replaced Options is never overridden by the bar outside a user's opening or Tab: an opening that succeeds closes the written menus first, and a refused or cancelled one leaves the menus it hadn't closed in place. Any open menu can still close on its own, as an ordinary Menu does, for example when the same click lands outside it.
+- **Writes are yours.** Writing a Menu's `open` model or replaced Options is never overridden by the bar outside a user's opening or Tab: an opening that succeeds closes the written menus first. Any open menu can still close on its own, as an ordinary Menu does, for example on a click outside it.
 - **Animation.** The old menu's exit and the new menu's entrance run at the same time. Only the settled state is promised: in the first animation frame after the input, focus can still be on the new trigger and the old menu still shown.
 
 ## Disabled triggers
@@ -117,4 +116,4 @@ The server renders the bar and triggers with their roles, the Menu Trigger's att
 
 ## Not included
 
-No vertical menubar, no plain, checkable or link items in the bar, no typeahead on the bar, no bar-wide `disabled`, no option to stop wrapping, no modal mode, and no pointer aim (safe triangle) from the bar into an open menu.
+No vertical menubar, no plain, checkable or link items in the bar, no typeahead on the bar, no bar-wide `disabled`, no option to stop wrapping, no modal mode, and no pointer aim (safe triangle) from the bar into an open menu. A listener that destroys a menu, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.

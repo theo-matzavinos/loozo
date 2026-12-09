@@ -1,15 +1,4 @@
-import {
-  Component,
-  DOCUMENT,
-  Directive,
-  Service,
-  TemplateRef,
-  ViewContainerRef,
-  afterNextRender,
-  inject,
-  signal,
-  viewChild,
-} from "@angular/core";
+import { Component, DOCUMENT, Directive, inject, signal } from "@angular/core";
 import type { WritableSignal } from "@angular/core";
 import {
   OrigamiMenu,
@@ -19,26 +8,9 @@ import {
   OrigamiMenuTrigger,
 } from "@loozo/origami-ui/menu";
 
-// Menu cases MN9–MN13, MN15 and MN22: openings that haven't reached their item yet, a menu disabled
-// while open, a menu destroyed by a focus handler, a close and reopen written before render, also by
-// an `openChange` listener inside the opening, an item's focus handler moving focus elsewhere, an
-// item that refuses focus and an `openChange` listener moving focus out of an opening.
+// Menu cases MN9, MN10, MN12 and MN15: openings that haven't reached their item yet, a menu disabled
+// while open, a close and reopen written before render and an item that refuses focus.
 // Controls the tests click by script are buttons.
-
-/** The consumer's writable Options, shared by every generation of the Teardown menu. */
-@Service({ autoProvided: false })
-export class MenuTeardownSettings {
-  readonly open = signal(false);
-  readonly disabled = signal(false);
-}
-
-/** A consumer root composing `ogMenu` and replacing its Options with the shared settings. */
-@Directive({
-  selector: "[teardownMenu]",
-  hostDirectives: [OrigamiMenu],
-  providers: [OrigamiMenuOptions.provideFactory(() => inject(MenuTeardownSettings))],
-})
-export class TeardownMenu {}
 
 /** A consumer root composing `ogMenu` with its own writable Options, which it exposes. */
 @Directive({
@@ -55,15 +27,7 @@ export class ReplacedMenu {
 
 @Component({
   selector: "acceptance-menu-lifecycle",
-  imports: [
-    OrigamiMenu,
-    OrigamiMenuTrigger,
-    OrigamiMenuContent,
-    OrigamiMenuItem,
-    TeardownMenu,
-    ReplacedMenu,
-  ],
-  providers: [MenuTeardownSettings],
+  imports: [OrigamiMenu, OrigamiMenuTrigger, OrigamiMenuContent, OrigamiMenuItem, ReplacedMenu],
   template: `
     <section>
       <h2>Mounting</h2>
@@ -118,82 +82,6 @@ export class ReplacedMenu {
         (click)="reopen(replaced.options.open, replacedContent)"
       >
         Close, reopen and mount Content
-      </button>
-    </section>
-
-    <section>
-      <h2>Restarting</h2>
-      <div ogMenu #restartingMenu="ogMenu" (openChange)="restart($event, restartingMenu)">
-        <button ogMenuTrigger data-testid="restarting-trigger">Restarting</button>
-        @if (restartingContent()) {
-          <div ogMenuContent data-testid="restarting-content" class="menu">
-            <button ogMenuItem data-testid="restarting-first">First</button>
-            <button ogMenuItem data-testid="restarting-last">Last</button>
-          </div>
-        }
-      </div>
-      <output data-testid="restarting-open">{{ restartingMenu.open() }}</output>
-      <button type="button" data-testid="arm-restarting" (click)="restartOnce = true">
-        Close and reopen on the next opening
-      </button>
-      <button type="button" data-testid="close-restarting" (click)="restartingMenu.open.set(false)">
-        Close
-      </button>
-      <button
-        type="button"
-        data-testid="toggle-restarting-content"
-        (click)="restartingContent.set(!restartingContent())"
-      >
-        Mount or remove Content
-      </button>
-    </section>
-
-    <section>
-      <h2>Redirect</h2>
-      <div ogMenu>
-        <button ogMenuTrigger data-testid="redirect-trigger">Redirect</button>
-        <div ogMenuContent data-testid="redirect-content" class="menu">
-          <button ogMenuItem data-testid="redirect-first" (focus)="redirectTarget.focus()">
-            First
-          </button>
-          <button ogMenuItem data-testid="redirect-second">Second</button>
-        </div>
-      </div>
-      <button #redirectTarget type="button" data-testid="redirect-elsewhere">Elsewhere</button>
-    </section>
-
-    <section>
-      <h2>Departing</h2>
-      <div ogMenu [open]="departingOpen()" (openChange)="depart($event, departingElsewhere)">
-        <button ogMenuTrigger data-testid="departing-trigger">Departing</button>
-        @if (departingContent()) {
-          <div ogMenuContent data-testid="departing-content" class="menu">
-            @if (departingItems()) {
-              <button ogMenuItem data-testid="departing-first">First</button>
-              <button ogMenuItem data-testid="departing-last">Last</button>
-            }
-          </div>
-        }
-      </div>
-      <button #departingElsewhere type="button" data-testid="departing-elsewhere">
-        Elsewhere
-      </button>
-      <button type="button" data-testid="close-departing" (click)="departingOpen.set(false)">
-        Close
-      </button>
-      <button
-        type="button"
-        data-testid="toggle-departing-content"
-        (click)="departingContent.set(!departingContent())"
-      >
-        Mount or remove Content
-      </button>
-      <button
-        type="button"
-        data-testid="toggle-departing-items"
-        (click)="departingItems.set(!departingItems())"
-      >
-        Mount or remove the items
       </button>
     </section>
 
@@ -267,35 +155,6 @@ export class ReplacedMenu {
       </button>
     </section>
 
-    <section>
-      <h2>Teardown</h2>
-      <ng-container #teardownOutlet />
-      <ng-template #teardownGeneration let-generation>
-        <div teardownMenu>
-          <button
-            ogMenuTrigger
-            [attr.data-testid]="'teardown-trigger-' + generation"
-            (focus)="replaceOnFocus()"
-          >
-            Teardown {{ generation }}
-          </button>
-          <div ogMenuContent class="menu" [attr.data-testid]="'teardown-content-' + generation">
-            <button
-              ogMenuItem
-              [attr.data-testid]="'teardown-item-' + generation"
-              (select)="record('teardown-' + generation)"
-            >
-              Item
-            </button>
-          </div>
-        </div>
-      </ng-template>
-      <output data-testid="teardown-open">{{ teardown.open() }}</output>
-      <button type="button" data-testid="arm-teardown" (click)="armed = true">
-        Replace the menu when its Trigger is next focused
-      </button>
-    </section>
-
     <output data-testid="lifecycle-selected">{{ selections().join(",") }}</output>
   `,
   styles: `
@@ -320,10 +179,6 @@ export class MenuLifecycle {
   readonly mountingOpen = signal(false);
   readonly mountingContent = signal(false);
   readonly replacedContent = signal(false);
-  readonly restartingContent = signal(false);
-  readonly departingOpen = signal(false);
-  readonly departingContent = signal(true);
-  readonly departingItems = signal(true);
   readonly lateItems = signal(false);
   readonly elsewhere = signal(true);
   readonly refusedOpen = signal(false);
@@ -331,23 +186,10 @@ export class MenuLifecycle {
   readonly disablingOpen = signal(false);
   readonly disablingRoot = signal(false);
   readonly disablingTrigger = signal(false);
-  readonly teardown = inject(MenuTeardownSettings);
   /** `name@testid`: each activated item and what was focused while its `(select)` ran. */
   readonly selections = signal<readonly string[]>([]);
-  /** Whether the Teardown Trigger's next focus replaces the menu. */
-  protected armed = false;
-  /** Whether Restarting's next opening is closed and reopened by its `openChange` listener. */
-  protected restartOnce = false;
 
   readonly #document = inject(DOCUMENT);
-  private readonly outlet = viewChild.required("teardownOutlet", { read: ViewContainerRef });
-  private readonly generation =
-    viewChild.required<TemplateRef<{ $implicit: number }>>("teardownGeneration");
-  #generations = 0;
-
-  constructor() {
-    afterNextRender(() => this.#mount());
-  }
 
   /** Writes the effective `open` false and then true and mounts Content, all before any render. */
   protected reopen(open: WritableSignal<boolean>, content: WritableSignal<boolean>): void {
@@ -369,51 +211,9 @@ export class MenuLifecycle {
     content.set(true);
   }
 
-  /**
-   * Restarting's `openChange`: once armed, an opening closes and reopens the menu through its
-   * model, inside the opening's own write.
-   */
-  protected restart(open: boolean, menu: OrigamiMenu): void {
-    if (!open || !this.restartOnce) {
-      return;
-    }
-
-    this.restartOnce = false;
-    menu.open.set(false);
-    menu.open.set(true);
-  }
-
-  /** Departing's `openChange`: an opening moves focus to `elsewhere`, outside the menu. */
-  protected depart(open: boolean, elsewhere: HTMLElement): void {
-    this.departingOpen.set(open);
-
-    if (open) {
-      elsewhere.focus();
-    }
-  }
-
   protected record(name: string): void {
     const focused = this.#document.activeElement?.getAttribute("data-testid") ?? "none";
 
     this.selections.update((selections) => [...selections, `${name}@${focused}`]);
-  }
-
-  /**
-   * Once armed, destroys the menu synchronously inside the Trigger's focus handler, which the
-   * menu's activation and Tab run, and mounts a replacement sharing its `open`.
-   */
-  protected replaceOnFocus(): void {
-    if (!this.armed) {
-      return;
-    }
-
-    this.armed = false;
-    this.outlet().clear();
-    this.#mount();
-  }
-
-  #mount(): void {
-    this.#generations += 1;
-    this.outlet().createEmbeddedView(this.generation(), { $implicit: this.#generations });
   }
 }

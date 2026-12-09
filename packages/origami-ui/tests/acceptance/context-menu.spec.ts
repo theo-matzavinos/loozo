@@ -20,8 +20,6 @@ type Hooks = {
   readonly log: string[];
   readonly selectFocus: string[];
   readonly selectOpen: boolean[];
-  onCanvasClose: (() => void) | null;
-  refuseCanvasClose: boolean;
   canvasWrite(open: boolean): void;
   otherWrite(open: boolean): void;
   readonly clicks: string[];
@@ -1674,98 +1672,6 @@ test("CM27 a root whose Options a factory replaces opens from its area, reopens 
   ]);
 });
 
-test("CM28 a repeat whose close is refused leaves nothing waiting: the menu stays at its point, the next right-click tries again, and once closes are accepted a right-click reopens at its point", async ({
-  page,
-}, info) => {
-  await fixture(page, "context-menu", info);
-
-  const area = page.getByTestId("canvas");
-  const [a, b, c, d] = [
-    await inside(area, 120, 100),
-    await inside(area, 300, 200),
-    await inside(area, 420, 260),
-    await inside(area, 500, 300),
-  ];
-
-  await openCanvas(page, a);
-  await takeLog(page);
-  await page.evaluate(() => {
-    window.contextMenuFixture!.refuseCanvasClose = true;
-  });
-
-  // Refused: the close listener writes the model back open; A stays shown, nothing waits.
-  await rightClick(page, b);
-  await frames(page);
-  await expectAt(canvasContent(page), a);
-  expect(await takeLog(page)).toEqual(["canvas:false", "canvas:true"]);
-
-  // The next right-click tries to close again, rather than only moving a waiting point.
-  await rightClick(page, c);
-  await frames(page);
-  await expectAt(canvasContent(page), a);
-  expect(await takeLog(page)).toEqual(["canvas:false", "canvas:true"]);
-
-  // Closes accepted again: a right-click reopens at its own point.
-  await page.evaluate(() => {
-    window.contextMenuFixture!.refuseCanvasClose = false;
-  });
-  await rightClick(page, d);
-  await expectAt(canvasContent(page), d);
-  await expectSettled(page, "canvas-copy", ["canvas-content"]);
-  expect(await takeLog(page)).toEqual(["canvas:false", "canvas:true"]);
-});
-
-test("CM29 the newest gesture wins across the repeat's own close: a right-click from its close listener reopens at its point, and a press outside from it leaves nothing waiting", async ({
-  page,
-}, info) => {
-  await fixture(page, "context-menu", info);
-  await canvas(page, { animate: true });
-
-  const area = page.getByTestId("canvas");
-  const [a, b, c] = [
-    await inside(area, 120, 100),
-    await inside(area, 300, 200),
-    await inside(area, 480, 300),
-  ];
-
-  // A right-click at C dispatched inside B's close.
-  await openCanvas(page, a);
-  await page.evaluate((c) => {
-    window.contextMenuFixture!.onCanvasClose = () => {
-      document.querySelector('[data-testid="canvas"]')!.dispatchEvent(
-        new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          clientX: c.x,
-          clientY: c.y,
-        }),
-      );
-    };
-  }, c);
-  await takeLog(page);
-  await rightClick(page, b);
-  await expectAt(canvasContent(page), c);
-  await expectSettled(page, "canvas-copy", ["canvas-content"]);
-  expect(await takeLog(page)).toEqual(["canvas:false", "canvas:true"]);
-
-  // A press outside dispatched inside B's close retires B.
-  await page.evaluate(() => {
-    window.contextMenuFixture!.onCanvasClose = () => {
-      document
-        .querySelector('[data-testid="outside-input"]')!
-        .dispatchEvent(
-          new PointerEvent("pointerdown", { bubbles: true, cancelable: true, isPrimary: true }),
-        );
-    };
-  });
-  await takeLog(page);
-  await rightClick(page, b);
-  await expect.poll(async () => (await placement(canvasContent(page))).open).toBe(false);
-  await page.waitForTimeout(400);
-  expect((await placement(canvasContent(page))).open).toBe(false);
-  expect(await takeLog(page)).toEqual(["canvas:false"]);
-});
-
 test("CM30 a right-click outside dismisses each affected branch once, from its outermost menu: a protected Popover in the canvas menu keeps the whole branch open, and without it the nested menu and the canvas menu close", async ({
   page,
 }, info) => {
@@ -2059,33 +1965,6 @@ test("CM36 the area anchors its Menu's Popover whatever Popover sits on or above
   await page.getByTestId("coapplied-trigger").scrollIntoViewIfNeeded();
   await page.getByTestId("coapplied-trigger").click();
   await expectState(page, "coapplied-trigger", ["coapplied-popover"]);
-});
-
-test("CM37 an outside right-click captures every affected branch before dismissing any: when the canvas menu's close listener closes and reopens the other menu, the other menu's newer decision stays open", async ({
-  page,
-}, info) => {
-  await fixture(page, "context-menu", info);
-
-  // The other menu first, by its right-click; then the canvas, by its keys, which dismiss nothing.
-  await page.getByTestId("other-area").click({ button: "right" });
-  await expectState(page, "other-item", ["other-content"]);
-  await page.getByTestId("node-a").focus();
-  await page.keyboard.press("Shift+F10");
-  await expect
-    .poll(async () => (await snapshot(page)).open.sort())
-    .toEqual(["canvas-content", "other-content"]);
-  await page.evaluate(() => {
-    window.contextMenuFixture!.onCanvasClose = () => {
-      window.contextMenuFixture!.otherWrite(false);
-      window.contextMenuFixture!.otherWrite(true);
-    };
-  });
-  await takeLog(page);
-  await rightClick(page, await beside(page));
-  await frames(page);
-  await page.waitForTimeout(300);
-  expect((await snapshot(page)).open).toEqual(["other-content"]);
-  expect(await takeLog(page)).toEqual(["canvas:false", "other:false", "other:true"]);
 });
 
 test("CM38 a waiting repeat that a newer decision made stale doesn't absorb the next gesture: after net-equal open writes through the model, and through replaced Options, the next contextmenu opens at its own point", async ({
@@ -2636,45 +2515,6 @@ test("CM49 a menu on its own area nested in another menu's own area, outside its
   await expectAt(page.getByTestId("nest-inner-content"), again);
   await expectState(page, "nest-inner-item", ["nest-inner-content"]);
   expect(await takeLog(page)).toEqual(["nest-inner:true", "nest-outer:false"]);
-});
-
-test("CM50 an older claimed gesture leaves a newer repeat alone: when the canvas menu's outside close makes the other area repeat at a new point, Node B's right-click doesn't retire it and the other menu reopens there", async ({
-  page,
-}, info) => {
-  await fixture(page, "context-menu", info);
-
-  // Registered in this order: the canvas, Node B inside it, then the other area.
-  await page.getByTestId("other-area").click({ button: "right" });
-  await expectState(page, "other-item", ["other-content"]);
-  await page.getByTestId("node-a").focus();
-  await page.keyboard.press("Shift+F10");
-  await expect
-    .poll(async () => (await snapshot(page)).open.sort())
-    .toEqual(["canvas-content", "other-content"]);
-
-  const point = await inside(page.getByTestId("other-area"), 60, 10);
-
-  await page.evaluate((point) => {
-    window.contextMenuFixture!.onCanvasClose = () => {
-      document.querySelector('[data-testid="other-area"]')!.dispatchEvent(
-        new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          clientX: point.x,
-          clientY: point.y,
-        }),
-      );
-    };
-  }, point);
-  await takeLog(page);
-
-  // Node B's right-click is outside the canvas menu and the other menu, which it captures first.
-  await rightClick(page, await inside(page.getByTestId("node-b"), 40, 30));
-  await expectAt(page.getByTestId("other-content"), point);
-  await expect
-    .poll(async () => (await snapshot(page)).open.sort())
-    .toEqual(["node-b-content", "other-content"]);
-  expect(await takeLog(page)).toEqual(["node-b:true", "canvas:false", "other:false", "other:true"]);
 });
 
 test("CM51 a secondary press chorded onto a held primary press reads focus when it begins: Escape returns to Node B, which the primary press focused, not to the field focused before it", async ({

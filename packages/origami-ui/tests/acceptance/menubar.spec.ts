@@ -14,33 +14,7 @@ import {
 // a single-menu Help bar, a keyed `@for` bar and an all-disabled bar. MB16 runs against
 // `menubar-split`.
 
-type Scenario =
-  | "none"
-  | "focus-outside"
-  | "disable-edit"
-  | "click-edit-close-edit"
-  | "click-view"
-  | "reopen-view"
-  | "write-view"
-  | "remove-view"
-  | "remove-view-trigger"
-  | "remove-file"
-  | "remove-file-trigger"
-  | "bounce-focus"
-  | "write-edit"
-  | "blur-edit"
-  | "reopen-file";
-
 type Hooks = {
-  scenario: Scenario;
-  reopenExport: boolean;
-  exportFocusOutside: boolean;
-  exportFocusPaste: boolean;
-  redirectEditFocus: boolean;
-  writeViewOnEditFocus: boolean;
-  bounceEditFocus: boolean;
-  writeEditOnEditFocus: boolean;
-  blurEditFocus: boolean;
   readonly writes: string[];
   readonly clicks: string[];
   write(menu: "file" | "edit" | "view", open: boolean): void;
@@ -53,8 +27,6 @@ type Hooks = {
   }): void;
   bar(state: { dir?: string; shifted?: boolean }): void;
   reorder(): void;
-  restore(): void;
-  viewOpen(): boolean;
 };
 
 declare global {
@@ -118,12 +90,6 @@ async function setBar(page: Page, state: { dir?: string; shifted?: boolean }): P
   await page.evaluate((state) => {
     window.menubarFixture!.bar(state);
   }, state);
-}
-
-async function setScenario(page: Page, scenario: Scenario): Promise<void> {
-  await page.evaluate((scenario) => {
-    window.menubarFixture!.scenario = scenario;
-  }, scenario);
 }
 
 /** Takes the writes and trigger clicks recorded since the last call. */
@@ -417,21 +383,11 @@ test("MB3 ArrowLeft, ArrowRight, Home and End move between the triggers in DOM o
   await expectState(page, "factory-trigger", [], "factory-trigger", "options");
 });
 
-/** Closes every menu by writes, restores Edit and the bar, and clears the scenario and the logs. */
+/** Closes every menu by writes, restores Edit and the bar, and clears the logs. */
 async function reset(page: Page): Promise<void> {
   await page.evaluate(() => {
     const hooks = window.menubarFixture!;
 
-    hooks.scenario = "none";
-    hooks.reopenExport = false;
-    hooks.exportFocusOutside = false;
-    hooks.exportFocusPaste = false;
-    hooks.redirectEditFocus = false;
-    hooks.writeViewOnEditFocus = false;
-    hooks.bounceEditFocus = false;
-    hooks.writeEditOnEditFocus = false;
-    hooks.blurEditFocus = false;
-    hooks.restore();
     hooks.edit({
       disabled: false,
       focusable: false,
@@ -598,343 +554,9 @@ test("MB8 an outside press that closes File before Edit's click is a later gestu
   await page.getByTestId("edit-trigger").click();
   await expectSettled(page, "edit-copy", ["edit-content"], "edit-trigger");
   expect((await takeWrites(page)).writes).toEqual(["edit:true"]);
-
-  // With File's close listener focusing outside: the listener runs at the dismissal, before the
-  // click, so it cancels nothing and Edit still opens.
-  await reset(page);
-  await openFile(page);
-  await setScenario(page, "focus-outside");
-  await takeWrites(page);
-  await page.mouse.click(box!.x + box!.width - 4, box!.y + 4);
-  await expectState(page, "outside", [], "file-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["file:false"]);
-  await page.getByTestId("edit-trigger").click();
-  await expectSettled(page, "edit-copy", ["edit-content"], "edit-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["edit:true"]);
 });
 
-test("MB9 a click with no native focus whose trigger focus handler redirects focus outside, or only blurs the trigger, opens nothing, closes nothing and focuses nothing again", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-  await openFile(page);
-  await takeWrites(page);
-  await page.evaluate(() => {
-    window.menubarFixture!.redirectEditFocus = true;
-  });
-  await page.getByTestId("edit-trigger").evaluate((element: HTMLElement) => element.click());
-  await expectSettled(page, "outside", ["file-content"], "file-trigger");
-  expect((await takeWrites(page)).writes).toEqual([]);
-  // A focus handler that only blurs the trigger: the refused switch leaves focus on the page, and
-  // no fallback focuses the closed trigger again.
-  await reset(page);
-  await openFile(page);
-  await takeWrites(page);
-  await page.evaluate(() => {
-    window.menubarFixture!.blurEditFocus = true;
-  });
-  await page.getByTestId("edit-trigger").evaluate((element: HTMLElement) => element.click());
-  await expectSettled(page, null, ["file-content"], "file-trigger");
-  expect((await takeWrites(page)).writes).toEqual([]);
-});
-
-test("MB10 inside an arrow switch, File's close listener that focuses outside, disables Edit, clicks Edit then closes it, or clicks View decides the outcome", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  // A focus move elsewhere cancels the switch for good.
-  await openFile(page);
-  await takeWrites(page);
-  await setScenario(page, "focus-outside");
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "outside", [], "file-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["file:false"]);
-
-  // Edit disabled by the listener: the destination is refused, and focus falls back to the stop.
-  await reset(page);
-  await openFile(page);
-  await takeWrites(page);
-  await setScenario(page, "disable-edit");
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "file-trigger", [], "file-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["file:false"]);
-
-  // The listener's own click opens Edit, its write closes it: the newest decision stands.
-  await reset(page);
-  await openFile(page);
-  await takeWrites(page);
-  await setScenario(page, "click-edit-close-edit");
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "edit-trigger", [], "edit-trigger");
-  expect(await takeWrites(page)).toEqual({
-    writes: ["file:false", "edit:true", "edit:false"],
-    clicks: ["edit"],
-  });
-
-  // The listener opens View, which moves focus to View's trigger: Edit's switch is cancelled.
-  await reset(page);
-  await openFile(page);
-  await takeWrites(page);
-  await setScenario(page, "click-view");
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "view-zoom", ["view-content"], "view-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["file:false", "view:true"]);
-});
-
-test("MB11 on a cross-trigger mouse click, File's close listener runs inside Edit's switch or, after an outside dismissal, before a later click, and the outcome follows that order", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  const edit = page.getByTestId("edit-trigger");
-
-  await edit.hover();
-  // The trusted click on Edit is `click`; a listener's own `click()` on it is `script-click`.
-  await page.evaluate(() => {
-    document.addEventListener(
-      "click",
-      (event) => {
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.dataset["testid"] === "edit-trigger"
-        ) {
-          window.menubarFixture!.writes.push(event.isTrusted ? "click" : "script-click");
-        }
-      },
-      true,
-    );
-    // For preserve-view: whether View is still requested open once the click's own handlers ran.
-    document.addEventListener("click", (event) => {
-      const target = event.target;
-      const isEdit = target instanceof HTMLElement && target.dataset["testid"] === "edit-trigger";
-
-      if (isEdit && event.isTrusted && (window as unknown as { markView?: boolean }).markView) {
-        window.menubarFixture!.writes.push(`after-click:${window.menubarFixture!.viewOpen()}`);
-      }
-    });
-  });
-
-  const scenarios = [
-    "focus-outside",
-    "disable-edit",
-    "click-edit-close-edit",
-    "click-view",
-    "reopen-export",
-    "preserve-view",
-    "reopen-view",
-  ] as const;
-
-  // Whether the press itself focused Edit's trigger (engines differ: WebKit focuses no button).
-  await page.evaluate(() => {
-    document.addEventListener(
-      "focusin",
-      (event) => {
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.dataset["testid"] === "edit-trigger"
-        ) {
-          (window as unknown as { pressFocusedEdit?: boolean }).pressFocusedEdit = true;
-        }
-      },
-      true,
-    );
-  });
-
-  for (const scenario of scenarios) {
-    await reset(page);
-    await openFile(page);
-
-    if (scenario === "reopen-export") {
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("ArrowRight");
-      await expectState(page, "format-trigger", ["file-content", "export-content"], "file-trigger");
-      await page.evaluate(() => {
-        window.menubarFixture!.reopenExport = true;
-      });
-    } else if (scenario === "preserve-view") {
-      await writeOpen(page, "view", true);
-      await expect
-        .poll(async () => (await snapshot(page)).open)
-        .toEqual(["file-content", "view-content"]);
-      await setScenario(page, "focus-outside");
-    } else if (scenario === "reopen-view") {
-      await writeOpen(page, "view", true);
-      await expect
-        .poll(async () => (await snapshot(page)).open)
-        .toEqual(["file-content", "view-content"]);
-      await setScenario(page, "reopen-view");
-    } else {
-      await setScenario(page, scenario);
-    }
-
-    await page.evaluate((mark) => {
-      (window as unknown as { markView?: boolean }).markView = mark;
-    }, scenario === "preserve-view");
-
-    await takeWrites(page);
-    await page.evaluate(() => {
-      (window as unknown as { pressFocusedEdit?: boolean }).pressFocusedEdit = false;
-    });
-    await page.mouse.down();
-    await page.mouse.up();
-    await expect.poll(async () => (await takeWritesPeek(page)).length).toBeGreaterThan(1);
-    await page.waitForTimeout(300);
-
-    const { writes } = await takeWrites(page);
-    const click = writes.indexOf("click");
-    const firstClose = writes.findIndex((write) => write.endsWith(":false"));
-    const clickFirst = click !== -1 && click < firstClose;
-    const state = await snapshot(page);
-    const editOpen = { focus: "edit-copy", open: ["edit-content"], stops: ["edit-trigger"] };
-
-    info.annotations.push({ type: "order", description: `${scenario}: ${writes.join(" ")}` });
-
-    if (scenario === "focus-outside") {
-      // Inside the switch the move cancels it; after a dismissal the click is a later gesture.
-      if (clickFirst) {
-        expect(state).toEqual({ focus: "outside", open: [], stops: ["file-trigger"] });
-        expect(writes).toEqual(["click", "file:false"]);
-      } else {
-        expect(state).toEqual(editOpen);
-      }
-    } else if (scenario === "disable-edit") {
-      // Refused either way: nothing opens. Inside the switch its focus move reached Edit, so the
-      // disabled Edit's focus is repaired to the first enabled trigger; after an outside dismissal
-      // that repair happens only if the press itself focused Edit.
-      const pressFocusedEdit = await page.evaluate(
-        () => (window as unknown as { pressFocusedEdit?: boolean }).pressFocusedEdit ?? false,
-      );
-
-      expect(state.open).toEqual([]);
-      expect(writes.filter((write) => write.endsWith(":false"))).toEqual(["file:false"]);
-      expect(writes).not.toContain("edit:true");
-
-      if (clickFirst) {
-        expect(state).toEqual({ focus: "file-trigger", open: [], stops: ["file-trigger"] });
-        expect(writes).toEqual(["click", "file:false"]);
-      } else if (pressFocusedEdit) {
-        expect(state.focus).toBe("file-trigger");
-      } else {
-        expect(state.focus).not.toBe("edit-trigger");
-      }
-    } else if (scenario === "click-edit-close-edit") {
-      if (clickFirst) {
-        expect(state).toEqual({ focus: "edit-trigger", open: [], stops: ["edit-trigger"] });
-        expect(writes).toEqual(["click", "file:false", "script-click", "edit:true", "edit:false"]);
-      } else {
-        expect(state).toEqual(editOpen);
-      }
-    } else if (scenario === "click-view") {
-      if (clickFirst) {
-        expect(state).toEqual({
-          focus: "view-zoom",
-          open: ["view-content"],
-          stops: ["view-trigger"],
-        });
-        expect(writes).toEqual(["click", "file:false", "view:true"]);
-      } else {
-        expect(state).toEqual(editOpen);
-      }
-    } else if (scenario === "reopen-export") {
-      // Inside the switch the reopened submenu keeps File open and Edit is refused.
-      if (clickFirst) {
-        expect(state).toEqual({
-          focus: "edit-trigger",
-          open: ["file-content", "export-content"],
-          stops: ["edit-trigger"],
-        });
-        expect(writes).toEqual(["click", "export:false", "export:true"]);
-      } else {
-        expect(state).toEqual(editOpen);
-      }
-    } else if (scenario === "reopen-view") {
-      // Inside the switch View's close and reopen is a newer decision: Edit is refused, and View,
-      // whose outside snapshot the reopening invalidated, stays open after the press's task too.
-      if (clickFirst) {
-        expect(writes).toEqual(["click", "file:false", "view:false", "view:true"]);
-        expect(state).toEqual({
-          focus: "edit-trigger",
-          open: ["view-content"],
-          stops: ["edit-trigger"],
-        });
-      } else {
-        expect(state).toEqual(editOpen);
-      }
-    } else if (clickFirst) {
-      // preserve-view: the cancelled switch leaves the written View open when the click ends; the
-      // same press was outside View too, so View's own outside dismissal closes it a task later
-      // (section 10), not the switch.
-      expect(writes).toEqual(["click", "file:false", "after-click:true", "view:false"]);
-      expect(state).toEqual({ focus: "outside", open: [], stops: ["file-trigger"] });
-    } else {
-      expect(state).toEqual(editOpen);
-    }
-  }
-});
-
-async function takeWritesPeek(page: Page): Promise<string[]> {
-  return page.evaluate(() => [...window.menubarFixture!.writes]);
-}
-
-test("MB12 a File submenu's close listener that reopens it keeps File open and refuses Edit's opening, and one that focuses outside stops the switch inside File's tree, before File's own write", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-  await openFile(page);
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowRight");
-  await expectState(page, "format-trigger", ["file-content", "export-content"], "file-trigger");
-  await page.keyboard.press("ArrowRight");
-  await expectState(
-    page,
-    "format-pdf",
-    ["file-content", "export-content", "format-content"],
-    "file-trigger",
-  );
-  await takeWrites(page);
-  await page.evaluate(() => {
-    window.menubarFixture!.reopenExport = true;
-  });
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "edit-trigger", ["file-content", "export-content"], "edit-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["format:false", "export:false", "export:true"]);
-
-  // Export's close listener focuses outside: the switch is cancelled inside File's tree, so File's
-  // own write never happens, for an enabled Edit and for a focusable disabled one.
-  for (const disabled of [false, true]) {
-    await reset(page);
-
-    if (disabled) {
-      await setEdit(page, { disabled: true, focusable: true });
-      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-    }
-
-    await openFile(page);
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowRight");
-    await expectState(page, "format-trigger", ["file-content", "export-content"], "file-trigger");
-    await page.keyboard.press("ArrowRight");
-    await expectState(
-      page,
-      "format-pdf",
-      ["file-content", "export-content", "format-content"],
-      "file-trigger",
-    );
-    await takeWrites(page);
-    await page.evaluate(() => {
-      window.menubarFixture!.exportFocusOutside = true;
-    });
-    await page.keyboard.press("ArrowRight");
-    await expectSettled(page, "outside", ["file-content"], "file-trigger");
-    expect((await takeWrites(page)).writes, String(disabled)).toEqual([
-      "format:false",
-      "export:false",
-    ]);
-  }
-});
-
-test("MB13 menus opened by writes through a model and through replaced Options both stay open; a user's opening closes them in order, stops at a focus move, skips a newer decision and leaves a menu opened after its capture", async ({
+test("MB13 menus opened by writes through a model and through replaced Options both stay open; a user's opening closes them in order", async ({
   page,
 }, info) => {
   await fixture(page, "menubar", info);
@@ -949,85 +571,12 @@ test("MB13 menus opened by writes through a model and through replaced Options b
   await page.waitForTimeout(300);
   expect((await snapshot(page)).open).toEqual(["file-content", "view-content"]);
 
-  // File's listener focuses outside: View isn't closed and focus moves no further.
-  await setScenario(page, "focus-outside");
-  await edit.focus();
-  await traceFocus(page);
-  await page.keyboard.press("ArrowDown");
-  await expectSettled(page, "outside", ["view-content"], "file-trigger");
-  expect(await focusTrace(page)).toEqual(["outside"]);
-
-  // File's listener closes and reopens View, a newer decision: View stays, Edit is refused.
-  await reset(page);
-  await writeOpen(page, "file", true);
-  await writeOpen(page, "view", true);
-  await setScenario(page, "reopen-view");
-  await edit.focus();
-  await page.keyboard.press("ArrowDown");
-  await expectSettled(page, "edit-trigger", ["view-content"], "edit-trigger");
-
-  // File's listener opens View after the capture: the switch leaves it open.
-  await reset(page);
-  await writeOpen(page, "file", true);
-  await setScenario(page, "click-view");
-  await edit.focus();
-  await page.keyboard.press("ArrowDown");
-  await expectSettled(page, "view-zoom", ["view-content"], "view-trigger");
-
-  // File's listener only writes View open, moving no focus: View, opened after the capture, and
-  // Edit both stay open.
-  await reset(page);
-  await writeOpen(page, "file", true);
-  await setScenario(page, "write-view");
-  await edit.focus();
-  await takeWrites(page);
-  await page.keyboard.press("ArrowDown");
-  await expectSettled(page, "edit-copy", ["edit-content", "view-content"], "edit-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["file:false", "view:true", "edit:true"]);
-
-  // No listener: both written menus close, in document order, before Edit opens.
-  await reset(page);
-  await writeOpen(page, "file", true);
-  await writeOpen(page, "view", true);
-  await expect
-    .poll(async () => (await snapshot(page)).open)
-    .toEqual(["file-content", "view-content"]);
+  // A user's opening closes both written menus, in document order, before Edit opens.
   await edit.focus();
   await takeWrites(page);
   await page.keyboard.press("ArrowDown");
   await expectSettled(page, "edit-copy", ["edit-content"], "edit-trigger");
   expect((await takeWrites(page)).writes).toEqual(["file:false", "view:false", "edit:true"]);
-
-  // File's listener removes View's whole Menu: the removed peer doesn't block Edit.
-  await reset(page);
-  await writeOpen(page, "file", true);
-  await writeOpen(page, "view", true);
-  await expect
-    .poll(async () => (await snapshot(page)).open)
-    .toEqual(["file-content", "view-content"]);
-  await setScenario(page, "remove-view");
-  await edit.focus();
-  await page.keyboard.press("ArrowDown");
-  await expectSettled(page, "edit-copy", ["edit-content"], "edit-trigger");
-  await expect(page.getByTestId("view-content")).toHaveCount(0);
-
-  // File's listener removes only View's trigger: View's Menu is no longer the bar's, so the switch
-  // doesn't write it, and Edit opens.
-  await reset(page);
-  await writeOpen(page, "file", true);
-  await writeOpen(page, "view", true);
-  await expect
-    .poll(async () => (await snapshot(page)).open)
-    .toEqual(["file-content", "view-content"]);
-  await setScenario(page, "remove-view-trigger");
-  await edit.focus();
-  await takeWrites(page);
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(async () => (await snapshot(page)).focus).toBe("edit-copy");
-  await page.waitForTimeout(300);
-  expect((await snapshot(page)).open).toContain("edit-content");
-  expect(await page.evaluate(() => window.menubarFixture!.viewOpen())).toBe(true);
-  expect((await takeWrites(page)).writes).toEqual(["file:false", "edit:true"]);
 });
 
 test("MB14 a hidden enabled Edit and a hidden focusable disabled Edit as arrow targets close nothing; shown and focusable disabled, Edit takes focus and File closes", async ({
@@ -1343,7 +892,7 @@ test("MB18 while a menu is open, ArrowLeft, ArrowRight, Home and End on a trigge
   await expectSettled(page, "edit-trigger", [], "edit-trigger");
 });
 
-test("MB19 Tab and Shift+Tab close every menu of the bar from a trigger, after a hover or an arrow switch or an aborted switch, and from an item with an app-opened sibling; a prevented or Ctrl-modified Tab closes nothing", async ({
+test("MB19 Tab and Shift+Tab close every menu of the bar from a trigger, after a hover or an arrow switch, from a closed trigger with another menu open, and from an item with an app-opened sibling; a prevented or Ctrl-modified Tab closes nothing", async ({
   page,
 }, info) => {
   await fixture(page, "menubar", info);
@@ -1358,13 +907,11 @@ test("MB19 Tab and Shift+Tab close every menu of the bar from a trigger, after a
   await page.keyboard.press("Shift+Tab");
   await expectSettled(page, "before", [], "file-trigger");
 
-  // An aborted switch leaves File open with focus on Edit's closed trigger.
+  // File open with focus on Edit's closed trigger.
   await reset(page);
   await openFile(page);
-  await setScenario(page, "reopen-file");
-  await page.keyboard.press("ArrowRight");
+  await page.getByTestId("edit-trigger").focus();
   await expectState(page, "edit-trigger", ["file-content"], "edit-trigger");
-  await setScenario(page, "none");
   await page.keyboard.press("Tab");
   await expectSettled(page, "after", [], "file-trigger");
 
@@ -1414,23 +961,6 @@ test("MB19 Tab and Shift+Tab close every menu of the bar from a trigger, after a
 
   expect(ignored).toEqual([true]);
   await expectSettled(page, "edit-trigger", ["edit-content"], "edit-trigger");
-
-  // Tab from an item whose own close listener removes File's Menu, or only its trigger: the bar's
-  // other menus still close.
-  for (const scenario of ["remove-file", "remove-file-trigger"] as const) {
-    await reset(page);
-    await openFile(page);
-    await writeOpen(page, "view", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual(["file-content", "view-content"]);
-    await setScenario(page, scenario);
-    await page.keyboard.press("Tab");
-    await expect.poll(async () => (await snapshot(page)).open).toEqual([]);
-    await page.waitForTimeout(300);
-    expect((await snapshot(page)).open).toEqual([]);
-    expect(await page.evaluate(() => window.menubarFixture!.viewOpen())).toBe(false);
-  }
 });
 
 for (const key of ["Enter", "Space"]) {
@@ -1445,38 +975,6 @@ for (const key of ["Enter", "Space"]) {
     await page.keyboard.press(press);
     await expectSettled(page, "edit-copy", ["edit-content"], "edit-trigger");
     expect(await takeWrites(page)).toEqual({ writes: [], clicks: [] });
-  });
-
-  test(`MB20 ${key} whose re-request is refused, as when File's listener reopens it, leaves Edit open on its trigger without clicking it`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "menubar", info);
-    await hoverOpenEdit(page);
-    await writeOpen(page, "file", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual(["file-content", "edit-content"]);
-    await setScenario(page, "reopen-file");
-    await takeWrites(page);
-    await page.keyboard.press(press);
-    await expectSettled(page, "edit-trigger", ["file-content", "edit-content"], "edit-trigger");
-    expect(await takeWrites(page)).toEqual({ writes: ["file:false", "file:true"], clicks: [] });
-  });
-
-  test(`MB20 ${key} whose re-request is cancelled, as when File's listener focuses outside, leaves focus there and Edit open without clicking it`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "menubar", info);
-    await hoverOpenEdit(page);
-    await writeOpen(page, "file", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual(["file-content", "edit-content"]);
-    await setScenario(page, "focus-outside");
-    await takeWrites(page);
-    await page.keyboard.press(press);
-    await expectSettled(page, "outside", ["edit-content"], "file-trigger");
-    expect(await takeWrites(page)).toEqual({ writes: ["file:false"], clicks: [] });
   });
 }
 
@@ -1636,40 +1134,6 @@ async function hoverOpenFile(page: Page): Promise<void> {
   await expectState(page, "file-trigger", ["file-content"], "file-trigger");
 }
 
-test("MB27 a switch captures the open menus before its one focus move: a destination focus listener that writes View open keeps View open, from a trigger, from a menu and onto a focusable disabled trigger", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  // From File's trigger (ArrowRight while File is open).
-  await hoverOpenFile(page);
-  await page.evaluate(() => {
-    window.menubarFixture!.writeViewOnEditFocus = true;
-  });
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "edit-trigger", ["edit-content", "view-content"], "edit-trigger");
-
-  // From File's first item.
-  await reset(page);
-  await openFile(page);
-  await page.evaluate(() => {
-    window.menubarFixture!.writeViewOnEditFocus = true;
-  });
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "edit-copy", ["edit-content", "view-content"], "edit-trigger");
-
-  // Onto a focusable disabled Edit from File's trigger: File closes, View stays.
-  await reset(page);
-  await hoverOpenFile(page);
-  await setEdit(page, { disabled: true, focusable: true });
-  await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-  await page.evaluate(() => {
-    window.menubarFixture!.writeViewOnEditFocus = true;
-  });
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "edit-trigger", ["view-content"], "edit-trigger");
-});
-
 test("MB28 while a menu is open, a key the bar doesn't take never switches, even when a listener moves focus to another trigger: a handled Ctrl+ArrowRight, a handled printable key and an unhandled one", async ({
   page,
 }, info) => {
@@ -1703,311 +1167,5 @@ test("MB28 while a menu is open, a key the bar doesn't take never switches, even
     await page.keyboard.press(key);
     await expectSettled(page, "edit-trigger", ["file-content"], "edit-trigger");
     expect((await takeWrites(page)).writes).toEqual([]);
-  }
-});
-
-test("MB29 Tab closes only the menus the bar still owns: a close listener that removes View's trigger leaves View's Menu unwritten, from a trigger and from a menu", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  for (const from of ["trigger", "menu"] as const) {
-    await reset(page);
-
-    if (from === "trigger") {
-      await hoverOpenFile(page);
-    } else {
-      await openFile(page);
-    }
-
-    await writeOpen(page, "view", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual(["file-content", "view-content"]);
-    await setScenario(page, "remove-view-trigger");
-    await takeWrites(page);
-    await page.keyboard.press("Tab");
-    await expect.poll(async () => (await snapshot(page)).open).not.toContain("file-content");
-    await page.waitForTimeout(300);
-    expect((await takeWrites(page)).writes, from).toEqual(["file:false"]);
-    expect(await page.evaluate(() => window.menubarFixture!.viewOpen()), from).toBe(true);
-  }
-});
-
-test("MB30 an outside focusin after a switch's one focus move cancels it for good, even when focus comes back, also when a listener restores focus during that focusin's dispatch: for a focusable disabled and an enabled destination, from a trigger and from a menu, by the destination's focus handler or by a close listener", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  for (const disabled of [true, false]) {
-    for (const from of ["trigger", "menu"] as const) {
-      for (const bounce of ["focus-handler", "close-listener"] as const) {
-        const label = `${disabled ? "disabled" : "enabled"} ${from} ${bounce}`;
-
-        await reset(page);
-
-        if (disabled) {
-          await setEdit(page, { disabled: true, focusable: true });
-          await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-        }
-
-        if (from === "trigger") {
-          await hoverOpenFile(page);
-        } else {
-          await openFile(page);
-        }
-
-        await writeOpen(page, "view", true);
-        await expect
-          .poll(async () => (await snapshot(page)).open)
-          .toEqual(["file-content", "view-content"]);
-
-        if (bounce === "focus-handler") {
-          await page.evaluate(() => {
-            window.menubarFixture!.bounceEditFocus = true;
-          });
-        } else {
-          await setScenario(page, "bounce-focus");
-        }
-
-        await takeWrites(page);
-        await page.keyboard.press("ArrowRight");
-        await page.waitForTimeout(300);
-
-        const { writes } = await takeWrites(page);
-        const state = await snapshot(page);
-
-        // Focus came back to Edit's trigger, but nothing more closes and nothing opens.
-        expect(state.focus, label).toBe("edit-trigger");
-
-        if (bounce === "focus-handler") {
-          expect(state.open, label).toEqual(["file-content", "view-content"]);
-          expect(writes, label).toEqual([]);
-        } else {
-          expect(state.open, label).toEqual(["view-content"]);
-          expect(writes, label).toEqual(["file:false"]);
-        }
-      }
-    }
-  }
-  // A document capture listener installed before the switch restores Edit's focus while the
-  // outside `focusin` is dispatched: the outside move still cancels, decided by that event's own
-  // target, not by where focus is once the switch hears it.
-  await page.evaluate(() => {
-    const state = window as unknown as { restoreEdit?: boolean };
-
-    document.addEventListener(
-      "focusin",
-      (event) => {
-        const isOutside =
-          event.target instanceof HTMLElement && event.target.dataset["testid"] === "outside";
-
-        if (isOutside && state.restoreEdit) {
-          state.restoreEdit = false;
-          document.querySelector<HTMLElement>('[data-testid="edit-trigger"]')!.focus();
-        }
-      },
-      true,
-    );
-  });
-
-  for (const disabled of [true, false]) {
-    const label = `${disabled ? "disabled" : "enabled"} restored during dispatch`;
-
-    await reset(page);
-
-    if (disabled) {
-      await setEdit(page, { disabled: true, focusable: true });
-      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-    }
-
-    await openFile(page);
-    await writeOpen(page, "view", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual(["file-content", "view-content"]);
-    await setScenario(page, "focus-outside");
-    await page.evaluate(() => {
-      (window as unknown as { restoreEdit?: boolean }).restoreEdit = true;
-    });
-    await takeWrites(page);
-    await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(300);
-
-    const state = await snapshot(page);
-
-    expect(state.focus, label).toBe("edit-trigger");
-    expect(state.open, label).toEqual(["view-content"]);
-    expect((await takeWrites(page)).writes, label).toEqual(["file:false"]);
-  }
-});
-
-test("MB31 a write of a focusable disabled destination's own open, before or between the switch's closes, is a newer decision that stops it, from a trigger and from a menu", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  for (const from of ["trigger", "menu"] as const) {
-    for (const when of ["focus", "close"] as const) {
-      const label = `${from} ${when}`;
-
-      await reset(page);
-      await setEdit(page, { disabled: true, focusable: true });
-      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-
-      if (from === "trigger") {
-        await hoverOpenFile(page);
-      } else {
-        await openFile(page);
-      }
-
-      await writeOpen(page, "view", true);
-      await expect
-        .poll(async () => (await snapshot(page)).open)
-        .toEqual(["file-content", "view-content"]);
-
-      if (when === "focus") {
-        await page.evaluate(() => {
-          window.menubarFixture!.writeEditOnEditFocus = true;
-        });
-      } else {
-        await setScenario(page, "write-edit");
-      }
-
-      await takeWrites(page);
-      await page.keyboard.press("ArrowRight");
-      await page.waitForTimeout(300);
-
-      const { writes } = await takeWrites(page);
-      const state = await snapshot(page);
-
-      expect(state.focus, label).toBe("edit-trigger");
-
-      if (when === "focus") {
-        // Written before the first close: nothing closes.
-        expect(state.open, label).toEqual(["file-content", "edit-content", "view-content"]);
-        expect(writes, label).toEqual(["edit:true"]);
-      } else {
-        // Written during File's close: View, the next captured menu, stays.
-        expect(state.open, label).toEqual(["edit-content", "view-content"]);
-        expect(writes, label).toEqual(["file:false", "edit:true"]);
-      }
-    }
-  }
-});
-
-test("MB32 a close listener that blurs the destination trigger, firing no focusin, stops the switch: nothing more closes and nothing focuses again, for an enabled and a focusable disabled destination", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-  // One recorder for the whole case; each variant clears what it saw.
-  await page.evaluate(() => {
-    document.addEventListener(
-      "focusin",
-      (event) => {
-        const target = event.target;
-
-        window.menubarFocus?.push(
-          target instanceof HTMLElement ? (target.dataset["testid"] ?? "") : "",
-        );
-      },
-      true,
-    );
-  });
-
-  for (const disabled of [false, true]) {
-    const label = disabled ? "disabled" : "enabled";
-
-    await reset(page);
-
-    if (disabled) {
-      await setEdit(page, { disabled: true, focusable: true });
-      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-    }
-
-    await openFile(page);
-    await writeOpen(page, "view", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual(["file-content", "view-content"]);
-    await setScenario(page, "blur-edit");
-    await takeWrites(page);
-    await page.evaluate(() => {
-      window.menubarFocus = [];
-    });
-    await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(300);
-
-    const state = await snapshot(page);
-
-    expect(state.focus, label).toBe(null);
-    expect(state.open, label).toEqual(["view-content"]);
-    expect((await takeWrites(page)).writes, label).toEqual(["file:false"]);
-    expect(await page.evaluate(() => window.menubarFocus), label).toEqual(["edit-trigger"]);
-  }
-});
-
-test("MB33 focus moved into the destination's own menu during the switch keeps it live: with Edit and View open by writes, Export's close listener focusing Edit's Paste lets File and View close; an enabled Edit then takes its first-item request, a focusable disabled one keeps Paste", async ({
-  page,
-}, info) => {
-  await fixture(page, "menubar", info);
-
-  for (const disabled of [false, true]) {
-    const label = disabled ? "disabled" : "enabled";
-
-    await reset(page);
-
-    if (disabled) {
-      await setEdit(page, { disabled: true, focusable: true });
-      await expect(page.getByTestId("edit-trigger")).toHaveAttribute("aria-disabled", "true");
-    }
-
-    await openFile(page);
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowRight");
-    await expectState(page, "format-trigger", ["file-content", "export-content"], "file-trigger");
-    await page.keyboard.press("ArrowRight");
-    await expectState(
-      page,
-      "format-pdf",
-      ["file-content", "export-content", "format-content"],
-      "file-trigger",
-    );
-    // Opened by writes after File's menus, so File's own opening didn't close them.
-    await writeOpen(page, "edit", true);
-    await writeOpen(page, "view", true);
-    await expect
-      .poll(async () => (await snapshot(page)).open)
-      .toEqual([
-        "file-content",
-        "export-content",
-        "format-content",
-        "edit-content",
-        "view-content",
-      ]);
-    await takeWrites(page);
-    await page.evaluate(() => {
-      window.menubarFixture!.exportFocusPaste = true;
-    });
-    await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(300);
-
-    const state = await snapshot(page);
-
-    expect(state.open, label).toEqual(["edit-content"]);
-    expect((await takeWrites(page)).writes, label).toEqual([
-      "format:false",
-      "export:false",
-      "file:false",
-      "view:false",
-    ]);
-
-    if (disabled) {
-      // No opening and no request: focus stays where the listener put it.
-      expect(state.focus, label).toBe("edit-paste");
-    } else {
-      // The opening's first-item request runs once the switch is done (section 26).
-      expect(state.focus, label).toBe("edit-copy");
-    }
   }
 });

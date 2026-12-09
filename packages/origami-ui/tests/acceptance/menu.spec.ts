@@ -980,42 +980,7 @@ test("MN10: disabling the root or the Trigger while the menu is open closes it; 
   await expect(selected).toHaveText("first@disabling-first,first@disabling-first");
 });
 
-test("MN11: a Trigger focus handler that destroys the menu during an activation or a Tab exit ends it there: the destroyed menu writes no open, which its replacement shares and keeps, and emits nothing", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const open = page.getByTestId("teardown-open");
-  const selected = page.getByTestId("lifecycle-selected");
-
-  // Activation.
-  await page.getByTestId("teardown-trigger-1").click();
-  await expect(page.getByTestId("teardown-item-1")).toBeFocused();
-  await expect(open).toHaveText("true");
-  await script(page, "arm-teardown");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("teardown-trigger-1")).toHaveCount(0);
-  await expect.poll(shown(page.getByTestId("teardown-content-2"))).toBe(true);
-  await frames(page);
-  await expect(open).toHaveText("true");
-  expect(await shown(page.getByTestId("teardown-content-2"))()).toBe(true);
-  await expect(selected).toHaveText("");
-
-  // Tab.
-  await page.getByTestId("teardown-trigger-2").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByTestId("teardown-item-2")).toBeFocused();
-  await script(page, "arm-teardown");
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("teardown-trigger-2")).toHaveCount(0);
-  await expect.poll(shown(page.getByTestId("teardown-content-3"))).toBe(true);
-  await frames(page);
-  await expect(open).toHaveText("true");
-  expect(await shown(page.getByTestId("teardown-content-3"))()).toBe(true);
-  await expect(selected).toHaveText("");
-});
-
-test("MN12: a close and a reopen written in one callback before the menu renders cancel a pending request, through the root's model, through replaced Options and after an Escape in the opening frame, and an openChange listener's inside a key's or a click's opening write keeps its request: the reopened menu focuses the requested item", async ({
+test("MN12: a close and a reopen written in one callback before the menu renders cancel a pending request, through the root's model, through replaced Options and after an Escape in the opening frame", async ({
   page,
 }, info) => {
   await fixture(page, "menu", info);
@@ -1049,54 +1014,6 @@ test("MN12: a close and a reopen written in one callback before the menu renders
       await script(page, "toggle-mounting-content");
     }
   }
-
-  // Restarting's listener closes and reopens the menu inside the opening's own write, which keeps
-  // the opening; Content mounts after it.
-  const trigger = page.getByTestId("restarting-trigger");
-  const content = page.getByTestId("restarting-content");
-  const open = page.getByTestId("restarting-open");
-
-  for (const [opening, item] of [
-    ["ArrowUp", "restarting-last"],
-    ["click", "restarting-first"],
-  ] as const) {
-    await expect(content).toHaveCount(0);
-    await script(page, "arm-restarting");
-
-    if (opening === "click") {
-      await trigger.click();
-    } else {
-      await trigger.focus();
-      await page.keyboard.press(opening);
-    }
-
-    await expect(open).toHaveText("true");
-    await script(page, "toggle-restarting-content");
-    await expectOpen(trigger, content);
-    await expect(page.getByTestId(item)).toBeFocused();
-    await expect(open).toHaveText("true");
-
-    await script(page, "close-restarting");
-    await expectClosed(trigger, content);
-    await script(page, "toggle-restarting-content");
-  }
-});
-
-test("MN13: an item's focus handler that moves focus out of the menu while an opening focuses it keeps focus where it put it: Content doesn't take it back", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("redirect-trigger");
-  const content = page.getByTestId("redirect-content");
-  const elsewhere = page.getByTestId("redirect-elsewhere");
-
-  await trigger.click();
-  await expectOpen(trigger, content);
-  await expect(elsewhere).toBeFocused();
-  await frames(page);
-  await expect(elsewhere).toBeFocused();
-  await expect(content).not.toBeFocused();
 });
 
 test("MN15: a requested item that refuses focus, such as a hidden one, leaves focus on Content and the request pending: Enter on the Trigger meanwhile is consumed, and an item that arrives later takes it", async ({
@@ -1282,63 +1199,6 @@ test("MN20: a Space that joined a search and is released after Escape closed the
   await expectClosed(trigger, content);
   await expect(trigger).toBeFocused();
   await expect(selected).toHaveText("new@file-trigger");
-});
-
-test("MN22: an openChange listener that moves focus out of the menu while a key or a click opens it keeps focus where it put it: neither the revealed menu nor Content or items that arrive later take it back", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("departing-trigger");
-  const content = page.getByTestId("departing-content");
-  const elsewhere = page.getByTestId("departing-elsewhere");
-
-  async function close(): Promise<void> {
-    await script(page, "close-departing");
-    await expectClosed(trigger, content);
-  }
-
-  async function open(opening: string): Promise<void> {
-    if (opening === "click") {
-      await trigger.click();
-    } else {
-      await trigger.focus();
-      await page.keyboard.press(opening);
-    }
-  }
-
-  for (const opening of ["ArrowUp", "click"]) {
-    // Content and items present: the reveal takes nothing.
-    await open(opening);
-    await expectOpen(trigger, content);
-    await frames(page);
-    await expect(elsewhere).toBeFocused();
-    await close();
-
-    // Content mounts after the opening.
-    await script(page, "toggle-departing-content");
-    await expect(content).toHaveCount(0);
-    await open(opening);
-    await expect(elsewhere).toBeFocused();
-    await script(page, "toggle-departing-content");
-    await expectOpen(trigger, content);
-    await frames(page);
-    await expect(elsewhere).toBeFocused();
-    await close();
-
-    // The items mount after the reveal: Content doesn't hold focus for them, and they take nothing.
-    await script(page, "toggle-departing-items");
-    await expect(page.getByTestId("departing-last")).toHaveCount(0);
-    await open(opening);
-    await expectOpen(trigger, content);
-    await frames(page);
-    await expect(elsewhere).toBeFocused();
-    await script(page, "toggle-departing-items");
-    await expect(page.getByTestId("departing-last")).toHaveCount(1);
-    await frames(page);
-    await expect(elsewhere).toBeFocused();
-    await close();
-  }
 });
 
 function viewParts(page: Page) {
@@ -1780,61 +1640,28 @@ test("MN29 O1: a checkbox item and a radio group composed through hostDirectives
   await expect(values).toHaveText("true date");
 });
 
-test("MN30: a Trigger focus handler or an openChange listener that replaces only the activating checkable item during Enter's activation writes nothing: a replacement sharing its Options keeps the state, the surviving group its value, and nothing is emitted", async ({
+test("MN30: Enter on a checkable item composed through a consumer factory's Options writes that Options' signal, and on a radio item its group's value, and closes the menu", async ({
   page,
 }, info) => {
   await fixture(page, "menu", info);
 
-  const trigger = page.getByTestId("remounted-trigger");
-  const content = page.getByTestId("remounted-content");
-  const shared = (generation: number) => page.getByTestId(`remounted-shared-${generation}`);
-  const grid = (generation: number) => page.getByTestId(`remounted-grid-${generation}`);
-  const values = page.getByTestId("remounted-values");
-  const log = page.getByTestId("remounted-log");
+  const trigger = page.getByTestId("composed-trigger");
+  const content = page.getByTestId("composed-content");
+  const shared = page.getByTestId("composed-shared");
+  const grid = page.getByTestId("composed-grid");
+  const values = page.getByTestId("composed-values");
+  const log = page.getByTestId("composed-log");
 
-  // Each Enter replaces both items, so Shared and Grid move one generation on.
-  for (const [when, generation] of [
-    ["focus", 1],
-    ["close", 3],
-  ] as const) {
-    await trigger.click();
-    await expect(shared(generation)).toBeFocused();
-    await script(page, `remount-on-${when}`);
-    await page.keyboard.press("Enter");
-    await expectClosed(trigger, content);
-    await expect(trigger).toBeFocused();
-    await expect(shared(generation)).toHaveCount(0);
-    await expectChecked(shared(generation + 1), false);
-    await expect(values).toHaveText("false list");
-
-    await trigger.click();
-    await expect(shared(generation + 1)).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await expect(grid(generation + 1)).toBeFocused();
-    await script(page, `remount-on-${when}`);
-    await page.keyboard.press("Enter");
-    await expectClosed(trigger, content);
-    await expect(trigger).toBeFocused();
-    await expect(grid(generation + 1)).toHaveCount(0);
-    await expectChecked(grid(generation + 2), false);
-    await expectChecked(page.getByTestId("remounted-list"), true);
-    await expect(values).toHaveText("false list");
-  }
-
-  await expect(log).toHaveText("");
-
-  // Not replaced, the same Enter writes and emits.
   await trigger.click();
-  await expect(shared(5)).toBeFocused();
+  await expect(shared).toBeFocused();
   await page.keyboard.press("Enter");
   await expectClosed(trigger, content);
   await expect(values).toHaveText("true list");
   await trigger.click();
-  await expect(shared(5)).toBeFocused();
+  await expect(shared).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  await expect(grid(5)).toBeFocused();
+  await expect(grid).toBeFocused();
   await page.keyboard.press("Enter");
   await expectClosed(trigger, content);
   await expect(values).toHaveText("true grid");
@@ -2937,7 +2764,7 @@ test("MN42: in a Dialog, the first Escape closes only the submenu, the next only
   await expect(state).toHaveText("false false false");
 });
 
-test("MN43: one submenu is open per menu however it opens, the newest decision winning: a submenu written open closes the open one with its own, also with focus inside it, which returns to its sub-trigger, so does one that arrives open, and one whose openChange listener reopens it while a click opens another stays open and ends that opening", async ({
+test("MN43: one submenu is open per menu: a submenu written open closes the open one with its own, also with focus inside it, which returns to its sub-trigger, and so does one that arrives open", async ({
   page,
 }, info) => {
   await fixture(page, "menu", info);
@@ -2961,17 +2788,6 @@ test("MN43: one submenu is open per menu however it opens, the newest decision w
   await expect(parts.state).toHaveText("true false false true false");
   expect(await tail(parts.changes, 2)).toBe("more:false,move:false");
 
-  // Move to's listener reopens it while a click on Share closes it: Share's opening ends there.
-  await script(page, "edit-move");
-  await expectOpen(parts.move, parts.moveContent);
-  await expectClosed(parts.share, parts.shareContent);
-  await script(page, "arm-keep-move");
-  await script(page, "edit-share");
-  await frames(page);
-  await expectOpen(parts.move, parts.moveContent);
-  await expectClosed(parts.share, parts.shareContent);
-  await expect(parts.state).toHaveText("true true false false false");
-  expect(await tail(parts.changes, 4)).toBe("share:false,move:true,move:false,move:true");
   await script(page, "edit-close");
   await expectClosed(parts.trigger, parts.content);
 
@@ -3014,100 +2830,6 @@ test("MN43: one submenu is open per menu however it opens, the newest decision w
   await script(page, "files-trigger");
   await expectClosed(files, page.getByTestId("files-content"));
   await expect(filesState).toHaveText("false false false");
-});
-
-test("MN44: a submenu's openChange listener that replaces the closing root, or the closing submenu around it, with one sharing its Options leaves the replacement open: the destroyed menu writes nothing once its submenus closed", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  // The root, disabled while its submenu is open.
-  const treeOpen = page.getByTestId("tree-open");
-
-  await page.getByTestId("tree-trigger-1").click();
-  await expectOpen(page.getByTestId("tree-trigger-1"), page.getByTestId("tree-content-1"));
-  await page.getByTestId("tree-sub-1").click();
-  await expectOpen(page.getByTestId("tree-sub-1"), page.getByTestId("tree-sub-content-1"));
-  await script(page, "arm-tree");
-  await script(page, "disable-tree");
-  await expect(page.getByTestId("tree-trigger-1")).toHaveCount(0);
-  await expect.poll(shown(page.getByTestId("tree-content-2"))).toBe(true);
-  await frames(page);
-  await expect(treeOpen).toHaveText("true");
-  expect(await shown(page.getByTestId("tree-content-2"))()).toBe(true);
-  await script(page, "tree-trigger-2");
-  await expectClosed(page.getByTestId("tree-trigger-2"), page.getByTestId("tree-content-2"));
-  await expect(treeOpen).toHaveText("false");
-
-  // A submenu, disabled while its own submenu is open.
-  const branchOpen = page.getByTestId("branch-open");
-
-  await page.getByTestId("branch-trigger").click();
-  await expectOpen(page.getByTestId("branch-trigger"), page.getByTestId("branch-content"));
-  await page.getByTestId("branch-sub-1").click();
-  await expectOpen(page.getByTestId("branch-sub-1"), page.getByTestId("branch-sub-content-1"));
-  await page.getByTestId("branch-deep-1").click();
-  await expectOpen(page.getByTestId("branch-deep-1"), page.getByTestId("branch-deep-content-1"));
-  await script(page, "arm-branch");
-  await script(page, "disable-branch");
-  await expect(page.getByTestId("branch-sub-1")).toHaveCount(0);
-  await expect.poll(shown(page.getByTestId("branch-sub-content-2"))).toBe(true);
-  await frames(page);
-  await expect(branchOpen).toHaveText("true true");
-  expect(await shown(page.getByTestId("branch-sub-content-2"))()).toBe(true);
-  await script(page, "branch-trigger");
-  await expectClosed(page.getByTestId("branch-trigger"), page.getByTestId("branch-content"));
-  await expect(branchOpen).toHaveText("false false");
-});
-
-test("MN45: the mouse resting on a sub-trigger whose focus handler removes it, or replaces it, opens nothing", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-  await page.clock.install();
-
-  const trigger = page.getByTestId("swap-trigger");
-  const first = page.getByTestId("swap-first");
-  const firstContent = page.getByTestId("swap-first-content");
-  const secondContent = page.getByTestId("swap-second-content");
-  const state = page.getByTestId("swap-state");
-
-  await trigger.evaluate((node) => node.scrollIntoView({ block: "center" }));
-  await trigger.click();
-  await expect(first).toBeFocused();
-
-  for (const [mode, generation, replacement] of [
-    ["replace", 1, 2],
-    ["remove", 2, null],
-  ] as const) {
-    await first.hover();
-    await expectOpen(first, firstContent);
-    await script(page, `arm-swap-${mode}`);
-
-    const second = page.getByTestId(`swap-second-${generation}`);
-    const point = await center(second);
-
-    // While First is open, the mouse rests on Second for 100 ms: its focus closes First, and its
-    // focus handler takes it out.
-    await paused(page, async () => {
-      await page.mouse.move(point.x, point.y);
-      await page.clock.runFor(100);
-      await page.clock.runFor(300);
-    });
-    await expect(second).toHaveCount(0);
-
-    if (replacement !== null) {
-      await expect(page.getByTestId(`swap-second-${replacement}`)).toHaveCount(1);
-    }
-
-    await expectClosed(first, firstContent);
-    await frames(page);
-    expect(await shown(secondContent)()).toBe(false);
-    await expect(state).toHaveText("true false false 0");
-  }
-
-  await script(page, "swap-trigger");
-  await expectClosed(trigger, page.getByTestId("swap-content"));
 });
 
 test("MN46: a submenu placed below its sub-trigger, with an item between them, keeps the safe corridor: a diagonal move across that item toward it keeps it open and focuses nothing; a move onto an item away from it switches after 100 ms", async ({

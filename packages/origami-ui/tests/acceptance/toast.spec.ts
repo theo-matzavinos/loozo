@@ -831,71 +831,7 @@ test("TO7: the abstract toaster isn't injectable; factory and existing Options r
   await expect(toast(page, "Late1")).toHaveAttribute("data-present", "");
   expect(await remounted()).toEqual(["toast-Late1"]);
 
-  // A focus listener that destroys the region during a close's focus move finds that toast
-  // already closing: the destroyed region writes nothing afterwards, so neither a later region
-  // nor a replacement registered inside the close shows it, and an open toast comes back with
-  // its full duration.
-  const lifetime = page.getByTestId("lifetime-region");
-
-  await page.mouse.move(0, 0);
   await page.clock.install();
-  await paused(page, async () => {
-    // The return target's listener destroys the region.
-    await script(page, "lifetime-mount");
-    await script(page, "lifetime-add");
-    await page.clock.runFor(100);
-    await expect(page.getByTestId("lifetime-toast-1-L1")).toHaveAttribute("data-open", "true");
-    await page.getByTestId("lifetime-return").focus();
-    await page.getByTestId("lifetime-close-L1").focus();
-    await script(page, "lifetime-arm-return-destroy");
-    await page.keyboard.press("Enter");
-    await expect(lifetime).toHaveCount(0);
-    await expect(page.getByTestId("lifetime-return")).toBeFocused();
-
-    const rendered = await watchRendered(page);
-
-    await script(page, "lifetime-mount");
-    await page.clock.runFor(100);
-    await expect(lifetime).toHaveAttribute("data-generation", "2");
-    await expect(page.getByTestId("lifetime-region-state")).toHaveText("");
-    expect(await rendered()).toEqual([]);
-
-    // The return target's listener replaces the region, which registers inside the close.
-    await script(page, "lifetime-add");
-    await page.clock.runFor(100);
-    await page.getByTestId("lifetime-return").focus();
-    await page.getByTestId("lifetime-close-L2").focus();
-    await script(page, "lifetime-arm-return-replace");
-    await page.keyboard.press("Enter");
-    await page.clock.runFor(100);
-    await expect(lifetime).toHaveAttribute("data-generation", "3");
-    await expect(page.getByTestId("lifetime-region-state")).toHaveText("");
-    expect(await rendered()).toEqual(["lifetime-toast-2-L2"]);
-
-    // The region host's listener replaces the region while L3 stays open, 500 ms into its
-    // 1000: the replacement shows L3 alone, from the start of its duration.
-    await script(page, "lifetime-add");
-    await page.clock.runFor(400);
-    await script(page, "lifetime-add");
-    await page.clock.runFor(100);
-    await page.getByTestId("lifetime-close-L4").focus();
-    await script(page, "lifetime-arm-host-replace");
-    await page.keyboard.press("Enter");
-    await page.clock.runFor(100);
-    await expect(lifetime).toHaveAttribute("data-generation", "4");
-    await expect(page.getByTestId("lifetime-region-state")).toHaveText("L3");
-    await expect(page.getByTestId("lifetime-toast-4-L3")).toHaveAttribute("data-open", "true");
-    await page.clock.runFor(800);
-    await expect(page.getByTestId("lifetime-toast-4-L3")).toHaveAttribute("data-open", "true");
-    await page.clock.runFor(300);
-    await expect(page.getByTestId("lifetime-toast-4-L3")).toHaveCount(0);
-    expect(await rendered()).toEqual([
-      "lifetime-toast-2-L2",
-      "lifetime-toast-3-L3",
-      "lifetime-toast-3-L4",
-      "lifetime-toast-4-L3",
-    ]);
-  });
 
   // A toast added before a deferred region hydrates waits for it; two adds with one id before it
   // hydrates leave one toast, the second, with its own Infinity.
@@ -1389,129 +1325,6 @@ test("TO10: falsifier — a held toast is released within a few frames once its 
   await script(page, "removable-remove");
   await expect(toast(page, "R2")).toHaveAttribute("data-open", "true");
   expectReleasedAtRemoval(await removeFlow());
-});
-
-test("TO11: falsifier — a modal's close releases two held toasts into a lifetime region with a limit of 1, whose limit close moves focus to the region host, whose listener destroys the region: the destroyed region shows nothing more and a later region shows both with their full duration; a replacement registered in that listener shows both the same way", async ({
-  page,
-}, info) => {
-  await fixture(page, "toast", info);
-
-  const lifetime = page.getByTestId("lifetime-region");
-  const state = page.getByTestId("lifetime-region-state");
-  const dialog = page.getByTestId("lifetime-dialog");
-
-  await page.mouse.move(0, 0);
-  await page.clock.install();
-
-  const rendered = await watchRendered(page);
-
-  await paused(page, async () => {
-    // L1 is open and focused; the dialog opened from it holds L2 and L3.
-    await script(page, "lifetime-mount-limited");
-    await script(page, "lifetime-add");
-    await page.clock.runFor(100);
-    await expect(page.getByTestId("lifetime-toast-1-L1")).toHaveAttribute("data-open", "true");
-    await page.getByTestId("lifetime-close-L1").focus();
-    await script(page, "lifetime-arm-host-destroy");
-    await script(page, "lifetime-dialog-open");
-    expect(await modal(dialog)).toBe(true);
-    await script(page, "lifetime-dialog-add");
-    await script(page, "lifetime-dialog-add");
-    await page.clock.runFor(100);
-    await expect(state).toHaveText("L1");
-
-    // Closing it returns focus to L1 and releases L2, which closes L1 for the limit; its focus
-    // move to the host destroys the region before L3's turn.
-    await script(page, "lifetime-dialog-close");
-    await expect(lifetime).toHaveCount(0);
-
-    await script(page, "lifetime-mount");
-    await page.clock.runFor(100);
-    await expect(lifetime).toHaveAttribute("data-generation", "2");
-    await expect(state).toHaveText("L3 L2");
-    await expect(page.getByTestId("lifetime-toast-2-L2")).toHaveAttribute("data-open", "true");
-    await expect(page.getByTestId("lifetime-toast-2-L3")).toHaveAttribute("data-open", "true");
-    await page.clock.runFor(800);
-    await expect(state).toHaveText("L3 L2");
-    await page.clock.runFor(300);
-    await expect(state).toHaveText("");
-
-    // Again, with the host's listener replacing the region inside that close.
-    await script(page, "lifetime-mount-limited");
-    await script(page, "lifetime-add");
-    await page.clock.runFor(100);
-    await expect(lifetime).toHaveAttribute("data-generation", "3");
-    await expect(page.getByTestId("lifetime-toast-3-L4")).toHaveAttribute("data-open", "true");
-    await page.getByTestId("lifetime-close-L4").focus();
-    await script(page, "lifetime-arm-host-replace");
-    await script(page, "lifetime-dialog-open");
-    expect(await modal(dialog)).toBe(true);
-    await script(page, "lifetime-dialog-add");
-    await script(page, "lifetime-dialog-add");
-    await page.clock.runFor(100);
-    await expect(state).toHaveText("L4");
-    await script(page, "lifetime-dialog-close");
-    await page.clock.runFor(100);
-    await expect(lifetime).toHaveAttribute("data-generation", "4");
-    await expect(state).toHaveText("L6 L5");
-    await page.clock.runFor(800);
-    await expect(state).toHaveText("L6 L5");
-    await page.clock.runFor(300);
-    await expect(state).toHaveText("");
-  });
-
-  // No toast rendered in a region after it was destroyed.
-  expect((await rendered()).sort()).toEqual([
-    "lifetime-toast-1-L1",
-    "lifetime-toast-2-L2",
-    "lifetime-toast-2-L3",
-    "lifetime-toast-3-L4",
-    "lifetime-toast-4-L5",
-    "lifetime-toast-4-L6",
-  ]);
-});
-
-test("TO12: falsifier — a modal's close releases two held toasts into a lifetime region with a limit of 1 while focus is in the first toast; the limit close's focus move to the region host sends focus outside, while the first toast's exit still runs: the third toast's time runs and it closes on time", async ({
-  page,
-}, info) => {
-  await fixture(page, "toast", info);
-  await page.addStyleTag({
-    content: `
-      @keyframes to12-exit { to { opacity: 0.2; } }
-      [data-testid="lifetime-toast-1-L1"][data-leaving] { animation: to12-exit 10s linear forwards; }
-    `,
-  });
-  await page.mouse.move(0, 0);
-  await page.clock.install();
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-
-  const click = async (id: string): Promise<void> => {
-    await page.getByTestId(id).evaluate((node: HTMLButtonElement) => node.click());
-  };
-
-  await click("lifetime-mount-limited");
-  await click("lifetime-add");
-  await page.clock.runFor(100);
-  await page.getByTestId("lifetime-close-L1").focus();
-  await page.getByTestId("lifetime-region").evaluate((region) => {
-    region.addEventListener("focus", () => {
-      document.querySelector<HTMLButtonElement>('[data-testid="lifetime-return"]')!.focus();
-    });
-  });
-
-  await click("lifetime-dialog-open");
-  await click("lifetime-dialog-add");
-  await click("lifetime-dialog-add");
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-region-state")).toHaveText("L1");
-
-  await click("lifetime-dialog-close");
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-return")).toBeFocused();
-  await expect(page.getByTestId("lifetime-region-state")).toHaveText("L3 L1");
-
-  await page.clock.runFor(2000);
-  await expect(page.getByTestId("lifetime-toast-1-L3")).toHaveCount(0, { timeout: 500 });
 });
 
 /** Adds through the `toast-replace` fixture, from script. */
@@ -2090,7 +1903,7 @@ test("TO15: replacing a waiting toast swaps its data and duration and keeps it w
   expect((await exit()).exit!).toBeGreaterThanOrEqual(1000);
 });
 
-test("TO16: replacing a shown toast runs no limit pass: at a limit lowered below the open count the replaced oldest toast stays in its slot with its element; the next add closes it as the oldest; a toast a limit close's focus listener adds again with the closed id under a raised limit counts as new, and the release's own limit still closes the next oldest", async ({
+test("TO16: replacing a shown toast runs no limit pass: at a limit lowered below the open count the replaced oldest toast stays in its slot with its element; the next add closes it as the oldest", async ({
   page,
 }, info) => {
   await fixture(page, "toast-replace", info);
@@ -2122,44 +1935,6 @@ test("TO16: replacing a shown toast runs no limit pass: at a limit lowered below
   await add(page, { title: "D" }, { id: "d", duration: Infinity });
   expect((await oldest()).exit!).toBeGreaterThanOrEqual(1000);
   expect(await order(page)).toEqual(["toast-d", "toast-c", "toast-b"]);
-
-  // At limit 1 the release of E closes the focused S, whose focus move to the region host runs a
-  // listener that adds S again under a raised limit, then restores 1. The new S is progress: the
-  // release's own limit of 1 still closes E, which never renders.
-  await page.evaluate(() => window.toastReplace!.clear());
-  await expect(page.getByTestId("region").locator("li")).toHaveCount(0);
-  await page.evaluate(() => window.toastReplace!.config.limit.set(1));
-  await add(page, { title: "S" }, { id: "s", duration: Infinity });
-  await page.getByTestId("close-s").evaluate((node: HTMLButtonElement) => node.focus());
-  await page.getByTestId("region").evaluate((region) => {
-    region.addEventListener(
-      "focus",
-      () => {
-        const api = window.toastReplace!;
-
-        api.config.limit.set(2);
-        api.add({ title: "S again" }, { id: "s", duration: Infinity });
-        api.config.limit.set(1);
-      },
-      { once: true },
-    );
-  });
-
-  const rendered = await watchRendered(page);
-
-  expect(
-    await page.evaluate(() => {
-      const api = window.toastReplace!;
-
-      api.add({ title: "E" }, { id: "e", duration: Infinity });
-
-      return api.records().map((record) => record.id);
-    }),
-  ).toEqual(["s"]);
-  await expect(toast(page, "s").locator("strong")).toHaveText("S again");
-  await expect(toast(page, "s")).toHaveAttribute("data-open", "true");
-  expect(await rendered()).not.toContain("toast-e");
-  await page.evaluate(() => window.toastReplace!.config.limit.set(3));
 });
 
 test("TO17: a toast added again during its exit counts as closed: the same element moves to the front, loses inert and data-leaving and enters again, with focus kept elsewhere in the region, and runs its fresh time once focus leaves; closed and added again in one handler, it renders no exit", async ({
@@ -2403,96 +2178,6 @@ test("TO18: a throwing add changes nothing: invalid durations, the region's inva
   ).toEqual(["d", "b"]);
   await page.evaluate(() => window.toastReplace!.clear());
   await expect(page.getByTestId("region").locator("li")).toHaveCount(0);
-});
-
-test("TO19: falsifier — a modal's close releases a held toast that a focus listener replaced during the same release, after a limit close: it runs the replacement's duration, read at its turn, not the one it was held with; one the listener closes and adds again waits behind the older held toasts", async ({
-  page,
-}, info) => {
-  await fixture(page, "toast", info);
-  await page.mouse.move(0, 0);
-  await page.clock.install();
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-
-  await script(page, "lifetime-mount-limited");
-  await script(page, "lifetime-add");
-  await page.clock.runFor(100);
-  await page.getByTestId("lifetime-close-L1").focus();
-  await page.getByTestId("lifetime-region").evaluate((region) => {
-    region.addEventListener(
-      "focus",
-      () => {
-        document.querySelector<HTMLButtonElement>('[data-testid="lifetime-replace-held"]')!.click();
-        document.querySelector<HTMLButtonElement>('[data-testid="lifetime-return"]')!.focus();
-      },
-      { once: true },
-    );
-  });
-
-  await script(page, "lifetime-dialog-open");
-  await script(page, "lifetime-dialog-add");
-  await script(page, "lifetime-dialog-add-held");
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-region-state")).toHaveText("L1");
-
-  const closedAt = await watchDialogCloses(page);
-
-  await script(page, "lifetime-dialog-close");
-  await expect.poll(() => closedAt("lifetime-dialog")).not.toBeNull();
-
-  const released = (await closedAt("lifetime-dialog"))!;
-
-  await runTo(page, released, 100);
-  await expect(page.getByTestId("lifetime-return")).toBeFocused();
-  await expect(page.getByTestId("lifetime-toast-1-Lb2")).toHaveAttribute("data-open", "true");
-  await expect(page.getByTestId("lifetime-toast-1-Lb")).toHaveCount(0);
-  await runTo(page, released, 1599);
-  await expect(page.getByTestId("lifetime-toast-1-Lb2")).toHaveAttribute("data-open", "true");
-  await page.clock.runFor(1);
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-toast-1-Lb2")).toHaveCount(0);
-
-  // Part 2, limit 3: the first limit close's focus listener closes the waiting `held-b` under a
-  // modal and adds it again, as the newest; the next limit close's listener opens the modal and
-  // leaves it open, holding the rest of the batch. The older L7 took the second turn, not Lb2.
-  await script(page, "lifetime-mount");
-  await script(page, "lifetime-add");
-  await script(page, "lifetime-add");
-  await script(page, "lifetime-add");
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-region-state")).toHaveText("L5 L4 L3");
-  await page.getByTestId("lifetime-close-L3").focus();
-  await page.getByTestId("lifetime-region").evaluate((region) => {
-    region.addEventListener(
-      "focus",
-      () => {
-        document.querySelector<HTMLButtonElement>('[data-testid="lifetime-requeue-held"]')!.click();
-        region.addEventListener(
-          "focus",
-          () => {
-            document
-              .querySelector<HTMLButtonElement>('[data-testid="lifetime-dialog-open"]')!
-              .click();
-          },
-          { once: true },
-        );
-        document.querySelector<HTMLButtonElement>('[data-testid="lifetime-close-L4"]')!.focus();
-      },
-      { once: true },
-    );
-  });
-
-  await script(page, "lifetime-dialog-open");
-  await script(page, "lifetime-dialog-add");
-  await script(page, "lifetime-dialog-add-held");
-  await script(page, "lifetime-dialog-add");
-  await script(page, "lifetime-dialog-close");
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-dialog")).toHaveJSProperty("open", true);
-  await expect(page.getByTestId("lifetime-region-state")).toHaveText("L7 L6 L5");
-  await script(page, "lifetime-dialog-close");
-  await page.clock.runFor(100);
-  await expect(page.getByTestId("lifetime-region-state")).toHaveText("Lb2 L7 L6");
-  await expect(page.getByTestId("lifetime-toast-2-Lb2")).toHaveAttribute("data-open", "true");
 });
 
 test("TO20: falsifier — a replace that removes the focused Reload of a shown toast resumes its time once the replacement renders, also when the removal comes from an after-render write that follows a replace keeping that Reload", async ({

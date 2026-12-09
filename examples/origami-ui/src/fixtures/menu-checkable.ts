@@ -1,14 +1,4 @@
-import {
-  Component,
-  DOCUMENT,
-  Directive,
-  TemplateRef,
-  ViewContainerRef,
-  afterNextRender,
-  inject,
-  signal,
-  viewChild,
-} from "@angular/core";
+import { Component, DOCUMENT, Directive, inject, signal } from "@angular/core";
 import {
   OrigamiMenu,
   OrigamiMenuCheckboxItem,
@@ -24,10 +14,9 @@ import {
   OrigamiMenuTrigger,
 } from "@loozo/origami-ui/menu";
 
-// Menu cases MN23–MN31: checkbox and radio items in a table's "View" menu, a consumer's checkbox
-// item and radio group composing the parts through `hostDirectives` with factory Options, and a
-// menu whose listeners replace the activating item while it stays. Controls the tests use as
-// script actions are buttons.
+// Menu cases MN23–MN31: checkbox and radio items in a table's "View" menu, and a consumer's
+// checkbox item and radio group composing the parts through `hostDirectives` with factory Options.
+// Controls the tests use as script actions are buttons.
 
 /** A consumer checkbox item whose `checked` is its own ordinary signal, not the composed model. */
 @Directive({
@@ -59,10 +48,7 @@ export class AppViewSort {
   readonly sort = signal<string | null>("name");
 }
 
-/**
- * A consumer checkbox item whose `checked` is its component's `shared` signal, so an item that
- * replaces it reads and writes the same state.
- */
+/** A consumer checkbox item whose `checked` is its component's `shared` signal. */
 @Directive({
   selector: "button[appViewShared]",
   hostDirectives: [{ directive: OrigamiMenuCheckboxItem, outputs: ["select"] }],
@@ -214,47 +200,29 @@ function increment(value: number): number {
     </section>
 
     <section>
-      <h2>Remounted checkables</h2>
-      <div ogMenu [(open)]="remountedOpen" (openChange)="closing($event)">
-        <button ogMenuTrigger data-testid="remounted-trigger" (focus)="focusing()">
-          Remounted
-        </button>
-        <div ogMenuContent data-testid="remounted-content" class="menu">
-          <ng-container #sharedOutlet />
-          <ng-template #sharedGeneration let-generation>
-            <button
-              appViewShared
-              [attr.data-testid]="'remounted-shared-' + generation"
-              (select)="remounted('shared')"
-            >
-              Shared {{ generation }}
-            </button>
-          </ng-template>
-          <div ogMenuRadioGroup [(value)]="layout" (valueChange)="remounted('layout')">
+      <h2>Composed checkables</h2>
+      <div ogMenu>
+        <button ogMenuTrigger data-testid="composed-trigger">Composed</button>
+        <div ogMenuContent data-testid="composed-content" class="menu">
+          <button appViewShared data-testid="composed-shared" (select)="composed('shared')">
+            Shared
+          </button>
+          <div ogMenuRadioGroup [(value)]="layout" (valueChange)="composed('layout')">
             <span ogMenuGroupLabel>Layout</span>
-            <button ogMenuRadioItem value="list" data-testid="remounted-list">List</button>
-            <ng-container #gridOutlet />
-            <ng-template #gridGeneration let-generation>
-              <button
-                ogMenuRadioItem
-                value="grid"
-                [attr.data-testid]="'remounted-grid-' + generation"
-                (select)="remounted('grid')"
-              >
-                Grid {{ generation }}
-              </button>
-            </ng-template>
+            <button ogMenuRadioItem value="list" data-testid="composed-list">List</button>
+            <button
+              ogMenuRadioItem
+              value="grid"
+              data-testid="composed-grid"
+              (select)="composed('grid')"
+            >
+              Grid
+            </button>
           </div>
         </div>
       </div>
-      <output data-testid="remounted-values">{{ shared() }} {{ layout() }}</output>
-      <output data-testid="remounted-log">{{ remountings().join(",") }}</output>
-      <button type="button" data-testid="remount-on-focus" (click)="remountOn = 'focus'">
-        Remount the items when the Trigger is next focused while open
-      </button>
-      <button type="button" data-testid="remount-on-close" (click)="remountOn = 'close'">
-        Remount the items when the menu next closes
-      </button>
+      <output data-testid="composed-values">{{ shared() }} {{ layout() }}</output>
+      <output data-testid="composed-log">{{ compositions().join(",") }}</output>
     </section>
   `,
   styles: `
@@ -298,28 +266,13 @@ export class MenuCheckable {
    */
   readonly order = signal<readonly string[]>([]);
 
-  readonly remountedOpen = signal(false);
-  /** Every generation of Remounted's Shared item reads and writes this. */
+  /** Composed's Shared item reads and writes this. */
   readonly shared = signal(false);
   readonly layout = signal<string | null>("list");
-  /** Remounted's `(select)` and `valueChange` runs, by name. */
-  readonly remountings = signal<readonly string[]>([]);
-  /** When Remounted's items are next remounted: on the Trigger's focus while open, or on closing. */
-  protected remountOn: "focus" | "close" | null = null;
+  /** Composed's `(select)` and `valueChange` runs, by name. */
+  readonly compositions = signal<readonly string[]>([]);
 
   readonly #document = inject(DOCUMENT);
-  private readonly sharedOutlet = viewChild.required("sharedOutlet", { read: ViewContainerRef });
-  private readonly sharedGeneration =
-    viewChild.required<TemplateRef<{ $implicit: number }>>("sharedGeneration");
-  private readonly gridOutlet = viewChild.required("gridOutlet", { read: ViewContainerRef });
-  private readonly gridGeneration =
-    viewChild.required<TemplateRef<{ $implicit: number }>>("gridGeneration");
-  #generations = 0;
-
-  constructor() {
-    afterNextRender(() => this.#remount());
-  }
-
   protected record(name: string): void {
     this.selections.update((entries) => [...entries, this.#observe(name)]);
   }
@@ -334,24 +287,8 @@ export class MenuCheckable {
     this.order.update((entries) => [...entries, `${name}.change`]);
   }
 
-  protected remounted(name: string): void {
-    this.remountings.update((entries) => [...entries, name]);
-  }
-
-  /** Remounted Trigger's `focus`: Enter's activation focuses it while the menu is still open. */
-  protected focusing(): void {
-    if (this.remountOn === "focus" && this.remountedOpen()) {
-      this.remountOn = null;
-      this.#remount();
-    }
-  }
-
-  /** Remounted's `openChange`. */
-  protected closing(open: boolean): void {
-    if (this.remountOn === "close" && !open) {
-      this.remountOn = null;
-      this.#remount();
-    }
+  protected composed(name: string): void {
+    this.compositions.update((entries) => [...entries, name]);
   }
 
   /** External writes: the bound state the items reflect. */
@@ -359,17 +296,6 @@ export class MenuCheckable {
     this.showOwner.set(false);
     this.showDue.set(true);
     this.density.set("comfortable");
-  }
-
-  /** Synchronously destroys Remounted's Shared and Grid items and creates the next generation. */
-  #remount(): void {
-    this.#generations++;
-    this.sharedOutlet().clear();
-    this.sharedOutlet().createEmbeddedView(this.sharedGeneration(), {
-      $implicit: this.#generations,
-    });
-    this.gridOutlet().clear();
-    this.gridOutlet().createEmbeddedView(this.gridGeneration(), { $implicit: this.#generations });
   }
 
   #observe(name: string): string {
