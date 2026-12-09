@@ -61,15 +61,12 @@ export type HoverCardRecord = {
 export interface HoverCardHooks {
   /** `openChange` records, in order. */
   readonly log: HoverCardRecord[];
-  /** Runs once, inside the main card's next `openChange(true)`. */
-  onMainOpen: (() => void) | null;
   main(state: {
     open?: boolean;
     disabled?: boolean;
     openDelay?: number;
     closeDelay?: number;
     trigger?: boolean;
-    content?: boolean;
     removable?: boolean;
   }): void;
   /** Writes the main card's own `open` model, in force at once. */
@@ -96,25 +93,6 @@ export interface HoverCardHooks {
    * document listeners inject; Angular's template listeners report to the application's instead.
    */
   readonly errors: { name: string; message: string }[];
-  /** The main card's requested `open` read in a microtask after each `openChange(true)`. */
-  readonly afterMainOpen: boolean[];
-  /** The gap card's Content gap, which its composer's Options read at once. */
-  gap(value: number): void;
-  /**
-   * Arms the gap card's next `openChange(true)` to write an invalid gap, and with `focusOutside` to
-   * move focus to the outside field first, then disarms it.
-   */
-  armInvalidGap(focusOutside?: boolean): void;
-  /** The gap card's `closeDelay` input. */
-  gapCloseDelay(value: number): void;
-  /** The gap card's `openDelay` input. */
-  gapOpenDelay(value: number): void;
-  /** Writes the gap card's own `open` model, in force at once. */
-  gapWrite(open: boolean): void;
-  /** Runs once, inside the gap card's next `openChange(true)`, before an armed invalid gap. */
-  onGapOpen: (() => void) | null;
-  /** Makes the fixture's `ErrorHandler` throw each error again after recording it, or stop. */
-  rethrowErrors(rethrow: boolean): void;
 }
 
 declare global {
@@ -137,8 +115,6 @@ export class HoverCardFactorySettings implements OrigamiHoverCardOptions {
 @Service({ autoProvided: false })
 export class HoverCardErrors extends ErrorHandler {
   readonly records: { name: string; message: string }[] = [];
-  /** While true, each error is thrown again after it is recorded, as some handlers do in development. */
-  rethrow = false;
 
   override handleError(error: unknown): void {
     if (error instanceof Error) {
@@ -146,33 +122,8 @@ export class HoverCardErrors extends ErrorHandler {
     } else {
       this.records.push({ name: typeof error, message: String(error) });
     }
-
-    if (this.rethrow) {
-      throw error;
-    }
   }
 }
-
-/** The gap card's Content gap, a plain signal its Content composer's Options read synchronously. */
-@Service({ autoProvided: false })
-export class HoverCardGapSettings {
-  readonly gap = signal(8);
-}
-
-/** A consumer Content composing `ogHoverCardContent` whose gap comes from the settings. */
-@Directive({
-  selector: "[gapHoverCardContent]",
-  hostDirectives: [OrigamiHoverCardContent],
-  providers: [
-    OrigamiHoverCardContentOptions.provideFactory(() => ({
-      id: signal("gap-card"),
-      side: signal<OrigamiHoverCardSide>("block-end"),
-      align: signal<OrigamiHoverCardAlign>("start"),
-      gap: inject(HoverCardGapSettings).gap,
-    })),
-  ],
-})
-export class GapHoverCardContent {}
 
 /** A consumer root composing `ogHoverCard` and replacing its Options with the settings. */
 @Directive({
@@ -205,7 +156,6 @@ export class FactoryHoverCardContent {}
   imports: [
     FactoryHoverCard,
     FactoryHoverCardContent,
-    GapHoverCardContent,
     OrigamiDialog,
     OrigamiDialogContent,
     OrigamiField,
@@ -228,7 +178,6 @@ export class FactoryHoverCardContent {}
   ],
   providers: [
     HoverCardFactorySettings,
-    HoverCardGapSettings,
     HoverCardErrors,
     { provide: ErrorHandler, useExisting: HoverCardErrors },
   ],
@@ -250,7 +199,7 @@ export class FactoryHoverCardContent {}
           #main="ogHoverCard"
           data-testid="main-root"
           [open]="mainOpen()"
-          (openChange)="mainOpen.set($event); record('main', $event); mainChanged($event)"
+          (openChange)="mainOpen.set($event); record('main', $event)"
           [disabled]="mainDisabled()"
           [openDelay]="mainOpenDelay()"
           [closeDelay]="mainCloseDelay()"
@@ -266,75 +215,73 @@ export class FactoryHoverCardContent {}
               >&#64;ada</a
             >
           }
-          @if (mainContent()) {
-            <span
-              ogHoverCardContent
-              #mainCard="ogHoverCardContent"
-              class="card"
-              role="dialog"
-              aria-labelledby="ada-link"
-              data-testid="main-content"
-              align="start"
-              [gap]="24"
+          <span
+            ogHoverCardContent
+            #mainCard="ogHoverCardContent"
+            class="card"
+            role="dialog"
+            aria-labelledby="ada-link"
+            data-testid="main-content"
+            align="start"
+            [gap]="24"
+          >
+            <span class="name" data-testid="main-name">Ada Lovelace</span>
+            <button type="button" data-testid="main-follow">Follow</button>
+            <a href="#profile" data-testid="main-profile" (click)="$event.preventDefault()"
+              >View profile</a
             >
-              <span class="name" data-testid="main-name">Ada Lovelace</span>
-              <button type="button" data-testid="main-follow">Follow</button>
-              <a href="#profile" data-testid="main-profile" (click)="$event.preventDefault()"
-                >View profile</a
-              >
-              <span ogMenu (openChange)="record('main-menu', $event)">
-                <button type="button" ogMenuTrigger data-testid="main-menu-trigger">More</button>
-                <span ogMenuContent class="menu" data-testid="main-menu-content">
-                  <button ogMenuItem data-testid="main-menu-item">Mute</button>
-                </span>
+            <span ogMenu (openChange)="record('main-menu', $event)">
+              <button type="button" ogMenuTrigger data-testid="main-menu-trigger">More</button>
+              <span ogMenuContent class="menu" data-testid="main-menu-content">
+                <button ogMenuItem data-testid="main-menu-item">Mute</button>
               </span>
-              <span ogPopover (openChange)="record('main-popover', $event)">
-                <button
-                  type="button"
-                  ogPopoverTrigger
-                  ogPopoverAnchor
-                  data-testid="main-popover-trigger"
-                >
-                  Details
-                </button>
-                <span ogPopoverContent class="menu" data-testid="main-popover-content"
-                  >Joined 1843</span
-                >
-              </span>
-              <span ogTooltip [openDelay]="0" (openChange)="record('main-tooltip', $event)">
-                <button
-                  type="button"
-                  ogTooltipTrigger
-                  aria-label="Verified"
-                  data-testid="main-tooltip-trigger"
-                >
-                  ✓
-                </button>
-                <span ogTooltipContent class="tip" data-testid="main-tooltip-content"
-                  >Verified maintainer</span
-                >
-              </span>
-              <span
-                class="stopper"
-                data-testid="main-stopper"
-                (pointerdown)="$event.stopPropagation()"
-                (pointerup)="$event.stopPropagation()"
-                >Hold here</span
-              >
-              <span
-                class="chip"
-                draggable="true"
-                data-testid="main-chip"
-                (dragend)="$event.stopPropagation()"
-                (drop)="$event.stopPropagation()"
-                >Drag me</span
-              >
-              @if (mainRemovable()) {
-                <button type="button" data-testid="main-removable">Dismiss</button>
-              }
-              <span data-testid="main-card-state">{{ mainCard.state.open() }}</span>
             </span>
-          }
+            <span ogPopover (openChange)="record('main-popover', $event)">
+              <button
+                type="button"
+                ogPopoverTrigger
+                ogPopoverAnchor
+                data-testid="main-popover-trigger"
+              >
+                Details
+              </button>
+              <span ogPopoverContent class="menu" data-testid="main-popover-content"
+                >Joined 1843</span
+              >
+            </span>
+            <span ogTooltip [openDelay]="0" (openChange)="record('main-tooltip', $event)">
+              <button
+                type="button"
+                ogTooltipTrigger
+                aria-label="Verified"
+                data-testid="main-tooltip-trigger"
+              >
+                ✓
+              </button>
+              <span ogTooltipContent class="tip" data-testid="main-tooltip-content"
+                >Verified maintainer</span
+              >
+            </span>
+            <span
+              class="stopper"
+              data-testid="main-stopper"
+              (pointerdown)="$event.stopPropagation()"
+              (pointerup)="$event.stopPropagation()"
+              >Hold here</span
+            >
+            <span
+              class="chip"
+              draggable="true"
+              data-testid="main-chip"
+              (dragend)="$event.stopPropagation()"
+              (drop)="$event.stopPropagation()"
+              >Drag me</span
+            >
+            @if (mainRemovable()) {
+              <button type="button" data-testid="main-removable">Dismiss</button>
+            }
+            <span data-testid="main-card-state">{{ mainCard.state.open() }}</span>
+          </span>
         </span>
         and merged on Tuesday after a long discussion about the rendering pipeline.
       </p>
@@ -563,36 +510,6 @@ export class FactoryHoverCardContent {}
       }
     </section>
 
-    <section class="stage" data-testid="gap-stage">
-      <!-- Where keyboard steps into this case start: Tab from here reaches the next button, not
-           another card's Trigger. -->
-      <button type="button" data-testid="gap-start">Start of the gap case</button>
-      <button type="button" data-testid="gap-before">Before the gap card</button>
-      <span
-        ogHoverCard
-        #gapRoot="ogHoverCard"
-        [openDelay]="gapOpenDelay()"
-        [closeDelay]="gapCloseDelay()"
-        (openChange)="record('gap', $event); gapChanged($event)"
-      >
-        <a
-          ogHoverCardTrigger
-          href="#gap"
-          data-testid="gap-trigger"
-          (click)="$event.preventDefault()"
-          >Gap</a
-        >
-        <span
-          gapHoverCardContent
-          class="card"
-          role="group"
-          aria-label="Gap"
-          data-testid="gap-content"
-          >Gap card</span
-        >
-      </span>
-    </section>
-
     <section class="stage" data-testid="factory-stage">
       <span factoryHoverCard #factory="factoryHoverCard">
         <a
@@ -741,7 +658,6 @@ export class HoverCardFixture {
   readonly mainOpenDelay = signal(200);
   readonly mainCloseDelay = signal(150);
   readonly mainTrigger = signal(true);
-  readonly mainContent = signal(true);
   readonly mainRemovable = signal(true);
   readonly outerOpen = signal(false);
   readonly outerAnchor = signal(true);
@@ -761,23 +677,15 @@ export class HoverCardFixture {
   readonly #document = inject(DOCUMENT);
   readonly #application = inject(ApplicationRef);
   readonly #factory = inject(HoverCardFactorySettings);
-  readonly #gap = inject(HoverCardGapSettings);
   readonly #errors = inject(HoverCardErrors);
-  #invalidGapArmed = false;
-  #gapFocusOutside = false;
-  readonly gapCloseDelay = signal(80);
-  readonly gapOpenDelay = signal(300);
-  readonly gapRoot = viewChild.required<OrigamiHoverCard>("gapRoot");
   readonly #hooks: HoverCardHooks = {
     log: [],
-    onMainOpen: null,
     main: (state) => {
       this.#write(this.mainOpen, state.open);
       this.#write(this.mainDisabled, state.disabled);
       this.#write(this.mainOpenDelay, state.openDelay);
       this.#write(this.mainCloseDelay, state.closeDelay);
       this.#write(this.mainTrigger, state.trigger);
-      this.#write(this.mainContent, state.content);
       this.#write(this.mainRemovable, state.removable);
     },
     mainWrite: (open) => {
@@ -815,27 +723,6 @@ export class HoverCardFixture {
       this.#application.tick();
     },
     errors: this.#errors.records,
-    afterMainOpen: [],
-    gap: (value) => {
-      this.#gap.gap.set(value);
-    },
-    armInvalidGap: (focusOutside = false) => {
-      this.#invalidGapArmed = true;
-      this.#gapFocusOutside = focusOutside;
-    },
-    gapCloseDelay: (value) => {
-      this.gapCloseDelay.set(value);
-    },
-    gapOpenDelay: (value) => {
-      this.gapOpenDelay.set(value);
-    },
-    gapWrite: (open) => {
-      this.gapRoot().open.set(open);
-    },
-    onGapOpen: null,
-    rethrowErrors: (rethrow) => {
-      this.#errors.rethrow = rethrow;
-    },
   };
 
   constructor() {
@@ -855,45 +742,6 @@ export class HoverCardFixture {
       at: view?.performance.now() ?? 0,
       event: event?.type ?? "none",
     });
-  }
-
-  /** The main card's `openChange`: an open runs the armed listener once. */
-  protected mainChanged(open: boolean): void {
-    if (!open) {
-      return;
-    }
-
-    // Read after this write and its synchronous settle: false means it closed in the same task.
-    queueMicrotask(() => this.#hooks.afterMainOpen.push(this.mainOpen()));
-
-    const listener = this.#hooks.onMainOpen;
-
-    this.#hooks.onMainOpen = null;
-    listener?.();
-  }
-
-  /** The gap card's `openChange`: an armed open writes an invalid gap inside the write. */
-  protected gapChanged(open: boolean): void {
-    if (!open) {
-      return;
-    }
-
-    const listener = this.#hooks.onGapOpen;
-
-    this.#hooks.onGapOpen = null;
-    listener?.();
-
-    if (!this.#invalidGapArmed) {
-      return;
-    }
-
-    this.#invalidGapArmed = false;
-
-    if (this.#gapFocusOutside) {
-      this.#document.querySelector<HTMLElement>('[data-testid="outside-input"]')?.focus();
-    }
-
-    this.#gap.gap.set(-1);
   }
 
   #write<T>(target: WritableSignal<T>, value: T | undefined): void {

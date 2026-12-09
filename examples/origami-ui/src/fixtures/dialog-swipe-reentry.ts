@@ -1,11 +1,4 @@
-import {
-  ApplicationRef,
-  Component,
-  ErrorHandler,
-  afterNextRender,
-  inject,
-  signal,
-} from "@angular/core";
+import { Component, ErrorHandler, afterNextRender, signal } from "@angular/core";
 import {
   OrigamiDialog,
   OrigamiDialogClose,
@@ -29,8 +22,8 @@ class ReentryErrors implements ErrorHandler {
 
 /**
  * SW19: a sheet whose Popover, with a 320 ms exit, opens a Dialog nested in the sheet from its
- * close output, under normal scheduling, a forced tick (`?mode=tick`) or only the tick
- * (`?mode=control`). Errors go to `window.reentryErrors` instead of the console.
+ * close output; Angular renders the nested Dialog after the dismissal returns. Errors go to
+ * `window.reentryErrors` instead of the console.
  */
 @Component({
   selector: "acceptance-dialog-swipe-reentry",
@@ -48,13 +41,9 @@ class ReentryErrors implements ErrorHandler {
   providers: [{ provide: ErrorHandler, useClass: ReentryErrors }],
   template: `
     <h1>Dialog dismissal with a nested Popover</h1>
-    <button id="background" (click)="outsideClicks.set(outsideClicks() + 1)">
-      Background action
-    </button>
-    <output id="outside-clicks">{{ outsideClicks() }}</output>
     <output id="reentry-state">{{ outerOpen() }},{{ popoverOpen() }},{{ innerOpen() }}</output>
 
-    <div ogDialog [(open)]="outerOpen" (openChange)="record('outer openChange')">
+    <div ogDialog [(open)]="outerOpen">
       <dialog ogDialogContent id="reentry-outer">
         <header ogDialogSwipeHandle direction="right" id="reentry-handle">
           <h2 ogDialogTitle>Outer sheet</h2>
@@ -70,11 +59,6 @@ class ReentryErrors implements ErrorHandler {
             <button ogDialogClose autofocus>Close nested Dialog</button>
           </dialog>
         </div>
-      </dialog>
-    </div>
-    <div ogDialog [(open)]="siblingOpen">
-      <dialog ogDialogContent id="reentry-sibling">
-        <h2 ogDialogTitle>Sibling Dialog above the outer sheet</h2>
       </dialog>
     </div>
   `,
@@ -126,39 +110,13 @@ export class DialogSwipeReentry {
   readonly outerOpen = signal(true);
   readonly popoverOpen = signal(false);
   readonly innerOpen = signal(false);
-  readonly outsideClicks = signal(0);
-  readonly siblingOpen = signal(false);
-  readonly #app = inject(ApplicationRef);
 
   constructor() {
     afterNextRender(() => {
       Object.assign(window, {
-        reentryOrder: [],
         reentryErrors: [],
         openReentryPopover: () => this.popoverOpen.set(true),
-        setReentrySibling: (open: boolean) => this.siblingOpen.set(open),
       });
-      const inner = document.querySelector<HTMLDialogElement>("#reentry-inner")!;
-      const showModal = inner.showModal;
-      const fixture = this;
-      inner.showModal = function () {
-        showModal.call(this);
-        fixture.record("inner showModal");
-      };
-    });
-  }
-
-  record(step: string): void {
-    const popover = document.querySelector<HTMLElement>("#reentry-popover")!;
-    const events = Reflect.get(window, "reentryOrder") as object[];
-    events.push({
-      step,
-      at: performance.now(),
-      popoverNativeOpen: popover.matches(":popover-open"),
-      popoverLeaving: popover.hasAttribute("data-leaving"),
-      popoverAnimations: popover
-        .getAnimations()
-        .map((animation) => animation.effect?.getTiming().duration),
     });
   }
 
@@ -167,15 +125,6 @@ export class DialogSwipeReentry {
       return;
     }
 
-    this.record("popover openChange(false)");
-    const mode = new URLSearchParams(location.search).get("mode");
-    if (mode !== "control") {
-      this.innerOpen.set(true);
-      this.record("inner requested open");
-    }
-    if (mode !== "normal") {
-      this.#app.tick();
-      this.record("tick returned");
-    }
+    this.innerOpen.set(true);
   }
 }

@@ -1256,37 +1256,6 @@ test("AC26 Signal Forms: [formField] binds the text both ways, marks dirty on ty
   await expect(wrapped).toBeFocused();
 });
 
-type OrderMode =
-  | "none"
-  | "destroy-root"
-  | "destroy-input"
-  | "destroy-item"
-  | "newer"
-  | "advance"
-  | "layer-close";
-
-/** Sets the order root's listener mode on `window.autocompleteLifetimes`. */
-async function orderMode(page: Page, mode: OrderMode): Promise<void> {
-  await page.evaluate((next) => {
-    (
-      window as unknown as { autocompleteLifetimes: { mode: { set(value: string): void } } }
-    ).autocompleteLifetimes.mode.set(next);
-  }, mode);
-}
-
-/** Opens the order root's list for `text` and highlights its first row by a key. */
-async function highlightOrder(page: Page, text: string): Promise<Locator> {
-  const input = page.getByTestId("order-input");
-
-  await input.focus();
-  await input.pressSequentially(text);
-  await expect(page.getByTestId("order-list")).toBeVisible();
-  await page.keyboard.press("ArrowDown");
-  await expectActive(input, page.getByTestId("order-Apple"));
-
-  return input;
-}
-
 function consoleMessage(record: ErrorRecord, message: string): boolean {
   if (record.source !== "console") {
     return false;
@@ -1305,107 +1274,6 @@ function consoleMessage(record: ErrorRecord, message: string): boolean {
 
   return false;
 }
-
-test("AC6 a valueChange listener that destroys the root during a choice ends it: no chosen, no error", async ({
-  page,
-}, info) => {
-  await open(page, info);
-  await highlightOrder(page, "ap");
-  await orderMode(page, "destroy-root");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("order-input")).toHaveCount(0);
-  await expect(page.getByTestId("order-query")).toHaveText("Apple");
-  await settle(page);
-  await expect(page.getByTestId("order-chosen")).toHaveText("");
-});
-
-test("AC6 a valueChange listener that destroys the input during an edit ends it: the root lives and requests no list, also from an unfocused input", async ({
-  page,
-}, info) => {
-  await open(page, info);
-  // Samples the root's State and the gated list once per DOM mutation batch, so a request that
-  // turns true and false within one batch can escape it; the settled assertions below are the proof.
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    const request = document.querySelector('[data-testid="order-request"]')!;
-
-    (window as unknown as { orderSeen: string[] }).orderSeen = seen;
-    new MutationObserver(() => {
-      seen.push(`request ${request.textContent}`);
-
-      if (document.querySelector('[data-testid="order-list"]')) {
-        seen.push("list");
-      }
-    }).observe(document.body, { childList: true, subtree: true, characterData: true });
-  });
-  await orderMode(page, "destroy-input");
-  // From an unfocused input, as an integration's script edit: removing a focused one blurs it in
-  // some engines, and that blur alone would end the edit.
-  await page.getByTestId("order-input").evaluate((input: HTMLInputElement) => {
-    input.value = "a";
-    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
-  });
-  await expect(page.getByTestId("order-input")).toHaveCount(0);
-  await expect(page.getByTestId("order-query")).toHaveText("a");
-  await settle(page);
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-  await expect(page.getByTestId("order-list")).toHaveCount(0);
-  expect(
-    await page.evaluate(() => (window as unknown as { orderSeen: string[] }).orderSeen),
-  ).not.toContainEqual(expect.stringMatching(/^(request true|list)$/));
-});
-
-test("AC6 a valueChange listener that destroys the chosen item ends the request without its chosen", async ({
-  page,
-}, info) => {
-  await open(page, info);
-  await highlightOrder(page, "ap");
-  await orderMode(page, "destroy-item");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("order-query")).toHaveText("Apple");
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-  await expect(page.getByTestId("order-list")).toHaveCount(0);
-  await settle(page);
-  await expect(page.getByTestId("order-chosen")).toHaveText("");
-});
-
-test("AC6 a newer choice made inside an older choice's valueChange wins: only it writes last and emits chosen", async ({
-  page,
-}, info) => {
-  await open(page, info);
-  await highlightOrder(page, "a");
-  await orderMode(page, "newer");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("order-query")).toHaveText("Banana");
-  await expect(page.getByTestId("order-input")).toHaveValue("Banana");
-  await expect(page.getByTestId("order-chosen")).toHaveText("Banana");
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-  await settle(page);
-  await expect(page.getByTestId("order-chosen")).toHaveText("Banana");
-});
-
-test("AC6 focus moving away inside valueChange: a choice still emits chosen; an edit doesn't request a list", async ({
-  page,
-}, info) => {
-  await open(page, info);
-
-  const input = await highlightOrder(page, "a");
-
-  await orderMode(page, "advance");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("order-chosen")).toHaveText("Apple");
-  await expect(page.getByTestId("order-after")).toBeFocused();
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-  await expect(page.getByTestId("order-touches")).toHaveText("1");
-
-  await input.focus();
-  await page.keyboard.type("c");
-  await expect(page.getByTestId("order-after")).toBeFocused();
-  await expect(page.getByTestId("order-query")).toHaveText("Applec");
-  await settle(page);
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-  await expect(page.getByTestId("order-list")).toHaveCount(0);
-});
 
 test("AC16 a second mounted list fails, and an item outside its nearest root's list fails: loose in the root, without a root, inside another root's list or on its list's own element; nested roots each own their items", async ({
   page,
@@ -1772,12 +1640,11 @@ test("AC28 replaced Options through hostDirectives, by factories and by existing
   }
 });
 
-test("AC29 AC30 hydration adopts a draft typed before it without requesting a list; replayed Enter, click and composition start are ignored; an adoption whose valueChange destroys the input's view leaves the root working; live keys and clicks then act once", async ({
+test("AC29 hydration adopts a draft typed before it without requesting a list, ignores replayed Enter, click and composition start, and handles live keys and clicks once", async ({
   page,
 }, info) => {
   const search = page.getByTestId("server-search-input");
   const palette = page.getByTestId("server-palette-input");
-  const adopt = page.getByRole("combobox", { name: "Adopted" });
 
   await beforeHydration(page, info, "autocomplete-server", serverMarker, async () => {
     await search.evaluate((node) => {
@@ -1795,8 +1662,6 @@ test("AC29 AC30 hydration adopts a draft typed before it without requesting a li
       node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
     );
     await page.getByTestId("server-palette-settings").click();
-    await adopt.focus();
-    await page.keyboard.type("draft");
   });
 
   await expect(page.getByTestId("server-hydrated")).toHaveText("true");
@@ -1806,9 +1671,6 @@ test("AC29 AC30 hydration adopts a draft typed before it without requesting a li
   await expect(page.getByTestId("server-search-list")).toHaveCount(0);
   await expect(page.getByTestId("server-search-submission-count")).toHaveText("0");
   await expect(page.getByTestId("server-palette-ran")).toHaveText("");
-  await expect(adopt).toHaveCount(0);
-  await expect(page.getByTestId("adopt-text")).toHaveText("draft");
-  await expect(page.getByTestId("adopt-changes")).toHaveText("draft");
   await settle(page);
   await expect(page.getByTestId("server-palette-ran")).toHaveText("");
 
@@ -1827,13 +1689,6 @@ test("AC29 AC30 hydration adopts a draft typed before it without requesting a li
   await expectActive(palette, page.getByTestId("server-palette-workspace"));
   await page.getByTestId("server-palette-workspace").click();
   await expect(page.getByTestId("server-palette-ran")).toHaveText("Open workspace");
-
-  await page.getByTestId("adopt-remount").click();
-  await expect(adopt).toHaveValue("draft");
-  await page.getByTestId("adopt-focus").click();
-  await expect(adopt).toBeFocused();
-  await page.keyboard.type("s");
-  await expect(page.getByTestId("adopt-text")).toHaveText("drafts");
 
   await search.focus();
   await page.keyboard.press("ArrowDown");
@@ -2154,25 +2009,6 @@ for (const first of ["input", "list"] as const) {
     await assertReferences(page, info);
   });
 }
-
-test("AC6 a valueChange listener whose popup layer closes inside an edit's write wins: the edit doesn't request the list again", async ({
-  page,
-}, info) => {
-  await open(page, info);
-
-  const input = page.getByTestId("order-input");
-
-  await input.focus();
-  await input.pressSequentially("a");
-  await expect.poll(() => shown(page.getByTestId("order-list"))).toBe(true);
-  await orderMode(page, "layer-close");
-  await page.keyboard.type("p");
-  await expect(page.getByTestId("order-query")).toHaveText("ap");
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-  await expect(page.getByTestId("order-list")).toHaveCount(0);
-  await settle(page);
-  await expect(page.getByTestId("order-request")).toHaveText("false");
-});
 
 test("AC8 AC12 a cancelled native opening leaves mounted Content registered and not participating while the request stands: Escape ends the request, and the next request presents it", async ({
   page,

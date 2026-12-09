@@ -103,15 +103,19 @@ type Gesture = {
  *   the dialog itself closes, the offset is kept through its exit, so the exit starts where the
  *   pointer let go. Anything else springs back. The `pointerup` ending a drag is prevented, so it
  *   isn't an outside press for a Popover or Tooltip open inside; a tap without a drag still is.
- * - **Interruptions.** A cancel, a lost or withdrawn capture, or a close or reopen mid-drag springs
- *   back without dismissing. A newer modal doesn't stop a drag, but a release while it is open
- *   springs back.
+ * - **Interruptions.** A cancel, a lost capture, or an application close or reopen between pointer
+ *   events springs back without dismissing. A newer modal doesn't stop a drag, but a release while
+ *   it is open springs back.
  *
  * Set `touch-action: none` on the handle, or touch scrolls instead, and `user-select: none`
  * against mouse text selection. A click after an uninterrupted drag, if the browser sends one,
  * lands on the handle itself, not on a control inside it. Keep controls with their own drag,
  * such as a range input, outside the handle. Vertical writing modes aren't supported. Listeners
  * attach after hydration; a press before it does nothing.
+ *
+ * Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves
+ * focus while it's still opening, closing, activating or dragging isn't supported (repository
+ * rule).
  *
  * @example
  * ```html

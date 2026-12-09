@@ -748,38 +748,6 @@ test("V3: an open Popover follows a live Anchor direction change with no Options
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
 });
 
-test("V3 V10: Anchor axes changed by another owner's native show callback during WRITE position with the current axes", async ({
-  page,
-}, info) => {
-  await fixture(page, "popover", info);
-  await page.getByTestId("native-motion").selectOption("none");
-  await nativeOpen(page);
-  await expectPreferred(page, "block-end", "start", 8);
-
-  const before = await anchorAxesBox(page);
-  const left = await contentLeft(page);
-
-  expect(before.direction).toBe("ltr");
-  await scriptControl(page, "native-other-flip-anchor");
-  await scriptControl(page, "native-other-open");
-  await expect(page.getByTestId("native-other-intent")).toHaveText("true");
-  await expect
-    .poll(() =>
-      page.getByTestId("native-other-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(true);
-  // The callback wrote the Anchor directly: no signal, Options or layout change follows it.
-  await expect.poll(() => anchorAxesBox(page)).toEqual({ ...before, direction: "rtl" });
-  await expectPreferred(page, "block-end", "start", 8);
-  expect(Math.abs((await contentLeft(page)) - left)).toBeGreaterThan(2);
-  await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect
-    .poll(() =>
-      page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(true);
-});
-
 for (const layout of ["bottom", "right", "corner", "oversized"]) {
   test(`V4: independent explicit flip candidates for ${layout}, then an alignment-axis shift, no universal full-fit assertion`, async ({
     page,
@@ -2475,58 +2443,6 @@ test("V6: outside completion at the matching pointerup; capture loss before it i
   });
 });
 
-test("V8: synchronous effective Options setter reopening survives remaining branch dismissal", async ({
-  page,
-}, info) => {
-  await fixture(page, "popover", info);
-  await nativeOpen(page);
-  await page.getByTestId("native-child-trigger").click();
-  await expect(page.getByTestId("native-child-intent")).toHaveText("true");
-  await page.getByTestId("native-child-reenter").click();
-  // One trusted activation, not an outside-pointer dismissal followed by a separate Trigger click.
-  await page.getByTestId("native-trigger").focus();
-  await page.keyboard.press("Enter");
-  // A newer descendant decision must not be overwritten by the old ancestor transaction.
-  await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect(page.getByTestId("native-child-intent")).toHaveText("true");
-  // Arm the public consumer flag without misclaiming a pointer through the still-open child top layer.
-  await scriptControl(page, "native-inside-reentry");
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect(page.getByTestId("native-setter-observations")).toContainText("parent:true");
-});
-
-test("V7 V8: a closing descendant's effective Options setter that protects its ancestor ends the remaining outside dismissal", async ({
-  page,
-}, info) => {
-  await fixture(page, "popover", info);
-  await nativeOpen(page);
-  await page.getByTestId("native-child-trigger").click();
-  await expect(page.getByTestId("native-child-intent")).toHaveText("true");
-  await expect
-    .poll(() =>
-      page.getByTestId("native-child-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(true);
-  await scriptControl(page, "native-child-protect-parent-on-close");
-
-  const journal = await page.getByTestId("native-journal").textContent();
-
-  // One trusted outside gesture dismisses the whole parent branch, descendant first. Closing
-  // the child synchronously protects the parent: the old snapshot must not close it anyway.
-  await page.getByTestId("pointer-outside").click();
-  await expect(page.getByTestId("native-child-intent")).toHaveText("false");
-  await expect(page.getByTestId("native-journal")).toHaveText(`${journal}|child:false`);
-  await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect(page.getByTestId("native-unused-outputs")).toHaveText("0");
-  await expect
-    .poll(() =>
-      page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(true);
-  await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
-});
-
 test("V7 V8: a child Popover mounted in the branch during an acquired outside press makes it stale; a later gesture closes the child first", async ({
   page,
 }, info) => {
@@ -2547,7 +2463,8 @@ test("V7 V8: a child Popover mounted in the branch during an acquired outside pr
       .getByTestId("native-press-child-content")
       .evaluate((node) => node.matches(":popover-open"));
 
-  // The pointerdown captures the parent branch, then its own handler mounts an open child in it.
+  // The target's pointerdown listener asks for an open child before the press reaches the
+  // document, which captures the parent branch; the child renders after that capture.
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
   await expect.poll(pressChildOpen).toBe(true);
@@ -2836,22 +2753,43 @@ test("V9: Escape restores once; outside-pointer/script-outside preserve focus; n
   ).toBe(true);
 });
 
-test("V9 R2: authored Content destruction ends child ownership; remount creates a new default-closed child", async ({
+test("V9 R2: authored Content destruction ends child ownership and releases its observers; remount creates a new default-closed child", async ({
   page,
 }, info) => {
   await fixture(page, "popover", info);
   await expect(page.getByTestId("native-child-owner")).toHaveCount(1);
   await expect(page.getByTestId("native-child-intent")).toHaveText("false");
   await expect(page.getByTestId("native-child-action")).toHaveCount(0);
+  await page.getByTestId("native-motion").selectOption("none");
   await nativeOpen(page);
   await page.getByTestId("native-child-trigger").click();
   await expect(page.getByTestId("native-child-intent")).toHaveText("true");
+  await revealed(page, "native-child-content");
 
   const oldChild = await page.getByTestId("native-child-owner").elementHandle();
+  const oldAnchor = await page.getByTestId("native-child-trigger").elementHandle();
+  const oldContent = await page.getByTestId("native-child-content").elementHandle();
 
+  if (!oldAnchor || !oldContent) {
+    throw new Error("Missing the child Anchor or Content");
+  }
+
+  // Counts both: tracking can unobserve the Content alone until the next frame, never the Anchor.
+  const childObservers = () =>
+    page.evaluate(
+      (nodes) =>
+        window.acceptanceObservation.observers.filter((record) =>
+          record.targets.some((target) => nodes.some((node) => node === target)),
+        ).length,
+      [oldAnchor, oldContent],
+    );
+
+  // The revealed child tracks its Anchor and Content; destroying it at rest releases them.
+  await expect.poll(childObservers).toBeGreaterThan(0);
   await scriptControl(page, "native-content-mount");
   await expect(page.getByTestId("native-child-owner")).toHaveCount(0);
   expect(await oldChild?.evaluate((node) => node.isConnected)).toBe(false);
+  await expect.poll(childObservers).toBe(0);
   await scriptControl(page, "native-content-mount");
   await expect(page.getByTestId("native-child-owner")).toHaveCount(1);
   await expect(page.getByTestId("native-child-intent")).toHaveText("false");
@@ -3071,46 +3009,6 @@ test("V16: a Trigger's own disabled blocks only its activation; the root, writes
   await trigger.click();
   await closed(page);
 });
-
-for (const action of ["close-focus", "reopen-focus", "destroy-focus", "close-before-reveal"]) {
-  test(`V10 V12: ${action} writes actual effective Options during native callback; no stale reveal`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "popover", info);
-    await page.getByTestId("native-action").selectOption(action);
-    await scriptControl(page, "native-open");
-
-    if (action === "destroy-focus") {
-      await expect(page.getByTestId("native-content")).toHaveCount(0);
-    } else if (action === "reopen-focus") {
-      await expect(page.getByTestId("native-intent")).toHaveText("true");
-      await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
-    } else {
-      await closed(page);
-      await expect(page.getByTestId("native-content")).toHaveAttribute("data-retained", "false");
-      await expect(page.getByTestId("native-content")).not.toHaveAttribute("data-entering", /.*/);
-    }
-
-    if (action === "close-focus") {
-      await expect(page.getByTestId("native-callbacks")).toContainText("focus:requested=false");
-    }
-
-    if (action === "close-before-reveal") {
-      await expect(page.getByTestId("native-callbacks")).toContainText(
-        "beforetoggle:open:requested=false",
-      );
-    }
-
-    const paints = await page.evaluate(() => window.acceptanceObservation.paints);
-
-    for (const paint of paints) {
-      if (paint.opacity > 0 && !paint.inert) {
-        expect(paint.left).not.toBe("");
-        expect(paint.top).not.toBe("");
-      }
-    }
-  });
-}
 
 test("V10 V14: no invented autofocus; native consumer autofocus once per fresh activation; authored Tab order", async ({
   page,
@@ -3690,7 +3588,7 @@ for (const motion of ["finite", "none", "zero", "infinite", "mixed"]) {
   });
 }
 
-test("V5 V12: before-hide reversal reuses native promotion; during-hide reentry must freshly activate after return", async ({
+test("V5 V12: a retained exit reopened before hide reuses native promotion without repeating autofocus", async ({
   page,
 }, info) => {
   await fixture(page, "popover", info);
@@ -3715,17 +3613,6 @@ test("V5 V12: before-hide reversal reuses native promotion; during-hide reentry 
     await closed(page);
     await nativeOpen(page);
   }
-
-  const before = Number(await page.getByTestId("native-openings").textContent());
-
-  await page.getByTestId("native-inside-hide-reopen").click();
-  await page.getByTestId("native-inside-close").click();
-  await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
-  await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect(page.getByTestId("native-openings")).toHaveText(String(before + 1));
-  await expect(page.getByTestId("native-callbacks")).toContainText(
-    "beforetoggle:closed:requested=true",
-  );
 });
 
 test("V13: burst real scroll/layout/config/resize then remount, current geometry wins and dead host stays detached", async ({
@@ -3958,74 +3845,6 @@ test("V14: adjacent authored co-located Trigger/Content navigation without sourc
   await nativeOpen(page);
   await assertNativeAuthoredOrder(page, info, true);
   await expect(page.getByTestId("native-trigger")).not.toHaveAttribute("popovertarget", /.*/);
-});
-
-test("V10: consumer opacity/pointer/live bindings changed during native autofocus preparation survive owned override cleanup", async ({
-  page,
-}, info) => {
-  await fixture(page, "popover", info);
-  await page.getByTestId("native-action").selectOption("style-focus");
-  await nativeOpen(page);
-  await expect(page.getByTestId("native-live-text")).toHaveText("during-preparation");
-  await expect(page.getByTestId("native-content")).toHaveCSS("opacity", "0.6");
-  await expect(page.getByTestId("native-content")).toHaveCSS("pointer-events", "auto");
-
-  const priorities = await page.getByTestId("native-content").evaluate((node) => {
-    if (!(node instanceof HTMLElement)) {
-      throw new Error("Missing native host");
-    }
-
-    return [
-      node.style.getPropertyPriority("opacity"),
-      node.style.getPropertyPriority("pointer-events"),
-    ];
-  });
-
-  expect(priorities).toEqual(["", ""]);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.acceptanceObservation.paints.some((paint) => paint.opacity > 0 && !paint.inert),
-      ),
-    )
-    .toBe(true);
-
-  const paints = await page.evaluate(() => window.acceptanceObservation.paints);
-
-  for (const paint of paints) {
-    if (paint.opacity > 0 && !paint.inert) {
-      expect(paint.left).not.toBe("");
-      expect(paint.top).not.toBe("");
-
-      if (!paint.anchor || !paint.writingMode || !paint.direction) {
-        throw new Error("Missing actual first-paint reference geometry");
-      }
-
-      const box = {
-        left: paint.x,
-        right: paint.x + paint.width,
-        top: paint.y,
-        bottom: paint.y + paint.height,
-        width: paint.width,
-        height: paint.height,
-      };
-      const preferred = candidates(
-        paint.anchor,
-        box,
-        paint.viewport,
-        paint.writingMode,
-        paint.direction,
-        "block-end",
-        "start",
-        8,
-      )[0];
-
-      expect(preferred.mainOverflow).toBeLessThanOrEqual(0);
-      expect(preferred.crossOverflow).toBe(0);
-      expect(Math.abs(paint.x - preferred.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(paint.y - preferred.y)).toBeLessThanOrEqual(2);
-    }
-  }
 });
 
 test("V9 V13: restoration occurs once; closed surfaces do no new observable geometry work after real resize/scroll", async ({
@@ -4607,7 +4426,7 @@ test("V12 V13: a finite entrance or exit that settles after the READ starting a 
   await expect(page.getByTestId("presentation-unused")).toHaveText("0");
 });
 
-test("V10 V11: authored important opacity survives reveal/exit, callback writes, synchronous focus-close and canceled show", async ({
+test("V10: authored important opacity survives reveal and exit, and a normal opacity written while open survives the exit", async ({
   page,
 }, info) => {
   await mountPresentation(page, info);
@@ -4618,133 +4437,14 @@ test("V10 V11: authored important opacity survives reveal/exit, callback writes,
   await closePresentation(page);
   await expectAuthored(page, { opacity: "0.8", opacityPriority: "important", native: false });
 
-  // beforetoggle observes a transparent, noninteractive preparation; its important write wins.
-  await scriptControl(page, "presentation-arm-show-opacity");
+  // A normal-priority binding write while open survives the exit.
   await openPresentation(page);
-  expect(await callbackCapture(page, "presentation-show-capture")).toMatchObject({
-    computedOpacity: "0",
-    computedPointer: "none",
-    trusted: true,
-    native: false,
-  });
-  await expectAuthored(page, { opacity: "0.65", opacityPriority: "important", native: true });
-
-  const shown = await presentationStyles(page);
-
-  expect([shown.pointer, shown.pointerPriority]).toEqual(["auto", ""]);
-  // A later normal-priority binding write also survives reveal cleanup and exit.
   await scriptControl(page, "presentation-normal-opacity");
   await expectAuthored(page, { opacity: "0.6", opacityPriority: "", native: true });
   await closePresentation(page);
   await expectAuthored(page, { opacity: "0.6", opacityPriority: "", native: false });
-
-  await scriptControl(page, "presentation-arm-focus-opacity");
-  await openPresentation(page);
-  expect(await callbackCapture(page, "presentation-focus-capture")).toMatchObject({
-    computedOpacity: "0",
-    computedPointer: "none",
-    trusted: true,
-    native: true,
-  });
-  await expectAuthored(page, { opacity: "0.45", opacityPriority: "important", native: true });
-  await closePresentation(page);
-  await expectAuthored(page, { opacity: "0.45", opacityPriority: "important", native: false });
-
-  // Both callbacks inside one activation; autofocus sees the beforetoggle write, then closes
-  // synchronously. Release keeps the latest value and priority.
-  await scriptControl(page, "presentation-arm-show-opacity");
-  await scriptControl(page, "presentation-arm-focus-opacity");
-  await scriptControl(page, "presentation-arm-focus-close");
-  await scriptControl(page, "presentation-open");
-  await expect(page.getByTestId("presentation-sync")).toHaveText("focus-close:false");
-  await expect(page.getByTestId("presentation-content")).toHaveAttribute("data-phase", "closed");
-  expect(await callbackCapture(page, "presentation-show-capture")).toMatchObject({
-    computedOpacity: "0",
-    trusted: true,
-  });
-  expect(await callbackCapture(page, "presentation-focus-capture")).toMatchObject({
-    computedOpacity: "0.65",
-    trusted: true,
-  });
-  await expectAuthored(page, { opacity: "0.45", opacityPriority: "important", native: false });
-
-  // A canceled show restores the consumer's callback write, not a preparation value.
-  await scriptControl(page, "presentation-cancel-show");
-  await scriptControl(page, "presentation-arm-show-opacity");
-  await scriptControl(page, "presentation-open");
-  await expect(page.getByTestId("presentation-intent")).toHaveText("true");
-  await expectAuthored(page, { opacity: "0.65", opacityPriority: "important", native: false });
-  await scriptControl(page, "presentation-close");
-  await expect(page.getByTestId("presentation-content")).toHaveAttribute("data-phase", "closed");
-  await expectAuthored(page, { opacity: "0.65", opacityPriority: "important", native: false });
   await expect(page.getByTestId("presentation-unused")).toHaveText("0");
 });
-
-for (const callback of ["show", "focus"]) {
-  test(`V10: authored ${callback}-callback opacity 0 / pointer-events none !important equal to preparation are not overwritten`, async ({
-    page,
-  }, info) => {
-    await mountPresentation(page, info);
-    await scriptControl(page, "presentation-collision-baseline");
-    await expect
-      .poll(() => presentationStyles(page))
-      .toEqual({
-        opacity: "0.8",
-        opacityPriority: "important",
-        computedOpacity: "0.8",
-        pointer: "auto",
-        pointerPriority: "important",
-        computedPointer: "auto",
-        consumerVisual: "preserved",
-        native: false,
-        inert: true,
-      });
-    await scriptControl(page, `presentation-arm-${callback}-suppression`);
-    await openPresentation(page);
-    await expect(page.getByTestId("presentation-bound-opacity")).toHaveText("0 !important");
-    await expect(page.getByTestId("presentation-bound-pointer")).toHaveText("none !important");
-    // The callback ran during transparent, noninteractive preparation with the earlier bindings.
-    expect(await callbackCapture(page, `presentation-${callback}-capture`)).toMatchObject({
-      computedOpacity: "0",
-      computedPointer: "none",
-      boundOpacity: "0.8 !important",
-      boundPointer: "auto !important",
-      trusted: true,
-    });
-    await expect
-      .poll(() => presentationStyles(page))
-      .toEqual({
-        opacity: "0",
-        opacityPriority: "important",
-        computedOpacity: "0",
-        pointer: "none",
-        pointerPriority: "important",
-        computedPointer: "none",
-        consumerVisual: "preserved",
-        native: true,
-        inert: false,
-      });
-    await expect(page.getByTestId("presentation-shows")).toHaveText("1");
-    await expect(page.getByTestId("presentation-focuses")).toHaveText("1");
-    await expect(page.getByTestId("presentation-intent")).toHaveText("true");
-
-    // The next genuine keyboard-driven consumer update applies; no temporary override sticks.
-    await page.getByTestId("presentation-next-style").press("Enter");
-    await expect
-      .poll(() => presentationStyles(page))
-      .toEqual({
-        opacity: "0.35",
-        opacityPriority: "important",
-        computedOpacity: "0.35",
-        pointer: "auto",
-        pointerPriority: "",
-        computedPointer: "auto",
-        consumerVisual: "preserved",
-        native: true,
-        inert: false,
-      });
-  });
-}
 
 test("V10 V11: preparatory frames stay transparent; the first visible frame is positioned with authored important styles", async ({
   page,
@@ -4932,59 +4632,6 @@ test("V3 V10: Anchor axes changed before the earlyRead of a ready, unrevealed re
     )
     .toBeLessThanOrEqual(2);
 });
-
-for (const [callback, arm, intent, calls] of [
-  ["show", "presentation-cancel-show", "true", "presentation-shows"],
-  ["focus", "presentation-arm-focus-close", "false", "presentation-focuses"],
-] as const) {
-  test(`V10 V11: a DOM-only consumer opacity/pointer-events write in the ${callback} callback survives override release with no binding update`, async ({
-    page,
-  }, info) => {
-    await mountPresentation(page, info);
-    // Canceled show, or autofocus closing synchronously: preparation is released without
-    // another preparation recapturing the consumer's write.
-    await scriptControl(page, arm);
-    await scriptControl(page, `presentation-arm-${callback}-dom-only`);
-    await scriptControl(page, "presentation-open");
-    await expect(page.getByTestId("presentation-intent")).toHaveText(intent);
-
-    const consumer = {
-      opacity: "0.3",
-      opacityPriority: "",
-      pointer: "auto",
-      pointerPriority: "",
-      native: false,
-    };
-
-    // Captured by a microtask the callback queued: after the native call and its cleanup returned.
-    await expect(page.getByTestId("presentation-cleanup-capture")).not.toHaveText("");
-    expect(await callbackCapture(page, "presentation-cleanup-capture")).toEqual(consumer);
-    // No binding or signal changed, so no later Angular binding write could repair an overwrite.
-    await expect(page.getByTestId("presentation-bound-opacity")).toHaveText("0.8");
-    await expect(page.getByTestId("presentation-bound-pointer")).toHaveText("");
-    await expect(page.getByTestId(calls)).toHaveText("1");
-    await scriptControl(page, "presentation-close");
-    await expect(page.getByTestId("presentation-intent")).toHaveText("false");
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              resolve();
-            });
-          });
-        }),
-    );
-    expect(await presentationStyles(page)).toMatchObject({
-      opacity: "0.3",
-      opacityPriority: "",
-      pointer: "auto",
-      pointerPriority: "",
-      consumerVisual: "preserved",
-      native: false,
-    });
-  });
-}
 
 async function latePointerJournal(page: Page): Promise<Record<string, unknown>[]> {
   const text = await page.getByTestId("late-pointer-journal").textContent();

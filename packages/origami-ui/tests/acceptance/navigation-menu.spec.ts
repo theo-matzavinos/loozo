@@ -17,7 +17,6 @@ type Hooks = {
     disabled?: boolean;
     exit?: boolean;
     automation?: boolean;
-    focusSwitch?: boolean;
     docsTriggerHidden?: boolean;
     motionExit?: boolean;
     openDelay?: number;
@@ -778,17 +777,6 @@ test("NV12 Escape: inside a panel it closes and focuses that panel's Trigger; on
   await expect(panel(page, "products")).toHaveAttribute("inert", "");
   await main(page, { exit: false });
   await expectOpen(page, null);
-
-  // The Trigger's own focus handler opens another item while Escape moves focus to it: that
-  // newer value stands.
-  await write(page, "products");
-  await expectOpen(page, "products");
-  await page.getByTestId("analytics").focus();
-  await main(page, { focusSwitch: true });
-  await page.keyboard.press("Escape");
-  await expectOpen(page, "docs");
-  await expect(trigger(page, "products")).toBeFocused();
-  await main(page, { focusSwitch: false });
 });
 
 test("NV13 Escape order: an open Popover in a panel closes first, the panel on the next Escape; a nav in an open Dialog closes its panel first, the Dialog on the next Escape", async ({
@@ -1087,8 +1075,8 @@ test("NV16 a Link's unmodified click or Enter closes the panel after the activat
   await expectOpen(page, null);
   await expect(trigger(page, "docs")).toBeFocused();
 
-  // A Link activated in a hover-opened panel, then focus moved into that panel by a later
-  // listener: the promotion keeps the same open item, so the Link's close still comes.
+  // Focus moves into the hover-opened panel after the Link's click returns. Promotion keeps the
+  // same decision, so the Link's close still comes.
   await hover(page, "products");
   await expectOpen(page, "products");
   await page.evaluate(() => {

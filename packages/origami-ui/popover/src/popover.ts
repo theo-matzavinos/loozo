@@ -536,9 +536,8 @@ export class OrigamiPopoverState {
  *
  * A user close requires every requested-open branch member's permission. The owner's own
  * Trigger bypasses only its own flag. Veto performs no writes or outputs; accepted branch
- * writes proceed descendant before ancestor. Synchronous listeners may change or replace the
- * branch; remaining stale operations do not overwrite the new decision. Script/model close
- * is authoritative and suppresses descendants without clearing their requested intent.
+ * writes proceed descendant before ancestor. Script/model close is authoritative and suppresses
+ * descendants without clearing their requested intent.
  *
  * Escape restores the relevant live eligible Trigger once. Outside dismissal preserves outside
  * focus. Script close restores focus only when it was inside the closing branch, and only after
@@ -547,7 +546,11 @@ export class OrigamiPopoverState {
  * fell to nothing from the inert closing Content, and not if the Popover reopened or focus moved
  * outside the closing branch meanwhile, to `body` included. Suppressing nested focused content
  * restores the closing owner's Trigger once. Never restore a disconnected, destroyed, disabled or
- * inert Trigger, or steal focus moved elsewhere by a listener.
+ * inert Trigger.
+ *
+ * Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves
+ * focus while it's still opening, closing, activating or dragging isn't supported (repository
+ * rule).
  *
  * @example
  * ```html

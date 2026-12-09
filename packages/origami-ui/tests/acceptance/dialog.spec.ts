@@ -2123,40 +2123,7 @@ function nativeFocus(control: Locator): Promise<string | null> {
   });
 }
 
-/** Records every `focus` inside `dialog` from now on, by `data-testid`. */
-function recordFocus(dialog: Locator): Promise<void> {
-  return dialog.evaluate((node) => {
-    const log: string[] = [];
-
-    Reflect.set(window, "dialogFocusLog", log);
-    node.addEventListener(
-      "focus",
-      (event) => {
-        if (event.target instanceof Element) {
-          log.push(event.target.getAttribute("data-testid") ?? event.target.localName);
-        }
-      },
-      true,
-    );
-  });
-}
-
-/** The recorded `focus` events and the element focused now, read in one task. */
-function focusRecord(dialog: Locator): Promise<{ log: string[]; focused: string | null }> {
-  return dialog.evaluate((node) => {
-    const log = Reflect.get(window, "dialogFocusLog") as string[];
-    const active = node.ownerDocument.activeElement;
-    let focused: string | null = null;
-
-    if (active !== null && node.contains(active)) {
-      focused = active.getAttribute("data-testid");
-    }
-
-    return { log: [...log], focused };
-  });
-}
-
-test("Y25: initial focus that Chromium put on a scroll container that overflows moves to the first element in the dialog that takes focus, as Firefox and WebKit choose; autofocus, also on the scroller, a scroller with tabindex, a short body and a dialog with nothing else focusable keep the browser's choice, and a focus listener's close request or redirect stands", async ({
+test("Y25: initial focus that Chromium put on a scroll container that overflows moves to the first element in the dialog that takes focus, as Firefox and WebKit choose; autofocus, also on the scroller, a scroller with tabindex, a short body and a dialog with nothing else focusable keep the browser's choice", async ({
   page,
   browserName,
 }, info) => {
@@ -2202,69 +2169,6 @@ test("Y25: initial focus that Chromium put on a scroll container that overflows 
     await page.keyboard.press("Escape");
     await expectClosed(content);
   }
-
-  // The scroller's focus listener presses Escape: no focus moves after the browser's.
-  await script(page, "scroll-case-overflow");
-  await expect(page.getByTestId("scroll-case")).toHaveText("overflow");
-
-  const nativeOverflow = await nativeFocus(control);
-
-  await recordFocus(content);
-  await content.getByTestId("scroller").evaluate((scroller) => {
-    scroller.addEventListener(
-      "focus",
-      () => {
-        scroller.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-        );
-      },
-      { once: true },
-    );
-  });
-  await script(page, "open-scroll");
-  await expect.poll(async () => (await focusRecord(content)).log.length).toBeGreaterThan(0);
-
-  if (nativeOverflow !== "scroller") {
-    // Firefox and WebKit never focus the scroller, so nothing closes the dialog.
-    await page.keyboard.press("Escape");
-  }
-
-  await expectClosed(content);
-  expect((await focusRecord(content)).log).toEqual([nativeOverflow]);
-
-  // First's focus listener moves focus to Last: Last keeps it, and Middle never has it.
-  await script(page, "scroll-case-redirect");
-  await expect(page.getByTestId("scroll-case")).toHaveText("redirect");
-
-  const nativeRedirect = await nativeFocus(control);
-
-  if (browserName === "chromium") {
-    expect(nativeRedirect).toBe("scroller");
-  }
-
-  await recordFocus(content);
-  await content.getByTestId("scroll-first").evaluate((first) => {
-    const last = first.parentElement?.querySelector("[data-testid='scroll-last']");
-
-    if (!(last instanceof HTMLElement)) {
-      throw new Error("Expected Last");
-    }
-
-    first.addEventListener("focus", () => last.focus(), { once: true });
-  });
-  await script(page, "open-scroll");
-  await expectModal(content);
-
-  const redirected = ["scroll-first", "scroll-last"];
-
-  if (nativeRedirect === "scroller") {
-    redirected.unshift("scroller");
-  }
-
-  expect(await focusRecord(content)).toEqual({ log: redirected, focused: "scroll-last" });
-
-  await page.keyboard.press("Escape");
-  await expectClosed(content);
 });
 
 test("Y26: hydrated Content names no Title still dehydrated in its own hydrate boundary and keeps a static aria-labelledby; the Title is named once it hydrates", async ({

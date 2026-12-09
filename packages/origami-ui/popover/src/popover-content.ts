@@ -123,9 +123,7 @@ export class OrigamiPopoverContentState {
  *
  * Accepted visible close retains the native top layer but makes Content inert/nonparticipating
  * until finite exit completes. Reopening before native hide preserves promotion order and does
- * not rerun autofocus; reopening inside closing `beforetoggle` needs fresh activation after hide
- * returns. Native events never write the desired model. Consumer callbacks may write effective
- * Options.
+ * not rerun autofocus. Native events never write the desired model.
  *
  * Consumer CSS owns dimensions, overflow, transforms, z-index, motion and reduced motion;
  * z-index does not reorder native top-layer hosts. Scope custom `display` to `:popover-open` to
@@ -150,6 +148,10 @@ export class OrigamiPopoverContentState {
  * Consumers own role and accessible name. Authored Tab/Shift+Tab order applies: there is no
  * source association, Tab bridge, generic autofocus manager, focus trap or presentation fallback.
  * Do not independently drive native show/hide or replace `popover="manual"`.
+ *
+ * Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves
+ * focus while it's still opening, closing, activating or dragging isn't supported (repository
+ * rule).
  */
 @Directive({
   selector: "[ogPopoverContent]",

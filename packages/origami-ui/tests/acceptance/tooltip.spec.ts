@@ -2107,7 +2107,7 @@ async function lifePhase(content: Locator) {
   }));
 }
 
-test("N11: Popover's lifecycle: retained finite exit while inert, reuse before native hide, a canceled show neither participates nor retries, a close before reveal settles, every animation variant settles", async ({
+test("N11: Popover's lifecycle: retained finite exit while inert, reuse before native hide, a canceled show neither participates nor retries, every animation variant settles", async ({
   page,
 }, info) => {
   await fixture(page, "tooltip", info);
@@ -2179,20 +2179,6 @@ test("N11: Popover's lifecycle: retained finite exit while inert, reuse before n
   await script(page, "life-close");
   await expect.poll(() => native(content)).toBe(false);
 
-  // Closed by a native callback during the show, before any reveal: it settles closed directly.
-  await script(page, "life-close-on-show");
-  await script(page, "life-open");
-  await expect(page.getByTestId("life-intent")).toHaveText("false");
-  await expect
-    .poll(() => lifePhase(content))
-    .toEqual({
-      native: false,
-      inert: true,
-      entering: false,
-      present: false,
-      leaving: false,
-    });
-
   // No, zero and infinite exit animations all settle; infinite ones are ignored.
   for (const motion of ["none", "zero", "infinite"]) {
     await page.getByTestId("life-motion").selectOption(motion);
@@ -2255,7 +2241,7 @@ type GroupName = "a" | "b" | "c";
 
 /**
  * An N13 journal from entry `from` on: each Trigger enter and open change, with its dispatching
- * event. The group-join case keeps its own, in `join-journal`.
+ * event. The teardown cases keep their own, in `teardown-journal`.
  */
 async function groupJournal(
   page: Page,
@@ -2797,45 +2783,6 @@ test("N13: a transit that ends other than by leaving the area drops B's waiting 
   expect(warnings).toEqual([]);
 });
 
-test("N13: when the waiting Tooltip's open output, resumed by leaving the area, destroys the transit's Tooltip, nothing is written to the destroyed one and nothing warns", async ({
-  page,
-}, info) => {
-  const warnings: string[] = [];
-
-  page.on("console", (message) => {
-    if (message.type() === "warning") {
-      warnings.push(message.text());
-    }
-  });
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group"]'));
-  await script(page, "group-b-destroys-a");
-
-  // B waits for A's transit. Leaving the area over B opens B at once, and B's open output destroys
-  // A before A's own move handler, which resumed B, returns: A doesn't close itself afterwards.
-  const over = await groupOverB(page);
-
-  await elapse(page, 300);
-  await expect(groupIntent(page, "b")).toHaveText("false");
-
-  const mark = await groupMark(page);
-
-  await page.mouse.move(over.point.x, over.b.y + over.b.height - 4);
-  await expect(groupTrigger(page, "a")).toHaveCount(0);
-  await settle(page);
-
-  // A's removal reflows the row, so B may then be left and close; only its open is asserted.
-  const entries = await groupJournal(page, mark);
-
-  expect(groupEntry(entries, "b:true").event).toBe("pointermove");
-
-  for (const kind of groupKinds(entries)) {
-    expect(kind).not.toMatch(/^a:/);
-  }
-
-  expect(warnings).toEqual([]);
-});
-
 /** The teardown journal without Z's entries: the consumer's enter listener may run after the Trigger's. */
 function teardownKinds(entries: readonly JournalEntry[]): string[] {
   const kinds: string[] = [];
@@ -2849,95 +2796,7 @@ function teardownKinds(entries: readonly JournalEntry[]): string[] {
   return kinds;
 }
 
-/**
- * Closes X (or `closed`) with `act`, hovers Z right after it and expects Z to open inside the
- * warm window. Z comes first in its section, so it's measured beforehand, and nothing else runs
- * between the close and the hover.
- */
-async function expectTeardownWarm(
-  page: Page,
-  mark: number,
-  act: () => Promise<void>,
-  closed = "x:false",
-): Promise<void> {
-  const point = center(await box(page.getByTestId("teardown-z-trigger")));
-
-  await act();
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("teardown-z-content"));
-
-  const entries = await groupJournal(page, mark, "teardown-journal");
-  const close = groupEntry(entries, closed);
-  const enter = groupEntry(entries, "z:enter");
-
-  expect(enter.at - close.at).toBeLessThan(300);
-  expectOpenedAtOnce(entries, "z");
-}
-
-test("N13: when the previous Tooltip's close output destroys another Tooltip, nothing is written after its destruction, nothing warns and X's close warms the group", async ({
-  page,
-  browserName,
-}, info) => {
-  const warnings: string[] = [];
-
-  page.on("console", (message) => {
-    if (message.type() === "warning") {
-      warnings.push(message.text());
-    }
-  });
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-teardown"]'));
-  await away(page);
-  await script(page, "teardown-y-mount");
-
-  const x = page.getByTestId("teardown-x-trigger");
-  const y = page.getByTestId("teardown-y-trigger");
-  let point = center(await box(x));
-
-  // The pointer holds X against its blur. Y's focus open writes first and then closes X, whose
-  // close output destroys Y. Y, current then, starts the warm window: Z opens at once. Chromium
-  // blurs Y's focused Trigger as it removes it, before Y's destroy hooks, which closes Y first.
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("teardown-x-content"));
-
-  let mark = await groupMark(page, "teardown-journal");
-
-  await x.focus();
-  await expectTeardownWarm(page, mark, async () => {
-    await page.keyboard.press("Tab");
-  });
-  await expect(y).toHaveCount(0);
-
-  const removed: string[] = ["y:true", "x:false"];
-
-  if (browserName === "chromium") {
-    removed.push("y:false");
-  }
-
-  expect(teardownKinds(await groupJournal(page, mark, "teardown-journal"))).toEqual(removed);
-  await expectHidden(page.getByTestId("teardown-x-content"));
-  await away(page);
-  await expectHidden(page.getByTestId("teardown-z-content"));
-
-  // Escape closes X, whose close output destroys the closed Y: X, still current while it closes,
-  // warms the group.
-  await cool(page);
-  await script(page, "teardown-y-mount");
-  await stage(page.locator('[data-tooltip-case="group-teardown"]'));
-  point = center(await box(x));
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("teardown-x-content"));
-  mark = await groupMark(page, "teardown-journal");
-  await expectTeardownWarm(page, mark, async () => {
-    await page.keyboard.press("Escape");
-  });
-  await expect(y).toHaveCount(0);
-  expect(teardownKinds(await groupJournal(page, mark, "teardown-journal"))).toEqual(["x:false"]);
-  await settle(page);
-  expect(warnings).toEqual([]);
-});
-
-test("N13: when the current Tooltip's own close output destroys it, by leaving or by Escape, the group warms; destroying an application-reopened former current doesn't", async ({
+test("N13: destroying an application-reopened former current doesn't warm the group", async ({
   page,
 }, info) => {
   const warnings: string[] = [];
@@ -2963,43 +2822,16 @@ test("N13: when the current Tooltip's own close output destroys it, by leaving o
     await expectShown(page.getByTestId("teardown-s-content"));
   }
 
-  // S closes by leaving, and that close's output destroys S: Z opens at once.
-  await hoverS();
-
-  let mark = await groupMark(page, "teardown-journal");
-
-  await expectTeardownWarm(page, mark, async () => await away(page), "s:false");
-  await expect(s).toHaveCount(0);
-  expect(teardownKinds(await groupJournal(page, mark, "teardown-journal"))).toEqual(["s:false"]);
-  await away(page);
-  await expectHidden(page.getByTestId("teardown-z-content"));
-
-  // The same with Escape.
-  await cool(page);
-  await hoverS();
-  mark = await groupMark(page, "teardown-journal");
-  await expectTeardownWarm(
-    page,
-    mark,
-    async () => {
-      await page.keyboard.press("Escape");
-    },
-    "s:false",
-  );
-  await expect(s).toHaveCount(0);
-  expect(teardownKinds(await groupJournal(page, mark, "teardown-journal"))).toEqual(["s:false"]);
-  await away(page);
-  await expectHidden(page.getByTestId("teardown-z-content"));
-
   // An application decision replaces S's hover open, so leaving doesn't close S. Destroying the
   // still-open S doesn't warm the group: Z waits for its delay.
-  await cool(page);
   await hoverS();
   await script(page, "teardown-s-redecide");
   await away(page);
   await elapse(page, 100);
   await expectShown(page.getByTestId("teardown-s-content"));
-  mark = await groupMark(page, "teardown-journal");
+
+  const mark = await groupMark(page, "teardown-journal");
+
   await script(page, "teardown-s-unmount");
   await expect(s).toHaveCount(0);
 
@@ -3014,109 +2846,6 @@ test("N13: when the current Tooltip's own close output destroys it, by leaving o
   expect(teardownKinds(entries)).toEqual([]);
   await settle(page);
   expect(warnings).toEqual([]);
-});
-
-test("N13: when the previous Tooltip's close output removes only the opening Tooltip's Trigger, that Tooltip follows the Trigger-removal rules, and a replacement Trigger opens nothing", async ({
-  page,
-  browserName,
-}, info) => {
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-teardown"]'));
-  await away(page);
-  await script(page, "teardown-w-mount");
-
-  const x = page.getByTestId("teardown-x-trigger");
-  const point = center(await box(x));
-
-  // W's focus open writes before it closes X; X's close output then removes W's Trigger, which
-  // ends W's focus without closing it. Chromium blurs the focused Trigger as it removes it, and
-  // that blur closes the focus-opened W.
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("teardown-x-content"));
-
-  let mark = await groupMark(page, "teardown-journal");
-
-  await x.focus();
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("teardown-w-trigger")).toHaveCount(0);
-  await expectHidden(page.getByTestId("teardown-x-content"));
-  await expectHidden(page.getByTestId("teardown-w-content"));
-  await settle(page);
-
-  const blurred = browserName === "chromium";
-  const removed: string[] = ["w:true", "x:false"];
-
-  if (blurred) {
-    removed.push("w:false");
-  }
-
-  expect(groupKinds(await groupJournal(page, mark, "teardown-journal"))).toEqual(removed);
-  await expect(page.getByTestId("teardown-w-intent")).toHaveText(String(!blurred));
-
-  // The replacement Trigger completes the parts with no change: a still-open W presents, a
-  // closed one stays closed.
-  mark = await groupMark(page, "teardown-journal");
-  await script(page, "teardown-w-mount");
-  await expect(page.getByTestId("teardown-w-trigger")).toHaveCount(1);
-
-  if (blurred) {
-    await elapse(page, 300);
-    await expectHidden(page.getByTestId("teardown-w-content"));
-  } else {
-    await expectShown(page.getByTestId("teardown-w-content"));
-  }
-
-  await settle(page);
-  expect(await groupJournal(page, mark, "teardown-journal")).toEqual([]);
-  await expect(page.getByTestId("teardown-w-intent")).toHaveText(String(!blurred));
-});
-
-test("N13: an output handler that focus-opens another Tooltip leaves exactly one intent-opened Tooltip open", async ({
-  page,
-}, info) => {
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-reentry"]'));
-  await away(page);
-
-  // P's open output focuses Q's input: Q opens inside P's write, then P joins the group and
-  // closes Q. P stays the one open.
-  let mark = await groupMark(page);
-  let point = center(await box(page.getByTestId("reentry-p-trigger")));
-
-  await page.mouse.move(point.x, point.y);
-  await expect(page.getByTestId("reentry-q-trigger")).toBeFocused();
-  await expectShown(page.getByTestId("reentry-p-content"));
-  await settle(page);
-  expect(groupKinds(await groupJournal(page, mark))).toEqual(["p:true", "q:true", "q:false"]);
-  await expect(page.getByTestId("reentry-p-intent")).toHaveText("true");
-  await expect(page.getByTestId("reentry-q-intent")).toHaveText("false");
-  await expectHidden(page.getByTestId("reentry-q-content"));
-
-  // P's close output focuses Q instead. O's hover open closes P, whose close output focus-opens Q:
-  // Q, the newer current, closes O, and O's own open doesn't take current back.
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-reentry"]'));
-  await away(page);
-  await script(page, "reentry-focus-on-close");
-  point = center(await box(page.getByTestId("reentry-p-trigger")));
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("reentry-p-content"));
-  mark = await groupMark(page);
-  point = center(await box(page.getByTestId("reentry-o-trigger")));
-  await page.mouse.move(point.x, point.y);
-  await expect(page.getByTestId("reentry-q-trigger")).toBeFocused();
-  await expect(page.getByTestId("reentry-q-intent")).toHaveText("true");
-  await settle(page);
-  expect(groupKinds(await groupJournal(page, mark))).toEqual([
-    "o:true",
-    "p:false",
-    "q:true",
-    "o:false",
-  ]);
-  await expect(page.getByTestId("reentry-o-intent")).toHaveText("false");
-  await expect(page.getByTestId("reentry-p-intent")).toHaveText("false");
-  await expectShown(page.getByTestId("reentry-q-content"));
-  await expectHidden(page.getByTestId("reentry-o-content"));
 });
 
 test("N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window the group is cold", async ({
@@ -3171,92 +2900,6 @@ test("N13: destroying the current Tooltip starts the warm window and writes noth
   await expect(groupIntent(page, "b")).toHaveText("true");
   expectOpenedAfterDelay(await groupJournal(page, mark), "b");
   expect(warnings).toEqual([]);
-});
-
-/** The group-join case with K hover-opened: the pointer holds it, and it is the group's current. */
-async function joinHoldK(page: Page, info: TestInfo): Promise<void> {
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-join"]'));
-  await away(page);
-
-  const point = center(await box(page.getByTestId("join-k-trigger")));
-
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("join-k-content"));
-}
-
-test("N13: a Tooltip whose own open output destroys it doesn't join the group: the current Tooltip stays open and current, nothing is written after the destruction, nothing warns", async ({
-  page,
-}, info) => {
-  const warnings: string[] = [];
-
-  page.on("console", (message) => {
-    if (message.type() === "warning") {
-      warnings.push(message.text());
-    }
-  });
-  await joinHoldK(page, info);
-  await script(page, "join-v-mount");
-
-  // Tab onto V: V writes its open, and that output destroys V. V doesn't join, so it doesn't close
-  // K, which the pointer still holds against its blur.
-  let mark = await groupMark(page, "join-journal");
-
-  await page.getByTestId("join-k-trigger").focus();
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("join-v-trigger")).toHaveCount(0);
-  await settle(page);
-  expect(groupKinds(await groupJournal(page, mark, "join-journal"))).toEqual(["v:true"]);
-  await expectShown(page.getByTestId("join-k-content"));
-
-  // K is still current, so the group is warm: T opens at once, and K closes once. Opening T writes
-  // nothing to the destroyed V.
-  mark = await groupMark(page, "join-journal");
-
-  const point = center(await box(page.getByTestId("join-t-trigger")));
-
-  await page.mouse.move(point.x, point.y, { steps: 10 });
-  await expectShown(page.getByTestId("join-t-content"));
-  await expectHidden(page.getByTestId("join-k-content"));
-  await settle(page);
-
-  const entries = await groupJournal(page, mark, "join-journal");
-
-  expectOpenedAtOnce(entries, "t");
-  expect(groupKinds(entries).sort()).toEqual(["k:false", "t:enter", "t:true"]);
-  expect(warnings).toEqual([]);
-});
-
-test("N13: a Tooltip whose own open output closes it again doesn't join the group: it doesn't close the current Tooltip or keep the group warm", async ({
-  page,
-}, info) => {
-  await joinHoldK(page, info);
-
-  // Tab onto U: U writes its open, and that output writes it closed. U doesn't join, so K, which
-  // the pointer still holds against its blur, stays open.
-  let mark = await groupMark(page, "join-journal");
-
-  await page.getByTestId("join-k-trigger").focus();
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("join-u-trigger")).toBeFocused();
-  await settle(page);
-  expect(groupKinds(await groupJournal(page, mark, "join-journal"))).toEqual(["u:true", "u:false"]);
-  await expectHidden(page.getByTestId("join-u-content"));
-  await expectShown(page.getByTestId("join-k-content"));
-
-  // K closes by leaving and warms the group for 300 ms; after that U, still focused, keeps nothing
-  // warm, so T opens after its delay.
-  await page.mouse.move(2, 2, { steps: 10 });
-  await expectHidden(page.getByTestId("join-k-content"));
-  await cool(page);
-  mark = await groupMark(page, "join-journal");
-
-  const point = center(await box(page.getByTestId("join-t-trigger")));
-
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("join-t-content"));
-  expectOpenedAfterDelay(await groupJournal(page, mark, "join-journal"), "t");
-  await expect(page.getByTestId("join-u-trigger")).toBeFocused();
 });
 
 test("N15: a Tooltip Trigger co-applied with a Checkbox, a Switch or an ogFieldControl outside a Field is described by its Content from server HTML on, in both directive orders, and keeps its static aria-describedby without Content", async ({
