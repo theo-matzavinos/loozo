@@ -1,4 +1,4 @@
-import { Directive, inject, model, signal } from "@angular/core";
+import { Directive, inject, signal } from "@angular/core";
 import type { WritableSignal } from "@angular/core";
 import type { OrigamiColorChannel } from "@loozo/origami-ui/color";
 import {
@@ -60,21 +60,4 @@ export class ColorFactoryArea {}
 })
 export class ColorExistingAxis implements OrigamiColorAreaSliderOptions {
   readonly axis = signal<"y">("y");
-}
-
-/**
- * CP34: an area whose Options are its own record with a live `disabled` signal, so a handler can
- * disable it synchronously, while its rendered tab stops stay until the next change detection.
- */
-@Directive({
-  selector: "[colorLiveArea]",
-  exportAs: "colorLiveArea",
-  hostDirectives: [{ directive: OrigamiColorArea, outputs: ["valueCommit"] }],
-  providers: [OrigamiColorAreaOptions.provideExisting(() => ColorLiveArea)],
-})
-export class ColorLiveArea implements OrigamiColorAreaOptions {
-  readonly value = model<OrigamiColor | null>(OrigamiColor.hsb(210, 70, 40));
-  readonly disabled = signal(false);
-  readonly space = signal<"hsb">("hsb");
-  readonly valueText = signal(undefined);
 }

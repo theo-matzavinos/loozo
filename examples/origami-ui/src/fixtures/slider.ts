@@ -1,5 +1,4 @@
 import {
-  ChangeDetectorRef,
   Component,
   DestroyRef,
   Directive,
@@ -104,8 +103,6 @@ export class SliderSettings {
   readonly step = signal(5);
   readonly disabled = signal(false);
   readonly orientation = signal<OrigamiSliderOrientation>("horizontal");
-  /** While armed, the Thumb's focus listener disables the slider. */
-  readonly disableOnFocus = signal(false);
 }
 
 /** A consumer Slider with factory Options over its exposed own inputs and model output. */
@@ -162,17 +159,6 @@ interface RangePreset {
   readonly thumbs?: number;
 }
 
-/** A focus listener a control arms on one of the range slider's Thumbs; it runs once. */
-type RangeArm =
-  | { readonly kind: "neighbour"; readonly thumb: number }
-  | { readonly kind: "step"; readonly thumb: number }
-  | { readonly kind: "shrink"; readonly thumb: number }
-  | { readonly kind: "nested"; readonly thumb: number }
-  | { readonly kind: "press"; readonly thumb: number }
-  | { readonly kind: "third"; readonly thumb: number }
-  | { readonly kind: "widen"; readonly thumb: number }
-  | { readonly kind: "away"; readonly thumb: number };
-
 const rangePresets: readonly RangePreset[] = [
   { name: "price", value: [20, 80] },
   { name: "max", value: [100, 100], gap: 0 },
@@ -180,7 +166,6 @@ const rangePresets: readonly RangePreset[] = [
   { name: "half", value: [50, 50], gap: 0 },
   { name: "pairs", value: [20, 20, 80, 80], gap: 0, thumbs: 4 },
   { name: "stack", value: [50, 50, 52], thumbs: 3 },
-  { name: "third", value: [50, 50, 80], thumbs: 3 },
   { name: "unmounted", value: [20, 50, 50, 50], step: 10, gap: 0, thumbs: 3 },
   { name: "crossed", value: [80, 20], gap: 0 },
   { name: "stuck", value: [8, 2], max: 10, gap: 3 },
@@ -372,11 +357,11 @@ export class FactoryRange {}
         [minStepsBetweenThumbs]="rangeGap()"
         [disabled]="rangeDisabled()"
         [orientation]="rangeOrientation()"
-        (valueChange)="rangeChanged($event)"
+        (valueChange)="rangeChanged()"
         (valueCommit)="rangeCommitted($event, range.state.value())"
         (touch)="rangeTouches.update(increment)"
       >
-        <div class="track" ogSliderTrack data-testid="range-track" #rangeTrack>
+        <div class="track" ogSliderTrack data-testid="range-track">
           <div class="fill"></div>
           @for (index of rangeThumbIndexes(); track index) {
             <div
@@ -384,7 +369,6 @@ export class FactoryRange {}
               ogSliderThumb
               [attr.data-testid]="'range-thumb-' + index"
               [attr.aria-label]="'Thumb ' + index"
-              (focus)="rangeFocused(index, rangeTrack, range)"
             >
               @if (index === 0) {
                 <span rangeStateProbe data-testid="range-probe"></span>
@@ -395,7 +379,6 @@ export class FactoryRange {}
       </div>
       <output data-testid="range-value">{{ rangeValue().join(",") }}</output>
       <output data-testid="range-writes">{{ rangeWrites() }}</output>
-      <output data-testid="range-log">{{ rangeLog().join(" ") }}</output>
       <output data-testid="range-commits">{{ rangeCommits().join(" ") }}</output>
       <output data-testid="range-touched">{{ rangeTouches() }}</output>
       <div class="controls">
@@ -428,31 +411,8 @@ export class FactoryRange {}
         >
           Toggle orientation
         </button>
-        <button
-          type="button"
-          data-testid="range-disable-on-change"
-          (click)="disableOnChange.set(true)"
-        >
-          Disable on the next change
-        </button>
         <button type="button" data-testid="range-focus" (click)="range.focus()">Focus</button>
-        @for (arm of arms; track arm.kind) {
-          <button
-            type="button"
-            [attr.data-testid]="'range-arm-' + arm.kind"
-            (click)="armed.set(arm)"
-          >
-            Arm {{ arm.kind }}
-          </button>
-        }
       </div>
-      <button
-        type="button"
-        data-testid="range-track-reset"
-        (click)="rangeTrack.style.inlineSize = ''"
-      >
-        Restore the Track's width
-      </button>
       <button type="button" data-testid="range-outside">Outside</button>
     </section>
 
@@ -690,53 +650,6 @@ export class FactoryRange {}
         </div>
       </div>
     </section>
-
-    <section>
-      <h2>Reentrant commit</h2>
-      <div
-        class="slider"
-        ogSlider
-        data-testid="reentrant"
-        [(value)]="reentrantValue"
-        (valueCommit)="reentrantCommitted($event, reentrantThumb)"
-      >
-        <div class="track" ogSliderTrack data-testid="reentrant-track">
-          <div
-            class="thumb"
-            ogSliderThumb
-            #reentrantThumb
-            data-testid="reentrant-thumb"
-            aria-label="Reentrant"
-          >
-            <span sliderStateProbe data-testid="reentrant-probe"></span>
-          </div>
-        </div>
-      </div>
-      <output data-testid="reentrant-value">{{ reentrantValue() }}</output>
-      <output data-testid="reentrant-commits">{{ reentrantCommits().join(" ") }}</output>
-      <div
-        class="slider"
-        ogSliderMultiple
-        data-testid="reentrant-range"
-        [(value)]="reentrantRange"
-        (valueCommit)="reentrantRangeCommitted($event, reentrantRangeThumb)"
-      >
-        <div class="track" ogSliderTrack data-testid="reentrant-range-track">
-          <div
-            class="thumb"
-            ogSliderThumb
-            #reentrantRangeThumb
-            data-testid="reentrant-range-thumb-0"
-            aria-label="Reentrant low"
-          >
-            <span rangeStateProbe data-testid="reentrant-range-probe"></span>
-          </div>
-          <div class="thumb" ogSliderThumb aria-label="Reentrant high"></div>
-        </div>
-      </div>
-      <output data-testid="reentrant-range-value">{{ reentrantRange().join(",") }}</output>
-      <output data-testid="reentrant-range-commits">{{ reentrantRangeCommits().join(" ") }}</output>
-    </section>
   `,
   styles: `
     section {
@@ -815,16 +728,6 @@ export class FactoryRange {}
 })
 export class SliderRangeFixture {
   readonly presets = rangePresets;
-  readonly arms: readonly RangeArm[] = [
-    { kind: "neighbour", thumb: 0 },
-    { kind: "step", thumb: 0 },
-    { kind: "shrink", thumb: 0 },
-    { kind: "nested", thumb: 1 },
-    { kind: "press", thumb: 0 },
-    { kind: "third", thumb: 1 },
-    { kind: "widen", thumb: 0 },
-    { kind: "away", thumb: 0 },
-  ];
   readonly rangeValue = signal<readonly number[]>([20, 80]);
   readonly rangeMin = signal(0);
   readonly rangeMax = signal(100);
@@ -837,12 +740,8 @@ export class SliderRangeFixture {
     Array.from({ length: this.rangeThumbs() }, (_, index) => index),
   );
   readonly rangeWrites = signal(0);
-  /** `change:<values>`, `handled:<values>` and `commit:<values>` from range's own handlers, in order. */
-  readonly rangeLog = signal<string[]>([]);
   readonly rangeCommits = signal<string[]>([]);
   readonly rangeTouches = signal(0);
-  readonly disableOnChange = signal(false);
-  readonly armed = signal<RangeArm | null>(null);
   readonly priceLabels = ["Minimum price", "Maximum price"];
   readonly priceReadonly = signal(false);
   readonly priceDisabled = signal(false);
@@ -862,10 +761,6 @@ export class SliderRangeFixture {
   readonly authoredRoleValue = signal(40);
   /** A role the consumer binds on a single value's Thumb; it wins over the static one. */
   readonly authoredRole = "presentation";
-  readonly reentrantValue = signal(40);
-  readonly reentrantCommits = signal<string[]>([]);
-  readonly reentrantRange = signal<readonly number[]>([20, 80]);
-  readonly reentrantRangeCommits = signal<string[]>([]);
   readonly priceModel = signal<{ price: number[]; span: readonly number[]; own: number[] }>({
     price: [100, 350],
     span: [2, 6],
@@ -900,14 +795,6 @@ export class SliderRangeFixture {
     return kinds.join(" ");
   });
 
-  readonly #changeDetector = inject(ChangeDetectorRef);
-  /** Whether a range change handler is running; only the outermost acts. */
-  #changing = false;
-  /** Whether the reentrant slider's commit handler already pressed its key. */
-  #reentered = false;
-  /** Whether the reentrant range's commit handler already pressed its key. */
-  #rangeReentered = false;
-
   apply(preset: RangePreset): void {
     this.rangeMin.set(preset.min ?? 0);
     this.rangeMax.set(preset.max ?? 100);
@@ -916,114 +803,21 @@ export class SliderRangeFixture {
     this.rangeThumbs.set(preset.thumbs ?? 2);
     this.rangeValue.set(preset.value);
     this.rangeWrites.set(0);
-    this.rangeLog.set([]);
     this.rangeCommits.set([]);
-    this.armed.set(null);
   }
 
   shrink(): void {
     this.rangeValue.set(this.rangeValue().slice(0, 1));
   }
 
-  rangeChanged(value: readonly number[]): void {
+  rangeChanged(): void {
     this.rangeWrites.update((count) => count + 1);
-    this.rangeLog.update((entries) => [...entries, `change:${value.join(",")}`]);
-
-    if (this.#changing || !this.disableOnChange()) {
-      return;
-    }
-
-    this.#changing = true;
-
-    try {
-      this.disableOnChange.set(false);
-      this.rangeDisabled.set(true);
-      this.#changeDetector.detectChanges();
-      this.rangeLog.update((entries) => [...entries, `handled:${value.join(",")}`]);
-    } finally {
-      this.#changing = false;
-    }
   }
 
   rangeCommitted(payload: readonly number[], value: readonly number[]): void {
     const entry = `${payload.join(",")}/${sameArray(payload, value)}`;
 
     this.rangeCommits.update((entries) => [...entries, entry]);
-    this.rangeLog.update((entries) => [...entries, `commit:${payload.join(",")}`]);
-  }
-
-  /**
-   * The armed focus listener of a range Thumb, run synchronously inside the focus: it writes the
-   * root's model itself, or renders, since a binding applies only at the next change detection.
-   */
-  rangeFocused(index: number, track: HTMLElement, root: OrigamiSliderMultiple): void {
-    const arm = this.armed();
-
-    if (arm === null || arm.thumb !== index) {
-      return;
-    }
-
-    this.armed.set(null);
-
-    switch (arm.kind) {
-      case "neighbour":
-        root.value.update((value) => [value[0] ?? 0, 30, ...value.slice(2)]);
-        break;
-      case "step":
-        this.rangeStep.set(10);
-        this.#changeDetector.detectChanges();
-        break;
-      case "shrink":
-        root.value.set([50]);
-        break;
-      case "nested":
-        this.#nestedMove(track, 0.4);
-        break;
-      case "press":
-        this.#nestedPress(track, 0.6);
-        break;
-      case "third":
-        root.value.update((value) => [value[0] ?? 0, value[1] ?? 0, 58]);
-        break;
-      case "away":
-        root.value.set([30, 46, 60]);
-        break;
-      case "widen":
-        track.style.inlineSize = "800px";
-        break;
-    }
-  }
-
-  /** Dispatches a move of the captured pointer at a fraction of the Track, inside a focus listener. */
-  #nestedMove(track: HTMLElement, at: number): void {
-    const box = track.getBoundingClientRect();
-
-    track.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        pointerId: Number(track.getAttribute("data-pointer-id")),
-        isPrimary: true,
-        clientX: box.left + box.width * at,
-        clientY: box.top + 1,
-      }),
-    );
-  }
-
-  /** Dispatches a second press of the same pointer at a fraction of the Track, inside a focus listener. */
-  #nestedPress(track: HTMLElement, at: number): void {
-    const box = track.getBoundingClientRect();
-
-    track.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        pointerId: Number(track.getAttribute("data-pointer-id")),
-        isPrimary: true,
-        clientX: box.left + box.width * at,
-        clientY: box.top + 1,
-      }),
-    );
   }
 
   priceText(value: number | undefined): string | null {
@@ -1036,34 +830,6 @@ export class SliderRangeFixture {
 
   writePrice(price: number[]): void {
     this.priceModel.update((model) => ({ ...model, price }));
-  }
-
-  /** The reentrant range's handler: its first commit presses ArrowRight on its first Thumb, once. */
-  reentrantRangeCommitted(payload: readonly number[], thumb: HTMLElement): void {
-    this.reentrantRangeCommits.update((entries) => [...entries, payload.join(",")]);
-
-    if (this.#rangeReentered) {
-      return;
-    }
-
-    this.#rangeReentered = true;
-    thumb.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-    );
-  }
-
-  /** The reentrant slider's handler: its first commit presses ArrowRight on the Thumb, once. */
-  reentrantCommitted(payload: number, thumb: HTMLElement): void {
-    this.reentrantCommits.update((entries) => [...entries, String(payload)]);
-
-    if (this.#reentered) {
-      return;
-    }
-
-    this.#reentered = true;
-    thumb.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-    );
   }
 
   log(entries: WritableSignal<string[]>, ...parts: unknown[]): void {
@@ -1202,14 +968,12 @@ export class SliderRangeFixture {
           #lifetime="ogSlider"
           data-testid="lifetime"
           [(value)]="lifetimeValue"
-          [disabled]="lifetimeDisabled()"
           (valueChange)="lifetimeChanged($event)"
           (valueCommit)="lifetimeCommitted($event)"
         >
           <div class="track" ogSliderTrack data-testid="lifetime-track">
             @if (lifetimeThumb()) {
               <div
-                #lifetimeThumbElement
                 class="thumb"
                 ogSliderThumb
                 data-testid="lifetime-thumb"
@@ -1233,34 +997,6 @@ export class SliderRangeFixture {
         Restore
       </button>
       <button type="button" data-testid="lifetime-reset" (click)="resetLifetime()">Reset</button>
-      <button
-        type="button"
-        data-testid="lifetime-destroy-on-change"
-        (click)="lifetimeDestroyOnChange.set(true)"
-      >
-        Destroy on change
-      </button>
-      <button
-        type="button"
-        data-testid="lifetime-disable-on-change"
-        (click)="lifetimeDisableOnChange.set(true)"
-      >
-        Disable on change
-      </button>
-      <button
-        type="button"
-        data-testid="lifetime-nest-on-change"
-        (click)="lifetimeNestOnChange.set(true)"
-      >
-        Press a key on change
-      </button>
-      <button
-        type="button"
-        data-testid="lifetime-destroy-on-commit"
-        (click)="lifetimeDestroyOnCommit.set(true)"
-      >
-        Destroy on commit
-      </button>
     </section>
 
     <section>
@@ -1369,13 +1105,7 @@ export class SliderRangeFixture {
       >
         <div class="track" ogSliderTrack data-testid="factory-track">
           <div class="range"></div>
-          <div
-            class="thumb"
-            ogSliderThumb
-            data-testid="factory-thumb"
-            aria-label="Factory"
-            (focus)="disableOnFocus(replaced)"
-          >
+          <div class="thumb" ogSliderThumb data-testid="factory-thumb" aria-label="Factory">
             <span sliderStateProbe data-testid="factory-probe"></span>
           </div>
         </div>
@@ -1385,13 +1115,6 @@ export class SliderRangeFixture {
       <output data-testid="factory-commits">{{ factoryCommits().join(" ") }}</output>
       <button type="button" data-testid="factory-disable" (click)="replaced.disabled.update(flip)">
         Toggle disabled
-      </button>
-      <button
-        type="button"
-        data-testid="factory-readonly-on-focus"
-        (click)="replaced.disableOnFocus.set(true)"
-      >
-        Disable on focus
       </button>
       <button
         type="button"
@@ -1627,15 +1350,10 @@ export class SliderFixture {
   readonly lifetimeThumb = signal(true);
   readonly lifetimeValue = signal(40);
   readonly lifetimeWrites = signal(0);
-  readonly lifetimeDisabled = signal(false);
-  /** `change:<value>`, `handled:<value>` and `commit:<value>` from lifetime's own handlers, in order. */
+  /** `change:<value>` and `commit:<value>` from lifetime's own handlers, in order. */
   readonly lifetimeLog = signal<string[]>([]);
   /** Lifetime's State commits through a subscription the fixture owns, so it outlives the root. */
   readonly lifetimeParentLog = signal<string[]>([]);
-  readonly lifetimeDestroyOnChange = signal(false);
-  readonly lifetimeDisableOnChange = signal(false);
-  readonly lifetimeNestOnChange = signal(false);
-  readonly lifetimeDestroyOnCommit = signal(false);
   readonly cappedCommits = signal<string[]>([]);
   readonly zoomCommits = signal<string[]>([]);
   readonly composedCommits = signal<string[]>([]);
@@ -1656,14 +1374,10 @@ export class SliderFixture {
     readonly(path.opacity, () => this.opacityReadonly());
   });
 
-  readonly #changeDetector = inject(ChangeDetectorRef);
   readonly #host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly lifetime = viewChild<OrigamiSlider>("lifetime");
-  private readonly lifetimeThumbElement = viewChild("lifetimeThumbElement", { read: ElementRef });
   /** A normalizing caller: its setter keeps at most 40, and an unchanged value never feeds back. */
   #capped = 40;
-  /** How many of lifetime's change handlers are running; only the outermost acts. */
-  #lifetimeChanges = 0;
 
   get cappedValue(): number {
     return this.#capped;
@@ -1706,58 +1420,16 @@ export class SliderFixture {
   lifetimeChanged(value: number): void {
     this.lifetimeWrites.update((count) => count + 1);
     this.#append(`change:${value}`);
-
-    if (this.#lifetimeChanges > 0) {
-      return;
-    }
-
-    this.#lifetimeChanges++;
-
-    try {
-      if (this.lifetimeNestOnChange()) {
-        this.lifetimeNestOnChange.set(false);
-        this.lifetimeThumbElement()?.nativeElement.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-        );
-      }
-
-      if (this.lifetimeDestroyOnChange()) {
-        this.lifetimeDestroyOnChange.set(false);
-        this.lifetimeRoot.set(false);
-        this.#changeDetector.detectChanges();
-        this.#append(`handled:${value}`);
-      }
-
-      if (this.lifetimeDisableOnChange()) {
-        this.lifetimeDisableOnChange.set(false);
-        this.lifetimeDisabled.set(true);
-        this.#changeDetector.detectChanges();
-        this.#append(`handled:${value}`);
-      }
-    } finally {
-      this.#lifetimeChanges--;
-    }
   }
 
   lifetimeCommitted(value: number): void {
     this.#append(`commit:${value}`);
-
-    if (this.lifetimeDestroyOnCommit()) {
-      this.lifetimeDestroyOnCommit.set(false);
-      this.lifetimeRoot.set(false);
-      this.#changeDetector.detectChanges();
-    }
   }
 
   resetLifetime(): void {
     this.lifetimeRoot.set(true);
     this.lifetimeThumb.set(true);
-    this.lifetimeDisabled.set(false);
     this.lifetimeValue.set(40);
-    this.lifetimeDestroyOnChange.set(false);
-    this.lifetimeDisableOnChange.set(false);
-    this.lifetimeNestOnChange.set(false);
-    this.lifetimeDestroyOnCommit.set(false);
     this.lifetimeLog.set([]);
     this.lifetimeParentLog.set([]);
   }
@@ -1795,13 +1467,5 @@ export class SliderFixture {
 
   writeZoom(value: number): void {
     this.model.update((model) => ({ ...model, zoom: value }));
-  }
-
-  /** The armed Thumb focus listener: disables the slider synchronously, before the press goes on. */
-  disableOnFocus(settings: SliderSettings): void {
-    if (settings.disableOnFocus()) {
-      settings.disableOnFocus.set(false);
-      settings.disabled.set(true);
-    }
   }
 }

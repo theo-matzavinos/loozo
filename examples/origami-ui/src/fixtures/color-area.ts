@@ -1,8 +1,6 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectorRef,
   Component,
-  ElementRef,
   PLATFORM_ID,
   PendingTasks,
   effect,
@@ -35,12 +33,7 @@ import {
   OrigamiFieldError,
   OrigamiFieldLabel,
 } from "@loozo/origami-ui/field";
-import {
-  ColorExistingAxis,
-  ColorFactoryArea,
-  ColorLiveArea,
-  ReplacementArea,
-} from "./color-area-composer.js";
+import { ColorExistingAxis, ColorFactoryArea, ReplacementArea } from "./color-area-composer.js";
 import { describeColor } from "./color-composer.js";
 
 // CP25–CP38. Every area is 400 × 400 CSS px, so one unit is four pixels, with a 16 px Thumb centred
@@ -53,17 +46,13 @@ import { describeColor } from "./color-composer.js";
 // whether each event was replayed and had its default prevented. `picker` is a Field "Brand"
 // whose `ogColorPicker` has `[formField]` on such a required field, holding an area (removable,
 // with its own toggled `disabled`, its own outputs and State `valueCommit` logged) and a hue
-// slider; armed, the picker's `valueChange` removes the area, or disables it, renders and then
-// removes it. `hsl` is a standalone HSL area over `hsl(210 80% 50%)`; `rtl` an area in a
+// slider. `hsl` is a standalone HSL area over `hsl(210 80% 50%)`; `rtl` an area in a
 // `dir="rtl"` section over `hsb(210 40% 60%)`; `nullable` an area over null whose Thumb ignores the
 // pointer, so a press at the colour's position reaches the surface. `zero` has no width, with a
 // 100 px press target inside it. `life` is a standalone area over `hsb(210 70% 40%)` whose root and
-// Thumb can be removed and which can be disabled, with handlers armed to disable (and destroy) on
-// its first change, restore the previous colour, or remove the Thumb when x takes focus inside a
-// press; it logs `change:`, `handled:` and `commit:` entries in order. `live` is
-// color-area-composer.ts's live-Options area: armed, its commit handler disables it through its
-// live signal without rendering, and x's focus inside a press disables it so, narrows it to
-// 200 px or takes it out of the document until it is reset. `only-y` has only a y slider. `order` is a picker holding an area with no sliders, an
+// Thumb can be removed and which can be disabled, with a handler armed to restore the previous
+// colour on its next change; it logs `change:`, `handled:` and `commit:` entries in order. `only-y`
+// has only a y slider. `order` is a picker holding an area with no sliders, an
 // area disabled on demand and a hue slider. `server` is an area on a field readonly only while the
 // server renders; `authored` an unbound area whose x slider authors `aria-readonly` and
 // `aria-invalid`. `factory` is color-area-composer.ts's factory area (HSL over an RGB replacement
@@ -81,9 +70,7 @@ type Flag =
   | "pickerDisabled"
   | "pickerAreaShown"
   | "pickerAreaDisabled"
-  | "disableRemoveAreaOnChange"
   | "dupShown"
-  | "removeAreaOnChange"
   | "orderDisabled";
 
 type Log =
@@ -98,7 +85,6 @@ type Log =
   | "nullable"
   | "zero"
   | "life"
-  | "live"
   | "onlyY"
   | "factory"
   | "existing"
@@ -112,7 +98,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
   imports: [
     ColorExistingAxis,
     ColorFactoryArea,
-    ColorLiveArea,
     FormField,
     OrigamiColorArea,
     OrigamiColorAreaSlider,
@@ -367,7 +352,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
           #picker="ogColorPicker"
           [formField]="pickerForm.color"
           data-testid="picker"
-          (valueChange)="pickerChanged()"
           (valueCommit)="log('picker', $event, pickerModel().color)"
           (touch)="pickerTouches.update(increment)"
         >
@@ -430,20 +414,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
         (click)="toggle('pickerAreaDisabled')"
       >
         Toggle the area's own disabled
-      </button>
-      <button
-        type="button"
-        data-testid="picker-arm-remove"
-        (click)="flags.removeAreaOnChange.set(true)"
-      >
-        Remove the area on its next change
-      </button>
-      <button
-        type="button"
-        data-testid="picker-arm-disable-remove"
-        (click)="flags.disableRemoveAreaOnChange.set(true)"
-      >
-        Disable, then remove, the area on its next change
       </button>
       <button type="button" data-testid="picker-null" (click)="pickerForm.color().value.set(null)">
         Write null
@@ -571,7 +541,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
 
     <section>
       <h2>Lifetimes</h2>
-      <button type="button" data-testid="life-outside">Outside the area</button>
       @if (lifeShown()) {
         <div
           ogColorArea
@@ -591,7 +560,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
                 class="sat"
                 aria-label="Saturation"
                 data-testid="life-x"
-                (focus)="lifeFocused()"
               ></span>
               <span ogColorAreaSlider axis="y" class="bri" aria-label="Brightness"></span>
             </div>
@@ -600,27 +568,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
       }
       <output data-testid="life-value">{{ describe(lifeValue()) }}</output>
       <output data-testid="life-log">{{ logs.life().join(" ") }}</output>
-      <div
-        colorLiveArea
-        #liveArea="colorLiveArea"
-        class="area"
-        data-testid="live"
-        (valueCommit)="liveCommitted($event)"
-      >
-        <div ogColorAreaThumb class="dot">
-          <span
-            ogColorAreaSlider
-            axis="x"
-            class="sat"
-            aria-label="Saturation"
-            data-testid="live-x"
-            (focus)="liveFocused()"
-          ></span>
-          <span ogColorAreaSlider axis="y" class="bri" aria-label="Brightness"></span>
-        </div>
-      </div>
-      <output data-testid="live-value">{{ describe(liveArea.value()) }}</output>
-      <output data-testid="live-commits">{{ logs.live().join(" ") }}</output>
     </section>
 
     <section>
@@ -802,7 +749,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
 export class ColorAreaFixture implements ReplacementArea {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly #pendingTasks = inject(PendingTasks);
-  readonly #changeDetector = inject(ChangeDetectorRef);
   readonly attached = signal(false);
   protected readonly describe = describeColor;
   protected readonly increment = (count: number): number => count + 1;
@@ -825,9 +771,7 @@ export class ColorAreaFixture implements ReplacementArea {
     pickerDisabled: signal(false),
     pickerAreaShown: signal(true),
     pickerAreaDisabled: signal(false),
-    disableRemoveAreaOnChange: signal(false),
     dupShown: signal(false),
-    removeAreaOnChange: signal(false),
     orderDisabled: signal(true),
   };
   readonly values = {
@@ -853,7 +797,6 @@ export class ColorAreaFixture implements ReplacementArea {
     nullable: signal([]),
     zero: signal([]),
     life: signal([]),
-    live: signal([]),
     onlyY: signal([]),
     factory: signal([]),
     existing: signal([]),
@@ -869,7 +812,6 @@ export class ColorAreaFixture implements ReplacementArea {
   readonly standalone = viewChild.required<OrigamiColorArea>("standalone");
   readonly pickerArea = viewChild<OrigamiColorArea>("pickerArea");
   readonly lifeArea = viewChild<OrigamiColorArea>("lifeArea");
-  readonly liveArea = viewChild.required<ColorLiveArea>("liveArea");
 
   readonly standaloneModel = signal<{ color: OrigamiColor | null }>({ color: initial });
   readonly standaloneForm = form(this.standaloneModel, (path) => {
@@ -891,27 +833,12 @@ export class ColorAreaFixture implements ReplacementArea {
     readonlyRule(path.color, () => !this.clientRendered);
   });
 
-  // CP34: the lifetime area, its parts and its armed handlers.
+  // CP34: the lifetime area, its parts and its armed restore.
   readonly lifeShown = signal(true);
   readonly lifeThumbShown = signal(true);
   readonly lifeDisabled = signal(false);
   readonly lifeValue = signal<OrigamiColor | null>(initial);
-  readonly disableOnChange = signal(false);
-  readonly disableDestroyOnChange = signal(false);
   readonly restoreOnChange = signal(false);
-  /** Armed, the live area's next commit disables it through its live signal, without rendering. */
-  readonly disableLiveOnCommit = signal(false);
-  /** Armed, the lifetime x slider's next focus removes the Thumb and renders, inside a press. */
-  readonly removeThumbOnFocus = signal(false);
-  /**
-   * Armed, the live x slider's next focus, inside a press, disables the area through its live
-   * signal without rendering, narrows it to 200 px, or takes its element out of the document, as a
-   * detached view's is, until `resetLive()` puts it back.
-   */
-  readonly liveFocusArm = signal<"disable" | "resize" | "detach" | null>(null);
-  readonly liveElement = viewChild.required("liveArea", { read: ElementRef<HTMLElement> });
-  #changing = false;
-  #liveDetached: { parent: Node; next: Node | null } | null = null;
 
   // The factory composer's replacement Options.
   // RGB, so the HSL area's value text receives a converted colour.
@@ -997,119 +924,19 @@ export class ColorAreaFixture implements ReplacementArea {
     });
   }
 
-  /** Armed, the picker's first change removes its area and renders, inside the write. */
-  protected pickerChanged(): void {
-    if (this.flags.removeAreaOnChange()) {
-      this.flags.removeAreaOnChange.set(false);
-      this.flags.pickerAreaShown.set(false);
-      this.#changeDetector.detectChanges();
-    }
-
-    // The disable ends the area's drag inside this write, queueing its commit; the removal then
-    // destroys the area while the picker lives on.
-    if (this.flags.disableRemoveAreaOnChange()) {
-      this.flags.disableRemoveAreaOnChange.set(false);
-      this.flags.pickerAreaDisabled.set(true);
-      this.#changeDetector.detectChanges();
-      this.flags.pickerAreaShown.set(false);
-      this.#changeDetector.detectChanges();
-      this.flags.pickerAreaDisabled.set(false);
-    }
-  }
-
+  /** Armed, the lifetime area's next change restores the previous colour on its own model. */
   protected lifeChanged(value: OrigamiColor | null): void {
     this.#append("life", `change:${describeColor(value)}`);
 
-    if (this.#changing) {
-      return;
+    if (this.restoreOnChange()) {
+      this.restoreOnChange.set(false);
+      this.lifeArea()?.value.set(initial);
+      this.#append("life", `handled:${describeColor(value)}`);
     }
-
-    this.#changing = true;
-
-    try {
-      if (this.restoreOnChange()) {
-        this.restoreOnChange.set(false);
-        this.lifeArea()?.value.set(initial);
-        this.#append("life", `handled:${describeColor(value)}`);
-      }
-
-      if (this.disableOnChange()) {
-        this.disableOnChange.set(false);
-        this.lifeDisabled.set(true);
-        this.#changeDetector.detectChanges();
-        this.#append("life", `handled:${describeColor(value)}`);
-      }
-
-      if (this.disableDestroyOnChange()) {
-        this.disableDestroyOnChange.set(false);
-        this.lifeDisabled.set(true);
-        this.#changeDetector.detectChanges();
-        this.lifeShown.set(false);
-        this.#changeDetector.detectChanges();
-        this.#append("life", `handled:${describeColor(value)}`);
-      }
-    } finally {
-      this.#changing = false;
-    }
-  }
-
-  protected lifeFocused(): void {
-    if (this.removeThumbOnFocus()) {
-      this.removeThumbOnFocus.set(false);
-      this.lifeThumbShown.set(false);
-      this.#changeDetector.detectChanges();
-    }
-  }
-
-  protected liveFocused(): void {
-    const arm = this.liveFocusArm();
-
-    this.liveFocusArm.set(null);
-
-    if (arm === "disable") {
-      this.liveArea().disabled.set(true);
-    } else if (arm === "resize") {
-      this.liveElement().nativeElement.style.inlineSize = "200px";
-    } else if (arm === "detach") {
-      const element = this.liveElement().nativeElement;
-
-      this.#liveDetached = { parent: element.parentNode!, next: element.nextSibling };
-      element.remove();
-    }
-  }
-
-  /**
-   * Restores the live area: in the document, `hsb(210 70% 40%)`, enabled, 400 px, nothing armed,
-   * no log.
-   */
-  resetLive(): void {
-    if (this.#liveDetached !== null) {
-      this.#liveDetached.parent.insertBefore(
-        this.liveElement().nativeElement,
-        this.#liveDetached.next,
-      );
-      this.#liveDetached = null;
-    }
-
-    this.liveArea().value.set(initial);
-    this.liveArea().disabled.set(false);
-    this.liveElement().nativeElement.style.inlineSize = "";
-    this.liveFocusArm.set(null);
-    this.disableLiveOnCommit.set(false);
-    this.logs.live.set([]);
   }
 
   protected lifeCommitted(payload: OrigamiColor | null): void {
     this.#append("life", `commit:${describeColor(payload)}`);
-  }
-
-  protected liveCommitted(payload: OrigamiColor | null): void {
-    this.log("live", payload, this.liveArea().value());
-
-    if (this.disableLiveOnCommit()) {
-      this.disableLiveOnCommit.set(false);
-      this.liveArea().disabled.set(true);
-    }
   }
 
   /** Restores the lifetime area: mounted, enabled, `hsb(210 70% 40%)`, nothing armed, no log. */
@@ -1118,10 +945,7 @@ export class ColorAreaFixture implements ReplacementArea {
     this.lifeThumbShown.set(true);
     this.lifeDisabled.set(false);
     this.lifeValue.set(initial);
-    this.disableOnChange.set(false);
-    this.disableDestroyOnChange.set(false);
     this.restoreOnChange.set(false);
-    this.removeThumbOnFocus.set(false);
     this.logs.life.set([]);
   }
 

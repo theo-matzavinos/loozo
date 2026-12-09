@@ -68,7 +68,6 @@ Put the Thumb inside the Track: a Thumb outside it can't be grabbed and is keybo
 - No commit when a key or a drag doesn't change the value (with replaced Options, see SPEC section 29), when the slider, its Track or its Thumb is removed mid-drag, or for your own writes.
 - The payload is the value the slider holds when the edit ends, as `state.value()` reads it. A value you wrote during the drag is committed as it is, also one out of range or `NaN`, which the Thumb renders clamped; validate or clamp it before saving if that matters.
 - If your `[(value)]` setter or `valueChange` handler changes the value it's given, clamping or rounding it, the payload is still the slider's value; save your own instead, `(valueCommit)="save(volume)"`, and prefer `min`, `max`, `step` or `[formField]` rules for bounds.
-- Don't edit the slider synchronously from a commit handler, such as by dispatching a key: later handlers would receive the commits out of order.
 
 ## Styling
 
@@ -218,7 +217,7 @@ readonly form = form(this.model, (path) => {
 Each Thumb gets its own `--og-slider-percent`; the root gets `--og-slider-start` and `--og-slider-end`, the outermost Thumbs' positions, for the fill. Vertical works as for `ogSlider`, with the same CSS turned to the block axis.
 
 - **The bounds are `minValue` and `maxValue`**, not `min` and `max`: Signal Forms reserves those names on a `[formField]` host and types its `min()` and `max()` rules to number fields, so bind the bounds yourself. Put the array's own rules, such as order or a least distance, in a `validate()` rule: a user write keeps its own value in range and clear of its neighbours, but external values are kept as they are.
-- **A press on the Track** moves the Thumb nearest to the pointer, the higher one on an exact tie. A press on two or more Thumbs that share a value, or on the Track where such a stack's Thumb can't move, waits: the first move picks the stack's Thumb that can move that way and focuses it. A single Thumb that can't move doesn't wait; it just doesn't move. A focus listener that changes the values while a waiting press hands over can leave focus on the Thumb it was handing to while the Thumb the press first waited on keeps the drag. Style `:focus-visible` with a `z-index` so the focused Thumb is on top.
+- **A press on the Track** moves the Thumb nearest to the pointer, the higher one on an exact tie. A press on two or more Thumbs that share a value, or on the Track where such a stack's Thumb can't move, waits: the first move picks the stack's Thumb that can move that way and focuses it. A single Thumb that can't move doesn't wait; it just doesn't move. Style `:focus-visible` with a `z-index` so the focused Thumb is on top.
 - **Thumbs without a value**, such as two Thumbs over `[]` while a form loads, are inert: no slider role, tab stop or value, at 0%. They become sliders when the array grows. Use a `div` or `span`, not a natively focusable element, so they leave the tab order. Values without a Thumb are kept and still bound their neighbours.
 - **Field:** the root, not a Thumb, is the Field's control, as a group: `role="group"`, named by the Field's Labels and described by its Descriptions and Errors. Each Thumb gets `aria-invalid` and `aria-readonly`; name each Thumb yourself, such as "Minimum price". `touch` fires when focus leaves the root, not between Thumbs, and `focusBoundControl()` focuses the first Thumb with a value that takes focus, or leaves focus where it is when that Thumb already has it or contains it.
 - **Commit:** `valueCommit` emits the whole array once per finished edit, as for `ogSlider`.
@@ -297,3 +296,5 @@ Under `ogSliderMultiple` server HTML pairs each Thumb with its value in DOM orde
 ## Not included
 
 No swap or push between Thumbs, per-Thumb `disabled`, or `min()` and `max()` rules on `ogSliderMultiple`. No inverted axis or vertical writing mode. No Shift or large-step option, marks or ticks, value formatter or output part, range or indicator part (use `--og-slider-percent`), a commit reason or a commit on blur, edge alignment that keeps the Thumb inside the Track, `focusableWhenDisabled`, `readonly` input or hidden native input.
+
+A listener that destroys the slider, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.

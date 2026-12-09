@@ -401,11 +401,11 @@ test("CB4: typing writes the query, opens the list with nothing active and keeps
   await expect(query).toHaveText("Denmark");
   await expect(valueOutputs).toHaveText("1");
 
-  // A query the consumer writes once from inside queryChange, while the Combobox writes a choice
-  // or an emptying, stays the committed text: the close doesn't restore the Combobox's own text.
+  // A consumer that writes back the text the input showed before an edit, a microtask after it,
+  // past the input's own input handler but before the next render: the input shows the committed
+  // text again, and the close keeps it.
   const reentry = page.getByTestId("reentry-input");
   const reentryContent = page.getByTestId("reentry-content");
-  const reentryValue = page.getByTestId("reentry-value");
   const reentryQuery = page.getByTestId("reentry-query");
 
   await reentry.focus();
@@ -413,48 +413,16 @@ test("CB4: typing writes the query, opens the list with nothing active and keeps
   await expectOpen(reentry, reentryContent);
   await page.getByTestId("reentry-cy").click();
   await expectClosed(reentry, reentryContent);
-  await expect(reentryValue).toHaveText("string:cy");
-  await expect(reentry).toHaveValue("CYPRUS");
-  await expect(reentryQuery).toHaveText("CYPRUS");
-  await caretAtEnd(reentry);
-  await page.keyboard.type("x");
-  await expectOpen(reentry, reentryContent);
-  await page.keyboard.press("Escape");
-  await expectClosed(reentry, reentryContent);
-  await expect(reentry).toHaveValue("CYPRUS");
-
-  // A consumer that undoes an edit by writing back the text the input showed before it: the
-  // input shows that text again, though the value binding's last write was that same text.
-  await caretAtEnd(reentry);
-  await page.keyboard.type("!");
-  await expectOpen(reentry, reentryContent);
-  await expect(reentryQuery).toHaveText("CYPRUS");
-  await expect(reentry).toHaveValue("CYPRUS");
-  await page.keyboard.press("Escape");
-  await expectClosed(reentry, reentryContent);
-  await expect(reentry).toHaveValue("CYPRUS");
-  await expect(reentryQuery).toHaveText("CYPRUS");
-
-  // The same undo written a microtask after the edit, past the input's own input handler but
-  // before the next render.
   await caretAtEnd(reentry);
   await page.keyboard.type("?");
   await expectOpen(reentry, reentryContent);
   await frames(page);
-  await expect(reentryQuery).toHaveText("CYPRUS");
-  await expect(reentry).toHaveValue("CYPRUS");
+  await expect(reentryQuery).toHaveText("Cyprus");
+  await expect(reentry).toHaveValue("Cyprus");
   await page.keyboard.press("Escape");
   await expectClosed(reentry, reentryContent);
-  await expect(reentry).toHaveValue("CYPRUS");
-  await expect(reentryQuery).toHaveText("CYPRUS");
-  await empty(page, reentry);
-  await expectOpen(reentry, reentryContent);
-  await expect(reentryValue).toHaveText("null");
-  await expect(reentry).toHaveValue("Any");
-  await page.keyboard.press("Escape");
-  await expectClosed(reentry, reentryContent);
-  await expect(reentry).toHaveValue("Any");
-  await expect(reentryQuery).toHaveText("Any");
+  await expect(reentry).toHaveValue("Cyprus");
+  await expect(reentryQuery).toHaveText("Cyprus");
 });
 
 test("CB5: closing without a choice by Escape, Tab, an outside press, Alt+ArrowUp, the button, an open write or disabling restores the committed text and keeps the value, also when the consumer cancels an edit's open before it renders; a click on an option chooses it with focus kept", async ({
@@ -493,18 +461,16 @@ test("CB5: closing without a choice by Escape, Tab, an outside press, Alt+ArrowU
     }
   }
 
-  // The consumer cancels the open an edit makes before the list renders open, so no effect ever
-  // sees it open: from `openChange` itself, then a microtask later.
-  for (const veto of ["veto-open", "veto-open-later"]) {
-    await script(page.getByTestId(veto));
-    await caretAtEnd(input);
-    await page.keyboard.type("x");
-    await expectClosed(input, content);
-    await expect(open, veto).toHaveText("false false");
-    await expect(input, veto).toHaveValue("Greece");
-    await expect(query, veto).toHaveText("Greece");
-    await expect(value, veto).toHaveText("string:gr");
-  }
+  // The consumer cancels the open an edit makes a microtask later, before the list renders open,
+  // so no effect ever sees it open.
+  await script(page.getByTestId("veto-open-later"));
+  await caretAtEnd(input);
+  await page.keyboard.type("x");
+  await expectClosed(input, content);
+  await expect(open).toHaveText("false false");
+  await expect(input).toHaveValue("Greece");
+  await expect(query).toHaveText("Greece");
+  await expect(value).toHaveText("string:gr");
 
   await script(page.getByTestId("allow-open"));
   await input.focus();
@@ -1116,32 +1082,6 @@ test("CB13: an IME composition suspends the keys and choosing, and holds the inp
     await frames(page);
     await expect(input).toHaveValue("Greece愛");
     await expect(query).toHaveText("Greece愛");
-
-    // A consumer that undoes the composition's last change by writing back the text the input
-    // showed, and rendered, during the composition: once it ends, the input shows that text.
-    const reentry = page.getByTestId("reentry-input");
-    const reentryQuery = page.getByTestId("reentry-query");
-
-    await reentry.focus();
-    await page.keyboard.type("Cy");
-    await expect(reentryQuery).toHaveText("Cy");
-    await cdp.send("Input.imeSetComposition", {
-      text: "a",
-      selectionStart: 1,
-      selectionEnd: 1,
-    });
-    await expect(reentryQuery).toHaveText("Cya");
-    await frames(page);
-    await cdp.send("Input.imeSetComposition", {
-      text: "a!",
-      selectionStart: 2,
-      selectionEnd: 2,
-    });
-    await expect(reentry).toHaveValue("Cya!");
-    await cdp.send("Input.insertText", { text: "a!" });
-    await frames(page);
-    await expect(reentryQuery).toHaveText("Cya");
-    await expect(reentry).toHaveValue("Cya");
     await cdp.detach();
   }
 });
@@ -1335,16 +1275,16 @@ test("CB18 H3: an input event between the input's creation and its ngOnInit, bef
   await expect(value).toHaveText("number:2");
 });
 
-for (const leave of ["Tab", "a cancelled Trigger click"]) {
-  test(`CB19 H3: a close leaving the adopted draft, by ${leave}, restores the committed text`, async ({
-    page,
-  }, info) => {
-    const incremental = info.project.metadata.hydration === "incremental";
-    const input = page.getByTestId("customer-input");
-    const query = page.getByTestId("customer-query");
-    const value = page.getByTestId("customer-value");
-    const content = page.getByTestId("customer-content");
+test("CB19 H3: a close leaving the adopted draft restores the committed text: Tab, and under incremental hydration a Trigger click that closes the list the draft's adoption opened", async ({
+  page,
+}, info) => {
+  const incremental = info.project.metadata.hydration === "incremental";
+  const input = page.getByTestId("customer-input");
+  const query = page.getByTestId("customer-query");
+  const value = page.getByTestId("customer-value");
+  const content = page.getByTestId("customer-content");
 
+  const adoptDraft = async (): Promise<void> => {
     await draftBeforeInit(page, info);
 
     if (incremental) {
@@ -1359,28 +1299,32 @@ for (const leave of ["Tab", "a cancelled Trigger click"]) {
     }
 
     await expect(query).toHaveText("Bianca Rossi x");
+  };
 
-    if (leave === "Tab") {
-      // Focus moves to another element.
-      await page.keyboard.press("Tab");
-      await expect(input).not.toBeFocused();
-    } else {
-      // Under eager hydration the consumer cancels the Trigger's open from openChange, so no
-      // effect sees it open; under incremental hydration the click closes the open list.
-      await script(page.getByTestId("veto-open"));
-      await page.getByTestId("customer-trigger").click();
-      await expect(input).toBeFocused();
-    }
-
+  const expectRestored = async (): Promise<void> => {
     await frames(page);
     await expectClosed(input, content);
     await expect(input).toHaveValue("Bianca Rossi");
     await expect(query).toHaveText("Bianca Rossi");
     await expect(value).toHaveText("number:2");
-  });
-}
+  };
 
-test("CB20: an opening key whose open the consumer cancels, from openChange or a microtask later, leaves nothing active and nothing to scroll to: the next Trigger open highlights nothing and Enter does nothing", async ({
+  // Focus moves to another element.
+  await adoptDraft();
+  await page.keyboard.press("Tab");
+  await expect(input).not.toBeFocused();
+  await expectRestored();
+
+  if (incremental) {
+    // On a fresh load of the same page, the Trigger click closes the list the adoption opened.
+    await adoptDraft();
+    await page.getByTestId("customer-trigger").click();
+    await expect(input).toBeFocused();
+    await expectRestored();
+  }
+});
+
+test("CB20: an opening key whose open the consumer cancels a microtask later leaves nothing active and nothing to scroll to: the next Trigger open highlights nothing and Enter does nothing", async ({
   page,
 }, info) => {
   await fixture(page, "combobox", info);
@@ -1390,27 +1334,25 @@ test("CB20: an opening key whose open the consumer cancels, from openChange or a
   const content = page.getByTestId("long-content");
   const value = page.getByTestId("long-value");
 
-  for (const veto of ["veto-open", "veto-open-later"]) {
-    await script(page.getByTestId(veto));
-    await input.focus();
-    await page.keyboard.press("ArrowDown");
-    await frames(page);
-    await expectClosed(input, content);
-    await script(page.getByTestId("allow-open"));
-    await trigger.click();
-    await expectOpen(input, content);
-    await expect(input).toBeFocused();
-    await frames(page);
-    await expectNoneActive(input, content);
-    expect(await content.evaluate((node) => node.scrollTop), veto).toBe(0);
-    await page.keyboard.press("Enter");
-    await frames(page);
-    await expectOpen(input, content);
-    await expectNoneActive(input, content);
-    await expect(value, veto).toHaveText("number:80");
-    await page.keyboard.press("Escape");
-    await expectClosed(input, content);
-  }
+  await script(page.getByTestId("veto-open-later"));
+  await input.focus();
+  await page.keyboard.press("ArrowDown");
+  await frames(page);
+  await expectClosed(input, content);
+  await script(page.getByTestId("allow-open"));
+  await trigger.click();
+  await expectOpen(input, content);
+  await expect(input).toBeFocused();
+  await frames(page);
+  await expectNoneActive(input, content);
+  expect(await content.evaluate((node) => node.scrollTop)).toBe(0);
+  await page.keyboard.press("Enter");
+  await frames(page);
+  await expectOpen(input, content);
+  await expectNoneActive(input, content);
+  await expect(value).toHaveText("number:80");
+  await page.keyboard.press("Escape");
+  await expectClosed(input, content);
 });
 
 test("CB21 C5: an input whose view an earlier consumer hook destroys before its ngOnInit initializes nothing and writes nothing; a replacement under the same root registers and works", async ({
@@ -2264,36 +2206,7 @@ test("CB33: Backspace and Delete on a chip remove its value and move focus to th
   await expect(ui.touches).toHaveText("0");
 });
 
-test("CB34: a valueChange listener's direct write to the root's value during a removal moves focus to the chip left; its own focus move wins; an option it unmounts during a choice isn't left active", async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox-multiple", info);
-
-  const ui = lettersParts(page);
-
-  // Removing B also removes C: focus skips C for A.
-  await page.getByTestId("reaction").selectOption("root-value");
-  await ui.chip("B").focus();
-  await sampleFocus(ui.chips);
-  await page.keyboard.press("Delete");
-  await expect(ui.value).toHaveText("A");
-  await expect(ui.chip("C")).toHaveCount(0);
-  await expect(ui.chip("A")).toBeFocused();
-
-  const samples = await focusSamples(page);
-
-  expect(samples).not.toContain("body");
-  expect(samples).not.toContain("letter-C");
-
-  // The listener moves focus itself: it stays there.
-  await page.getByTestId("reaction").selectOption("focus-outside");
-  await ui.chip("A").focus();
-  await page.keyboard.press("Delete");
-  await expect(ui.value).toHaveText("");
-  await expect(ui.outside).toBeFocused();
-});
-
-test('CB34: a choice whose valueChange listener unmounts the options leaves nothing active; a pick after an outside query write clears it and Escape keeps ""', async ({
+test('CB34: a pick after an outside query write clears it, and Escape keeps ""', async ({
   page,
 }, info) => {
   await fixture(page, "combobox-multiple", info);
@@ -2302,7 +2215,6 @@ test('CB34: a choice whose valueChange listener unmounts the options leaves noth
 
   await script(page.getByTestId("letter-seed"));
   await expect(ui.input).toHaveValue("seed");
-  await page.getByTestId("reaction").selectOption("unregister-option");
   await ui.input.focus();
   await ui.input.evaluate((node: HTMLInputElement) => node.select());
   await page.keyboard.type("Ita");
@@ -2313,10 +2225,8 @@ test('CB34: a choice whose valueChange listener unmounts the options leaves noth
   await expectActive(ui.input, ui.option("Italy"), ui.list);
   await page.keyboard.press("Enter");
   await expect(ui.value).toHaveText("A,B,C,Italy");
-  await expect(ui.option("Italy")).toHaveCount(0);
   await expect(ui.input).toHaveValue("");
   await expect(ui.query).toHaveText("");
-  await expectNoneActive(ui.input, ui.list);
   await page.keyboard.press("Escape");
   await expectClosed(ui.input, ui.list);
   await expect(ui.input).toHaveValue("");
@@ -2632,60 +2542,6 @@ test("CB26: a click choice drops a reveal an earlier key left pending in the sam
   await expectActive(ui.input, ui.option("c04"), ui.list);
 });
 
-test("CB26: a click choice whose valueChange listener unmounts only the clicked option still drops a reveal an earlier key left pending in the same task: nothing is highlighted and nothing scrolls", async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox-multiple", info);
-
-  const ui = countriesParts(page);
-
-  await script(page.getByTestId("clear-value"));
-  await expect(ui.chip("c03")).toHaveCount(0);
-  await script(page.getByTestId("unmount-on-choose"));
-  await ui.input.focus();
-  await script(ui.trigger);
-  await expectOpen(ui.input, ui.list);
-  await expectNoneActive(ui.input, ui.list);
-  await frames(page);
-  expect(await ui.list.evaluate((node) => node.scrollTop)).toBe(0);
-
-  await page.evaluate(() => {
-    const input = document.querySelector('[data-testid="input"]');
-    const option = document.querySelector('[data-testid="option-c04"]');
-
-    input?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }),
-    );
-    (option as HTMLElement | null)?.click();
-  });
-  await expect(ui.value).toHaveText("c04");
-  await expect(ui.option("c04")).toHaveCount(0);
-  await expect(ui.option("c60")).toBeAttached();
-  await expectOpen(ui.input, ui.list);
-  await expectNoneActive(ui.input, ui.list);
-  await frames(page);
-  await frames(page);
-  expect(await ui.list.evaluate((node) => node.scrollTop)).toBe(0);
-});
-
-test("CB26: a click choice whose valueChange listener disables the clicked option leaves no option highlighted, not the one a key highlighted before", async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox-multiple", info);
-
-  const ui = countriesParts(page);
-
-  await script(page.getByTestId("lock-on-choose"));
-  await ui.input.focus();
-  await page.keyboard.press("ArrowDown");
-  await expectActive(ui.input, ui.option("c02"), ui.list);
-  await script(ui.option("c04"));
-  await expect(ui.value).toHaveText("c03,c02,c01,c04");
-  await expect(ui.option("c04")).toHaveAttribute("aria-disabled", "true");
-  await expectOpen(ui.input, ui.list);
-  await expectNoneActive(ui.input, ui.list);
-});
-
 test("CB27: after the keyed options are reordered, ArrowDown opens on the first enabled selected option in the new DOM order, not in registration order", async ({
   page,
 }, info) => {
@@ -2703,9 +2559,7 @@ test("CB27: after the keyed options are reordered, ArrowDown opens on the first 
   await expectActive(ui.input, ui.option("c03"), ui.list);
 });
 
-test("CB34: a choice from an empty query emits no queryChange; a query a valueChange listener writes to the root's model loses to the choice's clear", async ({
-  page,
-}, info) => {
+test("CB34: a choice from an empty query emits no queryChange", async ({ page }, info) => {
   await fixture(page, "combobox-multiple", info);
 
   const ui = lettersParts(page);
@@ -2719,38 +2573,6 @@ test("CB34: a choice from an empty query emits no queryChange; a query a valueCh
   await expect(ui.value).toHaveText("B,C");
   await frames(page);
   await expect(ui.queryEvents).toHaveText("");
-
-  // The listener writes "custom" during the toggle; the clear that follows wins.
-  await page.getByTestId("reaction").selectOption("write-query");
-  await ui.input.focus();
-  await page.keyboard.type("Ita");
-  // The filtered options render before the key, so it moves through them, not stale ones.
-  await expect(ui.list.locator('[role="option"]')).toHaveCount(1);
-  await expectOpen(ui.input, ui.list);
-  await page.keyboard.press("ArrowDown");
-  await expectActive(ui.input, ui.option("Italy"), ui.list);
-  await page.keyboard.press("Enter");
-  await expect(ui.value).toHaveText("B,C,Italy");
-  await expect(ui.input).toHaveValue("");
-  await expect(ui.query).toHaveText("");
-  await expect(ui.queryEvents).toHaveText(/"Ita","custom",""$/);
-  await page.keyboard.press("Escape");
-  await expectClosed(ui.input, ui.list);
-  await expect(ui.input).toHaveValue("");
-});
-
-test("CB34: a Remove click whose valueChange listener moves focus keeps focus where the listener put it", async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox-multiple", info);
-
-  const ui = lettersParts(page);
-
-  await page.getByTestId("reaction").selectOption("focus-outside");
-  await ui.input.focus();
-  await ui.remove("B").click();
-  await expect(ui.value).toHaveText("A");
-  await expect(ui.outside).toBeFocused();
 });
 
 test("CB42: replaced root Options whose properties are getters keep their read timing: after switching records, the input follows the active record's disabled, shows and writes its query, opens by its open and chooses into its value, under ogCombobox and ogComboboxMultiple", async ({

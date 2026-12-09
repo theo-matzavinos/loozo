@@ -1,6 +1,5 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
-  ApplicationRef,
   Component,
   Directive,
   PLATFORM_ID,
@@ -30,14 +29,13 @@ import type { OrigamiSplitterLayout } from "@loozo/origami-ui/splitter";
 // {sidebar: 0, content: 100}. `three` is A–H1–B–H2–C at
 // [25, 45, 30] with minima [10, 40, 20]. `late` has a Handle before a panel `@if` adds, with a
 // minimum of 0.2; `@if`s also remove its first panel, so the Handle renders with no element on
-// either side, its Handle and the whole `three` root. `invalid` has a panel
+// either side, and the whole `three` root. `invalid` has a panel
 // whose `defaultSize` isn't a number. `round` is 99.8 and a collapsible 0.2 collapsed at 0.2 with
 // no expanded minimum, around a Handle whose primary panel is the one after it while the
 // `roundAfter` flag is set. `coarse` is a consumer root with replacement Options whose layout
 // signal keeps its value through any change under 1 percentage point, and through a collapse of its
 // collapsible `c1` until the fixture allows one, or throws from `equal` when told to; it starts at 50/50. Every
-// layout write and commit is logged per root; a `reaction`, when set, runs in every
-// `layoutChange` handler after its write is logged. In the browser, `window.splitterFixture` is
+// layout write and commit is logged per root. In the browser, `window.splitterFixture` is
 // this fixture. With `?hold-stability` in the URL, a browser-only pending task keeps the
 // application unstable until `window.splitterReleaseStability()`, so eager hydration attaches
 // listeners but holds its replay.
@@ -49,7 +47,6 @@ type Flag =
   | "outerDisabled"
   | "latePanel"
   | "lateFirstRemoved"
-  | "lateHandleRemoved"
   | "threeRemoved"
   | "roundAfter"
   | "twinsAfter";
@@ -73,29 +70,21 @@ function coarselyEqual(a: OrigamiSplitterLayout, b: OrigamiSplitterLayout): bool
 /**
  * The coarse root's replacement layout, owned by the fixture: it also keeps its value through a
  * write that collapses `c1` until `allowCollapse` is set. `throws` makes its `equal` throw
- * instead, before the value is replaced: on a collapse it would keep, or on every write; a
- * `beforeThrow` hook runs first. A `beforeEqual` hook runs at the start of every `equal`, so a
- * test can re-enter the Splitter from inside a write. Each rejection is numbered, since WebKit
+ * instead, before the value is replaced: on a collapse it would keep, or on every write. Each rejection is numbered, since WebKit
  * reports a repeat of the previous console message as a count rather than as another page error.
  */
 @Service({ autoProvided: false })
 export class SplitterCoarseLayout {
   allowCollapse = false;
   throws: "never" | "collapse" | "always" = "never";
-  beforeThrow: (() => void) | null = null;
-  beforeEqual: (() => void) | null = null;
   #rejections = 0;
   readonly layout = signal<OrigamiSplitterLayout>(
     { c1: 50, c2: 50 },
     {
       equal: (a, b) => {
-        this.beforeEqual?.();
-
         const keepsCollapse = !this.allowCollapse && b["c1"] === 0;
 
         if (this.throws === "always" || (this.throws === "collapse" && keepsCollapse)) {
-          this.beforeThrow?.();
-
           this.#rejections += 1;
 
           throw new Error(`The coarse layout rejects this write (${this.#rejections}).`);
@@ -276,14 +265,12 @@ export class CoarseSplitter implements OrigamiSplitterOptions {
           first
         </div>
       }
-      @if (!flags.lateHandleRemoved()) {
-        <div
-          ogSplitterHandle
-          class="handle"
-          data-testid="late-handle"
-          aria-label="Resize first"
-        ></div>
-      }
+      <div
+        ogSplitterHandle
+        class="handle"
+        data-testid="late-handle"
+        aria-label="Resize first"
+      ></div>
       @if (flags.latePanel()) {
         <div
           ogSplitterPanel
@@ -428,7 +415,6 @@ export class SplitterFixture {
   readonly #pendingTasks = inject(PendingTasks);
   protected readonly describe = describeLayout;
   readonly attached = signal(false);
-  readonly appRef = inject(ApplicationRef);
   /** The coarse root's replacement layout and its collapse policy. */
   readonly coarseSettings = inject(SplitterCoarseLayout);
   /** The coarse root's layout. */
@@ -440,15 +426,12 @@ export class SplitterFixture {
   /** The README recipe's last open sidebar size. */
   lastOpen = 25;
   readonly sidebarCollapsed = computed(() => (this.layouts.workspace()["sidebar"] ?? 25) === 0);
-  /** Runs in every `layoutChange` handler, after the write is logged, when set. */
-  reaction: ((root: Root, layout: OrigamiSplitterLayout) => void) | null = null;
 
   readonly flags: Record<Flag, WritableSignal<boolean>> = {
     rtl: signal(false),
     outerDisabled: signal(false),
     latePanel: signal(false),
     lateFirstRemoved: signal(false),
-    lateHandleRemoved: signal(false),
     threeRemoved: signal(false),
     roundAfter: signal(false),
     twinsAfter: signal(false),
@@ -575,7 +558,6 @@ export class SplitterFixture {
     }
 
     this.history[root].update((history) => [...history, describeLayout(layout)]);
-    this.reaction?.(root, layout);
   }
 }
 

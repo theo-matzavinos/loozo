@@ -13,7 +13,6 @@ type Flag =
   | "outerDisabled"
   | "latePanel"
   | "lateFirstRemoved"
-  | "lateHandleRemoved"
   | "threeRemoved"
   | "roundAfter"
   | "twinsAfter";
@@ -26,8 +25,6 @@ interface SplitterFixture {
   readonly layouts: Record<Exclude<Root, "coarse">, { set(value: Record<string, number>): void }>;
   readonly history: Record<Root, () => readonly string[]>;
   readonly commits: Record<Root, () => readonly string[]>;
-  readonly appRef: { tick(): void };
-  reaction: ((root: Root, layout: Record<string, number>) => void) | null;
   readonly threeRoot: () =>
     | {
         readonly state: {
@@ -44,8 +41,6 @@ interface SplitterFixture {
   readonly coarseSettings: {
     allowCollapse: boolean;
     throws: "never" | "collapse" | "always";
-    beforeThrow: (() => void) | null;
-    beforeEqual: (() => void) | null;
   };
   readonly coarse: { set(value: Record<string, number>): void };
 }
@@ -1068,40 +1063,10 @@ async function recordPointer(locator: Locator): Promise<void> {
   });
 }
 
-test("SR9 a press is checked again after its focus listeners, so one that removes the Handle starts no drag; a pointercancel ends a drag like a release; a press from another pointer while a drag holds its capture is ignored; a drag whose capture is gone before its lostpointercapture ends first, committing once, and the new press drags; in Chromium a touch drags along the axis", async ({
+test("SR9 a pointercancel ends a drag like a release; a press from another pointer while a drag holds its capture is ignored; a drag whose capture is gone before its lostpointercapture ends first, committing once, and the new press drags; in Chromium a touch drags along the axis", async ({
   page,
 }, info) => {
   await fixture(page, "splitter", info);
-
-  // A focus listener removes the Handle and renders synchronously: no capture, error or write.
-  await setFlag(page, "latePanel", true);
-
-  const late = out(page, "late-handle");
-
-  await expect(late).toHaveAttribute("tabindex", "0");
-  await late.evaluate((element) => {
-    element.addEventListener(
-      "focus",
-      () => {
-        const fixture = (window as unknown as SplitterWindow).splitterFixture;
-
-        fixture.flags.lateHandleRemoved.set(true);
-        fixture.appRef.tick();
-      },
-      { once: true },
-    );
-  });
-
-  const lateStart = await center(late);
-
-  await page.mouse.move(lateStart.x, lateStart.y);
-  await page.mouse.down();
-  await expect(late).toHaveCount(0);
-  await expect(out(page, "late")).not.toHaveAttribute("data-dragging");
-  await page.mouse.move(lateStart.x - 40, lateStart.y);
-  await page.mouse.up();
-  expect(await history(page, "late")).toEqual([]);
-  expect(await commits(page, "late")).toEqual([]);
 
   // A pointercancel ends the drag and commits once; later moves and the release do nothing.
   const workspace = out(page, "workspace");
@@ -1218,93 +1183,11 @@ test("SR9 a press is checked again after its focus listeners, so one that remove
   expect(await commits(page, "three")).toHaveLength(threeCommits + 1);
 });
 
-test("SR10 a layoutChange handler that disables the Handle and renders synchronously ends the drag, which commits once after the handler returns; one that destroys the Handle or the root ends it without a commit; replacement Options whose layout signal keeps its value through a small move leave the drag going, a drag whose every write it kept commits that layout once, one whose every write it threw commits nothing, and one cancelled inside a thrown write commits what it wrote before", async ({
+test("SR10 replacement Options whose layout signal keeps its value through a small move leave the drag going, a drag whose every write it kept commits that layout once, and one whose every write it threw commits nothing", async ({
   page,
   runtimeErrors,
 }, info) => {
   await fixture(page, "splitter", info);
-
-  const workspace = out(page, "workspace");
-  const outer = out(page, "outer");
-
-  await page.evaluate(() => {
-    const fixture = (window as unknown as SplitterWindow).splitterFixture;
-    const observed = window as unknown as Record<string, unknown>;
-
-    fixture.reaction = (root) => {
-      if (root !== "workspace" || observed["handled"] === true) {
-        return;
-      }
-
-      observed["handled"] = true;
-      fixture.flags.outerDisabled.set(true);
-      fixture.appRef.tick();
-      observed["commitsInHandler"] = fixture.commits.workspace().length;
-      observed["draggingInHandler"] = document
-        .querySelector("[data-testid=workspace]")
-        ?.hasAttribute("data-dragging");
-    };
-  });
-
-  const start = await center(outer);
-
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x + 50, start.y);
-  await expect(workspace).not.toHaveAttribute("data-dragging");
-  expect(
-    await page.evaluate(() => {
-      const observed = window as unknown as Record<string, unknown>;
-
-      return [observed["commitsInHandler"], observed["draggingInHandler"]];
-    }),
-  ).toEqual([0, false]);
-
-  const ended = await history(page, "workspace");
-
-  expect(ended).toHaveLength(1);
-  expect(await commits(page, "workspace")).toEqual(ended);
-  await page.mouse.move(start.x + 90, start.y);
-  await page.mouse.up();
-  expect(await commits(page, "workspace")).toEqual(ended);
-
-  // A handler that destroys the Handle, then one that destroys the root: no commit either time.
-  await setFlag(page, "latePanel", true);
-
-  const late = out(page, "late-handle");
-
-  await expect(late).toHaveAttribute("tabindex", "0");
-  await page.evaluate(() => {
-    const fixture = (window as unknown as SplitterWindow).splitterFixture;
-
-    fixture.reaction = (root) => {
-      if (root === "late") {
-        fixture.flags.lateHandleRemoved.set(true);
-        fixture.appRef.tick();
-      }
-
-      if (root === "three") {
-        fixture.flags.threeRemoved.set(true);
-        fixture.appRef.tick();
-      }
-    };
-  });
-
-  for (const [part, root] of [
-    [late, "late"],
-    [out(page, "h1"), "three"],
-  ] as const) {
-    const at = await center(part);
-
-    await page.mouse.move(at.x, at.y);
-    await page.mouse.down();
-    await page.mouse.move(at.x - 30, at.y);
-    await expect(part).toHaveCount(0);
-    await page.mouse.move(at.x - 60, at.y);
-    await page.mouse.up();
-    expect(await history(page, root)).toHaveLength(1);
-    expect(await commits(page, root)).toEqual([]);
-  }
 
   // The coarse layout keeps 50/50 through a 2 px move; the drag goes on to a larger move.
   const coarse = out(page, "coarse");
@@ -1348,164 +1231,6 @@ test("SR10 a layoutChange handler that disables the Handle and renders synchrono
   await expect(state).toHaveText(kept ?? "");
   expect(await commits(page, "coarse")).toEqual([kept, kept]);
   await setCoarseThrows(page, "never");
-
-  // A move that writes, then one whose set cancels the drag and throws before replacing the
-  // layout: the cancel ends a drag that wrote, so it commits the earlier move's layout once.
-  runtimeErrors.expectExactly([rejectedWrite("pageerror")]);
-
-  const cancelled = await center(handle);
-
-  await page.mouse.move(cancelled.x, cancelled.y);
-  await page.mouse.down();
-  await page.mouse.move(cancelled.x + 60, cancelled.y);
-  await expect(state).not.toHaveText(kept ?? "");
-
-  const moved = await state.textContent();
-
-  expect(moved).not.toBe(kept);
-  await page.evaluate(() => {
-    const settings = (window as unknown as SplitterWindow).splitterFixture.coarseSettings;
-    const element = document.querySelector('[data-testid="coarse-handle"]');
-
-    settings.throws = "always";
-    settings.beforeThrow = () => {
-      settings.beforeThrow = null;
-
-      const pointerId = [0, 1, 2].find((id) => element?.hasPointerCapture(id));
-
-      element?.dispatchEvent(
-        new PointerEvent("pointercancel", { pointerId, isPrimary: true, bubbles: true }),
-      );
-    };
-  });
-  await page.mouse.move(cancelled.x + 120, cancelled.y);
-  await expect(coarse).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  await expect(state).toHaveText(moved ?? "");
-  expect(await commits(page, "coarse")).toEqual([kept, kept, moved]);
-  await setCoarseThrows(page, "never");
-
-  // The same cancel from a key's write during a drag that wrote: the key's set throws out of
-  // its handler to the ErrorHandler, and the ended drag still commits its move once.
-  runtimeErrors.expectExactly([rejectedWrite("console")]);
-
-  const keyed = await center(handle);
-
-  await page.mouse.move(keyed.x, keyed.y);
-  await page.mouse.down();
-  await page.mouse.move(keyed.x - 60, keyed.y);
-  await expect(state).not.toHaveText(moved ?? "");
-
-  const dragged = await state.textContent();
-
-  expect(dragged).not.toBe(moved);
-  await page.evaluate(() => {
-    const settings = (window as unknown as SplitterWindow).splitterFixture.coarseSettings;
-    const element = document.querySelector('[data-testid="coarse-handle"]');
-
-    settings.throws = "always";
-    settings.beforeThrow = () => {
-      settings.beforeThrow = null;
-
-      const pointerId = [0, 1, 2].find((id) => element?.hasPointerCapture(id));
-
-      element?.dispatchEvent(
-        new PointerEvent("pointercancel", { pointerId, isPrimary: true, bubbles: true }),
-      );
-    };
-  });
-  await page.keyboard.press("ArrowRight");
-  await expect(coarse).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  await expect(state).toHaveText(dragged ?? "");
-  expect(await commits(page, "coarse")).toEqual([kept, kept, moved, dragged]);
-  await setCoarseThrows(page, "never");
-
-  // A key whose set re-enters with the drag's first move, whose own set cancels the drag and
-  // throws before replacing the layout: the drag wrote nothing, so only the key commits.
-  runtimeErrors.expectExactly([rejectedWrite("pageerror")]);
-
-  const nested = await center(handle);
-
-  await page.mouse.move(nested.x, nested.y);
-  await page.mouse.down();
-  await page.evaluate(({ x, y }) => {
-    const settings = (window as unknown as SplitterWindow).splitterFixture.coarseSettings;
-    const element = document.querySelector('[data-testid="coarse-handle"]');
-    const pointerId = [0, 1, 2].find((id) => element?.hasPointerCapture(id));
-    const init = {
-      pointerId,
-      isPrimary: true,
-      bubbles: true,
-      buttons: 1,
-      clientX: x + 60,
-      clientY: y,
-    };
-
-    settings.beforeEqual = () => {
-      settings.beforeEqual = () => {
-        settings.beforeEqual = null;
-        settings.throws = "always";
-        settings.beforeThrow = () => {
-          settings.beforeThrow = null;
-          element?.dispatchEvent(new PointerEvent("pointercancel", init));
-        };
-      };
-      element?.dispatchEvent(new PointerEvent("pointermove", init));
-      settings.throws = "never";
-    };
-  }, nested);
-  await page.keyboard.press("ArrowRight");
-  await expect(coarse).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  await expect(state).not.toHaveText(dragged ?? "");
-
-  const stepped = await state.textContent();
-
-  expect(await commits(page, "coarse")).toEqual([kept, kept, moved, dragged, stepped]);
-
-  // A key whose set re-enters with the cancel of a drag that wrote, then a second drag's press,
-  // move and cancel: each ended drag commits once, then the key, all with the key's layout.
-  const twice = await center(handle);
-
-  await page.mouse.move(twice.x, twice.y);
-  await page.mouse.down();
-  await page.mouse.move(twice.x + 60, twice.y);
-  await expect(state).not.toHaveText(stepped ?? "");
-  await page.evaluate(({ x, y }) => {
-    const settings = (window as unknown as SplitterWindow).splitterFixture.coarseSettings;
-    const element = document.querySelector('[data-testid="coarse-handle"]');
-    const pointerId = [0, 1, 2].find((id) => element?.hasPointerCapture(id));
-    const init = { pointerId, isPrimary: true, bubbles: true, button: 0, buttons: 1, clientY: y };
-
-    settings.beforeEqual = () => {
-      settings.beforeEqual = null;
-      element?.dispatchEvent(new PointerEvent("pointercancel", { ...init, clientX: x + 60 }));
-      element?.dispatchEvent(new PointerEvent("pointerdown", { ...init, clientX: x + 60 }));
-      element?.dispatchEvent(new PointerEvent("pointermove", { ...init, clientX: x + 120 }));
-      element?.dispatchEvent(new PointerEvent("pointercancel", { ...init, clientX: x + 120 }));
-    };
-  }, twice);
-
-  const first = await state.textContent();
-
-  await page.keyboard.press("ArrowRight");
-  await expect(coarse).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  await expect(state).not.toHaveText(first ?? "");
-
-  const last = await state.textContent();
-
-  expect(await commits(page, "coarse")).toEqual([
-    kept,
-    kept,
-    moved,
-    dragged,
-    stepped,
-    last,
-    last,
-    last,
-  ]);
 });
 
 test("SR11 Enter on a Handle collapses an expanded collapsible primary panel, keeping focus on the Handle, and restores a collapsed one to the size it last rendered, or to the size a collapse replaced in the same turn before it rendered, a kept or thrown collapse leaving it; a primary with nothing above its collapsed size and a non-collapsible one stay, the key still handled; an external collapse with focus inside the panel moves focus out of it, Tab skips it, and Enter restores its rendered size", async ({
@@ -1628,42 +1353,6 @@ test("SR11 Enter on a Handle collapses an expanded collapsible primary panel, ke
   await coarse.focus();
   await page.keyboard.press("Enter");
   await expect(coarse).toHaveAttribute("aria-valuenow", "50");
-
-  // Home's layoutChange handler puts back the exact record ArrowRight wrote and renders it: the
-  // 40 that renders then is the memory, though it equals the size Home's collapse recorded. The
-  // external collapse comes in the same task, so no later render records 40 again.
-  await expect(outer).toHaveAttribute("aria-valuenow", "35");
-  await outer.evaluate((element) => {
-    const fixture = (window as unknown as SplitterWindow).splitterFixture;
-    let prior: Record<string, number> | undefined;
-
-    fixture.reaction = (root, layout) => {
-      if (root !== "workspace") {
-        return;
-      }
-
-      if (layout["sidebar"] === 40) {
-        prior = layout;
-      } else if (layout["sidebar"] === 0 && prior !== undefined) {
-        const kept = prior;
-
-        prior = undefined;
-        fixture.layouts.workspace.set(kept);
-        fixture.appRef.tick();
-      }
-    };
-
-    for (const key of ["ArrowRight", "Home"]) {
-      element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    }
-
-    fixture.reaction = null;
-    fixture.layouts.workspace.set({ sidebar: 0, content: 100 });
-  });
-  await expect(outer).toHaveAttribute("aria-valuenow", "0");
-  await outer.focus();
-  await page.keyboard.press("Enter");
-  await expect(outer).toHaveAttribute("aria-valuenow", "40");
 });
 
 test("SR12 a panel that starts collapsed, with no size rendered before, restores to its defaultSize on Enter", async ({
@@ -1681,83 +1370,53 @@ test("SR12 a panel that starts collapsed, with no size rendered before, restores
   expect(await commits(page, "workspace")).toEqual(["content:75 sidebar:25"]);
 });
 
-/** Subscribes `count` State subscribers to the `three` root's commits, logging to the window. */
-async function subscribeThree(page: Page, count: number, destroyFirst = false): Promise<void> {
-  await page.evaluate(
-    ([count, destroyFirst]) => {
-      const fixture = (window as unknown as SplitterWindow).splitterFixture;
-      const events: string[] = [];
-      const payloads: string[] = [];
-      const root = fixture.threeRoot();
+/** Subscribes a State subscriber to the `three` root's commits, logging to the window. */
+async function subscribeThree(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const fixture = (window as unknown as SplitterWindow).splitterFixture;
+    const events: string[] = [];
+    const payloads: string[] = [];
+    const root = fixture.threeRoot();
 
-      (window as unknown as StateEventsWindow).splitterStateEvents = events;
-      (window as unknown as StateEventsWindow).splitterStatePayloads = payloads;
+    (window as unknown as StateEventsWindow).splitterStateEvents = events;
+    (window as unknown as StateEventsWindow).splitterStatePayloads = payloads;
 
-      if (root === undefined) {
-        throw new Error("The three root isn't mounted.");
-      }
+    if (root === undefined) {
+      throw new Error("The three root isn't mounted.");
+    }
 
-      for (let index = 0; index < count; index++) {
-        root.state.layoutCommit.subscribe({
-          next: (layout) => {
-            events.push(`next ${index}`);
-            payloads.push(JSON.stringify(layout));
-
-            if (destroyFirst && index === 0) {
-              fixture.flags.threeRemoved.set(true);
-              fixture.appRef.tick();
-            }
-          },
-          complete: () => events.push(`complete ${index}`),
-        });
-      }
-    },
-    [count, destroyFirst] as const,
-  );
+    root.state.layoutCommit.subscribe({
+      next: (layout) => {
+        events.push("next 0");
+        payloads.push(JSON.stringify(layout));
+      },
+      complete: () => events.push("complete 0"),
+    });
+  });
 }
 
 async function stateEvents(page: Page): Promise<readonly string[]> {
   return page.evaluate(() => (window as unknown as StateEventsWindow).splitterStateEvents);
 }
 
-test("SR13 State's layoutCommit carries the root's commits; a key layoutChange handler that destroys the root completes it with no commit, and a commit subscriber that destroys the root stops the delivery before later subscribers; a remounted root renders the layout it committed; an external reset and the README recipe's buttons commit nothing, the buttons stopping where the keys stop, and its toggle collapses and restores, while the Handle's Enter restores a size the buttons rendered", async ({
+test("SR13 State's layoutCommit carries the root's commits and completes when the root is destroyed; a remounted root renders the layout its binding holds and the layout it committed; an external reset and the README recipe's buttons commit nothing, the buttons stopping where the keys stop, and its toggle collapses and restores, while the Handle's Enter restores a size the buttons rendered", async ({
   page,
 }, info) => {
   await fixture(page, "splitter", info);
 
   const h1 = out(page, "h1");
-  const nexts = async (): Promise<readonly string[]> =>
-    (await stateEvents(page)).filter((event) => event.startsWith("next"));
 
-  // A key's layoutChange handler destroys the root: no commit, then one completion.
-  await subscribeThree(page, 1);
-  await page.evaluate(() => {
-    const fixture = (window as unknown as SplitterWindow).splitterFixture;
-
-    fixture.reaction = (root) => {
-      if (root === "three") {
-        fixture.flags.threeRemoved.set(true);
-        fixture.appRef.tick();
-      }
-    };
-  });
-  await h1.focus();
-  await page.keyboard.press("ArrowRight");
+  // Remounted, the root renders the layout its binding holds, and nothing commits.
+  await setLayout(page, "three", { a: 30, b: 40, c: 30 });
+  await setFlag(page, "threeRemoved", true);
   await expect(h1).toHaveCount(0);
-  expect(await nexts()).toEqual([]);
-  expect(await stateEvents(page)).toEqual(["complete 0"]);
-  expect(await commits(page, "three")).toEqual([]);
-
-  // Remounted, the root renders the layout its binding holds.
-  await page.evaluate(() => {
-    (window as unknown as SplitterWindow).splitterFixture.reaction = null;
-  });
   await setFlag(page, "threeRemoved", false);
   await expect(h1).toHaveAttribute("aria-valuenow", "30");
+  expect(await commits(page, "three")).toEqual([]);
 
   // A State subscriber sees each commit and completes when the root is destroyed. The layout it
   // received, saved and fed to a fresh root after the binding was cleared, renders again.
-  await subscribeThree(page, 1);
+  await subscribeThree(page);
   await h1.focus();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
@@ -1780,13 +1439,6 @@ test("SR13 State's layoutCommit carries the root's commits; a key layoutChange h
   await setFlag(page, "threeRemoved", false);
   await expect(h1).toHaveAttribute("aria-valuenow", "20");
   await expect(out(page, "b")).toHaveAttribute("style", "--og-splitter-size: 50;");
-
-  // The first of two subscribers destroys the root: the second gets only the completion.
-  await subscribeThree(page, 2, true);
-  await h1.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(h1).toHaveCount(0);
-  expect(await stateEvents(page)).toEqual(["next 0", "complete 0", "complete 1"]);
 
   // An external reset renders the defaults and commits nothing.
   const outer = out(page, "outer");

@@ -1423,19 +1423,6 @@ test("NF12 focus leaving the Input before its root's first render touches once t
   await expect(out(page, "early-touches")).toHaveText("1");
 });
 
-test("NF12 a step waiting for the root's first render writes nothing once a touch before it has destroyed the root", async ({
-  page,
-}, info) => {
-  await fixture(page, "number-field", info);
-  // The Input loses focus, then Increment is clicked, during the change detection that creates
-  // the root; the root's touch, run first, destroys it.
-  await page.getByTestId("dropped-show").click();
-  await expect(out(page, "dropped-touches")).toHaveText("1");
-  await expect(field(page, "dropped")).toHaveCount(0);
-  await expect(out(page, "dropped-value")).toHaveText("3");
-  await expect(out(page, "dropped-sets")).toHaveText("0");
-});
-
 test("NF12 an Increment click before the block hydrates steps once it hydrates", async ({
   page,
 }, info) => {

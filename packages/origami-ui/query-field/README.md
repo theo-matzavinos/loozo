@@ -203,7 +203,7 @@ Put the rows and the Message inside `ogQueryFieldContent`: there they belong to 
 
 ## Editing and events
 
-The input owns its text, selection, scroll and undo history, so it must support selection: `type="text"` (the default) or `type="search"`, not `email` or another type without `setSelectionRange`. `[(query)]` updates on every edit, synchronously in its `input` event, then `caretChange` reports the caret, so a `computed` of both sees them together; a side effect in `(queryChange)` sees the old caret. A `(queryChange)` or `(caretChange)` handler that moves focus away ends the edit or key there: the blur's null caret and closed list stand. The key changes nothing after the blur, so whatever the handler did stands, but it still settles its own event: Enter is consumed after a highlight and otherwise still searches, unless the handler replaced the Input; it never picks. Its `value` attribute is the query until its first render, so the server renders it; after that, a query you write from outside shows in the input after the next render (when it differs from the text, outside a composition), moves a focused input's caret to its end and closes the list.
+The input owns its text, selection, scroll and undo history, so it must support selection: `type="text"` (the default) or `type="search"`, not `email` or another type without `setSelectionRange`. `[(query)]` updates on every edit, synchronously in its `input` event, then `caretChange` reports the caret, so a `computed` of both sees them together; a side effect in `(queryChange)` sees the old caret. Its `value` attribute is the query until its first render, so the server renders it; after that, a query you write from outside shows in the input after the next render (when it differs from the text, outside a composition), moves a focused input's caret to its end and closes the list.
 
 To normalize edits, bind the query one way and write it from a single `(queryChange)` handler, which also writes the root's own `query` when it changes the text:
 
@@ -272,6 +272,8 @@ The server renders the input's query, its ARIA, your marks and errors, and a clo
 Give the mark layer the input's font, padding and border, `white-space: pre` and transparent text, translate it by `-state.scrollLeft()`, and hide it while `state.composing()`. Mark spans shouldn't change metrics (no padding, weight or font change). Right-to-left and vertical writing modes aren't supported.
 
 Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
+
+A listener that destroys the query field, replaces its Options or parts, writes its state or moves focus while it's still opening, closing or activating isn't supported. Normalizing an edit from `(queryChange)`, as above, stays supported.
 
 ## Not included
 

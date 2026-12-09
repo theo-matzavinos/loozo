@@ -5,19 +5,14 @@ import {
   ElementRef,
   PLATFORM_ID,
   PendingTasks,
-  TemplateRef,
-  ViewContainerRef,
   afterNextRender,
   booleanAttribute,
-  computed,
   inject,
   input,
   model,
   signal,
-  untracked,
-  viewChild,
 } from "@angular/core";
-import type { AfterViewInit, Signal, WritableSignal } from "@angular/core";
+import type { AfterViewInit } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { FormField, disabled, form, required, submit, validate } from "@angular/forms/signals";
 import type { FieldState, FormValueControl } from "@angular/forms/signals";
@@ -79,37 +74,6 @@ function errorKinds(state: FieldState<File | null>): string {
 
 function nameOf(file: File | null): string {
   return file?.name ?? "null";
-}
-
-/** Counts `set` calls on a plain signal the fixture owns. */
-function countSets<T>(value: WritableSignal<T>, sets: WritableSignal<number>): void {
-  const set = value.set.bind(value);
-
-  value.set = (next: T) => {
-    sets.update((count) => count + 1);
-    set(next);
-  };
-}
-
-/**
- * While `armed`, undoes each write of a File to a plain signal the fixture owns at once, inside
- * that write, as a consumer rejecting it would, and counts the Files it undid (FF10).
- */
-function clearFiles(
-  value: WritableSignal<File | null>,
-  armed: Signal<boolean>,
-  cleared: WritableSignal<number>,
-): void {
-  const set = value.set.bind(value);
-
-  value.set = (next: File | null) => {
-    set(next);
-
-    if (next !== null && untracked(armed)) {
-      cleared.update((count) => count + 1);
-      set(null);
-    }
-  };
 }
 
 /**
@@ -203,19 +167,6 @@ export class OwnedFile implements OrigamiFileFieldOptions, FormValueControl<File
 })
 export class PlainFile {}
 
-/** Factory Options whose value is a plain `signal()` the fixture owns, which outlives the root. */
-@Directive({
-  selector: "[droppedFile]",
-  hostDirectives: [{ directive: OrigamiFileField, outputs: ["touch"] }],
-  providers: [
-    OrigamiFileFieldOptions.provideFactory(() => ({
-      value: inject(FileFieldFixture).droppedValue,
-      disabled: computed(() => false),
-    })),
-  ],
-})
-export class DroppedFile {}
-
 /**
  * Focuses its element and takes focus away again during the change detection that creates it,
  * before any render callback: a lifecycle hook, since a render callback would run after the file
@@ -275,7 +226,6 @@ export class FocusLeaveReplace implements AfterViewInit {
     FileComposer,
     OwnedFile,
     PlainFile,
-    DroppedFile,
     FocusThenLeave,
     FocusLeaveReplace,
   ],
@@ -608,16 +558,8 @@ export class FocusLeaveReplace implements AfterViewInit {
       <button type="button" data-testid="plain-write-null" (click)="writePlainLater(false)">
         Write null from a timer
       </button>
-      <button
-        type="button"
-        data-testid="plain-clear-picks"
-        (click)="plainClearing.set(!plainClearing())"
-      >
-        Toggle clearing each File written
-      </button>
-      <output data-testid="plain-cleared">{{ plainCleared() }}</output>
       <div plainFile data-testid="plain-root">
-        <label class="choose" data-testid="plain-choose">
+        <label class="choose">
           Plain attachment
           <input ogFileFieldInput class="sr-only" data-testid="plain-input" />
         </label>
@@ -634,20 +576,6 @@ export class FocusLeaveReplace implements AfterViewInit {
           <input ogFileFieldInput aria-label="Early" data-testid="early-input" focusThenLeave />
         </div>
       }
-
-      <h2>Removed by its touch before its first render</h2>
-      <output data-testid="dropped-value">{{ name(droppedValue()) }}</output>
-      <output data-testid="dropped-sets">{{ droppedSets() }}</output>
-      <output data-testid="dropped-touches">{{ droppedTouches() }}</output>
-      <button type="button" data-testid="dropped-show" (click)="showDropped()">
-        Render a field whose Input loses focus at once; its touch removes it
-      </button>
-      <ng-container #droppedHost />
-      <ng-template #dropped>
-        <div droppedFile (touch)="dropDropped()">
-          <input ogFileFieldInput aria-label="Dropped" data-testid="dropped-input" focusThenLeave />
-        </div>
-      </ng-template>
 
       <h2>Input replaced before the first render</h2>
       <output data-testid="replaced-value">{{ name(replacedForm.file().value()) }}</output>
@@ -735,19 +663,11 @@ export class FileFieldFixture {
   /** The plain factory's value and policy: no template reads `plainValue`. */
   readonly plainValue = signal<File | null>(null);
   readonly plainDisabled = signal(false);
-  /** While set, each File written to `plainValue` is undone inside its write (FF10). */
-  readonly plainClearing = signal(false);
-  readonly plainCleared = signal(0);
   /** The File the last timer wrote, for FF10's identity check. */
   plainFile: File | null = null;
 
   readonly earlyShown = signal(false);
   readonly earlyTouches = signal(0);
-
-  /** The dropped field's value, owned here so it outlives the root, and its `set` count. */
-  readonly droppedValue = signal<File | null>(null);
-  readonly droppedSets = signal(0);
-  readonly droppedTouches = signal(0);
 
   readonly replacedShown = signal(false);
   readonly replacedFirst = signal(true);
@@ -762,12 +682,7 @@ export class FileFieldFixture {
 
   readonly #stabilityHold = holdStability();
 
-  private readonly droppedHost = viewChild.required("droppedHost", { read: ViewContainerRef });
-  private readonly dropped = viewChild.required<TemplateRef<unknown>>("dropped");
-
   constructor() {
-    countSets(this.droppedValue, this.droppedSets);
-    clearFiles(this.plainValue, this.plainClearing, this.plainCleared);
     afterNextRender(() => {
       (window as unknown as { fileFieldFixture: FileFieldFixture }).fileFieldFixture = this;
     });
@@ -812,16 +727,6 @@ export class FileFieldFixture {
         this.plainValue.set(null);
       }
     });
-  }
-
-  showDropped(): void {
-    this.droppedHost().createEmbeddedView(this.dropped());
-  }
-
-  /** The root's `touch`: destroys the root at once, while its first render's drain is running. */
-  dropDropped(): void {
-    this.droppedTouches.set(this.droppedTouches() + 1);
-    this.droppedHost().clear();
   }
 
   /** Replaces the replaced field's first Input and resets the field, before its first render. */

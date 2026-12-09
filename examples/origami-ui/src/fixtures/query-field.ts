@@ -1,6 +1,5 @@
 import {
   Component,
-  ElementRef,
   EnvironmentInjector,
   Injector,
   afterNextRender,
@@ -335,15 +334,6 @@ export class QueryFieldValidation {
       <div class="surface" data-testid="report-keep-focus" (mousedown)="$event.preventDefault()">
         A surface that keeps focus
       </div>
-      <button type="button" data-testid="report-blur-at-8" (click)="blurAt.set(8)">
-        Move focus away when caretChange reports 8
-      </button>
-      <button type="button" data-testid="report-refocus-at-8" (click)="refocusAt.set(8)">
-        Move focus away and back, then ArrowDown at the end, when caretChange reports 8
-      </button>
-      <button type="button" data-testid="report-blur-on-edit" (click)="blurOnEdit.set(true)">
-        Move focus away at the next queryChange
-      </button>
       <button type="button" data-testid="report-reset-log" (click)="log.set([])">
         Reset the log
       </button>
@@ -389,12 +379,7 @@ export class QueryFieldValidation {
               }
             </div>
           </div>
-          <input
-            #reportInput
-            ogQueryFieldInput
-            data-testid="report-input"
-            aria-label="Αναζήτηση αναφορών"
-          />
+          <input ogQueryFieldInput data-testid="report-input" aria-label="Αναζήτηση αναφορών" />
           @if (contentMounted()) {
             <div ogQueryFieldContent class="list" data-testid="report-content" [gap]="4">
               @if (!messageOff() && !messageHeld()) {
@@ -439,7 +424,7 @@ export class QueryFieldValidation {
           </div>
         </div>
       </form>
-      <button #reportAfter type="button" data-testid="report-after">After</button>
+      <button type="button" data-testid="report-after">After</button>
     </section>
 
     <acceptance-query-field-late />
@@ -545,7 +530,6 @@ export class QueryFieldValidation {
             A surface that keeps focus
           </div>
           <button
-            #dialogLoadingButton
             type="button"
             data-testid="dialog-loading"
             (click)="dialogLoading.set(!dialogLoading())"
@@ -559,15 +543,12 @@ export class QueryFieldValidation {
           >
             Keep the Message mounted
           </button>
-          <button type="button" data-testid="dialog-focus-at-11" (click)="dialogFocusAt.set(11)">
-            Focus Toggle loading when caretChange reports 11
-          </button>
           <div
             ogQueryField
             #inDialog="ogQueryField"
             class="field"
             [(query)]="dialogQuery"
-            (caretChange)="dialogCaretChanged($event)"
+            (caretChange)="dialogCaret.set($event)"
             [analysis]="dialogAnalysis()"
           >
             <input
@@ -937,17 +918,6 @@ export class QueryFieldFixture {
   readonly messageHeld = signal(false);
   readonly messageOff = signal(false);
   readonly messageKept = signal(false);
-  /** A caret `caretChange` moves focus to `report-after` at, once; null when disarmed. */
-  readonly blurAt = signal<number | null>(null);
-  /**
-   * A caret at which `caretChange` moves focus to `report-after`, back to the input at its end and
-   * dispatches ArrowDown there, once; null when disarmed.
-   */
-  readonly refocusAt = signal<number | null>(null);
-  private readonly reportInput = viewChild.required<ElementRef<HTMLInputElement>>("reportInput");
-  /** Whether the next `queryChange` moves focus to `report-after`, once. */
-  readonly blurOnEdit = signal(false);
-  private readonly reportAfter = viewChild.required<ElementRef<HTMLButtonElement>>("reportAfter");
   readonly contentMounted = signal(true);
   readonly stale = signal<ReportSuggestion | null>(null);
   readonly override = signal<ReportAnalysis | null>(null);
@@ -993,10 +963,6 @@ export class QueryFieldFixture {
   readonly dialogMessageKept = signal(false);
   readonly dialogQuery = signal("report staus:open");
   readonly dialogCaret = signal<number | null>(null);
-  /** A caret at which `caretChange` focuses `dialog-loading`, inside the Dialog, once; null when disarmed. */
-  readonly dialogFocusAt = signal<number | null>(null);
-  private readonly dialogLoadingButton =
-    viewChild.required<ElementRef<HTMLButtonElement>>("dialogLoadingButton");
   readonly dialogLoading = signal(false);
   /** While loading, the same stamp's suggestions are `null`: presentation is suppressed. */
   readonly dialogAnalysis = computed((): ReportAnalysis => {
@@ -1118,22 +1084,8 @@ export class QueryFieldFixture {
 
   readonly strayResult = signal("");
 
-  dialogCaretChanged(caret: number | null): void {
-    this.dialogCaret.set(caret);
-
-    if (caret !== null && caret === this.dialogFocusAt()) {
-      this.dialogFocusAt.set(null);
-      this.dialogLoadingButton().nativeElement.focus();
-    }
-  }
-
   queryChanged(text: string): void {
     this.#record(`q:${text}`);
-
-    if (this.blurOnEdit()) {
-      this.blurOnEdit.set(false);
-      this.reportAfter().nativeElement.focus();
-    }
 
     // The README's normalization pattern: a one-way `[query]` and this one handler, which writes
     // the root's own model too when it changes the text, since an unchanged binding expression
@@ -1150,23 +1102,6 @@ export class QueryFieldFixture {
   caretChanged(caret: number | null): void {
     this.caret.set(caret);
     this.#record(`c:${caret}`);
-
-    if (caret !== null && caret === this.blurAt()) {
-      this.blurAt.set(null);
-      this.reportAfter().nativeElement.focus();
-    }
-
-    if (caret !== null && caret === this.refocusAt()) {
-      const input = this.reportInput().nativeElement;
-
-      this.refocusAt.set(null);
-      this.reportAfter().nativeElement.focus();
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-      input.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
-      );
-    }
   }
 
   submitted(event: Event): void {

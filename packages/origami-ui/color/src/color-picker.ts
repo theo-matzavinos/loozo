@@ -136,8 +136,9 @@ export class OrigamiColorPicker
 
   /**
    * Focuses the first part, in DOM order, that takes focus, such as the first enabled channel
-   * slider's Thumb. Any focus change during an attempt ends it. Does nothing while no part takes
-   * focus. Signal Forms' `focusBoundControl()` calls it.
+   * slider's Thumb. Does nothing while no part takes focus. Signal Forms' `focusBoundControl()`
+   * calls it. A listener that destroys the picker, replaces its Options or parts, writes its state
+   * or moves focus while it's still activating or dragging isn't supported.
    * @param options - Passed to the part's `focus()`.
    */
   focus(options?: FocusOptions): void {

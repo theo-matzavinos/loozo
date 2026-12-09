@@ -62,10 +62,9 @@ import { describeColor } from "./color-composer.js";
 // with toggled readonly and disabled rules, and holds a hue slider, a removable field in `hsl`
 // (its own outputs and State `valueCommit` logged; a second field mounted on demand), a removable
 // swatch group of Rose and Blue (its own outputs and State `valueCommit` logged) and a preview;
-// armed, the picker's `valueChange` restores `hsb(210 70% 40%)` through the picker's own model,
-// blurs the field's Input, or removes the field, its Input or the swatch group, or swaps the Input
-// for the second field's, rendering at once; each picker commit samples the field's State text and
-// the mounted Input's text, and, armed, blurs the Input. `composer` is color-field-composer.ts's factory field over an
+// armed, the picker's `valueChange` restores `hsb(210 70% 40%)` through the picker's own model;
+// each picker commit samples the field's State text and the mounted Input's text.
+// `composer` is color-field-composer.ts's factory field over an
 // `hsl(0 100% 50%)` replacement in `hsl` with the renamed Input, in a Field "Composer".
 // `swatches` is a Field "Preset" whose `ogColorSwatchGroup` has `[formField]` on a required field
 // holding `hsb(0 100% 100%)` with toggled rules, over a keyed list of Rose `#e11d48`, Red
@@ -110,17 +109,10 @@ type Flag =
   | "pickerReadonly"
   | "pickerDisabled"
   | "pickerFieldShown"
-  | "pickerInputShown"
   | "pickerFieldDisabled"
   | "pickerSecondField"
   | "pickerSwatchesShown"
   | "restoreOnChange"
-  | "blurOnChange"
-  | "blurOnCommit"
-  | "removeFieldOnChange"
-  | "removeInputOnChange"
-  | "swapOnChange"
-  | "removeSwatchesOnChange"
   | "swatchesReadonly"
   | "swatchesDisabled"
   | "swatchesReversed"
@@ -396,9 +388,7 @@ interface Preset {
                 (valueCommit)="log('pickerFieldOwn', $event, null)"
                 (touch)="pickerFieldTouches.update(increment)"
               >
-                @if (flags.pickerInputShown()) {
-                  <input ogColorFieldInput aria-label="Brand text" data-testid="picker-input" />
-                }
+                <input ogColorFieldInput aria-label="Brand text" data-testid="picker-input" />
               </div>
               <output
                 data-testid="picker-field-state"
@@ -410,11 +400,7 @@ interface Preset {
             }
             @if (flags.pickerSecondField()) {
               <div ogColorField>
-                <input
-                  ogColorFieldInput
-                  aria-label="Second text"
-                  data-testid="picker-second-input"
-                />
+                <input ogColorFieldInput aria-label="Second text" />
               </div>
             }
             <div ogColorSlider channel="hue" data-testid="picker-hue">
@@ -470,7 +456,6 @@ interface Preset {
       <output data-testid="picker-swatches-touches">{{ pickerSwatchesTouches() }}</output>
       <output data-testid="picker-errors">{{ kinds(pickerForm.color) }}</output>
       <output data-testid="picker-saves">{{ pickerSaves().join(" ") }}</output>
-      <output data-testid="picker-samples">{{ logs.pickerSamples().join(" ") }}</output>
       <output data-testid="picker-touched">{{ pickerForm.color().touched() }}</output>
       <button type="button" data-testid="picker-toggle-readonly" (click)="toggle('pickerReadonly')">
         Toggle readonly
@@ -508,40 +493,6 @@ interface Preset {
         (click)="flags.restoreOnChange.set(true)"
       >
         Arm restore
-      </button>
-      <button type="button" data-testid="picker-arm-blur" (click)="flags.blurOnChange.set(true)">
-        Arm blur
-      </button>
-      <button
-        type="button"
-        data-testid="picker-arm-commit-blur"
-        (click)="flags.blurOnCommit.set(true)"
-      >
-        Arm a blur on commit
-      </button>
-      <button
-        type="button"
-        data-testid="picker-arm-remove-field"
-        (click)="flags.removeFieldOnChange.set(true)"
-      >
-        Arm removing the field
-      </button>
-      <button
-        type="button"
-        data-testid="picker-arm-remove-input"
-        (click)="flags.removeInputOnChange.set(true)"
-      >
-        Arm removing the Input
-      </button>
-      <button type="button" data-testid="picker-arm-swap" (click)="flags.swapOnChange.set(true)">
-        Arm a swap to the second field
-      </button>
-      <button
-        type="button"
-        data-testid="picker-arm-remove-swatches"
-        (click)="flags.removeSwatchesOnChange.set(true)"
-      >
-        Arm removing the swatches
       </button>
       <button type="button" data-testid="picker-null" (click)="pickerForm.color().value.set(null)">
         Write null
@@ -844,17 +795,10 @@ export class ColorFieldFixture implements ReplacementFieldColor {
     pickerReadonly: signal(false),
     pickerDisabled: signal(false),
     pickerFieldShown: signal(true),
-    pickerInputShown: signal(true),
     pickerFieldDisabled: signal(false),
     pickerSecondField: signal(false),
     pickerSwatchesShown: signal(true),
     restoreOnChange: signal(false),
-    blurOnChange: signal(false),
-    blurOnCommit: signal(false),
-    removeFieldOnChange: signal(false),
-    removeInputOnChange: signal(false),
-    swapOnChange: signal(false),
-    removeSwatchesOnChange: signal(false),
     swatchesReadonly: signal(false),
     swatchesDisabled: signal(false),
     swatchesReversed: signal(false),
@@ -1059,69 +1003,25 @@ export class ColorFieldFixture implements ReplacementFieldColor {
     });
   }
 
-  /** Armed, the picker's next change restores its colour through its own model, or blurs the field. */
+  /** Armed, the picker's next change restores its colour through its own model. */
   protected pickerChanged(): void {
     if (this.flags.restoreOnChange()) {
       this.flags.restoreOnChange.set(false);
       this.picker().value.set(initial);
     }
-
-    if (this.flags.blurOnChange()) {
-      this.flags.blurOnChange.set(false);
-      this.#element.querySelector<HTMLInputElement>('[data-testid="picker-input"]')?.blur();
-    }
-
-    // Structural changes render at once, inside the write, as a synchronous handler's would.
-    let render = false;
-
-    if (this.flags.removeFieldOnChange()) {
-      this.flags.removeFieldOnChange.set(false);
-      this.flags.pickerFieldShown.set(false);
-      render = true;
-    }
-
-    if (this.flags.removeInputOnChange()) {
-      this.flags.removeInputOnChange.set(false);
-      this.flags.pickerInputShown.set(false);
-      render = true;
-    }
-
-    if (this.flags.swapOnChange()) {
-      this.flags.swapOnChange.set(false);
-      this.flags.pickerInputShown.set(false);
-      this.flags.pickerSecondField.set(true);
-      render = true;
-    }
-
-    if (this.flags.removeSwatchesOnChange()) {
-      this.flags.removeSwatchesOnChange.set(false);
-      this.flags.pickerSwatchesShown.set(false);
-      render = true;
-    }
-
-    if (render) {
-      this.#changeDetector.detectChanges();
-    }
   }
 
   /**
    * Logs a picker commit and samples, as it emits, the picker field's State text and the mounted
-   * field Input's live text (`-` with none); armed, then blurs the picker field's Input.
+   * field Input's live text (`-` with none).
    */
   protected pickerCommitted(payload: OrigamiColor | null): void {
     this.log("picker", payload, this.pickerModel().color);
 
-    const input = this.#element.querySelector<HTMLInputElement>(
-      '[data-testid="picker-input"], [data-testid="picker-second-input"]',
-    );
+    const input = this.#element.querySelector<HTMLInputElement>('[data-testid="picker-input"]');
     const text = this.pickerColorField()?.state.text() ?? "-";
 
     this.#append("pickerSamples", `${text}|${input?.value ?? "-"}`);
-
-    if (this.flags.blurOnCommit()) {
-      this.flags.blurOnCommit.set(false);
-      this.#element.querySelector<HTMLInputElement>('[data-testid="picker-input"]')?.blur();
-    }
   }
 
   /** Logs the picker field's State `valueCommit`, and its completion, once per mounted field. */

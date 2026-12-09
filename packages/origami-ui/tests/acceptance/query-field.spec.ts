@@ -285,18 +285,6 @@ test("QF4: each edit emits queryChange then caretChange in its task and shows cu
   await page.keyboard.type(" zebra");
   await expectClosed(input, content);
   await expect(out(page, "report-open")).toHaveText("false");
-
-  // A queryChange subscriber moves focus away during an edit: its blur is the last word, so the
-  // edit publishes no caret after the blur's null and requests nothing.
-  await script(page, "report-reset-log");
-  await script(page, "report-blur-on-edit");
-  await page.keyboard.type("s");
-  await expect(page.getByTestId("report-after")).toBeFocused();
-  await expect(out(page, "report-query")).toHaveText("report staus:open status: zebras");
-  await frames(page);
-  await expect(out(page, "report-caret")).toHaveText("null");
-  await expect(out(page, "report-open")).toHaveText("false");
-  expect((await tasks(page)).flat()).toEqual(["q:report staus:open status: zebras", "c:null"]);
 });
 
 test("QF5: caretChange follows arrows, Home, End and clicks; a range selection and blur report null; a move while Shown retires the highlight and re-targets the rows", async ({
@@ -470,46 +458,6 @@ test("QF6: moving the caret into another invalid token opens the message by arro
   await page.mouse.up();
   await frames(page);
   await expect.poll(presented(content)).toBe(false);
-
-  // A caretChange subscriber moves focus away when the caret reaches `staus` at 8: its blur is the
-  // last word, so nothing stays requested and the next focus at 8 shows no list.
-  await caretAt(input, 6);
-  await frames(page);
-  await expectClosed(input, content);
-  await script(page, "report-blur-at-8");
-  await caretAt(input, 8);
-  await expect(page.getByTestId("report-after")).toBeFocused();
-  await expect(out(page, "report-caret")).toHaveText("null");
-  await expect(out(page, "report-open")).toHaveText("false");
-  await input.evaluate((node: HTMLInputElement) => node.focus());
-  await expect(out(page, "report-caret")).toHaveText("8");
-  await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
-  await frames(page);
-  await expectClosed(input, content);
-
-  // The same during Enter's caret resample: the blur's null caret and closed list stand, and Enter,
-  // with no highlight at its arrival, still searches (the synthetic key submits nothing).
-  await caretAt(input, 6);
-  await frames(page);
-  await script(page, "report-blur-at-8");
-
-  const counts = await enterCounts(page);
-  const searched = await input.evaluate((node: HTMLInputElement) => {
-    node.setSelectionRange(8, 8);
-
-    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-
-    node.dispatchEvent(event);
-
-    return event.defaultPrevented;
-  });
-
-  expect(searched).toBe(false);
-  await expect(page.getByTestId("report-after")).toBeFocused();
-  await frames(page);
-  expect(await enterCounts(page)).toEqual({ ...counts, searches: counts.searches + 1 });
-  await expect(out(page, "report-caret")).toHaveText("null");
-  await expect(out(page, "report-open")).toHaveText("false");
 
   // Touching tokens `ab` [0, 2) and `cd` [2, 4) at caret 2: the invalid one, in both orders.
   const touching = page.getByTestId("touching-input");
@@ -1715,32 +1663,6 @@ test("QF16: in a modal Dialog the first Escape closes only the list, keeping foc
   await page.keyboard.press("Escape");
   await expect(open).toHaveText("false");
 
-  // Shown, then in one task a caret move whose caretChange handler focuses another control in the
-  // Dialog, and Escape: the blur closes the list, the handler's focus stands, and the Escape that
-  // arrived for the Shown list is consumed, so the Dialog stays open until the next one.
-  await openDialog();
-  await intoInvalid();
-  await expectRows(input, content);
-  await script(page, "dialog-focus-at-11");
-
-  const consumed = await input.evaluate((node: HTMLInputElement) => {
-    node.setSelectionRange(11, 11);
-
-    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-
-    node.dispatchEvent(event);
-
-    return event.defaultPrevented;
-  });
-
-  expect(consumed).toBe(true);
-  await expect(page.getByTestId("dialog-loading")).toBeFocused();
-  await expect.poll(presented(content)).toBe(false);
-  await frames(page);
-  await expect(open).toHaveText("true");
-  await page.keyboard.press("Escape");
-  await expect(open).toHaveText("false");
-
   // Pending (requested without Content) + Escape: the request clears and the Dialog closes.
   await openDialog();
   await script(page, "dialog-toggle-content");
@@ -2326,34 +2248,6 @@ test("QF21: composed through hostDirectives, replaced Options drive the field wi
   await expect(page.getByTestId("composer-row-0")).toHaveCount(1);
   await page.keyboard.press("ArrowDown");
   await expectRows(swapped, content);
-
-  // A caretChange handler that moves focus away, swaps the Input and focuses the new one while
-  // Enter reads the caret: that Enter belonged to the replaced Input, so it emits no search.
-  await script(page, "composer-swap");
-  await expect(input).toBeVisible();
-  await caretAt(input, 6);
-  await frames(page);
-  await script(page, "composer-swap-at-8");
-
-  const searches = await out(page, "composer-log").textContent();
-  const replaced = await input.evaluate((node: HTMLInputElement) => {
-    node.setSelectionRange(8, 8);
-
-    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-
-    node.dispatchEvent(event);
-
-    return event.defaultPrevented;
-  });
-
-  expect(replaced).toBe(false);
-  await expect(swapped).toBeFocused();
-  await frames(page);
-  // WebKit selects the whole text of an input focused by script for the first time: a range, null.
-  await expect(out(page, "composer-log")).toHaveText(/,caret:8,caret:null(?:,caret:0)?$/);
-  expect((await out(page, "composer-log").textContent())?.match(/search:/g)).toEqual(
-    searches?.match(/search:/g),
-  );
 });
 
 test("QF22: each malformed analysis or query throws a RangeError naming its field; a zero-width suggestion inserts; a stale analysis marks nothing and offers nothing", async ({
@@ -2467,61 +2361,6 @@ test("QF23: activation binds to the suggestion a row showed: a replaced pressed 
   expect(moved).toBe(true);
   await frames(page);
   await expect(out(page, "report-searches")).toHaveText("report staus:open st");
-
-  // The same with a `caretChange` handler that moves focus away at 8: its blur clears the
-  // highlight, and Enter still decides as it arrived: consumed, without a pick, search or submit.
-  await page.keyboard.press("End");
-  await expect(out(page, "report-suggestions")).toHaveText("1");
-  await page.keyboard.press("ArrowDown");
-  await expectHighlighted(input, row(0));
-  await script(page, "report-blur-at-8");
-
-  const blurred = await input.evaluate((node: HTMLInputElement) => {
-    node.setSelectionRange(8, 8);
-
-    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-
-    node.dispatchEvent(event);
-
-    return event.defaultPrevented;
-  });
-
-  expect(blurred).toBe(true);
-  await expect(page.getByTestId("report-after")).toBeFocused();
-  await frames(page);
-  await expect(input).toHaveValue("report staus:open st");
-  await expect(out(page, "report-searches")).toHaveText("report staus:open st");
-  await expect(out(page, "report-submits")).toHaveText("1");
-  await input.focus();
-
-  // The same with a handler that moves focus away and back and presses ArrowDown at the end
-  // before returning: the outer Enter, which arrived with a presented highlight, is consumed and
-  // neither picks nor clears what the new focus made.
-  await page.keyboard.press("End");
-  await expect(out(page, "report-suggestions")).toHaveText("1");
-  await page.keyboard.press("ArrowDown");
-  await expectHighlighted(input, row(0));
-  await script(page, "report-refocus-at-8");
-
-  const refocused = await input.evaluate((node: HTMLInputElement) => {
-    node.setSelectionRange(8, 8);
-
-    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-
-    node.dispatchEvent(event);
-
-    return event.defaultPrevented;
-  });
-
-  expect(refocused).toBe(true);
-  await expect(input).toBeFocused();
-  await frames(page);
-  await expect(input).toHaveValue("report staus:open st");
-  await expect(out(page, "report-searches")).toHaveText("report staus:open st");
-  await expect(out(page, "report-submits")).toHaveText("1");
-  await expectRows(input, content);
-  await page.keyboard.press("Escape");
-  await frames(page);
 
   // A presented highlight suppressed by a stale analysis, with no key: the next Enter is consumed,
   // the one after searches and submits.

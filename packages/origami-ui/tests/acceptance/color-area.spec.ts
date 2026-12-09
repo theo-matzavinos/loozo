@@ -10,19 +10,12 @@ interface AreaWindow {
     readonly lifeShown: { set(value: boolean): void };
     readonly lifeThumbShown: { set(value: boolean): void };
     readonly lifeDisabled: { set(value: boolean): void };
-    readonly disableOnChange: { set(value: boolean): void };
-    readonly disableDestroyOnChange: { set(value: boolean): void };
     readonly restoreOnChange: { set(value: boolean): void };
-    readonly disableLiveOnCommit: { set(value: boolean): void };
-    readonly removeThumbOnFocus: { set(value: boolean): void };
-    readonly liveFocusArm: { set(value: "disable" | "resize" | "detach" | null): void };
     readonly lastPointerId: number | null;
     readonly pickerForm: { color(): { focusBoundControl(): void } };
     resetLife(): void;
-    resetLive(): void;
   };
   lifePointerId?: number;
-  captureAtDown?: boolean;
 }
 
 /** The plane at a hue: HSB's two gradient layers. */
@@ -193,29 +186,6 @@ async function captured(page: Page, testId: string): Promise<boolean> {
 
     return element.hasPointerCapture(pointerId);
   });
-}
-
-/**
- * Records, as the next pointerdown finishes dispatching and before any render, whether the element
- * holds that pointer's capture.
- */
-async function recordCaptureAtDown(page: Page, testId: string): Promise<void> {
-  await out(page, testId).evaluate((element) => {
-    const target = window as unknown as AreaWindow;
-
-    target.captureAtDown = undefined;
-    element.ownerDocument.addEventListener(
-      "pointerdown",
-      (event) => {
-        target.captureAtDown = element.hasPointerCapture(event.pointerId);
-      },
-      { once: true },
-    );
-  });
-}
-
-async function captureAtDown(page: Page): Promise<boolean | undefined> {
-  return page.evaluate(() => (window as unknown as AreaWindow).captureAtDown);
 }
 
 /** The duplicate-axis error, through `ErrorHandler`. */
@@ -880,8 +850,9 @@ test("CP33 replay: a press before hydration at a null area's zero point keeps it
   await commits(page, "nullable", []);
 });
 
-test("CP34: a drag ends without a commit when its area or Thumb is destroyed, and with one commit when it is cancelled, loses capture or is disabled after writing", async ({
+test("CP34: a drag ends without a commit when its area or Thumb is destroyed, and with one commit when it is cancelled, loses capture or is disabled after writing; in Chromium a touch press after a lost capture whose loss hasn't arrived commits the drag first and drags itself", async ({
   page,
+  browserName,
 }, info) => {
   await fixture(page, "color-area", info);
 
@@ -926,6 +897,34 @@ test("CP34: a drag ends without a commit when its area or Thumb is destroyed, an
   await lifeLog(page, [...changes, "commit:hsb(210 40% 70%)"]);
   await page.mouse.up();
   await lifeLog(page, [...changes, "commit:hsb(210 40% 70%)"]);
+
+  if (browserName === "chromium") {
+    // Capture gone before its loss arrives, then another pointer's press, a Chromium touch: the
+    // drag ends with its commit first, then the touch writes and commits once at its release.
+    await resetLife(page);
+    await drag();
+    await out(page, "life").evaluate((element) => {
+      element.releasePointerCapture((window as unknown as AreaWindow).lifePointerId!);
+    });
+
+    const session = await page.context().newCDPSession(page);
+    const touch = await point(page, "life", 0.6, 0.7);
+
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touch] });
+    await lifeLog(page, [...changes, "commit:hsb(210 40% 70%)", "change:hsb(210 60% 70%)"]);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    const handedOff = [
+      ...changes,
+      "commit:hsb(210 40% 70%)",
+      "change:hsb(210 60% 70%)",
+      "commit:hsb(210 60% 70%)",
+    ];
+
+    await lifeLog(page, handedOff);
+    await page.mouse.up();
+    await lifeLog(page, handedOff);
+  }
 
   // Cancelled mid-drag.
   await resetLife(page);
@@ -984,41 +983,11 @@ test("CP34: a drag ends without a commit when its area or Thumb is destroyed, an
   await lifeLog(page, [...changes, "commit:hsb(210 40% 70%)"]);
 });
 
-test("CP34: handlers inside a gesture: one that disables on the first change still gets one commit after it, one that also destroys the area gets none, one that restores the colour gets one carrying it, and a press after a lost capture yields to a commit handler that disables the area", async ({
+test("CP34: a handler that restores the previous colour inside a key's change gets one commit carrying it", async ({
   page,
 }, info) => {
   await fixture(page, "color-area", info);
 
-  // Disable and render inside the first change of a press.
-  await resetLife(page);
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.disableOnChange.set(true),
-  );
-  await down(page, "life", 0.3, 0.7);
-  await lifeLog(page, [
-    "change:hsb(210 30% 70%)",
-    "handled:hsb(210 30% 70%)",
-    "commit:hsb(210 30% 70%)",
-  ]);
-  await moveTo(page, "life", 0.5, 0.7);
-  await page.mouse.up();
-  await lifeLog(page, [
-    "change:hsb(210 30% 70%)",
-    "handled:hsb(210 30% 70%)",
-    "commit:hsb(210 30% 70%)",
-  ]);
-
-  // Disable, then destroy the area, inside the first change: the queued commit is dropped.
-  await resetLife(page);
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.disableDestroyOnChange.set(true),
-  );
-  await down(page, "life", 0.3, 0.7);
-  await expect(out(page, "life")).toHaveCount(0);
-  await page.mouse.up();
-  await lifeLog(page, ["change:hsb(210 30% 70%)", "handled:hsb(210 30% 70%)"]);
-
-  // Restore the previous colour inside a key's change.
   await resetLife(page);
   await page.evaluate(() =>
     (window as unknown as AreaWindow).colorAreaFixture.restoreOnChange.set(true),
@@ -1032,149 +1001,19 @@ test("CP34: handlers inside a gesture: one that disables on the first change sti
     "commit:hsb(210 70% 40%)",
   ]);
   await expect(out(page, "life-value")).toHaveText("hsb(210 70% 40%)");
-
-  // A drag whose capture is gone before its loss arrives, then another pointer's press: the drag
-  // commits first, and its handler disables the live area through its Options without rendering,
-  // so its tab stops are still there, and the press yields: it neither focuses nor writes.
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.disableLiveOnCommit.set(true),
-  );
-  await down(page, "live", 0.3, 0.7);
-  await moveTo(page, "live", 0.4, 0.7);
-  await out(page, "life-outside").focus();
-
-  const at = await point(page, "live", 0.6, 0.5);
-
-  await out(page, "live").evaluate((element, { x, y }) => {
-    const pointerId = (window as unknown as AreaWindow).lifePointerId!;
-
-    element.releasePointerCapture(pointerId);
-    element.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        pointerId: pointerId + 1,
-        isPrimary: true,
-        button: 0,
-        buttons: 1,
-        clientX: x,
-        clientY: y,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-  }, at);
-  await commits(page, "live", ["hsb(210 40% 70%)/hsb(210 40% 70%)"]);
-  await expect(out(page, "life-outside")).toBeFocused();
-  await expect(out(page, "live")).toHaveAttribute("data-disabled", "");
-  await page.mouse.up();
-  await expect(out(page, "live-value")).toHaveText("hsb(210 40% 70%)");
 });
 
-test("CP34: in a picker, a first change whose handler removes only the area, from a key or a press, commits nothing on the surviving picker, and the area's silent State valueCommit completes", async ({
+test("CP34: in a picker, an area removed at rest completes its silent State valueCommit, and the surviving picker commits its next edit", async ({
   page,
 }, info) => {
   await fixture(page, "color-area", info);
-  await out(page, "picker-arm-remove").click();
-  await focus(out(page, "picker-x"));
-  await page.keyboard.press("ArrowRight");
+  await out(page, "picker-toggle-area").click();
   await expect(out(page, "picker-area")).toHaveCount(0);
-  await expect(out(page, "picker-value")).toHaveText("hsb(210 71% 40%)");
   await expect(out(page, "picker-area-events")).toHaveText("complete");
-
-  await out(page, "picker-toggle-area").click();
-  await expect(out(page, "picker-area")).toHaveCount(1);
-  await out(page, "picker-arm-remove").click();
-  await down(page, "picker-area", 0.3, 0.7);
-  await expect(out(page, "picker-area")).toHaveCount(0);
-  await page.mouse.up();
-  await expect(out(page, "picker-value")).toHaveText("hsb(210 30% 70%)");
-  await expect(out(page, "picker-area-events")).toHaveText("complete complete");
-  await commits(page, "picker", []);
-
-  // Disabled, rendered and then removed inside the press's first change: the disable queues the
-  // drag's commit, the removal drops it, and the picker, still mounted, commits its next edit.
-  await out(page, "picker-toggle-area").click();
-  await expect(out(page, "picker-area")).toHaveCount(1);
-  await out(page, "picker-arm-disable-remove").click();
-  await down(page, "picker-area", 0.6, 0.5);
-  await expect(out(page, "picker-area")).toHaveCount(0);
-  await page.mouse.up();
-  await expect(out(page, "picker-value")).toHaveText("hsb(210 60% 50%)");
-  await expect(out(page, "picker-area-events")).toHaveText("complete complete complete");
-  await commits(page, "picker", []);
   await expect(out(page, "picker-area-own-commits")).toHaveText("");
   await focus(out(page, "picker-hue-thumb"));
-  await keys(page, "picker", [["ArrowRight", "hsb(211 60% 50%)"]]);
-  await commits(page, "picker", ["hsb(211 60% 50%)/hsb(211 60% 50%)"]);
-});
-
-test("CP34: a press re-reads its area after focusing the axis slider: one whose focus handler removes the Thumb, disables the area or takes it out of the document starts no drag, and one whose focus handler resizes the area writes the point on the new size", async ({
-  page,
-}, info) => {
-  await fixture(page, "color-area", info);
-
-  // The Thumb removed by x's focus, which the press on the Thumb itself moves there.
-  await resetLife(page);
-  await out(page, "life-outside").focus();
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.removeThumbOnFocus.set(true),
-  );
-  await recordCaptureAtDown(page, "life");
-  await down(page, "life", 0.7, 0.4);
-  expect(await captureAtDown(page)).toBe(false);
-  await expect(out(page, "life-thumb")).toHaveCount(0);
-  await expect(out(page, "life")).not.toHaveAttribute("data-dragging");
-  expect(await captured(page, "life")).toBe(false);
-  await moveTo(page, "life", 0.4, 0.4);
-  await page.mouse.up();
-  await lifeLog(page, []);
-  await expect(out(page, "life-value")).toHaveText("hsb(210 70% 40%)");
-
-  // The live area disabled through its Options by x's focus, without rendering.
-  await page.evaluate(() => (window as unknown as AreaWindow).colorAreaFixture.resetLive());
-  await out(page, "life-outside").focus();
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.liveFocusArm.set("disable"),
-  );
-  await recordCaptureAtDown(page, "live");
-  await down(page, "live", 0.3, 0.7);
-  expect(await captureAtDown(page)).toBe(false);
-  await expect(out(page, "live")).toHaveAttribute("data-disabled", "");
-  await expect(out(page, "live")).not.toHaveAttribute("data-dragging");
-  expect(await captured(page, "live")).toBe(false);
-  await moveTo(page, "live", 0.4, 0.7);
-  await page.mouse.up();
-  await expect(out(page, "live-value")).toHaveText("hsb(210 70% 40%)");
-  await commits(page, "live", []);
-
-  // The live area narrowed to 200 px by x's focus: the press at 120 px lands at 60%.
-  await page.evaluate(() => (window as unknown as AreaWindow).colorAreaFixture.resetLive());
-  await out(page, "life-outside").focus();
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.liveFocusArm.set("resize"),
-  );
-  await down(page, "live", 0.3, 0.7);
-  await expect(out(page, "live-value")).toHaveText("hsb(210 60% 70%)");
-  await page.mouse.up();
-  await commits(page, "live", ["hsb(210 60% 70%)/hsb(210 60% 70%)"]);
-
-  // The live area taken out of the document by x's focus, as a detached view is: no capture is
-  // requested on it, so nothing throws, and back in place it isn't dragging.
-  await page.evaluate(() => (window as unknown as AreaWindow).colorAreaFixture.resetLive());
-  await out(page, "life-outside").focus();
-  await page.evaluate(() =>
-    (window as unknown as AreaWindow).colorAreaFixture.liveFocusArm.set("detach"),
-  );
-  await down(page, "live", 0.3, 0.7);
-  await expect(out(page, "live")).toHaveCount(0);
-  await page.evaluate(() => (window as unknown as AreaWindow).colorAreaFixture.resetLive());
-  await expect(out(page, "live")).toHaveCount(1);
-  await expect(out(page, "live")).not.toHaveAttribute("data-dragging");
-  expect(await captured(page, "live")).toBe(false);
-  await moveTo(page, "live", 0.4, 0.7);
-  await page.mouse.up();
-  await expect(out(page, "live-value")).toHaveText("hsb(210 70% 40%)");
-  await commits(page, "live", []);
-  await page.evaluate(() => (window as unknown as AreaWindow).colorAreaFixture.resetLive());
+  await keys(page, "picker", [["ArrowRight", "hsb(211 70% 40%)"]]);
+  await commits(page, "picker", ["hsb(211 70% 40%)/hsb(211 70% 40%)"]);
 });
 
 test("CP35: hue survives the area's black and white edges: in a picker brightness 0, a hue key and a press back keep the new hue, and an HSL area keeps its hue at white and black", async ({

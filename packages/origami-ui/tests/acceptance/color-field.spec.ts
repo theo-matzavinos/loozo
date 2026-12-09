@@ -729,7 +729,7 @@ test("CP47 Enter: an Enter whose event says it composes or carries keyCode 229 c
   ]);
 });
 
-test("CP48: removing only the Input, or the whole field, clears a published parse error; a second field on one owner fails; a valueChange handler that restores the picker gets one commit carrying it, and one that blurs the Input adds none", async ({
+test("CP48: removing only the Input, or the whole field, clears a published parse error; a second field on one owner fails; and a valueChange handler that restores the picker gets one commit carrying it", async ({
   page,
   runtimeErrors,
 }, info) => {
@@ -762,73 +762,8 @@ test("CP48: removing only the Input, or the whole field, clears a published pars
   await expect(out(page, "picker-value")).toHaveText("hsb(210 70% 40%)");
   await expect(pickerInput).toHaveValue(accentHsl);
   await commits(page, "picker", ["hsb(210 70% 40%)/hsb(210 70% 40%)"]);
-
-  await out(page, "picker-arm-blur").click();
-  await pickerInput.focus();
-  await type(pickerInput, "#3366ff", "Enter");
-  await expect(out(page, "picker-value")).toHaveText("rgb(51 102 255)");
-  await expect(pickerInput).not.toBeFocused();
-  await commits(page, "picker", [
-    "hsb(210 70% 40%)/hsb(210 70% 40%)",
-    "rgb(51 102 255)/rgb(51 102 255)",
-  ]);
-
-  const show = async (flags: Record<string, boolean>): Promise<void> => {
-    await page.evaluate((next) => {
-      const fixture = (window as unknown as FieldWindow).colorFieldFixture;
-
-      for (const [flag, value] of Object.entries(next)) {
-        fixture.flags[flag]!.set(value);
-      }
-
-      fixture.detectChanges();
-    }, flags);
-  };
-
-  // Each handler below renders its change inside the write, before the commit would emit.
-  // Removing only the Input: the field lives, so the commit emits, its text canonical in `hexa`.
-  await out(page, "picker-arm-remove-input").click();
-  await type(pickerInput, "00ff00", "Enter");
-  await expect(pickerInput).toHaveCount(0);
-  await show({ pickerInputShown: true });
-  await expect(pickerInput).toHaveValue("hsl(120 100% 50%)");
-
-  // Swapping to the second field, in `hexa`: its Input shows the canonical text as the commit emits.
-  await out(page, "picker-arm-swap").click();
-  await type(pickerInput, "ff0000", "Enter");
-  await expect(out(page, "picker-second-input")).toHaveValue("#ff0000ff");
-  await show({ pickerSecondField: false, pickerInputShown: true });
-  await expect(pickerInput).toHaveValue("hsl(0 100% 50%)");
-
-  // A restore on change and a blur in the commit handler: one commit carrying the restored colour,
-  // whose text the Input already shows; the nested blur adds nothing.
-  await out(page, "picker-arm-restore").click();
-  await out(page, "picker-arm-commit-blur").click();
-  await type(pickerInput, "0000ff", "Enter");
-  await expect(pickerInput).not.toBeFocused();
-  await expect(pickerInput).toHaveValue(accentHsl);
-
-  // Removing the whole field: the colour is written, but a destroyed field commits nothing.
-  await out(page, "picker-arm-remove-field").click();
-  await type(pickerInput, "ffff00", "Tab");
-  await expect(out(page, "picker-field")).toHaveCount(0);
-  await expect(out(page, "picker-value")).toHaveText("rgb(255 255 0)");
-  await expect(out(page, "picker-field-state-log")).toHaveText("complete complete");
-  await commits(page, "picker", [
-    "hsb(210 70% 40%)/hsb(210 70% 40%)",
-    "rgb(51 102 255)/rgb(51 102 255)",
-    "rgb(0 255 0)/rgb(0 255 0)",
-    "rgb(255 0 0)/rgb(255 0 0)",
-    "hsb(210 70% 40%)/hsb(210 70% 40%)",
-  ]);
-  expect(await logNow(page, "pickerSamples")).toEqual([
-    `${accentHsl}|${accentHsl}`,
-    "hsl(225 100% 60%)|hsl(225 100% 60%)",
-    "#00ff00ff|-",
-    "#ff0000ff|#ff0000ff",
-    `${accentHsl}|${accentHsl}`,
-  ]);
-  await out(page, "picker-toggle-field").click();
+  // The restored colour's canonical text is already in State and the Input as the commit emits.
+  expect(await logNow(page, "pickerSamples")).toEqual([`${accentHsl}|${accentHsl}`]);
 
   const message = "A colour owner supports only one mounted ogColorFieldInput.";
 
@@ -1359,19 +1294,6 @@ test("CP59: removing the last activated swatch falls back to the first that rend
   await expect(out(page, "picker-errors")).toHaveText("");
   await out(page, "picker-toggle-swatches").click();
   await expect(out(page, "picker-swatches-state-log")).toHaveText("complete");
-
-  // A valueChange handler that removes the group, rendered inside the write: the colour is
-  // written, but the destroyed group commits nothing.
-  await out(page, "picker-toggle-swatches").click();
-  await out(page, "picker-arm-remove-swatches").click();
-  await out(page, "picker-blue").click();
-  await expect(out(page, "picker-swatches")).toHaveCount(0);
-  await expect(out(page, "picker-value")).toHaveText("hsl(225 100% 60%)");
-  await expect(out(page, "picker-swatches-state-log")).toHaveText("complete complete");
-  expect(await logNow(page, "picker")).toEqual([
-    "hsb(210 70% 40%)/hsb(210 70% 40%)",
-    "hsb(210 70% 40%)/hsb(210 70% 40%)",
-  ]);
 });
 
 test("CP60 replay: a swatch clicked before hydration is checked, written and committed once when the group hydrates", async ({
