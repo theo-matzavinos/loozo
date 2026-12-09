@@ -1,8 +1,6 @@
 import {
-  ChangeDetectorRef,
   Component,
   Directive,
-  ElementRef,
   Service,
   TemplateRef,
   ViewContainerRef,
@@ -888,9 +886,6 @@ export class FactoryPlacement {}
       </button>
       <button type="button" data-testid="life-open" (click)="lifeOpen.set(true)">Open</button>
       <button type="button" data-testid="life-close" (click)="lifeOpen.set(false)">Close</button>
-      <button type="button" data-testid="life-close-on-show" (click)="lifeCloseOnShow.set(true)">
-        Close during the next show, before reveal
-      </button>
       <output data-testid="life-intent">{{ lifeOpen() }}</output>
       <output data-testid="life-shows">{{ lifeShows() }}</output>
       <output data-testid="life-toggles">{{ lifeToggles() }}</output>
@@ -1006,7 +1001,12 @@ export class FactoryPlacement {}
             >
           </span>
         }
-        <span ogTooltip [openDelay]="200" [(open)]="groupBOpen" (openChange)="groupBChange($event)">
+        <span
+          ogTooltip
+          [openDelay]="200"
+          [(open)]="groupBOpen"
+          (openChange)="groupRecord('b:' + $event)"
+        >
           <button
             type="button"
             ogTooltipTrigger
@@ -1053,9 +1053,6 @@ export class FactoryPlacement {}
       <button type="button" data-testid="group-c-toggle" (click)="groupCOpen.set(!groupCOpen())">
         Open or close C
       </button>
-      <button type="button" data-testid="group-b-destroys-a" (click)="groupBDestroysA.set(true)">
-        Destroy A in B's open output
-      </button>
       <output data-testid="group-a-intent">{{ groupAOpen() }}</output>
       <output data-testid="group-b-intent">{{ groupBOpen() }}</output>
       <output data-testid="group-c-intent">{{ groupCOpen() }}</output>
@@ -1063,8 +1060,8 @@ export class FactoryPlacement {}
     </section>
 
     <section data-tooltip-case="group-teardown" class="stage">
-      <h2>N13 delay group: a close output that destroys the opening Tooltip</h2>
-      <!-- First, so destroying Y, W's Trigger or S never moves Z. -->
+      <h2>N13 delay group: destroying an application-reopened Tooltip</h2>
+      <!-- First, so destroying S never moves Z. -->
       <span ogTooltip [openDelay]="200" (openChange)="teardownRecord('z:' + $event)">
         <button
           type="button"
@@ -1079,44 +1076,13 @@ export class FactoryPlacement {}
           >Teardown hint Z</span
         >
       </span>
-      <span ogTooltip [openDelay]="0" (openChange)="teardownChange($event)">
-        <button type="button" ogTooltipTrigger class="trigger" data-testid="teardown-x-trigger">
-          X
-        </button>
-        <span ogTooltipContent class="tooltip" data-testid="teardown-x-content"
-          >Teardown hint X</span
-        >
-      </span>
-      <ng-template #teardownSlot />
-      <ng-template #teardownY>
-        <span ogTooltip (openChange)="teardownRecord('y:' + $event)">
-          <button type="button" ogTooltipTrigger class="trigger" data-testid="teardown-y-trigger">
-            Y
-          </button>
-          <span ogTooltipContent class="tooltip" data-testid="teardown-y-content"
-            >Teardown hint Y</span
-          >
-        </span>
-      </ng-template>
-      <!-- X's close output removes only W's Trigger; W's root and Content stay. -->
-      <span ogTooltip [(open)]="teardownWOpen" (openChange)="teardownRecord('w:' + $event)">
-        <ng-template #teardownWSlot />
-        <ng-template #teardownWTrigger>
-          <button type="button" ogTooltipTrigger class="trigger" data-testid="teardown-w-trigger">
-            W
-          </button>
-        </ng-template>
-        <span ogTooltipContent class="tooltip" data-testid="teardown-w-content"
-          >Teardown hint W</span
-        >
-      </span>
       <ng-template #teardownSSlot />
       <ng-template #teardownS>
         <span
           ogTooltip
           #teardownSRoot="ogTooltip"
           [openDelay]="0"
-          (openChange)="teardownSelf($event)"
+          (openChange)="teardownRecord('s:' + $event)"
         >
           <button type="button" ogTooltipTrigger class="trigger" data-testid="teardown-s-trigger">
             S
@@ -1125,108 +1091,18 @@ export class FactoryPlacement {}
             >Teardown hint S</span
           >
         </span>
-        <button
-          type="button"
-          data-testid="teardown-s-redecide"
-          (click)="redecideTeardownS(teardownSRoot)"
-        >
+        <button type="button" data-testid="teardown-s-redecide" (click)="redecide(teardownSRoot)">
           Close and reopen S in one task
         </button>
       </ng-template>
-      <button type="button" data-testid="teardown-y-mount" (click)="mountTeardownY()">
-        Mount Y
-      </button>
-      <button type="button" data-testid="teardown-w-mount" (click)="mountTeardownW()">
-        Mount W's Trigger
-      </button>
       <button type="button" data-testid="teardown-s-mount" (click)="mountTeardownS()">
         Mount S
       </button>
       <button type="button" data-testid="teardown-s-unmount" (click)="unmountTeardownS()">
         Destroy S
       </button>
-      <output data-testid="teardown-w-intent">{{ teardownWOpen() }}</output>
       <!-- After the Triggers, so its growth never moves them under the pointer. -->
       <output data-testid="teardown-journal">{{ teardownJournalText() }}</output>
-    </section>
-
-    <section data-tooltip-case="group-reentry" class="stage">
-      <h2>N13 delay group: an output that focuses another Trigger</h2>
-      <span ogTooltip [openDelay]="0" [(open)]="reentryPOpen" (openChange)="reentryChange($event)">
-        <button type="button" ogTooltipTrigger class="trigger" data-testid="reentry-p-trigger">
-          P
-        </button>
-        <!-- Away from O, so moving onto O leaves P's grace area at once. -->
-        <span ogTooltipContent class="tooltip" side="inline-start" data-testid="reentry-p-content"
-          >P</span
-        >
-      </span>
-      <span
-        ogTooltip
-        [openDelay]="0"
-        [(open)]="reentryOOpen"
-        (openChange)="groupRecord('o:' + $event)"
-      >
-        <button type="button" ogTooltipTrigger class="trigger" data-testid="reentry-o-trigger">
-          O
-        </button>
-        <span ogTooltipContent class="tooltip" data-testid="reentry-o-content">O</span>
-      </span>
-      <span ogTooltip [(open)]="reentryQOpen" (openChange)="groupRecord('q:' + $event)">
-        <input #reentryQ ogTooltipTrigger aria-label="Q" data-testid="reentry-q-trigger" />
-        <span ogTooltipContent class="tooltip" data-testid="reentry-q-content">Q</span>
-      </span>
-      <button
-        type="button"
-        data-testid="reentry-focus-on-close"
-        (click)="reentryFocusOnOpen.set(false)"
-      >
-        Focus Q on P's close instead
-      </button>
-      <output data-testid="reentry-p-intent">{{ reentryPOpen() }}</output>
-      <output data-testid="reentry-o-intent">{{ reentryOOpen() }}</output>
-      <output data-testid="reentry-q-intent">{{ reentryQOpen() }}</output>
-    </section>
-
-    <section data-tooltip-case="group-join" class="stage">
-      <h2>N13 delay group: an open output that destroys or closes its own Tooltip</h2>
-      <!-- Before K, so moving from K onto T crosses neither V nor U. -->
-      <span ogTooltip [openDelay]="200" (openChange)="joinRecord('t:' + $event)">
-        <button
-          type="button"
-          ogTooltipTrigger
-          class="trigger"
-          data-testid="join-t-trigger"
-          (pointerenter)="joinRecord('t:enter')"
-        >
-          T
-        </button>
-        <span ogTooltipContent class="tooltip" data-testid="join-t-content">Join hint T</span>
-      </span>
-      <span ogTooltip [openDelay]="0" (openChange)="joinRecord('k:' + $event)">
-        <button type="button" ogTooltipTrigger class="trigger" data-testid="join-k-trigger">
-          K
-        </button>
-        <span ogTooltipContent class="tooltip" data-testid="join-k-content">Join hint K</span>
-      </span>
-      <ng-template #joinSlot />
-      <ng-template #joinV>
-        <span ogTooltip (openChange)="joinDestroy($event)">
-          <button type="button" ogTooltipTrigger class="trigger" data-testid="join-v-trigger">
-            V
-          </button>
-          <span ogTooltipContent class="tooltip" data-testid="join-v-content">Join hint V</span>
-        </span>
-      </ng-template>
-      <span ogTooltip #joinU="ogTooltip" (openChange)="joinVeto(joinU, $event)">
-        <button type="button" ogTooltipTrigger class="trigger" data-testid="join-u-trigger">
-          U
-        </button>
-        <span ogTooltipContent class="tooltip" data-testid="join-u-content">Join hint U</span>
-      </span>
-      <button type="button" data-testid="join-v-mount" (click)="mountJoinV()">Mount V</button>
-      <!-- After the Triggers, so its growth never moves them under the pointer. -->
-      <output data-testid="join-journal">{{ joinJournalText() }}</output>
     </section>
   `,
   styles: `
@@ -1393,7 +1269,6 @@ export class TooltipFixture {
   readonly lifeOpen = signal(false);
   readonly lifeMotion = signal("finite");
   readonly lifeCancel = signal(false);
-  readonly lifeCloseOnShow = signal(false);
   readonly lifeShows = signal(0);
   readonly lifeToggles = signal(0);
 
@@ -1406,28 +1281,10 @@ export class TooltipFixture {
   readonly groupBOpen = signal(false);
   readonly groupCOpen = signal(false);
   readonly groupJournal = signal<readonly JournalEntry[]>([]);
-  readonly groupBDestroysA = signal(false);
-  readonly #changeDetector = inject(ChangeDetectorRef);
 
-  readonly teardownSlot = viewChild.required("teardownSlot", { read: ViewContainerRef });
-  readonly teardownY = viewChild.required<TemplateRef<unknown>>("teardownY");
-  readonly teardownWOpen = signal(false);
-  readonly teardownWSlot = viewChild.required("teardownWSlot", { read: ViewContainerRef });
-  readonly teardownWTrigger = viewChild.required<TemplateRef<unknown>>("teardownWTrigger");
   readonly teardownSSlot = viewChild.required("teardownSSlot", { read: ViewContainerRef });
   readonly teardownS = viewChild.required<TemplateRef<unknown>>("teardownS");
-  #teardownSRedeciding = false;
   readonly teardownJournal = signal<readonly JournalEntry[]>([]);
-
-  readonly reentryPOpen = signal(false);
-  readonly reentryOOpen = signal(false);
-  readonly reentryQOpen = signal(false);
-  readonly reentryFocusOnOpen = signal(true);
-  readonly reentryQ = viewChild.required<ElementRef<HTMLInputElement>>("reentryQ");
-
-  readonly joinSlot = viewChild.required("joinSlot", { read: ViewContainerRef });
-  readonly joinV = viewChild.required<TemplateRef<unknown>>("joinV");
-  readonly joinJournal = signal<readonly JournalEntry[]>([]);
 
   readonly journalText = (): string => JSON.stringify(this.journal());
 
@@ -1458,19 +1315,9 @@ export class TooltipFixture {
     this.groupJournal.update((entries) => [...entries, entry]);
   }
 
-  /** N13: B's open output destroys A's view synchronously, once enabled. */
-  groupBChange(open: boolean): void {
-    this.groupRecord(`b:${open}`);
-
-    if (open && this.groupBDestroysA()) {
-      this.groupAMounted.set(false);
-      this.#changeDetector.detectChanges();
-    }
-  }
-
   readonly teardownJournalText = (): string => JSON.stringify(this.teardownJournal());
 
-  /** N13: like `groupRecord`, for the Tooltips whose outputs destroy another one's parts. */
+  /** N13: like `groupRecord`, for the application-reopened S and the Z after it. */
   teardownRecord(kind: string): void {
     const entry: JournalEntry = {
       kind,
@@ -1481,27 +1328,6 @@ export class TooltipFixture {
     this.teardownJournal.update((entries) => [...entries, entry]);
   }
 
-  mountTeardownY(): void {
-    this.teardownSlot().clear();
-    this.teardownSlot().createEmbeddedView(this.teardownY());
-  }
-
-  /** A replacement for the Trigger X's close removed. */
-  mountTeardownW(): void {
-    this.teardownWSlot().clear();
-    this.teardownWSlot().createEmbeddedView(this.teardownWTrigger());
-  }
-
-  /** N13: X's close output destroys Y's view and W's Trigger synchronously. */
-  teardownChange(open: boolean): void {
-    this.teardownRecord(`x:${open}`);
-
-    if (!open) {
-      this.teardownSlot().clear();
-      this.teardownWSlot().clear();
-    }
-  }
-
   mountTeardownS(): void {
     this.teardownSSlot().clear();
     this.teardownSSlot().createEmbeddedView(this.teardownS());
@@ -1509,66 +1335,6 @@ export class TooltipFixture {
 
   unmountTeardownS(): void {
     this.teardownSSlot().clear();
-  }
-
-  /** N13: S's close output destroys S's own view synchronously, except inside its redecision. */
-  teardownSelf(open: boolean): void {
-    this.teardownRecord(`s:${open}`);
-
-    if (!open && !this.#teardownSRedeciding) {
-      this.teardownSSlot().clear();
-    }
-  }
-
-  redecideTeardownS(tooltip: OrigamiTooltip): void {
-    this.#teardownSRedeciding = true;
-    this.redecide(tooltip);
-    this.#teardownSRedeciding = false;
-  }
-
-  /** N13: P's `openChange` focuses Q's `<input>` Trigger synchronously, on its open or its close. */
-  reentryChange(open: boolean): void {
-    this.groupRecord(`p:${open}`);
-
-    if (open === this.reentryFocusOnOpen()) {
-      this.reentryQ().nativeElement.focus();
-    }
-  }
-
-  readonly joinJournalText = (): string => JSON.stringify(this.joinJournal());
-
-  /** N13: like `groupRecord`, for the Tooltips whose open output destroys or closes them. */
-  joinRecord(kind: string): void {
-    const entry: JournalEntry = {
-      kind,
-      at: window.event?.timeStamp ?? performance.now(),
-      event: window.event?.type ?? "none",
-    };
-
-    this.joinJournal.update((entries) => [...entries, entry]);
-  }
-
-  mountJoinV(): void {
-    this.joinSlot().clear();
-    this.joinSlot().createEmbeddedView(this.joinV());
-  }
-
-  /** N13: V's open output destroys V's root synchronously. */
-  joinDestroy(open: boolean): void {
-    this.joinRecord(`v:${open}`);
-
-    if (open) {
-      this.joinSlot().clear();
-    }
-  }
-
-  /** N13: U's open output writes U closed again, through its model, in the same task. */
-  joinVeto(tooltip: OrigamiTooltip, open: boolean): void {
-    this.joinRecord(`u:${open}`);
-
-    if (open) {
-      tooltip.open.set(false);
-    }
   }
 
   /** An application decision that replaces the effective intent before any close is observed. */
@@ -1625,12 +1391,6 @@ export class TooltipFixture {
     if (this.lifeCancel()) {
       this.lifeCancel.set(false);
       event.preventDefault();
-    }
-
-    // Native callbacks may write the effective Options; this one closes before any reveal.
-    if (this.lifeCloseOnShow()) {
-      this.lifeCloseOnShow.set(false);
-      this.lifeOpen.set(false);
     }
   }
 

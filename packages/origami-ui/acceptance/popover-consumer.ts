@@ -45,12 +45,6 @@ export class ConsumerPopoverContent implements OrigamiPopoverContentOptions {
     <button type="button" data-testid="cancel-next-open" (click)="cancelNextOpen.set(true)">
       Cancel next native opening
     </button>
-    <button type="button" data-testid="reopen-during-hide" (click)="reopenDuringHide.set(true)">
-      Reopen from native hiding callback
-    </button>
-    <button type="button" data-testid="close-on-autofocus" (click)="closeOnAutofocus.set(true)">
-      Close from autofocus callback
-    </button>
 
     <div class="outer-scroll">
       <div class="inner-scroll">
@@ -247,8 +241,6 @@ export class PopoverConsumer {
   readonly liveValue = signal("initial");
   readonly openOutputs = signal(0);
   readonly cancelNextOpen = signal(false);
-  readonly reopenDuringHide = signal(false);
-  readonly closeOnAutofocus = signal(false);
   readonly autofocusCount = signal(0);
   readonly parentOpen = signal(false);
   readonly childOpen = signal(false);
@@ -264,23 +256,11 @@ export class PopoverConsumer {
     if (event.newState === "open" && this.cancelNextOpen()) {
       this.cancelNextOpen.set(false);
       event.preventDefault();
-
-      return;
-    }
-
-    if (event.newState === "closed" && this.reopenDuringHide()) {
-      this.reopenDuringHide.set(false);
-      this.open.set(true);
     }
   }
 
   autofocusReceived(): void {
     this.autofocusCount.update(this.increment);
-
-    if (this.closeOnAutofocus()) {
-      this.closeOnAutofocus.set(false);
-      this.open.set(false);
-    }
   }
 
   recordBranchOutput(owner: string, value: boolean): void {

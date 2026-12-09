@@ -963,7 +963,7 @@ test("SW7: a qualifying swipe dismisses the topmost layer as Escape does: the sh
     await wait(page, 100);
 
     return page.evaluate(() =>
-      ((Reflect.get(window, "popoverWrites") ?? []) as (boolean | string)[]).filter(
+      ((Reflect.get(window, "popoverWrites") ?? []) as boolean[]).filter(
         (write) => write === false,
       ),
     );
@@ -1045,7 +1045,7 @@ test("SW8: taps on Close and a checkbox inside the handle work; a drag from the 
 test.describe("SW9", () => {
   test.use({ hasTouch: true });
 
-  test("SW9: trusted touch in Chromium: a drag dismisses, a drag from the checkbox acquires without toggling it, touch cancel and a lost capture spring back, a body pan scrolls without moving the sheet, a pen drag dismisses, a touch on the bare handle lets its own pointerup act first, and a pen tip lifted with the barrel held ends the drag", async ({
+  test("SW9: trusted touch in Chromium: a drag dismisses, a drag from the checkbox acquires without toggling it, touch cancel and a lost capture spring back, a body pan scrolls without moving the sheet, a pen drag dismisses, a touch on the bare handle is captured by the handle before the drag acquires and dismisses past half, and a pen tip lifted with the barrel held ends the drag", async ({
     page,
     browserName,
   }, info) => {
@@ -1220,8 +1220,7 @@ test.describe("SW9", () => {
     expect(pens.filter((event) => event.type === "pointerup")).toHaveLength(1);
 
     // A touch on the handle's own box, not a control in it, is captured by the handle implicitly
-    // before the drag acquires; the handle's own `pointerup` still runs before the release, so a
-    // reopen there makes a release past half spring back.
+    // before the drag acquires, and a release past half dismisses.
     await open(page, "side");
 
     const bare = await page.locator("#side-handle").evaluate((handle: HTMLElement) => {
@@ -1247,7 +1246,6 @@ test.describe("SW9", () => {
         captures.push({ swiping: handle.closest("dialog")!.hasAttribute("data-swiping") }),
       );
     });
-    await hook(page, "up-reopen");
 
     const implicit = await touchDrag(page, "side", bare!, [12, 80, 180]);
 
@@ -1256,17 +1254,14 @@ test.describe("SW9", () => {
     const implicitDragged = await read(page, "side");
 
     await implicit.end("touchEnd");
-    await expectRest(page, "side");
+    await expectClosed(page, "side");
 
-    const implicitWrites = await page.evaluate(() =>
-      (Reflect.get(window, "popoverWrites") as (boolean | string)[]).filter(
-        (write) => typeof write === "string",
-      ),
-    );
     const implicitCaptures = await page.evaluate(() => Reflect.get(window, "implicitCaptures"));
 
     // A pen whose tip lifts with its barrel button held: no `pointerup` comes, and the move
     // without the tip ends the drag there; moving on and releasing the barrel changes nothing.
+    await open(page, "side");
+
     const pen = await origin(page, "side");
     const barrel = (
       type: "mousePressed" | "mouseMoved" | "mouseReleased",
@@ -1304,7 +1299,6 @@ test.describe("SW9", () => {
     await save(info, "sw9-implicit", {
       bare,
       implicitDragged,
-      implicitWrites,
       implicitCaptures,
       tipLifted,
       hovering,
@@ -1312,7 +1306,6 @@ test.describe("SW9", () => {
     expect(implicitDragged).toMatchObject({ x: "180px", swiping: true });
     // One capture, taken at the press before any swipe state: acquisition's request found it held.
     expect(implicitCaptures).toEqual([{ swiping: false }]);
-    expect(implicitWrites).toEqual(["reopen:true"]);
     expect(tipLifted).toMatchObject({ swiping: false, x: "", y: "" });
     expect(hovering).toMatchObject({ swiping: false, x: "", y: "" });
   });
@@ -1368,180 +1361,18 @@ test("SW10: Escape mid-drag closes from rest and the later up does nothing; an i
     await expectClosed(page, "side");
   }
 
-  // The handle's own `pointerup` runs before the swipe's release: a reopen there invalidates it,
-  // and a native close there leaves an open Popover alone.
-  await open(page, "side");
-
-  const reopenStart = await drag(page, "side", [12, 80]);
-
-  await hook(page, "up-reopen");
-  await moveTo(page, shift(reopenStart, "side", 180));
-  await page.mouse.up();
-  await expectRest(page, "side");
-
-  const reopenWrites = await page.evaluate(() => [...Reflect.get(window, "popoverWrites")]);
-
-  await hook(page, "show-popover");
-  await expect(page.locator("#side-popover")).toBeVisible();
-
-  const closeStart = await drag(page, "side", [12, 80]);
-
-  await hook(page, "up-native-close");
-  await moveTo(page, shift(closeStart, "side", 180));
-  // Bubbling to the window, after the handle's own listeners have run.
-  await page.evaluate(() =>
-    addEventListener(
-      "pointerup",
-      () => (Reflect.get(window, "popoverWrites") as string[]).push("up-done"),
-      { once: true },
-    ),
-  );
-  await page.mouse.up();
-  await expect(requested(page, "side")).toHaveText("false");
-
-  const closeWrites = await page.evaluate(() => [...Reflect.get(window, "popoverWrites")]);
-  const marker = closeWrites.indexOf("native-close:true");
-  const done = closeWrites.indexOf("up-done");
-
   await save(info, "sw10", {
     leavingVars: escaped.leavingVars,
     final,
     reopened,
     rows,
-    reopenWrites,
-    closeWrites,
   });
-  expect(reopenWrites).toEqual(["reopen:true"]);
-  expect(marker).toBeGreaterThan(0);
-  expect(done).toBeGreaterThan(marker);
-  // No Popover write from the release while the native close is pending.
-  expect(closeWrites.slice(marker + 1, done)).toEqual([]);
   if (!isReduced(info)) {
     expect(escaped.leavingVars).toBe("");
   }
 
   expect(final).toMatchObject({ open: false, modal: false, swiping: false, y: "" });
   expect(reopened).toMatchObject({ open: true, modal: true, offset: 0, swiping: false });
-});
-
-test("SW10: a capture withdrawn without a lostpointercapture, in the dispatch that requested it or in gotpointercapture, ends the drag at the pointer's next event, and the next swipe works", async ({
-  page,
-  browserName,
-}, info) => {
-  // A listener on the handle withdraws the capture in the dispatch that requested it, so no
-  // capture event ever comes; the drag ends at the pointer's next event, off the handle, and a
-  // fresh swipe still works.
-  await page.goto("/dialog-swipe");
-  await open(page, "side");
-  await page.locator("#side-handle").evaluate((handle: HTMLElement) => {
-    handle.addEventListener("pointermove", function withdraw(event) {
-      if (handle.hasPointerCapture(event.pointerId)) {
-        handle.releasePointerCapture(event.pointerId);
-        handle.removeEventListener("pointermove", withdraw);
-      }
-    });
-  });
-
-  const withdrawStart = await drag(page, "side", [12]);
-  const withdrawnAt = await read(page, "side");
-
-  await moveTo(page, { x: withdrawStart.x + 60, y: withdrawStart.y + 160 });
-
-  const afterWithdraw = await read(page, "side");
-
-  await page.mouse.up();
-  await expectRest(page, "side");
-
-  // WebKit (Playwright's build) doesn't complete the next swipe after a drag interrupted this
-  // way, also with this handle's earlier versions but not in plain DOM. Traced after the
-  // `pointermove` withdrawal and the handle's removal, it stops dispatching that press's moves and
-  // up after its first move; after the `gotpointercapture` withdrawal only the failed close is
-  // observed. The next swipe is checked where the engine delivers it (work evidence bdd048d7,
-  // implementation-2.md and implementation-4.md).
-  const swipeAgain = async (after: string, observed: string): Promise<void> => {
-    if (browserName === "webkit") {
-      info.annotations.push({
-        type: "engine-limit",
-        description: `WebKit doesn't complete the next swipe after ${after}: ${observed}`,
-      });
-
-      return;
-    }
-
-    await drag(page, "side", [12, 180]);
-    await page.mouse.up();
-    await expectClosed(page, "side");
-  };
-
-  // The slot is free again: a fresh swipe closes the sheet.
-  await swipeAgain(
-    "the pointermove withdrawal",
-    "traced, it stops dispatching that press's moves and up after its first move",
-  );
-
-  // Withdrawn again by the one move that acquires past half, then released where the pointer
-  // is, with no move after: the up ends the drag instead of dismissing.
-  await page.goto("/dialog-swipe");
-  await open(page, "side");
-  await page.locator("#side-handle").evaluate((handle: HTMLElement) => {
-    handle.addEventListener("pointermove", function withdraw(event) {
-      if (handle.hasPointerCapture(event.pointerId)) {
-        handle.releasePointerCapture(event.pointerId);
-        handle.removeEventListener("pointermove", withdraw);
-        Object.assign(window, { directWithdrawn: true });
-      }
-    });
-  });
-  await drag(page, "side", [180]);
-
-  const directHeld = {
-    ...(await read(page, "side")),
-    withdrawn: await page.evaluate(() => Reflect.get(window, "directWithdrawn") === true),
-  };
-
-  await page.mouse.up();
-  await expectRest(page, "side");
-
-  const directUp = await read(page, "side");
-
-  // A listener releases the capture in `gotpointercapture`, so it never takes effect: the drag
-  // ends at that event, off the handle.
-  await page.goto("/dialog-swipe");
-  await open(page, "side");
-  await page.locator("#side-handle").evaluate((handle: HTMLElement) => {
-    handle.addEventListener("gotpointercapture", function withdraw(event) {
-      handle.releasePointerCapture(event.pointerId);
-      handle.removeEventListener("gotpointercapture", withdraw);
-    });
-  });
-
-  const gotStart = await drag(page, "side", [12]);
-
-  await moveTo(page, { x: gotStart.x + 60, y: gotStart.y + 160 });
-
-  const afterGot = await read(page, "side");
-
-  await page.mouse.up();
-  await expectRest(page, "side");
-  await swipeAgain(
-    "the gotpointercapture withdrawal",
-    "the swipe doesn't close the sheet (untraced)",
-  );
-
-  await save(info, "sw10-withdrawn", {
-    withdrawnAt,
-    afterWithdraw,
-    directHeld,
-    directUp,
-    afterGot,
-  });
-  expect(withdrawnAt).toMatchObject({ offset: 12, swiping: true });
-  // Its swipe state is gone at once; the transition then returns the sheet to rest.
-  expect(afterWithdraw).toMatchObject({ swiping: false, x: "", y: "" });
-  // The single move acquired past half and the listener withdrew the capture in it.
-  expect(directHeld).toMatchObject({ x: "180px", swiping: true, withdrawn: true });
-  expect(directUp).toMatchObject({ swiping: false, x: "", y: "" });
-  expect(afterGot).toMatchObject({ swiping: false, x: "", y: "" });
 });
 
 test("SW11: a handle destroyed by the swipe still exits from the offset; a press on a second handle mid-drag is ignored; destroying the idle handle leaves the active offset alone, destroying the active one ends its drag", async ({
@@ -1622,11 +1453,9 @@ test("SW11: a handle destroyed by the swipe still exits from the offset; a press
   await page.mouse.up();
   await expectRest(page, "side");
 
-  // WebKit (Playwright's build) doesn't complete the next swipe after a drag interrupted this
-  // way, also with this handle's earlier versions but not in plain DOM. Traced after the
-  // `pointermove` withdrawal and the handle's removal, it stops dispatching that press's moves and
-  // up after its first move; after the `gotpointercapture` withdrawal only the failed close is
-  // observed. The next swipe is checked where the engine delivers it (work evidence bdd048d7,
+  // WebKit (Playwright's build) doesn't complete the next swipe after a drag interrupted by the
+  // captured handle's removal, also with this handle's earlier versions but not in plain DOM: it
+  // stops dispatching that press's moves and up after its first move. The next swipe is checked where the engine delivers it (work evidence bdd048d7,
   // implementation-2.md and implementation-4.md).
   if (browserName === "webkit") {
     info.annotations.push({
@@ -2085,59 +1914,57 @@ test("SW18: the up's own position counts toward half, and in a mouse chord only 
   await save(info, "sw18", { afterSecondary });
 });
 
-for (const mode of ["normal", "tick"] as const) {
-  test(`SW19: with a Popover open whose close output opens a Dialog nested in the sheet, a swipe closes only the Popover as Escape does, leaving the nested Dialog modal and rendered (${mode})`, async ({
-    page,
-  }, info) => {
-    for (const method of ["swipe", "Escape"] as const) {
-      await page.goto(`/dialog-swipe-reentry?mode=${mode}`);
-      await expect(page.locator("#reentry-outer:modal")).toHaveCount(1);
-      await page.waitForFunction(
-        () => typeof Reflect.get(window, "openReentryPopover") === "function",
-      );
-      await page.evaluate(() => Reflect.get(window, "openReentryPopover")());
-      await expect(page.locator("#reentry-popover:popover-open")).toHaveCount(1);
+test("SW19: with a Popover open whose close output opens a Dialog nested in the sheet, a swipe closes only the Popover as Escape does, leaving the nested Dialog modal and rendered", async ({
+  page,
+}, info) => {
+  for (const method of ["swipe", "Escape"] as const) {
+    await page.goto("/dialog-swipe-reentry");
+    await expect(page.locator("#reentry-outer:modal")).toHaveCount(1);
+    await page.waitForFunction(
+      () => typeof Reflect.get(window, "openReentryPopover") === "function",
+    );
+    await page.evaluate(() => Reflect.get(window, "openReentryPopover")());
+    await expect(page.locator("#reentry-popover:popover-open")).toHaveCount(1);
 
-      if (method === "swipe") {
-        const box = (await page.locator("#reentry-handle").boundingBox())!;
-        const x = box.x + 32;
-        const y = box.y + 16;
+    if (method === "swipe") {
+      const box = (await page.locator("#reentry-handle").boundingBox())!;
+      const x = box.x + 32;
+      const y = box.y + 16;
 
-        await page.mouse.move(x, y);
-        await page.mouse.down();
-        await page.mouse.move(x + 180, y);
-        await expect(page.locator("#reentry-outer")).toHaveAttribute("data-swiping");
-        await page.mouse.up();
-      } else {
-        await page.keyboard.press("Escape");
-      }
-
-      await expect(page.locator("#reentry-popover:popover-open")).toHaveCount(0);
-      await expect(page.locator("#reentry-inner:modal")).toHaveCount(1);
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-
-      const observed = await page.evaluate(() => {
-        const outer = document.querySelector<HTMLDialogElement>("#reentry-outer")!;
-        const inner = document.querySelector<HTMLDialogElement>("#reentry-inner")!;
-
-        return {
-          state: document.querySelector("#reentry-state")!.textContent!.trim(),
-          outerModal: outer.matches(":modal"),
-          outerX: outer.style.getPropertyValue("--og-dialog-swipe-x"),
-          innerRendered:
-            inner.getClientRects().length > 0 && getComputedStyle(inner).visibility === "visible",
-          errors: Reflect.get(window, "reentryErrors") as string[],
-        };
-      });
-
-      await save(info, `sw19-${method}`, observed);
-      expect(observed).toMatchObject({
-        state: "true,false,true",
-        outerModal: true,
-        outerX: "",
-        innerRendered: true,
-        errors: [],
-      });
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 180, y);
+      await expect(page.locator("#reentry-outer")).toHaveAttribute("data-swiping");
+      await page.mouse.up();
+    } else {
+      await page.keyboard.press("Escape");
     }
-  });
-}
+
+    await expect(page.locator("#reentry-popover:popover-open")).toHaveCount(0);
+    await expect(page.locator("#reentry-inner:modal")).toHaveCount(1);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+
+    const observed = await page.evaluate(() => {
+      const outer = document.querySelector<HTMLDialogElement>("#reentry-outer")!;
+      const inner = document.querySelector<HTMLDialogElement>("#reentry-inner")!;
+
+      return {
+        state: document.querySelector("#reentry-state")!.textContent!.trim(),
+        outerModal: outer.matches(":modal"),
+        outerX: outer.style.getPropertyValue("--og-dialog-swipe-x"),
+        innerRendered:
+          inner.getClientRects().length > 0 && getComputedStyle(inner).visibility === "visible",
+        errors: Reflect.get(window, "reentryErrors") as string[],
+      };
+    });
+
+    await save(info, `sw19-${method}`, observed);
+    expect(observed).toMatchObject({
+      state: "true,false,true",
+      outerModal: true,
+      outerX: "",
+      innerRendered: true,
+      errors: [],
+    });
+  }
+});

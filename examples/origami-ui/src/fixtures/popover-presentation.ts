@@ -11,7 +11,6 @@ import {
   input,
   signal,
 } from "@angular/core";
-import type { WritableSignal } from "@angular/core";
 import {
   OrigamiPopover,
   OrigamiPopoverOptions,
@@ -26,7 +25,7 @@ import {
 } from "@loozo/origami-ui/popover";
 import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
 
-/** Consumer-authored style and callback controls for one client-mounted Popover. */
+/** Consumer-authored styles and read-only native callback observations for one client-mounted Popover. */
 @Service({ autoProvided: false })
 export class PresentationSettings {
   readonly open = signal(false);
@@ -38,22 +37,12 @@ export class PresentationSettings {
   readonly anchorMounted = signal(true);
   readonly opacity = signal("0.8");
   readonly pointerEvents = signal<string | null>(null);
-  readonly closeOnFocus = signal(false);
   readonly cancelOpening = signal(false);
   readonly scriptEntrance = signal(false);
-  readonly opacityOnShow = signal<string | null>(null);
-  readonly opacityOnFocus = signal<string | null>(null);
-  readonly sameSuppressionOnShow = signal(false);
-  readonly sameSuppressionOnFocus = signal(false);
-  readonly domOnlyOnShow = signal(false);
-  readonly domOnlyOnFocus = signal(false);
-  readonly cleanupCapture = signal("");
   readonly showCapture = signal("");
   readonly focusCapture = signal("");
   readonly shows = signal(0);
   readonly hides = signal(0);
-  readonly focuses = signal(0);
-  readonly synchronous = signal("none");
   readonly live = signal("initial");
 }
 
@@ -68,16 +57,6 @@ function captureCallbackStyles(content: HTMLElement, event: Event, settings: Pre
     trusted: event.isTrusted,
     native: content.matches(":popover-open"),
   });
-}
-
-function inlineStyles(content: HTMLElement) {
-  return {
-    opacity: content.style.getPropertyValue("opacity"),
-    opacityPriority: content.style.getPropertyPriority("opacity"),
-    pointer: content.style.getPropertyValue("pointer-events"),
-    pointerPriority: content.style.getPropertyPriority("pointer-events"),
-    native: content.matches(":popover-open"),
-  };
 }
 
 @Directive({
@@ -109,8 +88,6 @@ export class PresentationRoot {
 
     this.settings.shows.update((value) => value + 1);
     this.settings.showCapture.set(captureCallbackStyles(content, event, this.settings));
-    this.#author(content, this.settings.opacityOnShow, this.settings.sameSuppressionOnShow);
-    this.#authorDomOnly(content, this.settings.domOnlyOnShow);
 
     if (this.settings.scriptEntrance()) {
       this.settings.scriptEntrance.set(false);
@@ -139,57 +116,7 @@ export class PresentationRoot {
       throw new Error("Expected the authored Content ancestor");
     }
 
-    this.settings.focuses.update((value) => value + 1);
     this.settings.focusCapture.set(captureCallbackStyles(content, event, this.settings));
-    this.#author(content, this.settings.opacityOnFocus, this.settings.sameSuppressionOnFocus);
-    this.#authorDomOnly(content, this.settings.domOnlyOnFocus);
-
-    if (this.settings.closeOnFocus()) {
-      this.settings.closeOnFocus.set(false);
-      this.settings.open.set(false);
-      this.settings.synchronous.set(`focus-close:${this.state.open()}`);
-    }
-  }
-
-  /** Consumer writes inside a native callback, both directly and through its bindings. */
-  #author(
-    content: HTMLElement,
-    opacity: WritableSignal<string | null>,
-    sameSuppression: WritableSignal<boolean>,
-  ): void {
-    const value = opacity();
-
-    if (value !== null) {
-      opacity.set(null);
-      content.style.setProperty("opacity", value, "important");
-      content.style.setProperty("pointer-events", "auto");
-      this.settings.opacity.set(`${value} !important`);
-    }
-
-    if (sameSuppression()) {
-      sameSuppression.set(false);
-      content.style.setProperty("opacity", "0", "important");
-      content.style.setProperty("pointer-events", "none", "important");
-      this.settings.opacity.set("0 !important");
-      this.settings.pointerEvents.set("none !important");
-    }
-  }
-
-  /**
-   * Consumer writes inside a native callback with no binding or signal update, so no later
-   * Angular binding write can repair them. The microtask runs after the native call returned.
-   */
-  #authorDomOnly(content: HTMLElement, armed: WritableSignal<boolean>): void {
-    if (!armed()) {
-      return;
-    }
-
-    armed.set(false);
-    content.style.setProperty("opacity", "0.3");
-    content.style.setProperty("pointer-events", "auto");
-    queueMicrotask(() => {
-      this.settings.cleanupCapture.set(JSON.stringify(inlineStyles(content)));
-    });
   }
 }
 
@@ -220,18 +147,9 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
         <output data-testid="presentation-intent">{{ root.state.open() }}</output>
         <output data-testid="presentation-shows">{{ root.settings.shows() }}</output>
         <output data-testid="presentation-hides">{{ root.settings.hides() }}</output>
-        <output data-testid="presentation-focuses">{{ root.settings.focuses() }}</output>
-        <output data-testid="presentation-sync">{{ root.settings.synchronous() }}</output>
         <output data-testid="presentation-unused">{{ unused() }}</output>
         <output data-testid="presentation-show-capture">{{ root.settings.showCapture() }}</output>
         <output data-testid="presentation-focus-capture">{{ root.settings.focusCapture() }}</output>
-        <output data-testid="presentation-bound-opacity">{{ root.settings.opacity() }}</output>
-        <output data-testid="presentation-bound-pointer">{{
-          root.settings.pointerEvents()
-        }}</output>
-        <output data-testid="presentation-cleanup-capture">{{
-          root.settings.cleanupCapture()
-        }}</output>
       </div>
       <div class="controls">
         <button
@@ -254,13 +172,6 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
           (click)="root.settings.anchorMounted.set(true)"
         >
           Restore Anchor
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-focus-close"
-          (click)="root.settings.closeOnFocus.set(true)"
-        >
-          Close during autofocus
         </button>
         <button
           type="button"
@@ -292,20 +203,6 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
         </button>
         <button
           type="button"
-          data-testid="presentation-arm-show-opacity"
-          (click)="root.settings.opacityOnShow.set('0.65')"
-        >
-          Important opacity in beforetoggle
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-focus-opacity"
-          (click)="root.settings.opacityOnFocus.set('0.45')"
-        >
-          Important opacity in autofocus
-        </button>
-        <button
-          type="button"
           data-testid="presentation-collision-baseline"
           (click)="
             root.settings.opacity.set('0.8 !important');
@@ -313,34 +210,6 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
           "
         >
           Important baseline
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-show-suppression"
-          (click)="root.settings.sameSuppressionOnShow.set(true)"
-        >
-          Exact suppression values in beforetoggle
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-focus-suppression"
-          (click)="root.settings.sameSuppressionOnFocus.set(true)"
-        >
-          Exact suppression values in autofocus
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-show-dom-only"
-          (click)="root.settings.domOnlyOnShow.set(true)"
-        >
-          DOM-only styles in beforetoggle
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-focus-dom-only"
-          (click)="root.settings.domOnlyOnFocus.set(true)"
-        >
-          DOM-only styles in autofocus
         </button>
         <button type="button" data-testid="presentation-arm-axes" (click)="armAxesChanges()">
           Change Anchor axes before reveal
@@ -358,15 +227,6 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
           (click)="placeThenSettle(root.settings, 'block-end', 'start', 8)"
         >
           Default placement, then settle after the position READ
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-next-style"
-          (click)="
-            root.settings.opacity.set('0.35 !important'); root.settings.pointerEvents.set('auto')
-          "
-        >
-          Next consumer style
         </button>
       </div>
       <div class="outer" data-testid="presentation-outer">

@@ -19,7 +19,7 @@ import {
   OrigamiPopoverContent,
 } from "@loozo/origami-ui/popover";
 
-type PointerMode = "plain" | "target-drag" | "window-drag" | "destroy-up" | "veto-up";
+type PointerMode = "plain" | "target-drag" | "window-drag" | "veto-up";
 
 @Service({ autoProvided: false })
 class LatePointerPolicy {
@@ -44,7 +44,7 @@ export class LatePointerRootPolicy {
   readonly dismissible = inject(LatePointerPolicy).dismissible;
 }
 
-/** Bootstrapped as its own Angular application so destroying it is an application lifetime. */
+/** Bootstrapped as its own Angular application; each mount replaces the previous one. */
 @Component({
   selector: "acceptance-late-pointer-owner",
   imports: [
@@ -59,9 +59,7 @@ export class LatePointerRootPolicy {
         Scope Trigger
       </button>
       <section ogPopoverContent side="inline-start" [gap]="8" data-testid="late-pointer-content">
-        <button type="button" data-testid="late-pointer-live" (click)="live.update(increment)">
-          Live {{ live() }}
-        </button>
+        Scope Content
       </section>
       <output data-testid="late-pointer-intent">{{ open() }}</output>
       <output data-testid="late-pointer-outputs">{{ json() }}</output>
@@ -81,8 +79,6 @@ export class LatePointerOwner {
   readonly policy = viewChild.required(LatePointerRootPolicy);
   readonly outputs = signal<boolean[]>([]);
   readonly json = computed(() => JSON.stringify(this.outputs()));
-  readonly live = signal(0);
-  readonly increment = (value: number): number => value + 1;
 
   output(value: boolean): void {
     this.outputs.update((values) => [...values, value]);
@@ -91,8 +87,8 @@ export class LatePointerOwner {
 
 /**
  * Passive document-capture and window-bubble journals around genuine driver input. The
- * window-bubble consumer runs after every earlier listener: it prevents a native drag, vetoes
- * dismissal, or destroys the owning application at the end of the pointer dispatch.
+ * window-bubble consumer runs after every earlier listener: it prevents a native drag or vetoes
+ * dismissal at the end of the pointer dispatch.
  */
 @Component({
   selector: "acceptance-late-pointer",
@@ -111,9 +107,6 @@ export class LatePointerOwner {
       (click)="mount('window-drag')"
     >
       Window prevents drag
-    </button>
-    <button type="button" data-testid="late-pointer-mount-destroy-up" (click)="mount('destroy-up')">
-      Destroy app during UP
     </button>
     <button type="button" data-testid="late-pointer-mount-veto-up" (click)="mount('veto-up')">
       Policy change during UP
@@ -206,32 +199,6 @@ export class LatePointer {
       if (event.type === "pointerup" && event.target.dataset["testid"] === "late-pointer-outside") {
         if (this.#mode === "veto-up") {
           this.#owner?.instance.policy().dismissible.set(false);
-        } else if (this.#mode === "destroy-up") {
-          const old = this.#owner;
-
-          this.#application?.destroy();
-          this.#application = null;
-          this.#owner = null;
-          this.entries.update((entries) => [
-            ...entries,
-            {
-              stage: "app-destroyed",
-              open: old?.instance.open(),
-              outputs: old?.instance.outputs(),
-            },
-          ]);
-          // Reread the destroyed owner after its queued pointer decision would have run.
-          setTimeout(() => {
-            this.entries.update((entries) => [
-              ...entries,
-              {
-                stage: "app-destroyed-after-task",
-                open: old?.instance.open(),
-                outputs: old?.instance.outputs(),
-              },
-            ]);
-          }, 0);
-          void this.mount("plain");
         }
       }
 

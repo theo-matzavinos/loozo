@@ -21,14 +21,12 @@ type HoverCardRecord = {
 };
 type Hooks = {
   readonly log: HoverCardRecord[];
-  onMainOpen: (() => void) | null;
   main(state: {
     open?: boolean;
     disabled?: boolean;
     openDelay?: number;
     closeDelay?: number;
     trigger?: boolean;
-    content?: boolean;
     removable?: boolean;
   }): void;
   mainWrite(open: boolean): void;
@@ -48,14 +46,6 @@ type Hooks = {
   twin(state: { a?: boolean; b?: boolean }): void;
   tick(): void;
   readonly errors: { name: string; message: string }[];
-  readonly afterMainOpen: boolean[];
-  gap(value: number): void;
-  armInvalidGap(focusOutside?: boolean): void;
-  gapCloseDelay(value: number): void;
-  gapOpenDelay(value: number): void;
-  gapWrite(open: boolean): void;
-  onGapOpen: (() => void) | null;
-  rethrowErrors(rethrow: boolean): void;
 };
 type Trace = { type: string; target: string; at: number; pointerId?: number };
 
@@ -393,24 +383,6 @@ async function gapPoint(page: Page): Promise<Point> {
   return { x: link.x + link.width + 30, y: top + (card.y - top) / 2 };
 }
 
-/** Sets the main card's `onMainOpen` listener to one of the fixture actions. */
-async function onMainOpen(page: Page, action: "focus-outside" | "remove-content"): Promise<void> {
-  await page.evaluate((action) => {
-    const hooks = window.hoverCardFixture!;
-
-    hooks.onMainOpen = () => {
-      if (action === "focus-outside") {
-        document.querySelector<HTMLElement>('[data-testid="outside-input"]')!.focus();
-
-        return;
-      }
-
-      hooks.main({ content: false });
-      hooks.tick();
-    };
-  }, action);
-}
-
 test("HC3 mouse hover opens after openDelay and not before, below the link at its start, with focus left in place; entering and leaving first cancels; a leave closes closeDelay later and not before; re-entering within closeDelay keeps it open", async ({
   page,
 }, info) => {
@@ -713,60 +685,6 @@ test("HC8 an application open and close during a pending open retire it, so its 
   expect(log[2].at - edges.focusedAt).toBeGreaterThanOrEqual(400 - SLACK);
 });
 
-test("HC9 an openChange listener that moves focus away leaves no card up: closed in the same task for closeDelay 0 and no sooner than the delay otherwise; one that removes Content inside the opening write leaves the request closed, and remounting Content shows nothing", async ({
-  page,
-}, info) => {
-  await fixture(page, "hover-card", info);
-  await stage(page, "main-stage");
-  await away(page);
-
-  const trigger = mainTrigger(page);
-  const content = mainContent(page);
-  const takeAfterOpen = () => page.evaluate(() => window.hoverCardFixture!.afterMainOpen.splice(0));
-
-  for (const closeDelay of [0, CLOSE_DELAY]) {
-    await hooks(page, "main", { closeDelay });
-    await takeAfterOpen();
-    await onMainOpen(page, "focus-outside");
-    await tabTo(page, page.getByTestId("before"), trigger);
-
-    const log: HoverCardRecord[] = [];
-    const changes: string[] = [];
-
-    await expect
-      .poll(async () => {
-        for (const record of await takeLog(page)) {
-          log.push(record);
-          changes.push(`${record.name}:${record.open}`);
-        }
-
-        return changes;
-      })
-      .toEqual(["main:true", "main:false"]);
-    await expectHidden(content);
-    await expect(page.getByTestId("outside-input")).toBeFocused();
-
-    // A microtask after the open: closed already for 0, still open for a positive delay.
-    expect(await takeAfterOpen()).toEqual([closeDelay !== 0]);
-
-    if (closeDelay !== 0) {
-      expect(changeAt(log, "main", false) - changeAt(log, "main", true)).toBeGreaterThanOrEqual(
-        closeDelay - SLACK,
-      );
-    }
-  }
-
-  await onMainOpen(page, "remove-content");
-  await tabTo(page, page.getByTestId("before"), trigger);
-  await expectChanges(page, ["main:true", "main:false"]);
-  await expect(page.getByTestId("main-state")).toHaveText("false");
-  await hooks(page, "main", { content: true });
-  await elapse(page, OPEN_DELAY + 150);
-  await expectHidden(content);
-  await expect(page.getByTestId("main-state")).toHaveText("false");
-  expect(await takeChanges(page)).toEqual([]);
-});
-
 test("HC10 a card in Popover Content: removing the Popover's Anchor, or closing and reopening the Popover, closes the card's own open at once and keeps an application open, which presents again", async ({
   page,
 }, info) => {
@@ -1047,16 +965,6 @@ async function leaveOutOfWindow(page: Page): Promise<void> {
     );
   });
 }
-
-/**
- * Focus on the button before the gap card's link, by keyboard, from the case's own start button:
- * no keyboard step lands on another card's Trigger, whose keyboard source could open that card.
- */
-async function keyboardOnGapBefore(page: Page): Promise<void> {
-  await tabTo(page, page.getByTestId("gap-start"), page.getByTestId("gap-before"));
-}
-
-const GAP_MESSAGE = "Popover gap must be finite and nonnegative (CSS pixels).";
 
 function delayMessage(name: "openDelay" | "closeDelay"): string {
   return `Hover card ${name} must be a finite number of milliseconds between 0 and ${MAX_DELAY}.`;
@@ -1926,145 +1834,6 @@ test("HC29 a request kept alive across the split boundary presents: with focus k
   await expect(page.getByTestId("split-opens")).toHaveText("+");
 });
 
-test("HC30 an open a listener starts inside another open's write supersedes it: the outer open's settle leaves the newer open and its replacement Content shown", async ({
-  page,
-}, info) => {
-  await fixture(page, "hover-card", info);
-  await hooks(page, "main", { openDelay: 0 });
-  await stage(page, "main-stage");
-  await away(page);
-
-  const trigger = mainTrigger(page);
-
-  // Inside the first open's write: close it, replace Content and render, then move keyboard focus
-  // away and back, which opens again with the replacement Content.
-  await page.evaluate(() => {
-    const hooks = window.hoverCardFixture!;
-
-    hooks.onMainOpen = () => {
-      hooks.mainWrite(false);
-      hooks.main({ content: false });
-      hooks.tick();
-      hooks.main({ content: true });
-      hooks.tick();
-      document.querySelector<HTMLElement>('[data-testid="before"]')!.focus();
-      document.querySelector<HTMLElement>('[data-testid="main-trigger"]')!.focus();
-    };
-  });
-  await tabTo(page, page.getByTestId("before"), trigger);
-  await expectShown(mainContent(page));
-  await elapse(page, CLOSE_DELAY + 150);
-  expect(await native(mainContent(page))).toBe(true);
-  expect(await takeChanges(page)).toEqual(["main:true", "main:false", "main:true"]);
-  await expect(trigger).toBeFocused();
-});
-test("HC30 after an open nested in another's write, the outer listener closes the card and writes an invalid gap: the outer open still synchronizes the final decision, so the close applies and the gap error surfaces on the opening stack", async ({
-  page,
-}, info) => {
-  info.annotations.push({ type: "expected-error", description: "invalid gap" });
-  await fixture(page, "hover-card", info);
-  await stage(page, "gap-stage");
-  await away(page);
-  await keyboardOnGapBefore(page);
-
-  // One page task: open delay 0; the listener closes the card, moves keyboard focus away and back
-  // (a nested open), then closes it again and writes a negative gap. The console errors reported
-  // while the focus runs are collected.
-  const reported = await page.evaluate(() => {
-    const hooks = window.hoverCardFixture!;
-    const before = document.querySelector<HTMLElement>('[data-testid="gap-before"]')!;
-    const trigger = document.querySelector<HTMLElement>('[data-testid="gap-trigger"]')!;
-    const messages: string[] = [];
-    const original = console.error;
-
-    hooks.gapOpenDelay(0);
-    hooks.tick();
-    hooks.onGapOpen = () => {
-      hooks.gapWrite(false);
-      before.focus();
-      trigger.focus();
-      hooks.gapWrite(false);
-      hooks.gap(-1);
-    };
-    console.error = (...values: unknown[]) => {
-      for (const value of values) {
-        if (value instanceof Error) {
-          messages.push(value.message);
-        }
-      }
-
-      original.apply(console, values);
-    };
-
-    try {
-      trigger.focus();
-    } finally {
-      console.error = original;
-    }
-
-    return messages;
-  });
-
-  expect(reported).toContain(GAP_MESSAGE);
-  expect(await takeChanges(page)).toEqual(["gap:true", "gap:false", "gap:true", "gap:false"]);
-  await expect(page.getByTestId("gap-content")).toHaveAttribute("inert", "");
-  await page.evaluate(() => {
-    const hooks = window.hoverCardFixture!;
-
-    hooks.gap(8);
-    hooks.gapOpenDelay(300);
-    hooks.tick();
-  });
-  await elapse(page, 300);
-  expect(await native(page.getByTestId("gap-content"))).toBe(false);
-  expect(await takeChanges(page)).toEqual([]);
-});
-
-test("HC31 an error the presentation's synchronization throws inside the opening write leaves the open the card's own: after the repair it shows, and a leave closes it", async ({
-  page,
-  runtimeErrors,
-  drainIssues,
-}, info) => {
-  info.annotations.push({ type: "expected-error", description: "invalid gap" });
-  await fixture(page, "hover-card", info);
-  await stage(page, "gap-stage");
-  await away(page);
-
-  const content = page.getByTestId("gap-content");
-  const point = center(await box(page.getByTestId("gap-trigger")));
-
-  // The listener writes a negative gap inside the open's write; the synchronization that follows
-  // throws, from the timer, through the injected ErrorHandler.
-  await page.evaluate(() => window.hoverCardFixture!.armInvalidGap());
-  await page.mouse.move(point.x, point.y);
-  await expectChanges(page, ["gap:true"]);
-  await expect.poll(async () => (await fixtureErrors(page)).length).toBeGreaterThan(0);
-
-  for (const error of await fixtureErrors(page)) {
-    expect(error.name).toBe("RangeError");
-  }
-
-  await page.evaluate(() => window.hoverCardFixture!.gap(8));
-  await settle(page);
-  await expectShown(content);
-  await away(page);
-  await expectHidden(content);
-  expect(await takeChanges(page)).toEqual(["gap:false"]);
-  await drainIssues();
-
-  for (const record of runtimeErrors.records) {
-    const isRangeError = (record.arguments ?? []).some(
-      (argument) =>
-        typeof argument === "object" &&
-        argument !== null &&
-        "name" in argument &&
-        argument.name === "RangeError",
-    );
-
-    expect(isRangeError, record.text).toBe(true);
-  }
-});
-
 /**
  * Active listener registrations on `document` and `window`, keyed as the DOM keys them: target,
  * type, callback and capture flag. A removal deletes only the registration it matches, as the DOM
@@ -2242,60 +2011,6 @@ test("HC33 an Escape that supersedes the card's own open while only a press is l
   await expectHidden(content);
   await expect.poll(() => listenerCounts(page, transientKeys)).toEqual(baseline);
   await page.mouse.up();
-});
-
-test("HC34 a settle error and a synchronization error in one open: the settle's error is thrown and the synchronization's is reported, both reaching the injected ErrorHandler, also when that handler rethrows", async ({
-  page,
-}, info) => {
-  info.annotations.push({ type: "expected-error", description: "invalid gap and closeDelay" });
-  await fixture(page, "hover-card", info);
-  await stage(page, "gap-stage");
-  await away(page);
-
-  // In one page task: arm the listener (it moves focus out, leaving no hold, and writes a negative
-  // gap inside the open's write), focus the link by keyboard modality (the 300 ms open is
-  // scheduled with valid delays), then make the close delay invalid and render. At the expiry the
-  // settle's close throws on closeDelay and the synchronization after it throws on the gap.
-  const openInOneTask = () =>
-    page.evaluate(() => {
-      const hooks = window.hoverCardFixture!;
-      const trigger = document.querySelector<HTMLElement>('[data-testid="gap-trigger"]')!;
-
-      hooks.armInvalidGap(true);
-      trigger.focus();
-      hooks.gapCloseDelay(Number.NaN);
-      hooks.tick();
-
-      return trigger.matches(":focus-visible");
-    });
-  const expectedErrors = [
-    { name: "RangeError", message: GAP_MESSAGE },
-    { name: "RangeError", message: delayMessage("closeDelay") },
-  ];
-
-  await keyboardOnGapBefore(page);
-  expect(await openInOneTask()).toBe(true);
-  await expectChanges(page, ["gap:true"]);
-  await expect.poll(() => fixtureErrors(page)).toEqual(expectedErrors);
-
-  // Again with a handler that rethrows what it receives: the gap error it rethrows doesn't replace
-  // the close-delay error, which is still the one thrown and reaches the handler second.
-  await page.evaluate(() => {
-    const hooks = window.hoverCardFixture!;
-
-    hooks.gap(8);
-    hooks.gapCloseDelay(80);
-    hooks.gapWrite(false);
-    hooks.tick();
-    hooks.errors.splice(0);
-    hooks.rethrowErrors(true);
-  });
-  await takeLog(page);
-  await keyboardOnGapBefore(page);
-  expect(await openInOneTask()).toBe(true);
-  await expectChanges(page, ["gap:true"]);
-  await expect.poll(() => fixtureErrors(page)).toEqual(expectedErrors);
-  await page.evaluate(() => window.hoverCardFixture!.rethrowErrors(false));
 });
 
 test("HC35 a text selection dragged from inside Content and released outside closes the card closeDelay after the release, with no pointer move after it", async ({

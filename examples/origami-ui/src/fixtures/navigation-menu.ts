@@ -47,8 +47,6 @@ export interface NavigationMenuHooks {
     disabled?: boolean;
     exit?: boolean;
     automation?: boolean;
-    /** Products' Trigger writes the root `value` to `docs` through its model when it takes focus. */
-    focusSwitch?: boolean;
     /** Docs' Trigger is not rendered (`display: none`), so it can't take focus. */
     docsTriggerHidden?: boolean;
     motionExit?: boolean;
@@ -207,12 +205,7 @@ export class FactoryNavigationMenuPanel {}
         <ul class="items">
           <li ogNavigationMenuItem value="products" data-testid="products-item">
             <!-- No type attribute: the composed Button supplies type="button". -->
-            <button
-              ogNavigationMenuTrigger
-              class="trigger"
-              data-testid="products-trigger"
-              (focus)="switchOnFocus(main)"
-            >
+            <button ogNavigationMenuTrigger class="trigger" data-testid="products-trigger">
               Products
             </button>
             <div
@@ -645,7 +638,6 @@ export class NavigationMenuFixture {
   readonly mainExit = signal(false);
   readonly mainMotionExit = signal(false);
   readonly mainAutomation = signal(true);
-  readonly mainFocusSwitch = signal(false);
   readonly mainDocsTriggerHidden = signal(false);
   readonly mainOpenDelay = signal(200);
   readonly mainCloseDelay = signal(150);
@@ -677,10 +669,6 @@ export class NavigationMenuFixture {
 
       if (state.automation !== undefined) {
         this.mainAutomation.set(state.automation);
-      }
-
-      if (state.focusSwitch !== undefined) {
-        this.mainFocusSwitch.set(state.focusSwitch);
       }
 
       if (state.docsTriggerHidden !== undefined) {
@@ -756,13 +744,6 @@ export class NavigationMenuFixture {
 
   protected log(value: string | null): void {
     this.#hooks.log.push(value ?? "-");
-  }
-
-  /** Products' Trigger focus, while switched on: a synchronous write through the root's model. */
-  protected switchOnFocus(nav: OrigamiNavigationMenu): void {
-    if (this.mainFocusSwitch()) {
-      nav.value.set("docs");
-    }
   }
 
   /** A link's click, as an in-place router navigation: the page and header stay. */

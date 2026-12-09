@@ -172,7 +172,6 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
               ogDialogSwipeHandle
               [direction]="id === 'bottom' ? 'down' : 'inline-end'"
               [id]="id + '-handle'"
-              (pointerup)="handleUp($event, root)"
             >
               <h2 ogDialogTitle>Filter the task list</h2>
               <label><input type="checkbox" [id]="id + '-checkbox'" /> Only my tasks</label>
@@ -212,8 +211,6 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
               <button hidden id="show-popover" (click)="popoverOpen.set(true)"></button>
               <button hidden id="show-tooltip" (click)="tooltipOpen.set(true)"></button>
               <button hidden id="close-side" (click)="open.side.set(false)"></button>
-              <button hidden id="up-reopen" (click)="upAction.set('reopen')"></button>
-              <button hidden id="up-native-close" (click)="upAction.set('native-close')"></button>
             }
             @for (row of rows; track row) {
               <p>Task {{ row }}</p>
@@ -403,10 +400,8 @@ export class DialogSwipeFixture {
   readonly innerOpen = signal(false);
   readonly secondHandle = signal(false);
   readonly mountedResolved = signal(false);
-  /** SW10: what the side handle's own `pointerup` does before the Swipe handle's release. */
-  readonly upAction = signal<"none" | "reopen" | "native-close">("none");
-  /** SW7 and SW10: every Popover open write, and the side handle's `pointerup` as a marker. */
-  readonly popoverWrites: (boolean | string)[] = [];
+  /** SW7: every Popover open write. */
+  readonly popoverWrites: boolean[] = [];
   readonly #mounted = injectOrigamiDialogOpener(SwipeMountedSheet);
 
   reopen(root: OrigamiDialog): void {
@@ -417,24 +412,6 @@ export class DialogSwipeFixture {
   recordPopover(open: boolean): void {
     this.popoverWrites.push(open);
     Object.assign(window, { popoverWrites: this.popoverWrites });
-  }
-
-  handleUp(event: PointerEvent, root: OrigamiDialog): void {
-    const action = this.upAction();
-
-    if (action === "none") {
-      return;
-    }
-
-    this.upAction.set("none");
-    this.popoverWrites.push(`${action}:${root.open()}`);
-    Object.assign(window, { popoverWrites: this.popoverWrites });
-
-    if (action === "reopen") {
-      this.reopen(root);
-    } else {
-      (event.currentTarget as HTMLElement).closest("dialog")!.close();
-    }
   }
 
   async openMounted(): Promise<void> {

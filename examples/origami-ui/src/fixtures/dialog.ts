@@ -36,7 +36,6 @@ const scrollCases = [
   "tabindex",
   "autofocus-text",
   "autofocus-fields",
-  "redirect",
 ] as const;
 
 type ScrollCase = (typeof scrollCases)[number];
@@ -830,15 +829,6 @@ export class FiltersSheet {
           @case ("autofocus-fields") {
             <div class="scroller" autofocus data-testid="scroller">
               <input data-testid="scroll-first" aria-label="First" />
-              <div class="tall"></div>
-              <input data-testid="scroll-last" aria-label="Last" />
-            </div>
-            <button type="button" data-testid="scroll-after">After</button>
-          }
-          @case ("redirect") {
-            <div class="scroller" data-testid="scroller">
-              <input data-testid="scroll-first" aria-label="First" />
-              <input data-testid="scroll-middle" aria-label="Middle" />
               <div class="tall"></div>
               <input data-testid="scroll-last" aria-label="Last" />
             </div>

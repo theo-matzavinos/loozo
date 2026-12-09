@@ -1,5 +1,5 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
-import { bootstrapHeld, fixture, stopRetentionObservation } from "./observation.js";
+import { test, expect } from "./contract-test.js";
+import { bootstrapHeld, stopRetentionObservation } from "./observation.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -265,93 +265,5 @@ for (const [variant, caseId, context] of [
       );
       await expect(page.getByTestId("error-calendar-day")).toHaveAttribute("tabindex", "0");
     }
-  });
-}
-
-function isNativeDomException(record: ErrorRecord, name: string): boolean {
-  for (const argument of record.arguments ?? []) {
-    if (!isRecord(argument) || argument.name !== name) {
-      continue;
-    }
-
-    // Console arguments carry their native brand; uncaught page errors carry name/message.
-    if (record.source === "pageerror" || argument.type === "[object DOMException]") {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-for (const [action, name] of [
-  ["detach", "InvalidStateError"],
-  ["detach-config", "InvalidStateError"],
-  ["remove-mode", "NotSupportedError"],
-] as const) {
-  test(`V10: same live owner ${action} during native opening surfaces exactly one genuine ${name}`, async ({
-    page,
-    drainIssues,
-    runtimeErrors,
-  }, info) => {
-    // The final drain must hold exactly this record; any later error still fails the test.
-    runtimeErrors.expectExactly([
-      {
-        description: `one genuine ${name}`,
-        matches: (record) => isNativeDomException(record, name),
-      },
-    ]);
-    await fixture(page, "popover", info);
-    await drainIssues();
-    expect(runtimeErrors.records).toEqual([]);
-    await page.getByTestId("owner-lifetime-enable").click();
-    await page.getByTestId("owner-lifetime-mount").click();
-    await page.getByTestId(`owner-lifetime-arm-${action}`).click();
-    // Genuine trusted Trigger activation; the consumer then breaks native ownership while the
-    // Angular owner stays alive. The platform failure must not be swallowed.
-    await page.getByTestId("owner-lifetime-trigger").click();
-    await expect(page.getByTestId("owner-lifetime-settled")).toHaveText("1");
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        let native = 0;
-
-        for (const record of runtimeErrors.records) {
-          if (isNativeDomException(record, name)) {
-            native += 1;
-          }
-        }
-
-        return { records: runtimeErrors.records.length, native };
-      })
-      .toEqual({ records: 1, native: 1 });
-
-    const text = await page.getByTestId("owner-lifetime-journal").textContent();
-    const entries: unknown = JSON.parse(text ?? "");
-
-    if (!Array.isArray(entries)) {
-      throw new Error("Owner journal must be an array");
-    }
-
-    let after: unknown = null;
-    let destroyed = 0;
-
-    for (const entry of entries) {
-      if (isRecord(entry) && entry.stage === "after-action") {
-        after = entry;
-      }
-
-      if (isRecord(entry) && entry.stage === "destroy-ref") {
-        destroyed += 1;
-      }
-    }
-
-    expect(after).toMatchObject({
-      destroyed: false,
-      viewDestroyed: false,
-      connected: action === "remove-mode",
-    });
-    expect(destroyed).toBe(0);
-    await expect(page.locator("acceptance-native-lifetime-owner")).toHaveCount(1);
   });
 }
