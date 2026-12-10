@@ -110,7 +110,12 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
     }
 
     context.logger.info(
-      nextSteps(name, layout, selection.build.options?.["autoDefineRoutes"] === false),
+      nextSteps(
+        name,
+        layout,
+        selection.build.options?.["autoDefineRoutes"] === false,
+        selection.build.defaultConfiguration,
+      ),
     );
   };
 }
@@ -185,8 +190,15 @@ function missingRoutesTsconfig(tree: Tree, layout: Layout): object | undefined {
   return undefined;
 }
 
-function nextSteps(name: string, layout: Layout, explicit: boolean): string {
+function nextSteps(
+  name: string,
+  layout: Layout,
+  explicit: boolean,
+  defaultConfiguration: string | undefined,
+): string {
   const { scanRoot } = layout;
+  // ci sits over the options alone, so CI names the default configuration ng build uses too.
+  const check = defaultConfiguration === undefined ? "ci" : `${defaultConfiguration},ci`;
   const app = posix.join(layout.sourceRoot, "app");
   const page = `a default-exported standalone component, at ${scanRoot}/page.ts ("/")`;
   const declarations = explicit
@@ -212,7 +224,7 @@ function nextSteps(name: string, layout: Layout, explicit: boolean): string {
     `     The root component's template needs a <router-outlet />; a standalone root component also`,
     `     needs RouterOutlet (from "@angular/router") in its imports.`,
     `  3. Run \`ng build ${name}\`, then commit ${scanRoot}/ (${declarations}) and the generated files.`,
-    `     Run \`ng build ${name} --configuration ci\` in CI.`,
+    `     Run \`ng build ${name} --configuration ${check}\` in CI.`,
     `  4. ESLint flat config: add { ignores: ["${ignoreLine}"] } as an object of its own.`,
     `     See ${readme}#formatters-and-linters`,
     `  Setup: ${readme}#setup`,

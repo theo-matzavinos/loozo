@@ -139,7 +139,7 @@ describe("ng-add", () => {
     assert.match(output, /template needs a <router-outlet \/>; a standalone root component also/);
     assert.match(output, /needs RouterOutlet \(from "@angular\/router"\) in its imports/);
     assert.match(output, /your route declarations, which the build seeds/);
-    assert.match(output, /`ng build app --configuration ci`/);
+    assert.match(output, /`ng build app --configuration production,ci`/);
     assert.doesNotMatch(output, /explicit-authoring/);
     assert.deepEqual(sourceFiles(tree), sourceBefore, "ng add writes nothing under src/");
   });
@@ -213,6 +213,16 @@ describe("ng-add", () => {
     assert.equal(result.exists("tsconfig.routes.json"), false);
     assert.match(result.readText("tsconfig.app.json"), /"artifacts\/router\/\*\*\/\*\.ts"/);
     assert.match(messages.join("\n"), /from "\.\.\/\.\.\/artifacts\/router\/routes\.generated"/);
+
+    // Without a default configuration, ng build reads the options alone, and so does ci.
+    const plain = await createWorkspace(runner);
+
+    editAngularJson(plain, (projects) => {
+      delete projects.app.architect.build.defaultConfiguration;
+    });
+    messages.length = 0;
+    await runner.runSchematic("ng-add", { project: "app" }, plain);
+    assert.match(messages.join("\n"), /`ng build app --configuration ci` in CI/);
 
     // A scan directory that climbs out of the generation tsconfig's directory but stays in the
     // workspace is fine.

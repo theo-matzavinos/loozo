@@ -79,7 +79,7 @@ Next steps for "app":
      The root component's template needs a <router-outlet />; a standalone root component also
      needs RouterOutlet (from "@angular/router") in its imports.
   3. Run `ng build app`, then commit src/routes/ (your route declarations, which the build seeds) and the generated files.
-     Run `ng build app --configuration ci` in CI.
+     Run `ng build app --configuration production,ci` in CI.
   4. ESLint flat config: add { ignores: ["**/*.generated.ts"] } as an object of its own.
      See https://github.com/theo-matzavinos/loozo/tree/main/packages/angular-router#formatters-and-linters
   Setup: https://github.com/theo-matzavinos/loozo/tree/main/packages/angular-router#setup
@@ -136,7 +136,7 @@ ng serve                      # generate and watch, then the official dev server
 ng build --configuration ci   # check generated files without writing them, then build
 ```
 
-Commit the generated files along with your route declarations, and run the `ci` configuration in CI so drift fails the build. Leave them out of your formatter and linter (see [Formatters and linters](#formatters-and-linters)).
+Commit the generated files along with your route declarations, and run the `ci` configuration in CI so drift fails the build. When your build has a `defaultConfiguration`, name it before `ci`, as in `ng build --configuration production,ci`: `ci` sits over the options alone, so without it CI generates from different options than `ng build`, such as a `translateSegments` or `localize` set only in `production`, and reports the files `ng build` wrote as drift. Leave them out of your formatter and linter (see [Formatters and linters](#formatters-and-linters)).
 
 ## Quick start
 
