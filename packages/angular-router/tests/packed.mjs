@@ -93,6 +93,23 @@ for (const [directory, declaration] of [
     assert.equal(path.startsWith("./dist/"), false);
     assert.equal((await stat(join(directory, path))).isFile(), true);
   }
+
+  // ng add resolves the private ng-add schematic through the manifest.
+  assert.equal(declaration.schematics, "./node/schematics/collection.json");
+  assert.deepEqual(declaration["ng-add"], { save: "dependencies" });
+
+  for (const path of [
+    "node/schematics/collection.json",
+    "node/schematics/setup.js",
+    "node/schematics/ng-add/index.js",
+    "node/schematics/ng-add/schema.json",
+  ]) {
+    assert.equal(
+      (await stat(join(directory, path))).isFile(),
+      true,
+      `Packed schematic missing: ${path}`,
+    );
+  }
 }
 
 // The source README embeds snippets by linking to them; the packed one inlines them and ships the files.

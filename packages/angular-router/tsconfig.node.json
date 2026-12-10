@@ -10,5 +10,5 @@
     "lib": ["ES2024"],
     "types": ["node"]
   },
-  "include": ["src/generation/**/*.ts", "src/builders/**/*.ts"]
+  "include": ["src/generation/**/*.ts", "src/builders/**/*.ts", "schematics/**/*.ts"]
 }

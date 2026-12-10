@@ -7,10 +7,13 @@
     { "glob": "*.json", "input": "schemas", "output": "schemas" },
     { "glob": "**/*.js", "input": "node", "output": "node" },
     { "glob": "**/*.d.ts", "input": "node", "output": "node" },
+    { "glob": "**/*.json", "input": "schematics", "output": "node/schematics" },
     { "glob": "**/*", "input": "snippets", "output": "snippets" }
   ],
   "allowedNonPeerDependencies": [
     "^@angular-devkit/architect$",
+    "^@angular-devkit/schematics$",
+    "^@schematics/angular$",
     "^chokidar$",
     "^rxjs$",
     "^typescript$",

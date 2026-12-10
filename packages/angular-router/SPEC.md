@@ -53,11 +53,12 @@ The package is published to npm under the MIT license; its version is the one in
 - The semantics this spec gives declarations, codecs, URLs, destinations and handles (§2–§9).
 - Generated modules: their locations and file names (§11), their application-facing exports in Supported surfaces and those exports' types, the exact ownership markers (§11), and their lifecycle: discovery, validation, seeding and synchronization, writing, check mode and stale removal (§10–§13).
 - Both builder names; the router options, their defaults and their validation (§12, §13); the Angular options they pass through, which are the supported Angular version's own schema; and their `BuilderOutput` and logger behavior.
+- `ng add @loozo/angular-router` and its `--project` option: it writes the Setup the README of its release documents into an application of the shapes that Setup accepts, refuses the shapes it lists without changing any file itself (the package manager's install, which the CLI runs first, stays), and a second run on an application it set up, with the same release and that setup unchanged, changes nothing. Its exact edits, their formatting and its printed text aren't part of the contract. It edits the application's configuration once, when run; generation never does.
 - The supported environment: Angular core, common and router peers `^22.0.0`, `@angular/build` `~22.3.0` (the application builder schema embeds that minor's application schema) and the optional `@angular/localize` `^22.0.0`, which `translateSegments` needs (§12). Each release supports one Angular minor, the one its `@angular/build` range names (22.3), patches included, and is tested against Angular **22.3.0**; a failure only a later patch of that minor shows is fixed in a router patch. Releases are also tested against RxJS **7.8.2** and generator TypeScript **6.0.3**, and support for those covers the tested versions.
 - The `@loozo/angular-router/package.json` metadata subpath. Its fields beyond the version, peers and builders aren't individually contractual.
 - The behaviors kept below.
 
-Having no CLI or graph API does not remove discovery, validation, or read-only generated-output checking.
+Apart from `ng add`, which only sets an application up, there's no CLI or graph API; that doesn't remove discovery, validation, or read-only generated-output checking.
 
 **Private.** These may change in any release:
 

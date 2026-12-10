@@ -14,6 +14,8 @@ Use it when you want route params, query params and links to be type-checked end
 pnpm add @loozo/angular-router
 ```
 
+Or install it with `ng add @loozo/angular-router`, which also sets your application up (see [Setup](#setup)).
+
 Peer dependencies:
 
 | Package             | Range     |
@@ -53,6 +55,59 @@ A weekly canary builds and tests the package against Angular's `latest` and `nex
 
 Generation runs inside two Angular builders that replace your project's `build` and `serve` builders. Both run the official Angular builders (`@angular/build:application` and `@angular/build:dev-server`) after generating, so everything else about your build stays the same.
 
+### With `ng add`
+
+```sh
+ng add @loozo/angular-router
+```
+
+`ng add` installs the package and writes the configuration [By hand](#by-hand) shows into an Angular 22.3 application: it switches `build` and `serve` to the router's builders and sets the router options, adds the `ci` configuration, creates `tsconfig.routes.json` when the build has no router `tsconfig` yet, adds the generated files to your app tsconfig's own `include`, and adds `**/*.generated.ts` to the workspace's `.prettierignore` (see [Formatters and linters](#formatters-and-linters)). Options you already set stay as they are, and nothing under your source root is written (going by the paths as `angular.json` spells them; see the limits below the refusal list). Running it again on an application it set up, with that setup unchanged, changes nothing. Name the application with `--project` when the workspace has more than one. It leaves an existing `**/*.generated.ts` line where it is: if a later `!` line in `.prettierignore` re-includes generated files, keep the ignore line after it.
+
+It then prints the steps left to you. For a new standalone app called `app`:
+
+```text
+Next steps for "app":
+  1. Add a page, a default-exported standalone component, at src/routes/page.ts ("/").
+  2. Install the generated routes where your app sets up Angular's router. In a standalone app
+     (a new app's src/app/app.config.ts), add or replace its provideRouter:
+       import { provideRouter } from "@angular/router";
+       import { routes } from "../../generated/routes.generated";
+       provideRouter(routes)
+     The routes import is from src/app/; adjust it for a file elsewhere. An NgModule app passes
+     the routes to RouterModule.forRoot(routes) in its routing module instead or, without one,
+     adds RouterModule.forRoot(routes) to its root module's imports.
+     The root component's template needs a <router-outlet />; a standalone root component also
+     needs RouterOutlet (from "@angular/router") in its imports.
+  3. Run `ng build app`, then commit src/routes/ (your route declarations, which the build seeds) and the generated files.
+     Run `ng build app --configuration production,ci` in CI.
+  4. ESLint flat config: add { ignores: ["**/*.generated.ts"] } as an object of its own.
+     See https://github.com/theo-matzavinos/loozo/tree/main/packages/angular-router#formatters-and-linters
+  Setup: https://github.com/theo-matzavinos/loozo/tree/main/packages/angular-router#setup
+```
+
+The steps name your project and its paths. With `autoDefineRoutes: false`, step 1 also asks for the page's declaration, since the build doesn't seed it.
+
+`ng add` refuses, naming the fix, when it can't set the application up safely. The CLI has installed the package by then, and `ng add` itself has changed nothing; fix what it names and run `ng add @loozo/angular-router --project <name>` again, or follow [By hand](#by-hand). It refuses when:
+
+- the project isn't an application, or doesn't build with `@angular/build:application` and serve with `@angular/build:dev-server` (or the router's own builders);
+- `@loozo/angular-launch` already generates its routes (there's nothing to retry, so that message has no retry line);
+- a build configuration sets `tsConfig`, `tsconfig`, `scanDirectories`, `outDirectory`, `autoDefineRoutes`, `server`, `ssr` or `outputMode`, which must sit in `build.options`;
+- `build.options` sets `check: true`; the build's `defaultConfiguration` is a list, is `ci`, names a configuration that doesn't exist or sets `check: true` (having none is fine); or a `ci` configuration lacks `check: true`;
+- serve's `buildTarget`, in its options when they set one or a run inherits them, and in each configuration, is missing or isn't `<project>:build` or `<project>:build:<configuration>`, with the project named and one configuration that exists and doesn't set `check: true`; or serve's `defaultConfiguration` doesn't exist;
+- `build.options` has no `tsConfig`, or the app tsconfig sits under the source root, has no `include` of its own, can't be read or, when `ng add` has to add the generated files to its `include`, is also another project's build `tsConfig`, or another project's build `tsConfig` holds a backslash, an absolute path or a drive letter, or leads outside the workspace, so `ng add` can't compare it with yours;
+- the project's `root` or `sourceRoot`, or the build's `tsConfig`, `tsconfig`, `outDirectory`, `scanDirectories` or `outputPath` (or its `base`, in `build.options` or any configuration), holds a backslash, an absolute path or a drive letter, or leads outside the workspace (the scan directory counted from the generation tsconfig's directory): `ng add` can't tell that `../app/src` names `src` in a workspace called `app`;
+- a router option is blank or fails the router builder's generation-option checks, in `build.options` or in any build configuration over them; `scanDirectories` doesn't hold exactly one directory; `tsconfig` names a missing file, the output directory contains the scan directory or sits inside it, or a file stands at the output or scan directory or one of their parents;
+- the router's `tsconfig` option isn't set and `tsconfig.routes.json` (next to the app tsconfig) exists with other content than `ng add` writes, or the scan directory sits outside the source root that file includes;
+- Angular's `outputPath` (its `base`, in `build.options` or any configuration, `dist/<project>` when unset) overlaps the output or scan directory: Angular empties it before each build by default;
+- a directory stands where `ng add` writes `.prettierignore` or `tsconfig.routes.json`;
+- `angular.json` uses both `architect` and `targets`, in one project or across projects.
+
+The checks that keep `ng add` out of your source root, keep the output and scan directories apart and find a shared app tsconfig treat paths that differ only by case as the same, as a case-insensitive file system does, so they also refuse a case-only distinction that a case-sensitive file system keeps apart. The `tsconfig.routes.json` it writes extends your app tsconfig, so it inherits that file's `exclude`: if the `exclude` covers the scan directory, generation can't see the pages there, so set `tsconfig` to a generation tsconfig that admits them. `ng add` checks paths as `angular.json` spells them, without resolving symbolic links, while its writes follow them: an app tsconfig spelled outside your source root but linked to a file inside it gets the `include` edit there. It compares your app tsconfig with other projects' build `tsConfig` paths directly, so a project whose tsconfig inherits that `include` through `extends` can compile the generated files too.
+
+Those refusals come before any file is written. A write the file system rejects afterwards, such as one to a read-only `.prettierignore`, fails once the files before it are written; fix the write problem, restore any file it left damaged, and run `ng add` again, which completes the setup.
+
+### By hand
+
 In `angular.json`:
 
 [angular.json](snippets/angular.json)
@@ -71,6 +126,8 @@ Then install the generated routes with Angular's `provideRouter`:
 
 [src/main.ts](snippets/src/main.ts)
 
+### Building
+
 Use the Angular CLI as usual:
 
 ```sh
@@ -79,7 +136,7 @@ ng serve                      # generate and watch, then the official dev server
 ng build --configuration ci   # check generated files without writing them, then build
 ```
 
-Commit the generated files along with your route declarations, and run the `ci` configuration in CI so drift fails the build. Leave them out of your formatter and linter (see [Formatters and linters](#formatters-and-linters)).
+Commit the generated files along with your route declarations, and run the `ci` configuration in CI so drift fails the build. When your build has a `defaultConfiguration`, name it before `ci`, as in `ng build --configuration production,ci`: `ci` sits over the options alone, so without it CI generates from different options than `ng build`, such as a `translateSegments` or `localize` set only in `production`, and reports the files `ng build` wrote as drift. Leave them out of your formatter and linter (see [Formatters and linters](#formatters-and-linters)).
 
 ## Quick start
 
