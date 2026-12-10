@@ -109,7 +109,7 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
       addIgnoreLine(tree);
     }
 
-    context.logger.info(nextSteps(name, layout));
+    context.logger.info(nextSteps(name, layout, selection.build.defaultConfiguration));
 
     // An unchanged pin is a no-op: addDependency queues no install for it.
     return addDependency(router, pin.version, { type: pin.type });
@@ -263,8 +263,13 @@ function routerPin(tree: Tree): Pin {
   return { version, type: dev === undefined ? DependencyType.Default : DependencyType.Dev };
 }
 
-function nextSteps(name: string, layout: Layout): string {
+function nextSteps(name: string, layout: Layout, defaultConfiguration: string | undefined): string {
   const { sourceRoot, scanRoot, outDirectory } = layout;
+  // check sits over the options alone, so CI names the default configuration ng build uses too.
+  const check =
+    defaultConfiguration === undefined
+      ? owner.checkConfiguration
+      : `${defaultConfiguration},${owner.checkConfiguration}`;
 
   return [
     `Next steps for "${name}":`,
@@ -282,7 +287,7 @@ function nextSteps(name: string, layout: Layout): string {
     `     The root component's template needs a <router-outlet />; a standalone root component also`,
     `     needs RouterOutlet (from "@angular/router") in its imports.`,
     `  3. Run \`ng build ${name}\`, then commit ${scanRoot}/ and the generated files.`,
-    `     Run \`ng run ${name}:build:${owner.checkConfiguration}\` in CI.`,
+    `     Run \`ng run ${name}:build:${check}\` in CI.`,
     `  4. ESLint flat config: add { ignores: ["${ignoreLine}"] } as an object of its own.`,
     `     See ${routerReadme}#formatters-and-linters`,
     `  If installing packages fails, run your package manager's install again; re-running ng add won't.`,

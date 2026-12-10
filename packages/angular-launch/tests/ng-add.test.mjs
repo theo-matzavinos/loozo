@@ -167,7 +167,7 @@ describe("ng-add", () => {
       /In src\/app\/app\.routes\.server\.ts, set RenderMode\.Server on every server route/,
     );
     assert.match(printed, /generated files in generated\//);
-    assert.match(printed, /`ng run app:build:check` in CI/);
+    assert.match(printed, /`ng run app:build:production,check` in CI/);
     assert.match(printed, /angular-router#formatters-and-linters/);
     assert.match(printed, /re-running ng add won't/);
     assert.match(printed, /template needs a <router-outlet \/>/);
@@ -182,6 +182,16 @@ describe("ng-add", () => {
 
     assert.deepEqual(snapshot(again), before);
     assert.equal(installs(runner).length, 0);
+
+    // Without a default configuration, ng build reads the options alone, and so does check.
+    const plain = await createWorkspace(runner);
+
+    editAngularJson(plain, (projects) => {
+      delete projects.app.architect.build.defaultConfiguration;
+    });
+    messages.length = 0;
+    await runner.runSchematic("ng-add", { project: "app" }, plain);
+    assert.match(messages.join("\n"), /`ng run app:build:check` in CI/);
   });
 
   test("converts a router app and keeps its generation setup", async () => {
