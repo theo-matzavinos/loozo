@@ -27,7 +27,8 @@ import {
 import { GenerationLockedError } from "../generation/output-lock.js";
 import { createBuilderSession, type BuilderSession } from "../generation/run.js";
 import { forwardChannels, type DevServerMiddleware } from "./channel-forwarding.js";
-import { buildTargetOptions, message, type JsonObject } from "./options.js";
+import { message, type JsonObject } from "./launch-options.js";
+import { buildTargetOptions } from "./options.js";
 
 // Polling catches what Angular 22.2's native watcher (@parcel/watcher) misses: edits to files
 // inside a renamed directory, which otherwise leave the dev server serving stale output.

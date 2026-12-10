@@ -59,7 +59,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "rm -rf dist && node scripts/builder-schemas.mjs && tsc -p tsconfig.json && node ../../scripts/finish-package.mjs . && cp tanstack-query/README.md dist/tanstack-query/README.md && cp -r schemas dist/schemas && sed 's#\"\\./dist/#\"./#' builders.json > dist/builders.json",
+    "build": "rm -rf dist && node scripts/builder-schemas.mjs && tsc -p tsconfig.json && node ../../scripts/finish-package.mjs . && cp tanstack-query/README.md dist/tanstack-query/README.md && cp -r schemas dist/schemas && sed 's#\"\\./dist/#\"./#' builders.json > dist/builders.json && cp src/schematics/collection.json dist/schematics/ && cp src/schematics/ng-add/schema.json dist/schematics/ng-add/",
     "prepublishOnly": "echo \"Publish from dist/: pnpm build, then pnpm --dir dist publish\" >&2 && exit 1",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --experimental-test-module-mocks tests/*.test.mjs",
@@ -68,6 +68,8 @@
   },
   "dependencies": {
     "@angular-devkit/architect": "0.2202.6",
+    "@angular-devkit/schematics": "~22.3.0",
+    "@schematics/angular": "~22.3.0",
     "chokidar": "5.0.0",
     "typescript": "6.0.3",
     "ws": "8.21.3"
@@ -104,5 +106,9 @@
       "optional": true
     }
   },
-  "builders": "./builders.json"
+  "builders": "./builders.json",
+  "ng-add": {
+    "save": "dependencies"
+  },
+  "schematics": "./dist/schematics/collection.json"
 }

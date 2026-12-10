@@ -1,48 +1,9 @@
 import { targetFromTargetString, type BuilderContext } from "@angular-devkit/architect";
 import { checkLocaleTableDefine, projectLocalization } from "@loozo/angular-router/_generation";
 import type { GenerationOptions } from "../generation/run.js";
-
-export type JsonObject = NonNullable<Parameters<BuilderContext["scheduleBuilder"]>[1]>;
+import { validateLaunchOptions, type JsonObject } from "./launch-options.js";
 
 export const applicationBuilder = "@loozo/angular-launch:application";
-
-function validateLaunchOptions(value: JsonObject): asserts value is JsonObject & GenerationOptions {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Launch options must be an object");
-  }
-
-  for (const key of ["tsconfig", "outDirectory"] as const) {
-    const option = value[key];
-
-    if (typeof option !== "string" || option.trim() === "") {
-      throw new Error(`Launch option ${key} must be a nonempty string`);
-    }
-  }
-
-  const scanDirectories = value.scanDirectories;
-
-  if (
-    !Array.isArray(scanDirectories) ||
-    scanDirectories.length !== 1 ||
-    scanDirectories.some((scan) => typeof scan !== "string" || scan.trim() === "")
-  ) {
-    throw new Error("scanDirectories must contain exactly one nonempty string");
-  }
-
-  for (const key of ["tanstackQuery", "translateSegments", "check"] as const) {
-    if (Object.hasOwn(value, key) && typeof value[key] !== "boolean") {
-      throw new Error(`${key} must be a boolean`);
-    }
-  }
-}
-
-export function message(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return String(error);
-}
 
 // Launch options drive generation; everything else belongs to Angular's application builder,
 // except define.loozoRouterLocales, which the builders set for the router's locale table.

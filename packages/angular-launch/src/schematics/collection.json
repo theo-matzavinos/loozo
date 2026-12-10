@@ -1,0 +1,10 @@
+{
+  "schematics": {
+    "ng-add": {
+      "description": "Set an Angular SSR application up for @loozo/angular-launch's generation.",
+      "factory": "./ng-add/index.js",
+      "schema": "./ng-add/schema.json",
+      "private": true
+    }
+  }
+}

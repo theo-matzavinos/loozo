@@ -185,6 +185,13 @@ const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(wo
 // that the router tarball lacks fails here.
 const serveBuilder=(await import(pathToFileURL(launchRoot+'/builders/serve.js').href)).default;
 assert.equal(typeof serveBuilder.handler,'function');
+// ng add resolves the private ng-add schematic through the manifest.
+const schematicsManifest=JSON.parse(await readFile(require.resolve('@loozo/angular-launch/package.json'),'utf8'));
+assert.equal(schematicsManifest.schematics,'./schematics/collection.json');
+assert.deepEqual(schematicsManifest['ng-add'],{save:'dependencies'});
+for (const path of ['schematics/collection.json','schematics/setup.js','schematics/ng-add/index.js','schematics/ng-add/schema.json']) {
+ assert.ok((await stat(launchRoot+'/'+path)).isFile(),'Packed schematic missing: '+path);
+}
 const router=JSON.parse(await readFile(require.resolve('@loozo/angular-router/package.json'),'utf8'));
 const entry=new URL(router.exports['./_generation'].types,'file://'+require.resolve('@loozo/angular-router/package.json'));
 assert.ok((await readFile(entry,'utf8')).includes('discoverLaunchRoutes'));

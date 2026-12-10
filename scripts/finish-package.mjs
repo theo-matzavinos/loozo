@@ -49,6 +49,10 @@ async function writeManifest() {
   delete manifest.devDependencies;
   delete manifest.files;
   manifest.exports = stripDistPrefix(manifest.exports);
+
+  if (manifest.schematics !== undefined) {
+    manifest.schematics = stripDistPrefix(manifest.schematics);
+  }
   await writeFile(distManifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 

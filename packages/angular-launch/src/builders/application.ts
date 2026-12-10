@@ -12,7 +12,8 @@ import {
   projectLocalization,
   withLocaleTable,
 } from "@loozo/angular-router/_generation";
-import { message, split, type JsonObject } from "./options.js";
+import { message, type JsonObject } from "./launch-options.js";
+import { split } from "./options.js";
 
 const officialApplicationBuilder = "@angular/build:application";
 
