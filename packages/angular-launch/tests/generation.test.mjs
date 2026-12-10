@@ -300,10 +300,10 @@ void result; void session; void resolved; void length; void context; void remote
 
   const drift = await snapshot(root);
 
-  // The router's regenerate hint reaches Launch's check failures (README "Versions").
+  // The router's regenerate and formatter hints reach Launch's check failures (README "Versions").
   await assert.rejects(
     generate(root, { ...options, check: true }),
-    /Generated artifacts changed:\n[^]*\nRun ng build to update them and commit the result; this is expected after upgrading\.$/,
+    /Generated artifacts changed:\n[^]*\nRun ng build to update them and commit the result; this is expected after upgrading\.\nIf a formatter or linter rewrote them, exclude \*\*\/\*\.generated\.ts from it; see "Formatters and linters" in the @loozo\/angular-router README\.$/,
   );
   assert.deepEqual(await snapshot(root), drift);
 });

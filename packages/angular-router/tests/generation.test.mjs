@@ -1042,7 +1042,7 @@ test("output checked out with CRLF line endings stays owned and current", async 
   await project.page("about");
   await assert.rejects(
     project.generate({ check: true }),
-    /(changed|missing):\n[^]*\nRun ng build to update them and commit the result; this is expected after upgrading\.$/,
+    /^Error: Filesystem definitions missing\/changed:\n[^\n]*[\\/]about[\\/]route\.ts\nRun ng build to update them and commit the result; this is expected after upgrading\.$/,
   );
   await project.generate();
   assert.match(await project.routes(), /path: "about"/);
@@ -5429,12 +5429,12 @@ test("route children: ownership of children tables", async () => {
   );
   await assert.rejects(
     project.generate({ check: true }),
-    /Generated artifacts changed:\n.*a[\\/]children\.generated\.ts\n/,
+    /^Error: Generated artifacts changed:\n.*a[\\/]children\.generated\.ts\nRun ng build to update them and commit the result; this is expected after upgrading\.\nIf a formatter or linter rewrote them, exclude \*\*\/\*\.generated\.ts from it; see "Formatters and linters" in the @loozo\/angular-router README\.$/,
   );
   await writeFile(resolve(project.root, table), bytes);
   await assert.rejects(
     project.generate({ check: true }),
-    /Generated artifacts missing:\n.*c[\\/]children\.generated\.ts\n/,
+    /^Error: Generated artifacts missing:\n.*c[\\/]children\.generated\.ts\nRun ng build to update them and commit the result; this is expected after upgrading\.$/,
   );
   await project.generate();
   assert.equal(await exists("src/routes/c/children.generated.ts"), true);
@@ -5444,7 +5444,7 @@ test("route children: ownership of children tables", async () => {
   );
   await assert.rejects(
     project.generate({ check: true }),
-    /Generated artifacts stale:\n.*d[\\/]children\.generated\.ts\n/,
+    /^Error: Generated artifacts stale:\n.*d[\\/]children\.generated\.ts\nRun ng build to update them and commit the result; this is expected after upgrading\.$/,
   );
   await project.generate();
   assert.equal(await exists("src/routes/c/d/children.generated.ts"), false);
