@@ -78,6 +78,12 @@ ng add @angular/ssr          # unless the app already renders on the server
 ng add @loozo/angular-launch
 ```
 
+With npm, an app that already declares `@loozo/angular-router` at another version can't install Launch: npm refuses Launch's exact router peer with `ERESOLVE` before `ng add` can change the declaration, and nothing changes. Set the router to Launch's pin first, then run `ng add`:
+
+```sh
+npm install --save-exact @loozo/angular-router@0.2.2
+```
+
 `ng add` installs Launch and writes [step 3](#3-generate) into an Angular 22.3 application that renders on the server: it switches `build` and `serve` to Launch's builders and sets the generation options, with `tsconfig` set to your app tsconfig, adds the `check` configuration, adds the generated files to your app tsconfig's own `include`, and adds `**/*.generated.ts` to the workspace's `.prettierignore`. It also declares `@loozo/angular-router` at the version Launch pins in your `package.json`, in `devDependencies` if it's already there and in `dependencies` otherwise, and installs it. It converts an application the router's `ng add` set up, keeping its generation tsconfig, directories and `ci` configuration. Options you already set stay as they are, nothing under your source root is written, and running it again on an application it set up changes nothing. Name the application with `--project` when the workspace has more than one.
 
 It then prints the steps left to you, [1](#1-declare-the-context-on-the-root-route), [2](#2-declare-procedures-on-a-route) and [4](#4-wire-the-browser-and-server-apps) below, with your project's paths and its check command. If the router's install fails, run your package manager's install again: `ng add` has already declared it, so a second `ng add` installs nothing. If that install fails because the lockfile is frozen, as pnpm and Yarn 2+ keep it in CI, let it update the lockfile with `pnpm install --no-frozen-lockfile` or `yarn install --no-immutable`. An override that forces another router version can win over the declaration: pnpm's `overrides` and Yarn's `resolutions` install the forced version and report success, while npm's `overrides` fails the install with `EOVERRIDE` because it conflicts with the direct dependency. Keep any such override at Launch's pin, and check what installed with `npm ls @loozo/angular-router` or `pnpm why @loozo/angular-router`.
