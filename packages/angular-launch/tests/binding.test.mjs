@@ -815,7 +815,13 @@ test("scope matches native request and generated application across Angular sani
   assert.equal(native.headers.has("x-forwarded-host"), false);
   assert.equal(native.headers.has("x-forwarded-proto"), false);
   assert.equal(native.headers.get("x-loozo-launch-scope"), scope[scopeMarker].binding);
-  assert.equal(warnings.length, 3);
+
+  // Angular may warn once per removed header or name them together, so look across every warning.
+  for (const header of ["forwarded", "x-forwarded-host", "x-forwarded-proto"]) {
+    const isNamed = warnings.some((args) => args.join(" ").includes(`"${header}"`));
+
+    assert.ok(isNamed, `Angular warns that it removed ${header}`);
+  }
 
   let fallbackCalls = 0;
   const fallback = () => {
