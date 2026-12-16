@@ -640,7 +640,7 @@ export default defineRoute('${name}', {}).redirect({ to: searching, search: ${se
 await write(
   "src/squad-probes.ts",
   `export const squadCalls: string[] = [];
-// An authored symbol resolver key on the dynamically titled layout, next to Angular's own title entry.
+// An authored symbol resolver key on the dynamically titled layout, next to Angular's own symbol title entry.
 export const squadSymbol = Symbol('squad symbol');
 let gate: Promise<void> | undefined;
 
@@ -1528,8 +1528,8 @@ export const proofProvider = provideEnvironmentInitializer(() => {
     const scopeKeys = ['team', 'label', 'scope', squadSymbol];
     let squadStamp: readonly PropertyKey[] | undefined;
 
-    // Page and active handles project exactly the authored resolver keys, never Angular's title
-    // entry in the layout's native resolve map, whatever the inheritance strategy.
+    // Page and active handles project exactly the authored resolver keys, never the title entry
+    // Angular commits in the layout's native data, whatever the inheritance strategy.
     function exactKeys(step: string, title: string): void {
       const squad = (window as any).squad;
       const member = (window as any).squadMember;
@@ -1556,17 +1556,17 @@ export const proofProvider = provideEnvironmentInitializer(() => {
         !holdsTitle(active!.data(), title) && !holdsTitle(activeSquad!.data(), title) &&
         !holdsTitle(activeScope!.data(), title), step + ': no handle data holds the title');
 
-      // Hazard control: Angular really added its title entry to the layout's native resolve map
-      // and data, so the checks above exercise it.
+      // Hazard control: Angular committed the layout title, and its native data holds it as one own
+      // symbol entry beside the authored keys, so the checks above exercise it. Whether Angular
+      // also writes that entry into the record's resolve map depends on its version: not checked.
       const native = committed('squads/:teamId');
-      const resolveKeys = Reflect.ownKeys(native.routeConfig!.resolve!);
-      const extra = resolveKeys.filter((key) => !squadKeys.includes(key));
+      const extra = Reflect.ownKeys(native.data).filter((key) => !squadKeys.includes(key));
 
-      check(resolveKeys.length === 4 && extra.length === 1 &&
-        (native.routeConfig!.resolve as any)[extra[0]] === native.routeConfig!.title,
-        step + ': Angular adds exactly one title entry to the native resolve map');
-      check(Object.hasOwn(native.data, extra[0]) && native.data[extra[0] as any] === title,
-        step + ': the native data owns the title entry');
+      check(native.title === title, step + ': Angular commits the layout title');
+      check(extra.length === 1 && typeof extra[0] === 'symbol' && native.data[extra[0] as any] === title,
+        step + ': the native data owns one extra title entry');
+      check(squadKeys.every((key) => Object.hasOwn(native.routeConfig!.resolve!, key)),
+        step + ': the native resolve map keeps every authored resolver');
 
       // The record carries the authored keys beside the native map, frozen, as one array.
       const stamp = resolverKeys(native.routeConfig);

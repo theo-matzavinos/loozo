@@ -54,7 +54,8 @@ export type Callbacks = Pick<
 /**
  * The native callbacks of a generated record, adapted from its route copy. A copy that
  * declares resolvers also stamps their authored keys onto the record, for handles to read:
- * Angular adds its own entries to the native resolve map.
+ * the native resolve map and data can hold entries the route didn't author, such as the
+ * restore gate's below and Angular's title entry.
  *
  * Parsing is synchronous, so every adapter calls its callback in the same call Angular
  * made: Angular's injection context is still active and inject() works at entry.
