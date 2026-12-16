@@ -77,15 +77,14 @@ function watch(
   return watching;
 }
 
-// Rewrites `path` with `text`, which has its current byte count, and puts back `seconds` as its
-// access and modification times, so only its change time differs from `before`. Retried while the
-// change time hasn't moved yet: the rewrite can share a timestamp tick with the times set before it.
-function rewriteKeepingTimes(path, text, seconds, before) {
+// Applies `change`, which keeps `path`'s identity, size and modification time, so only its change
+// time differs from `before`. Repeated while the change time hasn't moved yet: a change can share a
+// timestamp tick with the one before it, and then nothing the check compares differs.
+function changeOnlyTheChangeTime(path, change, before) {
   let after;
 
   for (let attempt = 0; attempt < 20; attempt++) {
-    writeFileSync(path, text);
-    utimesSync(path, seconds, seconds);
+    change();
     after = statSync(path);
 
     if (after.ctimeMs !== before.ctimeMs) {
@@ -101,6 +100,19 @@ function rewriteKeepingTimes(path, text, seconds, before) {
     "Only the change time differs",
   );
   assert.notEqual(after.ctimeMs, before.ctimeMs, "The change time moved");
+}
+
+// Rewrites `path` with `text`, which has its current byte count, and puts back `seconds` as its
+// access and modification times.
+function rewriteKeepingTimes(path, text, seconds, before) {
+  changeOnlyTheChangeTime(
+    path,
+    () => {
+      writeFileSync(path, text);
+      utimesSync(path, seconds, seconds);
+    },
+    before,
+  );
 }
 
 // Runs one check.
@@ -266,10 +278,13 @@ test("a package manifest TypeScript read to resolve a base is watched, and the b
   const directory = fixture("package-exports", {
     "package.json": { name: "app" },
     "tsconfig.json": { extends: "shared-config/base" },
-    "shared-config/package.json": { name: "shared-config", exports: { "./base": "./one.json" } },
-    "shared-config/one.json": { compilerOptions: { strict: true } },
-    "shared-config/two.json": { compilerOptions: { strict: false } },
+    "shared-config/package.json": { name: "shared-config", exports: { "./base": "./first.json" } },
+    "shared-config/first.json": { compilerOptions: { strict: true } },
+    "shared-config/second.json": { compilerOptions: { strict: false } },
   });
+  const manifestPath = resolve(directory, "shared-config/package.json");
+  // The spelling TypeScript reads it by.
+  const linkedManifest = resolve(directory, "node_modules/shared-config/package.json");
 
   mkdirSync(resolve(directory, "node_modules"), { recursive: true });
   symlinkSync(
@@ -279,16 +294,19 @@ test("a package manifest TypeScript read to resolve a base is watched, and the b
   );
 
   const watching = watch(directory);
+  const beforeSwitch = statSync(manifestPath);
 
-  write(resolve(directory, "shared-config/package.json"), {
-    name: "shared-config",
-    exports: { "./base": "./two.json" },
-  });
+  // An exports path of another length than the one it replaces, so the manifest's size changes
+  // even when the write shares a timestamp tick with the fixture's.
+  write(manifestPath, { name: "shared-config", exports: { "./base": "./second.json" } });
+  assert.notEqual(statSync(manifestPath).size, beforeSwitch.size, "The switch changes the size");
   poll();
   assert.equal(watching.reports, 1, "The exports switch");
+  poll();
+  assert.equal(watching.reports, 1, "An unchanged check after the switch reports nothing");
   watching.handle.refresh();
 
-  write(resolve(directory, "shared-config/two.json"), {
+  write(resolve(directory, "shared-config/second.json"), {
     compilerOptions: { noUnusedLocals: true },
   });
   poll();
@@ -307,10 +325,6 @@ test("a package manifest TypeScript read to resolve a base is watched, and the b
 
   // Restored during a refresh, right after TypeScript's parse finds it missing: the next check
   // still reports it, and the refresh after that checks the base it chooses.
-  const manifestPath = resolve(directory, "shared-config/package.json");
-  // The spelling TypeScript reads it by.
-  const linkedManifest = resolve(directory, "node_modules/shared-config/package.json");
-
   rmSync(manifestPath);
   poll();
   assert.equal(watching.reports, 5, "The manifest deleted again");
@@ -352,7 +366,7 @@ test("a package manifest TypeScript read to resolve a base is watched, and the b
   assert.equal(watching.reports, reports + 1, "The restore is reported at the next check");
   watching.handle.refresh();
 
-  write(resolve(directory, "shared-config/two.json"), { compilerOptions: { strict: true } });
+  write(resolve(directory, "shared-config/second.json"), { compilerOptions: { strict: true } });
   poll();
   assert.equal(watching.reports, reports + 2, "The chosen base is checked after the restore");
 
@@ -536,27 +550,29 @@ test(
 
     utimesSync(manifest, seconds, seconds);
 
-    const before = statSync(manifest);
     const watching = watch(directory);
 
-    write(manifest, { name: "ppa" });
-    utimesSync(manifest, seconds, seconds);
+    poll();
+    assert.equal(watching.reports, 0, "Nothing changed");
 
-    const after = statSync(manifest);
-
-    assert.deepEqual(
-      [after.ino, after.size, after.mtimeMs],
-      [before.ino, before.size, before.mtimeMs],
-      "Only the change time differs",
+    // The same byte count as the manifest's. Each change below starts from the state the check
+    // last took and moves the change time.
+    rewriteKeepingTimes(
+      manifest,
+      readFileSync(manifest, "utf8").replace('"app"', '"ppa"'),
+      seconds,
+      statSync(manifest),
     );
     poll();
     assert.equal(watching.reports, 1, "The same-size rewrite with its old times");
+    poll();
+    assert.equal(watching.reports, 1, "An unchanged check after the rewrite reports nothing");
 
-    chmodSync(base, 0o000);
+    changeOnlyTheChangeTime(base, () => chmodSync(base, 0o000), statSync(base));
     poll();
     assert.equal(watching.reports, 2, "The base made unreadable");
 
-    chmodSync(base, 0o644);
+    changeOnlyTheChangeTime(base, () => chmodSync(base, 0o644), statSync(base));
     poll();
     assert.equal(watching.reports, 3, "The base readable again");
 
