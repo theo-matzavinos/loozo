@@ -586,6 +586,26 @@ test("two applications, one's output nested in the other's: each pass leaves the
   };
   const pass = (app, check) => generate(root, { ...apps[app], check });
 
+  async function expectUnresolvedImport(path) {
+    const kept = await everything(root);
+    const spelled = path.replaceAll(".", "\\.").replaceAll("/", "[\\\\/]");
+
+    for (const check of [true, false]) {
+      await assert.rejects(
+        pass("shop", check),
+        new RegExp(`${spelled}:\\d+:\\d+: Unresolved import`),
+      );
+      const refused = await everything(root);
+
+      assert.deepEqual(refused, kept);
+      await pass("admin", check);
+
+      const accepted = await everything(root);
+
+      assert.deepEqual(accepted, kept);
+    }
+  }
+
   await put(
     root,
     "package.json",
@@ -606,7 +626,7 @@ test("two applications, one's output nested in the other's: each pass leaves the
           experimentalDecorators: true,
           types: ["node"],
         },
-        include: [`src/${app}/**/*.ts`, `${outDirectory}/*.ts`],
+        include: [`src/${app}/**/*.ts`, `${outDirectory}/**/*.ts`],
       }),
     );
     await put(
@@ -626,20 +646,29 @@ test("two applications, one's output nested in the other's: each pass leaves the
     await pass(app, true);
   }
 
-  // Byte copies of current generated files, kept below the shop's output directory, where
-  // neither application writes them: the shop's route copy and its server binding.
   const copy = await readFile(resolve(root, "src/shop/route.generated.ts"));
 
   assert.match(
     copy.toString().trimEnd(),
     /\/\/ @loozo\/angular-router routegen: owned route.generated.ts$/,
   );
-  await put(root, "generated/fixtures/route.generated.ts", copy);
-  await put(
-    root,
-    "generated/fixtures/server.generated.ts",
-    await readFile(resolve(root, "generated/server.generated.ts")),
-  );
+
+  // The recursive include from ng add admits the copy. Its relative imports now point at
+  // the wrong files, so both modes must refuse without deleting it or changing either app.
+  const fixturePath = "generated/fixtures/route.generated.ts";
+
+  await pass("shop", true);
+  await put(root, fixturePath, copy);
+  await expectUnresolvedImport(fixturePath);
+
+  // Exclude just the fixtures. The shop still sees the admin app's nested output.
+  const configText = await readFile(resolve(root, apps.shop.tsconfig), "utf8");
+  const config = JSON.parse(configText);
+  const server = await readFile(resolve(root, "generated/server.generated.ts"));
+
+  config.exclude = ["generated/fixtures"];
+  await put(root, apps.shop.tsconfig, JSON.stringify(config));
+  await put(root, "generated/fixtures/server.generated.ts", server);
 
   const before = await everything(root);
 
@@ -662,21 +691,10 @@ test("two applications, one's output nested in the other's: each pass leaves the
     ["generated/route.generated.ts", "src/shop/route.generated.ts"],
     ["src/shop/fixtures/server.generated.ts", "generated/server.generated.ts"],
   ]) {
-    await put(root, path, await readFile(resolve(root, source)));
+    const bytes = await readFile(resolve(root, source));
 
-    const kept = await everything(root);
-    const spelled = path.replaceAll(".", "\\.");
-
-    for (const check of [true, false]) {
-      await assert.rejects(
-        pass("shop", check),
-        new RegExp(`${spelled}:\\d+:\\d+: Unresolved import`),
-      );
-      assert.deepEqual(await everything(root), kept);
-      await pass("admin", check);
-      assert.deepEqual(await everything(root), kept);
-    }
-
+    await put(root, path, bytes);
+    await expectUnresolvedImport(path);
     await rm(resolve(root, path));
   }
 

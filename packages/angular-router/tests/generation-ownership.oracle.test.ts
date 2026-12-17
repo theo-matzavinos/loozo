@@ -143,6 +143,17 @@ function reachedStates(plan: FilesPlan): string[] {
       states.add("a directory at the retired shared file");
     }
 
+    const refusing = expected.refusal?.includes(entry.slot.path);
+    const denied = refusing && plan.lstat === "denied" && entry.slot.path.startsWith(`${scan}/.b/`);
+
+    if (refusing && entry.content === "directory") {
+      states.add("refused at a directory");
+    }
+
+    if (denied && entry.content === "absent") {
+      states.add("refused at a missing output it can't inspect");
+    }
+
     if (!isFile(entry.content)) {
       continue;
     }
@@ -232,38 +243,21 @@ function reachedStates(plan: FilesPlan): string[] {
       states.add("Launch's retired context file in the output directory");
     }
 
+    if (refusing && entry.desired && !isOwned) {
+      states.add("refused at an unmarked collision");
+
+      if (denied) {
+        states.add("refused at an unmarked collision it can't inspect");
+      }
+    }
+
+    if (denied && !entry.desired && isOwned) {
+      states.add("refused at a stale output it can't inspect");
+    }
+
     if (refused && entry.desired && moved.includes(entry.content)) {
       states.add("refused at a moved, indented, spaced or recased marker");
     }
-  }
-
-  if (
-    refused &&
-    plan.layout !== "linked source" &&
-    !plan.entries.some((entry) => entry.content === "link")
-  ) {
-    const refusing = new Set(expected.refusal);
-    const contents = plan.entries.filter((e) => refusing.has(e.slot.path)).map((e) => e.content);
-
-    if (contents.includes("directory")) {
-      states.add("refused at a directory");
-    }
-
-    if (contents.some(isFile)) {
-      states.add("refused at an unmarked collision");
-    }
-  }
-
-  const uninspected = plan.entries.filter(
-    (entry) => plan.lstat === "denied" && expected.refusal?.includes(entry.slot.path),
-  );
-
-  if (uninspected.some((entry) => isFile(entry.content))) {
-    states.add("refused at an unmarked collision it can't inspect");
-  }
-
-  if (uninspected.some((entry) => entry.content === "absent")) {
-    states.add("refused at a missing output it can't inspect");
   }
 
   if (refused && expected.refusal?.includes(`${scan}/.new`)) {
@@ -403,6 +397,7 @@ oracleProperty({
       "Launch's retired context file in the output directory",
       "refused at an unmarked collision it can't inspect",
       "refused at a missing output it can't inspect",
+      "refused at a stale output it can't inspect",
     ],
     constructed: [
       {
@@ -969,13 +964,15 @@ oracleProperty({
         }),
       })),
       ...(["check", "write"] as const).flatMap((phase) =>
-        (["unmarked", "absent"] as const).map((content) => ({
-          name: `a ${phase} refused at ${content === "absent" ? "a missing output" : "an unmarked collision"} it can't inspect`,
-          enters: [
-            content === "absent"
-              ? "refused at a missing output it can't inspect"
-              : "refused at an unmarked collision it can't inspect",
-          ],
+        (
+          [
+            ["unmarked", true, "an unmarked collision"],
+            ["absent", true, "a missing output"],
+            ["current", false, "a stale output"],
+          ] as const
+        ).map(([content, desired, description]) => ({
+          name: `a ${phase} refused at ${description} it can't inspect`,
+          enters: [`refused at ${description} it can't inspect`],
           build: (h: FilesHistory): FilesHistory => ({
             ...h,
             layout: "plain",
@@ -986,7 +983,7 @@ oracleProperty({
             a: "seed",
             b: "edit",
             slots: [
-              slot(`${scan}/.b/destination.generated.ts`, content, true),
+              slot(`${scan}/.b/destination.generated.ts`, content, desired),
               slot(`${scan}/a/route.generated.ts`, "changed", true),
               slot(`${scan}/c/children.generated.ts`, "absent", true),
             ],

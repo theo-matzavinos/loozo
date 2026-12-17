@@ -3,10 +3,11 @@
  * generation pass may change (`generation-ownership.oracle.test.ts`) and what an accepted write
  * and its rerun leave on disk (`generation-writes.oracle.test.ts`). It registers no tests.
  *
- * A history is a small workspace: an output directory `generated`, a scan directory
- * `src/routes` with the record directories `a`, `.b` and `c` (`c` holds nothing else, so a
- * deletion can empty it), and `.new`, which doesn't exist until a write creates it. Its layout is
- * plain, or `src` is a symbolic link to a directory outside the workspace, or the output
+ * The scan directory `generated-src/routes` shares a name prefix with the output directory
+ * `generated` but lies outside it. Cleanup must still reach stale per-route files there.
+ * The record directories are `a`, `.b`, `c` (which a deletion can empty) and `.new`, which
+ * doesn't exist until a write creates it. The layout is plain, or `generated-src` is a
+ * symbolic link to a directory outside the workspace, or the output
  * directory doesn't exist yet, or a regular file stands at `.new`. The scan directory may hold a
  * `node_modules` directory with a package manager's link to a package outside it, or
  * `node_modules` may itself be a link. The pass sees the platform's own `lstat` errors or,
@@ -62,7 +63,8 @@ const launchNames = [
 ];
 
 export const output = "generated";
-export const scan = "src/routes";
+const source = "generated-src";
+export const scan = `${source}/routes`;
 const recordDirectories = [`${scan}/a`, `${scan}/.b`, `${scan}/c`, `${scan}/.new`] as const;
 
 /**
@@ -544,13 +546,13 @@ export function inventory(plan: FilesPlan, disk: Readonly<Record<string, State>>
   }
 
   const spelled = Object.entries(entries).map(([path, state]): [string, State] => {
-    const isSource = path === "src" || path.startsWith("src/");
+    const isSource = path === source || path.startsWith(`${source}/`);
 
     return [plan.layout === "linked source" && isSource ? `outside/${path}` : path, state];
   });
 
   if (plan.layout === "linked source") {
-    spelled.push(["src", "link"]);
+    spelled.push([source, "link"]);
   }
 
   spelled.sort(([x], [y]) => (x < y ? -1 : 1));
@@ -647,7 +649,7 @@ export function model(plan: FilesPlan): Expected {
   let refusal: string[] | undefined;
 
   if (plan.layout === "linked source") {
-    refusal = ["src"];
+    refusal = [source];
   } else if (links.length > 0) {
     refusal = links;
   } else if (refusing.length > 0) {
@@ -897,8 +899,10 @@ export async function drive(
 
   try {
     if (plan.layout === "linked source") {
-      await mkdir(native("outside/src"), { recursive: true });
-      await symlink(native("outside/src"), native("src"), "dir");
+      const target = native(`outside/${source}`);
+
+      await mkdir(target, { recursive: true });
+      await symlink(target, native(source), "dir");
     }
 
     for (const directory of recordDirectories.slice(0, 3)) {
