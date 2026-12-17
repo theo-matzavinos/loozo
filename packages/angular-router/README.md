@@ -259,6 +259,10 @@ The package root exports exactly `defineRoute`, `createUrl`, `localeUrls`, `serv
 
 All path params are required, including inherited ones. Search params are all optional: an omitted or `undefined` value leaves the key out, and an `arrayParam` key repeats once per element (`tag: ["a", "b"]` writes `tag=a&tag=b`). Query keys are sorted, values are percent-encoded, and a `/` inside a param value becomes `%2F`.
 
+The spelling is exact, so a URL you store, log or compare as a string stays the same within a major version. Every param value, search key and value, and fragment is written as its UTF-8 bytes in uppercase `%HH`, except the ASCII letters `A`–`Z` and `a`–`z`, the digits and `-_.!~*'`, which stay as they are: `a b+c@d` becomes `a%20b%2Bc%40d`, `é` becomes `%C3%A9`, `(` and `)` become `%28` and `%29`, and a value that already holds `%2F` becomes `%252F`. Angular may spell the same URL differently once it parses it: after you navigate to `/tags/%40?q=a%20b#%40`, `Router.url`, a `RouterLink`'s `href` and the address bar can read `/tags/@?q=a%20b#@`. To compare a URL that went through Angular, compare its parsed params and search rather than its text.
+
+Before calling any codec's `stringify`, `createUrl` validates the target, the records and their keys. It also checks that a supplied fragment is a string declared by the route and that catchall and `arrayParam` values are arrays. If one of these checks fails, `createUrl` throws a `TypeError`. It checks codec output, Unicode encoding and empty named-outlet groups while writing the URL. By then, some codecs may already have run. If a `stringify` call throws, you catch the very value it threw.
+
 `createUrl` also takes a declaration itself, such as one written inline outside the scan directory, and gives the same URL its destination would. Catchall values are arrays:
 
 [src/docs-url.ts](snippets/src/docs-url.ts#catchall)
