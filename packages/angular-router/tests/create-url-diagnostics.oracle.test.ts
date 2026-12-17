@@ -21,8 +21,8 @@
  * needs its noun ("needs at least one path segment"). A denial ("doesn't need a segment"),
  * an already sufficient group or a demand for an empty one contradicts the reason.
  * For params, an explicit restriction and a refusal of other fields say the same thing.
- * A nearby negation ("does not take only its params") reverses the restriction. It stops
- * at a conjunction so refusing search can precede a separate restriction on params.
+ * A nearby negation ("does not take only its params") reverses the restriction. It can span
+ * alternatives joined by "or", but stops at "and" or "but" before a separate restriction.
  *
  * Limits: facts, not sentences. A new way to state a reason, or an opposite outside the forms,
  * may need a form added to the vocabulary; a form that reads a correct sentence as an opposite
@@ -93,7 +93,7 @@ const paramsOnly = [
   /\bparams (?:and (?:nothing else|no other option)|but neither search nor (?:a )?fragment)\b/i,
   /\blimited to (?:its |the |their )?(?:path )?params\b/i,
 ];
-const negation = String.raw`(?:\bnot|n't|\bcannot|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:(?!(?:and|but|or)\b)\w+\s+){0,4}?`;
+const negation = String.raw`(?:\bnot|n't|\bcannot|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:(?!(?:and|but)\b)\w+\s+){0,4}?`;
 
 // Both orders of a list can grant another field alongside params.
 const join = String.raw`(?:, |,? (?:and|or|with|plus|as well as|besides) )`;
@@ -136,7 +136,7 @@ const reasons: Record<Facts["reason"], { states: RegExp[]; opposites: RegExp[] }
       ),
       // Refusing an empty group states the rule. Granting it, in either voice, reverses it.
       new RegExp(
-        String.raw`(?<!(?:\bnot|n't|\bnever|\bcannot|\bno longer) )\b(?:allows?|accepts?|(?:can|may) (?:have|contain)) ${emptyResult}`,
+        String.raw`(?<!(?:\bnot|n't|\bnever|\bcannot|\bno longer|\bno (?:named )?outlet) )\b(?:allows?|accepts?|(?:can|may) (?:have|contain)) ${emptyResult}`,
         "i",
       ),
       new RegExp(
@@ -603,6 +603,7 @@ oracleProperty({
     })),
     ...[
       "is not limited to its path params",
+      "doesn't allow fragments or take only path params",
       "takes params only, and search",
       "takes a fragment with params only",
       "takes search params only",
