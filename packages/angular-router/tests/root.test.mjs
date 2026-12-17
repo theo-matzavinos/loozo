@@ -1440,7 +1440,12 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
   const team = defineDestination("teams/$teamId", { params: { teamId: counted } }, "team");
   const item = defineDestination(
     "items/$id",
-    { parent: team, params: { id: numberParam }, fragments: ["detail"] },
+    {
+      parent: team,
+      params: { id: numberParam },
+      search: { sort: stringParam },
+      fragments: ["detail"],
+    },
     "item",
   );
   const teamCopy = routeOf(defineRoute, team).resolve({ team: () => 1 });
@@ -1462,12 +1467,19 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
 
   assert.equal(routeMetadata(teamCopy).destination, team);
   assert.equal(routeMetadata(defineRoute("plain", {})).destination, undefined);
-  // URL facts come from the destination.
+  // URL facts come from the destination: its own codecs, by identity, and its fragments.
   assert.deepEqual(Object.keys(routeMetadata(itemCopy).params), ["teamId", "id"]);
+  assert.deepEqual(Object.keys(routeMetadata(itemCopy).localParams), ["id"]);
+  assert.equal(routeMetadata(itemCopy).localParams.id, numberParam);
+  assert.equal(routeMetadata(itemCopy).localSearch.sort, stringParam);
   assert.deepEqual(routeMetadata(itemCopy).fragments, ["detail"]);
   assert.equal(
-    createUrl(itemCopy, { params: { teamId: "t", id: 2 }, fragment: "detail" }),
-    "/teams/t/items/2#detail",
+    createUrl(itemCopy, {
+      params: { teamId: "t", id: 2 },
+      search: { sort: "abc" },
+      fragment: "detail",
+    }),
+    "/teams/t/items/2?sort=abc#detail",
   );
 
   // A copy is a route, not a destination.

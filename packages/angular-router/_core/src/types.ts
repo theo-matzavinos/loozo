@@ -154,12 +154,19 @@ export type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved
 /**
  * Resolver data of a declaration's whole chain: the parent's effective data with
  * the local results laid over it, so a local key hides an inherited key of the same name.
+ * Each alternative of a union of resolver maps is laid over the parent's data on its own.
  */
-export type EffectiveData<Resolvers, Parent> = Unshadowed<
-  Parent extends { readonly __data?: infer Data } ? Data : {},
-  keyof Resolvers
-> &
-  LocalData<Resolvers>;
+export type EffectiveData<Resolvers, Parent> = Resolvers extends unknown
+  ? Unshadowed<
+      Parent extends { readonly __data?: infer Data } ? Data : {},
+      keyof DeclaredResolvers<Resolvers>
+    > &
+      LocalData<DeclaredResolvers<Resolvers>>
+  : never;
+// An inline conditional's alternative gets the other's keys as `?: undefined`: no resolver there.
+type DeclaredResolvers<Resolvers> = {
+  [Key in keyof Resolvers as [Resolvers[Key]] extends [undefined] ? never : Key]: Resolvers[Key];
+};
 /**
  * The named outlet a declaration renders in, or `undefined` in the primary outlet.
  *

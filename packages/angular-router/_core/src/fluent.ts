@@ -64,9 +64,9 @@ export type UrlFacts<
    */
   search?: Search &
     Record<OwnedKeys<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never> &
-    // A map whose keys TypeScript knows only as `string` (an index signature, or an inline
-    // conditional inferred as one) may still hold an inherited key: each it has must be never.
-    (string extends MemberKeys<Search>
+    // A map with an index signature (string, number, symbol or a pattern, alone or beside
+    // named keys, in any member) may still hold an inherited key: each it has must be never.
+    (true extends IndexKey<MemberKeys<Search>>
       ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>>
       : unknown) &
     SyncCodecs<NoInfer<Search>> &
@@ -130,6 +130,9 @@ type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
 type ProtoKeys<Value> = Value extends unknown
   ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never }
   : never;
+// `true` for a key that stands for many names (string, number, symbol or a template pattern):
+// an object type can have every one of them, which no literal name allows.
+type IndexKey<Key> = Key extends PropertyKey ? ({} extends Record<Key, 1> ? true : false) : false;
 // A local search key an ancestor already owns: one JavaScript property name, so 0 and "0" are
 // one key, while "00" or "1.0" is another.
 type OwnedKeys<Local, Inherited> = Local extends unknown

@@ -499,13 +499,95 @@ const calibrations = [
   {
     id: "a broad search map's inherited keys unchecked",
     file: "loozo-angular-router-_core.d.ts",
-    find: "(string extends MemberKeys<Search> ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>> : unknown)",
+    find: "(true extends IndexKey<MemberKeys<Search>> ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>> : unknown)",
     replace: "unknown",
     catches: [
       "an inline conditional search with inherited key q below owner",
       'an inline conditional search with inherited key "0" below owner',
       "a search union of an inherited key and a string index",
     ],
+  },
+  {
+    id: "only a string index's inherited keys checked",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "(true extends IndexKey<MemberKeys<Search>> ?",
+    replace: "(string extends MemberKeys<Search> ?",
+    catches: [
+      "a search map with a number index beside key 0 below owner by defineRoute",
+      'a search map with a numeric pattern index beside key "1" below spelledOwner by extended',
+      "a destination search map with a pattern index beside the key q it covers below owner",
+    ],
+  },
+  // Without exact optional properties every union with an index is refused, a known limit, so
+  // only the exact mode shows the union members' inherited keys escaping.
+  {
+    id: "only a string index's inherited keys checked in a union member",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "(true extends IndexKey<MemberKeys<Search>> ?",
+    replace: "(string extends MemberKeys<Search> ?",
+    exactOptional: true,
+    catches: [
+      "a search map with a union member with a number index beside key 0 below owner by defineRoute",
+      "a destination search map with a union member with a pattern index beside the key q below owner",
+    ],
+  },
+  {
+    id: "a union of resolver maps laid over the inherited data as one map",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "type EffectiveData<Resolvers, Parent> = Resolvers extends unknown ? Unshadowed<Parent extends {\n  readonly __data?: infer Data;\n} ? Data : {}, keyof DeclaredResolvers<Resolvers>> & LocalData<DeclaredResolvers<Resolvers>> : never;",
+    replace:
+      "type EffectiveData<Resolvers, Parent> = Unshadowed<Parent extends {\n  readonly __data?: infer Data;\n} ? Data : {}, keyof Resolvers> & LocalData<Resolvers>;",
+    catches: [
+      "page data of a typed choice",
+      "narrowed data of an inline choice: toFixed(0)",
+      "page data of a typed choice below a pathless parent",
+      "narrowed data of an extension's typed choice",
+    ],
+  },
+  {
+    id: "an inline conditional's absent keys read as resolvers",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "[Resolvers[Key]] extends [undefined] ? never : Key",
+    replace: "Key",
+    catches: [
+      "page data of an inline choice",
+      "narrowed data of a choice of a promise of a stream",
+      "page data of a choice of numeric and symbol keys",
+    ],
+  },
+  {
+    id: "a resolver whose result is undefined dropped",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "[Resolvers[Key]] extends [undefined] ? never : Key",
+    replace: "[Resolved<Resolvers[Key]>] extends [undefined] ? never : Key",
+    catches: ["page data of a choice of a callback returning undefined"],
+  },
+  {
+    id: "data takes surplus arguments",
+    file: "loozo-angular-router-_core.d.ts",
+    find: 'data(data: NonNullable<Route$1["data"]>): RouteBuilder',
+    replace: 'data(data: NonNullable<Route$1["data"]>, ...surplus: unknown[]): RouteBuilder',
+    catches: ["a second data argument"],
+  },
+  {
+    id: "a route copy's title takes a surplus argument",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "title(title: string | Enrich<TitleResolver<Eff<P, Params, Parent>, Srch<Search, Parent>>, X<E, Parent, Own>>): RouteBuilder",
+    replace:
+      "title(title: string | Enrich<TitleResolver<Eff<P, Params, Parent>, Srch<Search, Parent>>, X<E, Parent, Own>>, surplus?: unknown): RouteBuilder",
+    catches: [
+      "a second title argument",
+      "a second title argument on a route copy",
+      "a second title argument by extended",
+    ],
+  },
+  {
+    id: "the factories take a third argument",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "facts: UrlFacts<Path, Parent, Params, Search, Fragments, Outlet>): RouteBuilder<Path, ParentSchema<Parent>, Params, Search, {}, Fragments, unknown, EffectiveOutlet<Outlet, Parent>, never, NoExtension>;",
+    replace:
+      "facts: UrlFacts<Path, Parent, Params, Search, Fragments, Outlet>, surplus?: unknown): RouteBuilder<Path, ParentSchema<Parent>, Params, Search, {}, Fragments, unknown, EffectiveOutlet<Outlet, Parent>, never, NoExtension>;",
+    catches: ["a third defineRoute argument"],
   },
 ];
 

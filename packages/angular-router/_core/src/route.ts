@@ -35,7 +35,10 @@ export interface RouteMetadata extends Omit<UrlMetadata, "parent"> {
   readonly parent?: AnyRoute;
   /** A route copy's own destination, kept by every later stage: the route's canonical identity. */
   readonly destination?: Destination<AnyRoute>;
-  /** URL facts and router steps: local codecs, parent, fragments and native behavior. */
+  /**
+   * The declaration's options as given and each router step's kept value, with local params,
+   * search and fragments normalized. A route copy starts from those three alone.
+   */
   readonly config: Readonly<Record<string, unknown>>;
   /** Present once this route or an ancestor was made by an extension factory. Frozen. */
   readonly extension?: {
@@ -381,17 +384,10 @@ function ownerPath(
     facts = inheritedOf(facts.parent);
   }
 
-  const parts: string[] = [];
-
-  for (const segment of facts.segments) {
-    if (segment.kind === "static") {
-      parts.push(segment.text);
-    } else if (segment.kind === "scalar") {
-      parts.push(`$${segment.name}`);
-    } else {
-      parts.push(`$${segment.name}[]`);
-    }
-  }
+  // Catchall declarations have no children, so an owner's segments are static or scalar.
+  const parts = facts.segments.map((segment) =>
+    segment.kind === "static" ? segment.text : `$${segment.name}`,
+  );
 
   return JSON.stringify(`/${parts.join("/")}`);
 }

@@ -36,7 +36,8 @@
  * the generated callbacks, and the codec maps and fragment list from the route's URL metadata, which
  * URL code reads, mapping each reference to its label. The model predicts the labels
  * from the plan: the inputs as supplied, or, for the later route, as the plan's mutation left
- * them. Lists compare in order; maps compare as sets of entries, since no key order is promised.
+ * them. Lists compare in order, the fragment list (`["z", "a", "z"]`) too, so a sorted or
+ * deduplicated copy differs; maps compare as sets of entries, since no key order is promised.
  *
  * Limits: whether Angular then calls the guards in that order and delivers resolver data is the
  * generated application suites' (`tests/lifecycle.mjs`); here it is the retained handoff. A
@@ -104,6 +105,10 @@ const snapshotDraw = fc.record({
   invalidFirst: fc.boolean(),
 });
 type SnapshotHistory = typeof snapshotDraw extends fc.Arbitrary<infer H> ? H : never;
+// The supplied fragment list: out of order and with a name repeated, so a list kept sorted or
+// without repeats differs from it.
+const fragmentsOf = (plan: SnapshotHistory): string[] =>
+  ["z", "a", "z"].slice(0, plan.urls.fragments);
 type ListInput = SnapshotHistory["lists"][ListStep];
 type MapInput = SnapshotHistory["maps"][MapStep];
 
@@ -227,7 +232,7 @@ function model(plan: SnapshotHistory): Expected {
   }
 
   const first = plan.order[0];
-  const fragments = Array.from({ length: plan.urls.fragments }, (_, i) => `f${i}`);
+  const fragments = fragmentsOf(plan);
 
   return {
     outcomes,
@@ -677,7 +682,7 @@ oracleProperty({
           invalidFirst: false,
           order: [],
           maps: { resolve: noKeys, data: noKeys },
-          urls: { fragments: 2, mutation: "replace" },
+          urls: { fragments: 3, mutation: "replace" },
         }),
       },
     ],
@@ -699,7 +704,7 @@ oracleProperty({
       };
       const params: Record<string, unknown> = { id: codec("params.id") };
       const search: Record<string, unknown> = { q: codec("search.q") };
-      const fragments = Array.from({ length: plan.urls.fragments }, (_, i) => `f${i}`);
+      const fragments = fragmentsOf(plan);
       const factory = (plan.factory === "router" ? defineRoute : extension) as (
         ...args: unknown[]
       ) => unknown;
@@ -953,6 +958,28 @@ oracleProperty({
         trace.map((o) =>
           o.checkpoint === "urls"
             ? { ...o, value: { ...(o.value as UrlView), params: [["id", "params.id'"]] } }
+            : o,
+        ),
+    },
+    {
+      name: "the fragment list kept sorted",
+      law: "declaration snapshots",
+      history: { constructed: "codec maps and fragments replaced after declaration" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "urls"
+            ? { ...o, value: { ...(o.value as UrlView), fragments: ["a", "z", "z"] } }
+            : o,
+        ),
+    },
+    {
+      name: "a repeated fragment kept once",
+      law: "declaration snapshots",
+      history: { constructed: "codec maps and fragments replaced after declaration" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "urls"
+            ? { ...o, value: { ...(o.value as UrlView), fragments: ["z", "a"] } }
             : o,
         ),
     },

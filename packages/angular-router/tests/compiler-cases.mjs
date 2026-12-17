@@ -21,7 +21,7 @@ export const preamble = `import {
   stringParam,
   withFallback,
 } from "@loozo/angular-router";
-import { defineDestination, type RouteSchema } from "@loozo/angular-router/_core";
+import { defineDestination, routeOf, type RouteSchema } from "@loozo/angular-router/_core";
 import type { ActiveRoute, Handle } from "@loozo/angular-router/_generated";
 import { RedirectCommand } from "@angular/router";
 import { of, type Observable } from "rxjs";
@@ -306,6 +306,67 @@ accept(
   'declare const codecs: Record<string, typeof stringParam>;\ndefineRoute("item", { parent: owner, search: codecs });',
 );
 
+// An index signature (number, a numeric or other template pattern) hides a named key beside it
+// from `keyof`, so a map with one is checked against every inherited name, in any union member.
+const ancestors = {
+  owner: "{ 0: numberParam, q: stringParam }",
+  spelledOwner: '{ "1": numberParam }',
+};
+
+for (const [label, type, parent] of [
+  ["a number index beside key 0", "Record<number, C> & { 0: C }", "owner"],
+  ['a number index beside key "1"', 'Record<number, C> & { "1": C }', "spelledOwner"],
+  ['a numeric pattern index beside key "1"', 'Record<`${number}`, C> & { "1": C }', "spelledOwner"],
+  ["a pattern index beside the key q it covers", "Record<`q${string}`, C> & { q: C }", "owner"],
+  [
+    "a union member with a number index beside key 0",
+    "(Record<number, C> & { 0: C }) | { x: C }",
+    "owner",
+  ],
+  [
+    "a union member with a pattern index beside the key q",
+    "(Record<`q${string}`, C> & { q: C }) | { x: C }",
+    "owner",
+  ],
+]) {
+  const codecs = `type C = typeof stringParam;\ndeclare const codecs: ${type};\n`;
+
+  for (const factory of ["defineRoute", "extended"]) {
+    reject(
+      `a search map with ${label} below ${parent} by ${factory}`,
+      1,
+      `${codecs}${factory}("item", { parent: ${parent}, search: ⟦codecs⟧ });`,
+      'null as unknown as { "00": C }',
+      "assign",
+    );
+  }
+
+  reject(
+    `a destination search map with ${label} below ${parent}`,
+    1,
+    `${codecs}const parent = defineDestination("", { search: ${ancestors[parent]} }, "parent");\ndefineDestination("item", { parent, search: ⟦codecs⟧ }, "item");`,
+    'null as unknown as { "00": C }',
+    "assign",
+  );
+}
+
+accept(
+  "indexed search maps without an inherited key below owner",
+  1,
+  `type C = typeof stringParam;
+declare const numbered: Record<number, C> & { 1: C };
+declare const patterned: Record<\`x\${string}\`, C> & { xq: C };
+declare const opaque: Record<number, C>;
+const parent = defineDestination("", { search: ${ancestors.owner} }, "parent");
+${["numbered", "patterned", "opaque"]
+  .map(
+    (search) => `defineRoute("item", { parent: owner, search: ${search} });
+extended("item", { parent: owner, search: ${search} });
+defineDestination("item", { parent, search: ${search} }, "item");`,
+  )
+  .join("\n")}`,
+);
+
 accept(
   "an inherited numeric search key keeps its spelling",
   1,
@@ -569,15 +630,8 @@ for (const factory of ["defineRoute", "extended"]) {
   );
 }
 
-// A limit, not a rule: a map typed only by an unresolved type parameter can't show its keys, so
-// the call needs the map's own type. The direct forms below are the alternatives.
-reject(
-  "a resolver map typed by a type parameter",
-  1,
-  'function forward<R extends Record<string, () => number>>(resolvers: R) {\n  return defineRoute("a", {}).resolve(⟦resolvers⟧);\n}',
-  "resolvers as Record<string, () => number>",
-  "assign",
-);
+// A map typed only by an unresolved type parameter can't show its keys, so forwarding one is a
+// compiler limit, not part of the contract; these forms are the supported alternatives.
 accept(
   "a resolver map forwarded with its own type",
   1,
@@ -670,23 +724,51 @@ reject(
   'title("t")',
   "member",
 );
+// Every built-in step takes one argument: a surplus one beside a valid first is an arity error.
+for (const [step, argument, surplus, path = '"a", {}'] of [
+  ["title", '"Team"', '"Members"'],
+  ["canMatch", "[() => true]", "[]"],
+  ["canActivate", "[() => true]", "[() => false]"],
+  ["canActivateChild", "[() => true]", "[]"],
+  ["canDeactivate", "[() => true]", "[]"],
+  ["resolve", "{ a: () => 1 }", "{}"],
+  ["providers", "[]", "[]"],
+  ["data", "{}", "{}"],
+  ["runGuardsAndResolvers", '"always"', '"always"'],
+  ["errorComponent", "class {}", "class {}"],
+  ["onInvalidParams", "() => false", "() => true", '"$id", { params: { id: numberParam } }'],
+  ["redirect", redirect, "{}"],
+]) {
+  swap(
+    `a second ${step} argument`,
+    1,
+    `defineRoute(${path}).${step}(${argument}§);`,
+    "",
+    `, ${surplus}`,
+    "arity",
+  );
+}
+
+for (const factory of ["defineRoute", "extended"]) {
+  swap(`a third ${factory} argument`, 1, `${factory}("a", {}§);`, "", ", {}", "arity");
+}
+
 swap(
-  "a second title argument",
+  "a second title argument on a route copy",
   1,
-  'defineRoute("a", {}).title("Team"§);',
+  'routeOf(defineRoute, homeDestination).title("Home"§);',
+  "",
+  ', "Start"',
+  "arity",
+);
+swap(
+  "a second title argument by extended",
+  1,
+  'extended("a", {}).title("Team"§);',
   "",
   ', "Members"',
   "arity",
 );
-swap(
-  "a second guard list",
-  1,
-  'defineRoute("a", {}).canActivate([() => true]§);',
-  "",
-  ", [() => false]",
-  "arity",
-);
-swap("a third factory argument", 1, 'defineRoute("a", {}§);', "", ", {}", "arity");
 reject(
   "a contributed step after a router step",
   1,
@@ -985,6 +1067,135 @@ if (tree.is(destination)) {
   exact<Equal<Flat<ReturnType<typeof tree.data>>, { readonly a: Observable<number>; readonly c: string }>>();
 }`,
 );
+
+// A union of resolver maps is one map per alternative: each lies over the inherited data on
+// its own, so a key one alternative replaces keeps its inherited type in the others. An inline
+// conditional gives each branch the other's keys as `?: undefined`, which aren't resolvers; a
+// callback that returns undefined is one.
+const choice = "{ readonly score: number; readonly other: number }";
+const top = 'const top = defineRoute("top", {}).resolve({ score: () => 1 });\n';
+const typedChoice = "declare const choice: { score: () => string } | { other: () => number };\n";
+const scoreOps = {
+  usable:
+    'const data = view.data();\nif ("other" in data) {\n  void data.score.toFixed(0);\n  void data.other.toFixed(0);\n} else {\n  void data.score.toUpperCase();\n}',
+  missing: [
+    ["void view.data().score.⟦toFixed(0)⟧;", "valueOf()"],
+    ["void view.data().⟦other⟧;", "score"],
+  ],
+};
+
+/** @type {{ label: string; setup: string; declaration: string; expected: string; ops: { usable: string; missing: string[][] } }[]} */
+const choices = [
+  {
+    label: "a typed choice",
+    setup: `${top}${typedChoice}`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(choice)',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
+  },
+  {
+    label: "an inline choice",
+    setup: top,
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(coin ? { score: () => "s" } : { other: () => 2 })',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
+  },
+  {
+    label: "an extension's typed choice",
+    setup: `${top}${typedChoice}`,
+    declaration: 'extended("child", { parent: top }).resolve(choice)',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
+  },
+  {
+    label: "a typed choice below a pathless parent",
+    setup: `${top}const layout = defineRoute("", { parent: top });\n${typedChoice}`,
+    declaration: 'defineRoute("child", { parent: layout }).resolve(choice)',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
+  },
+  {
+    label: "a choice of a promise of a stream",
+    setup: top,
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(coin ? { score: async () => of(1) } : { other: () => 2 })',
+    expected: `{ readonly score: Observable<number> } | ${choice}`,
+    ops: {
+      usable:
+        'const data = view.data();\nif ("other" in data) {\n  void data.score.toFixed(0);\n} else {\n  data.score.subscribe();\n}',
+      missing: [
+        ["void view.data().score.⟦subscribe⟧;", "valueOf"],
+        ["void view.data().⟦other⟧;", "score"],
+      ],
+    },
+  },
+  {
+    label: "a choice of a callback returning undefined",
+    setup: top,
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(coin ? { score: () => undefined } : { other: () => 2 })',
+    expected: `{ readonly score: undefined } | ${choice}`,
+    ops: {
+      usable:
+        'const data = view.data();\nif ("other" in data) {\n  void data.score.toFixed(0);\n} else {\n  const none: undefined = data.score;\n}',
+      missing: [["void view.data().⟦other⟧;", "score"]],
+    },
+  },
+  {
+    label: "a choice of numeric and symbol keys",
+    setup:
+      'const key = Symbol("k");\nconst top = defineRoute("top", {}).resolve({ 1: () => 1, [key]: () => true });\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(coin ? { "1": () => "one" } : { [key]: () => "s" })',
+    expected:
+      '{ readonly "1": string; readonly [key]: boolean } | { readonly 1: number; readonly [key]: string }',
+    ops: {
+      usable:
+        "const data = view.data();\nconst one: string | number = data[1];\nconst keyed: boolean | string = data[key];",
+      missing: [["void view.data()[1].⟦toFixed(0)⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "a concrete replacement",
+    setup: top,
+    declaration: 'defineRoute("child", { parent: top }).resolve({ score: () => "s" })',
+    expected: "{ readonly score: string }",
+    ops: {
+      usable: "void view.data().score.toUpperCase();",
+      missing: [["void view.data().score.⟦toFixed(0)⟧;", "toUpperCase()"]],
+    },
+  },
+];
+
+for (const { label, setup, declaration, expected, ops } of choices) {
+  const route = `${setup}const child = ${declaration};
+const destination = defineDestination("child", {}, "child");
+declare const page: Handle<typeof child>;
+declare const tree: ActiveRoute<{ child: { schema: RouteSchema<typeof child> }; home: { schema: RouteSchema<typeof home> } }>;
+`;
+  const narrowed = (body) =>
+    `${route}if (tree.is(destination)) {\n  const view = tree;\n  ${body.replaceAll("\n", "\n  ")}\n}`;
+  const onPage = (body) => `${route}const view = page;\n${body}`;
+
+  for (const [where, block] of Object.entries({ page: onPage, narrowed })) {
+    accept(
+      `${where} data of ${label}`,
+      2,
+      block(`exact<Equal<Flat<ReturnType<typeof view.data>>, ${expected}>>();\n${ops.usable}`),
+    );
+
+    for (const [missing, fix] of ops.missing) {
+      reject(
+        `${where} data of ${label}: ${missing.slice(missing.indexOf("⟦") + 1, missing.indexOf("⟧"))}`,
+        2,
+        block(missing),
+        fix,
+        "member",
+      );
+    }
+  }
+}
 
 for (const [label, declaration, type] of [
   ["an own title", 'defineRoute("t", {}).title("T")', "string"],

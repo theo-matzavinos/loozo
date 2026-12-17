@@ -44,8 +44,8 @@
  * Matzavinos, 2026-12-17): for every chain of up to three declarations, a declaration is
  * accepted exactly when none of its local search keys is a key an ancestor declares, compared
  * as the property name the URL spells (`0` and `"0"` are one key; `"00"`, `"-0"` and `"1.0"`
- * are others); `createUrl` then writes every key of the chain, its value read back under that
- * key.
+ * are others, and so are `"Q"`, `" q"` and a decomposed `"é"` beside `q` and a composed one);
+ * `createUrl` then writes every key of the chain, its value read back under that key.
  *
  * Remembered search ids (SPEC §2 "Parent composition" and §4; stored-text decision: duplicate-id
  * admission stays with declarations): for every chain of up to three declarations or
@@ -60,13 +60,18 @@
  * the routes through the public `defineRoute` and read the URL `createUrl` builds; the search
  * driver reads it back with WHATWG `URLSearchParams`. The remembered-id model walks the levels
  * with a map from id to its first key; its check reads the refusal's message for the names the
- * contract promises (the id, both keys, the owner's path), never its wording.
+ * contract promises: the id and both keys as whole words, and the owner's path as the only path
+ * it attributes. A path right after "below" is context (where the child is composed), so a
+ * message may also say that; any other path is read as the owner, so naming the parent's path
+ * as the owner's, or no owner, is caught. The rest of the wording is free.
  *
- * Limits: outlet values are a pool of named spellings, short random ASCII strings, five
- * non-strings (`undefined` among them) and a sweep of every ASCII character as the first and as
- * a later character; paths are `item`, `a/b` and the empty path; parents are none, a primary
- * route and a route in a named outlet. Search keys come from a pool of nine spellings over at
- * most three levels; which declaration throws is judged, not its message. Remembered ids come
+ * Limits: outlet values are a pool of named spellings, short random strings (ASCII, and any
+ * code point but a lone surrogate), five non-strings (`undefined` among them) and a sweep of
+ * every ASCII character and six non-ASCII letters and digits (the Kelvin sign and long s, which
+ * case-insensitive Unicode matching folds into ASCII, among them) first, after a letter and
+ * after two; paths are `item`, `a/b` and the empty path; parents are none, a primary route and a
+ * route in a named outlet. Search keys come from a pool of fourteen spellings over at most three
+ * levels; which declaration throws is judged, not its message. Remembered ids come
  * from three names over two keys per level, each level's keys its own, so no inherited key is
  * declared again; the middle level may be pathless.
  */
@@ -154,11 +159,18 @@ const outletDraw = fc.record({
     {
       weight: 1,
       arbitrary: fc.record({
+        kind: fc.constant("string" as const),
+        name: fc.string({ unit: "binary", maxLength: 6 }),
+      }),
+    },
+    {
+      weight: 1,
+      arbitrary: fc.record({
         kind: fc.constant("other" as const),
         type: fc.constantFrom(...nonStrings),
       }),
     },
-    // Every ASCII character, first and after a letter: one declaration each.
+    // Every ASCII character and the non-ASCII samples, first and later: one declaration each.
     { weight: 1, arbitrary: fc.record({ kind: fc.constant("sweep" as const) }) },
   ),
   path: fc.constantFrom("item", "a/b", ""),
@@ -168,9 +180,13 @@ type OutletHistory = typeof outletDraw extends fc.Arbitrary<infer H> ? H : never
 type Declared = { readonly url: string } | { readonly error: "TypeError" | "other" };
 type OneOutlet = Exclude<OutletHistory["outlet"], { kind: "sweep" }>;
 
-// The sweep's names: each ASCII character as the first, then after a letter.
+// The sweep's names: each character first, after one letter and after two. Beside ASCII, letters
+// and digits outside it: an accented letter, the Kelvin sign and the long s (which a
+// case-insensitive Unicode match folds to k and s), an Arabic-Indic digit, a fullwidth letter and
+// a superscript digit.
 const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
-const sweepNames = [...ascii.map((c) => `${c}a`), ...ascii.map((c) => `a${c}`)];
+const swept = [...ascii, "é", "\u212A", "\u017F", "\u0661", "\uFF21", "\u00B2"];
+const sweepNames = swept.flatMap((c) => [`${c}a`, `a${c}`, `ab${c}`]);
 
 const asciiLetter = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z");
 const asciiDigit = (c: string): boolean => c >= "0" && c <= "9";
@@ -315,7 +331,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Named outlets"; outlet names decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17.',
     limits:
-      "Values are a pool of spellings, random ASCII strings of up to six characters, five non-strings (undefined among them) and a sweep of every ASCII character first and after a letter; paths are item, a/b and empty; parents none, primary and named; only the error class is judged.",
+      "Values are a pool of spellings, random strings of up to six characters (ASCII, and any code point but a lone surrogate), five non-strings (undefined among them) and a sweep of every ASCII character and six non-ASCII letters and digits first, after a letter and after two; paths are item, a/b and empty; parents none, primary and named; only the error class is judged.",
   },
   owns: ["_core/src/route.ts#ownOutlet"],
   histories: {
@@ -400,7 +416,7 @@ oracleProperty({
         }),
       },
       {
-        name: "every ASCII character first and after a letter",
+        name: "every swept character first and later",
         enters: ["alphabet swept"],
         build: (h: OutletHistory): OutletHistory => ({
           ...outletBase,
@@ -455,7 +471,7 @@ oracleProperty({
     {
       name: "one letter left out of the tail",
       law: "declared outlets",
-      history: { constructed: "every ASCII character first and after a letter" },
+      history: { constructed: "every swept character first and later" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "declared"
@@ -463,6 +479,22 @@ oracleProperty({
                 ...o,
                 value: (o.value as [string, Declared][]).map(([name, declared]) =>
                   name === "aq" ? [name, { error: "TypeError" }] : [name, declared],
+                ),
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a non-ASCII letter admitted after two letters",
+      law: "declared outlets",
+      history: { constructed: "every swept character first and later" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "declared"
+            ? {
+                ...o,
+                value: (o.value as [string, Declared][]).map(([name, declared]) =>
+                  name === "abé" ? [name, { url: "/(abé:item)" }] : [name, declared],
                 ),
               }
             : o,
@@ -480,8 +512,24 @@ oracleProperty({
 // ---------------------------------------------------------------------------------------------
 // Inherited search keys.
 
-// One key and its spellings as a number, a sign, a leading zero and a fraction, beside names.
-const keyPool = ["0", "00", "-0", "01", "1", "1.0", "q", "x", "constructor"] as const;
+// One key and its spellings as a number, a sign, a leading zero and a fraction, beside names, and
+// a name in another case, with a space before or after, and composed (NFC) or decomposed (NFD).
+const keyPool = [
+  "0",
+  "00",
+  "-0",
+  "01",
+  "1",
+  "1.0",
+  "q",
+  "Q",
+  " q",
+  "q ",
+  "x",
+  "constructor",
+  "\u00E9",
+  "e\u0301",
+] as const;
 const keysDraw = fc.uniqueArray(fc.constantFrom<string>(...keyPool), { maxLength: 3 });
 const searchDraw = fc.record({
   // The owner, an optional middle declaration and the child, root first; each declares keys.
@@ -571,6 +619,16 @@ function searchStates(plan: SearchHistory): string[] {
     states.add("another spelling of an inherited number");
   }
 
+  // The same name in another case, with surrounding space or in another normalization form.
+  const folded = (key: string) => key.trim().toLowerCase().normalize("NFC");
+  const respelled = plan.child.filter(
+    (key) => !ancestors.includes(key) && ancestors.some((other) => folded(other) === folded(key)),
+  );
+
+  if (respelled.length > 0 && !("refused" in expected)) {
+    states.add("another spelling of an inherited name");
+  }
+
   return [...states];
 }
 
@@ -582,7 +640,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Parent composition"; search names decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17.',
     limits:
-      "Keys come from a pool of nine spellings, up to three per level over at most three levels, each with a plain string codec; which declaration throws is judged, not its message.",
+      "Keys come from a pool of fourteen spellings, up to three per level over at most three levels, each with a plain string codec; which declaration throws is judged, not its message.",
   },
   owns: ["_core/src/route.ts#checkInheritedSearch"],
   histories: {
@@ -594,6 +652,7 @@ oracleProperty({
       "middle refused",
       "chain written",
       "another spelling of an inherited number",
+      "another spelling of an inherited name",
     ],
     constructed: [
       {
@@ -613,6 +672,15 @@ oracleProperty({
           owner: ["0", "1"],
           middle: h.middle === null ? null : ["x"],
           child: (["00", "-0", "01", "1.0"] as const).slice(h.child.length % 2, 3),
+        }),
+      },
+      {
+        name: "other spellings of an inherited name",
+        enters: ["chain written", "another spelling of an inherited name"],
+        build: (h: SearchHistory): SearchHistory => ({
+          owner: ["q", "\u00E9"],
+          middle: h.middle === null ? null : ["x"],
+          child: h.child.length % 2 === 0 ? ["Q", " q", "e\u0301"] : ["q ", "e\u0301"],
         }),
       },
     ],
@@ -653,6 +721,12 @@ oracleProperty({
       history: { constructed: "other spellings of an inherited number" },
       corrupt: () => [{ checkpoint: "outcome", value: { refused: "child" } }],
     },
+    {
+      name: "names compared after folding case, space and normalization",
+      law: "inherited search keys",
+      history: { constructed: "other spellings of an inherited name" },
+      corrupt: () => [{ checkpoint: "outcome", value: { refused: "child" } }],
+    },
   ],
 });
 
@@ -681,9 +755,9 @@ type RememberedOutcome =
   | { readonly accepted: true }
   | {
       readonly refused: Level;
-      // What the message must name, and an ancestor's path it must not give as the owner's.
+      // The id and both keys the message must name, and the owner path it must attribute.
       readonly names: readonly string[];
-      readonly notNamed: readonly string[];
+      readonly owners: readonly string[];
     };
 
 /** The levels in order: each one's authored path, effective path and keys (null: not a key). */
@@ -730,15 +804,10 @@ function rememberedModel(plan: RememberedHistory): RememberedOutcome {
         continue;
       }
 
-      const inherited = other.level !== level;
-      const ancestors = levels.filter((entry) => entry.level !== level && entry.level !== "child");
-
       return {
         refused: level,
-        names: [id, key, other.key, ...(inherited ? [other.effective] : [])],
-        notNamed: ancestors
-          .map((entry) => entry.effective)
-          .filter((path) => !(inherited && other.effective.includes(path))),
+        names: [id, key, other.key],
+        owners: other.level === level ? [] : [other.effective],
       };
     }
   }
@@ -804,11 +873,11 @@ function rememberedStates(plan: RememberedHistory): string[] {
     );
 
     states.add(used.length >= 2 ? "distinct ids admitted" : "chain accepted");
-  } else if (expected.names.length === 3) {
+  } else if (expected.owners.length === 0) {
     states.add("one level repeats an id");
   } else {
     states.add(
-      plan.middle?.path === "" && expected.names.at(-1) === "/orders/$order"
+      plan.middle?.path === "" && expected.owners[0] === "/orders/$order"
         ? "inherited through a pathless level"
         : "inherited id repeated",
     );
@@ -822,6 +891,14 @@ function rememberedStates(plan: RememberedHistory): string[] {
 }
 
 const unused = { q1: null, q2: null } as const;
+const inheritedRepeat = "a child repeats its grandparent's id below a middle level with a path";
+/** A calibration's refusal of the right level with `message` in place of production's. */
+const refusedWith =
+  (message: string) =>
+  (trace: ReadonlyArray<Observation>): Observation[] =>
+    trace.map((o) =>
+      o.checkpoint === "outcome" ? { ...o, value: { ...(o.value as object), message } } : o,
+    );
 
 oracleProperty({
   id: "remembered search ids",
@@ -831,7 +908,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Parent composition" and §4 "remembered"; stored-text decision by Theophilos Matzavinos (GitHub theo-matzavinos): duplicate-id admission stays with declarations.',
     limits:
-      "Three ids over two keys per level, each level's keys its own; the middle level may be pathless. The message is read for the names it must carry, not its wording.",
+      "Three ids over two keys per level, each level's keys its own; the middle level may be pathless. The message is read for the id and keys as whole words and for the paths it gives: each is the owner it attributes, except one right after the word below, which is context. Its other wording isn't judged.",
   },
   owns: ["_core/src/route.ts#checkRememberedIds", "_core/src/route.ts#ownerPath"],
   histories: {
@@ -858,7 +935,7 @@ oracleProperty({
         }),
       },
       {
-        name: "a child repeats its grandparent's id below a middle level with a path",
+        name: inheritedRepeat,
         enters: ["inherited id repeated"],
         build: (h: RememberedHistory): RememberedHistory => ({
           ...h,
@@ -923,6 +1000,13 @@ oracleProperty({
       );
     }
 
+    // Whole words, so "beta" isn't found in "betamax"; and every path the message gives, except
+    // the context after "below" (where the child is composed), as the owner it attributes.
+    const words: readonly string[] = observed.message.match(/[\w$-]+/g) ?? [];
+    const owners = [...observed.message.matchAll(/\/[\w$/-]+/g)]
+      .filter((path) => !/\bbelow\s*["'`]?$/.test(observed.message.slice(0, path.index)))
+      .map(([path]) => path);
+
     return (
       differs(
         "outcome",
@@ -933,17 +1017,11 @@ oracleProperty({
       differs(
         "outcome",
         law,
-        expected.names.filter((name) => !observed.message.includes(name)),
+        expected.names.filter((name) => !words.includes(name)),
         [],
         "the refusal doesn't name these",
       ) ??
-      differs(
-        "outcome",
-        law,
-        expected.notNamed.filter((path) => observed.message.includes(path)),
-        [],
-        "the refusal names another ancestor's path as the owner's",
-      ) ??
+      differs("outcome", law, owners, expected.owners, "the refusal attributes these paths") ??
       pass
     );
   },
@@ -957,40 +1035,24 @@ oracleProperty({
     {
       name: "the owner's path left out",
       law: "remembered search ids",
-      history: {
-        constructed: "a child repeats its grandparent's id below a middle level with a path",
-      },
-      corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "outcome"
-            ? {
-                ...o,
-                value: {
-                  ...(o.value as object),
-                  message: (o.value as { message: string }).message.replace("/orders/$order", ""),
-                },
-              }
-            : o,
-        ),
+      history: { constructed: inheritedRepeat },
+      corrupt: refusedWith("Remembered search id beta is used by c2 and by q2"),
     },
     {
-      name: "the parent's path given as the owner's",
+      name: "the parent's path given in place of the owner's",
       law: "remembered search ids",
-      history: {
-        constructed: "a child repeats its grandparent's id below a middle level with a path",
-      },
-      corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "outcome"
-            ? {
-                ...o,
-                value: {
-                  ...(o.value as object),
-                  message: `${(o.value as { message: string }).message} /orders/$order/lines`,
-                },
-              }
-            : o,
-        ),
+      history: { constructed: inheritedRepeat },
+      corrupt: refusedWith(
+        'Remembered search id beta is used by c2 and by q2, inherited from "/orders/$order/lines"',
+      ),
+    },
+    {
+      name: "the id inside a longer word",
+      law: "remembered search ids",
+      history: { constructed: inheritedRepeat },
+      corrupt: refusedWith(
+        'Remembered search id betamax is used by c2 and by q2, inherited from "/orders/$order"',
+      ),
     },
   ],
 });
