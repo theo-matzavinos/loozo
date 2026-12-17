@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
+import fsp, {
+  lstat,
   mkdir,
   writeFile,
   readFile,
@@ -12,6 +13,7 @@ import {
   symlink,
 } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
+import { syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -1099,6 +1101,76 @@ async function moduleReferences(root, files) {
   return references;
 }
 
+// Each route record a generated table declares: its path, and the file each of its references
+// resolves to: the lazy page and children it loads, and the generated modules its spreads bind,
+// by the spread's function name. Workspace-relative POSIX paths, or null when unresolved.
+async function routeRecords(root, file) {
+  const from = resolve(root, file);
+  const source = ts.createSourceFile(
+    from,
+    await readFile(from, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const options = {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const target = (specifier) => {
+    const found = ts.resolveModuleName(specifier, from, options, ts.sys).resolvedModule;
+
+    return found ? relative(root, resolve(found.resolvedFileName)).split(sep).join("/") : null;
+  };
+  const bindings = new Map();
+
+  for (const statement of source.statements) {
+    const named = statement.importClause?.namedBindings;
+
+    if (ts.isImportDeclaration(statement) && named && ts.isNamedImports(named)) {
+      for (const element of named.elements) {
+        bindings.set(element.name.text, target(statement.moduleSpecifier.text));
+      }
+    }
+  }
+
+  const lazy = (node) => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      return target(node.arguments[0].text);
+    }
+
+    return ts.forEachChild(node, lazy);
+  };
+  const records = [];
+
+  function visit(node) {
+    if (ts.isObjectLiteralExpression(node)) {
+      const record = {};
+
+      for (const property of node.properties) {
+        if (ts.isSpreadAssignment(property) && ts.isCallExpression(property.expression)) {
+          record[property.expression.expression.getText(source)] =
+            property.expression.arguments.map((argument) => bindings.get(argument.getText(source)));
+        } else if (ts.isPropertyAssignment(property)) {
+          const name = property.name.getText(source);
+
+          record[name] =
+            name === "path" ? property.initializer.text : (lazy(property.initializer) ?? null);
+        }
+      }
+
+      if ("path" in record) {
+        records.push(record);
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(source);
+
+  return records;
+}
+
 // The files below a directory, workspace-relative and POSIX, without node_modules.
 async function listFiles(root, directory = "") {
   const files = [];
@@ -1208,23 +1280,39 @@ for (const mode of ["filesystem", "explicit"]) {
       assert.notEqual(reference.target, null, `${reference.file}: ${reference.specifier}`);
     }
 
-    // The children tables load the dot-prefixed child and its ordinary sibling, each its own.
-    for (const target of [
-      "src/routes/.well-known/page.ts",
-      "src/routes/.well-known/destination.generated.ts",
-      "src/routes/well-known/page.ts",
-      "src/routes/well-known/destination.generated.ts",
-      "src/routes/.well-known/children.generated.ts",
-    ]) {
-      assert.ok(targets("src/routes/children.generated.ts").includes(target), target);
-    }
+    // Each record of the children tables loads its own page, children and destination: the
+    // dot-prefixed child's and its ordinary sibling's are never each other's. Explicit mode names
+    // the routes by their declared paths.
+    const root = "src/routes";
+    const wellKnown = {
+      path: isExplicit ? "security" : ".well-known",
+      record: [`${root}/.well-known/destination.generated.ts`, `${root}/destination.generated.ts`],
+      loadComponent: `${root}/.well-known/page.ts`,
+      loadChildren: `${root}/.well-known/children.generated.ts`,
+    };
+    const sibling = {
+      path: isExplicit ? "known" : "well-known",
+      record: [`${root}/well-known/destination.generated.ts`, `${root}/destination.generated.ts`],
+      loadComponent: `${root}/well-known/page.ts`,
+    };
 
-    for (const target of [
-      "src/routes/.well-known/..sibling/page.ts",
-      "src/routes/.well-known/..sibling/destination.generated.ts",
-    ]) {
-      assert.ok(targets("src/routes/.well-known/children.generated.ts").includes(target), target);
-    }
+    assert.deepEqual(
+      await routeRecords(project.root, `${root}/children.generated.ts`),
+      isExplicit ? [sibling, wellKnown] : [wellKnown, sibling],
+    );
+    assert.deepEqual(
+      await routeRecords(project.root, `${root}/.well-known/children.generated.ts`),
+      [
+        {
+          path: isExplicit ? "next" : "..sibling",
+          record: [
+            `${root}/.well-known/..sibling/destination.generated.ts`,
+            `${root}/.well-known/destination.generated.ts`,
+          ],
+          loadComponent: `${root}/.well-known/..sibling/page.ts`,
+        },
+      ],
+    );
 
     assert.ok(
       targets("src/routes/.well-known/..sibling/destination.generated.ts").includes(
@@ -1280,6 +1368,99 @@ for (const mode of ["filesystem", "explicit"]) {
     );
 
     assert.deepEqual(cleanFiles, new Map([...before].map(([file, { bytes }]) => [file, bytes])));
+  });
+}
+
+// Every entry below a project but its dependencies, without following a link: a directory's kind,
+// and a file's bytes and modification time.
+async function entries(root, directory = "", found = {}) {
+  for (const entry of await readdir(resolve(root, directory), { withFileTypes: true })) {
+    const path = directory === "" ? entry.name : `${directory}/${entry.name}`;
+
+    if (entry.name === "node_modules") {
+      continue;
+    }
+
+    if (entry.isDirectory()) {
+      found[path] = "directory";
+      await entries(root, path, found);
+    } else {
+      const info = await lstat(resolve(root, path), { bigint: true });
+
+      found[path] = info.isFile()
+        ? { bytes: await readFile(resolve(root, path), "utf8"), mtimeNs: info.mtimeNs }
+        : "other";
+    }
+  }
+
+  return found;
+}
+
+// Runs a pass with lstat reporting ENOENT where POSIX reports ENOTDIR, below a regular file, as
+// Windows does. It simulates that one error code, not a Windows filesystem.
+async function withWindowsLstat(run) {
+  const original = fsp.lstat;
+
+  fsp.lstat = async (...args) => {
+    try {
+      return await original(...args);
+    } catch (error) {
+      if (error.code !== "ENOTDIR") {
+        throw error;
+      }
+
+      throw Object.assign(new Error(error.message.replace("ENOTDIR: not a directory", "ENOENT")), {
+        code: "ENOENT",
+      });
+    }
+  };
+  syncBuiltinESMExports();
+
+  try {
+    return await run();
+  } finally {
+    fsp.lstat = original;
+    syncBuiltinESMExports();
+  }
+}
+
+for (const errors of ["native", "Windows'"]) {
+  test(`a regular file where the output directory's ancestor belongs refuses check and write before any change, with ${errors} lstat errors`, async () => {
+    const pass = errors === "native" ? (run) => run() : withWindowsLstat;
+    const project = await filesystemProject({ outDirectory: "generated/first/nested" });
+    const page = (name) =>
+      `import { Component } from "@angular/core";\n\n@Component({ template: "${name}" })\nexport default class Page {}\n`;
+
+    // The root needs a new declaration, and the child's declaration a path correction.
+    await project.write("src/routes/page.ts", page("root"));
+    await project.write("src/routes/a/page.ts", page("a"));
+    await project.write(
+      "src/routes/a/route.ts",
+      `${project.header}\nexport default defineRoute("old", {}).title("Δοκιμή");\n`,
+    );
+    await project.write("generated", "keep this file\n");
+
+    const before = await entries(project.root);
+    const blocker = resolve(project.root, "generated");
+    // The refusal names the file or a path below it; its wording isn't prescribed.
+    const named = new RegExp(
+      `${blocker.replaceAll(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?:[\\\\/]first(?:[\\\\/]nested)?)?(?![\\w.\\\\/-])`,
+    );
+
+    for (const check of [true, false]) {
+      await assert.rejects(
+        pass(() => project.generate({ check })),
+        (error) => named.test(error.message),
+      );
+      assert.deepEqual(await entries(project.root), before, `check: ${check}`);
+    }
+
+    // Without the file, the same pass creates the output's directories and synchronizes.
+    await rm(blocker);
+    await pass(() => project.generate());
+    assert.ok(await project.exists("generated/first/nested/routes.generated.ts"));
+    assert.ok(await project.exists("src/routes/route.ts"));
+    assert.match(await project.read("src/routes/a/route.ts"), /defineRoute\("a"/);
   });
 }
 

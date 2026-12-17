@@ -580,10 +580,66 @@ export default defineRoute('${name}', {parent}).remote(({query}) => ({${namespac
   };
   const generated = await snapshot(root);
   const references = [];
+  // Each route record of a table, with what its references resolve to.
+  const records = {};
 
   for (const [file, { bytes }] of Object.entries(generated)) {
     const from = resolve(root, file);
     const source = ts.createSourceFile(from, bytes, ts.ScriptTarget.Latest, true);
+    const target = (specifier) => {
+      const found = ts.resolveModuleName(specifier, from, resolution, ts.sys).resolvedModule;
+
+      return found ? relative(root, resolve(found.resolvedFileName)).split(sep).join("/") : null;
+    };
+    const bindings = new Map();
+
+    for (const statement of source.statements) {
+      const named = statement.importClause?.namedBindings;
+
+      if (ts.isImportDeclaration(statement) && named && ts.isNamedImports(named)) {
+        for (const element of named.elements) {
+          bindings.set(element.name.text, target(statement.moduleSpecifier.text));
+        }
+      }
+    }
+
+    const lazy = (node) => {
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        return target(node.arguments[0].text);
+      }
+
+      return ts.forEachChild(node, lazy);
+    };
+
+    records[file] = [];
+
+    function collect(node) {
+      if (ts.isObjectLiteralExpression(node)) {
+        const record = {};
+
+        for (const property of node.properties) {
+          if (ts.isSpreadAssignment(property) && ts.isCallExpression(property.expression)) {
+            record[property.expression.expression.getText(source)] =
+              property.expression.arguments.map((argument) =>
+                bindings.get(argument.getText(source)),
+              );
+          } else if (ts.isPropertyAssignment(property)) {
+            const name = property.name.getText(source);
+
+            record[name] =
+              name === "path" ? property.initializer.text : (lazy(property.initializer) ?? null);
+          }
+        }
+
+        if ("path" in record) {
+          records[file].push(record);
+        }
+      }
+
+      ts.forEachChild(node, collect);
+    }
+
+    collect(source);
 
     function visit(node) {
       let argument;
@@ -619,13 +675,21 @@ export default defineRoute('${name}', {parent}).remote(({query}) => ({${namespac
   const targets = (file) =>
     references.filter((reference) => reference.file === file).map((r) => r.target);
 
+  // Each record of the root's children table loads its own page, destination and route copy:
+  // the dot-prefixed route's and its ordinary sibling's are never each other's.
+  assert.deepEqual(
+    records["src/routes/children.generated.ts"].filter(({ path }) => /known/.test(path)),
+    [".well-known", "well-known"].map((name) => ({
+      path: name,
+      record: [`src/routes/${name}/destination.generated.ts`],
+      extension: [`src/routes/${name}/route.generated.ts`],
+      loadComponent: `src/routes/${name}/page.ts`,
+    })),
+  );
+
   for (const name of [".well-known", "well-known"]) {
     assert.ok(
       targets("generated/server.generated.ts").includes(`src/routes/${name}/route.ts`),
-      name,
-    );
-    assert.ok(
-      targets("src/routes/children.generated.ts").includes(`src/routes/${name}/page.ts`),
       name,
     );
     assert.ok(

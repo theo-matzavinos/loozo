@@ -211,16 +211,27 @@ export async function workspacePaths(workspace: string) {
 }
 
 export async function auditPath(path: string): Promise<void> {
+  await auditEntry(path, false);
+}
+
+// Every ancestor must be a real directory. A regular file there is refused by kind, not by the
+// error lstat reports below it: POSIX reports ENOTDIR, but Windows reports ENOENT, which would
+// otherwise read as an absent output and let a write start before mkdir fails.
+async function auditEntry(path: string, isAncestor: boolean): Promise<void> {
   const parent = dirname(path);
 
   if (parent !== path) {
-    await auditPath(parent);
+    await auditEntry(parent, true);
   }
 
   const info = await metadata(path);
 
   if (info?.isSymbolicLink()) {
     throw new Error(`Unsafe source/output symbolic link: ${path}`);
+  }
+
+  if (isAncestor && info?.isFile()) {
+    throw new Error(`A regular file stands where a directory belongs: ${path}`);
   }
 
   if (info && parent !== path && !info.isDirectory() && !info.isFile()) {
