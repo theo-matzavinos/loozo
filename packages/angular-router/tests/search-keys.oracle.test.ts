@@ -9,7 +9,8 @@
  * defineRoute("s", { search: { q: stringParam, tag: arrayParam(stringParam) } }) // createUrl → "/s?q=v&tag=a&tag=a", read back as q: ["v"], tag: ["a", "a"]
  * defineRoute("s", { search: { toString: stringParam, ["k".repeat(1024)]: stringParam } }) // → accepted, ordinary keys
  * defineRoute("s", { search: { [""]: stringParam } }) // → TypeError naming "", as for a path name
- * defineRoute("s", { search: { __proto__: stringParam } }) // → TypeError naming "__proto__"
+ * defineRoute("s", { search: { ["__proto__"]: stringParam } }) // → TypeError naming __proto__
+ * defineRoute("s", { search: { ["\u0800".repeat(683)]: stringParam } }) // → accepted: 2,049 UTF-8 bytes read back
  * ```
  *
  * Angular's query parser keeps its pairs on a plain object, so a key it can't hold as an own
@@ -21,7 +22,7 @@
  * The law. Declarable search keys: for every set of distinct well-formed strings, a
  * declaration, by `defineRoute` or `defineDestination`, accepts them as search keys exactly when
  * Angular's parser can read each back, so a set holding `""` or `__proto__` throws a TypeError at
- * declaration that names that key (decision by Theophilos Matzavinos, 2026-12-07; SPEC §2 "Route
+ * declaration that identifies that key and not the other (decision by Theophilos Matzavinos, 2026-12-07; SPEC §2 "Route
  * declarations"; naming it, decision by Theophilos Matzavinos, 2026-12-16), and each accepted
  * key's present values come back under it, in order and repeats kept, while a key left out or
  * given `[]` is absent.
@@ -29,10 +30,15 @@
  * How the oracle knows: the model predicts from the keys and values alone. The driver declares a
  * route or a destination with those keys, plain or `arrayParam`, calls `createUrl` with some of
  * them, and parses the URL with Angular 22.3's `DefaultUrlSerializer`, the serializer
- * `Router.parseUrl` uses. The grammar draws keys from every well-formed string, the two Angular
- * drops, every name `Object.prototype` holds and long keys up to 1,024 characters, up to twelve
- * per declaration and at most one rejected. The check finds the rejected key in the message
- * quoted, so `""` and `"__proto__"` stay apart, in any wording around it.
+ * `Router.parseUrl` uses. The grammar draws keys from strings of up to 6 well-formed code points,
+ * the two Angular drops, every name `Object.prototype` holds, `a=b`, `+`, and long keys of 33 to
+ * 1,024 characters over one-, two-, three- and four-byte characters and the query's delimiters;
+ * values are up to 3 strings of up to 6 code points; up to twelve keys per declaration, at most
+ * one rejected. Constructed histories add keys of 682 and 683 three-byte characters, either side
+ * of 2,048 UTF-8 bytes, and one of 1,024. The check identifies the rejected key in the message:
+ * `""` quoted or said as the empty string, key or name, `__proto__` quoted or as a bare word, and
+ * a message that also names the other rejected key identifies neither, so a list of both fails.
+ * The wording around it is free.
  *
  * Limits: keys with a lone surrogate, which `createUrl` can't encode. Which key a declaration with
  * two rejected keys names. The rest of the message, which SPEC "Stability" calls illustrative.
@@ -90,7 +96,7 @@ const keyDraw = fc.oneof(
   fc.string({ unit: "binary", maxLength: 6 }),
   // Long keys, past any length a store or a header might cap.
   fc.string({
-    unit: fc.constantFrom("k", "é", "😀", "%", "&", "=", " "),
+    unit: fc.constantFrom("k", "é", "\u0800", "😀", "%", "&", "=", " "),
     minLength: 33,
     maxLength: 1024,
   }),
@@ -182,11 +188,20 @@ function model(plan: KeysPlan): Expected {
   return { read: byKey(read) };
 }
 
-/** Whether the message names `key` quoted, as JSON or in quotes or backticks. */
-function namesKey(message: string, key: string): boolean {
-  return [JSON.stringify(key), `'${key}'`, `\`${key}\``, `“${key}”`].some((quoted) =>
-    message.includes(quoted),
+/** Whether the message names a rejected key: quoted, or the way only that key can be said. */
+function names(message: string, key: string): boolean {
+  const quoted = [JSON.stringify(key), `'${key}'`, `\`${key}\``, `“${key}”`].some((form) =>
+    message.includes(form),
   );
+
+  return key === ""
+    ? quoted || /\bempty (?:search )?(?:string|key|name)\b/i.test(message)
+    : quoted || /(?:^|[^\w$])__proto__(?:[^\w$]|$)/.test(message);
+}
+
+/** Whether the message identifies `key`: it names that rejected key and not the other one. */
+function identifies(message: string, key: string): boolean {
+  return names(message, key) && !names(message, key === "" ? "__proto__" : "");
 }
 
 function reachedStates(plan: KeysPlan): string[] {
@@ -212,6 +227,11 @@ function reachedStates(plan: KeysPlan): string[] {
 
   if (keys.some((key) => key.length > 32)) {
     states.push("long key");
+  }
+
+  // A key a byte cap would refuse though its code units fit: 683 three-byte characters.
+  if (accepted.some((k) => new TextEncoder().encode(k.key).length > 2048)) {
+    states.push("key over 2,048 UTF-8 bytes");
   }
 
   if (keys.some((key) => (prototypeNames as readonly string[]).includes(key))) {
@@ -250,11 +270,11 @@ oracleProperty({
   id: "declarable search keys read back",
   law: {
     statement:
-      'For every set of distinct well-formed strings, a declaration accepts them as search keys exactly when Angular\'s URL parser can read each back: a set holding "" or "__proto__" throws a TypeError at declaration that names that key, as for a path name; otherwise each key\'s present values come back under it, in order with repeats kept, and a key left out or given [] is absent.',
+      'For every set of distinct well-formed strings, a declaration accepts them as search keys exactly when Angular\'s URL parser can read each back: a set holding "" or "__proto__" throws a TypeError at declaration that identifies that key and not the other, as for a path name; otherwise each key\'s present values come back under it, in order with repeats kept, and a key left out or given [] is absent.',
     authority:
       'Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-07: a search key Angular\'s parser drops, "" or "__proto__", is rejected at declaration like a path name (_core/src/path.ts); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the error identifies the rejected key. SPEC §2 "Route declarations"; README "Codecs" (array keys).',
     limits:
-      "Keys with a lone surrogate, which createUrl can't encode, aren't drawn; one rejected key per declaration, so which of two the error names is open; the message's other words, which SPEC \"Stability\" calls illustrative, aren't judged.",
+      "Keys with a lone surrogate, which createUrl can't encode, aren't drawn; one rejected key per declaration, so which of two the error names is open; the message's other words, which SPEC \"Stability\" calls illustrative, aren't judged. The key is identified as \"\" quoted or as the empty string, key or name, and __proto__ quoted or as a bare word; a new way to say either may need the check's phrases updated.",
   },
   owns: ["_core/src/url.ts#createUrl", "_core/src/route.ts#checkSearchKey"],
   histories: {
@@ -267,6 +287,7 @@ oracleProperty({
       "ordinary key",
       "destination",
       "long key",
+      "key over 2,048 UTF-8 bytes",
       "inherited name",
       "several keys",
       "repeated value",
@@ -325,6 +346,23 @@ oracleProperty({
         build: (h: KeysHistory): KeysHistory => ({
           ...h,
           entries: [present("k😀é %&=".repeat(128).slice(0, 1024), ["v"])],
+          declaration: "destination",
+        }),
+      },
+      {
+        name: "keys of 682 and 683 three-byte characters",
+        enters: ["long key", "key over 2,048 UTF-8 bytes", "several keys", "ordinary key"],
+        build: (h: KeysHistory): KeysHistory => ({
+          ...h,
+          entries: [present("\u0800".repeat(682), ["v"]), present("\u0800".repeat(683), ["w"])],
+        }),
+      },
+      {
+        name: "a key of 1,024 three-byte characters on a destination",
+        enters: ["long key", "key over 2,048 UTF-8 bytes", "destination", "ordinary key"],
+        build: (h: KeysHistory): KeysHistory => ({
+          ...h,
+          entries: [present("\u0800".repeat(1024), ["v"])],
           declaration: "destination",
         }),
       },
@@ -404,7 +442,7 @@ oracleProperty({
 
       const observed = {
         error: declared.error,
-        key: namesKey(declared.message, expected.declare.key) ? expected.declare.key : null,
+        key: identifies(declared.message, expected.declare.key) ? expected.declare.key : null,
       };
 
       return (
@@ -445,6 +483,43 @@ oracleProperty({
             ? { ...o, value: { ...(o.value as object), message: "Invalid search key: undefined" } }
             : o,
         ),
+    },
+    {
+      name: "both rejected keys listed",
+      law: "declarable search keys",
+      history: { constructed: "the empty key" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "declare"
+            ? {
+                ...o,
+                value: {
+                  ...(o.value as object),
+                  message: 'Invalid search key: "" and "__proto__" are not allowed',
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "the other rejected key named",
+      law: "declarable search keys",
+      history: { constructed: "the __proto__ key" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "declare"
+            ? {
+                ...o,
+                value: { ...(o.value as object), message: "Invalid search key: the empty string" },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a three-byte key over 2,048 bytes refused",
+      law: "declarable search keys",
+      history: { constructed: "keys of 682 and 683 three-byte characters" },
+      corrupt: () => [{ checkpoint: "declare", value: { error: "TypeError", message: "" } }],
     },
     {
       name: "a long key refused",

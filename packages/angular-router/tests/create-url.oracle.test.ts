@@ -10,6 +10,7 @@
  * createUrl(list, { search: { tag: ["y", "x"], page: 2, q: undefined } }) // → "/list?page=2&tag=y&tag=x"
  * createUrl(chat, { params: { id: 7 }, fragment: "top" }) // → TypeError naming outlet chat, which takes params only
  * createUrl(product, { params: { productId: 42 } }) // → throws the very value it threw, when productId's stringify throws
+ * createUrl(item, { params: { sku: 7 } }) // → "/items/sku%2F7", when sku's stringify writes "sku/7"
  * ```
  *
  * Angular reads `/products/%40` and `/products/@` as the same id, so a URL that stopped escaping
@@ -19,7 +20,7 @@
  * Three parts decide the URL: the chain (the declarations from the root to the destination,
  * whose segments and search keys a destination inherits), the codec texts (each value's
  * `stringify` output: a string as is, a number's JavaScript string, `"true"`/`"false"`, an
- * enum member), and the spelling (each component's UTF-8 bytes, `%HH` in uppercase hex, but
+ * enum member, an application codec's own text), and the spelling (each component's UTF-8 bytes, `%HH` in uppercase hex, but
  * ASCII letters, digits and `-_.!~*'` as they are). The target doesn't: a destination, a route
  * declared with the same facts and the destination's route copy create the same URL.
  *
@@ -33,13 +34,16 @@
  * by `/`, a branch as `(outlet:group)` below its anchor, then `?` and the spelled pairs, then
  * `#` and the spelled fragment (SPEC §5 "Serialization"). Query order: one pair per present
  * value, keys sorted across the chain by UTF-16 code units, an array key's pairs together in
- * array order, no `?` without a pair. Rejections: every misuse SPEC §5 lists throws a genuine
- * TypeError, ill-formed Unicode a URIError; every target, record, key, fragment and cardinality
- * check comes before any application stringifier runs; and a stringifier's own throw reaches the
- * caller as the very value it threw, an Error or not. Diagnostic facts: an empty outlet group's
- * error names its outlet and its target (the generated id, or an authored route's local path),
- * and a search or fragment on a named-outlet destination names the outlet and its params-only
- * rule, in any wording.
+ * array order, no `?` without a pair. Rejections: every misuse SPEC §5 lists throws exactly the
+ * built-in TypeError, by its prototype, not a subclass, and ill-formed Unicode in a param, catchall
+ * element, search key or value, or fragment exactly a URIError; every target, record, key,
+ * fragment and array-shape check comes before any application stringifier runs, path or search;
+ * and a stringifier's own throw reaches the caller as the very value it threw, an Error, a
+ * subclass or not, from any path or search position. Diagnostic facts: an empty outlet group's
+ * error names its outlet and its whole target (the generated id, or an authored route's local
+ * path) and says the group is empty or needs a segment, and a search or fragment on a
+ * named-outlet destination names the outlet and its params-only rule; the wording is free within
+ * the phrases the check recognizes, and a message that also states the opposite fails.
  *
  * How the oracle knows: the model predicts from the plan alone, with the documented codec texts,
  * an independent UTF-8 byte table for the spelling (never `encodeURIComponent`), the decoded
@@ -50,18 +54,27 @@
  * the app with the WHATWG `URL`; and parses it with Angular 22.3's `DefaultUrlSerializer`, the
  * one `Router.parseUrl` uses, as a separate observation. For an error it records the brand
  * (`Error.isError` and the prototype, not the name), whether it is the codec's own throw by
- * `Object.is`, and how many times application stringifiers ran. The facts check finds the
- * target, then the outlet outside it, then the reason in what's left. The grammar draws text
- * from every well-formed string plus the characters Angular's parser splits on, numbers from
- * every finite double, and every built-in codec under `withFallback`, `arrayParam`, `retained`
- * and `remembered`.
+ * `Object.is`, and how many times application stringifiers ran, path and search. The
+ * application codec writes a planned prefix before each value and reads it back by dropping it,
+ * so its text is known ahead of time and never `String(value)`; a plan scripts which values it
+ * throws for or answers with a non-string. The facts check finds the target, then the outlet
+ * outside it, then the reason in what's left. The grammar draws text from strings of up to 6
+ * well-formed code points, up to 8 of the characters Angular's parser splits on, and up to 128
+ * ASCII characters (fast-check's default size draws at most 10); keys also from a list whose
+ * rival orders differ; numbers from -1000 to 1000, every finite double and `-0`; up to 3 segments, 3 search keys, 3 array or catchall elements and 2
+ * fragments per declaration; and every built-in codec and the application codec under
+ * `withFallback`, `arrayParam`, `retained` and `remembered`. Constructed histories add every
+ * ASCII character and composition neighbors in each component, keys in rival orders, the
+ * application codec at each position, and each misuse kind.
  *
  * Limits: which error a call with two misuses throws. Wording beyond the facts, which SPEC
  * "Stability" calls illustrative. Codec aliases `createUrl` never writes (`numberParam` reading
  * `0x32`), the codecs' own promise. Search keys `""` and `__proto__`, which no declaration
- * accepts (`search-keys.oracle.test.ts`), and keys with a lone surrogate. An own
- * `fragment: undefined` on a primary destination, which `createUrl` rejects today as a fragment
- * it doesn't declare. `localeUrls`, which spells by the same rules over a locale table, and
+ * accepts (`search-keys.oracle.test.ts`); a declared key with a lone surrogate is judged only by
+ * the URIError it throws when written. An own `fragment: undefined` or `search: undefined` on a
+ * primary destination, which `createUrl` rejects today and a planned change will read as omitted
+ * where the destination declares that field. Call counts for output checks, ill-formed Unicode and
+ * the empty group, which are found while writing, after some stringifiers ran. `localeUrls`, which spells by the same rules over a locale table, and
  * `withSearch`'s retained keys, neither of which this oracle owns.
  */
 import "@angular/compiler";
@@ -121,22 +134,34 @@ const special = [
   "%2F",
   "%25",
   "\t",
+  // A decomposed accent beside the precomposed one: the same letter, other bytes.
+  "e\u0301",
+  "\u0301",
+  "\u0800",
+  "\uFFEE",
 ];
+// Every ASCII code point, controls and DEL included: each is either literal or one escape.
+const ascii = Array.from({ length: 0x80 }, (_, codePoint) => String.fromCharCode(codePoint));
 const text = fc.oneof(
   fc.string({ unit: "binary", maxLength: 6 }),
   fc.string({ unit: fc.constantFrom(...special), maxLength: 8 }),
+  // Up to all 128, so one component can hold every ASCII character; random draws hold at most 10.
+  fc.string({ unit: fc.constantFrom(...ascii), maxLength: 128 }),
 );
+// Keys whose UTF-16 order differs from a case-folded, numeric (object), code-point or spelled
+// order, so a query sorted any of those ways comes out in another order.
+const rivalKeys = ["10", "2", "B", "a", "Z", "sortBy", "sort_by", "é", "\uFFEE", "😀"];
 const number = fc.oneof(
   fc.integer({ min: -1000, max: 1000 }),
   fc.double({ noNaN: true, noDefaultInfinity: true }),
   fc.constant(-0),
 );
 const material = fc.record({ s: text, n: number, b: fc.boolean(), e: fc.nat(7) });
-// The grammar draws the built-in codecs; the rejections law adds the application ones.
-const kind: fc.Arbitrary<Kind> = fc.constantFrom("string", "number", "boolean", "enum");
+// The built-in codecs, and an application codec whose text is its own (see `applicationCodec`).
+const kind: fc.Arbitrary<Kind> = fc.constantFrom("string", "number", "boolean", "enum", "app");
 const codecDraw = fc.record({ kind, members: fc.array(text, { minLength: 1, maxLength: 3 }) });
 const searchDraw = fc.record({
-  key: text,
+  key: fc.oneof(text, fc.constantFrom(...rivalKeys)),
   codec: codecDraw,
   wrap: fc.constantFrom("plain", "fallback", "array"),
   fallback: material,
@@ -194,8 +219,8 @@ type CodecDraw = Decl["params"][number]["codec"];
 // static word or path text the path grammar forbids gets a letter added, search keys are unique
 // across the chain, and a named-outlet branch has a nonempty group and takes params only.
 
-// "lenient", "nonstring" and "failing" are application codecs only the rejections law declares.
-type Kind = "string" | "number" | "boolean" | "enum" | "lenient" | "nonstring" | "failing";
+// "app" is an application codec: its first member is the prefix it writes before the value.
+type Kind = "string" | "number" | "boolean" | "enum" | "app";
 // The genuine targets, and the lookalikes only the rejections law passes.
 type Target = "destination" | "route" | "copy" | "spread" | "null" | "text";
 type Value = string | number | boolean;
@@ -238,9 +263,12 @@ interface Plan {
   readonly target: Target;
   /** The destination's generated id. */
   readonly id: string;
-  /** Which of `throwables` a "failing" codec throws; only the rejections law declares one. */
-  readonly throws?: number;
+  /** Values the application codec doesn't write: only the rejections law scripts any. */
+  readonly script?: Readonly<Record<string, Scripted>>;
 }
+
+/** What the application codec does with a scripted value: return a non-string, or throw. */
+type Scripted = { readonly returns: "nonstring" } | { readonly throws: number };
 
 const forbiddenStatic = new Set(["", ".", "..", "*", "**"]);
 
@@ -272,9 +300,8 @@ function valueOf(spec: CodecSpec, m: Material, path: boolean): Value {
       return m.b;
     case "enum":
       return spec.members[m.e % spec.members.length];
-    case "lenient":
-    case "nonstring":
-    case "failing":
+    case "app":
+      // Any text: a path prefix is never "", "." or "..", so neither is the codec's text.
       return m.s;
   }
 }
@@ -432,8 +459,16 @@ function resolve(history: History): Plan {
 // ---------------------------------------------------------------------------------------------
 // The model. Each rule is a sentence of a law; it reads only the plan.
 
-/** A value's codec text: "a string as is, a number's JavaScript string, true/false" (codecs.ts). */
-function codecText(value: Value): string {
+/**
+ * A value's codec text. The built-ins write "a string as is, a number's JavaScript string,
+ * true/false" (codecs.ts); the application codec writes its prefix, then the value: the plan
+ * decides that text, so the model never asks a stringifier for it.
+ */
+function codecText(spec: CodecSpec, value: Value): string {
+  if (spec.kind === "app") {
+    return `${spec.members[0]}${String(value)}`;
+  }
+
   return String(value);
 }
 
@@ -449,9 +484,11 @@ function segmentTexts(decl: DeclPlan, params: Values["params"]): string[] {
     if (segment.kind === "static") {
       texts.push(segment.text);
     } else if (segment.kind === "scalar") {
-      texts.push(codecText(params![segment.name] as Value));
+      texts.push(codecText(decl.params[segment.name], params![segment.name] as Value));
     } else {
-      texts.push(...(params![segment.name] as Value[]).map(codecText));
+      const spec = decl.params[segment.name];
+
+      texts.push(...(params![segment.name] as Value[]).map((value) => codecText(spec, value)));
     }
   }
 
@@ -466,15 +503,19 @@ function chainSearch(plan: Plan): SearchPlan[] {
 function presentTexts(plan: Plan): [string, string[]][] {
   const pairs: [string, string[]][] = [];
   const search = plan.values.search ?? {};
+  const codecs = new Map(chainSearch(plan).map((entry) => [entry.key, entry.codec]));
 
   for (const key of Object.keys(search)) {
     const value = search[key];
+    const spec = codecs.get(key)!;
 
     if (value === undefined) {
       continue;
     }
 
-    const texts = Array.isArray(value) ? value.map(codecText) : [codecText(value)];
+    const texts = Array.isArray(value)
+      ? value.map((element) => codecText(spec, element))
+      : [codecText(spec, value)];
 
     if (texts.length > 0) {
       pairs.push([key, texts]);
@@ -661,39 +702,46 @@ const throwables: ReadonlyArray<() => unknown> = [
 ];
 
 /**
- * What the application's codecs did during the current createUrl call: how many times their
- * stringify ran, and the value the failing one threw. The driver resets it before each call.
+ * What the application's codecs do and did during the current createUrl call: the plan's
+ * script, how many times their stringify ran, and every value they threw. The driver sets the
+ * script and resets the rest before each call.
  */
-const application = { calls: 0, throws: 0, thrown: [] as unknown[] };
-
-// Stringifies anything, `undefined` included, so only createUrl's own check rejects a missing value.
-const lenientCodec: ParamCodec<any> = {
-  parse: (raw) => raw,
-  stringify: (value) => {
-    application.calls += 1;
-
-    return String(value);
-  },
+const application = {
+  script: new Map<unknown, Scripted>(),
+  calls: 0,
+  thrown: [] as unknown[],
 };
-const nonstringCodec: ParamCodec<any> = {
-  parse: (raw) => raw,
-  stringify: () => {
-    application.calls += 1;
 
-    return 42 as never;
-  },
-};
-const failingCodec: ParamCodec<any> = {
-  parse: (raw) => raw,
-  stringify: () => {
-    const value = throwables[application.throws]();
+/**
+ * An application codec. It writes `prefix + String(value)`, its own text, not the value's, and
+ * reads that text back by dropping the prefix. For a value the plan scripts it returns a number
+ * or throws a fresh `throwables` value instead. It stringifies anything, `undefined` included,
+ * so only createUrl's own check rejects a missing value, and it counts every call.
+ */
+function applicationCodec(prefix: string): ParamCodec<any> {
+  return {
+    parse: (raw) => raw.slice(prefix.length),
+    stringify: (value) => {
+      const scripted = application.script.get(value);
 
-    application.calls += 1;
-    application.thrown.push(value);
+      application.calls += 1;
 
-    throw value;
-  },
-};
+      if (scripted === undefined) {
+        return `${prefix}${String(value)}`;
+      }
+
+      if ("returns" in scripted) {
+        return 42 as never;
+      }
+
+      const thrown = throwables[scripted.throws]();
+
+      application.thrown.push(thrown);
+
+      throw thrown;
+    },
+  };
+}
 
 function codecOf(spec: CodecSpec): ParamCodec<any> {
   switch (spec.kind) {
@@ -705,12 +753,8 @@ function codecOf(spec: CodecSpec): ParamCodec<any> {
       return booleanParam;
     case "enum":
       return enumParam(spec.members);
-    case "lenient":
-      return lenientCodec;
-    case "nonstring":
-      return nonstringCodec;
-    case "failing":
-      return failingCodec;
+    case "app":
+      return applicationCodec(spec.members[0]);
   }
 }
 
@@ -830,7 +874,7 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
   let child: object;
   let target: unknown;
 
-  application.throws = plan.throws ?? 0;
+  application.script = new Map(Object.entries(plan.script ?? {}));
 
   try {
     parent =
@@ -1046,6 +1090,15 @@ function reachedStates(plan: Plan): string[] {
     states.push("repeated param");
   }
 
+  // An application codec's text isn't String(value), so only its own parse reads the value back.
+  if (applicationTexts(plan).some(({ path, written }) => path && written)) {
+    states.push("application text in the path");
+  }
+
+  if (applicationTexts(plan).some(({ path, written }) => !path && written)) {
+    states.push("application text in the query");
+  }
+
   return states;
 }
 
@@ -1074,10 +1127,11 @@ function searchEntry(
   wrap: SearchDraw["wrap"],
   presence: SearchDraw["presence"],
   values: Material[],
+  codec: CodecDraw = { kind: "string", members: ["m"] },
 ): SearchDraw {
   return {
     key,
-    codec: { kind: "string", members: ["m"] },
+    codec,
     wrap,
     fallback: { s: "fb", n: 0, b: false, e: 0 },
     retained: false,
@@ -1088,6 +1142,44 @@ function searchEntry(
 }
 
 const m = (s: string, n = 1): Material => ({ s, n, b: true, e: 0 });
+
+const allAscii = ascii.join("");
+const stringCodec: CodecDraw = { kind: "string", members: ["m"] };
+// An application codec writing a slash and a word before each value: 7 becomes sku/7, so its
+// text is never the value's and the slash must come out as %2F.
+const skuCodec: CodecDraw = { kind: "app", members: ["sku/"] };
+
+function rivalKeysHistory(h: History): History {
+  const present = (key: string): SearchDraw => searchEntry(key, "plain", "present", [m(key)]);
+
+  return {
+    ...h,
+    outlet: false,
+    // "Z" < "a" but not case-folded; "10" < "2" but not as object keys; U+1F600 < U+FFEE by
+    // code unit but not by code point; "Z" < U+FFEE but not spelled, "%EF%BF%AE" < "Z".
+    parent: { ...plainDecl, search: ["10", "Z", "\uFFEE"].map(present) },
+    child: { ...h.child, search: ["2", "a", "😀"].map(present) },
+  };
+}
+
+function applicationHistory(h: History): History {
+  return {
+    ...h,
+    outlet: false,
+    child: {
+      ...h.child,
+      segments: [{ kind: "scalar", name: 0, text: "" }],
+      params: [{ codec: skuCodec, value: m("7") }, h.child.params[1], h.child.params[2]],
+      catchall: true,
+      catchallCodec: skuCodec,
+      catchallValues: [m("7"), m("9")],
+      search: [
+        searchEntry("sort", "plain", "present", [m("9")], skuCodec),
+        searchEntry("tags", "array", "present", [m("7"), m("7")], skuCodec),
+      ],
+    },
+  };
+}
 
 const readBackStates = [
   "catchall",
@@ -1103,9 +1195,21 @@ const readBackStates = [
   "route target",
   "route copy target",
   "empty search text",
+  "application text in the path",
+  "application text in the query",
 ] as const;
 
 const readBackConstructed = [
+  {
+    name: "application codecs in every position",
+    enters: [
+      "application text in the path",
+      "application text in the query",
+      "catchall",
+      "array key",
+    ],
+    build: (h: History): History => applicationHistory(h),
+  },
   {
     name: "a catchall of two elements",
     enters: ["catchall"],
@@ -1316,34 +1420,95 @@ const misuseDraw = fc.record({
   pick: fc.nat(2),
   // Which wrong value it uses, from the misuse's own list.
   variant: fc.nat(7),
+  // Where an application codec's output or failure lands (see `applicationSites`). For a misuse
+  // checked before any stringifier, an odd site makes the counted codecs throw if they run.
+  site: fc.nat(3),
 });
 type MisuseHistory = typeof misuseDraw extends fc.Arbitrary<infer H> ? H : never;
 interface MisusePlan extends Plan {
   readonly misuse: Misuse;
+  /** Which variant of the misuse the plan holds, for reach: a site, a fragment or thrown kind. */
+  readonly at: readonly string[];
+  /** For a search or fragment on a named outlet, which form the option has, for the facts' reach. */
+  readonly form?: string;
 }
 
 const stringSlot: Decl["params"][number] = {
   codec: { kind: "string", members: ["m"] },
   value: m("v"),
 };
-const lenientSlot: Decl["params"][number] = {
-  codec: { kind: "lenient", members: ["m"] },
-  value: m("v"),
-};
-const nonstringSlot: Decl["params"][number] = {
-  codec: { kind: "nonstring", members: ["m"] },
-  value: m("v"),
-};
-const failingSlot: Decl["params"][number] = {
-  codec: { kind: "failing", members: ["m"] },
-  value: m("v"),
-};
+// The application codec the rejections law declares: it writes "n/" before each value.
+const appCodec: CodecDraw = { kind: "app", members: ["n/"] };
+const appSlot: Decl["params"][number] = { codec: appCodec, value: m("v") };
+// The value the counted codecs get, which the plan may script to throw.
+const countedValue = "counted";
+const countedSlot: Decl["params"][number] = { codec: appCodec, value: m(countedValue) };
+// The value an application codec returns a non-string for, or throws on, at one site.
+const scriptedValue = "scripted";
+const writtenValue = m("written");
+
+// Where an application codec's output or failure lands. A catchall or list element comes after
+// one the codec wrote, so a check that only looked at the first element misses it.
+const applicationSites = [
+  "path param",
+  "catchall element",
+  "search value",
+  "search list element",
+] as const;
 
 // Values no fragment may be: SPEC §5, "wrong fragment types". `undefined` isn't one of them here
 // (the limits say why).
 const wrongFragments: readonly unknown[] = [42, 0, true, null, {}, ["f"], Number.NaN, 1n];
+const fragmentKinds = ["number", "zero", "boolean", "null", "object", "array", "NaN", "bigint"];
+// The forms a search or fragment option takes on a named outlet, any of which the outlet refuses
+// for taking params only: a declared-looking text, empty text, an own undefined, and every wrong
+// kind, so no form's own check can stand in for the outlet's.
+const outletFragments: ReadonlyArray<readonly [string, unknown]> = [
+  ["text", "f"],
+  ["empty text", ""],
+  ["undefined", undefined],
+  ...wrongFragments.map((value, index) => [fragmentKinds[index], value] as const),
+];
+const outletSearches: ReadonlyArray<readonly [string, unknown]> = [
+  ["empty record", {}],
+  ["undefined", undefined],
+  ["record", { q: "x" }],
+  ["null", null],
+  ["array", []],
+  ["text", "q=x"],
+  ["number", 7],
+  ["boolean", true],
+];
+const throwKinds = [
+  "an Error subclass",
+  "a TypeError",
+  "a plain object",
+  "a symbol",
+  "NaN",
+  "-0",
+  "undefined",
+  "a string",
+];
 // Values that aren't an own record, for each of the three records.
 const malformedRecords: readonly unknown[] = [[], "text", 7, null, true, () => ({}), 1n, false];
+// Where createUrl meets ill-formed Unicode it has to write. A declared key with a lone surrogate
+// is accepted; only writing it fails, so its omitted and empty-list neighbors don't.
+const illFormedSites = [
+  "path param",
+  "catchall element",
+  "search value",
+  "search list element",
+  "present search key",
+  "fragment",
+] as const;
+// The array-shape checks and the record check whose constructed history adds a codec that throws
+// if it runs, so a stringifier called before the check shows as its thrown value.
+const throwingBefore: ReadonlySet<Misuse> = new Set<Misuse>([
+  "non-array catchall",
+  "non-array array key",
+  "missing record",
+]);
+const loneSurrogates = ["a\uD800", "\uDC00b", "\uDC00\uD800"];
 
 function variantOf<T>(list: readonly T[], variant: number): T {
   return list[variant % list.length];
@@ -1369,35 +1534,161 @@ function changeRecord(
   };
 }
 
-function resolveMisuse(history: MisuseHistory): MisusePlan {
-  const h = history.base;
-  const misuse = history.misuse as Misuse;
-  const primary = { ...h, outlet: false };
-  const withScalar = (d: Decl, slot = stringSlot): Decl => ({
+function withScalar(d: Decl, slot = stringSlot): Decl {
+  return {
     ...d,
     segments: [...d.segments, { kind: "scalar", name: 0, text: "" }],
     params: [slot, d.params[1], d.params[2]],
-  });
-  // A counted application codec in a second param, `c1`, so a stringifier that runs before the
-  // misuse is found shows in the call count.
-  const withCounted = (d: Decl): Decl => ({
+  };
+}
+
+/**
+ * Counted application codecs in a second param, `c1`, and in a search key, so a stringifier that
+ * runs before the misuse is found, path or search, shows in the call count.
+ */
+function withCounted(d: Decl): Decl {
+  return {
     ...d,
     segments: [...d.segments, { kind: "scalar", name: 1, text: "" }],
-    params: [d.params[0], lenientSlot, d.params[2]],
-  });
+    params: [d.params[0], countedSlot, d.params[2]],
+    search: [...d.search, searchEntry("cq", "plain", "present", [m(countedValue)], appCodec)],
+  };
+}
+
+/** A primary plan with the application codec's scripted value at one of `applicationSites`. */
+function withApplicationAt(h: History, site: number): Plan {
+  const child = h.child;
+
+  switch (applicationSites[site]) {
+    case "path param":
+      return resolve({
+        ...h,
+        child: withScalar(child, { codec: appCodec, value: m(scriptedValue) }),
+      });
+    case "catchall element":
+      return resolve({
+        ...h,
+        child: {
+          ...child,
+          catchall: true,
+          catchallCodec: appCodec,
+          catchallValues: [writtenValue, m(scriptedValue)],
+        },
+      });
+    case "search value":
+      return resolve({
+        ...h,
+        child: {
+          ...child,
+          search: [
+            ...child.search,
+            searchEntry("q", "plain", "present", [m(scriptedValue)], appCodec),
+          ],
+        },
+      });
+    case "search list element":
+      return resolve({
+        ...h,
+        child: {
+          ...child,
+          search: [
+            ...child.search,
+            searchEntry("q", "array", "present", [writtenValue, m(scriptedValue)], appCodec),
+          ],
+        },
+      });
+  }
+}
+
+/** A primary plan that has createUrl write `lone` at one of `illFormedSites`. */
+function withIllFormedAt(h: History, site: number, lone: string): Plan {
+  switch (illFormedSites[site]) {
+    case "path param": {
+      const plan = resolve({ ...h, child: withScalar(h.child) });
+
+      return { ...plan, values: { ...plan.values, params: { ...plan.values.params, c0: lone } } };
+    }
+    case "catchall element": {
+      const plan = resolve({
+        ...h,
+        child: { ...h.child, catchall: true, catchallCodec: stringSlot.codec },
+      });
+      const params = { ...plan.values.params, crest: ["ok", lone] };
+
+      return { ...plan, values: { ...plan.values, params } };
+    }
+    case "search value":
+    case "search list element": {
+      const isList = illFormedSites[site] === "search list element";
+      const plan = resolve({
+        ...h,
+        child: {
+          ...h.child,
+          search: [...h.child.search, searchEntry("q", isList ? "array" : "plain", "omitted", [])],
+        },
+      });
+      const key = plan.child.search.at(-1)!.key;
+      const search = { ...plan.values.search, [key]: isList ? ["ok", lone] : lone };
+
+      return { ...plan, values: { ...plan.values, search } };
+    }
+    case "present search key":
+      // Beside a well-formed pair, and two ill-formed keys createUrl doesn't write: one left
+      // out and one given [].
+      return resolve({
+        ...h,
+        child: {
+          ...h.child,
+          search: [
+            ...h.child.search,
+            searchEntry(`k${lone}`, "plain", "present", [m("v")]),
+            searchEntry("😀", "plain", "present", [m("v")]),
+            searchEntry(`o${lone}`, "plain", "omitted", []),
+            searchEntry(`l${lone}`, "array", "present", []),
+          ],
+        },
+      });
+    case "fragment": {
+      const plan = resolve(h);
+
+      return {
+        ...plan,
+        child: { ...plan.child, fragments: [...plan.child.fragments, lone] },
+        values: { ...plan.values, fragment: lone },
+      };
+    }
+  }
+}
+
+function resolveMisuse(history: MisuseHistory): MisusePlan {
+  const placed = placeMisuse(history);
+  const misuse = history.misuse as Misuse;
+  const at = [...placed.at];
+  let script = placed.script;
+
+  // The counted codecs throw if they run: a check that ran after them would let their value
+  // through instead of its TypeError, and the call would show in the count.
+  if (checkedBeforeStringify.has(misuse) && history.site % 2 === 1) {
+    script = { ...script, [countedValue]: { throws: history.variant % throwables.length } };
+    at.push("throwing codec before the check");
+  }
+
+  return { ...placed, script, misuse, at };
+}
+
+function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; form?: string } {
+  const h = history.base;
+  const misuse = history.misuse as Misuse;
+  const primary = { ...h, outlet: false };
   // A route with params and search, so a misuse can reach either record.
-  const withRecords = (d: Decl): Decl => ({
-    ...withCounted(d),
-    search: [...d.search, searchEntry("q", "plain", "present", [m("v")])],
-  });
   const counted = { ...primary, child: withCounted(primary.child) };
 
   switch (misuse) {
     case "missing param": {
-      const plan = resolve({ ...counted, child: withScalar(counted.child, lenientSlot) });
+      const plan = resolve({ ...counted, child: withScalar(counted.child, appSlot) });
       const { c0: _dropped, ...params } = plan.values.params!;
 
-      return { ...plan, values: { ...plan.values, params }, misuse };
+      return { ...plan, values: { ...plan.values, params }, at: [] };
     }
     case "unknown param": {
       const plan = resolve(counted);
@@ -1405,7 +1696,7 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: { ...plan.values, params: { ...plan.values.params, zz: "x" } },
-        misuse,
+        at: [],
       };
     }
     case "unknown search key": {
@@ -1420,7 +1711,7 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: { ...plan.values, search: { ...plan.values.search, [key]: "x" } },
-        misuse,
+        at: [],
       };
     }
     case "non-array catchall": {
@@ -1432,7 +1723,7 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: { ...plan.values, params: { ...plan.values.params, crest: "x" } },
-        misuse,
+        at: [],
       };
     }
     case "non-array array key": {
@@ -1448,7 +1739,7 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: { ...plan.values, search: { ...plan.values.search, [key]: "x" } },
-        misuse,
+        at: [],
       };
     }
     case "empty path text": {
@@ -1460,7 +1751,7 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
           ...plan.values,
           params: { ...plan.values.params, c0: ["", ".", ".."][history.pick] },
         },
-        misuse,
+        at: [],
       };
     }
     case "undeclared fragment": {
@@ -1471,30 +1762,42 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
         fragment = `${fragment}f`;
       }
 
-      return { ...plan, values: { ...plan.values, fragment }, misuse };
+      return { ...plan, values: { ...plan.values, fragment }, at: [] };
     }
     case "wrong fragment type": {
       // With or without declared names: a nonstring is never one of them.
       const plan = resolve(counted);
+      const fragment = variantOf(wrongFragments, history.variant);
 
       return {
         ...plan,
-        values: { ...plan.values, fragment: variantOf(wrongFragments, history.variant) },
-        misuse,
+        values: { ...plan.values, fragment },
+        at: [`wrong fragment: ${variantOf(fragmentKinds, history.variant)}`],
       };
     }
     case "search in an outlet": {
       // Each form is an own `search` key, `undefined` included: the outlet takes params only.
       const plan = resolve({ ...h, outlet: true, child: withCounted(h.child) });
-      const search: unknown = variantOf([{}, undefined, { q: "x" }, null], history.variant);
+      const [form, search] = variantOf(outletSearches, history.variant);
 
-      return { ...plan, values: { ...plan.values, search: search as Values["search"] }, misuse };
+      return {
+        ...plan,
+        values: { ...plan.values, search: search as Values["search"] },
+        at: [],
+        form: `search as ${form}`,
+      };
     }
     case "fragment in an outlet": {
       const plan = resolve({ ...h, outlet: true, child: withCounted(h.child) });
-      const fragment = variantOf(["f", "", undefined, 42, null], history.variant);
+      // `pick` widens `variant`'s eight to every form.
+      const [form, fragment] = variantOf(outletFragments, history.variant + 8 * history.pick);
 
-      return { ...plan, values: { ...plan.values, fragment }, misuse };
+      return {
+        ...plan,
+        values: { ...plan.values, fragment: fragment as Values["fragment"] },
+        at: [],
+        form: `fragment as ${form}`,
+      };
     }
     case "empty outlet group": {
       const plan = resolve({
@@ -1512,20 +1815,21 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: { ...plan.values, params: { ...plan.values.params, crest: [] } },
-        misuse,
+        at: [],
       };
     }
     case "unknown option": {
       const plan = resolve(counted);
 
-      return { ...plan, values: { ...plan.values, query: {} }, misuse };
+      return { ...plan, values: { ...plan.values, query: {} }, at: [] };
     }
     case "missing record": {
       // No options record, or no params record on a route with params.
-      const plan = resolve({ ...primary, child: withRecords(primary.child) });
+      const plan = resolve(counted);
+      const at = history.pick === 0 ? [] : ["counted search beside the params record"];
 
       if (history.pick === 0) {
-        return { ...plan, passed: { value: undefined }, misuse };
+        return { ...plan, passed: { value: undefined }, at };
       }
 
       const { params: _params, ...values } = plan.values;
@@ -1533,81 +1837,60 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: history.pick === 1 ? values : { ...values, params: undefined },
-        misuse,
+        at,
       };
     }
     case "malformed record": {
-      const plan = resolve({ ...primary, child: withRecords(primary.child) });
+      const plan = resolve(counted);
       const value = variantOf(malformedRecords, history.variant);
 
-      return { ...changeRecord(plan, history.pick, () => value), misuse };
+      return { ...changeRecord(plan, history.pick, () => value), at: recordSite(history) };
     }
     case "inherited record": {
       // Own entries as before, but a prototype with an entry of its own.
-      const plan = resolve({ ...primary, child: withRecords(primary.child) });
+      const plan = resolve(counted);
       const prototype = { inherited: "x" };
 
       return {
         ...changeRecord(plan, history.pick, (record) => Object.setPrototypeOf(record, prototype)),
-        misuse,
+        at: recordSite(history),
       };
     }
     case "unsupported key": {
       // A non-enumerable own entry, or a symbol key.
-      const plan = resolve({ ...primary, child: withRecords(primary.child) });
+      const plan = resolve(counted);
       const key = history.variant % 2 === 0 ? "hidden" : Symbol("key");
 
       return {
         ...changeRecord(plan, history.pick, (record) =>
           Object.defineProperty(record, key, { value: "x", enumerable: history.variant % 2 === 1 }),
         ),
-        misuse,
+        at: recordSite(history),
       };
     }
     case "ill-formed Unicode": {
-      // A lone surrogate in a param, a search value, or a fragment declared with one.
-      const lone = "a\uD800";
+      const site = history.variant % illFormedSites.length;
+      const plan = withIllFormedAt(primary, site, variantOf(loneSurrogates, history.pick));
 
-      if (history.pick === 0) {
-        const plan = resolve({ ...primary, child: withScalar(primary.child) });
-        const params = { ...plan.values.params, c0: lone };
-
-        return { ...plan, values: { ...plan.values, params }, misuse };
-      }
-
-      if (history.pick === 1) {
-        const plan = resolve({
-          ...primary,
-          child: {
-            ...primary.child,
-            search: [...primary.child.search, searchEntry("q", "plain", "omitted", [])],
-          },
-        });
-        const search = { ...plan.values.search, [plan.child.search.at(-1)!.key]: lone };
-
-        return { ...plan, values: { ...plan.values, search }, misuse };
-      }
-
-      const plan = resolve(primary);
+      return { ...plan, at: [`ill-formed ${illFormedSites[site]}`] };
+    }
+    case "nonstring codec output": {
+      const plan = withApplicationAt(primary, history.site);
 
       return {
         ...plan,
-        child: { ...plan.child, fragments: [...plan.child.fragments, lone] },
-        values: { ...plan.values, fragment: lone },
-        misuse,
-      };
-    }
-    case "nonstring codec output": {
-      return {
-        ...resolve({ ...primary, child: withScalar(primary.child, nonstringSlot) }),
-        misuse,
+        script: { [scriptedValue]: { returns: "nonstring" } },
+        at: [`non-string in ${applicationSites[history.site]}`],
       };
     }
     case "application stringify failure": {
+      const plan = withApplicationAt(primary, history.site);
+      const throws = history.variant % throwables.length;
+
       return {
-        ...resolve({ ...primary, child: withScalar(primary.child, failingSlot) }),
-        throws: history.variant % throwables.length,
-        misuse,
+        ...plan,
+        script: { [scriptedValue]: { throws } },
+        at: [`failure in ${applicationSites[history.site]}`, `throws ${throwKinds[throws]}`],
       };
     }
     case "empty catchall element": {
@@ -1620,7 +1903,7 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
       return {
         ...plan,
         values: { ...plan.values, params: { ...plan.values.params, crest } },
-        misuse,
+        at: [],
       };
     }
     case "search without declarations": {
@@ -1630,33 +1913,40 @@ function resolveMisuse(history: MisuseHistory): MisusePlan {
         child: { ...counted.child, search: [] },
       });
 
-      return { ...plan, values: { ...plan.values, search: {} }, misuse };
+      return { ...plan, values: { ...plan.values, search: {} }, at: [] };
     }
     case "params without declarations": {
-      // No param anywhere in the chain; a counted search codec stands in for the param one.
+      // No param anywhere in the chain; the counted search codec stands in for the param one.
       const paramless = (d: Decl): Decl => ({
         ...d,
         segments: d.segments.filter((segment) => segment.kind === "static"),
         catchall: false,
       });
-      const countedSearch: SearchDraw = {
-        ...searchEntry("n", "plain", "present", [m("v")]),
-        codec: lenientSlot.codec,
-      };
       const plan = resolve({
         ...primary,
         parent: primary.parent && paramless(primary.parent),
-        child: { ...paramless(primary.child), search: [...primary.child.search, countedSearch] },
+        child: withCountedSearch(paramless(primary.child)),
       });
 
-      return { ...plan, values: { ...plan.values, params: {} }, misuse };
+      return { ...plan, values: { ...plan.values, params: {} }, at: [] };
     }
     case "nongenuine target": {
       const target = (["spread", "null", "text"] as const)[history.pick];
 
-      return { ...resolve(counted), target, misuse };
+      return { ...resolve(counted), target, at: [] };
     }
   }
+}
+
+function withCountedSearch(d: Decl): Decl {
+  return {
+    ...d,
+    search: [...d.search, searchEntry("n", "plain", "present", [m(countedValue)], appCodec)],
+  };
+}
+
+function recordSite(history: MisuseHistory): string[] {
+  return history.pick === 1 ? ["counted search beside the params record"] : [];
 }
 
 /** What the caller catches: its class, or the codec's own value; and the calls made before it. */
@@ -1713,384 +2003,46 @@ function observedRejection(
   return observed as Rejection;
 }
 
-oracleProperty({
-  id: "createUrl rejections",
-  law: {
-    statement:
-      "For every call that breaks one of createUrl's documented rules (a nongenuine target: a spread copy, null or a string; a missing, malformed or inherited options, params or search record, or one with a non-enumerable or symbol key; a params record for a route with no params, a missing or unknown param key, an unknown search key or a search record for a route with no search declarations, a non-array for a catchall or arrayParam key, empty, . or .. path text in a param or catchall element, nonstring codec output, an undeclared or nonstring fragment, search or fragment on a named-outlet destination, an empty outlet group, an unknown option), createUrl throws a genuine TypeError, and for ill-formed Unicode in a param, search value or fragment, a genuine URIError; every target, record, key, fragment and cardinality check throws before any application stringifier runs; and an application codec's stringify failure reaches the caller as the very value it threw, an Error or not.",
-    authority:
-      'SPEC §5 "Input typing and runtime boundary" and "Serialization"; createUrl JSDoc @throws (_core/src/url.ts): "Application stringifier failures propagate unchanged."',
-    limits:
-      "One misuse per history, on an otherwise legal plan; which error a call with two misuses throws is open. The error's message, beyond what the diagnostic facts law judges. An own fragment: undefined on a primary destination isn't drawn: createUrl rejects it today as an undeclared fragment.",
-  },
-  owns: ["_core/src/url.ts#createUrl"],
-  histories: {
-    arbitrary: misuseDraw,
-    runs: 100,
-    fixedSeeds: [1],
-    states: [...misuses, "non-Error throw", "named outlet with undefined"],
-    constructed: [
-      ...misuses.map((misuse) => ({
-        name: misuse,
-        enters: [misuse],
-        build: (h: MisuseHistory): MisuseHistory => ({ ...h, misuse }),
-      })),
-      {
-        name: "a codec that throws a symbol",
-        enters: ["application stringify failure", "non-Error throw"],
-        build: (h: MisuseHistory): MisuseHistory => ({
-          ...h,
-          misuse: "application stringify failure",
-          variant: 3,
-        }),
-      },
-      {
-        name: "a codec that throws undefined",
-        enters: ["application stringify failure", "non-Error throw"],
-        build: (h: MisuseHistory): MisuseHistory => ({
-          ...h,
-          misuse: "application stringify failure",
-          variant: 6,
-        }),
-      },
-      {
-        name: "an own fragment: undefined in an outlet",
-        enters: ["fragment in an outlet", "named outlet with undefined"],
-        build: (h: MisuseHistory): MisuseHistory => ({
-          ...h,
-          misuse: "fragment in an outlet",
-          variant: 2,
-        }),
-      },
-      {
-        name: "an own search: undefined in an outlet",
-        enters: ["search in an outlet", "named outlet with undefined"],
-        build: (h: MisuseHistory): MisuseHistory => ({
-          ...h,
-          misuse: "search in an outlet",
-          variant: 1,
-        }),
-      },
-    ],
-  },
-  // A rejection costs no more than today's checks: a primitive target skips the registry lookups.
-  work: { ratio: 1 },
-  resolve: resolveMisuse,
-  model: (plan) => expectedRejection(plan.misuse),
-  reached: (plan) => {
-    const states: string[] = [plan.misuse];
-    const thrown = plan.throws === undefined ? undefined : throwables[plan.throws]();
+function rejectionStates(plan: MisusePlan): string[] {
+  const states: string[] = [plan.misuse, ...plan.at];
+  const scripted = plan.script?.[scriptedValue];
 
-    if (plan.throws !== undefined && !(thrown instanceof Error)) {
-      states.push("non-Error throw");
-    }
-
-    const values = plan.values as Record<string, unknown>;
-    const key = plan.misuse === "search in an outlet" ? "search" : "fragment";
-    const isOutletMisuse =
-      plan.misuse === "search in an outlet" || plan.misuse === "fragment in an outlet";
-
-    if (isOutletMisuse && Object.hasOwn(values, key) && values[key] === undefined) {
-      states.push("named outlet with undefined");
-    }
-
-    return states;
-  },
-  driver,
-  check: (_plan, trace, expected) => {
-    const observed = observedRejection(trace, expected);
-
-    if (typeof observed === "string") {
-      return violation("createUrl", observed, "rejections");
-    }
-
-    return differs("createUrl", "rejections", observed, expected) ?? pass;
-  },
-  calibrations: [
-    {
-      name: "a missing param that returns a URL",
-      law: "rejections",
-      history: { constructed: "missing param" },
-      corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "createUrl" ? { ...o, value: { url: "/" } } : o)),
-    },
-    {
-      name: "an Error renamed TypeError",
-      law: "rejections",
-      history: { constructed: "empty path text" },
-      corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "createUrl"
-            ? { ...o, value: { ...(o.value as object), error: "Error" } }
-            : o,
-        ),
-    },
-    {
-      name: "a copy of the codec's error",
-      law: "rejections",
-      history: { constructed: "application stringify failure" },
-      corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "createUrl"
-            ? { ...o, value: { ...(o.value as object), identical: false } }
-            : o,
-        ),
-    },
-    {
-      name: "a stringifier run before the array check",
-      law: "rejections",
-      history: { constructed: "non-array array key" },
-      corrupt: (trace) => trace.map((o) => (o.checkpoint === "calls" ? { ...o, value: 1 } : o)),
-    },
-  ],
-});
-
-// ---------------------------------------------------------------------------------------------
-// Law 2: diagnostic facts. The three errors a developer acts on name what to fix; their wording
-// is free. The check finds each fact in its role: the target, then the outlet outside the
-// target, then the reason in what's left.
-
-const factMisuses = ["empty outlet group", "search in an outlet", "fragment in an outlet"] as const;
-const factDraw = fc.record({
-  base: historyDraw,
-  misuse: fc.constantFrom(...factMisuses),
-  pick: fc.nat(2),
-  variant: fc.nat(7),
-});
-type FactHistory = typeof factDraw extends fc.Arbitrary<infer H> ? H : never;
-
-interface Facts {
-  readonly outlet: string;
-  /** The target the error names: an authored route's local path, otherwise the generated id. */
-  readonly target: string | null;
-  readonly reason: "empty group" | "params only";
-}
-
-function expectedFacts(plan: MisusePlan): Facts {
-  if (plan.misuse !== "empty outlet group") {
-    return { outlet: plan.child.outlet!, target: null, reason: "params only" };
+  if (
+    plan.misuse === "application stringify failure" &&
+    scripted !== undefined &&
+    "throws" in scripted &&
+    !(throwables[scripted.throws]() instanceof Error)
+  ) {
+    states.push("non-Error throw");
   }
 
-  return {
-    outlet: plan.child.outlet!,
-    target: plan.target === "route" ? plan.child.path : plan.id,
-    reason: "empty group",
-  };
-}
+  const values = plan.values as Record<string, unknown>;
+  const key = plan.misuse === "search in an outlet" ? "search" : "fragment";
+  const isOutletMisuse =
+    plan.misuse === "search in an outlet" || plan.misuse === "fragment in an outlet";
 
-// A test-local reading of the reason, in any wording that keeps it.
-const reasons: Record<Facts["reason"], (text: string) => boolean> = {
-  "empty group": (text) => /\b(empty|segments?)\b/i.test(text),
-  "params only": (text) => /\bparams\b/i.test(text) && /\b(only|alone|just)\b/i.test(text),
-};
-
-/** Which facts the message carries, each in its own role. */
-function factsFound(message: string, facts: Facts): Record<string, boolean> {
-  const found: Record<string, boolean> = {};
-  let rest = message;
-
-  if (facts.target !== null) {
-    found.target = rest.includes(facts.target);
-    rest = rest.split(facts.target).join(" ");
-  }
-
-  const name = facts.outlet.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
-
-  found.outlet = new RegExp(`(^|[^A-Za-z0-9_-])${name}($|[^A-Za-z0-9_-])`).test(rest);
-  rest = rest.split(facts.outlet).join(" ");
-  found.reason = reasons[facts.reason](rest);
-
-  return found;
-}
-
-function factStates(plan: MisusePlan): string[] {
-  const states: string[] = [plan.misuse, `${plan.target} target`];
-
-  if (plan.id.split("/").includes(plan.child.outlet!)) {
-    states.push("id names the outlet");
-  }
-
-  if ((plan.parent?.segments.length ?? 0) === 0) {
-    states.push("root branch");
-  } else {
-    states.push("branch below an anchor");
+  if (isOutletMisuse && Object.hasOwn(values, key) && values[key] === undefined) {
+    states.push("named outlet with undefined");
   }
 
   return states;
 }
 
-const anchorDecl: Decl = { ...plainDecl, segments: [{ kind: "static", text: "shop", name: 0 }] };
+const variantStates = [
+  ...fragmentKinds.map((kind) => `wrong fragment: ${kind}`),
+  ...throwKinds.map((kind) => `throws ${kind}`),
+  ...applicationSites.map((site) => `failure in ${site}`),
+  ...applicationSites.map((site) => `non-string in ${site}`),
+  ...illFormedSites.map((site) => `ill-formed ${site}`),
+  "throwing codec before the check",
+  "counted search beside the params record",
+];
 
-oracleProperty({
-  id: "createUrl diagnostic facts",
-  law: {
-    statement:
-      "For every named-outlet destination, route or route copy whose call createUrl rejects because its outlet group would hold no segment, the error names the outlet and the target, the generated id for a destination or a route copy and the local path for an authored route; and for every search or fragment option on one, the error names the outlet and says it takes params only. Any wording that carries those facts passes.",
-    authority:
-      "Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the oracles check which outlet and target produced an empty group and which outlet takes params only; wording may change, and the public error types stay as they are.",
-    limits:
-      "Facts, not sentences: the check finds the target as given, the outlet as a whole name outside the target, and the reason by a word or two. Search-key errors are search-keys.oracle.test.ts's. Other errors' messages are illustrative.",
-  },
-  owns: ["_core/src/url.ts#createUrl"],
-  histories: {
-    arbitrary: factDraw,
-    runs: 50,
-    fixedSeeds: [1],
-    states: [
-      ...factMisuses,
-      "destination target",
-      "route target",
-      "copy target",
-      "id names the outlet",
-      "root branch",
-      "branch below an anchor",
-    ],
-    constructed: [
-      {
-        name: "an empty group of a destination at the root",
-        enters: ["empty outlet group", "destination target", "root branch"],
-        build: (h: FactHistory): FactHistory => ({
-          ...h,
-          misuse: "empty outlet group",
-          base: { ...h.base, target: "destination", parent: null },
-        }),
-      },
-      {
-        name: "an empty group of an authored route",
-        enters: ["empty outlet group", "route target"],
-        build: (h: FactHistory): FactHistory => ({
-          ...h,
-          misuse: "empty outlet group",
-          base: { ...h.base, target: "route" },
-        }),
-      },
-      {
-        name: "an empty group of a route copy below an anchor",
-        enters: ["empty outlet group", "copy target", "branch below an anchor"],
-        build: (h: FactHistory): FactHistory => ({
-          ...h,
-          misuse: "empty outlet group",
-          base: { ...h.base, target: "copy", parent: anchorDecl },
-        }),
-      },
-      {
-        name: "an empty group whose id names its outlet",
-        enters: ["empty outlet group", "destination target", "id names the outlet"],
-        build: (h: FactHistory): FactHistory => ({
-          ...h,
-          misuse: "empty outlet group",
-          base: {
-            ...h.base,
-            target: "destination",
-            outletName: "detail",
-            id: "src/routes/detail/route.ts",
-          },
-        }),
-      },
-      {
-        name: "a search in an outlet below an anchor",
-        enters: ["search in an outlet", "branch below an anchor"],
-        build: (h: FactHistory): FactHistory => ({
-          ...h,
-          misuse: "search in an outlet",
-          base: { ...h.base, parent: anchorDecl },
-        }),
-      },
-      {
-        name: "a fragment alone in an outlet at the root",
-        enters: ["fragment in an outlet", "root branch"],
-        build: (h: FactHistory): FactHistory => ({
-          ...h,
-          misuse: "fragment in an outlet",
-          variant: 0,
-          base: { ...h.base, parent: null },
-        }),
-      },
-    ],
-  },
-  resolve: resolveMisuse,
-  model: (plan) => expectedFacts(plan),
-  reached: (plan) => factStates(plan),
-  driver,
-  check: (_plan, trace, expected) => {
-    const created = at(trace, "createUrl") as
-      | ReturnType<typeof caught>
-      | { url: string }
-      | undefined;
-
-    if (!created || "url" in created) {
-      return violation(
-        "createUrl",
-        `createUrl didn't reject: ${JSON.stringify(created ?? at(trace, "declare"))}`,
-        "diagnostic facts",
-      );
-    }
-
-    const owed: Record<string, boolean> = { outlet: true, reason: true };
-
-    if (expected.target !== null) {
-      owed.target = true;
-    }
-
-    const found = factsFound(created.message, expected);
-
-    return differs("createUrl", "diagnostic facts", found, owed, created.message) ?? pass;
-  },
-  calibrations: [
-    {
-      name: "an empty group's error without its id",
-      law: "diagnostic facts",
-      history: { constructed: "an empty group of a destination at the root" },
-      corrupt: (trace, plan) =>
-        rewriteMessage(trace, (message) => message.replaceAll(plan.id, "undefined")),
-    },
-    {
-      name: "an authored route's error without its path",
-      law: "diagnostic facts",
-      history: { constructed: "an empty group of an authored route" },
-      corrupt: (trace, plan) =>
-        rewriteMessage(trace, (message) => message.replaceAll(plan.child.path, "undefined")),
-    },
-    {
-      name: "the outlet only inside the id",
-      law: "diagnostic facts",
-      history: { constructed: "an empty group whose id names its outlet" },
-      corrupt: (trace, plan) =>
-        rewriteMessage(trace, (message) =>
-          message
-            .split(plan.id)
-            .map((part) => part.replaceAll(plan.child.outlet!, ""))
-            .join(plan.id),
-        ),
-    },
-    {
-      name: "a generic outlet error",
-      law: "diagnostic facts",
-      history: { constructed: "a fragment alone in an outlet at the root" },
-      corrupt: (trace, plan) => rewriteMessage(trace, () => `Error in outlet ${plan.child.outlet}`),
-    },
-  ],
-});
-
-/** A calibration's wrong error: the clean trace's message, rewritten. */
-function rewriteMessage(
-  trace: ReadonlyArray<Observation>,
-  rewrite: (message: string) => string,
-): Observation[] {
-  return trace.map((o) =>
-    o.checkpoint === "createUrl"
-      ? {
-          ...o,
-          value: {
-            ...(o.value as object),
-            message: rewrite((o.value as { message: string }).message),
-          },
-        }
-      : o,
-  );
-}
 // ---------------------------------------------------------------------------------------------
-// Law 3: read back.
+// Law 3: read back. The properties register in the order read back, diagnostic facts, raw
+// spelling, rejections, query order: the first three catch their changes early in their own
+// histories, so a gap check copy reaches the rejections' many histories only for a change none of
+// them caught, and stays inside the check's work budget (10 times the heaviest test's work).
 
 oracleProperty({
   id: "createUrl read back",
@@ -2200,6 +2152,385 @@ oracleProperty({
 });
 
 // ---------------------------------------------------------------------------------------------
+// Law 2: diagnostic facts. The three errors a developer acts on name what to fix; their wording
+// is free. The check finds each fact in its role: the target, then the outlet outside the
+// target, then the reason in what's left.
+
+const factMisuses = ["empty outlet group", "search in an outlet", "fragment in an outlet"] as const;
+const factDraw = fc.record({
+  base: historyDraw,
+  misuse: fc.constantFrom(...factMisuses),
+  pick: fc.nat(2),
+  variant: fc.nat(7),
+  site: fc.nat(3),
+});
+type FactHistory = typeof factDraw extends fc.Arbitrary<infer H> ? H : never;
+
+interface Facts {
+  readonly outlet: string;
+  /** The target the error names: an authored route's local path, otherwise the generated id. */
+  readonly target: string | null;
+  readonly reason: "empty group" | "params only";
+}
+
+function expectedFacts(plan: MisusePlan): Facts {
+  if (plan.misuse !== "empty outlet group") {
+    return { outlet: plan.child.outlet!, target: null, reason: "params only" };
+  }
+
+  return {
+    outlet: plan.child.outlet!,
+    target: plan.target === "route" ? plan.child.path : plan.id,
+    reason: "empty group",
+  };
+}
+
+/**
+ * A test-local reading of each reason: the phrases that state it, and the ones that state its
+ * opposite. A message must state the reason and not its opposite. The vocabulary is small on
+ * purpose; a new way to state a reason may need a phrase here, and that is the upkeep the
+ * decision accepted.
+ */
+const reasons: Record<Facts["reason"], { states: RegExp; contradicts: RegExp }> = {
+  "empty group": {
+    states:
+      /\b(?:empty|no (?:path|segments?)|zero (?:path )?segments?|at least one (?:path )?segment)\b/i,
+    contradicts: /\b(?:too many|enough|more than|non-?empty|not empty)\b/i,
+  },
+  "params only": {
+    states:
+      /\b(?:params (?:only|alone)|only (?:its |the |their )?params|just (?:its |the )?params|params and nothing else)\b/i,
+    contradicts:
+      /(?:\bmore than|\bother than|\bbesides|\bnot|\bnever|n't)\s+(?:take |takes |accept |accepts )?(?:just |only )?params\b/i,
+  },
+};
+
+// Characters a file path or a route path holds: next to a target, they make it another target.
+const pathCharacter = /[\w$./~@%[\]-]/;
+
+/**
+ * Whether `message` names `target` whole: not as part of a longer path, before or after it. A
+ * sentence's closing period after it is punctuation, not a longer path.
+ */
+function namesTarget(message: string, target: string): boolean {
+  for (
+    let index = message.indexOf(target);
+    index !== -1;
+    index = message.indexOf(target, index + 1)
+  ) {
+    const before = message[index - 1] ?? "";
+    const after = message.slice(index + target.length);
+    const startsWhole = before === "" || !pathCharacter.test(before);
+    const endsWhole = after === "" || !pathCharacter.test(after[0]) || /^\.(?:\s|$)/.test(after);
+
+    if (startsWhole && endsWhole) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Which facts the message carries, each in its own role. */
+function factsFound(message: string, facts: Facts): Record<string, boolean> {
+  const found: Record<string, boolean> = {};
+  let rest = message;
+
+  if (facts.target !== null) {
+    found.target = namesTarget(rest, facts.target);
+    rest = rest.split(facts.target).join(" ");
+  }
+
+  const name = facts.outlet.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+
+  found.outlet = new RegExp(`(^|[^A-Za-z0-9_-])${name}($|[^A-Za-z0-9_-])`).test(rest);
+  rest = rest.split(facts.outlet).join(" ");
+
+  const reason = reasons[facts.reason];
+
+  found.reason = reason.states.test(rest) && !reason.contradicts.test(rest);
+
+  return found;
+}
+
+function factStates(plan: MisusePlan): string[] {
+  const states: string[] = [plan.misuse, `${plan.target} target`];
+
+  if (plan.form !== undefined) {
+    states.push(plan.form);
+  }
+
+  if (plan.id.split("/").includes(plan.child.outlet!)) {
+    states.push("id names the outlet");
+  }
+
+  if ((plan.parent?.segments.length ?? 0) === 0) {
+    states.push("root branch");
+  } else {
+    states.push("branch below an anchor");
+  }
+
+  return states;
+}
+
+const outletForms = [
+  ...outletFragments.map(([form]) => `fragment as ${form}`),
+  ...outletSearches.map(([form]) => `search as ${form}`),
+];
+
+const anchorDecl: Decl = { ...plainDecl, segments: [{ kind: "static", text: "shop", name: 0 }] };
+
+oracleProperty({
+  id: "createUrl diagnostic facts",
+  law: {
+    statement:
+      "For every named-outlet destination, route or route copy whose call createUrl rejects because its outlet group would hold no segment, the error names the outlet and the whole target, the generated id for a destination or a route copy and the local path for an authored route, and says the group is empty or needs a segment; and for every search or fragment option on one, whatever its value, text, undefined or a wrong kind, the error names the outlet and says it takes params only. The wording is free within the phrases the check recognizes, and a message that also states the opposite reason fails.",
+    authority:
+      "Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the oracles check which outlet and target produced an empty group and which outlet takes params only; wording may change, and the public error types stay as they are.",
+    limits:
+      "Facts, not sentences: the check finds the target whole, not inside a longer path, then the outlet as a whole name outside the target, then the reason in what's left by a short list of phrases (empty, no path or segment, zero segments, at least one segment; params only or alone, only its params, just params, params and nothing else) and their opposites (too many, enough, more than, not empty; more than, other than, besides, not, never before params). A new way to state a reason may need a phrase added to that list. Search-key errors are search-keys.oracle.test.ts's. Other errors' messages are illustrative.",
+  },
+  owns: ["_core/src/url.ts#createUrl"],
+  histories: {
+    arbitrary: factDraw,
+    runs: 50,
+    fixedSeeds: [1],
+    states: [
+      ...factMisuses,
+      "destination target",
+      "route target",
+      "copy target",
+      "id names the outlet",
+      "root branch",
+      "branch below an anchor",
+      ...outletForms,
+    ],
+    constructed: [
+      // Every other form; the text form is "a fragment alone in an outlet at the root" below.
+      ...outletFragments.slice(1).map(([form], at) => ({
+        name: `a fragment as ${form} in an outlet`,
+        enters: ["fragment in an outlet", `fragment as ${form}`],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "fragment in an outlet",
+          variant: (at + 1) % 8,
+          pick: Math.floor((at + 1) / 8),
+        }),
+      })),
+      ...outletSearches.map(([form], index) => ({
+        name: `a search as ${form} in an outlet`,
+        enters: ["search in an outlet", `search as ${form}`],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "search in an outlet",
+          variant: index,
+        }),
+      })),
+      {
+        name: "an empty group of a destination at the root",
+        enters: ["empty outlet group", "destination target", "root branch"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "empty outlet group",
+          base: { ...h.base, target: "destination", parent: null },
+        }),
+      },
+      {
+        name: "an empty group of an authored route",
+        enters: ["empty outlet group", "route target"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "empty outlet group",
+          base: { ...h.base, target: "route" },
+        }),
+      },
+      {
+        name: "an empty group of a route copy below an anchor",
+        enters: ["empty outlet group", "copy target", "branch below an anchor"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "empty outlet group",
+          base: { ...h.base, target: "copy", parent: anchorDecl },
+        }),
+      },
+      {
+        name: "an empty group whose id names its outlet",
+        enters: ["empty outlet group", "destination target", "id names the outlet"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "empty outlet group",
+          base: {
+            ...h.base,
+            target: "destination",
+            outletName: "detail",
+            id: "src/routes/detail/route.ts",
+          },
+        }),
+      },
+      {
+        name: "a search in an outlet below an anchor",
+        enters: ["search in an outlet", "branch below an anchor"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "search in an outlet",
+          base: { ...h.base, parent: anchorDecl },
+        }),
+      },
+      {
+        name: "a fragment alone in an outlet at the root",
+        enters: ["fragment in an outlet", "root branch", "fragment as text"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "fragment in an outlet",
+          variant: 0,
+          pick: 0,
+          base: { ...h.base, parent: null },
+        }),
+      },
+    ],
+  },
+  resolve: resolveMisuse,
+  model: (plan) => expectedFacts(plan),
+  reached: (plan) => factStates(plan),
+  driver,
+  check: (_plan, trace, expected) => {
+    const created = at(trace, "createUrl") as
+      | ReturnType<typeof caught>
+      | { url: string }
+      | undefined;
+
+    if (!created || "url" in created) {
+      return violation(
+        "createUrl",
+        `createUrl didn't reject: ${JSON.stringify(created ?? at(trace, "declare"))}`,
+        "diagnostic facts",
+      );
+    }
+
+    const owed: Record<string, boolean> = { outlet: true, reason: true };
+
+    if (expected.target !== null) {
+      owed.target = true;
+    }
+
+    const found = factsFound(created.message, expected);
+
+    return differs("createUrl", "diagnostic facts", found, owed, created.message) ?? pass;
+  },
+  calibrations: [
+    {
+      name: "an empty group's error without its id",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a destination at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, (message) => message.replaceAll(plan.id, "undefined")),
+    },
+    {
+      name: "an authored route's error without its path",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of an authored route" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, (message) => message.replaceAll(plan.child.path, "undefined")),
+    },
+    {
+      name: "the outlet only inside the id",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group whose id names its outlet" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, (message) =>
+          message
+            .split(plan.id)
+            .map((part) => part.replaceAll(plan.child.outlet!, ""))
+            .join(plan.id),
+        ),
+    },
+    {
+      name: "a generic outlet error",
+      law: "diagnostic facts",
+      history: { constructed: "a fragment alone in an outlet at the root" },
+      corrupt: (trace, plan) => rewriteMessage(trace, () => `Error in outlet ${plan.child.outlet}`),
+    },
+    {
+      name: "another file named by a longer path",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a destination at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, (message) => message.replaceAll(plan.id, `${plan.id}.generated`)),
+    },
+    {
+      name: "an empty group said to have too many segments",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a route copy below an anchor" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () => `A destination in outlet ${plan.child.outlet} has too many segments: ${plan.id}`,
+        ),
+    },
+    {
+      name: "an empty group said to have enough segments",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of an authored route" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () =>
+            `A destination in outlet ${plan.child.outlet} has enough path segments: ${JSON.stringify(plan.child.path)}`,
+        ),
+    },
+    {
+      name: "an outlet said to take more than just params",
+      law: "diagnostic facts",
+      history: { constructed: "a search in an outlet below an anchor" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () => `A destination in outlet ${plan.child.outlet} takes more than just params`,
+        ),
+    },
+    {
+      name: "an outlet said to take search and fragment, never params",
+      law: "diagnostic facts",
+      history: { constructed: "a fragment alone in an outlet at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () =>
+            `A destination in outlet ${plan.child.outlet} takes search and fragment only, never params`,
+        ),
+    },
+    {
+      name: "an outlet said not to take params only",
+      law: "diagnostic facts",
+      history: { constructed: "a search in an outlet below an anchor" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () => `A destination in outlet ${plan.child.outlet} doesn't take params only`,
+        ),
+    },
+  ],
+});
+
+/** A calibration's wrong error: the clean trace's message, rewritten. */
+function rewriteMessage(
+  trace: ReadonlyArray<Observation>,
+  rewrite: (message: string) => string,
+): Observation[] {
+  return trace.map((o) =>
+    o.checkpoint === "createUrl"
+      ? {
+          ...o,
+          value: {
+            ...(o.value as object),
+            message: rewrite((o.value as { message: string }).message),
+          },
+        }
+      : o,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Law 4: raw spelling. The string createUrl returns, before Angular or any URL parser reads it.
 
 /** Every component's text: static words, param and catchall texts, keys, values and fragment. */
@@ -2219,6 +2550,81 @@ function componentTexts(plan: Plan): string[] {
   }
 
   return texts;
+}
+
+/** A rival order: how a wrong implementation might sort the query's keys. */
+type KeyOrder = (a: string, b: string) => number;
+
+const byCodeUnits: KeyOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// Each differs from UTF-16 code-unit order on some keys: "Z" < "a" but "a" < "Z" case-folded;
+// "10" < "2" but an object lists integer keys first, 2 before 10; U+FFEE < U+1F600 by code
+// point but not by code unit; "Z" < "é" but "%C3%A9" < "Z".
+const rivalOrders: ReadonlyArray<readonly [string, KeyOrder]> = [
+  ["case-folded order differs", (a, b) => byCodeUnits(a.toLowerCase(), b.toLowerCase())],
+  [
+    "object order differs",
+    (a, b) => {
+      const isIndex = (key: string): boolean => /^(?:0|[1-9]\d*)$/.test(key);
+
+      if (isIndex(a) && isIndex(b)) {
+        return Number(a) - Number(b);
+      }
+
+      return isIndex(a) ? -1 : isIndex(b) ? 1 : byCodeUnits(a, b);
+    },
+  ],
+  [
+    "code-point order differs",
+    (a, b) => {
+      const x = Array.from(a, (c) => c.codePointAt(0)!);
+      const y = Array.from(b, (c) => c.codePointAt(0)!);
+
+      for (let index = 0; index < Math.min(x.length, y.length); index += 1) {
+        if (x[index] !== y[index]) {
+          return x[index] - y[index];
+        }
+      }
+
+      return x.length - y.length;
+    },
+  ],
+  ["spelled keys sort differently", (a, b) => byCodeUnits(spell(a), spell(b))],
+];
+
+function differsFromKeyOrder(keys: readonly string[], order: KeyOrder): boolean {
+  const byText = [...keys].sort(byCodeUnits);
+  const byRival = [...keys].sort(order);
+
+  return byText.some((key, index) => key !== byRival[index]);
+}
+
+/** Every value an application codec writes, where, and whether its text isn't the value's. */
+function applicationTexts(plan: Plan): { path: boolean; written: boolean }[] {
+  const found: { path: boolean; written: boolean }[] = [];
+  const params = plan.values.params ?? {};
+
+  for (const decl of [plan.parent, plan.child]) {
+    for (const [name, spec] of Object.entries(decl?.params ?? {})) {
+      if (spec.kind === "app" && params[name] !== undefined) {
+        for (const value of [params[name]].flat()) {
+          found.push({ path: true, written: codecText(spec, value) !== String(value) });
+        }
+      }
+    }
+  }
+
+  const search = plan.values.search ?? {};
+
+  for (const entry of chainSearch(plan)) {
+    if (entry.codec.kind === "app" && search[entry.key] !== undefined) {
+      for (const value of [search[entry.key]!].flat()) {
+        found.push({ path: false, written: codecText(entry.codec, value) !== String(value) });
+      }
+    }
+  }
+
+  return found;
 }
 
 function rawStates(plan: Plan): string[] {
@@ -2247,15 +2653,36 @@ function rawStates(plan: Plan): string[] {
     states.push("escaped ASCII");
   }
 
+  if (ascii.every((character) => characters.includes(character))) {
+    states.push("every ASCII character");
+  }
+
+  // The same letter twice, precomposed and decomposed: normalizing would merge them.
+  const texts = componentTexts(plan);
+
+  if (texts.some((text) => text !== text.normalize("NFC"))) {
+    states.push("decomposed text");
+  }
+
   // Sorting the spelled keys instead of the keys gives another order: "Z" < "é", "%C3%A9" < "Z".
   const keys = presentTexts(plan).map(([key]) => key);
-  const byText = [...keys].sort();
-  const bySpelling = [...keys].sort((a, b) =>
-    spell(a) < spell(b) ? -1 : spell(a) > spell(b) ? 1 : 0,
-  );
 
-  if (byText.some((key, index) => key !== bySpelling[index])) {
-    states.push("spelled keys sort differently");
+  for (const [state, order] of rivalOrders) {
+    if (differsFromKeyOrder(keys, order)) {
+      states.push(state);
+    }
+  }
+
+  if (applicationTexts(plan).some(({ path, written }) => path && written)) {
+    states.push("application text in the path");
+  }
+
+  if (applicationTexts(plan).some(({ path, written }) => !path && written)) {
+    states.push("application text in the query");
+  }
+
+  if (applicationTexts(plan).some(({ written }) => !written)) {
+    states.push("application text as given");
   }
 
   if (presentTexts(plan).some(([, texts]) => new Set(texts).size < texts.length)) {
@@ -2356,6 +2783,84 @@ const rawConstructed = [
       parent: { ...plainDecl, segments: [{ kind: "static", text: "pr@d", name: 0 }] },
     }),
   },
+  {
+    // A static word, a param, a catchall element, a key, a value, a list element and the
+    // fragment, each holding all 128 ASCII code points: every byte meets the table once per role.
+    name: "every ASCII character in every component",
+    enters: ["every ASCII character", "literal mark", "escaped ASCII"],
+    build: (h: History): History => ({
+      ...h,
+      outlet: false,
+      parent: null,
+      child: {
+        ...h.child,
+        segments: [
+          { kind: "static", name: 0, text: allAscii },
+          { kind: "scalar", name: 0, text: "" },
+        ],
+        params: [{ codec: stringCodec, value: m(allAscii) }, h.child.params[1], h.child.params[2]],
+        catchall: true,
+        catchallCodec: stringCodec,
+        catchallValues: [m(allAscii), m("x")],
+        search: [
+          searchEntry(allAscii, "plain", "present", [m(allAscii)]),
+          searchEntry("list", "array", "present", [m(allAscii), m("$*")]),
+        ],
+        fragments: [allAscii],
+        fragment: 0,
+      },
+    }),
+  },
+  {
+    name: "a decomposed accent beside the precomposed one in every component",
+    enters: ["decomposed text", "two-byte text"],
+    build: (h: History): History => ({
+      ...h,
+      outlet: false,
+      parent: null,
+      child: {
+        ...h.child,
+        segments: [
+          { kind: "static", name: 0, text: "e\u0301" },
+          { kind: "scalar", name: 0, text: "" },
+        ],
+        params: [{ codec: stringCodec, value: m("e\u0301") }, h.child.params[1], h.child.params[2]],
+        catchall: true,
+        catchallCodec: stringCodec,
+        catchallValues: [m("é"), m("e\u0301")],
+        search: [
+          searchEntry("e\u0301", "plain", "present", [m("é")]),
+          searchEntry("é", "array", "present", [m("e\u0301"), m("é")]),
+        ],
+        fragments: ["e\u0301"],
+        fragment: 0,
+      },
+    }),
+  },
+  {
+    // Parent and child keys whose code-unit order no rival order matches.
+    name: "rival key orders across the chain",
+    enters: rivalOrders.map(([state]) => state),
+    build: (h: History): History => rivalKeysHistory(h),
+  },
+  {
+    name: "application codecs in every position",
+    enters: ["application text in the path", "application text in the query"],
+    build: (h: History): History => applicationHistory(h),
+  },
+  {
+    // The neighbor: an application codec whose text is the value as given passes as well.
+    name: "an application codec writing the value as given",
+    enters: ["application text as given"],
+    build: (h: History): History => ({
+      ...h,
+      outlet: false,
+      child: {
+        ...h.child,
+        search: [searchEntry("n", "plain", "present", [m("1")], { kind: "app", members: [""] })],
+      },
+    }),
+  },
 ];
 
 /** A calibration's wrong URL: the clean trace's URL, rewritten. */
@@ -2400,10 +2905,15 @@ oracleProperty({
       "four-byte text",
       "literal mark",
       "escaped ASCII",
-      "spelled keys sort differently",
+      ...rivalOrders.map(([state]) => state),
       "repeated pair",
       "empty fragment",
       "named outlet",
+      "every ASCII character",
+      "decomposed text",
+      "application text in the path",
+      "application text in the query",
+      "application text as given",
     ],
     constructed: rawConstructed,
   },
@@ -2485,11 +2995,258 @@ oracleProperty({
       history: { constructed: "a named-outlet branch below an anchor" },
       corrupt: rewriteUrl((url) => url.replace("(", "%28")),
     },
+    {
+      name: "a DEL left as it is",
+      law: "raw spelling",
+      history: { constructed: "every ASCII character in every component" },
+      corrupt: rewriteUrl((url) => url.replaceAll("%7F", "\x7F")),
+    },
+    {
+      name: "a decomposed accent composed",
+      law: "raw spelling",
+      history: { constructed: "a decomposed accent beside the precomposed one in every component" },
+      corrupt: rewriteUrl((url) => url.replaceAll("e%CC%81", "%C3%A9")),
+    },
+    {
+      name: "pairs sorted case-insensitively",
+      law: "raw spelling",
+      history: { constructed: "rival key orders across the chain" },
+      corrupt: rewriteQuery((pairs) =>
+        [...pairs].sort((a, b) =>
+          byCodeUnits(
+            decodeURIComponent(a.split("=")[0]).toLowerCase(),
+            decodeURIComponent(b.split("=")[0]).toLowerCase(),
+          ),
+        ),
+      ),
+    },
+    {
+      name: "the value written instead of the application's text",
+      law: "raw spelling",
+      history: { constructed: "application codecs in every position" },
+      corrupt: rewriteUrl((url) => url.replaceAll("sku%2F", "")),
+    },
   ],
 });
 
 // ---------------------------------------------------------------------------------------------
 // Law 5: query order.
+
+// Law 1's property, registered after laws 3, 2 and 4 (see law 3).
+oracleProperty({
+  id: "createUrl rejections",
+  law: {
+    statement:
+      "For every call that breaks one of createUrl's documented rules (a nongenuine target: a spread copy, null or a string; a missing, malformed or inherited options, params or search record, or one with a non-enumerable or symbol key; a params record for a route with no params, a missing or unknown param key, an unknown search key or a search record for a route with no search declarations, a non-array for a catchall or arrayParam key, empty, . or .. path text in a param or catchall element, nonstring codec output, an undeclared or nonstring fragment, search or fragment on a named-outlet destination, an empty outlet group, an unknown option), createUrl throws a TypeError, and for ill-formed Unicode it has to write, in a param, a catchall element, a search key or value or the fragment, a URIError: exactly that built-in class, by its prototype, not a subclass or an error renamed to match; the target, record, key, fragment and array-shape checks throw before any application stringifier runs, path or search; and an application codec's stringify failure, at any path or search position, reaches the caller as the very value it threw, an Error or not.",
+    authority:
+      'SPEC §5 "Input typing and runtime boundary" and "Serialization"; SPEC "Stability" (failure timing and the specified error classes are public); createUrl JSDoc @throws (_core/src/url.ts): "Application stringifier failures propagate unchanged."',
+    limits:
+      "One misuse per history, on an otherwise legal plan; which error a call with two misuses throws is open. Output checks (nonstring output, empty or dot path text), ill-formed Unicode and an empty outlet group are found while writing, after some stringifiers ran, so their call counts aren't judged. The error's message, beyond what the diagnostic facts law judges. An own fragment: undefined or search: undefined on a primary destination isn't drawn: createUrl rejects them today, as an undeclared fragment and as a search record that isn't one, and a planned change will read both as omitted where the destination declares that field.",
+  },
+  owns: ["_core/src/url.ts#createUrl"],
+  histories: {
+    arbitrary: misuseDraw,
+    runs: 100,
+    fixedSeeds: [1],
+    states: [...misuses, "non-Error throw", "named outlet with undefined", ...variantStates],
+    constructed: [
+      // A codec that throws if it runs sits before each array-shape check and the record check.
+      ...misuses.map((misuse) =>
+        throwingBefore.has(misuse)
+          ? {
+              name: misuse,
+              enters: [misuse, "throwing codec before the check"],
+              build: (h: MisuseHistory): MisuseHistory => ({ ...h, misuse, site: 1 }),
+            }
+          : {
+              name: misuse,
+              enters: [misuse],
+              build: (h: MisuseHistory): MisuseHistory => ({ ...h, misuse }),
+            },
+      ),
+      // Each thrown kind, at each site in turn: kind i fails at site i mod 4.
+      ...throwKinds.map((kind, variant) => ({
+        name:
+          variant === 3
+            ? "a codec that throws a symbol"
+            : variant === 6
+              ? "a codec that throws undefined"
+              : `an application failure throwing ${kind}`,
+        enters: [
+          "application stringify failure",
+          `throws ${kind}`,
+          `failure in ${applicationSites[variant % applicationSites.length]}`,
+          // Every kind from the plain object on is not an Error.
+          ...(variant >= 2 ? ["non-Error throw"] : []),
+        ],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "application stringify failure",
+          variant,
+          site: variant % applicationSites.length,
+        }),
+      })),
+      {
+        name: "an own fragment: undefined in an outlet",
+        enters: ["fragment in an outlet", "named outlet with undefined"],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "fragment in an outlet",
+          // `outletFragments[2]`: `variant + 8 * pick` picks the form.
+          variant: 2,
+          pick: 0,
+        }),
+      },
+      {
+        name: "an own search: undefined in an outlet",
+        enters: ["search in an outlet", "named outlet with undefined"],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "search in an outlet",
+          variant: 1,
+        }),
+      },
+      // Each wrong fragment and each thrown kind, so none depends on a draw.
+      ...fragmentKinds.map((kind, variant) => ({
+        name: `a fragment of kind ${kind}`,
+        enters: ["wrong fragment type", `wrong fragment: ${kind}`],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "wrong fragment type",
+          variant,
+        }),
+      })),
+      // Each site of an application codec's non-string output.
+      ...applicationSites.map((site, index) => ({
+        name: `non-string output in a ${site}`,
+        enters: ["nonstring codec output", `non-string in ${site}`],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "nonstring codec output",
+          site: index,
+        }),
+      })),
+      ...illFormedSites.map((site, variant) => ({
+        name: `ill-formed Unicode in a ${site}`,
+        enters: ["ill-formed Unicode", `ill-formed ${site}`],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "ill-formed Unicode",
+          variant,
+        }),
+      })),
+      {
+        name: "a malformed params record beside a counted search value",
+        enters: ["malformed record", "counted search beside the params record"],
+        build: (h: MisuseHistory): MisuseHistory => ({ ...h, misuse: "malformed record", pick: 1 }),
+      },
+      {
+        name: "a missing params record beside a throwing search codec",
+        enters: [
+          "missing record",
+          "counted search beside the params record",
+          "throwing codec before the check",
+        ],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "missing record",
+          pick: 1,
+          site: 3,
+        }),
+      },
+    ],
+  },
+  // A rejection costs no more than today's checks: a primitive target skips the registry lookups.
+  work: { ratio: 1 },
+  resolve: resolveMisuse,
+  model: (plan) => expectedRejection(plan.misuse),
+  reached: (plan) => rejectionStates(plan),
+  driver,
+  check: (_plan, trace, expected) => {
+    const observed = observedRejection(trace, expected);
+
+    if (typeof observed === "string") {
+      return violation("createUrl", observed, "rejections");
+    }
+
+    return differs("createUrl", "rejections", observed, expected) ?? pass;
+  },
+  calibrations: [
+    {
+      name: "a missing param that returns a URL",
+      law: "rejections",
+      history: { constructed: "missing param" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "createUrl" ? { ...o, value: { url: "/" } } : o)),
+    },
+    {
+      name: "an Error renamed TypeError",
+      law: "rejections",
+      history: { constructed: "empty path text" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "createUrl"
+            ? { ...o, value: { ...(o.value as object), error: "Error" } }
+            : o,
+        ),
+    },
+    {
+      name: "a TypeError subclass",
+      law: "rejections",
+      history: { constructed: "a fragment of kind null" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "createUrl"
+            ? { ...o, value: { ...(o.value as object), error: "an Error subclass" } }
+            : o,
+        ),
+    },
+    {
+      name: "a copy of the codec's error",
+      law: "rejections",
+      history: { constructed: "application stringify failure" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "createUrl"
+            ? { ...o, value: { ...(o.value as object), identical: false } }
+            : o,
+        ),
+    },
+    {
+      name: "a search failure replaced by a TypeError",
+      law: "rejections",
+      history: { constructed: "an application failure throwing a string" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "createUrl"
+            ? {
+                ...o,
+                value: { error: "TypeError", message: "Invalid search value", identical: false },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a non-string search output written",
+      law: "rejections",
+      history: { constructed: "non-string output in a search value" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "createUrl" ? { ...o, value: { url: "/?q=42" } } : o)),
+    },
+    {
+      name: "a stringifier run before the array check",
+      law: "rejections",
+      history: { constructed: "non-array array key" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "calls" ? { ...o, value: 1 } : o)),
+    },
+    {
+      name: "a search stringifier run before the params record's check",
+      law: "rejections",
+      history: { constructed: "a malformed params record beside a counted search value" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "calls" ? { ...o, value: 1 } : o)),
+    },
+  ],
+});
 
 oracleProperty({
   id: "createUrl query order",
@@ -2506,8 +3263,14 @@ oracleProperty({
     arbitrary: historyDraw,
     runs: 100,
     fixedSeeds: [1],
-    states: ["sorted across the chain", "no query"],
+    states: ["sorted across the chain", "no query", ...rivalOrders.map(([state]) => state)],
     constructed: [
+      {
+        // Parent and child keys whose code-unit order no rival order matches.
+        name: "rival key orders across the chain",
+        enters: ["sorted across the chain", ...rivalOrders.map(([state]) => state)],
+        build: (h: History): History => rivalKeysHistory(h),
+      },
       {
         name: "a child key sorting before its parent's",
         enters: ["sorted across the chain"],
@@ -2549,6 +3312,12 @@ oracleProperty({
       states.push("sorted across the chain");
     }
 
+    for (const [state, order] of rivalOrders) {
+      if (differsFromKeyOrder(keys, order)) {
+        states.push(state);
+      }
+    }
+
     return states;
   },
   driver,
@@ -2578,6 +3347,23 @@ oracleProperty({
                 value: {
                   ...(o.value as { keys: string[] }),
                   keys: [...(o.value as { keys: string[] }).keys].reverse(),
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "the keys in an object's order",
+      law: "query order",
+      history: { constructed: "rival key orders across the chain" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "order"
+            ? {
+                ...o,
+                value: {
+                  ...(o.value as { keys: string[] }),
+                  keys: [...(o.value as { keys: string[] }).keys].sort(rivalOrders[1][1]),
                 },
               }
             : o,

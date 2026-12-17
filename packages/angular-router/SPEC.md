@@ -336,8 +336,9 @@ The string is relative to the router root. In an Angular localize build, the loc
 - Literal unknown value/option keys and wrong values fail typing; exact local codec-key typing also covers variables as described in §2.
 - The values are one record: a string, array, function or other value sharing no values key fails typing, here and for a handle's link/navigate record (§6), including a string on a route with search whose `search` method would otherwise match.
 - Runtime rejects a target that is neither a genuine route nor a genuine destination of this package instance with `TypeError("Expected a genuine route or destination from this package instance")`, and malformed records, unknown options, missing path/extra input keys, wrong fragment types, non-array catchall and `arrayParam` values, and non-string codec outputs with TypeError.
-- The checks of the target, the records and their keys, the fragment and the catchall and `arrayParam` cardinalities all run before any stringifier: a call they reject runs none. The TypeError and URIError this section names are instances of those built-in classes, not errors renamed to match.
-- A stringifier's own throw reaches the caller unchanged: `createUrl` throws the very value the stringifier threw, an `Error` or anything else, never a wrapper or a copy.
+- The checks of the target, the records and their keys, the fragment and the catchall and `arrayParam` array shapes all run before any stringifier, path or search: a call they reject runs none. The checks of what a stringifier returned (a non-string, or empty, `.` or `..` path text), malformed Unicode and an empty named-outlet group (below) are found while the URL is written, after some stringifiers ran.
+- The TypeError and URIError this section names are exactly those built-in classes, by prototype: not a subclass, and not another error renamed to match.
+- A stringifier's own throw reaches the caller unchanged: `createUrl` throws the very value the stringifier threw, an `Error`, a subclass of one or anything else, never a wrapper or a copy.
 
 Do not promise universally exact TypeScript object types: normal structural assignability may admit extra properties through variables where no exactness requirement above exists. Runtime input validation still rejects unknown keys.
 
@@ -361,10 +362,17 @@ A destination in a named outlet creates its branch below its anchor's primary pa
 **Spelling.** The returned text is exact. Each component (a static word, a stringified scalar or catchall element, a query key or value, the fragment) is its text's UTF-8 bytes: ASCII letters, digits and `-_.!~*'` as they are, and every other byte as `%HH` in uppercase hex, with no Unicode normalization. A space is `%20`, `+` is `%2B`, `@` is `%40`, `(` and `)` are `%28` and `%29`, `é` is `%C3%A9`, and the text `%2F` is `%252F`. The delimiters `/`, `(`, `:`, `)`, `?`, `=`, `&` and `#` and outlet names belong to the URL's shape and are written as they are. The same declaration facts and codec output give the same string within a major; `localeUrls` spells each URL's route portion the same way.
 
 ```ts
-createUrl(product, { params: { productId: "@" }, search: { q: "a b" }, fragment: "@" });
-// /products/%40?q=a%20b#%40
-router.serializeUrl(router.parseUrl(createUrl(product, values)));
-// /products/@?q=a%20b#@: Angular's spelling of the same tree
+const tag = defineRoute("tags/$tag", {
+  params: { tag: stringParam },
+  search: { q: stringParam },
+  fragments: ["@"],
+});
+const values = { params: { tag: "@" }, search: { q: "a b" }, fragment: "@" } as const;
+
+createUrl(tag, values);
+// /tags/%40?q=a%20b#%40
+router.serializeUrl(router.parseUrl(createUrl(tag, values)));
+// /tags/@?q=a%20b#@: Angular's spelling of the same tree
 ```
 
 Angular's own spelling of a tree isn't part of this contract (§1 "Angular's behavior"): `serializeUrl`, a `RouterLink` `href` and the address bar after a navigation can write the same URL differently, so compare parsed values, not raw strings, across that boundary. Supported URLs preserve their decoded segment meaning through native URL handling and Angular's serializer and matcher.
