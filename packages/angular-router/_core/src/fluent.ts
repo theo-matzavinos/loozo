@@ -14,6 +14,7 @@ import type {
   EffectiveSearch,
   EffectiveTitle,
   InvalidParamsHandler,
+  KeyIdentity,
   LocalParams,
   MatchingGuard,
   OutletOf,
@@ -28,7 +29,8 @@ import type {
 
 /**
  * URL facts: the only object `defineRoute` takes. Behavior goes in chained steps.
- * Local params/search cannot redeclare keys inherited from the parent.
+ * Local params/search cannot redeclare keys inherited from the parent; a search key is one
+ * JavaScript property name, so `0` and `"0"` are the same key.
  *
  * @typeParam Parent - The parent's schema, which the inherited-key, catchall and outlet checks read.
  * @typeParam Outlet - The `outlet` fact, or undefined.
@@ -49,9 +51,11 @@ export type UrlFacts<
     (Parent extends Route<string, any, any, any, any, true, any, any, any> ? never : unknown);
   /**
    * The named outlet this route and its descendants render in, beside the parent's primary
-   * child. Needs a nonempty path; a route inside a named outlet can't name another.
+   * child: a known name, or a union of them, each a letter followed by letters, digits, `-` or
+   * `_`, and not `primary`. Needs a nonempty path; a route inside a named outlet can't name another.
    */
   outlet?: Outlet &
+    OutletName<Outlet> &
     (OutletOf<Parent> extends string ? never : unknown) &
     (Path extends "" ? never : unknown);
   /**
@@ -59,7 +63,7 @@ export type UrlFacts<
    * arrayParam keys always read a value. Not in a named outlet: the query belongs to the primary route.
    */
   search?: Search &
-    Record<Extract<keyof Search, keyof SearchOf<Parent>>, never> &
+    Record<OwnedKeys<keyof Search, keyof SearchOf<Parent>>, never> &
     SyncCodecs<NoInfer<Search>> &
     (InBranch<Parent, Outlet> extends true ? never : unknown);
   /**
@@ -82,6 +86,45 @@ export type UrlFacts<
         > &
         SyncCodecs<NoInfer<Params>>;
     });
+
+// Outlet names: a letter, then letters, digits, "-" or "_".
+type Characters<Text, Found = never> = Text extends `${infer Head}${infer Tail}`
+  ? Characters<Tail, Found | Head>
+  : Found;
+type OutletLetter = Characters<"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ">;
+type OutletRest = OutletLetter | Characters<"0123456789-_">;
+// A pattern such as `${string}` matches neither branch, so it isn't a known name.
+type OutletTail<Rest> = Rest extends ""
+  ? true
+  : Rest extends `${infer Head}${infer Tail}`
+    ? Head extends OutletRest
+      ? OutletTail<Tail>
+      : false
+    : false;
+// Per name of a union; "primary" is Angular's own outlet, the other spellings are free.
+type OutletSpelling<Name> = Name extends "primary"
+  ? false
+  : Name extends `${infer Head}${infer Rest}`
+    ? Head extends OutletLetter
+      ? OutletTail<Rest>
+      : false
+    : false;
+/**
+ * `unknown` for a known outlet name, or a union of them, that the outlet grammar admits; `never`
+ * for a plain string, a pattern, or a union with any other name.
+ */
+type OutletName<Outlet> = string extends Outlet
+  ? never
+  : false extends OutletSpelling<Exclude<Outlet, undefined>>
+    ? never
+    : unknown;
+// A local search key an ancestor already owns: one JavaScript property name, so 0 and "0" are
+// one key, while "00" or "1.0" is another.
+type OwnedKeys<Local, Inherited> = Local extends unknown
+  ? KeyIdentity<Local> extends KeyIdentity<Inherited>
+    ? Local
+    : never
+  : never;
 
 // A route in a named outlet: its own `outlet` fact, or a parent in one.
 type InBranch<Parent, Outlet> = Outlet extends string
@@ -294,9 +337,13 @@ export interface RouteSteps<
   canDeactivate(
     guards: NonNullable<NativeRoute["canDeactivate"]>,
   ): RouteBuilder<P, Parent, Params, Search, R, F, T, O, Used | "canDeactivate", E, Own, Remaining>;
-  /** Local parsed-input resolvers; not snapshot-first native ResolveFn callbacks. */
+  /**
+   * Local parsed-input resolvers; not snapshot-first native ResolveFn callbacks. A key can't be
+   * the string `"__proto__"`: Angular drops that result.
+   */
   resolve<New>(
     resolvers: New &
+      Record<Extract<keyof New, "__proto__">, never> &
       Record<
         PropertyKey,
         Enrich<Resolver<Eff<P, Params, Parent>, Srch<Search, Parent>>, X<E, Parent, Own>>

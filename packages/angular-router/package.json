@@ -67,7 +67,7 @@
     "test:localize": "node tests/localize.mjs",
     "test:outlets": "node tests/outlets.mjs",
     "test:tooling": "node tests/tooling.mjs",
-    "typecheck:consumers": "tsc -p tests/tsconfig.nodenext.json && tsc -p tests/tsconfig.bundler.json",
+    "typecheck:consumers": "tsc -p tests/tsconfig.nodenext.json && tsc -p tests/tsconfig.bundler.json && node tests/compiler.mjs",
     "bench": "sh ../origami-ui/tests/acceptance/gate-lock.sh node bench/run.mjs"
   },
   "dependencies": {

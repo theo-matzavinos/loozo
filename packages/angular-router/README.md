@@ -202,7 +202,7 @@ The facts object takes nothing else: behavior keys belong in steps, and structur
 
 [src/routes/teams/$teamId/members/$memberId/route.ts](snippets/src/routes/teams/$teamId/members/$memberId/route.ts)
 
-The member directory is inside the team directory, so the team route is its parent. The team directory has no page, so the team route is componentless: it groups its children and their shared inputs. A child declares only its own params; it inherits its ancestors' params and search params, so the member route above has `params: { teamId, memberId }` and `search: { score }`. A child can't redeclare a param or search key its ancestors own. Pathless routes (`""` with a parent) add no URL segment but still contribute their inputs to descendants. A route with neither a page nor children is an error, unless it's a redirect.
+The member directory is inside the team directory, so the team route is its parent. The team directory has no page, so the team route is componentless: it groups its children and their shared inputs. A child declares only its own params; it inherits its ancestors' params and search params, so the member route above has `params: { teamId, memberId }` and `search: { score }`. A child can't redeclare a param or search key its ancestors own, compared as the URL spells it: a search key `0` and `"0"` are one key. Pathless routes (`""` with a parent) add no URL segment but still contribute their inputs to descendants. A route with neither a page nor children is an error, unless it's a redirect.
 
 ### Codecs
 
@@ -353,7 +353,7 @@ export default defineRoute("$rest[]", { outlet: "chat", params: { rest: stringPa
 export default class Shell {}
 ```
 
-An outlet name is a letter followed by letters, digits, `-` or `_`. A route in a named outlet needs a nonempty path, can't name another outlet below it, and declares no `search` or `fragments`: the query and fragment belong to the primary route, and it still reads the search its primary ancestors declare. Its links take params only.
+An outlet name is a letter followed by letters, digits, `-` or `_`, written as a literal or a union of such literals: a plain `string` is a type error, so narrow one to the names you accept first. A route in a named outlet needs a nonempty path, can't name another outlet below it, and declares no `search` or `fragments`: the query and fragment belong to the primary route, and it still reads the search its primary ancestors declare. Its links take params only.
 
 Links and navigations open, replace and close branches and keep the rest of the URL:
 
@@ -483,6 +483,8 @@ A value that parses but doesn't exist, such as an unknown slug, is still yours t
 Resolvers get the parsed inputs too:
 
 [src/routes/teams/$teamId/items/$id/route.ts](snippets/src/routes/teams/$teamId/items/$id/route.ts)
+
+`data` is typed as the value Angular delivers for each resolver: an Observable's first emission, or the result with promises awaited. Angular doesn't wait for a stream or promise inside that value, so `async () => of(4)` gives the page an `Observable<number>`, not a `number`. A `RedirectCommand` that is the delivered value redirects instead of becoming data, so `data` leaves it out. A resolver can't be named `__proto__`: Angular assigns results onto a plain object, where that name sets no own property, so `.resolve` rejects it (a type error, or a `TypeError` for a key TypeScript can't see). `constructor`, `""` and symbols are ordinary names.
 
 `.title` takes a string or a callback like a resolver's that returns the title (or a Promise or Observable of it). Angular runs a title callback alongside the route's resolvers, so it can't read their results.
 
@@ -936,7 +938,6 @@ Polling doesn't help after a case-only rename on a case-insensitive file system,
 - [Remembered search keys](#remembered-search-keys) are stored per origin and browser profile, or as your adapter decides; storage is synchronous only. A value is remembered per route, not per param value, and a restore always rewrites the URL. A guard runs twice on an entry that restores. The restore depends on how Angular 22.3 orders guards and resolvers, which the package's tests check on every Angular upgrade.
 - No data, URL or transfer caches. Resolver data lives in Angular. The active-route hydration seed is display state the browser drops at its first navigation's outcome; it skips no guard, resolver or load.
 - [Translated URLs](#translated-urls) have no locale detection or redirects, switching locale inside one build, or translated param, catchall or search values (`localeUrls` keeps them as they are), and no built-in head manager: hreflang links are the documented snippet in your app; for Launch applications, see Launch's [Translated URLs](../angular-launch/README.md#translated-urls). Angular's per-locale builds serve each locale under its own base href (`subPath`), which `RouterLink` and router navigation apply but `createUrl` strings don't include. A `$locale` param puts the locale in the route tree instead, and every typed link passes it. Use one or the other, not both.
-- Angular drops a resolver result named `__proto__`, so a resolver with that name has no value in `data`. This was found on Angular 22.2.2, and the package's lifecycle test still checks it on 22.3.0.
 - Writes are individual file replacements. A write error or an interrupted run can leave mixed output; the next successful run repairs it.
 
 ## Further reading
@@ -954,7 +955,7 @@ Requires Node 24.21.0 and pnpm 12.9.1. Install from the workspace root with `pnp
 pnpm run build                 # Node builders/generation (tsc), then the Angular package (ng-packagr)
 pnpm run check                 # formatting and lint, then the oracle lint
 pnpm run typecheck             # strict source typecheck, oracle files included
-pnpm run typecheck:consumers   # consumer typecheck against the built package (NodeNext and Bundler)
+pnpm run typecheck:consumers   # consumer typecheck and compiler cases against the built package (NodeNext and Bundler)
 pnpm run test                  # node tests, oracles, snippet check, then the consumer typecheck (build first)
 ```
 

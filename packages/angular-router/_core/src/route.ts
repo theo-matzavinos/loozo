@@ -556,6 +556,13 @@ const stepValues: Record<RouterStep, (value: unknown, route: RouteMetadata) => u
     const copied: Record<PropertyKey, unknown> = Object.create(null);
 
     for (const key of Reflect.ownKeys(resolve)) {
+      // Angular assigns results onto a plain object, where this name sets no own property.
+      if (key === "__proto__") {
+        throw new TypeError(
+          'A resolver can\'t be named "__proto__": Angular drops its result, so data never has it',
+        );
+      }
+
       if (typeof resolve[key] !== "function") {
         throw new TypeError(`Invalid resolver: ${String(key)}`);
       }
@@ -697,8 +704,9 @@ function stage(state: Stage): AnyRoute {
     }
   }
 
+  // defineProperty's defaults: non-enumerable, non-writable, non-configurable.
   for (const [name, step] of steps) {
-    Object.defineProperty(route, name, { value: step, enumerable: false });
+    Object.defineProperty(route, name, { value: step });
   }
 
   routes.set(route, Object.freeze({ ...state.metadata }));
@@ -745,13 +753,13 @@ function start(
     });
   }
 
+  // A copy's own record closes the contributed steps, so no later step reads it from the stage.
   return stage({
     path,
     metadata: { ...metadata, extension },
     used: new Set(),
     runtime,
     ancestors,
-    own,
     next,
   });
 }
@@ -873,8 +881,8 @@ export function copyRoute(
  * fallback or array codecs in path params, a search key `""` or `"__proto__"`, which no URL
  * reads back, inherited key conflicts, a broken outlet rule, and, from the
  * step that supplies them, invalid behavior values, nonarray redirect replacements
- * for array search keys, a nongenuine parent route, or a redirect target that isn't a
- * genuine destination.
+ * for array search keys, an own `"__proto__"` resolver key, which Angular would drop, a
+ * nongenuine parent route, or a redirect target that isn't a genuine destination.
  *
  * @example
  * ```ts

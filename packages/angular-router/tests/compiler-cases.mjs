@@ -1,0 +1,1043 @@
+// The compiler model: consumer snippets and the verdict the type contract gives each one,
+// derived from SPEC §2–§9 and the router 1.0 decisions, never from what the compiler reports.
+// `compiler.mjs` compiles them against the built declarations and compares.
+//
+// A case is one statement block. `accept` means no diagnostic inside it. A rejection marks its
+// offending fact with ⟦ ⟧ and names the kind of error (`kinds` in compiler.mjs): a diagnostic
+// of that kind must touch the fact, enclosing it (its argument or the overloaded call) or lying
+// inside it, and every other diagnostic of the block must touch it too. Each rejection comes
+// with its neighbour: the same block with that one fact repaired, which must be accepted, so an
+// unbound name or an unrelated error can't stand in for the rejection.
+
+/** The shared declarations every block can use. */
+export const preamble = `import {
+  arrayParam,
+  createUrl,
+  defineRoute,
+  localeUrls,
+  numberParam,
+  stringParam,
+  withFallback,
+} from "@loozo/angular-router";
+import { defineDestination, type RouteSchema } from "@loozo/angular-router/_core";
+import type { ActiveRoute, Handle } from "@loozo/angular-router/_generated";
+import { RedirectCommand } from "@angular/router";
+import { of, type Observable } from "rxjs";
+import { defineRoute as extended } from "./extension/index.js";
+
+type Equal<L, R> = (<T>() => T extends L ? 1 : 2) extends <T>() => T extends R ? 1 : 2 ? true : false;
+declare function exact<T extends true>(): void;
+// Flattens an intersection and keeps each key's readonly and optional modifiers.
+type Flat<T> = { [K in keyof T]: T[K] };
+declare const redirected: RedirectCommand;
+declare const coin: boolean;
+// Typed values: a literal in a union keeps its literal type, so the shapes use these instead.
+declare const n: number;
+declare const text: string;
+declare function later<T>(value: T): Promise<T>;
+declare function thenable<T>(value: T): PromiseLike<T>;
+declare const asyncCodec: { parse(raw: string): Promise<number>; stringify(value: number): string };
+
+const notes = defineRoute("notes/$id", {
+  params: { id: numberParam },
+  search: { tag: arrayParam(stringParam), q: stringParam, page: withFallback(numberParam, 1) },
+  fragments: ["summary", "top"],
+});
+const notesDestination = defineDestination(
+  "notes/$id",
+  {
+    params: { id: numberParam },
+    search: { tag: arrayParam(stringParam), q: stringParam, page: withFallback(numberParam, 1) },
+    fragments: ["summary", "top"],
+  },
+  "notes",
+);
+const home = defineRoute("", {});
+const homeDestination = defineDestination("", {}, "home");
+const chat = defineRoute("chat/$room", { outlet: "chat", params: { room: stringParam } });
+const chatDestination = defineDestination(
+  "chat/$room",
+  { outlet: "chat", params: { room: stringParam } },
+  "chat",
+);
+const edit = defineRoute("edit", { parent: notes });
+declare const notesPage: Handle<typeof notes>;
+declare const homePage: Handle<typeof home>;
+declare const chatPage: Handle<typeof chat>;
+declare const editPage: Handle<typeof edit, typeof notesDestination>;
+declare const active: ActiveRoute<{
+  notes: { schema: RouteSchema<typeof notes> };
+  home: { schema: RouteSchema<typeof home> };
+}>;
+const docs = defineRoute("docs/$rest[]", { params: { rest: stringParam } });
+const owner = defineRoute("", { search: { 0: numberParam, q: stringParam } });
+const spelledOwner = defineRoute("", { search: { "1": numberParam } });
+const middle = defineRoute("middle", { parent: owner });
+const inbox = defineRoute("inbox", { outlet: "chat" });
+`;
+
+export const cases = [];
+
+function accept(id, rule, text) {
+  cases.push({ id, rule, text, expect: () => "accept" });
+}
+
+/** A rejection, its offending fact marked, and its neighbour with that fact repaired. */
+function pair(id, rule, neighbour, rejected, kind) {
+  accept(`${id} (neighbour)`, rule, neighbour);
+  cases.push({ id, rule, text: rejected, expect: () => kind });
+}
+
+/** A pair whose two blocks differ only where `template` holds `§`: `good`, or `⟦bad⟧`. */
+function swap(id, rule, template, good, bad, kind) {
+  pair(id, rule, template.replace("§", good), template.replace("§", `⟦${bad}⟧`), kind);
+}
+
+// ---------------------------------------------------------------- Rule 1: declarations
+// SPEC §3: the path grammar. A literal path the grammar rejects is the argument's error.
+for (const [good, bad] of [
+  ["a/b", "a//b"],
+  ["a", "/a"],
+  ["a", "a/"],
+  ["a/b", "a/./b"],
+  ["a/b", "a/../b"],
+  ["x", "*"],
+  ["x", "**"],
+  ["x", ":id"],
+  ["a.b", "."],
+  [".well-known", ".."],
+  ["a b/é", "a b//é"],
+]) {
+  for (const factory of ["defineRoute", "extended"]) {
+    swap(
+      `path ${JSON.stringify(bad)} by ${factory}`,
+      1,
+      `${factory}(§, {});`,
+      `"${good}"`,
+      `"${bad}"`,
+      "assign",
+    );
+  }
+}
+
+// Placeholder names and the catchall: the facts are cast away so only the path is judged.
+for (const [good, bad] of [
+  ["$id", "$__proto__"],
+  ["a/$rest[]", "$rest[]/a"],
+  ["a/$rest[]", "$rest[]/$rest[]"],
+  ["$id/$id", "$id/$id[]"],
+  ["$id", "$"],
+]) {
+  swap(
+    `placeholder path ${JSON.stringify(bad)}`,
+    1,
+    "defineRoute(§, {} as never);",
+    `"${good}"`,
+    `"${bad}"`,
+    "assign",
+  );
+}
+
+// SPEC §2: local params cover exactly the local placeholders, through a literal or a variable.
+swap(
+  "an extra codec on a literal map",
+  1,
+  'defineRoute("$id", { params: { id: numberParam§ } });',
+  "",
+  ", extra: stringParam",
+  "assign",
+);
+pair(
+  "an extra codec on a variable map",
+  1,
+  'const map = { id: numberParam };\ndefineRoute("$id", { params: map });',
+  'const map = { id: numberParam, extra: stringParam };\ndefineRoute("$id", { ⟦params: map⟧ });',
+  "assign",
+);
+swap(
+  "a missing codec",
+  1,
+  'defineRoute("$id/$slug", { § });',
+  "params: { id: numberParam, slug: stringParam }",
+  "params: { id: numberParam }",
+  "assign",
+);
+swap(
+  "params on a static path",
+  1,
+  'defineRoute("a", { § });',
+  "fragments: []",
+  "params: {}",
+  "assign",
+);
+swap(
+  "an asynchronous path codec",
+  1,
+  'defineRoute("$id", { params: { § } });',
+  "id: numberParam",
+  "id: asyncCodec",
+  "assign",
+);
+swap(
+  "an asynchronous search codec",
+  1,
+  'defineRoute("a", { search: { § } });',
+  "q: numberParam",
+  "q: asyncCodec",
+  "assign",
+);
+swap(
+  "a fallback path codec",
+  1,
+  'defineRoute("$id", { params: { § } });',
+  "id: numberParam",
+  "id: withFallback(numberParam, 1)",
+  "assign",
+);
+swap(
+  "an array path codec",
+  1,
+  'defineRoute("$id", { params: { § } });',
+  "id: numberParam",
+  "id: arrayParam(numberParam)",
+  "assign",
+);
+swap("a catchall parent", 1, 'defineRoute("c", { § });', "parent: notes", "parent: docs", "assign");
+pair(
+  "an inherited param redeclared",
+  1,
+  'defineRoute("c/$x", { parent: notes, params: { x: numberParam } });',
+  'defineRoute("c/$x/$id", { parent: notes, params: { x: numberParam, ⟦id: numberParam⟧ } });',
+  "assign",
+);
+swap(
+  "an unknown URL facts key",
+  1,
+  'defineRoute("a", { § });',
+  "fragments: []",
+  "children: []",
+  "assign",
+);
+
+// SPEC §2 "Parent composition" and the search names decision: an inherited search key is one
+// JavaScript property name, so 0 and "0" are one key and "00", "-0", "01", "1.0" are others.
+for (const [parent, key] of [
+  ["owner", '"0"'],
+  ["owner", "0"],
+  ["owner", '"q"'],
+  ["middle", '"0"'],
+  ["middle", "0"],
+  ["spelledOwner", "1"],
+  ["spelledOwner", '"1"'],
+]) {
+  swap(
+    `inherited search key ${key} below ${parent}`,
+    1,
+    `defineRoute("item", { parent: ${parent}, search: { § } });`,
+    '"00": stringParam',
+    `${key}: stringParam`,
+    "assign",
+  );
+}
+
+for (const key of ['"00"', '"-0"', '"01"', '"1.0"', '"0 "', "10", "1"]) {
+  accept(
+    `a distinct search name ${key} below owner`,
+    1,
+    `defineRoute("item", { parent: owner, search: { ${key}: stringParam } });`,
+  );
+}
+
+accept(
+  "an inherited numeric search key keeps its spelling",
+  1,
+  'const item = defineRoute("item", { parent: owner, search: { "00": stringParam } });\nexact<Equal<keyof NonNullable<typeof item.__search>, 0 | "q" | "00">>();',
+);
+
+// SPEC §2 "Named outlets" and the outlet names decision: a known name, or a union of known
+// names, each a letter then letters, digits, "-" or "_", and not "primary".
+for (const name of [
+  "chat",
+  "Chat_2-x",
+  "Primary",
+  "a",
+  "Z9",
+  "b-",
+  "c_",
+  "PRIMARY",
+  "x".repeat(200),
+]) {
+  for (const factory of ["defineRoute", "extended"]) {
+    accept(
+      `outlet ${JSON.stringify(name).slice(0, 12)} by ${factory}`,
+      1,
+      `${factory}("item", { outlet: ${JSON.stringify(name)} });`,
+    );
+  }
+}
+
+for (const name of [
+  "primary",
+  "",
+  "1chat",
+  "bad.name",
+  "-x",
+  "_x",
+  "ch at",
+  "chat!",
+  "é",
+  "chat/",
+  "(chat)",
+  "chat:x",
+]) {
+  for (const factory of ["defineRoute", "extended"]) {
+    swap(
+      `outlet ${JSON.stringify(name)} by ${factory}`,
+      1,
+      `${factory}("item", { outlet: § });`,
+      '"chat"',
+      JSON.stringify(name),
+      "assign",
+    );
+  }
+}
+
+for (const [label, good, bad] of [
+  ["a union with primary", '"chat" | "side"', '"chat" | "primary"'],
+  ["a union with an illegal name", '"chat" | "side"', '"chat" | "si de"'],
+  ["a plain string", '"chat"', "string"],
+  ["a pattern", '"chat-1"', "`chat-${string}`"],
+  ["a numeric pattern", '"x1"', "`x${number}`"],
+]) {
+  for (const factory of ["defineRoute", "extended"]) {
+    pair(
+      `outlet type ${label} by ${factory}`,
+      1,
+      `const name = null as unknown as ${good};\n${factory}("item", { outlet: name });`,
+      `const name = null as unknown as ${bad};\n${factory}("item", { outlet: ⟦name⟧ });`,
+      "assign",
+    );
+  }
+}
+
+pair(
+  "an outlet on an empty path",
+  1,
+  'defineRoute("item", { outlet: "chat" });',
+  'defineRoute("", { ⟦outlet: "chat"⟧ });',
+  "assign",
+);
+swap(
+  "an outlet below a branch",
+  1,
+  'defineRoute("x", { parent: inbox§ });',
+  "",
+  ', outlet: "side"',
+  "assign",
+);
+swap(
+  "search in a branch",
+  1,
+  'defineRoute("x", { outlet: "side"§ });',
+  "",
+  ", search: { q: stringParam }",
+  "assign",
+);
+swap(
+  "fragments below a branch",
+  1,
+  'defineRoute("x", { parent: inbox§ });',
+  "",
+  ', fragments: ["a"]',
+  "assign",
+);
+accept(
+  "an omitted outlet is the primary outlet",
+  1,
+  'const item = defineRoute("item", {});\nexact<Equal<typeof item.__outlet, undefined>>();',
+);
+accept(
+  "a known outlet union stays on the route",
+  1,
+  'const name = null as unknown as "chat" | "side";\nconst item = defineRoute("item", { outlet: name });\nexact<Equal<NonNullable<typeof item.__outlet>, "chat" | "side">>();',
+);
+
+// The resolver name decision: an own string key "__proto__" is refused at the call that
+// supplies it when TypeScript knows it; every other name, symbols included, is ordinary.
+for (const factory of ["defineRoute", "extended"]) {
+  swap(
+    `a computed __proto__ resolver by ${factory}`,
+    1,
+    `${factory}("a", {}).resolve({ answer: () => 1, § });`,
+    "other: () => 2",
+    '["__proto__"]: () => 2',
+    "assign",
+  );
+}
+
+swap(
+  "a __proto__ resolver through a constant",
+  1,
+  'const key = "__proto__";\ndefineRoute("a", {}).resolve({ § });',
+  '["other"]: () => 1',
+  "[key]: () => 1",
+  "assign",
+);
+
+for (const name of [
+  "constructor",
+  "toString",
+  '""',
+  "0",
+  '"__proto__ "',
+  "__proto",
+  "hasOwnProperty",
+  "valueOf",
+]) {
+  accept(
+    `an ordinary resolver name ${name}`,
+    1,
+    `const route = defineRoute("a", {}).resolve({ ${name}: () => 1 });\ndeclare const page: Handle<typeof route>;\nconst n: number = page.data()[${name.startsWith('"') || name === "0" ? name : JSON.stringify(name)}];`,
+  );
+}
+
+accept(
+  "a symbol resolver named __proto__",
+  1,
+  'const key = Symbol("__proto__");\nconst route = defineRoute("a", {}).resolve({ [key]: () => 1 });\ndeclare const page: Handle<typeof route>;\nconst n: number = page.data()[key];',
+);
+accept(
+  "a resolver map known only by a string index",
+  1,
+  'const map: Record<string, () => number> = {};\ndefineRoute("a", {}).resolve(map);',
+);
+accept(
+  "a nested __proto__ in a resolver payload",
+  1,
+  'defineRoute("a", {}).resolve({ value: () => ({ ["__proto__"]: 1 }) });',
+);
+
+// SPEC §2: a step is offered once, redirect ends the chain and isn't offered after a guard,
+// onInvalidParams or errorComponent, and onInvalidParams needs a local placeholder. A step that
+// isn't offered is a missing member at its call; an extra argument is an arity error.
+const redirect = '{ to: homeDestination, search: { mode: "drop" }, fragment: { mode: "drop" } }';
+
+for (const blocker of [
+  "canMatch([])",
+  "canActivate([])",
+  "canActivateChild([])",
+  "canDeactivate([])",
+  "errorComponent(class {})",
+]) {
+  pair(
+    `redirect after ${blocker}`,
+    1,
+    `defineRoute("a", {}).${blocker}.title("t");\ndefineRoute("a", {}).title("t").redirect(${redirect});`,
+    `defineRoute("a", {}).${blocker}.⟦redirect⟧(${redirect});`,
+    "member",
+  );
+}
+
+for (const step of [
+  "data({})",
+  "providers([])",
+  'runGuardsAndResolvers("always")',
+  "resolve({ v: () => 1 })",
+  'title("t")',
+]) {
+  accept(`redirect after ${step}`, 1, `defineRoute("a", {}).${step}.redirect(${redirect});`);
+}
+
+pair(
+  "redirect after onInvalidParams",
+  1,
+  `defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false).title("t");`,
+  `defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false).⟦redirect⟧(${redirect});`,
+  "member",
+);
+pair(
+  "a used step again",
+  1,
+  'defineRoute("a", {}).title("a").data({});',
+  'defineRoute("a", {}).title("a").⟦title⟧("b");',
+  "member",
+);
+pair(
+  "a step after redirect",
+  1,
+  `const ended = defineRoute("a", {}).data({}).redirect(${redirect});\nvoid ended.path;`,
+  `const ended = defineRoute("a", {}).data({}).redirect(${redirect});\nended.⟦title⟧("b");`,
+  "member",
+);
+pair(
+  "onInvalidParams on a static path",
+  1,
+  'defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false);',
+  'defineRoute("a", {}).⟦onInvalidParams⟧(() => false);',
+  "member",
+);
+pair(
+  "onInvalidParams on an inherited placeholder only",
+  1,
+  'defineRoute("$x", { parent: notes, params: { x: numberParam } }).onInvalidParams(() => false);',
+  'defineRoute("x", { parent: notes }).⟦onInvalidParams⟧(() => false);',
+  "member",
+);
+swap(
+  "a second title argument",
+  1,
+  'defineRoute("a", {}).title("Team"§);',
+  "",
+  ', "Members"',
+  "arity",
+);
+swap(
+  "a second guard list",
+  1,
+  'defineRoute("a", {}).canActivate([() => true]§);',
+  "",
+  ", [() => false]",
+  "arity",
+);
+swap("a third factory argument", 1, 'defineRoute("a", {}§);', "", ", {}", "arity");
+pair(
+  "a contributed step after a router step",
+  1,
+  'extended("a", {}).context(() => ({})).title("t");',
+  'extended("a", {}).title("t").⟦context⟧(() => ({}));',
+  "member",
+);
+pair(
+  "an earlier contributed step after a later one",
+  1,
+  'extended("a", {}).use().remote(() => ({}));',
+  'extended("a", {}).remote(() => ({})).⟦use⟧();',
+  "member",
+);
+swap(
+  "a second context argument",
+  1,
+  'extended("a", {}).context(() => ({})§);',
+  "",
+  ", () => ({})",
+  "arity",
+);
+accept(
+  "an earlier stage still offers its steps",
+  1,
+  `const base = defineRoute("a", {});\nbase.title("a");\nbase.canActivate([]).title("b");\nbase.redirect(${redirect});`,
+);
+accept(
+  "a step reference in a callback position",
+  1,
+  'const base = defineRoute("team", {});\nconst choices = ["Team", "Members"].map(base.title);\nexact<Equal<(typeof choices)[number]["path"], "team">>();',
+);
+
+// ---------------------------------------------------------------- Rule 2: inferred results
+// The resolver delivery decision: Angular delivers a stream's first emission and a promise's
+// (or thenable's) settled value, and keeps whatever that value is, a stream or promise
+// included; only a delivered RedirectCommand is left out of data.
+const value = (type, expr) => ({ kind: "value", type, expr });
+/** @type {[string, any][]} */
+const shapes = [
+  ["a number", value("number", "n")],
+  ["a promise", { kind: "promise", inner: value("number", "n") }],
+  ["a thenable", { kind: "thenable", inner: value("number", "n") }],
+  ["a stream", { kind: "observable", inner: value("number", "n") }],
+  ["an async callback", { kind: "async", inner: value("number", "n") }],
+  [
+    "a promise of a stream",
+    { kind: "promise", inner: { kind: "observable", inner: value("number", "n") } },
+  ],
+  [
+    "an async callback returning a stream",
+    { kind: "async", inner: { kind: "observable", inner: value("number", "n") } },
+  ],
+  [
+    "a thenable of a stream",
+    { kind: "thenable", inner: { kind: "observable", inner: value("string", "text") } },
+  ],
+  [
+    "a stream of a promise",
+    { kind: "observable", inner: { kind: "promise", inner: value("number", "n") } },
+  ],
+  [
+    "a stream of a stream",
+    { kind: "observable", inner: { kind: "observable", inner: value("number", "n") } },
+  ],
+  [
+    "a promise of a promise",
+    { kind: "promise", inner: { kind: "promise", inner: value("number", "n") } },
+  ],
+  ["a direct redirect", { kind: "redirect" }],
+  ["a promise of a redirect", { kind: "promise", inner: { kind: "redirect" } }],
+  ["an async redirect", { kind: "async", inner: { kind: "redirect" } }],
+  ["a stream of a redirect", { kind: "observable", inner: { kind: "redirect" } }],
+  [
+    "a stream of a promise of a redirect",
+    { kind: "observable", inner: { kind: "promise", inner: { kind: "redirect" } } },
+  ],
+  [
+    "a promise of a stream of a redirect",
+    { kind: "promise", inner: { kind: "observable", inner: { kind: "redirect" } } },
+  ],
+  [
+    "a redirect or a number",
+    { kind: "union", members: [{ kind: "redirect" }, value("number", "n")] },
+  ],
+  [
+    "a stream of a redirect or a promise of an object",
+    {
+      kind: "union",
+      members: [
+        { kind: "observable", inner: { kind: "redirect" } },
+        { kind: "promise", inner: value("{ complete: boolean }", "{ complete: true }") },
+      ],
+    },
+  ],
+  [
+    "a promise of a stream or a string",
+    {
+      kind: "union",
+      members: [
+        { kind: "promise", inner: { kind: "observable", inner: value("number", "n") } },
+        value("string", "text"),
+      ],
+    },
+  ],
+  ["undefined", value("undefined", "undefined")],
+  ["an object", value("{ label: string }", '{ label: "x" }')],
+];
+
+function expression(shape) {
+  switch (shape.kind) {
+    case "value":
+      return shape.expr;
+    case "redirect":
+      return "redirected";
+    case "promise":
+      return `later(${expression(shape.inner)})`;
+    case "thenable":
+      return `thenable(${expression(shape.inner)})`;
+    case "observable":
+      return `of(${expression(shape.inner)})`;
+    case "async":
+      return expression(shape.inner);
+    case "union":
+      return shape.members
+        .map(expression)
+        .reduceRight((rest, member) => `(coin ? ${member} : ${rest})`);
+  }
+}
+
+function callback(shape) {
+  if (shape.kind === "async") {
+    return `async () => (${expression(shape.inner)})`;
+  }
+
+  return `() => (${expression(shape)})`;
+}
+
+// The TypeScript text of a value of this shape, as a list of union members.
+function typeOf(shape) {
+  switch (shape.kind) {
+    case "value":
+      return [shape.type];
+    case "redirect":
+      return ["RedirectCommand"];
+    case "promise":
+    case "async":
+      return [`Promise<${typeOf(shape.inner).join(" | ")}>`];
+    case "thenable":
+      return [`PromiseLike<${typeOf(shape.inner).join(" | ")}>`];
+    case "observable":
+      return [`Observable<${typeOf(shape.inner).join(" | ")}>`];
+    case "union":
+      return shape.members.flatMap(typeOf);
+  }
+}
+
+// What Angular hands the page: a stream's emission as it is, or a promise's settled value,
+// which a promise adopting an inner promise settles in turn.
+function delivered(shape) {
+  switch (shape.kind) {
+    case "observable":
+      return typeOf(shape.inner);
+    case "promise":
+    case "thenable":
+    case "async":
+      return settled(shape.inner);
+    case "union":
+      return shape.members.flatMap(delivered);
+    default:
+      return typeOf(shape);
+  }
+}
+
+function settled(shape) {
+  if (shape.kind === "promise" || shape.kind === "thenable") {
+    return settled(shape.inner);
+  }
+
+  if (shape.kind === "union") {
+    return shape.members.flatMap(settled);
+  }
+
+  return typeOf(shape);
+}
+
+// The page's data type for the key: never when Angular only ever delivers a redirect.
+function dataType(shape) {
+  const kept = delivered(shape).filter((type) => type !== "RedirectCommand");
+
+  if (kept.length === 0) {
+    return "never";
+  }
+
+  return [...new Set(kept)].join(" | ");
+}
+
+// A usable call and a missing member for the delivered kind, read from the expected text; a
+// union has neither in general.
+function operations(type) {
+  if (type.includes(" | ")) {
+    return undefined;
+  }
+
+  if (type.startsWith("Observable<")) {
+    return ["subscribe()", "toFixed"];
+  }
+
+  if (type.startsWith("Promise<")) {
+    return ["then()", "subscribe"];
+  }
+
+  if (type === "number") {
+    return ["toFixed(0)", "subscribe"];
+  }
+
+  if (type === "string") {
+    return ["toUpperCase()", "subscribe"];
+  }
+
+  if (type === "{ label: string }") {
+    return ["label", "subscribe"];
+  }
+
+  return undefined;
+}
+
+for (const [label, shape] of shapes) {
+  const type = dataType(shape);
+  const route = `const route = defineRoute("p", {}).resolve({ v: ${callback(shape)} });
+const destination = defineDestination("p", {}, "p");
+declare const page: Handle<typeof route>;
+declare const tree: ActiveRoute<{ p: { schema: RouteSchema<typeof route> }; home: { schema: RouteSchema<typeof home> } }>;
+`;
+
+  accept(
+    `page data of ${label}`,
+    2,
+    `${route}exact<Equal<Flat<ReturnType<typeof page.data>>, { readonly v: ${type} }>>();`,
+  );
+  accept(
+    `narrowed data of ${label}`,
+    2,
+    `${route}if (tree.is(destination)) {\n  exact<Equal<Flat<ReturnType<typeof tree.data>>, { readonly v: ${type} }>>();\n}`,
+  );
+  pair(
+    `writing page data of ${label}`,
+    2,
+    `${route}const data = page.data();\nvoid data.v;`,
+    `${route}const data = page.data();\n⟦data.v⟧ = data.v;`,
+    "readonly",
+  );
+
+  const ops = operations(type);
+
+  if (ops) {
+    const [usable, missing] = ops;
+
+    pair(
+      `${label}: ${missing} on the page`,
+      2,
+      `${route}void page.data().v.${usable};`,
+      `${route}void page.data().v.⟦${missing}⟧;`,
+      "member",
+    );
+    pair(
+      `${label}: ${missing} after narrowing`,
+      2,
+      `${route}if (tree.is(destination)) {\n  void tree.data().v.${usable};\n}`,
+      `${route}if (tree.is(destination)) {\n  void tree.data().v.⟦${missing}⟧;\n}`,
+      "member",
+    );
+  }
+}
+
+// Effective data: ancestors first, a nearer key hiding an inherited one, symbol and numeric
+// keys by property identity; titles from the nearest declaration with one.
+accept(
+  "inherited, shadowed and symbol data",
+  2,
+  `const key = Symbol("k");
+const root = defineRoute("r", {}).resolve({ a: () => 1, b: async () => of("b"), [key]: () => true, 1: () => 1 });
+const leaf = defineRoute("l", { parent: root }).resolve({ b: () => of(2), "1": () => "one" });
+declare const page: Handle<typeof leaf>;
+exact<Equal<Flat<ReturnType<typeof page.data>>, { readonly a: number; readonly b: number; readonly [key]: boolean; readonly "1": string }>>();`,
+);
+accept(
+  "inherited data through a pathless layout after narrowing",
+  2,
+  `const root = defineRoute("r", {}).resolve({ a: async () => of(1) });
+const layout = defineRoute("", { parent: root });
+const leaf = defineRoute("l", { parent: layout }).resolve({ c: () => "c" });
+const destination = defineDestination("l", {}, "leaf");
+declare const tree: ActiveRoute<{ leaf: { schema: RouteSchema<typeof leaf> }; home: { schema: RouteSchema<typeof home> } }>;
+if (tree.is(destination)) {
+  exact<Equal<Flat<ReturnType<typeof tree.data>>, { readonly a: Observable<number>; readonly c: string }>>();
+}`,
+);
+
+for (const [label, declaration, type] of [
+  ["an own title", 'defineRoute("t", {}).title("T")', "string"],
+  ["a callback title", 'defineRoute("t", {}).title(() => of("T"))', "string"],
+  ["no title", 'defineRoute("t", {})', "undefined"],
+  ["an inherited title", 'defineRoute("t", { parent: defineRoute("p", {}).title("P") })', "string"],
+]) {
+  accept(
+    `the title of ${label}`,
+    2,
+    `const route = ${declaration};\ndeclare const page: Handle<typeof route>;\nexact<Equal<ReturnType<typeof page.title>, ${type}>>();`,
+  );
+}
+
+// SPEC §4 and §6: path values and search reads, by key set, requiredness and readonly lists.
+accept(
+  "page params and search",
+  2,
+  `exact<Equal<Flat<ReturnType<typeof notesPage.params>>, { readonly id: number }>>();
+exact<Equal<Flat<ReturnType<typeof notesPage.search>>, { readonly tag: readonly string[]; readonly page: number; readonly q?: string }>>();`,
+);
+accept(
+  "narrowed params, search and an inherited key",
+  2,
+  `const child = defineRoute("c/$rest[]", { parent: owner, params: { rest: numberParam } });
+const destination = defineDestination("c/$rest[]", { params: { rest: numberParam } }, "child");
+declare const tree: ActiveRoute<{ child: { schema: RouteSchema<typeof child> }; home: { schema: RouteSchema<typeof home> } }>;
+if (tree.is(destination)) {
+  exact<Equal<Flat<ReturnType<typeof tree.params>>, { readonly rest: readonly number[] }>>();
+  exact<Equal<Flat<ReturnType<typeof tree.search>>, { readonly 0?: number; readonly q?: string }>>();
+}`,
+);
+pair(
+  "pushing onto a search list",
+  2,
+  "void notesPage.search().tag.slice();",
+  'notesPage.search().tag.⟦push⟧("new");',
+  "member",
+);
+pair(
+  "setting a handle signal",
+  2,
+  "void notesPage.search();",
+  "notesPage.search.⟦set⟧({});",
+  "member",
+);
+pair(
+  "writing a catchall element",
+  2,
+  "declare const page: Handle<typeof docs>;\nvoid page.params().rest[0];",
+  'declare const page: Handle<typeof docs>;\n⟦page.params().rest[0]⟧ = "x";',
+  "readonly",
+);
+
+// ---------------------------------------------------------------- Rule 3: operations
+// SPEC §5, §6 and §9: each call accepts its supported values; changing one fact to an
+// unsupported value is refused at that fact. Explicitly undefined optional top-level fields
+// aren't drawn: their rule changes with the optional URL values work.
+const full = '{ params: { id: 1 }, search: { tag: ["a"], q: "x" }, fragment: "summary" }';
+/** @type {[string, (values: string) => string][]} */
+const calls = [
+  ["createUrl", (values) => `createUrl(notes, ${values});`],
+  ["localeUrls", (values) => `localeUrls(notesDestination, ${values});`],
+  ["link", (values) => `notesPage.link(${values});`],
+  ["navigate", (values) => `void notesPage.navigate(${values});`],
+  ["narrowed link", (values) => `if (active.is(notesDestination)) {\n  active.link(${values});\n}`],
+  [
+    "destination link",
+    (values) => `homePage.link(${values.replace("{", "{ to: notesDestination,")});`,
+  ],
+];
+
+for (const [operation, call] of calls) {
+  accept(`${operation} with every value`, 3, call(full));
+  accept(`${operation} with required values only`, 3, call("{ params: { id: 1 } }"));
+
+  for (const [label, from, to] of [
+    ["a wrong param value", "id: 1", 'id: "1"'],
+    ["a scalar for a list", 'tag: ["a"]', 'tag: "a"'],
+    ["a list of numbers", 'tag: ["a"]', "tag: [1]"],
+    ["an unknown search key", 'q: "x"', 'other: "x"'],
+    ["an undeclared fragment", '"summary"', '"typo"'],
+  ]) {
+    cases.push({
+      id: `${operation} with ${label}`,
+      rule: 3,
+      text: call(full.replace(from, `⟦${to}⟧`)),
+      expect: () => "assign",
+    });
+  }
+
+  cases.push({
+    id: `${operation} without its params`,
+    rule: 3,
+    text: call('⟦{ search: { q: "x" } }⟧'),
+    expect: () => "assign",
+  });
+}
+
+swap(
+  "a link with a navigation option",
+  3,
+  "notesPage.link({ params: { id: 1 }§ });",
+  "",
+  ", replaceUrl: true",
+  "assign",
+);
+accept(
+  "a navigation with navigation options",
+  3,
+  "void notesPage.navigate({ params: { id: 1 }, replaceUrl: true, state: { from: 1 } });",
+);
+swap("a primary close", 3, "homePage.link({ § });", "", "close: true", "assign");
+swap(
+  "a primary close by navigation",
+  3,
+  "void homePage.navigate({ § });",
+  "replaceUrl: true",
+  "close: true",
+  "assign",
+);
+accept(
+  "a branch close",
+  3,
+  "chatPage.link({ close: true });\nvoid chatPage.navigate({ close: true, replaceUrl: true });",
+);
+swap(
+  "a branch close with values",
+  3,
+  "chatPage.link({ close: true§ });",
+  "",
+  ', params: { room: "a" }',
+  "assign",
+);
+swap(
+  "a fragment on a branch",
+  3,
+  'createUrl(chat, { params: { room: "a" }§ });',
+  "",
+  ', fragment: "x"',
+  "assign",
+);
+swap(
+  "search on a branch",
+  3,
+  'chatPage.link({ params: { room: "a" }§ });',
+  "",
+  ", search: {}",
+  "assign",
+);
+swap("params on a pathless route", 3, "createUrl(home, { § });", "", "params: {}", "assign");
+cases.push({
+  id: "explicitly undefined params on a pathless route",
+  rule: 3,
+  text: "createUrl(home, { ⟦params: undefined⟧ });",
+  // An optional `never` field takes undefined unless optional property types are exact.
+  expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
+});
+pair(
+  "search before narrowing",
+  3,
+  'active.link({ to: notesDestination, params: { id: 1 }, search: { tag: ["a"] } });',
+  'active.link({ ⟦search: { tag: ["a"] }⟧ });',
+  "assign",
+);
+swap(
+  "a parent link",
+  3,
+  'editPage.link({ to: "..", § });',
+  "params: { id: 1 }",
+  'params: { id: "1" }',
+  "assign",
+);
+swap(
+  "a parent link without a parent",
+  3,
+  "notesPage.link({ to: §, params: { id: 1 } });",
+  "notesDestination",
+  '".."',
+  "assign",
+);
+swap(
+  "a destination close with values",
+  3,
+  "homePage.link({ to: chatDestination, close: true§ });",
+  "",
+  ', fragment: "x"',
+  "assign",
+);
+swap(
+  "a close of a primary destination",
+  3,
+  "homePage.link({ to: §, close: true });",
+  "chatDestination",
+  "notesDestination",
+  "assign",
+);
+
+const forwarding = 'defineRoute("old/$id", { params: { id: numberParam } })';
+
+accept(
+  "a redirect forwarding by name",
+  3,
+  `${forwarding}.redirect({ to: notesDestination, search: { mode: "preserve" }, fragment: { mode: "drop" } });`,
+);
+swap(
+  "a redirect fragment",
+  3,
+  `${forwarding}.redirect({ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "replace", value: § } });`,
+  '"top"',
+  '"typo"',
+  "assign",
+);
+swap(
+  "a redirect search value",
+  3,
+  `${forwarding}.redirect({ to: notesDestination, search: { mode: "replace", values: { § } }, fragment: { mode: "drop" } });`,
+  "page: 2",
+  "other: 2",
+  "assign",
+);
+pair(
+  "a redirect without a search policy",
+  3,
+  `${forwarding}.redirect({ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } });`,
+  `${forwarding}.redirect(⟦{ to: notesDestination, fragment: { mode: "drop" } }⟧);`,
+  "assign",
+);
+pair(
+  "a redirect that can't forward a param",
+  3,
+  `${forwarding}.redirect({ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } });`,
+  'defineRoute("old", {}).redirect(⟦{ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } }⟧);',
+  "assign",
+);
+swap(
+  "a redirect to a route",
+  3,
+  `${forwarding}.redirect({ to: §, search: { mode: "drop" }, fragment: { mode: "drop" } });`,
+  "notesDestination",
+  "notes",
+  "assign",
+);

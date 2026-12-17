@@ -36,8 +36,9 @@ export declare const routeSchema: unique symbol;
  * @typeParam Params - Effective inherited and local logical path values.
  * @typeParam Search - Effective inherited and local logical search values; keys
  * without a fallback or array codec are optional. URL creation accepts every key as optional.
- * @typeParam Resolvers - Local resolver callbacks; data unwraps Promise/Observable
- * results and excludes Angular RedirectCommand values.
+ * @typeParam Resolvers - Local resolver callbacks; data is the value Angular delivers for each
+ * result (a stream's first emission, a promise's settled value) and excludes a delivered
+ * Angular RedirectCommand.
  * @typeParam Fragments - This declaration's own allowed fragment-name union.
  * @typeParam Catchall - Whether the declaration is a terminal catchall leaf.
  * @typeParam Data - Effective resolver data: the ancestors' resolver results, then
@@ -84,7 +85,7 @@ export interface Route<
   readonly __params?: Params;
   /** Type-only witness for effective search values; not populated at runtime. */
   readonly __search?: Search;
-  /** Type-only witness for unwrapped effective resolver data, excluding redirects. */
+  /** Type-only witness for the effective resolver data Angular delivers, excluding redirects. */
   readonly __data?: Data;
   /** Type-only witness: string when this declaration or an ancestor declares a title. */
   readonly __title?: Title;
@@ -95,11 +96,15 @@ export interface Route<
 /** A method-free projection of an authored declaration, for generated consumers. */
 export type RouteSchema<Target extends AnyRoute> = Target[typeof routeSchema];
 
-type Unwrap<Value> = Value extends Promise<infer Inner> | Observable<infer Inner>
-  ? Unwrap<Inner>
-  : Value;
+/**
+ * What Angular delivers for a resolver's result: a stream's first emission as it is, or a
+ * promise's (or thenable's) settled value, which adopts any thenable it settles with, or the
+ * value itself. A stream or promise inside that value stays one: Angular doesn't wait for it.
+ */
+type Delivered<Value> = Value extends Observable<infer Emitted> ? Emitted : Awaited<Value>;
+// Only a delivered RedirectCommand redirects the navigation instead of becoming data.
 type Resolved<Callback> = Callback extends (...args: any[]) => infer Value
-  ? Exclude<Unwrap<Value>, RedirectCommand>
+  ? Exclude<Delivered<Value>, RedirectCommand>
   : never;
 export type AnyRoute = Route<string, any, any, any, any, boolean, any, any, any>;
 /** Extracts a declaration's effective inherited and local path-value types. */
@@ -144,7 +149,7 @@ export type SearchValues<Codecs> = {
 export type EffectiveParams<Path extends string, Codecs, Parent> = ParamsOf<Parent> &
   LocalParams<Path, Codecs>;
 export type EffectiveSearch<Codecs, Parent> = SearchOf<Parent> & SearchValues<Codecs>;
-/** Unwrapped results of a declaration's own resolvers, excluding redirects. */
+/** The data Angular delivers for a declaration's own resolvers, excluding redirects. */
 export type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved<Resolvers[Key]> };
 /**
  * Resolver data of a declaration's whole chain: the parent's effective data with
@@ -177,8 +182,12 @@ export type EffectiveTitle<LocalTitle, Parent> = unknown extends LocalTitle
   : [LocalTitle] extends [undefined]
     ? TitleOf<Parent>
     : string;
-// JavaScript property identity: a numeric key and its string spelling are one property.
-type KeyIdentity<Key> = Key extends number ? `${Key}` : Key;
+/**
+ * JavaScript property identity: a numeric key and its string spelling are one property.
+ *
+ * @internal
+ */
+export type KeyIdentity<Key> = Key extends number ? `${Key}` : Key;
 type Unshadowed<Inherited, Local> = {
   readonly [
     Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<Local> ? never : Key
