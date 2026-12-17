@@ -1166,6 +1166,115 @@ test("an edit during a pass causes exactly one more pass, however many edits arr
   await run.stop();
 });
 
+// A pass is busy; an edit during it has already settled, so one more pass is due. Another save
+// starts 10 ms before the pass returns. Started at once, the rerun could read that save half
+// written; it waits for it to go quiet, and no fresh delay follows a pass that ends after it did.
+for (const ending of ["succeeds", "fails", "is refused by the lock"]) {
+  test(`a rerun due when a pass ${ending} waits for a newer edit still settling, then runs once`, async () => {
+    const { run, scenario: state } = await started();
+
+    await change(state);
+    await until(() => state.passes.length === 2, "the second pass");
+    await change(state);
+    await touch(state, "src/routes/other/page.ts");
+    mock.timers.tick(10);
+
+    if (ending === "fails") {
+      state.passes[1].reject(new Error("Rpc diagnostics"));
+    } else if (ending === "is refused by the lock") {
+      state.passes[1].reject(lockedBy("pid 7"));
+    } else {
+      state.passes[1].resolve();
+    }
+
+    await settle();
+    assert.equal(state.passes.length, 2, "The rerun waits for the newer edit");
+
+    if (ending === "fails") {
+      assert.deepEqual(errors(state), ["Rpc diagnostics"], "The failure is logged as it ends");
+    } else if (ending === "is refused by the lock") {
+      assert.equal(warnings(state).length, 1);
+      assert.deepEqual(errors(state), []);
+    }
+
+    mock.timers.tick(settleDelay - 10 - 1);
+    await settle();
+    assert.equal(state.passes.length, 2, "Not before the newer edit has been quiet for 150 ms");
+
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(state.passes.length, 3, "The newer edit starts its pass at the deadline");
+    state.passes[2].resolve();
+    await settle();
+    mock.timers.tick(lockedRetryDelay);
+    await settle();
+    assert.equal(state.passes.length, 3, "One rerun covers both edits");
+    assert.equal(state.servers[0].stopped, false);
+
+    await run.stop();
+  });
+}
+
+test("a stylesheet edit while a rerun waits moves the deadline", async () => {
+  const { run, scenario: state } = await started();
+  const sheet = await asset("page.css");
+
+  await change(state);
+  await until(() => state.passes.length === 2, "the second pass");
+  await change(state);
+  await touch(state, "src/routes/other/page.ts");
+  mock.timers.tick(10);
+  state.passes[1].resolve();
+  await settle();
+
+  await touch(state, sheet);
+  mock.timers.tick(settleDelay - 1);
+  await settle();
+  assert.equal(state.passes.length, 2, "The queued rerun also waits for the stylesheet");
+
+  mock.timers.tick(1);
+  await until(() => state.passes.length === 3, "the rerun");
+  state.passes[2].resolve();
+  await settle();
+  assert.equal(state.passes.length, 3);
+
+  await run.stop();
+});
+
+test("a rerun due when a pass ends after the newer edit went quiet starts at once", async () => {
+  const { run, scenario: state } = await started();
+
+  await change(state);
+  await until(() => state.passes.length === 2, "the second pass");
+  await change(state);
+  await change(state, "src/routes/other/page.ts");
+  mock.timers.tick(1);
+  state.passes[1].resolve();
+  await until(() => state.passes.length === 3, "the rerun, with no fresh delay");
+  state.passes[2].resolve();
+  await settle();
+  assert.equal(state.passes.length, 3);
+
+  await run.stop();
+});
+
+test("stopping while a rerun waits for a newer edit starts no pass", async () => {
+  const { run, scenario: state } = await started();
+
+  await change(state);
+  await until(() => state.passes.length === 2, "the second pass");
+  await change(state);
+  await touch(state);
+  state.passes[1].resolve();
+  await settle();
+  assert.equal(state.passes.length, 2, "The rerun waits for the newer edit");
+  await run.stop();
+  mock.timers.tick(settleDelay * 2);
+  await settle();
+  assert.equal(state.passes.length, 2);
+  released(state);
+});
+
 // The settled edit lands at each microtask boundary from the pass settling until well after the
 // pass's bookkeeping finishes, covering the window between the last rerun check and finalization.
 test("an edit at any point after a pass settles is never lost", async () => {
@@ -1234,6 +1343,38 @@ test("an edit during the initial generation causes one pass after it, before the
     "The folded-in pass starts before the dev server's options are validated",
   );
 
+  await run.stop();
+});
+
+test("a newer save delays the rerun after startup and again after that rerun", async () => {
+  const { run, scenario: state } = await serve();
+
+  await until(() => state.watchers.length === 1, "the watcher");
+  watcherOf(state).emit("ready");
+  await until(() => state.passes.length === 1, "the initial generation");
+
+  for (const index of [0, 1]) {
+    await change(state);
+    await touch(state, "src/routes/other/page.ts");
+    mock.timers.tick(10);
+    state.passes[index].resolve();
+    await settle();
+    assert.equal(state.passes.length, index + 1, "The pass ended during the newer save");
+
+    mock.timers.tick(settleDelay - 10 - 1);
+    await settle();
+    assert.equal(state.passes.length, index + 1, "The newer save is still settling");
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(state.passes.length, index + 2, "The rerun starts at the deadline");
+  }
+
+  state.passes[2].resolve();
+  await settle();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 3);
+  assert.deepEqual(state.events, ["generate", "validate", "serve", "generate", "generate"]);
   await run.stop();
 });
 

@@ -7,7 +7,13 @@ export default [
   oracles.configs.recommended,
   oracles.configs.production,
   {
-    files: ["tests/**/*oracle*.ts", "_core/src/**/*.ts", "src/generation/files.ts"],
+    files: [
+      "tests/**/*oracle*.ts",
+      "_core/src/**/*.ts",
+      "src/generation/files.ts",
+      "src/builders/serve.ts",
+      "src/builders/serve-events.ts",
+    ],
     languageOptions: { parser: typescript },
   },
   // The oracles own `_core/src`, which the production preset's `src/**` doesn't reach.
