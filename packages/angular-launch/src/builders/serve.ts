@@ -35,8 +35,9 @@ import { buildTargetOptions } from "./options.js";
 const defaultPoll = 1000;
 const devServerBuilder = "@angular/build:dev-server";
 // One change can reach the watcher as a burst of events: a save of several files, or a directory
-// rename, whose unlinks chokidar holds back 100 ms to pair them with re-adds. A pass waits for the
-// burst to go quiet, so it runs once and reads the finished change.
+// rename, whose unlinks chokidar holds back 100 ms to pair them with re-adds. A pass, one queued
+// behind a running pass included, waits for the burst to go quiet, so it runs once and reads the
+// finished change.
 const settleDelay = 150;
 // While another run holds the output's lock, a refused pass is tried again this often.
 const lockedRetryDelay = 500;
@@ -93,7 +94,9 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
       // One pass at a time. "pending" lasts until the initial generation starts, which covers the
       // edits before it. An edit during a "running" pass makes it "rerun": exactly one more pass
       // follows it, however many edits arrive. A pass refused because another run holds the output's
-      // lock makes it "waiting" until the retry, which reads every edit made meanwhile.
+      // lock makes it "waiting" until the retry, which reads every edit made meanwhile; so does a
+      // rerun whose latest edit is still settling when the pass ends, until that edit's settle
+      // delay starts it.
       let regeneration: "pending" | "idle" | "running" | "rerun" | "waiting" = "pending";
       // The retry of a refused pass, outside `pass`, which has settled by then.
       let retry: NodeJS.Timeout | undefined;
@@ -306,13 +309,21 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
 
         locked = false;
 
-        if (regeneration === "rerun" && !stopped) {
-          startPass();
+        if (regeneration !== "rerun" || stopped) {
+          regeneration = "idle";
 
           return;
         }
 
-        regeneration = "idle";
+        // Started now, the rerun could read a save still in progress, whose edit has yet to go
+        // quiet; that edit's settle delay starts it instead.
+        if (settling !== undefined) {
+          regeneration = "waiting";
+
+          return;
+        }
+
+        startPass();
       }
 
       function edited(): void {

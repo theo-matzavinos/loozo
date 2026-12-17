@@ -30,10 +30,10 @@ import {
 const defaultPoll = 1000;
 const devServerBuilder = "@angular/build:dev-server";
 // One change can reach the watcher as a burst of events: a save of several files, or a directory
-// rename, whose unlinks chokidar holds back 100 ms to pair them with re-adds. A pass waits for the
-// burst to go quiet, so it runs once and reads the finished change. It also outlasts the 50 ms in
-// which chokidar drops a second change event for the same file, so a check when it ends sees an
-// edit whose event was dropped.
+// rename, whose unlinks chokidar holds back 100 ms to pair them with re-adds. A pass, one queued
+// behind a running pass included, waits for the burst to go quiet, so it runs once and reads the
+// finished change. It also outlasts the 50 ms in which chokidar drops a second change event for
+// the same file, so a check when it ends sees an edit whose event was dropped.
 const settleDelay = 150;
 
 export default createBuilder<JsonObject & { buildTarget: string; poll?: number | false }>(
@@ -42,8 +42,9 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
       let stopped = false;
       // One pass at a time. "pending" lasts until the initial generation starts, which covers the
       // edits before it. An edit during a "running" pass makes it "rerun": exactly one more pass
-      // follows it, however many edits arrive.
-      let regeneration: "pending" | "idle" | "running" | "rerun" = "pending";
+      // follows it, however many edits arrive. A rerun whose latest edit is still settling when
+      // the pass ends is "waiting" until that edit's settle delay starts it.
+      let regeneration: "pending" | "idle" | "running" | "rerun" | "waiting" = "pending";
       // The latest pass, settled once idle; stopping waits for it.
       let pass: Promise<unknown> = Promise.resolve();
       // What start() acquired, released last-acquired first. Each release runs as stop() is called;
@@ -174,17 +175,25 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
       }
 
       function passEnded(): void {
-        if (regeneration === "rerun" && !stopped) {
-          startPass();
+        if (regeneration !== "rerun" || stopped) {
+          regeneration = "idle";
 
           return;
         }
 
-        regeneration = "idle";
+        // Started now, the rerun could read a save still in progress, whose edit has yet to go
+        // quiet; that edit's settle delay starts it instead.
+        if (settling !== undefined) {
+          regeneration = "waiting";
+
+          return;
+        }
+
+        startPass();
       }
 
       function edited(): void {
-        if (regeneration === "idle") {
+        if (regeneration === "idle" || regeneration === "waiting") {
           startPass();
         } else if (regeneration === "running") {
           regeneration = "rerun";
