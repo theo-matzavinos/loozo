@@ -1601,7 +1601,7 @@ test("authoredRouteOf copies end their chain with their own data and offer no co
 
   assert.throws(
     () => authoredRouteOf()(defineRoute, parent),
-    /^TypeError: An authored route copy needs a route extension factory$/,
+    /^TypeError: Expected a route factory$/,
   );
   assert.throws(() => authoredRouteOf()({}, parent), /^TypeError: Expected a route factory$/);
 });

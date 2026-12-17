@@ -2,7 +2,9 @@
  * This oracle owns what a route declaration keeps of the values its URL facts and steps supply:
  * its own shallow snapshot of each container, in order, holding the application's values by
  * identity, with nothing the application supplied run. It owns `_core/src/route.ts#stage`, the
- * step engine and the validators that take each snapshot.
+ * step engine and the validators that take each snapshot, `#facts` and `#copyCodecs`, which take
+ * the codec maps and fragment list, and both factories (`#defineRoute` and an extension's
+ * `_core/src/fluent.ts#factory`), which take the facts.
  *
  * ```ts
  * const guards = [first, second];
@@ -18,9 +20,12 @@
  * resolver map, data record, codec map and fragment list as the call supplied it, with every
  * entry the caller's own value by identity, string and symbol keys alike; a caller that later
  * clears, reorders, replaces or adds to its containers changes neither that route nor any other,
- * while a route declared after the change takes the changed contents; the caller's containers
- * and opaque values stay unfrozen; and no codec, guard, resolver, title, provider factory or
- * policy predicate runs. A resolver map with an own string key `"__proto__"` throws a TypeError
+ * while a route declared after the change takes the changed contents; the caller's containers,
+ * callbacks and opaque values stay unfrozen; and no codec, guard, resolver, title, provider factory or
+ * policy predicate runs. Either factory, and each step, takes its first value and ignores the
+ * rest: a step called as an Array map callback (`titles.map(base.title)`) or with surplus values
+ * keeps its first value by identity, and the surplus values stay unkept, unrun and unfrozen; a
+ * list or map step refuses an invalid first value even when a valid one follows it. A resolver map with an own string key `"__proto__"` throws a TypeError
  * at `.resolve`: Angular assigns results onto a plain object, where that name sets no own
  * property, so the page would never see it. A symbol described `"__proto__"`, `constructor`, `""`
  * and integer-like keys are ordinary resolver keys, and data takes any key.
@@ -40,7 +45,7 @@
  */
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
-import { defineRoute, routeMetadata } from "../_core/src/index.js";
+import { createRouteFactory, defineRoute, routeMetadata } from "../_core/src/index.js";
 
 const listSteps = [
   "canMatch",
@@ -89,6 +94,14 @@ const snapshotDraw = fc.record({
     fragments: fc.integer({ min: 0, max: 3 }),
     mutation: fc.constantFrom("none", "replace"),
   }),
+  // The router's factory or an extension's, each called with its two arguments only or with a
+  // surplus one.
+  factory: fc.constantFrom("router", "extension"),
+  // How each step is called: directly with its value, as an Array map callback (the value, its
+  // index and the array), or with surplus tokens after the value.
+  calls: fc.constantFrom("direct", "map", "surplus"),
+  // List and map steps called with an invalid value first and a valid one after it.
+  invalidFirst: fc.boolean(),
 });
 type SnapshotHistory = typeof snapshotDraw extends fc.Arbitrary<infer H> ? H : never;
 type ListInput = SnapshotHistory["lists"][ListStep];
@@ -194,12 +207,16 @@ function expectedFor(plan: SnapshotHistory, step: SnapshotStep, mutated: boolean
   return step;
 }
 
+/** List and map steps refuse an invalid first value, whatever follows it. */
+const takesInvalid = (plan: SnapshotHistory, step: SnapshotStep): boolean =>
+  plan.invalidFirst && (listSteps as readonly string[]).concat(mapSteps).includes(step);
+
 function model(plan: SnapshotHistory): Expected {
   const outcomes: Outcome[] = [];
   const retained: Record<string, Content> = {};
 
   for (const step of plan.order) {
-    const expected = expectedFor(plan, step, false);
+    const expected = takesInvalid(plan, step) ? "TypeError" : expectedFor(plan, step, false);
 
     if (expected === "TypeError") {
       outcomes.push("TypeError");
@@ -465,8 +482,27 @@ function reachedStates(plan: SnapshotHistory): string[] {
     states.add("url facts replaced");
   }
 
+  if (plan.order.length > 0 && plan.calls !== "direct") {
+    states.add(plan.calls === "map" ? "steps as map callbacks" : "steps with surplus values");
+  }
+
+  if (plan.factory === "extension") {
+    states.add("extension factory");
+  }
+
+  if (plan.order.some((step) => takesInvalid(plan, step))) {
+    states.add("invalid value beside a valid one");
+  }
+
   return [...states];
 }
+
+// An extension with no contributed steps: its routes offer the router's steps.
+const extension = createRouteFactory({
+  steps: [],
+  input: () => undefined,
+  handle: () => undefined,
+} as never) as unknown as (...args: unknown[]) => unknown;
 
 const quiet: ListInput = { size: 0, mutation: "none" };
 const noKeys: MapInput = { keys: [], mutation: "none" };
@@ -475,13 +511,19 @@ oracleProperty({
   id: "declaration keeps its own snapshot",
   law: {
     statement:
-      'For every admitted set of URL facts and behavior steps, in any order, the declaration retains its own frozen shallow copy of each guard list, provider list, resolver map, data record, codec map and fragment list as supplied, every entry the caller\'s own value by identity, string and symbol keys alike; later caller edits change no declared route, a route declared after them takes the edited contents, caller containers and opaque values stay unfrozen, and no application callback runs. A resolver map with an own string key "__proto__" throws a TypeError at .resolve; a symbol described "__proto__", constructor, "" and integer-like keys are ordinary.',
+      'For every admitted set of URL facts and behavior steps, in any order, the declaration retains its own frozen shallow copy of each guard list, provider list, resolver map, data record, codec map and fragment list as supplied, every entry the caller\'s own value by identity, string and symbol keys alike; later caller edits change no declared route, a route declared after them takes the edited contents, caller containers, callbacks and opaque values stay unfrozen, and no application callback runs. Either factory and each step take their first value and ignore the rest, called as an Array map callback or with surplus values, which stay unkept, unrun and unfrozen; a list or map step refuses an invalid first value beside a valid one. A resolver map with an own string key "__proto__" throws a TypeError at .resolve; a symbol described "__proto__", constructor, "" and integer-like keys are ordinary.',
     authority:
       'SPEC §2 "Route declarations" (declaration runs no parser, guard, resolver, title, provider factory or predicate; guard and fragment lists snapshotted without freezing caller objects) and "Immutability and public route type" (codec records copied, resolver maps copied and shallow-frozen with callback identities); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an own "__proto__" resolver key is rejected at declaration.',
     limits:
       "The retained handoff in routeMetadata(route).config, not whether Angular then runs the guards in that order or delivers the data: the generated application suites own that. A redirect's snapshot belongs to the redirect checks, the offer of steps to the steps oracle. Containers hold up to three list entries and four map keys from a fixed pool; only the error class is judged.",
   },
-  owns: ["_core/src/route.ts#stage"],
+  owns: [
+    "_core/src/route.ts#stage",
+    "_core/src/route.ts#facts",
+    "_core/src/route.ts#copyCodecs",
+    "_core/src/route.ts#defineRoute",
+    "_core/src/fluent.ts#factory",
+  ],
   histories: {
     arbitrary: snapshotDraw,
     runs: 100,
@@ -502,6 +544,10 @@ oracleProperty({
       "resolver map kept",
       "title callback",
       "url facts replaced",
+      "steps as map callbacks",
+      "steps with surplus values",
+      "extension factory",
+      "invalid value beside a valid one",
     ],
     constructed: [
       {
@@ -523,6 +569,49 @@ oracleProperty({
             canDeactivate: { size: 3, mutation: "clear" },
           },
           title: "callback",
+          calls: "direct",
+          invalidFirst: false,
+        }),
+      },
+      {
+        name: "titles, guards and providers through Array map",
+        enters: ["steps as map callbacks", "title callback", "several guards", "several providers"],
+        build: (h: SnapshotHistory): SnapshotHistory => ({
+          ...h,
+          order: ["title", "canMatch", "providers", "resolve"],
+          lists: {
+            ...h.lists,
+            canMatch: { size: 2, mutation: "none" },
+            providers: { size: 2, mutation: "none" },
+          },
+          maps: { ...h.maps, resolve: { keys: ["a"], mutation: "none" } },
+          title: "callback",
+          calls: "map",
+          invalidFirst: false,
+        }),
+      },
+      {
+        name: "an extension's route with surplus values at every call",
+        enters: ["steps with surplus values", "extension factory", "title callback"],
+        build: (h: SnapshotHistory): SnapshotHistory => ({
+          ...h,
+          order: ["providers", "title", "data", "runGuardsAndResolvers"],
+          title: "callback",
+          policy: "callback",
+          factory: "extension",
+          calls: "surplus",
+          invalidFirst: false,
+        }),
+      },
+      {
+        name: "invalid values first with valid ones after",
+        enters: ["invalid value beside a valid one"],
+        build: (h: SnapshotHistory): SnapshotHistory => ({
+          ...h,
+          order: ["canActivate", "data", "title"],
+          lists: { ...h.lists, canActivate: { size: 1, mutation: "none" } },
+          calls: "surplus",
+          invalidFirst: true,
         }),
       },
       {
@@ -530,6 +619,7 @@ oracleProperty({
         enters: ["several guards", "list cleared"],
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
+          invalidFirst: false,
           order: ["canMatch", "canActivateChild", "canActivate"],
           lists: {
             ...h.lists,
@@ -544,6 +634,7 @@ oracleProperty({
         enters: ["__proto__ resolve key", "__proto__ data key", "symbol data key"],
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
+          invalidFirst: false,
           order: ["data", "resolve", "title"],
           maps: {
             resolve: { keys: ["__proto__", "a"], mutation: "none" },
@@ -556,6 +647,7 @@ oracleProperty({
         enters: ["symbol resolve key", "resolver map kept", "map added to"],
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
+          invalidFirst: false,
           order: ["resolve", "canActivate"],
           lists: { ...h.lists, canActivate: quiet },
           maps: {
@@ -569,6 +661,7 @@ oracleProperty({
         enters: ["map cleared", "map replaced", "symbol data key", "resolver map kept"],
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
+          invalidFirst: false,
           order: ["data", "resolve"],
           maps: {
             resolve: { keys: ["toString", "@s"], mutation: "clear" },
@@ -581,6 +674,7 @@ oracleProperty({
         enters: ["url facts replaced"],
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
+          invalidFirst: false,
           order: [],
           maps: { resolve: noKeys, data: noKeys },
           urls: { fragments: 2, mutation: "replace" },
@@ -606,11 +700,37 @@ oracleProperty({
       const params: Record<string, unknown> = { id: codec("params.id") };
       const search: Record<string, unknown> = { q: codec("search.q") };
       const fragments = Array.from({ length: plan.urls.fragments }, (_, i) => `f${i}`);
-      const base = defineRoute("p/$id", {
-        params,
-        search,
-        fragments,
-      } as never) as unknown as Record<string, (value: unknown) => unknown>;
+      const factory = (plan.factory === "router" ? defineRoute : extension) as (
+        ...args: unknown[]
+      ) => unknown;
+      const urlFacts = { params, search, fragments };
+      // Values no step may keep, run or freeze.
+      const surplus = [tokens.object("surplus"), tokens.callback("surplus")];
+      const holders: unknown[][] = [];
+      const base = (
+        plan.calls === "surplus"
+          ? factory("p/$id", urlFacts, ...surplus)
+          : factory("p/$id", urlFacts)
+      ) as Record<string, (...values: unknown[]) => unknown>;
+      const invalid: Record<string, unknown> = Object.fromEntries([
+        ...listSteps.map((step) => [step, tokens.object(`invalid ${step}`)]),
+        ...mapSteps.map((step) => [step, 7]),
+      ]);
+      const call = (target: typeof base, step: SnapshotStep, value: unknown): unknown => {
+        if (takesInvalid(plan, step)) {
+          return target[step](invalid[step], value);
+        }
+
+        if (plan.calls === "map") {
+          const holder = [value];
+
+          holders.push(holder);
+
+          return holder.map(target[step] as (value: unknown) => unknown)[0];
+        }
+
+        return plan.calls === "surplus" ? target[step](value, ...surplus) : target[step](value);
+      };
 
       const lists = Object.fromEntries(
         listSteps.map((step) => [step, listValue(step, plan.lists[step].size, tokens)]),
@@ -637,7 +757,7 @@ oracleProperty({
 
       for (const step of plan.order) {
         try {
-          route = route[step](supplied(step)) as typeof route;
+          route = call(route, step, supplied(step)) as typeof route;
           outcomes.push("stage");
         } catch (error) {
           outcomes.push(error instanceof TypeError ? "TypeError" : "other");
@@ -690,6 +810,7 @@ oracleProperty({
 
       observe("later", later);
       observe("urls", urlView(routeMetadata(route), tokens));
+      // Every caller container and supplied value, callbacks included: a function can be frozen.
       observe(
         "caller frozen",
         [
@@ -698,8 +819,13 @@ oracleProperty({
           params,
           search,
           fragments,
+          ...holders,
           ...tokens.labels.keys(),
-        ].some((value) => typeof value === "object" && value !== null && Object.isFrozen(value)),
+        ].some(
+          (value) =>
+            ((typeof value === "object" && value !== null) || typeof value === "function") &&
+            Object.isFrozen(value),
+        ),
       );
       observe("invoked", tokens.invoked);
     } catch (error) {
@@ -828,6 +954,33 @@ oracleProperty({
           o.checkpoint === "urls"
             ? { ...o, value: { ...(o.value as UrlView), params: [["id", "params.id'"]] } }
             : o,
+        ),
+    },
+    {
+      name: "a map callback's index kept as the title",
+      law: "declaration snapshots",
+      history: { constructed: "titles, guards and providers through Array map" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "retained"
+            ? { ...o, value: { ...(o.value as object), title: "unknown number" } }
+            : o,
+        ),
+    },
+    {
+      name: "a surplus value run",
+      law: "declaration snapshots",
+      history: { constructed: "an extension's route with surplus values at every call" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "invoked" ? { ...o, value: ["surplus"] } : o)),
+    },
+    {
+      name: "a valid value after an invalid one taken",
+      law: "declaration snapshots",
+      history: { constructed: "invalid values first with valid ones after" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "outcomes" ? { ...o, value: ["stage", "stage", "stage"] } : o,
         ),
     },
     {

@@ -1019,11 +1019,19 @@ oracleProperty({
 // ---------------------------------------------------------------------------------------------
 // Route copies.
 
-// A parent destination and another at the same path, a child of the first, and a top-level one.
-const parentDestination = defineDestination("p", {}, "p");
-const samePathDestination = defineDestination("p", {}, "same-path");
-const childDestination = defineDestination("child", { parent: parentDestination }, "child");
-const topDestination = defineDestination("top", {}, "top");
+// A parent destination and another at the same path, a child of the first, and a top-level one,
+// declared inside each run, so a mutant that breaks declaring them is observed by the law.
+function copyDestinations() {
+  const parent = defineDestination("p", {}, "p");
+
+  return {
+    parent,
+    samePath: defineDestination("p", {}, "same-path"),
+    child: defineDestination("child", { parent }, "child"),
+    top: defineDestination("top", {}, "top"),
+  };
+}
+
 const copyManifest = [
   { name: "context", serverOnly: true, arity: { min: 1, max: 1 } },
   { name: "use", serverOnly: true, arity: { min: 0, max: null } },
@@ -1051,6 +1059,12 @@ const copyDraw = fc.record({
     "null-prototype",
     "map",
     "array",
+    // An array or a function is no plain record whatever its prototype: these pass a prototype
+    // check alone.
+    "prototype-free array",
+    "object-prototype array",
+    "prototype-free function",
+    "object-prototype function",
     "inherited",
     "null",
   ),
@@ -1063,8 +1077,17 @@ interface CopyView {
   readonly keepsDestination: boolean;
   readonly keepsParent: boolean;
   readonly offered: readonly string[];
-  readonly chain: readonly RecordView[] | null;
+  // Each extension's view of the copy, through its own factory: only the copy's lineage has one.
+  readonly chains: {
+    readonly extension: readonly RecordView[] | null;
+    readonly other: readonly RecordView[] | null;
+  };
+  // The parent copy's records, by identity, at the head of the copy's chain.
   readonly sharedRecords: readonly boolean[] | null;
+  // Whether a copy that adds no record carries the parent copy's chain itself.
+  readonly reusesParentChain: boolean | null;
+  // The extension whose runtime the copy's metadata holds, by identity.
+  readonly runtime: Lineage | "an unknown runtime" | null;
   // Whether the copy's own record is the caller's object.
   readonly ownIsCallers: boolean;
   readonly declaredByExtension: boolean | null;
@@ -1072,6 +1095,7 @@ interface CopyView {
   readonly config: { readonly frozen: boolean; readonly steps: readonly string[] };
 }
 type CopyExpected = "TypeError" | CopyView;
+type Lineage = "extension" | "other extension";
 
 const plainOwn = new Set(["empty", "record", "null-prototype"]);
 // The destination each parent choice is the copy of, as the model sees it: none for a
@@ -1108,16 +1132,16 @@ function copyModel(plan: CopyHistory): CopyExpected {
     return "TypeError";
   }
 
+  // The parent copy's extension, and its chain: its one record when it used its first step.
+  const parentLineage: Lineage | null =
+    plan.parent === "none" || plan.parentFactory === "router" ? null : plan.parentFactory;
+  const parentStep = plan.parentFactory === "other extension" ? "other" : "context";
   const parentChain: RecordView[] | null =
-    plan.parent === "none" || plan.parentFactory === "router"
+    parentLineage === null
       ? null
-      : plan.parentFactory === "other extension"
-        ? null
-        : plan.parentContributes
-          ? [{ frozen: true, entries: [["context", "parent context"]] }]
-          : [];
-  const parentLineage =
-    plan.parent === "none" ? null : plan.parentFactory === "router" ? null : plan.parentFactory;
+      : plan.parentContributes
+        ? [{ frozen: true, entries: [[parentStep, "parent context"]] }]
+        : [];
 
   if (plan.factory !== "router" && parentLineage !== null && parentLineage !== plan.factory) {
     return "TypeError";
@@ -1127,12 +1151,14 @@ function copyModel(plan: CopyHistory): CopyExpected {
     own === "absent"
       ? []
       : [{ frozen: true, entries: own === "empty" ? [] : [["context", "own context"]] }];
-  const contributes = plan.factory === "extension";
-  const chain = contributes
-    ? [...(parentChain ?? []), ...ownRecord]
-    : plan.factory === "router"
-      ? parentChain
-      : null;
+  // A router copy forwards its parent's lineage; an extension's copy is of its own.
+  const lineage: Lineage | null = plan.factory === "router" ? parentLineage : plan.factory;
+  const chain =
+    lineage === null
+      ? null
+      : plan.factory === "router"
+        ? parentChain
+        : [...(parentChain ?? []), ...ownRecord];
 
   return {
     path: plan.destination,
@@ -1146,8 +1172,13 @@ function copyModel(plan: CopyHistory): CopyExpected {
           : ["other"]
         : []),
     ].sort(),
-    chain,
+    chains: {
+      extension: lineage === "extension" ? chain : null,
+      other: lineage === "other extension" ? chain : null,
+    },
     sharedRecords: chain === null || parentChain === null ? null : parentChain.map(() => true),
+    reusesParentChain: chain === null || parentChain === null ? null : ownRecord.length === 0,
+    runtime: lineage,
     ownIsCallers: false,
     declaredByExtension: plan.factory === "router" ? (parentLineage === null ? null : false) : true,
     config: { frozen: true, steps: [] },
@@ -1188,19 +1219,20 @@ function copyDriverBody(
 
     return typeof step === "function" ? step(tokens.object("parent context")) : route;
   };
-  const matching = contribute(routeOf(parentFactory, parentDestination));
+  const declared = copyDestinations();
+  const matching = contribute(routeOf(parentFactory, declared.parent));
   const parents: Record<CopyHistory["parent"], unknown> = {
     "matching copy": matching,
-    "same-path copy": contribute(routeOf(parentFactory, samePathDestination)),
-    "child copy": routeOf(parentFactory, childDestination, matching as never),
+    "same-path copy": contribute(routeOf(parentFactory, declared.samePath)),
+    "child copy": routeOf(parentFactory, declared.child, matching as never),
     none: undefined,
     "authored route": (parentFactory as unknown as AnyFactory)("p", {}),
     "spread copy": { ...(matching as object) },
   };
   const destinations: Record<CopyHistory["destination"], unknown> = {
-    child: childDestination,
-    top: topDestination,
-    spread: { ...(childDestination as object) },
+    child: declared.child,
+    top: declared.top,
+    spread: { ...(declared.child as object) },
     route: matching,
     null: null,
   };
@@ -1213,12 +1245,35 @@ function copyDriverBody(
     }),
     map: new Map([["context", 1]]),
     array: [],
+    "prototype-free array": Object.setPrototypeOf([], null) as unknown,
+    "object-prototype array": Object.setPrototypeOf([], Object.prototype) as unknown,
+    "prototype-free function": Object.setPrototypeOf(() => undefined, null) as unknown,
+    "object-prototype function": Object.setPrototypeOf(
+      () => undefined,
+      Object.prototype,
+    ) as unknown,
     inherited: Object.create({ context: 1 }) as object,
     null: null,
   };
   const parent = parents[plan.parent];
   const destination = destinations[plan.destination];
   const ownValue = own[plan.own];
+
+  // The handoff refuses a lookalike itself, not only through the copy functions that read it.
+  try {
+    routeMetadata(parents["spread copy"] as never);
+    observe("lookalike metadata", "returned");
+  } catch (error) {
+    observe("lookalike metadata", error instanceof TypeError ? "TypeError" : "other");
+  }
+
+  // Each extension's frozen runtime, read from a route of its own.
+  const runtimeOf = (factory: unknown) =>
+    routeMetadata((factory as AnyFactory)("probe", {}) as never).extension?.runtime;
+  const runtimes = new Map<unknown, Lineage>([
+    [runtimeOf(extension), "extension"],
+    [runtimeOf(other), "other extension"],
+  ]);
   let copy: Callable;
 
   try {
@@ -1241,10 +1296,15 @@ function copyDriverBody(
   }
 
   const metadata = routeMetadata(copy);
-  const chain =
-    routeContributions(extension, copy as never) ??
-    (plan.factory === "router" ? metadata.extension?.chain : undefined);
+  // Each extension asks through its own factory; at most one answers.
+  const chains = {
+    extension: routeContributions(extension, copy as never),
+    other: routeContributions(other, copy as never),
+  };
+  const chain = chains.extension ?? chains.other;
   const parentChain = parent === undefined ? undefined : routeMetadata(parent).extension?.chain;
+  const view = (records: readonly object[] | undefined) =>
+    records === undefined ? null : records.map((record) => recordView(record, tokens));
 
   observe("copy", {
     path: (copy as unknown as { path: string }).path,
@@ -1253,17 +1313,17 @@ function copyDriverBody(
     offered: Object.getOwnPropertyNames(copy)
       .filter((name) => typeof copy[name] === "function")
       .sort(),
-    chain:
-      chain === undefined ||
-      (plan.factory === "router" && routeContributions(extension, copy as never) === undefined)
-        ? null
-        : chain.map((record) => recordView(record, tokens)),
+    chains: { extension: view(chains.extension), other: view(chains.other) },
     sharedRecords:
-      chain === undefined ||
-      parentChain === undefined ||
-      routeContributions(extension, copy as never) === undefined
+      chain === undefined || parentChain === undefined
         ? null
         : parentChain.map((record, i) => chain[i] === record),
+    reusesParentChain:
+      chain === undefined || parentChain === undefined ? null : chain === parentChain,
+    runtime:
+      metadata.extension === undefined
+        ? null
+        : (runtimes.get(metadata.extension.runtime) ?? "an unknown runtime"),
     ownIsCallers: chain !== undefined && chain.some((record) => record === ownValue),
     declaredByExtension: metadata.extension?.declared ?? null,
     config: {
@@ -1305,12 +1365,20 @@ function copyStates(plan: CopyHistory): string[] {
     states.add(plan.editsOwn ? "own record edited" : "own record kept");
   }
 
-  if (plan.factory === "router" && expected.chain !== null) {
+  if (plan.factory === "router" && expected.runtime !== null) {
     states.add("router copy forwards");
   }
 
   if (expected.sharedRecords !== null && expected.sharedRecords.length > 0) {
     states.add("parent record shared");
+  }
+
+  if (expected.reusesParentChain === true) {
+    states.add("parent chain reused");
+  }
+
+  if (expected.runtime === "other extension") {
+    states.add("second extension's copy");
   }
 
   return [...states];
@@ -1331,7 +1399,7 @@ oracleProperty({
   id: "route copies match their destination",
   law: {
     statement:
-      "For every factory, destination, parent and own record, a copy exists exactly when the factory is the router's defineRoute (routeOf only) or an extension's, the destination is genuine, the parent is the copy of exactly the destination's parent destination (none at the top), the ancestry doesn't mix extensions and an own record is a plain record; it keeps the destination and parent by identity, offers every router step and, without an own record, every contributed step, and its chain is the parent copy's records by identity then a frozen copy of the own record that later caller edits don't reach.",
+      "For every factory, destination, parent and own record, a copy exists exactly when the factory is the router's defineRoute (routeOf only) or an extension's, the destination is genuine, the parent is the copy of exactly the destination's parent destination (none at the top), the ancestry doesn't mix extensions and an own record is a plain record (no array or function, whatever its prototype), while routeMetadata refuses a lookalike of a copy with a TypeError; it keeps the destination and parent by identity, offers every router step and, without an own record, every contributed step, holds its lineage's runtime by identity, and only its lineage's factory reads its chain: the parent copy's records by identity then a frozen copy of the own record that later caller edits don't reach, or, when it adds no record, the parent copy's chain itself.",
     authority:
       'SPEC §2 "Route extensions" ("Copies", "Chain", "One extension per ancestry"); SPEC §11 (route copies); routeOf and authoredRouteOf\'s @throws.',
     limits:
@@ -1357,6 +1425,8 @@ oracleProperty({
       "own record edited",
       "router copy forwards",
       "parent record shared",
+      "parent chain reused",
+      "second extension's copy",
     ],
     constructed: [
       {
@@ -1391,10 +1461,73 @@ oracleProperty({
           own: (["map", "array", "inherited", "null"] as const)[h.own.length % 4],
         }),
       },
+      ...(
+        [
+          "prototype-free array",
+          "object-prototype array",
+          "prototype-free function",
+          "object-prototype function",
+        ] as const
+      ).map((own) => ({
+        name: `a ${own} as a copy's own record`,
+        enters: ["own record refused", "copy refused"],
+        build: (): CopyHistory => ({ ...copyBase, own }),
+      })),
       {
         name: "a router copy below an extension copy",
         enters: ["router copy forwards", "child copy made", "parent record shared"],
         build: (): CopyHistory => ({ ...copyBase, api: "routeOf", factory: "router" }),
+      },
+      {
+        name: "a second extension's child copy that adds no record",
+        enters: [
+          "child copy made",
+          "parent record shared",
+          "parent chain reused",
+          "second extension's copy",
+        ],
+        build: (): CopyHistory => ({
+          ...copyBase,
+          api: "routeOf",
+          factory: "other extension",
+          parentFactory: "other extension",
+          own: "absent",
+        }),
+      },
+      {
+        name: "a router copy below a second extension's copy",
+        enters: [
+          "router copy forwards",
+          "parent record shared",
+          "parent chain reused",
+          "second extension's copy",
+        ],
+        build: (): CopyHistory => ({
+          ...copyBase,
+          api: "routeOf",
+          factory: "router",
+          parentFactory: "other extension",
+        }),
+      },
+      {
+        name: "a second extension's authored copy with an own record",
+        enters: ["child copy made", "own record edited", "second extension's copy"],
+        build: (): CopyHistory => ({
+          ...copyBase,
+          factory: "other extension",
+          parentFactory: "other extension",
+          parentContributes: false,
+        }),
+      },
+      {
+        name: "an extension copy below a parent copy without a record",
+        enters: ["child copy made", "parent chain reused"],
+        build: (): CopyHistory => ({
+          ...copyBase,
+          api: "routeOf",
+          parentContributes: false,
+          own: "absent",
+        }),
       },
       {
         name: "a top-level copy",
@@ -1420,6 +1553,7 @@ oracleProperty({
   },
   check: (_plan, trace, expected) =>
     differs("threw", "route copies", at(trace, "threw"), undefined, "production threw") ??
+    differs("lookalike metadata", "route copies", at(trace, "lookalike metadata"), "TypeError") ??
     differs("copy", "route copies", at(trace, "copy"), expected) ??
     pass,
   calibrations: [
@@ -1437,6 +1571,52 @@ oracleProperty({
         trace.map((o) =>
           o.checkpoint === "copy"
             ? { ...o, value: { ...(o.value as CopyView), ownIsCallers: true } }
+            : o,
+        ),
+    },
+    {
+      name: "a second extension's chain read through the first extension's factory",
+      law: "route copies",
+      history: { constructed: "a second extension's child copy that adds no record" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "copy"
+            ? {
+                ...o,
+                value: {
+                  ...(o.value as CopyView),
+                  chains: { extension: (o.value as CopyView).chains.other, other: null },
+                },
+              }
+            : o,
+        ),
+    },
+    {
+      name: "the parent's chain rebuilt for a copy that adds no record",
+      law: "route copies",
+      history: { constructed: "a router copy below a second extension's copy" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "copy"
+            ? { ...o, value: { ...(o.value as CopyView), reusesParentChain: false } }
+            : o,
+        ),
+    },
+    {
+      name: "a lookalike's metadata read",
+      law: "route copies",
+      history: { constructed: "a top-level copy" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "lookalike metadata" ? { ...o, value: "returned" } : o)),
+    },
+    {
+      name: "a cloned runtime",
+      law: "route copies",
+      history: { constructed: "a second extension's child copy that adds no record" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "copy"
+            ? { ...o, value: { ...(o.value as CopyView), runtime: "an unknown runtime" } }
             : o,
         ),
     },

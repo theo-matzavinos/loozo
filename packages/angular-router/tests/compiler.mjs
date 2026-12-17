@@ -1,17 +1,20 @@
 // Compiles the consumer snippets of compiler-cases.mjs against the built declarations with the
 // installed TypeScript, in NodeNext and Bundler resolution with exact optional property types
 // off and on, and compares each block with its expected verdict. Then it compiles them again
-// against deliberately wrong declarations, one at a time, and requires the cases each one
-// names to notice it: type aliases vanish from emitted JavaScript, so the oracle gap check
-// can't mutate them.
+// against deliberately wrong declarations, one at a time, each itself free of diagnostics with
+// library checking on, and requires the cases each one names to notice it: type aliases vanish
+// from emitted JavaScript, so the oracle gap check can't mutate them.
 //
 // A diagnostic counts by its span and kind, never by its message text. A rejection needs a
 // diagnostic of the expected kind at its marked fact: touching the fact (on it, inside it, or on
-// its containing argument), or, for a failed overload set, anywhere inside the innermost call
-// that holds the fact. Every other diagnostic of the block must be there too. Diagnostics
-// outside every block (the imports, the shared declarations) fail the run.
+// its containing argument), on the property that holds it, or, for a failed overload set,
+// anywhere inside the innermost call that holds the fact. Every other diagnostic of the block
+// must be there too. Those places also hold the fact's siblings, so each rejection's neighbour
+// is derived here from the rejection itself, its marked fact replaced by the case's `fix` and
+// nothing else, and must be accepted: a diagnostic a sibling causes survives the repair.
+// Diagnostics outside every block (the imports, the shared declarations) fail the run.
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { cases, preamble } from "./compiler-cases.mjs";
@@ -21,11 +24,22 @@ const types = join(tests, "../dist/types");
 // Never written: the compiler host serves it from memory.
 const caseFile = join(tests, "compiler-cases.generated.ts");
 
+/**
+ * One name per file. TypeScript names files with forward slashes and normalized segments, while
+ * a native path on Windows has backslashes; where the file system ignores case, so does the
+ * name. Every comparison and key of a file goes through it, the whole path, never its base name.
+ */
+function identity(fileName) {
+  const slashed = posix.normalize(fileName.replaceAll("\\", "/"));
+
+  return ts.sys.useCaseSensitiveFileNames ? slashed : slashed.toLowerCase();
+}
+
 // Diagnostic kinds, by TypeScript's diagnostic code: the error families a rejection may name.
 const kinds = {
-  // Not assignable (a computed property's value included), no overload matches, excess or
-  // missing property.
-  assign: new Set([2322, 2345, 2353, 2375, 2379, 2418, 2559, 2561, 2739, 2740, 2741, 2769]),
+  // Not assignable (a computed property's value included, and the exact optional property
+  // forms), no overload matches, excess or missing property.
+  assign: new Set([2322, 2345, 2353, 2375, 2379, 2412, 2418, 2559, 2561, 2739, 2740, 2741, 2769]),
   // No such member, with or without a suggestion.
   member: new Set([2339, 2551]),
   // A readonly property or element written.
@@ -44,8 +58,40 @@ function kindOf(code) {
   return `TS${code}`;
 }
 
+/** The block with its marked fact replaced by `fix`, and the rest of its text unchanged. */
+function repair(entry) {
+  const open = entry.text.indexOf("⟦");
+  const close = entry.text.indexOf("⟧");
+
+  return entry.text.slice(0, open) + entry.fix + entry.text.slice(close + 1);
+}
+
+/** Each case, every rejection preceded by its neighbour. */
+function expand(entries) {
+  return entries.flatMap((entry) => {
+    const rejects = [false, true].some((exactOptional) => entry.expect(exactOptional) !== "accept");
+    const marks = entry.text.split("⟦").length - 1;
+
+    if (!rejects) {
+      return [entry];
+    }
+
+    if (marks !== 1 || entry.text.split("⟧").length !== 2 || typeof entry.fix !== "string") {
+      throw new Error(`compiler: rejection "${entry.id}" needs one marked fact and its fix`);
+    }
+
+    const neighbour = {
+      id: `${entry.id} (neighbour)`,
+      text: repair(entry),
+      expect: () => "accept",
+    };
+
+    return [neighbour, entry];
+  });
+}
+
 /** The case file's text, each case in a namespace of its own, with its block and fact spans. */
-function layout(entries = cases) {
+function layout(entries = expand(cases)) {
   let text = `${preamble}\n`;
   const blocks = [];
 
@@ -109,17 +155,23 @@ function compile(resolution, exactOptional, text, overlays = new Map()) {
   const options = { ...parsed.options, exactOptionalPropertyTypes: exactOptional };
   const host = ts.createCompilerHost(options, true);
   const read = host.getSourceFile.bind(host);
+  const cases = identity(caseFile);
+  const replaced = new Map([...overlays].map(([path, source]) => [identity(path), source]));
+  // The files served from memory, so a run proves its case file and each overlay were compiled.
+  const served = new Set();
 
   host.getSourceFile = (fileName, version, ...rest) => {
-    if (fileName === caseFile) {
-      return ts.createSourceFile(fileName, text, version, true, ts.ScriptKind.TS);
+    const id = identity(fileName);
+
+    if (id === cases || replaced.has(id)) {
+      served.add(id);
+
+      const source = id === cases ? text : replaced.get(id);
+
+      return ts.createSourceFile(fileName, source, version, true, ts.ScriptKind.TS);
     }
 
-    if (overlays.has(fileName)) {
-      return ts.createSourceFile(fileName, overlays.get(fileName), version, true, ts.ScriptKind.TS);
-    }
-
-    const key = `${fileName}\0${JSON.stringify(version)}`;
+    const key = `${id}\0${JSON.stringify(version)}`;
 
     if (!sources.has(key)) {
       sources.set(key, read(fileName, version, ...rest));
@@ -127,12 +179,22 @@ function compile(resolution, exactOptional, text, overlays = new Map()) {
 
     return sources.get(key);
   };
-  host.fileExists = (fileName) => fileName === caseFile || ts.sys.fileExists(fileName);
+  host.fileExists = (fileName) => identity(fileName) === cases || ts.sys.fileExists(fileName);
 
   const program = ts.createProgram([caseFile], options, host);
 
+  for (const id of [cases, ...replaced.keys()]) {
+    if (!served.has(id)) {
+      throw new Error(`compiler: ${id} was never compiled from memory`);
+    }
+  }
+
   return ts.getPreEmitDiagnostics(program);
 }
+
+/** Whether a diagnostic is in the case file, by the file's identity. */
+const inCases = (diagnostic) =>
+  diagnostic.file !== undefined && identity(diagnostic.file.fileName) === identity(caseFile);
 
 const within = (span, outer) => span.start >= outer.start && span.end <= outer.end;
 const touches = (span, fact) => within(fact, span) || within(span, fact);
@@ -151,9 +213,7 @@ function judge(diagnostics, blocks, exactOptional, source = text) {
 
   for (const diagnostic of diagnostics) {
     const at = diagnostic.start ?? -1;
-    const block = blocks.find(
-      (b) => diagnostic.file?.fileName === caseFile && at >= b.start && at < b.end,
-    );
+    const block = blocks.find((b) => inCases(diagnostic) && at >= b.start && at < b.end);
     const span = {
       start: at,
       end: at + (diagnostic.length ?? 0),
@@ -282,8 +342,8 @@ const calibrations = [
   {
     id: "inherited search keys compared as raw key types",
     file: "loozo-angular-router-_core.d.ts",
-    find: "Record<OwnedKeys<keyof Search, keyof SearchOf<Parent>>, never>",
-    replace: "Record<Extract<keyof Search, keyof SearchOf<Parent>>, never>",
+    find: "Record<OwnedKeys<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never>",
+    replace: "Record<Extract<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never>",
     catches: ['inherited search key "0" below owner', "inherited search key 1 below spelledOwner"],
   },
   {
@@ -314,7 +374,7 @@ const calibrations = [
     id: "the reserved name compared without case",
     file: "loozo-angular-router-_core.d.ts",
     find: 'Name extends "primary" ? false',
-    replace: 'Lowercase<Name> extends "primary" ? false',
+    replace: 'Lowercase<Name & string> extends "primary" ? false',
     catches: ['outlet "Primary" by defineRoute', 'outlet "PRIMARY" by extended'],
   },
   {
@@ -327,8 +387,8 @@ const calibrations = [
   {
     id: "a union with one valid name accepted",
     file: "loozo-angular-router-_core.d.ts",
-    find: "false extends OutletSpelling<Exclude<Outlet, undefined>> ? never : unknown",
-    replace: "true extends OutletSpelling<Exclude<Outlet, undefined>> ? unknown : never",
+    find: "false extends OutletSpelling<Outlet> ? never : unknown",
+    replace: "true extends OutletSpelling<Outlet> ? unknown : never",
     catches: [
       "outlet type a union with primary by defineRoute",
       "outlet type a union with an illegal name by extended",
@@ -337,7 +397,7 @@ const calibrations = [
   {
     id: "an own __proto__ resolver admitted",
     file: "loozo-angular-router-_core.d.ts",
-    find: 'Record<Extract<keyof New, "__proto__">, never>',
+    find: 'Record<ProtoKeys<New> & "__proto__", never>',
     replace: "unknown",
     catches: [
       "a computed __proto__ resolver by defineRoute",
@@ -347,32 +407,184 @@ const calibrations = [
   {
     id: "every Object prototype name refused as a resolver",
     file: "loozo-angular-router-_core.d.ts",
-    find: 'Record<Extract<keyof New, "__proto__">, never>',
+    find: 'Record<ProtoKeys<New> & "__proto__", never>',
     replace:
-      'Record<Extract<keyof New, "__proto__" | "constructor" | "toString" | "valueOf" | "hasOwnProperty">, never>',
+      'Record<(ProtoKeys<New> & "__proto__") | Extract<keyof New, "constructor" | "toString" | "valueOf" | "hasOwnProperty">, never>',
     catches: ["an ordinary resolver name constructor", "an ordinary resolver name toString"],
+  },
+  {
+    id: "a resolver name checked only where every union member has it",
+    file: "loozo-angular-router-_core.d.ts",
+    find: 'type ProtoKeys<Value> = Value extends unknown ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never; } : never;',
+    replace:
+      'type ProtoKeys<Value> = keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never; };',
+    catches: [
+      "a resolver map with __proto__ in a member by defineRoute",
+      "a resolver map with __proto__ in an intersection member by extended",
+    ],
+  },
+  {
+    id: "the resolver name rule applied while the map is inferred",
+    file: "loozo-angular-router-_core.d.ts",
+    find: 'Record<ProtoKeys<New> & "__proto__", never>',
+    replace: "Record<ProtoKeys<New>, never>",
+    catches: [
+      "resolver callbacks typed by their route by defineRoute",
+      "resolver callbacks typed by their route by extended",
+    ],
+  },
+  {
+    id: "only the search keys every union member shares checked",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "type MemberKeys<Value> = Value extends unknown ? keyof Value : never;",
+    replace: "type MemberKeys<Value> = keyof Value;",
+    exactOptional: true,
+    catches: ["a search union with inherited key 0 below owner"],
+  },
+  {
+    id: "an outlet that may be undefined admitted",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "false extends OutletSpelling<Outlet>",
+    replace: "false extends OutletSpelling<Exclude<Outlet, undefined>>",
+    exactOptional: true,
+    catches: ["an outlet that may be undefined", "an explicitly undefined outlet"],
+  },
+  // The outlet alphabet, as the grammar spells it: each change misses one generated case.
+  {
+    id: "a lowercase letter left out of the outlet alphabet",
+    file: "loozo-angular-router-_core.d.ts",
+    find: '"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"',
+    replace: '"abcdefghijklmnoprstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"',
+    catches: ["every ASCII letter first in an outlet name", "every later outlet character"],
+  },
+  {
+    id: "an uppercase letter left out of the outlet alphabet",
+    file: "loozo-angular-router-_core.d.ts",
+    find: '"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"',
+    replace: '"abcdefghijklmnopqrstuvwxyzABCDEFGHIKLMNOPQRSTUVWXYZ"',
+    catches: ["every ASCII letter first in an outlet name", "every later outlet character"],
+  },
+  {
+    id: "a digit left out of the later outlet characters",
+    file: "loozo-angular-router-_core.d.ts",
+    find: '"0123456789-_"',
+    replace: '"012345689-_"',
+    catches: ["every later outlet character"],
+  },
+  {
+    id: "a dollar sign admitted after the first outlet character",
+    file: "loozo-angular-router-_core.d.ts",
+    find: '"0123456789-_"',
+    replace: '"0123456789-_$"',
+    catches: ['outlet character "$" later'],
+  },
+  {
+    id: "a digit admitted first in an outlet name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Head extends OutletLetter ? OutletTail<Rest> : false",
+    replace: "Head extends OutletRest ? OutletTail<Rest> : false",
+    catches: ['outlet character "0" first', 'outlet character "_" first'],
+  },
+  {
+    id: "a literal __proto__ lost beside a string index",
+    file: "loozo-angular-router-_core.d.ts",
+    find: 'type ProtoKeys<Value> = Value extends unknown ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never; } : never;',
+    replace: 'type ProtoKeys<Value> = Extract<MemberKeys<Value>, "__proto__">;',
+    catches: [
+      "a resolver map with __proto__ in a string index by defineRoute",
+      "a resolver map with __proto__ in a union with a string index by extended",
+      "a resolver map with __proto__ in an intersection with a string index by defineRoute",
+    ],
+  },
+  {
+    id: "a broad search map's inherited keys unchecked",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "(string extends MemberKeys<Search> ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>> : unknown)",
+    replace: "unknown",
+    catches: [
+      "an inline conditional search with inherited key q below owner",
+      'an inline conditional search with inherited key "0" below owner',
+      "a search union of an inherited key and a string index",
+    ],
   },
 ];
 
 // Wrong evidence rather than wrong declarations: a rejection whose only diagnostic is an unbound
-// name, or one reported away from its fact, must not count.
+// name, one reported away from its fact, or one a sibling causes, must not count. Each replaces
+// one case's block, and its fix when it gives one, and names exactly what must flag it: the
+// forged rejection itself when its diagnostic has the wrong kind or place, so the kind and place
+// checks are each proven on their own, or only its neighbour when a sibling causes it.
 const forgeries = [
   {
     id: "an unbound name in place of the offending codec",
     case: "an extra codec on a literal map",
     text: 'defineRoute("$id", { params: { id: ⟦misspelledName⟧ } });',
+    fix: "numberParam",
+    flags: ["case"],
   },
   {
     id: "a rejection marked away from its diagnostic",
     case: 'outlet "primary" by defineRoute',
     text: 'defineRoute(⟦"item"⟧, { outlet: "primary" });',
+    // Repairing the wrong fact leaves the outlet's diagnostic, so the neighbour fails too.
+    fix: '"other"',
+    flags: ["case", "neighbour"],
+  },
+  {
+    id: "a valid param beside an unknown link target",
+    case: "link with a wrong param value",
+    text: 'notesPage.link({ to: "absent", params: { ⟦id: 1⟧ } });',
+    flags: ["neighbour"],
+  },
+  {
+    id: "a valid param beside an unknown navigation target",
+    case: "navigate with a wrong param value",
+    text: 'void notesPage.navigate({ to: "absent", params: { ⟦id: 1⟧ } });',
+    flags: ["neighbour"],
+  },
+  {
+    id: "a valid param beside a wrong search list",
+    case: "link with a list of numbers",
+    text: "notesPage.link({ params: { ⟦id: 1⟧ }, search: { tag: [1] } });",
+    fix: "id: 2",
+    flags: ["neighbour"],
+  },
+  {
+    id: "a valid param beside an undeclared fragment",
+    case: "link with an undeclared fragment",
+    text: 'notesPage.link({ params: { ⟦id: 1⟧ }, fragment: "typo" });',
+    fix: "id: 2",
+    flags: ["neighbour"],
+  },
+  {
+    id: "a valid search list beside a wrong param",
+    case: "link with a scalar for a list",
+    text: 'notesPage.link({ params: { id: "1" }, search: { ⟦tag: ["a"]⟧ } });',
+    fix: 'tag: ["z"]',
+    flags: ["neighbour"],
+  },
+  {
+    id: "a valid list element beside a wrong one",
+    case: "createUrl with a list of numbers",
+    text: 'createUrl(notes, { params: { id: 1 }, search: { tag: [⟦"a"⟧, 42] } });',
+    fix: '"z"',
+    flags: ["neighbour"],
+  },
+  {
+    id: "a valid operand inside a wrong param value",
+    case: "createUrl with a wrong param value",
+    text: 'createUrl(notes, { params: { id: ⟦1⟧ + "str" } });',
+    fix: "2",
+    flags: ["neighbour"],
   },
 ];
 
 const { text, blocks } = layout();
 let failed = false;
 
-console.log(`compiler: TypeScript ${ts.version}, ${cases.length} cases`);
+console.log(
+  `compiler: TypeScript ${ts.version}, ${cases.length} cases, ${blocks.length} blocks with the derived neighbours`,
+);
 
 for (const resolution of ["nodenext", "bundler"]) {
   for (const exactOptional of [false, true]) {
@@ -395,6 +607,48 @@ for (const resolution of ["nodenext", "bundler"]) {
   }
 }
 
+/**
+ * The diagnostics TypeScript reports in one declaration file itself, checked with
+ * `skipLibCheck` off: a calibration must change the declarations it names and stay well-typed,
+ * or it could notice cases through the compiler's error recovery instead of the wrong rule.
+ */
+function declarationErrors(path, source) {
+  const configPath = join(tests, "tsconfig.nodenext.json");
+  const config = ts.readConfigFile(configPath, (file) => ts.sys.readFile(file));
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, tests);
+  const options = { ...parsed.options, skipLibCheck: false };
+  const host = ts.createCompilerHost(options, true);
+  const read = host.getSourceFile.bind(host);
+  const id = identity(path);
+
+  host.getSourceFile = (fileName, version, ...rest) =>
+    identity(fileName) === id
+      ? ts.createSourceFile(fileName, source, version, true, ts.ScriptKind.TS)
+      : read(fileName, version, ...rest);
+
+  const program = ts.createProgram([path], options, host);
+  const file = program.getSourceFiles().find((each) => identity(each.fileName) === id);
+
+  if (file === undefined) {
+    throw new Error(`compiler: ${id} was never compiled from memory`);
+  }
+
+  return [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)].map(
+    (diagnostic) => `TS${diagnostic.code}`,
+  );
+}
+
+// The built declarations themselves are clean, so a calibration's own diagnostic is its own.
+for (const file of new Set(calibrations.map((calibration) => calibration.file))) {
+  const path = join(types, file);
+  const errors = declarationErrors(path, readFileSync(path, "utf8"));
+
+  if (errors.length > 0) {
+    failed = true;
+    console.log(`compiler: ${file} as built reports ${errors.join(", ")}`);
+  }
+}
+
 for (const calibration of calibrations) {
   const path = join(types, calibration.file);
   const original = readFileSync(path, "utf8");
@@ -407,11 +661,21 @@ for (const calibration of calibrations) {
     continue;
   }
 
-  const changed = original.replace(calibration.find, calibration.replace);
+  const changed = original.replace(calibration.find, () => calibration.replace);
+  const exactOptional = calibration.exactOptional ?? false;
+  const errors = declarationErrors(path, changed);
+
+  if (errors.length > 0) {
+    failed = true;
+    console.log(`compiler: calibration "${calibration.id}" is ill-typed: ${errors.join(", ")}`);
+
+    continue;
+  }
+
   const { wrong } = judge(
-    compile("nodenext", false, text, new Map([[path, changed]])),
+    compile("nodenext", exactOptional, text, new Map([[path, changed]])),
     blocks,
-    false,
+    exactOptional,
   );
   const noticed = new Set(wrong.map((item) => item.id));
   const missed = calibration.catches.filter((id) => !noticed.has(id));
@@ -426,19 +690,31 @@ for (const calibration of calibrations) {
 
 for (const forgery of forgeries) {
   const index = cases.findIndex((entry) => entry.id === forgery.case);
+
+  if (index < 0) {
+    failed = true;
+    console.log(`compiler: forgery "${forgery.id}" names no case`);
+
+    continue;
+  }
+
   const forged = cases.map((entry, at) =>
-    at === index ? { ...entry, text: forgery.text } : entry,
+    at === index ? { ...entry, text: forgery.text, fix: forgery.fix ?? entry.fix } : entry,
   );
-  const swapped = layout(forged);
+  const swapped = layout(expand(forged));
   const { wrong } = judge(
     compile("nodenext", false, swapped.text),
     swapped.blocks,
     false,
     swapped.text,
   );
-  const refused = wrong.some((item) => item.id === forgery.case);
+  const pair = { case: forgery.case, neighbour: `${forgery.case} (neighbour)` };
+  const flagged = Object.keys(pair).filter((name) => wrong.some((item) => item.id === pair[name]));
+  const refused = flagged.join() === forgery.flags.join();
 
-  console.log(`compiler: forgery "${forgery.id}": ${refused ? "refused" : "accepted"}`);
+  console.log(
+    `compiler: forgery "${forgery.id}": ${refused ? "refused" : `flagged by [${flagged.join(", ")}], not [${forgery.flags.join(", ")}]`}`,
+  );
 
   if (!refused) {
     failed = true;

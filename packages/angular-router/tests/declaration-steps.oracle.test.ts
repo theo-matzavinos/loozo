@@ -28,9 +28,9 @@
  * reach it, and predicts the offer from that list and the base's facts alone, with the rules
  * above written as set operations; it predicts validity from the value's kind, which the history
  * names. The driver builds the base, makes each call on the stage the plan names and records,
- * per call, whether the method existed and what came back, then, after every call, each stage's
- * enumerable keys, own step names, router-step config keys and freezing, so a later call that
- * changed an earlier stage is seen. Values are tracked tokens: a callback records any call.
+ * per call, whether the method existed and what came back, then, once after the last call, each
+ * stage's enumerable keys, own step names, router-step config keys and freezing, so a later call
+ * that changed an earlier stage is seen. Values are tracked tokens: a callback records any call.
  *
  * Limits: which stages retain which values is the snapshot oracle's
  * (`declaration-snapshots.oracle.test.ts`); contributed steps and route copies' ancestry are the

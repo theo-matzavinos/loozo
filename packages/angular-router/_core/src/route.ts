@@ -305,6 +305,19 @@ function ownOutlet(
   return outlet;
 }
 
+/**
+ * A local search key an ancestor already declares, compared as the property name the URL
+ * spells: one query key can't hold two codecs.
+ */
+function checkInheritedSearch(
+  key: string,
+  inherited: Omit<UrlMetadata, "parent"> | undefined,
+): void {
+  if (inherited && has(inherited.search, key)) {
+    throw new TypeError(`Inherited search already owned: ${key}`);
+  }
+}
+
 /** A parent's URL facts, with its own parent in the same registry. */
 type Inherited = Omit<UrlMetadata, "parent"> & { readonly parent?: unknown };
 
@@ -471,10 +484,7 @@ function facts<Parent>(
 
   for (const key of Object.keys(localSearch)) {
     checkSearchKey(key);
-
-    if (inherited && has(inherited.search, key)) {
-      throw new TypeError(`Inherited search already owned: ${key}`);
-    }
+    checkInheritedSearch(key, inherited);
   }
 
   checkRememberedIds(localSearch, inherited, supplied.parent, inheritedOf);
@@ -815,15 +825,11 @@ export function copyRoute(
     throw new TypeError("Route copy parent does not match its destination");
   }
 
-  const config: Record<string, unknown> = {};
-
-  if (parent !== undefined) {
-    config.parent = parent;
-  }
-
-  config.params = record.url.localParams;
-  config.search = record.url.localSearch;
-  config.fragments = record.url.fragments;
+  const config = {
+    params: record.url.localParams,
+    search: record.url.localSearch,
+    fragments: record.url.fragments,
+  };
 
   return start(
     runtime,

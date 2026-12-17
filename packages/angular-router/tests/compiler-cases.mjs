@@ -3,11 +3,13 @@
 // `compiler.mjs` compiles them against the built declarations and compares.
 //
 // A case is one statement block. `accept` means no diagnostic inside it. A rejection marks its
-// offending fact with ⟦ ⟧ and names the kind of error (`kinds` in compiler.mjs): a diagnostic
-// of that kind must touch the fact, enclosing it (its argument or the overloaded call) or lying
-// inside it, and every other diagnostic of the block must touch it too. Each rejection comes
-// with its neighbour: the same block with that one fact repaired, which must be accepted, so an
-// unbound name or an unrelated error can't stand in for the rejection.
+// offending fact with ⟦ ⟧, names the kind of error (`kinds` in compiler.mjs), and gives `fix`:
+// the text that replaces the marked fact, and nothing else, to make the block valid. A
+// diagnostic of that kind must lie at the fact (touching it, on its property, or, for a failed
+// overload set, in its call), every other diagnostic of the block must too, and compiler.mjs
+// derives the rejection's neighbour from the rejection itself, with only the fact repaired, and
+// requires it to be accepted. So an unbound name, or an error on a sibling argument, property
+// or list element, can't stand in for the rejection.
 
 /** The shared declarations every block can use. */
 export const preamble = `import {
@@ -82,15 +84,20 @@ function accept(id, rule, text) {
   cases.push({ id, rule, text, expect: () => "accept" });
 }
 
-/** A rejection, its offending fact marked, and its neighbour with that fact repaired. */
-function pair(id, rule, neighbour, rejected, kind) {
-  accept(`${id} (neighbour)`, rule, neighbour);
-  cases.push({ id, rule, text: rejected, expect: () => kind });
+/** A rejection, its offending fact marked, and `fix`, which repairs that fact alone. */
+function reject(id, rule, text, fix, kind) {
+  cases.push({ id, rule, text, fix, expect: () => kind });
 }
 
-/** A pair whose two blocks differ only where `template` holds `§`: `good`, or `⟦bad⟧`. */
+/** A rejection of `template` with `§` as `⟦bad⟧`, which `good` repairs. */
 function swap(id, rule, template, good, bad, kind) {
-  pair(id, rule, template.replace("§", good), template.replace("§", `⟦${bad}⟧`), kind);
+  reject(
+    id,
+    rule,
+    template.replace("§", () => `⟦${bad}⟧`),
+    good,
+    kind,
+  );
 }
 
 // ---------------------------------------------------------------- Rule 1: declarations
@@ -147,11 +154,11 @@ swap(
   ", extra: stringParam",
   "assign",
 );
-pair(
+reject(
   "an extra codec on a variable map",
   1,
-  'const map = { id: numberParam };\ndefineRoute("$id", { params: map });',
   'const map = { id: numberParam, extra: stringParam };\ndefineRoute("$id", { ⟦params: map⟧ });',
+  "params: { id: numberParam }",
   "assign",
 );
 swap(
@@ -203,11 +210,12 @@ swap(
   "assign",
 );
 swap("a catchall parent", 1, 'defineRoute("c", { § });', "parent: notes", "parent: docs", "assign");
-pair(
+// The path and the map both name the placeholder, so the fact is the whole declaration.
+reject(
   "an inherited param redeclared",
   1,
-  'defineRoute("c/$x", { parent: notes, params: { x: numberParam } });',
-  'defineRoute("c/$x/$id", { parent: notes, params: { x: numberParam, ⟦id: numberParam⟧ } });',
+  'defineRoute(⟦"c/$x/$id", { parent: notes, params: { x: numberParam, id: numberParam } }⟧);',
+  '"c/$x", { parent: notes, params: { x: numberParam } }',
   "assign",
 );
 swap(
@@ -247,6 +255,56 @@ for (const key of ['"00"', '"-0"', '"01"', '"1.0"', '"0 "', "10", "1"]) {
     `defineRoute("item", { parent: owner, search: { ${key}: stringParam } });`,
   );
 }
+
+// A union of search maps: each member's keys are checked, so one member that redeclares an
+// inherited key is enough.
+for (const [parent, key] of [
+  ["owner", "0"],
+  ["owner", '"0"'],
+  ["spelledOwner", "1"],
+]) {
+  reject(
+    `a search union with inherited key ${key} below ${parent}`,
+    1,
+    `declare const codecs: { ${key}: typeof stringParam } | { x: typeof stringParam };\ndefineRoute("item", { parent: ${parent}, search: ⟦codecs⟧ });`,
+    'null as unknown as { "00": typeof stringParam }',
+    "assign",
+  );
+}
+
+// A search map TypeScript widens to the broad codec map, an inline conditional or a union with a
+// string index, still can't hold an inherited key; a valid conditional and a map known only by
+// its index stay legal.
+for (const [parent, key, other] of [
+  ["owner", "q", "z"],
+  ["owner", '"0"', "x"],
+]) {
+  reject(
+    `an inline conditional search with inherited key ${key} below ${parent}`,
+    1,
+    `defineRoute("item", { parent: ${parent}, search: ⟦coin ? { ${key}: stringParam } : { ${other}: stringParam }⟧ });`,
+    `{ ${other}: stringParam }`,
+    "assign",
+  );
+}
+
+reject(
+  "a search union of an inherited key and a string index",
+  1,
+  'declare const codecs: { q: typeof stringParam } | Record<string, typeof stringParam>;\ndefineRoute("item", { parent: owner, search: ⟦codecs⟧ });',
+  "null as unknown as Record<string, typeof stringParam>",
+  "assign",
+);
+accept(
+  "a valid inline conditional search below owner",
+  1,
+  'defineRoute("item", { parent: owner, search: coin ? { a: stringParam } : { "00": stringParam } });',
+);
+accept(
+  "a search map known only by a string index below owner",
+  1,
+  'declare const codecs: Record<string, typeof stringParam>;\ndefineRoute("item", { parent: owner, search: codecs });',
+);
 
 accept(
   "an inherited numeric search key keeps its spelling",
@@ -302,6 +360,52 @@ for (const name of [
   }
 }
 
+// The whole printable ASCII alphabet, generated from the grammar rather than listed: every
+// letter first, every letter, digit, "-" and "_" after one, and every other character in either
+// place refused.
+const printable = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+const letter = (c) => /^[A-Za-z]$/.test(c);
+const later = (c) => letter(c) || /^[0-9_-]$/.test(c);
+
+accept(
+  "every ASCII letter first in an outlet name",
+  1,
+  printable
+    .filter(letter)
+    .map((c) => `defineRoute("item", { outlet: ${JSON.stringify(c)} });`)
+    .join("\n"),
+);
+accept(
+  "every later outlet character",
+  1,
+  printable
+    .filter(later)
+    .map((c) => `defineRoute("item", { outlet: ${JSON.stringify(`a${c}`)} });`)
+    .join("\n"),
+);
+
+for (const c of printable.filter((c) => !letter(c))) {
+  swap(
+    `outlet character ${JSON.stringify(c)} first`,
+    1,
+    'defineRoute("item", { outlet: § });',
+    '"chat"',
+    JSON.stringify(`${c}a`),
+    "assign",
+  );
+}
+
+for (const c of printable.filter((c) => !later(c))) {
+  swap(
+    `outlet character ${JSON.stringify(c)} later`,
+    1,
+    'defineRoute("item", { outlet: § });',
+    '"chat"',
+    JSON.stringify(`a${c}`),
+    "assign",
+  );
+}
+
 for (const [label, good, bad] of [
   ["a union with primary", '"chat" | "side"', '"chat" | "primary"'],
   ["a union with an illegal name", '"chat" | "side"', '"chat" | "si de"'],
@@ -310,23 +414,17 @@ for (const [label, good, bad] of [
   ["a numeric pattern", '"x1"', "`x${number}`"],
 ]) {
   for (const factory of ["defineRoute", "extended"]) {
-    pair(
+    reject(
       `outlet type ${label} by ${factory}`,
       1,
-      `const name = null as unknown as ${good};\n${factory}("item", { outlet: name });`,
       `const name = null as unknown as ${bad};\n${factory}("item", { outlet: ⟦name⟧ });`,
+      `null as unknown as ${good}`,
       "assign",
     );
   }
 }
 
-pair(
-  "an outlet on an empty path",
-  1,
-  'defineRoute("item", { outlet: "chat" });',
-  'defineRoute("", { ⟦outlet: "chat"⟧ });',
-  "assign",
-);
+reject("an outlet on an empty path", 1, 'defineRoute("", { ⟦outlet: "chat"⟧ });', "", "assign");
 swap(
   "an outlet below a branch",
   1,
@@ -351,6 +449,24 @@ swap(
   ', fragments: ["a"]',
   "assign",
 );
+// A present outlet is a name. With exact optional property types an explicit undefined is a
+// type error; without them TypeScript adds undefined to every optional property, so it can't be.
+reject(
+  "an outlet that may be undefined",
+  1,
+  'declare const name: "chat" | undefined;\ndefineRoute("item", { outlet: ⟦name⟧ });',
+  '"chat"',
+  "assign",
+);
+cases.at(-1).expect = (exactOptional) => (exactOptional ? "assign" : "accept");
+reject(
+  "an explicitly undefined outlet",
+  1,
+  'defineRoute("item", { outlet: ⟦undefined⟧ });',
+  '"chat"',
+  "assign",
+);
+cases.at(-1).expect = (exactOptional) => (exactOptional ? "assign" : "accept");
 accept(
   "an omitted outlet is the primary outlet",
   1,
@@ -361,6 +477,15 @@ accept(
   1,
   'const name = null as unknown as "chat" | "side";\nconst item = defineRoute("item", { outlet: name });\nexact<Equal<NonNullable<typeof item.__outlet>, "chat" | "side">>();',
 );
+
+// A resolver callback takes its inputs from the route: the name rule below leaves them typed.
+for (const factory of ["defineRoute", "extended"]) {
+  accept(
+    `resolver callbacks typed by their route by ${factory}`,
+    1,
+    `const route = ${factory}("items/$id", { params: { id: numberParam }, search: { q: stringParam } }).resolve({\n  item: ({ params, search }) => ({ id: params.id, q: search.q }),\n  whole: (inputs) => inputs.params.id,\n});\ndeclare const page: Handle<typeof route>;\nexact<Equal<Flat<ReturnType<typeof page.data>>, { readonly item: { id: number; q: string | undefined }; readonly whole: number }>>();`,
+  );
+}
 
 // The resolver name decision: an own string key "__proto__" is refused at the call that
 // supplies it when TypeScript knows it; every other name, symbols included, is ordinary.
@@ -401,6 +526,68 @@ for (const name of [
   );
 }
 
+// A union of resolver maps: each member is checked, so one member with a known own
+// "__proto__" key is enough, whole or in an intersection; a broad string map stays legal.
+for (const factory of ["defineRoute", "extended"]) {
+  for (const [label, type] of [
+    ["a member", '{ readonly valid: () => number } | { readonly ["__proto__"]: () => number }'],
+    [
+      "an intersection member",
+      '{ readonly valid: () => number } | ({ readonly ["__proto__"]: () => number } & { readonly valid: () => number })',
+    ],
+    ["an optional key", '{ readonly ["__proto__"]?: () => number }'],
+    [
+      "a string index",
+      '{ readonly ["__proto__"]: () => number; readonly [key: string]: () => number }',
+    ],
+    [
+      "a union with a string index",
+      '{ readonly ["__proto__"]: () => number } | Record<string, () => number>',
+    ],
+    [
+      "an intersection with a string index",
+      '{ readonly ["__proto__"]: () => number } & Record<string, () => number>',
+    ],
+  ]) {
+    reject(
+      `a resolver map with __proto__ in ${label} by ${factory}`,
+      1,
+      `declare const maps: ${type};\n${factory}("a", {}).resolve(⟦maps⟧);`,
+      "null as unknown as { readonly valid: () => number } | { readonly other: () => number }",
+      "assign",
+    );
+  }
+}
+
+for (const factory of ["defineRoute", "extended"]) {
+  reject(
+    `an inline conditional resolver map with __proto__ by ${factory}`,
+    1,
+    `${factory}("a", {}).resolve(⟦coin ? { ["__proto__"]: () => 1 } : { other: () => 2 }⟧);`,
+    "{ other: () => 2 }",
+    "assign",
+  );
+}
+
+// A limit, not a rule: a map typed only by an unresolved type parameter can't show its keys, so
+// the call needs the map's own type. The direct forms below are the alternatives.
+reject(
+  "a resolver map typed by a type parameter",
+  1,
+  'function forward<R extends Record<string, () => number>>(resolvers: R) {\n  return defineRoute("a", {}).resolve(⟦resolvers⟧);\n}',
+  "resolvers as Record<string, () => number>",
+  "assign",
+);
+accept(
+  "a resolver map forwarded with its own type",
+  1,
+  'function fixed(resolvers: Record<"a" | "b", () => number>) {\n  return defineRoute("a", {}).resolve(resolvers);\n}\nfunction dynamic(resolvers: Record<string, () => number>) {\n  return defineRoute("a", {}).resolve(resolvers);\n}\nfunction projected<R extends { a: () => number; b: () => number }>(resolvers: R) {\n  return defineRoute("a", {}).resolve({ a: resolvers.a, b: resolvers.b });\n}',
+);
+accept(
+  "a union of resolver maps",
+  1,
+  'declare const maps: { readonly a: () => number } | { readonly b: () => string } | Record<string, () => number>;\ndefineRoute("a", {}).resolve(maps);',
+);
 accept(
   "a symbol resolver named __proto__",
   1,
@@ -429,11 +616,11 @@ for (const blocker of [
   "canDeactivate([])",
   "errorComponent(class {})",
 ]) {
-  pair(
+  reject(
     `redirect after ${blocker}`,
     1,
-    `defineRoute("a", {}).${blocker}.title("t");\ndefineRoute("a", {}).title("t").redirect(${redirect});`,
-    `defineRoute("a", {}).${blocker}.⟦redirect⟧(${redirect});`,
+    `defineRoute("a", {}).${blocker}.⟦redirect(${redirect})⟧;`,
+    'title("t")',
     "member",
   );
 }
@@ -448,39 +635,39 @@ for (const step of [
   accept(`redirect after ${step}`, 1, `defineRoute("a", {}).${step}.redirect(${redirect});`);
 }
 
-pair(
+reject(
   "redirect after onInvalidParams",
   1,
-  `defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false).title("t");`,
-  `defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false).⟦redirect⟧(${redirect});`,
+  `defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false).⟦redirect(${redirect})⟧;`,
+  'title("t")',
   "member",
 );
-pair(
+reject(
   "a used step again",
   1,
-  'defineRoute("a", {}).title("a").data({});',
-  'defineRoute("a", {}).title("a").⟦title⟧("b");',
+  'defineRoute("a", {}).title("a").⟦title("b")⟧;',
+  "data({})",
   "member",
 );
-pair(
+reject(
   "a step after redirect",
   1,
-  `const ended = defineRoute("a", {}).data({}).redirect(${redirect});\nvoid ended.path;`,
-  `const ended = defineRoute("a", {}).data({}).redirect(${redirect});\nended.⟦title⟧("b");`,
+  `const ended = defineRoute("a", {}).data({}).redirect(${redirect});\nvoid ended.⟦title("b")⟧;`,
+  "path",
   "member",
 );
-pair(
+reject(
   "onInvalidParams on a static path",
   1,
-  'defineRoute("$id", { params: { id: numberParam } }).onInvalidParams(() => false);',
-  'defineRoute("a", {}).⟦onInvalidParams⟧(() => false);',
+  'defineRoute("a", {}).⟦onInvalidParams(() => false)⟧;',
+  'title("t")',
   "member",
 );
-pair(
+reject(
   "onInvalidParams on an inherited placeholder only",
   1,
-  'defineRoute("$x", { parent: notes, params: { x: numberParam } }).onInvalidParams(() => false);',
-  'defineRoute("x", { parent: notes }).⟦onInvalidParams⟧(() => false);',
+  'defineRoute("x", { parent: notes }).⟦onInvalidParams(() => false)⟧;',
+  'title("t")',
   "member",
 );
 swap(
@@ -500,18 +687,18 @@ swap(
   "arity",
 );
 swap("a third factory argument", 1, 'defineRoute("a", {}§);', "", ", {}", "arity");
-pair(
+reject(
   "a contributed step after a router step",
   1,
-  'extended("a", {}).context(() => ({})).title("t");',
-  'extended("a", {}).title("t").⟦context⟧(() => ({}));',
+  'extended("a", {}).title("t").⟦context(() => ({}))⟧;',
+  "data({})",
   "member",
 );
-pair(
+reject(
   "an earlier contributed step after a later one",
   1,
-  'extended("a", {}).use().remote(() => ({}));',
-  'extended("a", {}).remote(() => ({})).⟦use⟧();',
+  'extended("a", {}).remote(() => ({})).⟦use()⟧;',
+  'title("t")',
   "member",
 );
 swap(
@@ -745,11 +932,11 @@ declare const tree: ActiveRoute<{ p: { schema: RouteSchema<typeof route> }; home
     2,
     `${route}if (tree.is(destination)) {\n  exact<Equal<Flat<ReturnType<typeof tree.data>>, { readonly v: ${type} }>>();\n}`,
   );
-  pair(
+  reject(
     `writing page data of ${label}`,
     2,
-    `${route}const data = page.data();\nvoid data.v;`,
-    `${route}const data = page.data();\n⟦data.v⟧ = data.v;`,
+    `${route}const data = page.data();\n⟦data.v = data.v⟧;`,
+    "void data.v",
     "readonly",
   );
 
@@ -758,18 +945,18 @@ declare const tree: ActiveRoute<{ p: { schema: RouteSchema<typeof route> }; home
   if (ops) {
     const [usable, missing] = ops;
 
-    pair(
+    reject(
       `${label}: ${missing} on the page`,
       2,
-      `${route}void page.data().v.${usable};`,
       `${route}void page.data().v.⟦${missing}⟧;`,
+      usable,
       "member",
     );
-    pair(
+    reject(
       `${label}: ${missing} after narrowing`,
       2,
-      `${route}if (tree.is(destination)) {\n  void tree.data().v.${usable};\n}`,
       `${route}if (tree.is(destination)) {\n  void tree.data().v.⟦${missing}⟧;\n}`,
+      usable,
       "member",
     );
   }
@@ -830,25 +1017,19 @@ if (tree.is(destination)) {
   exact<Equal<Flat<ReturnType<typeof tree.search>>, { readonly 0?: number; readonly q?: string }>>();
 }`,
 );
-pair(
+reject(
   "pushing onto a search list",
   2,
-  "void notesPage.search().tag.slice();",
-  'notesPage.search().tag.⟦push⟧("new");',
+  'void notesPage.search().tag.⟦push("new")⟧;',
+  "slice()",
   "member",
 );
-pair(
-  "setting a handle signal",
-  2,
-  "void notesPage.search();",
-  "notesPage.search.⟦set⟧({});",
-  "member",
-);
-pair(
+reject("setting a handle signal", 2, "void notesPage.⟦search.set({})⟧;", "search()", "member");
+reject(
   "writing a catchall element",
   2,
-  "declare const page: Handle<typeof docs>;\nvoid page.params().rest[0];",
-  'declare const page: Handle<typeof docs>;\n⟦page.params().rest[0]⟧ = "x";',
+  'declare const page: Handle<typeof docs>;\n⟦page.params().rest[0] = "x"⟧;',
+  "void page.params().rest[0]",
   "readonly",
 );
 
@@ -881,20 +1062,26 @@ for (const [operation, call] of calls) {
     ["an unknown search key", 'q: "x"', 'other: "x"'],
     ["an undeclared fragment", '"summary"', '"typo"'],
   ]) {
-    cases.push({
-      id: `${operation} with ${label}`,
-      rule: 3,
-      text: call(full.replace(from, `⟦${to}⟧`)),
-      expect: () => "assign",
-    });
+    reject(
+      `${operation} with ${label}`,
+      3,
+      call(full.replace(from, () => `⟦${to}⟧`)),
+      from,
+      "assign",
+    );
   }
 
-  cases.push({
-    id: `${operation} without its params`,
-    rule: 3,
-    text: call('⟦{ search: { q: "x" } }⟧'),
-    expect: () => "assign",
-  });
+  // The whole argument is the fact: the call's own rewriting (a destination link's `to`) applies
+  // to the repair too.
+  const repaired = call('⟦{ params: { id: 1 }, search: { q: "x" } }⟧');
+
+  reject(
+    `${operation} without its params`,
+    3,
+    call('⟦{ search: { q: "x" } }⟧'),
+    repaired.slice(repaired.indexOf("⟦") + 1, repaired.indexOf("⟧")),
+    "assign",
+  );
 }
 
 swap(
@@ -953,14 +1140,15 @@ cases.push({
   id: "explicitly undefined params on a pathless route",
   rule: 3,
   text: "createUrl(home, { ⟦params: undefined⟧ });",
+  fix: "",
   // An optional `never` field takes undefined unless optional property types are exact.
   expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
 });
-pair(
+reject(
   "search before narrowing",
   3,
-  'active.link({ to: notesDestination, params: { id: 1 }, search: { tag: ["a"] } });',
   'active.link({ ⟦search: { tag: ["a"] }⟧ });',
+  'to: notesDestination, params: { id: 1 }, search: { tag: ["a"] }',
   "assign",
 );
 swap(
@@ -1019,18 +1207,18 @@ swap(
   "other: 2",
   "assign",
 );
-pair(
+reject(
   "a redirect without a search policy",
   3,
-  `${forwarding}.redirect({ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } });`,
   `${forwarding}.redirect(⟦{ to: notesDestination, fragment: { mode: "drop" } }⟧);`,
+  '{ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } }',
   "assign",
 );
-pair(
+reject(
   "a redirect that can't forward a param",
   3,
-  `${forwarding}.redirect({ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } });`,
   'defineRoute("old", {}).redirect(⟦{ to: notesDestination, search: { mode: "drop" }, fragment: { mode: "drop" } }⟧);',
+  '{ to: homeDestination, search: { mode: "drop" }, fragment: { mode: "drop" } }',
   "assign",
 );
 swap(

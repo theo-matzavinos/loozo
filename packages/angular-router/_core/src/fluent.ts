@@ -63,7 +63,12 @@ export type UrlFacts<
    * arrayParam keys always read a value. Not in a named outlet: the query belongs to the primary route.
    */
   search?: Search &
-    Record<OwnedKeys<keyof Search, keyof SearchOf<Parent>>, never> &
+    Record<OwnedKeys<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never> &
+    // A map whose keys TypeScript knows only as `string` (an index signature, or an inline
+    // conditional inferred as one) may still hold an inherited key: each it has must be never.
+    (string extends MemberKeys<Search>
+      ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>>
+      : unknown) &
     SyncCodecs<NoInfer<Search>> &
     (InBranch<Parent, Outlet> extends true ? never : unknown);
   /**
@@ -111,13 +116,20 @@ type OutletSpelling<Name> = Name extends "primary"
     : false;
 /**
  * `unknown` for a known outlet name, or a union of them, that the outlet grammar admits; `never`
- * for a plain string, a pattern, or a union with any other name.
+ * for a plain string, a pattern, or a union with any other name or with undefined (a present
+ * outlet names one, with exact optional property types).
  */
 type OutletName<Outlet> = string extends Outlet
   ? never
-  : false extends OutletSpelling<Exclude<Outlet, undefined>>
+  : false extends OutletSpelling<Outlet>
     ? never
     : unknown;
+// Every union member's own keys: `keyof` a union holds only the keys all its members share.
+type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
+// Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.
+type ProtoKeys<Value> = Value extends unknown
+  ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never }
+  : never;
 // A local search key an ancestor already owns: one JavaScript property name, so 0 and "0" are
 // one key, while "00" or "1.0" is another.
 type OwnedKeys<Local, Inherited> = Local extends unknown
@@ -343,7 +355,8 @@ export interface RouteSteps<
    */
   resolve<New>(
     resolvers: New &
-      Record<Extract<keyof New, "__proto__">, never> &
+      // `& "__proto__"` tells TypeScript no other key is never, so callbacks keep their inputs.
+      Record<ProtoKeys<New> & "__proto__", never> &
       Record<
         PropertyKey,
         Enrich<Resolver<Eff<P, Params, Parent>, Srch<Search, Parent>>, X<E, Parent, Own>>
@@ -852,10 +865,7 @@ export function authoredRouteOf<Authored>(): <
   own?: ContributionRecord,
 ) => AuthoredCopy<Authored, D, Parent, E> {
   return (factory, destination, parent, own) => {
-    if ((factory as unknown) === defineRoute) {
-      throw new TypeError("An authored route copy needs a route extension factory");
-    }
-
+    // Only extension factories have a runtime: the router's own defineRoute has none.
     const runtime = factories.get(factory);
 
     if (!runtime) {

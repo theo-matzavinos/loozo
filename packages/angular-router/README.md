@@ -353,7 +353,7 @@ export default defineRoute("$rest[]", { outlet: "chat", params: { rest: stringPa
 export default class Shell {}
 ```
 
-An outlet name is a letter followed by letters, digits, `-` or `_`, written as a literal or a union of such literals: a plain `string` is a type error, so narrow one to the names you accept first. A route in a named outlet needs a nonempty path, can't name another outlet below it, and declares no `search` or `fragments`: the query and fragment belong to the primary route, and it still reads the search its primary ancestors declare. Its links take params only.
+An outlet name is a letter followed by letters, digits, `-` or `_`, written as a literal or a union of such literals: a plain `string` is a type error, so narrow one to the names you accept first. To leave a route in the primary outlet, leave `outlet` out. A route in a named outlet needs a nonempty path, can't name another outlet below it, and declares no `search` or `fragments`: the query and fragment belong to the primary route, and it still reads the search its primary ancestors declare. Its links take params only.
 
 Links and navigations open, replace and close branches and keep the rest of the URL:
 
@@ -484,7 +484,7 @@ Resolvers get the parsed inputs too:
 
 [src/routes/teams/$teamId/items/$id/route.ts](snippets/src/routes/teams/$teamId/items/$id/route.ts)
 
-`data` is typed as the value Angular delivers for each resolver: an Observable's first emission, or the result with promises awaited. Angular doesn't wait for a stream or promise inside that value, so `async () => of(4)` gives the page an `Observable<number>`, not a `number`. A `RedirectCommand` that is the delivered value redirects instead of becoming data, so `data` leaves it out. A resolver can't be named `__proto__`: Angular assigns results onto a plain object, where that name sets no own property, so `.resolve` rejects it (a type error, or a `TypeError` for a key TypeScript can't see). `constructor`, `""` and symbols are ordinary names.
+`data` is typed as the value Angular delivers for each resolver: an Observable's first emission, or the result with promises awaited. Angular doesn't wait for a stream or promise inside that value, so `async () => of(4)` gives the page an `Observable<number>`, not a `number`. A `RedirectCommand` that is the delivered value redirects instead of becoming data, so `data` leaves it out. A resolver can't be named `__proto__`: Angular assigns results onto a plain object, where that name sets no own property, so `.resolve` rejects it (a type error, in any member of a union of resolver maps, or a `TypeError` for a key TypeScript can't see). `constructor`, `""` and symbols are ordinary names.
 
 `.title` takes a string or a callback like a resolver's that returns the title (or a Promise or Observable of it). Angular runs a title callback alongside the route's resolvers, so it can't read their results.
 
