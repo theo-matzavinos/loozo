@@ -336,15 +336,17 @@ The string is relative to the router root. In an Angular localize build, the loc
 - Literal unknown value/option keys and wrong values fail typing; exact local codec-key typing also covers variables as described in §2.
 - The values are one record: a string, array, function or other value sharing no values key fails typing, here and for a handle's link/navigate record (§6), including a string on a route with search whose `search` method would otherwise match.
 - Runtime rejects a target that is neither a genuine route nor a genuine destination of this package instance with `TypeError("Expected a genuine route or destination from this package instance")`, and malformed records, unknown options, missing path/extra input keys, wrong fragment types, non-array catchall and `arrayParam` values, and non-string codec outputs with TypeError.
+- The checks of the target, the records and their keys, the fragment and the catchall and `arrayParam` cardinalities all run before any stringifier: a call they reject runs none. The TypeError and URIError this section names are instances of those built-in classes, not errors renamed to match.
+- A stringifier's own throw reaches the caller unchanged: `createUrl` throws the very value the stringifier threw, an `Error` or anything else, never a wrapper or a copy.
 
 Do not promise universally exact TypeScript object types: normal structural assignability may admit extra properties through variables where no exactness requirement above exists. Runtime input validation still rejects unknown keys.
 
 ### Serialization
 
 1. Concatenate authored ancestry without normalization. Empty effective path is `/`.
-2. Component-encode every static segment and stringified dynamic value, additionally escaping parentheses. A dynamic slash becomes `%2F`.
+2. Component-encode every static segment and stringified dynamic value, additionally escaping parentheses, with the spelling below. A dynamic slash becomes `%2F`.
 3. Repeat a repeated scalar placeholder's supplied value at each occurrence; expand a catchall array element-by-element with the same segment encoding and output restrictions.
-4. Emit present search keys in globally lexical key order across ancestry. Encode keys and values at the URL boundary. An `arrayParam` key emits one `key=value` pair per element, contiguously and in array order, duplicates kept.
+4. Emit present search keys in globally lexical key order across ancestry, comparing the keys' UTF-16 code units before encoding. Encode keys and values at the URL boundary. An `arrayParam` key emits one `key=value` pair per element, contiguously and in array order, duplicates kept.
 5. Omit search keys that are absent or equal to undefined, and `arrayParam` keys equal to `[]`. Present empty strings produce `key=`, including an empty-string array element.
 6. Component-encode an optional fragment after the query string.
 
@@ -356,7 +358,18 @@ createUrl(literal, { params: { id: "c(d)" } });
 
 A destination in a named outlet creates its branch below its anchor's primary path, with no other branch: `/products/(detail:item/3)`, or `/(chat:chat/7)` at the root. Anchor and group segments are serialized by the steps above. The group needs at least one segment: an empty array for a branch root whose path is one catchall throws `TypeError("A destination in outlet <name> needs at least one path segment: <id>")` when the URL is built, on every surface that builds one (`createUrl`, `link`, `navigate`, redirects); the types admit it. A catchall below a nonempty branch path (`/products/(detail:panel)`) or after a static prefix (`/(chat:files)`) takes `[]`. The URL is the exact one, not a composition with the current URL (§6).
 
-Existing codec exceptions remain observable. Malformed dynamic/search/fragment Unicode produces URIError at encoding. Authored invalid static Unicode is rejected at declaration. Supported URLs must preserve decoded segment meaning through native URL handling and Angular serializer/matcher APIs; byte-identical Angular href/URL spelling is not required.
+**Spelling.** The returned text is exact. Each component (a static word, a stringified scalar or catchall element, a query key or value, the fragment) is its text's UTF-8 bytes: ASCII letters, digits and `-_.!~*'` as they are, and every other byte as `%HH` in uppercase hex, with no Unicode normalization. A space is `%20`, `+` is `%2B`, `@` is `%40`, `(` and `)` are `%28` and `%29`, `é` is `%C3%A9`, and the text `%2F` is `%252F`. The delimiters `/`, `(`, `:`, `)`, `?`, `=`, `&` and `#` and outlet names belong to the URL's shape and are written as they are. The same declaration facts and codec output give the same string within a major; `localeUrls` spells each URL's route portion the same way.
+
+```ts
+createUrl(product, { params: { productId: "@" }, search: { q: "a b" }, fragment: "@" });
+// /products/%40?q=a%20b#%40
+router.serializeUrl(router.parseUrl(createUrl(product, values)));
+// /products/@?q=a%20b#@: Angular's spelling of the same tree
+```
+
+Angular's own spelling of a tree isn't part of this contract (§1 "Angular's behavior"): `serializeUrl`, a `RouterLink` `href` and the address bar after a navigation can write the same URL differently, so compare parsed values, not raw strings, across that boundary. Supported URLs preserve their decoded segment meaning through native URL handling and Angular's serializer and matcher.
+
+Existing codec exceptions remain observable. Malformed dynamic/search/fragment Unicode produces URIError at encoding. Authored invalid static Unicode is rejected at declaration.
 
 ### URLs in every locale
 
