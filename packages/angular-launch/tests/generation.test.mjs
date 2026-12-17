@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import ts from "typescript";
-import { mkdir, writeFile, readFile, readdir, stat, rm, rename, symlink } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  appendFile,
+  readFile,
+  readdir,
+  stat,
+  rm,
+  rename,
+  symlink,
+} from "node:fs/promises";
 import { resolve, dirname, join, relative, sep } from "node:path";
 import { createBuilderSession, runGeneration } from "../dist/generation/run.js";
 
@@ -658,6 +668,12 @@ test("two applications, one's output nested in the other's: each pass leaves the
   const fixturePath = "generated/fixtures/route.generated.ts";
 
   await pass("shop", true);
+
+  // Leave a write pending so publishing before validation would change the snapshot.
+  const table = "generated/routes.generated.ts";
+  const clean = await everything(root);
+
+  await appendFile(resolve(root, table), "\n");
   await put(root, fixturePath, copy);
   await expectUnresolvedImport(fixturePath);
 
@@ -670,8 +686,17 @@ test("two applications, one's output nested in the other's: each pass leaves the
   await put(root, apps.shop.tsconfig, JSON.stringify(config));
   await put(root, "generated/fixtures/server.generated.ts", server);
 
-  const before = await everything(root);
+  // With the broken copy excluded, the shop can repair its table and only its table.
+  const { [table]: drift, ...otherFiles } = await everything(root);
 
+  assert.notEqual(drift.bytes, clean[table].bytes);
+  await pass("shop", false);
+
+  const before = await everything(root);
+  const { [table]: repaired, ...afterRepair } = before;
+
+  assert.equal(repaired.bytes, clean[table].bytes);
+  assert.deepEqual(afterRepair, otherFiles);
   assert.ok(before["generated/admin/server.generated.ts"]);
 
   for (const [app, other] of [
