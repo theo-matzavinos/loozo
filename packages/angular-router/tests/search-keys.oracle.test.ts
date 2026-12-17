@@ -31,7 +31,7 @@
  * route or a destination with those keys, plain or `arrayParam`, calls `createUrl` with some of
  * them, and parses the URL with Angular 22.3's `DefaultUrlSerializer`, the serializer
  * `Router.parseUrl` uses. The grammar draws keys from strings of up to 6 well-formed code points,
- * the two Angular drops, every name `Object.prototype` holds, `__PROTO__`, `a=b`, `+`, and keys of 33 to
+ * the two Angular drops, every name `Object.prototype` holds, `__PROTO__`, `a__proto__b`, `a=b`, `+`, and keys of 33 to
  * 1,024 characters over one-, two-, three- and four-byte characters and the query's delimiters;
  * values are up to 3 strings of up to 6 code points; up to twelve keys per declaration, at most
  * one rejected. Constructed histories add keys of 682 and 683 three-byte characters, either side
@@ -93,7 +93,7 @@ const prototypeNames = [
 const unreadable = new Set(["", "__proto__"]);
 
 const keyDraw = fc.oneof(
-  fc.constantFrom("", "__proto__", ...prototypeNames, "a=b", "+", "__PROTO__"),
+  fc.constantFrom("", "__proto__", ...prototypeNames, "a=b", "+", "__PROTO__", "a__proto__b"),
   fc.string({ unit: "binary", maxLength: 6 }),
   // Long keys, past any length a store or a header might cap.
   fc.string({
@@ -383,6 +383,7 @@ oracleProperty({
             { key: "page", array: false, present: false, values: [] },
             present("valueOf", ["2"]),
             present("__PROTO__", ["3"]),
+            present("a__proto__b", ["4"]),
             present("list", [], true),
           ],
         }),

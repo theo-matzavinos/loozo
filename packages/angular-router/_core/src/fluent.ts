@@ -66,7 +66,7 @@ export type UrlFacts<
     Record<OwnedKeys<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never> &
     // A map with an index signature (string, number, symbol or a pattern, alone or beside
     // named keys, in any member) may still hold an inherited key: each it has must be never.
-    // Every object has Object's methods, such as `constructor`; a codec there is still refused.
+    // TypeScript can see an inherited method such as `constructor`. Only a codec conflicts.
     (true extends IndexKey<MemberKeys<Search>>
       ? {
           [Key in KeyIdentity<MemberKeys<SearchOf<Parent>>>]?: Key extends keyof Apparent
@@ -129,14 +129,24 @@ type OutletName<Outlet> = string extends Outlet
   : false extends OutletSpelling<Outlet>
     ? never
     : unknown;
-// The members every object type has: Object's methods, such as `constructor`.
-// oxlint-disable-next-line no-wrapper-object-types
-type Apparent = Object;
+// The apparent members TypeScript gives an object type, such as `constructor`.
+type Apparent = ObjectConstructor["prototype"];
 // A record of callbacks. A conditional held in a variable gives each alternative the other's keys
-// as `?: undefined`, which may stay; every key a map has must hold a callback.
+// as `?: undefined`, which may stay; every key a map has must hold a callback, and so must an
+// optional key whose only value is `undefined`, such as a spread of `{ score: undefined }`.
 type ResolverMap<New, Callback> = Record<PropertyKey, Callback | undefined> & {
   [Key in keyof New]: Callback;
-};
+} & Record<Uncallable<New>, Callback>;
+// The keys of New that may be absent and hold nothing else than `undefined`.
+type Uncallable<New, Key = keyof New> = Key extends keyof New
+  ? unknown extends New[Key]
+    ? never
+    : [New[Key]] extends [undefined]
+      ? Record<Key, undefined> extends Pick<New, Key>
+        ? Key
+        : never
+      : never
+  : never;
 // Every union member's own keys: `keyof` a union holds only the keys all its members share.
 type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
 // Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.

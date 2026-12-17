@@ -91,7 +91,7 @@ const callDraw = fc.record({
   step: fc.constantFrom(...steps),
   // Which of the step's valid or invalid values: see `valueOf`.
   valid: fc.boolean(),
-  variant: fc.nat(4),
+  variant: fc.nat(6),
   surplus: fc.boolean(),
 });
 const chainDraw = fc.record({
@@ -195,7 +195,15 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
             () => ({ a: tokens.callback() }),
             () => ({ [Symbol("s")]: tokens.callback() }),
           ])
-        : pick([() => [tokens.callback()], () => ({ a: 42 }), () => null]);
+        : pick([
+            () => [tokens.callback()],
+            () => ({ a: 42 }),
+            () => null,
+            () => ({ a: null }),
+            () => ({ a: {} }),
+            () => ({ a: "load" }),
+            () => ({ [Symbol("s")]: false }),
+          ]);
     case "title":
       return valid
         ? pick([() => "Account", () => tokens.callback()])
@@ -533,6 +541,17 @@ oracleProperty({
             call("canActivate", 2),
             call("redirect", 3),
             call("data", 0, false),
+          ],
+        }),
+      },
+      {
+        name: "invalid resolver maps leave resolve available",
+        enters: ["invalid value"],
+        build: (h: ChainHistory): ChainHistory => ({
+          ...h,
+          calls: [
+            ...[0, 1, 2, 3, 4, 5, 6].map((variant) => ({ ...call("resolve", 0, false), variant })),
+            call("resolve"),
           ],
         }),
       },

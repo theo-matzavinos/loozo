@@ -938,7 +938,8 @@ function rememberedStates(plan: RememberedHistory): string[] {
 /**
  * The history's paths the message gives, in order, each the longest one at its place and in a
  * legible spelling: quoted and escaped as JSON, or bare when nothing in it needs escaping and no
- * path character continues it. One right after the word below is context, not an owner.
+ * path character continues it. Read an explicit attribution at the words that introduce it.
+ * Otherwise exclude paths giving the context below or the root of the chain.
  */
 function pathsGiven(message: string, candidates: readonly string[]): string[] {
   const found: { at: number; end: number; path: string }[] = [];
@@ -958,8 +959,18 @@ function pathsGiven(message: string, candidates: readonly string[]): string[] {
     }
   }
 
+  const attributions = [...message.matchAll(/\b(?:inherited from|owned by|declared at)\s+/gi)];
+
+  if (attributions.length > 0) {
+    return attributions.map((cue) => {
+      const start = cue.index + cue[0].length;
+
+      return found.find(({ at }) => at === start)?.path ?? "<unrecognized owner>";
+    });
+  }
+
   return found
-    .filter(({ at }) => !/\bbelow\s*$/.test(message.slice(0, at)))
+    .filter(({ at }) => !/\b(?:below|rooted at)\s*$/i.test(message.slice(0, at)))
     .sort((a, b) => a.at - b.at)
     .map(({ path }) => path);
 }
@@ -989,7 +1000,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Parent composition" and §4 "remembered"; stored-text decision by Theophilos Matzavinos (GitHub theo-matzavinos): duplicate-id admission stays with declarations.',
     limits:
-      "Four ids, alpha and Alpha among them, over two keys per level, each level's keys its own; the middle level may be pathless; the owner's path is one of four authored spellings: lowercase, capitalized static text and placeholder, a quoted segment beside a non-ASCII one, and a backslash. The message is read for the id and keys as whole words and for the history's paths it gives, each quoted and escaped as JSON, or bare when it needs no escaping and no path character follows: each is the owner it attributes, except one right after the word below, which is context. Other spellings of a path, and the message's other wording, aren't judged.",
+      "Four ids, alpha and Alpha among them, over two keys per level, each level's keys its own; the middle level may be pathless; the owner's path is one of four authored spellings: lowercase, capitalized static text and placeholder, a quoted segment beside a non-ASCII one, and a backslash. The message is read for the id and keys as whole words and for the history's paths it gives, each quoted and escaped as JSON, or bare when it needs no escaping and no path character follows: the path after inherited from, owned by or declared at must identify the owner. For other wording, paths after below or rooted at give context and the remaining paths identify owners. Other spellings of a path, and the message's other wording, aren't judged.",
   },
   owns: ["_core/src/route.ts#checkRememberedIds", "_core/src/route.ts#ownerPath"],
   histories: {
@@ -1106,9 +1117,8 @@ oracleProperty({
       );
     }
 
-    // Whole words, so "beta" isn't found in "betamax"; and every path of the history the message
-    // gives, except the context after "below" (where the child is composed), as the owner it
-    // attributes.
+    // Match whole words so "beta" is absent from "betamax". Check which path the message
+    // attributes to the inherited key, even when it also gives the chain's root.
     const words: readonly string[] = observed.message.match(/[\w$-]+/g) ?? [];
     const owners = pathsGiven(
       observed.message,
@@ -1152,6 +1162,14 @@ oracleProperty({
       history: { constructed: inheritedRepeat },
       corrupt: refusedWith(
         'Remembered search id beta is used by c2 and by q2, inherited from "/orders/$order/lines"',
+      ),
+    },
+    {
+      name: "an unknown owner beside the correct chain root",
+      law: "remembered search ids",
+      history: { constructed: inheritedRepeat },
+      corrupt: refusedWith(
+        'Remembered search id "beta" is used by c2 and by q2, inherited from "/incorrect-owner", while composing the chain rooted at "/orders/$order"',
       ),
     },
     {
@@ -1347,7 +1365,7 @@ function admissionModel(plan: Admission): AdmissionOutcome {
           : plan.search === "inherited remembered id"
             ? ["r"]
             : [],
-    fragments: plan.fragments === "list" ? ["a", " b ", ""] : [],
+    fragments: plan.fragments === "list" ? ["a", " B ", ""] : [],
   };
 }
 
@@ -1416,7 +1434,7 @@ function admissionFacts(plan: Admission): unknown {
 
   const fragments: Record<string, unknown> = {
     // Kept as supplied: a name padded with spaces and an empty one included.
-    list: ["a", " b ", ""],
+    list: ["a", " B ", ""],
     "empty list": [],
     "not a list": "a",
     "not strings": [1],
@@ -1613,7 +1631,7 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: "outcome",
-          value: { url: "/item/w", params: ["id"], search: ["z"], fragments: ["a", "b"] },
+          value: { url: "/item/w", params: ["id"], search: ["z"], fragments: ["a", " B ", ""] },
         },
       ],
     },

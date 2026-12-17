@@ -91,8 +91,7 @@ function reject(id, rule, text, fix, kind) {
 
 /**
  * A rejection judged only with exact optional property types on, as is its neighbour: for a
- * rule the other mode can't show, such as a union holding an index (refused there whatever its
- * keys, a known limit).
+ * rule the other mode can't show because it rejects the repaired neighbour too.
  */
 function rejectWhereExact(id, rule, text, fix, kind) {
   cases.push({ id, rule, text, fix, expect: (exactOptional) => (exactOptional ? kind : "skip") });
@@ -297,10 +296,8 @@ for (const [parent, key, other] of [
   );
 }
 
-// A union of a named map and a string index is refused whatever its keys, and without exact
-// optional properties so is any union holding an index (known limits): this union has a number
-// index, and is judged with them, its neighbour the same union without the inherited key.
-rejectWhereExact(
+// A named map or a number index. Both modes admit the same union without the inherited key.
+reject(
   "a search union of an inherited key and a number index",
   1,
   'declare const codecs: { q: typeof stringParam } | Record<number, typeof stringParam>;\ndefineRoute("item", { parent: owner, search: ⟦codecs⟧ });',
@@ -325,9 +322,8 @@ const ancestors = {
   spelledOwner: '{ "1": numberParam }',
 };
 
-// Without exact optional properties every union holding an index is refused whatever its keys,
-// a known limit, so a union member's case is judged only with them, its neighbour the same
-// union without the inherited key.
+// In the two unions here one member has both an index and a named key. Without exact optional
+// properties even their repaired neighbours are refused, so only exact mode can judge them.
 for (const [label, type, parent, valid = '{ "00": C }'] of [
   ["a number index beside key 0", "Record<number, C> & { 0: C }", "owner"],
   ['a number index beside key "1"', 'Record<number, C> & { "1": C }', "spelledOwner"],
@@ -470,7 +466,7 @@ for (const factory of ["defineRoute", "extended"]) {
     "constructor: stringParam",
     "assign",
   );
-  rejectWhereExact(
+  reject(
     `a search union member with a constructor codec beside a number index by ${factory}`,
     1,
     `${methodOwners}declare const codecs: { constructor: C } | Record<number, C>;\n${factory}("item", { parent: methods, search: ⟦codecs⟧ });`,
@@ -795,6 +791,47 @@ for (const factory of ["defineRoute", "extended"]) {
   ]) {
     reject(`${label} by ${factory}`, 1, block, fix, "assign");
   }
+}
+
+// A key that may be absent and holds nothing but undefined has no callback either, whether a
+// conditional spread or a type gives it. An alternative that supplies the callback and a callback
+// that returns undefined stay legal. With exact optional property types `?: undefined` may be
+// present as undefined, even beside an alternative with the callback, and `?: never` can't be
+// present at all; without them both read as a key that may be absent.
+for (const factory of ["defineRoute", "extended"]) {
+  reject(
+    `a spread key without a callback by ${factory}`,
+    1,
+    `${factory}("a", {}).resolve(⟦{ ...(coin ? { score: undefined } : {}) }⟧);`,
+    "{ ...(coin ? { score: () => 1 } : {}) }",
+    "assign",
+  );
+  reject(
+    `a typed optional key without a callback by ${factory}`,
+    1,
+    `declare const empty: { score?: undefined };\n${factory}("a", {}).resolve(⟦empty⟧);`,
+    "{}",
+    "assign",
+  );
+  accept(
+    `a key some alternative supplies a callback for by ${factory}`,
+    1,
+    `${factory}("a", {}).resolve(coin ? { score: () => 1 } : { other: () => 2 });\n${factory}("b", {}).resolve({ ...(coin ? { score: () => undefined } : {}) });`,
+  );
+  cases.push({
+    id: `a typed choice with a key that may hold undefined by ${factory}`,
+    rule: 1,
+    text: `declare const either: { score?: undefined } | { score: () => number };\n${factory}("a", {}).resolve(⟦either⟧);`,
+    fix: "{ score: () => 1 }",
+    expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
+  });
+  cases.push({
+    id: `an optional key typed never by ${factory}`,
+    rule: 1,
+    text: `declare const none: { score?: never };\n${factory}("a", {}).resolve(⟦none⟧);`,
+    fix: "{}",
+    expect: (exactOptional) => (exactOptional ? "accept" : "assign"),
+  });
 }
 
 // SPEC §2: a step is offered once, redirect ends the chain and isn't offered after a guard,
@@ -1236,6 +1273,31 @@ const scoreEither = {
   ],
 };
 const optionalScore = '{ ...(coin ? { score: () => "s" } : {}) }';
+// A name known only through an index may be missing on either handle.
+const dynamicTop =
+  'declare const key: string;\ndeclare const dynamic: Record<string, () => number>;\nconst top = defineRoute("top", {}).resolve(dynamic);\n';
+// A read through an index gives every result its key could select.
+const lookup = {
+  usable:
+    'const value = view.data()[key];\nif (typeof value === "number") {\n  void value.toFixed(2);\n} else if (value !== undefined) {\n  void value.toUpperCase();\n}',
+  missing: ["void view.data()[key]?.⟦toFixed(2)⟧;", "valueOf()"],
+};
+const scoreMaybe = {
+  usable:
+    'const score = view.data().score;\nif (typeof score === "string") {\n  void score.toUpperCase();\n} else if (score !== undefined) {\n  void score.toFixed(0);\n}',
+  missing: [
+    ["void later<number | string>(⟦view.data().score⟧);", "view.data().score ?? 0", "assign"],
+    ["void view.data().score?.⟦toFixed(0)⟧;", "valueOf()"],
+  ],
+};
+const idMaybe = {
+  usable:
+    'const id = view.data().xId;\nif (typeof id === "string") {\n  void id.toUpperCase();\n} else if (id !== undefined) {\n  void id.toFixed(0);\n}',
+  missing: [
+    ["void later<number | string>(⟦view.data().xId⟧);", "view.data().xId ?? 0", "assign"],
+    ["void view.data().xId?.⟦toFixed(0)⟧;", "valueOf()"],
+  ],
+};
 const either = "{ readonly score: number | string }";
 
 /** @type {{ label: string; setup: string; declaration: string; expected: string | Record<string, string>; ops: { usable: string; missing: string[][] } }[]} */
@@ -1429,13 +1491,38 @@ const choices = [
   },
   {
     label: "a required resolver below an index-only map",
-    setup:
-      'declare const dynamic: Record<string, () => number>;\nconst top = defineRoute("top", {}).resolve(dynamic);\n',
+    setup: dynamicTop,
     declaration: 'defineRoute("child", { parent: top }).resolve({ id: () => "item" })',
-    expected: { id: "string" },
+    expected: { id: "string", total: "number | string | undefined" },
     ops: {
-      usable: "void view.data().id.toUpperCase();",
-      missing: [["void view.data().id.⟦toFixed(0)⟧;", "toUpperCase()"]],
+      usable: `void view.data().id.toUpperCase();\n${lookup.usable}`,
+      missing: [
+        ["void view.data().id.⟦toFixed(0)⟧;", "toUpperCase()"],
+        lookup.missing,
+        ["void view.data().total?.⟦toPrecision(2)⟧;", "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "a required resolver beside a required inherited name and an index",
+    setup:
+      'declare const named: Record<string, () => number> & { total: () => number };\nconst top = defineRoute("top", {}).resolve(named);\n',
+    declaration: 'extended("child", { parent: top }).resolve({ id: () => "item" })',
+    expected: { id: "string", total: "number" },
+    ops: {
+      usable: "void view.data().id.toUpperCase();\nvoid view.data().total.toFixed(2);",
+      missing: [["void view.data().total.⟦toUpperCase()⟧;", "toFixed(2)"]],
+    },
+  },
+  {
+    label: "a string index below a required name",
+    setup:
+      'declare const key: string;\nconst top = defineRoute("top", {}).resolve({ id: () => "item" });\ndeclare const dynamic: Record<string, () => number>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(dynamic)',
+    expected: { id: "number | string" },
+    ops: {
+      usable: `const id: number | string = view.data().id;\n${lookup.usable}`,
+      missing: [lookup.missing, ["void view.data().id.⟦toFixed(0)⟧;", "valueOf()"]],
     },
   },
   {
@@ -1460,6 +1547,137 @@ const choices = [
     ops: {
       usable: "void view.data().score.toUpperCase();",
       missing: [["void view.data().score.⟦toFixed(0)⟧;", "toUpperCase()"]],
+    },
+  },
+  {
+    label: "an optional resolver typed any",
+    setup: `${top}declare const optional: { score?: any };\ndeclare function count(value: number): void;\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(optional)',
+    expected: "{ readonly score: unknown }",
+    ops: {
+      usable: "const score: unknown = view.data().score;",
+      missing: [["count(⟦view.data().score⟧);", "n", "assign"]],
+    },
+  },
+  {
+    label: "a spread resolver typed any",
+    setup: `${top}declare const legacy: any;\ndeclare function count(value: number): void;\n`,
+    declaration:
+      'extended("child", { parent: top }).resolve({ ...(coin ? { score: legacy } : {}) })',
+    expected: "{ readonly score: unknown }",
+    ops: {
+      usable: "const score: unknown = view.data().score;",
+      missing: [["count(⟦view.data().score⟧);", "n", "assign"]],
+    },
+  },
+  {
+    label: "a numeric index over an inherited key spelled as a string",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ "1": () => "one" });\ndeclare const numbered: Record<number, () => number>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(numbered)',
+    expected: { 1: "string | number" },
+    ops: {
+      usable:
+        'const data = view.data();\nconst one: string | number = data[1];\nconst spelled: string | number = data["1"];',
+      missing: [['void view.data()["1"].⟦toUpperCase()⟧;', "valueOf()"]],
+    },
+  },
+  {
+    label: "an index-only map read by a name it may lack",
+    setup: "declare const dynamic: Record<string, () => number>;\n",
+    declaration: 'defineRoute("child", {}).resolve(dynamic)',
+    expected: { total: "number | undefined" },
+    ops: {
+      usable:
+        "const total = view.data().total;\nif (total !== undefined) {\n  void total.toFixed(0);\n}",
+      missing: [["void later<number>(⟦view.data().total⟧);", "view.data().total ?? 0", "assign"]],
+    },
+  },
+  {
+    label: "numeric and symbol indexes",
+    setup:
+      "declare const key: symbol;\ndeclare const indexed: Record<number, () => number> & Record<symbol, () => string>;\n",
+    declaration: 'extended("child", {}).resolve(indexed)',
+    expected: { 0: "number | undefined" },
+    ops: {
+      usable:
+        "const keyed = view.data()[key];\nexact<Equal<typeof keyed, string | undefined>>();\nconst first = view.data()[0];\nif (first !== undefined) {\n  void first.toFixed(0);\n}",
+      missing: [
+        ["void later<number>(⟦view.data()[0]⟧);", "view.data()[0] ?? 0", "assign"],
+        ["void later<string>(⟦view.data()[key]⟧);", 'view.data()[key] ?? ""', "assign"],
+      ],
+    },
+  },
+  {
+    label: "partly overlapping patterns",
+    setup:
+      'declare const ancestors: Record<`x${string}`, () => number>;\nconst top = defineRoute("top", {}).resolve(ancestors);\ndeclare const locals: Record<`${string}Id`, () => string>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(locals)',
+    expected: { xId: "number | string | undefined" },
+    ops: idMaybe,
+  },
+  {
+    label: "a pattern below a string index",
+    setup:
+      'declare const broad: Record<string, () => number>;\nconst top = defineRoute("top", {}).resolve(broad);\ndeclare const locals: Record<`${string}Id`, () => string>;\n',
+    declaration: 'extended("child", { parent: top }).resolve(locals)',
+    expected: { xId: "number | string | undefined" },
+    ops: idMaybe,
+  },
+  {
+    label: "a required inherited name beside a local pattern",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ xId: () => 1 });\ndeclare const locals: Record<`${string}Id`, () => string>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(locals)',
+    expected: { xId: "number | string" },
+    ops: {
+      usable:
+        'const id: number | string = view.data().xId;\nif (typeof id === "string") {\n  void id.toUpperCase();\n} else {\n  void id.toFixed(0);\n}',
+      missing: [["void view.data().xId.⟦toFixed(0)⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "an optional resolver below an index-only map",
+    setup: dynamicTop,
+    declaration: `defineRoute("child", { parent: top }).resolve(${optionalScore})`,
+    expected: { score: "number | string | undefined", total: "number | string | undefined" },
+    ops: {
+      usable: `${scoreMaybe.usable}\n${lookup.usable}`,
+      missing: [...scoreMaybe.missing, lookup.missing],
+    },
+  },
+  {
+    label: "a required resolver after an optional one below an index-only map",
+    setup: `${dynamicTop}const middle = defineRoute("middle", { parent: top }).resolve(${optionalScore});\n`,
+    declaration: 'extended("child", { parent: middle }).resolve({ score: () => true })',
+    expected: { score: "boolean", total: "number | string | boolean | undefined" },
+    ops: {
+      usable: "const flag: boolean = view.data().score;",
+      missing: [
+        ["void view.data().score.⟦toFixed(0)⟧;", "valueOf()"],
+        ["void view.data().total?.⟦toPrecision(2)⟧;", "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "names spelled like numbers below a numeric index",
+    setup:
+      'declare const numbered: Record<number, () => number>;\nconst top = defineRoute("top", {}).resolve(numbered);\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ ...(coin ? { "00": () => "zeros", "-0": () => "minus", "1.0": () => "dot" } : {}) })',
+    expected: {
+      "00": "string | undefined",
+      "-0": "string | undefined",
+      "1.0": "string | undefined",
+      5: "number | undefined",
+    },
+    ops: {
+      usable:
+        'const data = view.data();\nconst zeros: string | undefined = data["00"];\nconst five: number | undefined = data[5];',
+      missing: [
+        ["void later<number>(⟦view.data()[5]⟧);", "view.data()[5] ?? 0", "assign"],
+        ['void view.data()["00"]?.⟦toFixed(0)⟧;', "valueOf()"],
+      ],
     },
   },
 ];
