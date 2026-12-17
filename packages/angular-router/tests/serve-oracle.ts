@@ -21,12 +21,19 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-// oxlint-disable-next-line vite-plus/prefer-vite-plus-imports -- the oracles run under plain Vitest (vitest.oracle.config.ts), whose module mocks only its own `vi` registers
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 
 const packageDirectory = resolve(import.meta.dirname, "..");
 const require = createRequire(resolve(packageDirectory, "package.json"));
 const scratch = resolve(packageDirectory, "../../.scratch/router-serve-oracle");
+// The process's own timers, taken before any clock is installed, so uninstalling a clock always
+// restores them, even after another clock was left installed.
+const realTimers = {
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+  setInterval: globalThis.setInterval,
+  clearInterval: globalThis.clearInterval,
+};
 
 /** A timer of the harness's clock, due at an instant, ordered among equals by creation. */
 interface Timer {
@@ -48,12 +55,6 @@ export class Clock {
   readonly thrown: string[] = [];
   #sequence = 0;
   readonly #timers = new Map<number, Timer>();
-  readonly #saved = {
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-    setInterval: globalThis.setInterval,
-    clearInterval: globalThis.clearInterval,
-  };
 
   constructor(start: number) {
     this.now = start;
@@ -98,7 +99,7 @@ export class Clock {
   }
 
   uninstall(): void {
-    Object.assign(globalThis, this.#saved);
+    Object.assign(globalThis, realTimers);
   }
 
   /** The earliest timer's due time, or Infinity when none is set. */
@@ -180,6 +181,8 @@ export interface Scenario {
   /** While set, `lstat` waits for it; the driver resolves it. */
   inspectionGate: Promise<void> | undefined;
   inspections: number;
+  /** Settles when the harness closes the run, which ends every `lstat` still held. */
+  closed: Promise<void>;
 }
 
 export class FakeWatcher extends EventEmitter {
@@ -280,10 +283,12 @@ async function mockModules(): Promise<void> {
       return readFileSync(path, options as BufferEncoding);
     },
     async lstat(path: string) {
+      const run = scenario;
+
       // Outside a serve run, such as a direct call of serve's event helpers, nothing is held.
-      if (scenario !== undefined) {
-        scenario.inspections++;
-        await scenario.inspectionGate;
+      if (run !== undefined) {
+        run.inspections++;
+        await Promise.race([run.inspectionGate, run.closed]);
       }
 
       return lstatSync(path);
@@ -331,8 +336,12 @@ export class Stuck extends Error {
 }
 
 /** Waits, by event-loop turns and a wall-clock bound, for a state the driver needs. */
-export async function until(predicate: () => boolean, description: string): Promise<void> {
-  const deadline = performance.now() + 5000;
+export async function until(
+  predicate: () => boolean,
+  description: string,
+  within = 5000,
+): Promise<void> {
+  const deadline = performance.now() + within;
 
   while (!predicate()) {
     if (performance.now() > deadline) {
@@ -362,18 +371,25 @@ export function caseSensitive(): boolean {
   return caseSensitivity;
 }
 
-/** A fresh workspace: package.json, tsconfig.json and the scan directory with a page. */
-export async function workspace(): Promise<string> {
-  await mkdir(scratch, { recursive: true });
+/** Each history owns one root, including when setup or an observation fails. */
+export function inWorkspace<Args extends unknown[]>(
+  drive: (root: string, ...args: Args) => Promise<void>,
+) {
+  return async (...args: Args): Promise<void> => {
+    await mkdir(scratch, { recursive: true });
 
-  const root = await mkdtemp(resolve(scratch, `${process.pid}-`));
+    const root = await mkdtemp(resolve(scratch, `${process.pid}-`));
 
-  writeFileSync(resolve(root, "package.json"), '{ "name": "proof" }\n');
-  writeFileSync(resolve(root, "tsconfig.json"), '{ "compilerOptions": {} }\n');
-  mkdirSync(resolve(root, "src/routes/a"), { recursive: true });
-  writeFileSync(resolve(root, "src/routes/page.ts"), "export const page = 1;\n");
-
-  return root;
+    try {
+      writeFileSync(resolve(root, "package.json"), '{ "name": "proof" }\n');
+      writeFileSync(resolve(root, "tsconfig.json"), '{ "compilerOptions": {} }\n');
+      mkdirSync(resolve(root, "src/routes/a"), { recursive: true });
+      writeFileSync(resolve(root, "src/routes/page.ts"), "export const page = 1;\n");
+      await drive(root, ...args);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
 }
 
 export interface Session {
@@ -409,10 +425,7 @@ export async function openServe(
   }: { start?: number; build?: Record<string, unknown>; metadata?: Record<string, unknown> } = {},
 ): Promise<Session> {
   const builder = await loadServe();
-  const { Architect, createBuilder } = require("@angular-devkit/architect");
-  const { TestingArchitectHost } = require("@angular-devkit/architect/testing");
-  const core = createRequire(require.resolve("@angular-devkit/architect"))("@angular-devkit/core");
-  const { Observable } = require("rxjs");
+  let closeRun!: () => void;
   const state: Scenario = {
     watchers: [],
     passes: [],
@@ -425,12 +438,63 @@ export async function openServe(
     failure: undefined,
     inspectionGate: undefined,
     inspections: 0,
+    closed: new Promise((done) => (closeRun = done)),
   };
   const time = new Clock(start);
+  let run: ArchitectRun | undefined;
+  let stopping: Promise<void> | undefined;
+  const session: Session = {
+    root,
+    clock: time,
+    scenario: state,
+    stop: () => {
+      stopping ??= run?.stop() ?? Promise.resolve();
 
+      return stopping;
+    },
+    watcher: () => state.watchers[0],
+  };
+
+  closers.set(session, () => closeRun());
   scenario = state;
   clock = time;
   time.install();
+
+  try {
+    run = await scheduleServe(root, builder, state, build, metadata);
+    run.output.subscribe({
+      next: ({ target: _target, info: _info, ...output }) => state.outputs.push(output),
+      error: (error) => {
+        state.failure = error instanceof Error ? error.message : String(error);
+        state.done = true;
+      },
+      complete: () => {
+        state.done = true;
+      },
+    });
+    await until(() => state.watchers.length === 1, "serve's watcher");
+  } catch (error) {
+    // Nothing reaches the driver, so nothing else would release what this run took.
+    await closeServe(session);
+
+    throw error;
+  }
+
+  return session;
+}
+
+/** Schedules the serve target in a fresh Architect over `root`. */
+async function scheduleServe(
+  root: string,
+  builder: Builder,
+  state: Scenario,
+  build: Record<string, unknown>,
+  metadata: Record<string, unknown>,
+): Promise<ArchitectRun> {
+  const { Architect, createBuilder } = require("@angular-devkit/architect");
+  const { TestingArchitectHost } = require("@angular-devkit/architect/testing");
+  const core = createRequire(require.resolve("@angular-devkit/architect"))("@angular-devkit/core");
+  const { Observable } = require("rxjs");
 
   const host = new TestingArchitectHost(root, root);
 
@@ -478,43 +542,57 @@ export async function openServe(
     }
   });
 
-  const run: ArchitectRun = await architect.scheduleTarget(
-    { project: "proof", target: "serve" },
-    {},
-    { logger },
-  );
-
-  run.output.subscribe({
-    next: ({ target: _target, info: _info, ...output }) => state.outputs.push(output),
-    error: (error) => {
-      state.failure = error instanceof Error ? error.message : String(error);
-      state.done = true;
-    },
-    complete: () => {
-      state.done = true;
-    },
-  });
-
-  await until(() => state.watchers.length === 1, "serve's watcher");
-
-  let stopping: Promise<void> | undefined;
-
-  return {
-    root,
-    clock: time,
-    scenario: state,
-    stop: () => {
-      stopping ??= run.stop();
-
-      return stopping;
-    },
-    watcher: () => state.watchers[0],
-  };
+  return architect.scheduleTarget({ project: "proof", target: "serve" }, {}, { logger });
 }
 
-/** Restores the clock and lets the next run open. */
-export function closeServe(session: Session): void {
-  session.clock.uninstall();
-  scenario = undefined;
-  clock = undefined;
+// How the harness ends each open run's held inspections.
+const closers = new WeakMap<Session, () => void>();
+
+/**
+ * Releases what the run took, after a history or a failure at any point, and lets the next run
+ * open: once serve has started, or a bounded while has passed, it asks serve to stop, ends every held `lstat` and every pass still running (as failed, once
+ * serve is stopping, so none starts another), waits a bounded while for the teardown, then restores
+ * the timers. It never throws, so a driver's own failure is the one reported. A history that
+ * already stopped serve and saw its teardown finds nothing left to release.
+ */
+export async function closeServe(session: Session): Promise<void> {
+  const { scenario: state, clock: time } = session;
+  let tornDown = false;
+
+  try {
+    // Architect runs a builder's teardowns only once the builder registered them: a stop that
+    // arrives while Architect still validates the builder's input completes the run, and the
+    // builder starts anyway. So a run that failed before serve created its watcher waits, briefly,
+    // for serve to create it, and its teardown with it.
+    await until(() => state.watchers.length > 0 || state.done, "serve's start", 1000).catch(
+      () => undefined,
+    );
+    void session.stop().then(
+      () => (tornDown = true),
+      () => (tornDown = true),
+    );
+    await flush();
+    closers.get(session)?.();
+
+    for (let turn = 0; turn < 10 && !tornDown; turn++) {
+      for (const started of state.passes) {
+        if (!started.settled) {
+          started.reject(new Error("closed by the harness"));
+        }
+      }
+
+      await flush();
+    }
+
+    await until(() => tornDown, "the harness's teardown", 1000);
+  } catch {
+    // A teardown that never ends is the history's to observe; the timers are restored regardless.
+  } finally {
+    time.uninstall();
+
+    if (scenario === state) {
+      scenario = undefined;
+      clock = undefined;
+    }
+  }
 }

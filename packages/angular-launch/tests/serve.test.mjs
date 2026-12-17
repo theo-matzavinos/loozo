@@ -1209,6 +1209,32 @@ for (const ending of ["succeeds", "fails"]) {
   });
 }
 
+test("a stylesheet edit while a rerun waits moves the deadline", async () => {
+  const { run, scenario: state } = await started();
+  const sheet = await asset("page.css");
+
+  await change(state);
+  await until(() => state.passes.length === 2, "the second pass");
+  await change(state);
+  await touch(state, "src/routes/other/page.ts");
+  mock.timers.tick(10);
+  state.passes[1].resolve();
+  await settle();
+
+  await touch(state, sheet);
+  mock.timers.tick(settleDelay - 1);
+  await settle();
+  assert.equal(state.passes.length, 2, "The queued rerun also waits for the stylesheet");
+
+  mock.timers.tick(1);
+  await until(() => state.passes.length === 3, "the rerun");
+  state.passes[2].resolve();
+  await settle();
+  assert.equal(state.passes.length, 3);
+
+  await run.stop();
+});
+
 test("a rerun due when a pass ends after the newer edit went quiet starts at once", async () => {
   const { run, scenario: state } = await started();
 

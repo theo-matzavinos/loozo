@@ -7,6 +7,8 @@
  * edit node_modules/pkg/configs/base.json // → reported at the next 500 ms check, once
  * refresh() before a pass, then the check   // → nothing: the pass read it
  * delete node_modules/pkg/package.json; refresh(); recreate it // → reported: kept while absent
+ * // tsconfig.json extends ./base, which resolves to base.json while no file named base exists
+ * create base                            // → reported: TypeScript probed it, and now prefers it
  * ```
  *
  * Why poll and not watch? An input may live outside the scan directory, behind a link, or be
@@ -19,9 +21,10 @@
  * state changed since the later of the previous tick and the latest refresh, once per tick, and
  * never after close. The inputs are what the latest refresh listed: the tsconfig, the configs its
  * `extends` chain resolves to (a package base where the package's `exports` maps it, through its
- * manifest), the workspace's `package.json` and the catalogs, plus every input the refresh before
- * listed that's absent now (SPEC §13 item 5; decision by Theophilos Matzavinos (GitHub
- * theo-matzavinos), 16 December 2026: the three watcher laws, of which this is the second).
+ * manifest), every other path the parse probed outside `node_modules`, the workspace's
+ * `package.json` and the catalogs, plus every input the refresh before listed that's absent now
+ * (SPEC §13 item 5; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026:
+ * the three watcher laws, of which this is the second).
  *
  * How the oracle knows: the model reads which files the history touched and when, and lists the
  * inputs from which of the graph's files exist; it never reads a file's state. The driver builds
@@ -29,7 +32,7 @@
  * waiting past the filesystem's timestamp granularity before a rewrite that keeps the size; it
  * observes the instant of every callback.
  *
- * Limits: candidates TypeScript probes that the history never creates, links along a path, entries
+ * Limits: probed candidates other than the extensionless base, links along a path, entries
  * that are neither files nor directories and permission errors (`serve-config.test.mjs`); a change
  * during a refresh's parse, which the steps never make; a step at a tick's instant, whose order the
  * contract doesn't fix, which the grammar excludes; how serve schedules a reported change
@@ -39,7 +42,7 @@ import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracl
 import fc from "fast-check";
 import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { Clock, serveEvents, workspace } from "./serve-oracle.js";
+import { Clock, serveEvents, inWorkspace } from "./serve-oracle.js";
 
 const law = "a config check reports each change once";
 // Windows' change time doesn't show a same-size rewrite that keeps the modification time, which
@@ -61,12 +64,17 @@ const files = {
   other: "src/other.json",
   // Where TypeScript looks for pkg/base.json while the package has no manifest to map it.
   "package fallback": "node_modules/pkg/base.json",
+  // What TypeScript probes for `./base` before `./base.json`, and prefers once it's a file.
+  candidate: "base",
 } as const;
 
 type Input = keyof typeof files;
 type Operation = "edit" | "rewrite" | "delete" | "restore" | "directory";
-/** What the tsconfig extends: nothing, a relative base, or that and a package base. */
-type Graph = "none" | "relative" | "relative and package";
+/**
+ * What the tsconfig extends: nothing, a relative base, that and a package base, or `./base`, which
+ * resolves to the extensionless candidate once it's a file and to `base.json` until then.
+ */
+type Graph = "none" | "relative" | "relative and package" | "candidate";
 /** A file of the graph: a regular file, nothing, or a directory in its place. */
 type State = "file" | "absent" | "directory";
 
@@ -84,6 +92,7 @@ const extendsOf: Record<Graph, string> = {
   none: "",
   relative: '"extends": "./base.json", ',
   "relative and package": '"extends": ["./base.json", "pkg/base.json"], ',
+  candidate: '"extends": "./base", ',
 };
 const original: Record<Exclude<Input, "tsconfig">, string> = {
   base: '{ "compilerOptions": {} }\n',
@@ -93,11 +102,15 @@ const original: Record<Exclude<Input, "tsconfig">, string> = {
   catalog: "<xliff/>\n",
   other: "{}\n",
   "package fallback": '{ "compilerOptions": {} }\n',
+  candidate: '{ "compilerOptions": {} }\n',
 };
 const bytesOf = (graph: Graph, input: Input) =>
   input === "tsconfig" ? `{ ${extendsOf[graph]}"compilerOptions": {} }\n` : original[input];
-// The graph's files before the history: everything but the fallback, which only a step creates.
-const initial = (Object.keys(files) as Input[]).filter((input) => input !== "package fallback");
+// The graph's files before the history: everything but the fallback and the candidate, which only
+// a step creates.
+const initial = (Object.keys(files) as Input[]).filter(
+  (input) => input !== "package fallback" && input !== "candidate",
+);
 
 interface Expected {
   reports: number[];
@@ -111,7 +124,14 @@ interface Expected {
 function listed(graph: Graph, present: ReadonlySet<Input>): Set<Input> {
   const inputs = new Set<Input>(["tsconfig", "manifest", "catalog"]);
 
-  if (present.has("tsconfig") && graph !== "none") {
+  if (present.has("tsconfig") && graph === "candidate") {
+    // `./base` is probed first, whether or not it's there; `./base.json` only while it isn't a file.
+    inputs.add("candidate");
+
+    if (!present.has("candidate")) {
+      inputs.add("base");
+    }
+  } else if (present.has("tsconfig") && graph !== "none") {
     // A relative base is looked for whether or not it's there.
     inputs.add("base");
   }
@@ -147,8 +167,9 @@ function model(plan: ConfigHistory): Expected {
   const present = () =>
     new Set([...state].filter(([, now]) => now === "file").map(([input]) => input));
   let inputs = listed(plan.graph, present());
-  // Each input's changes since the baseline.
-  const changed = new Set<Input>();
+  // Keep the state at the first change after the latest tick or refresh. Two missing
+  // entries or two directories look the same, even if a file came and went in between.
+  const changed = new Map<Input, State>();
   let closed = false;
   let next = 0;
 
@@ -222,7 +243,14 @@ function model(plan: ConfigHistory): Expected {
       state.set(file, kind === "delete" ? "absent" : kind === "directory" ? "directory" : "file");
 
       if (inputs.has(file)) {
-        changed.add(file);
+        const before = changed.get(file) ?? now;
+
+        if (before !== "file" && state.get(file) === before) {
+          changed.delete(file);
+        } else {
+          changed.set(file, before);
+        }
+
         expected.notes.add(
           kind === "rewrite"
             ? "a rewrite that keeps the size and mtime"
@@ -233,6 +261,10 @@ function model(plan: ConfigHistory): Expected {
 
         if (file === "package base" || file === "package manifest" || file === "package fallback") {
           expected.notes.add("a change behind the package's exports");
+        }
+
+        if (file === "candidate") {
+          expected.notes.add("a change to a candidate TypeScript probed");
         }
       } else {
         expected.notes.add("a change to a file that isn't an input");
@@ -270,7 +302,7 @@ const instant = fc.integer({ min: 1, max: latestStep - Math.floor(latestStep / c
 
 const inputNames = Object.keys(files) as Input[];
 const arbitrary: fc.Arbitrary<ConfigHistory> = fc.record({
-  graph: fc.constantFrom<Graph>("relative and package", "relative", "none"),
+  graph: fc.constantFrom<Graph>("relative and package", "relative", "none", "candidate"),
   steps: fc.array(
     fc.oneof(
       {
@@ -315,24 +347,39 @@ async function pastTimestampGranularity(): Promise<void> {
   }
 }
 
-async function drive(plan: ConfigHistory, observe: (checkpoint: string, value: unknown) => void) {
-  const root = await workspace();
+async function drive(
+  root: string,
+  plan: ConfigHistory,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
   const path = (input: Input) => resolve(root, files[input]);
+
+  // Whole seconds round-trip through utimesSync on every platform. Give regular files
+  // that precision before the check sees them, including after a restore or an edit.
+  const modified = 1_700_000_000;
+  function write(target: string, text: string) {
+    writeFileSync(target, text);
+    if (posix) {
+      utimesSync(target, modified, modified);
+    }
+  }
 
   for (const input of initial) {
     mkdirSync(dirname(path(input)), { recursive: true });
-    writeFileSync(path(input), bytesOf(plan.graph, input));
+    write(path(input), bytesOf(plan.graph, input));
   }
 
   const { watchConfigInputs } = await serveEvents();
   const clock = new Clock(0);
   const reports: number[] = [];
 
+  let watch: ReturnType<typeof watchConfigInputs> | undefined;
+
   clock.install();
 
   // A check that throws would crash serve; recorded, the law rejects it.
   try {
-    const watch = watchConfigInputs({
+    watch = watchConfigInputs({
       configFile: path("tsconfig"),
       manifest: path("manifest"),
       catalogs: [path("catalog")],
@@ -373,19 +420,40 @@ async function drive(plan: ConfigHistory, observe: (checkpoint: string, value: u
           if (!entry?.isDirectory()) {
             rmSync(target, { force: true });
             mkdirSync(target);
+            utimesSync(target, modified + at, modified + at);
           }
         } else if (step.kind === "restore") {
           rmSync(target, { recursive: true, force: true });
           await pastTimestampGranularity();
-          writeFileSync(target, bytesOf(plan.graph, step.file));
+          write(target, bytesOf(plan.graph, step.file));
         } else if (isFile && step.kind === "edit") {
-          writeFileSync(target, `${readFileSync(target, "utf8")}\n`);
+          write(target, `${readFileSync(target, "utf8")}\n`);
         } else if (isFile) {
-          const { atime, mtime } = statSync(target);
+          const bytes = readFileSync(target, "utf8");
 
-          await pastTimestampGranularity();
-          writeFileSync(target, readFileSync(target));
-          utimesSync(target, atime, mtime);
+          for (let attempt = 0; attempt < 20; attempt++) {
+            await pastTimestampGranularity();
+            write(target, bytes);
+
+            const after = statSync(target);
+
+            if (
+              after.dev !== entry.dev ||
+              after.ino !== entry.ino ||
+              after.size !== entry.size ||
+              after.mtimeMs !== entry.mtimeMs
+            ) {
+              throw new Error("The rewrite changed more than ctime");
+            }
+
+            if (after.ctimeMs !== entry.ctimeMs) {
+              break;
+            }
+
+            if (attempt === 19) {
+              throw new Error("The rewrite did not change ctime");
+            }
+          }
         }
       }
     }
@@ -396,6 +464,8 @@ async function drive(plan: ConfigHistory, observe: (checkpoint: string, value: u
   } catch (error) {
     observe("threw", error instanceof Error ? error.message : String(error));
   } finally {
+    // A history that ends early, by a throw, leaves no check behind.
+    watch?.close();
     clock.uninstall();
   }
 }
@@ -426,11 +496,11 @@ oracleProperty({
   id: "serve's config check reports each change once",
   law: {
     statement:
-      "For every sequence of edits, same-size rewrites that keep the modification time, deletions and returns of config inputs and other files, refreshes and a close, the check calls back at a 500 ms tick exactly when an input's state changed since the later of the previous tick and the latest refresh, once per tick, and never after close; the inputs are what the latest refresh listed (the tsconfig, its extends chain with a package base through the package's exports and manifest, the workspace package.json and the catalogs) plus every input the refresh before listed that's absent now.",
+      "For every sequence of edits, same-size rewrites that keep the modification time, deletions and returns of config inputs and other files, refreshes and a close, the check calls back at a 500 ms tick exactly when an input's state changed since the later of the previous tick and the latest refresh, once per tick, and never after close; the inputs are what the latest refresh listed (the tsconfig, its extends chain with a package base through the package's exports and manifest, every other path the parse probed outside node_modules, the workspace package.json and the catalogs) plus every input the refresh before listed that's absent now.",
     authority:
       "SPEC §13 item 5; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: the three watcher laws, of which this is the second (the config check).",
     limits:
-      "Probed candidates the history never creates, links along a path, entries that are neither files nor directories and permission errors (serve-config.test.mjs); a change during a refresh's parse; a step at a tick's instant, which the grammar excludes; how serve schedules a report (serve-schedule.oracle.test.ts).",
+      "Probed candidates other than the extensionless base, links along a path, entries that are neither files nor directories and permission errors (serve-config.test.mjs); a change during a refresh's parse; a step at a tick's instant, which the grammar excludes; how serve schedules a report (serve-schedule.oracle.test.ts).",
   },
   owns: ["src/builders/serve-events.ts#watchConfigInputs"],
   histories: {
@@ -452,8 +522,47 @@ oracleProperty({
       "a deleted file returns",
       "a close with a change unreported",
       "a directory in an input's place",
+      "a change to a candidate TypeScript probed",
     ],
     constructed: [
+      {
+        name: "an extensionless base created after base.json",
+        enters: ["a change to a candidate TypeScript probed", "a refresh that drops an input"],
+        build: (): ConfigHistory => ({
+          graph: "candidate",
+          steps: [on(100, "restore", "candidate"), refresh(600), on(700, "edit", "base")],
+        }),
+      },
+      {
+        name: "a catalog absent at both ticks despite a temporary file",
+        enters: ["an input's restore"],
+        build: () =>
+          steps(
+            on(100, "delete", "catalog"),
+            on(600, "restore", "catalog"),
+            on(700, "delete", "catalog"),
+          ),
+      },
+      {
+        name: "a catalog path that is a directory at both ticks despite a temporary file",
+        enters: ["an input's restore"],
+        build: () =>
+          steps(
+            on(100, "directory", "catalog"),
+            on(600, "restore", "catalog"),
+            on(700, "directory", "catalog"),
+          ),
+      },
+      {
+        name: "a catalog absent at both ticks despite a directory between",
+        enters: ["an input's delete", "a directory in an input's place"],
+        build: () =>
+          steps(
+            on(100, "delete", "catalog"),
+            on(600, "directory", "catalog"),
+            on(700, "delete", "catalog"),
+          ),
+      },
       {
         name: "an edited package base",
         enters: ["an input's edit", "a change behind the package's exports"],
@@ -548,7 +657,7 @@ oracleProperty({
   resolve: resolveHistory,
   model,
   reached: (_plan, _trace, expected) => expected.notes,
-  driver: drive,
+  driver: inWorkspace(drive),
   check,
   calibrations: [
     {
@@ -608,6 +717,24 @@ oracleProperty({
       law,
       history: { constructed: "a directory in the catalog's place" },
       corrupt: (trace) => replace(trace, "reports", []),
+    },
+    {
+      name: "a report for an input absent at both ticks",
+      law,
+      history: { constructed: "a catalog absent at both ticks despite a directory between" },
+      corrupt: (trace) => replace(trace, "reports", [500, 1000]),
+    },
+    {
+      name: "a probed candidate whose arrival is missed",
+      law,
+      history: { constructed: "an extensionless base created after base.json" },
+      corrupt: (trace) => replace(trace, "reports", []),
+    },
+    {
+      name: "base.json still checked once the candidate takes precedence",
+      law,
+      history: { constructed: "an extensionless base created after base.json" },
+      corrupt: (trace) => replace(trace, "reports", [500, 1000]),
     },
     {
       name: "a check that throws",

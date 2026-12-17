@@ -1,8 +1,8 @@
 /**
  * This oracle owns which of `ng serve`'s watcher events run a regeneration pass, checked on the
  * pass starts of the serve builder run through Architect after a burst of events for described
- * files. It owns the event handling in `src/builders/serve.ts` (`changed`, `echo`, `unchanged`),
- * `isInertFileEvent` and `ownedBy`.
+ * files. It owns the event handling in `src/builders/serve.ts` (`changed`, `echo`, `unchanged`, and
+ * the echo judgement in `settle`), `isInertFileEvent` and `ownedBy`.
  *
  * ```ts
  * // the last pass wrote src/routes/a/route.ts; the watcher reports it
@@ -11,6 +11,10 @@
  * ng serve // → one pass, at the end of the same delay
  * // src/routes/view.HTML changes between passes; src/routes/a/route.generated.ts gets its marker
  * ng serve // → no pass, and neither moves the delay of a save in the same burst
+ * // the watcher reports a/route.ts, then b/route.ts; a/route.ts changes with no event before the end
+ * ng serve // → one pass: each echo of the burst is judged, not only the latest
+ * // a later burst reports only b/route.ts, after a/route.ts changed once its own burst had settled
+ * ng serve // → no pass: an earlier burst's echoes are never judged again
  * ```
  *
  * Why read bytes at the end of the delay and not when the event arrives? The watcher's report of
@@ -46,9 +50,9 @@
  * permission errors from `lstat` and a failed echo read (`serve.test.mjs`); config inputs, judged
  * by `serve-config.oracle.test.ts`; when passes start beyond one burst, judged by
  * `serve-schedule.oracle.test.ts`; an event chokidar reports after serve stopped, which its closed
- * watcher never delivers; a second burst whose echoes outlive the first's delay. The model reads
- * whether the filesystem tells names apart by case, so an upper-cased catalog spelling is the
- * catalog itself on macOS and Windows.
+ * watcher never delivers; two definitions across bursts, judged in their own property below. The
+ * model reads whether the filesystem tells names apart by case, so an upper-cased catalog spelling
+ * is the catalog itself on macOS and Windows.
  */
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
@@ -62,8 +66,9 @@ import {
   serveEvents,
   Stuck,
   until,
-  workspace,
+  inWorkspace,
   type Pass,
+  type Session,
 } from "./serve-oracle.js";
 
 const law = "only exempt events are ignored";
@@ -279,6 +284,9 @@ function model(plan: Plan): Expected {
 
     if (target.slot === "definition") {
       definition.push({ at: burst + event.offset, state: target.state });
+      if (plan.before === "failed" && target.state === "written") {
+        expected.notes.add("an event for a previous write after failure");
+      }
     }
 
     if (stopped) {
@@ -621,8 +629,11 @@ function passRole(plan: Plan, index: number): { duration: number; failure?: stri
  * their files built just before each one, the late rewrite, the inspection race and the stop. At
  * one instant timers fire first, then passes end, then the plan's actions in order.
  */
-async function drive(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
-  const root = await workspace();
+async function drive(
+  root: string,
+  plan: Plan,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
   const page = resolve(root, "src/routes/page.ts");
 
   if (plan.catalog === "file") {
@@ -640,11 +651,24 @@ async function drive(plan: Plan, observe: (checkpoint: string, value: unknown) =
   symlinkSync(resolve(root, "src/routes"), resolve(root, "src/routes/via"), "junction");
   placeDefinition(root, "written");
 
-  const session = await openServe(root, {
-    start: startup,
-    build: plan.catalogs ? { translateSegments: true } : {},
-    metadata: plan.catalogs ? { i18n: { locales: { el: "src/routes/messages.svg" } } } : {},
-  });
+  let session: Session;
+
+  try {
+    session = await openServe(root, {
+      start: startup,
+      build: plan.catalogs ? { translateSegments: true } : {},
+      metadata: plan.catalogs ? { i18n: { locales: { el: "src/routes/messages.svg" } } } : {},
+    });
+  } catch (error) {
+    if (!(error instanceof Stuck)) {
+      throw error;
+    }
+
+    observe("stuck", error.state);
+
+    return;
+  }
+
   const { clock, scenario } = session;
   const ends = new Map<Pass, number>();
   const actions: { at: number; run: () => void }[] = [];
@@ -800,16 +824,15 @@ async function drive(plan: Plan, observe: (checkpoint: string, value: unknown) =
     }
 
     observe("stuck", error.state);
-    stop();
   } finally {
-    closeServe(session);
+    await closeServe(session);
   }
 }
 
 const valueAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
-function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
+function check(_plan: unknown, trace: readonly Observation[], expected: Expected) {
   return (
     differs("stuck", law, valueAt(trace, "stuck"), undefined, "serve reaching each state") ??
     differs(
@@ -874,7 +897,7 @@ oracleProperty({
     authority:
       "SPEC §13 item 5 and §11's markers; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: the three watcher laws, of which this is the first (which events count).",
     limits:
-      "Native watcher delivery and throttling (serve-echoes.test.mjs); a definition replaced by bytes that decode alike, permission errors from lstat and a failed echo read (serve.test.mjs); config inputs (serve-config.oracle.test.ts); passes beyond one burst (serve-schedule.oracle.test.ts); an event delivered after serve stopped, which chokidar's closed watcher never sends; a second burst whose echoes outlive the first's delay.",
+      "Native watcher delivery and throttling (serve-echoes.test.mjs); a definition replaced by bytes that decode alike, permission errors from lstat and a failed echo read (serve.test.mjs); config inputs (serve-config.oracle.test.ts); passes beyond one burst (serve-schedule.oracle.test.ts); an event delivered after serve stopped, which chokidar's closed watcher never sends; two definitions across bursts, judged by the property below.",
   },
   owns: [
     "src/builders/serve.ts#changed",
@@ -908,6 +931,7 @@ oracleProperty({
       "an echo whose file changed with no event",
       "an echo whose file is no longer the write",
       "an echo of unchanged bytes",
+      "an event for a previous write after failure",
       "a burst of skipped events",
       "a pass that starts while lstat inspects",
       "a pass that fails while lstat inspects",
@@ -918,6 +942,12 @@ oracleProperty({
         name: "an echo of unchanged bytes",
         enters: ["an echo of unchanged bytes"],
         build: () => history({ events: [at(0, "change", definition("written"))] }),
+      },
+      {
+        name: "a failed pass clears the previous write",
+        enters: ["an event for a previous write after failure"],
+        build: () =>
+          history({ before: "failed", events: [at(0, "change", definition("written"))] }),
       },
       {
         name: "an echo whose file changed with no event",
@@ -1076,7 +1106,7 @@ oracleProperty({
   resolve: resolveHistory,
   model,
   reached: (_plan, _trace, expected) => expected.notes,
-  driver: drive,
+  driver: inWorkspace(drive),
   check,
   calibrations: [
     {
@@ -1196,6 +1226,640 @@ oracleProperty({
   ],
 });
 
+// Two definitions across bursts (the first law's two paths): each pass replaces the record of what
+// the latest pass wrote, and each burst judges its own echoes at its own deadline, never an earlier
+// burst's.
+type DefinitionFile = "a" | "b";
+/** What a later pass does: writes both definitions, one of them, nothing, or fails. */
+type PassOutcome = "writes both" | "writes a" | "writes b" | "writes nothing" | "fails";
+
+interface SequenceEvent {
+  offset: number;
+  target: DefinitionFile | "page";
+}
+
+/** A change to a definition with no watcher event, such as a save whose event chokidar dropped. */
+interface SilentChange {
+  offset: number;
+  file: DefinitionFile;
+  /** New bytes, or back to the bytes of the latest pass that wrote the file. */
+  to: "edited" | "restored";
+}
+
+interface SequenceBurst {
+  /** From the burst's start, each within 150 ms of the one before: one burst. */
+  events: SequenceEvent[];
+  /** From the burst's start, before the next burst's. */
+  changes: SilentChange[];
+}
+
+interface SequenceHistory {
+  /** The later passes' outcomes, in start order; a pass past the list writes both. */
+  passes: PassOutcome[];
+  bursts: SequenceBurst[];
+}
+
+// Each burst starts this long after the one before, after any pass it starts has ended.
+const slot = 400;
+const firstBurst = burst;
+const sequenceStop = (history: SequenceHistory) => firstBurst + history.bursts.length * slot;
+const definitionFiles: DefinitionFile[] = ["a", "b"];
+const writtenBy: Record<Exclude<PassOutcome, "fails">, DefinitionFile[]> = {
+  "writes both": ["a", "b"],
+  "writes a": ["a"],
+  "writes b": ["b"],
+  "writes nothing": [],
+};
+const passBytes = (file: DefinitionFile, index: number) =>
+  `export default defineRoute('${file}', {});\n// pass ${index}\n`;
+const editedBytes = (file: DefinitionFile) => `export default '${file} edited';\n`;
+
+function sequenceModel(history: SequenceHistory): Expected {
+  const expected: Expected = { starts: [0], errors: [], notes: new Set() };
+  // The pass whose bytes each file holds, or an edit, and the latest pass that wrote each one.
+  const disk: Record<DefinitionFile, number | "edited"> = { a: 0, b: 0 };
+  const lastWrite: Record<DefinitionFile, number> = { a: 0, b: 0 };
+  // What the latest pass wrote: each definition and the pass whose bytes it holds.
+  let record = new Map<DefinitionFile, number>([
+    ["a", 0],
+    ["b", 0],
+  ]);
+  let failed = false;
+  let recovered = false;
+  // Definitions an earlier burst echoed: since the latest pass, and at all.
+  const echoedSincePass = new Set<DefinitionFile>();
+  const echoedBefore = new Set<DefinitionFile>();
+  let passes = 0;
+
+  for (const [index, { events, changes }] of history.bursts.entries()) {
+    const base = firstBurst + index * slot;
+    const echoed: DefinitionFile[] = [];
+    let signalled = false;
+    let page = false;
+
+    for (const { target } of events) {
+      if (target === "page") {
+        signalled = true;
+        page = true;
+      } else if (record.has(target)) {
+        if (!echoed.includes(target)) {
+          echoed.push(target);
+        }
+      } else {
+        signalled = true;
+        expected.notes.add(
+          failed
+            ? "an event for a definition after a failed pass"
+            : "an event for a definition the latest pass didn't write",
+        );
+      }
+    }
+
+    const deadline = Math.max(...events.map((event) => event.offset)) + quiet;
+    let next = 0;
+    const touched = new Set<DefinitionFile>();
+    const applyUntil = (until: number) => {
+      for (; next < changes.length && changes[next].offset < until; next++) {
+        const { file, to } = changes[next];
+
+        disk[file] = to === "edited" ? "edited" : lastWrite[file];
+        touched.add(file);
+      }
+    };
+
+    // Changes at the deadline come after its check.
+    applyUntil(deadline);
+
+    const holdsWrite = (file: DefinitionFile) => disk[file] === record.get(file);
+    const changed = echoed.filter((file) => !holdsWrite(file));
+
+    if (page && echoed.length > 0) {
+      expected.notes.add("echoes with a page edit");
+    } else if (!signalled && echoed.length === 2) {
+      expected.notes.add(
+        changed.length === 0
+          ? "two echoes, neither changed"
+          : changed.length === 2
+            ? "two echoes, both changed"
+            : changed[0] === echoed[0]
+              ? "two echoes, only the first changed"
+              : "two echoes, only the later changed",
+      );
+    } else if (!signalled && echoed.length === 1) {
+      const [other] = definitionFiles.filter((file) => file !== echoed[0]);
+
+      if (echoedSincePass.has(other) && record.has(other) && !holdsWrite(other)) {
+        expected.notes.add("one echo after an earlier burst's echo changed");
+      }
+
+      if (echoedBefore.has(other) && !record.has(other)) {
+        expected.notes.add("one echo after a pass stopped recording an earlier echo");
+      }
+    }
+
+    if (!signalled && echoed.some((file) => touched.has(file) && holdsWrite(file))) {
+      expected.notes.add("an echoed definition changed and restored before the deadline");
+    }
+
+    if (recovered && echoed.length > 0) {
+      expected.notes.add("an echo after a failed pass and a later write");
+    }
+
+    for (const file of echoed) {
+      echoedSincePass.add(file);
+      echoedBefore.add(file);
+    }
+
+    if (signalled || changed.length > 0) {
+      passes++;
+
+      const outcome = history.passes[passes - 1] ?? "writes both";
+      const end = deadline + followUp;
+
+      expected.starts.push(base + deadline);
+      // The record is discarded when the pass starts.
+      record = new Map();
+      echoedSincePass.clear();
+      applyUntil(end);
+
+      if (outcome === "fails") {
+        expected.errors.push({ at: base + end, message: `pass ${passes} failed` });
+        failed = true;
+        recovered = false;
+      } else {
+        recovered = failed;
+        failed = false;
+
+        for (const file of writtenBy[outcome]) {
+          disk[file] = passes;
+          lastWrite[file] = passes;
+          record.set(file, passes);
+        }
+      }
+    }
+
+    applyUntil(Infinity);
+  }
+
+  return expected;
+}
+
+const sequenceArbitrary: fc.Arbitrary<SequenceHistory> = fc.record({
+  passes: fc.array(
+    fc.constantFrom<PassOutcome>("writes both", "writes a", "writes b", "writes nothing", "fails"),
+    { maxLength: 3 },
+  ),
+  bursts: fc.array(
+    fc.record({
+      events: fc.array(
+        fc.record({
+          offset,
+          target: fc.oneof(
+            { arbitrary: fc.constantFrom<DefinitionFile>("a", "b"), weight: 4 },
+            { arbitrary: fc.constant("page" as const), weight: 1 },
+          ),
+        }),
+        { minLength: 1, maxLength: 3 },
+      ),
+      changes: fc.array(
+        fc.record({
+          offset: fc.integer({ min: 0, max: slot - 1 }),
+          file: fc.constantFrom<DefinitionFile>("a", "b"),
+          to: fc.constantFrom<SilentChange["to"]>("edited", "edited", "restored"),
+        }),
+        { maxLength: 2 },
+      ),
+    }),
+    { minLength: 1, maxLength: 3 },
+  ),
+});
+
+/** Each burst's events and changes in time order; those at one instant keep the history's order. */
+function resolveSequence(history: SequenceHistory): SequenceHistory {
+  const inOrder = <T extends { offset: number }>(list: T[]) =>
+    list
+      .map((item, order) => ({ item, order }))
+      .sort((a, b) => a.item.offset - b.item.offset || a.order - b.order)
+      .map(({ item }) => item);
+
+  return {
+    passes: history.passes,
+    bursts: history.bursts.map(({ events, changes }) => ({
+      events: inOrder(events),
+      changes: inOrder(changes),
+    })),
+  };
+}
+
+/**
+ * Runs the sequence through the real builder. The initial pass writes both definitions; each later
+ * pass writes what its outcome says, on disk and in what it returns, or fails. At one instant
+ * timers fire first, then passes end, then each burst's changes and events in order.
+ */
+async function driveSequence(
+  root: string,
+  history: SequenceHistory,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  const pathOf = (file: DefinitionFile) => resolve(root, `src/routes/${file}/route.ts`);
+  const lastWrite: Record<DefinitionFile, number> = { a: 0, b: 0 };
+  const stopAt = sequenceStop(history);
+
+  mkdirSync(resolve(root, "src/routes/b"), { recursive: true });
+
+  for (const file of definitionFiles) {
+    writeFileSync(pathOf(file), passBytes(file, 0));
+  }
+
+  let session: Session;
+
+  try {
+    session = await openServe(root, { start: startup });
+  } catch (error) {
+    if (!(error instanceof Stuck)) {
+      throw error;
+    }
+
+    observe("stuck", error.state);
+
+    return;
+  }
+
+  const { clock, scenario } = session;
+  const actions: { at: number; run: () => void }[] = [];
+  let tornDown = false;
+  let teardownError: string | undefined;
+  let stopping: Promise<void> | undefined;
+  const stop = () => {
+    stopping ??= session.stop().then(
+      () => {
+        tornDown = true;
+      },
+      (error: unknown) => {
+        teardownError = String(error);
+        tornDown = true;
+      },
+    );
+  };
+
+  for (const [index, { events, changes }] of history.bursts.entries()) {
+    const base = firstBurst + index * slot;
+
+    for (const { offset: at, file, to } of changes) {
+      actions.push({
+        at: base + at,
+        run: () =>
+          writeFileSync(
+            pathOf(file),
+            to === "edited" ? editedBytes(file) : passBytes(file, lastWrite[file]),
+          ),
+      });
+    }
+
+    for (const { offset: at, target } of events) {
+      actions.push({
+        at: base + at,
+        run: () =>
+          session
+            .watcher()
+            .emit(
+              "all",
+              "change",
+              target === "page" ? resolve(root, "src/routes/page.ts") : pathOf(target),
+            ),
+      });
+    }
+  }
+
+  actions.push({ at: stopAt, run: stop });
+  // Stable: at one instant a burst's changes come before its events.
+  actions.sort((a, b) => a.at - b.at);
+
+  try {
+    while (clock.next() <= 0) {
+      clock.fire();
+      await flush();
+    }
+
+    clock.now = 0;
+    session.watcher().emit("ready");
+    await until(() => scenario.passes.length === 1, "the initial pass");
+
+    let nextAction = 0;
+
+    for (;;) {
+      if (scenario.passes.length > 20) {
+        throw new Stuck("rest within 20 passes");
+      }
+
+      const running = scenario.passes.find((started) => !started.settled);
+      const endAt =
+        running === undefined ? Infinity : running.startedAt + (running.index === 0 ? 1 : followUp);
+      const actionAt = actions[nextAction]?.at ?? Infinity;
+      const at = Math.min(clock.next(), endAt, actionAt);
+
+      if (at === Infinity) {
+        break;
+      }
+
+      if (at > stopAt + 1000) {
+        throw new Stuck(`rest after its stop: work was due at ${at}`);
+      }
+
+      if (clock.next() === at) {
+        clock.fire();
+      } else if (endAt === at) {
+        clock.now = at;
+
+        const ending = running!;
+        const outcome =
+          ending.index === 0 ? "writes both" : (history.passes[ending.index - 1] ?? "writes both");
+
+        if (outcome === "fails" && stopping === undefined) {
+          ending.reject(new Error(`pass ${ending.index} failed`));
+        } else if (outcome === "fails" || stopping !== undefined) {
+          ending.publish();
+        } else {
+          const authored = new Map<string, string>();
+
+          for (const file of writtenBy[outcome]) {
+            writeFileSync(pathOf(file), passBytes(file, ending.index));
+            lastWrite[file] = ending.index;
+            authored.set(pathOf(file), passBytes(file, ending.index));
+          }
+
+          ending.publish(authored);
+        }
+      } else {
+        clock.now = at;
+        actions[nextAction].run();
+        nextAction++;
+      }
+
+      await flush();
+    }
+
+    await until(() => tornDown, "the end of its teardown");
+    observe(
+      "starts",
+      scenario.passes.map((started) => started.startedAt),
+    );
+    observe("errors", scenario.errors);
+    observe("failures", { teardown: teardownError, timers: clock.thrown });
+  } catch (error) {
+    if (!(error instanceof Stuck)) {
+      throw error;
+    }
+
+    observe("stuck", error.state);
+  } finally {
+    await closeServe(session);
+  }
+}
+
+const sequence = (passes: PassOutcome[], ...bursts: SequenceBurst[]): SequenceHistory => ({
+  passes,
+  bursts,
+});
+const echoBurst = (
+  events: [number, DefinitionFile | "page"][],
+  changes: [number, DefinitionFile, SilentChange["to"]][] = [],
+): SequenceBurst => ({
+  events: events.map(([at, target]) => ({ offset: at, target })),
+  changes: changes.map(([at, file, to]) => ({ offset: at, file, to })),
+});
+
+oracleProperty({
+  id: "serve judges each burst's echoes of two definitions against the latest pass's writes",
+  law: {
+    statement:
+      "For every sequence of bursts of watcher events for two filesystem definitions and a page, changes to the definitions that no event reports, and later passes that write both definitions, one, none or fail, a pass starts 150 ms after a burst's last event exactly when the burst holds a signal (a page event, or an event for a definition the latest pass didn't write, as after a failed pass) or an echo of its own whose file then no longer holds the bytes the latest pass wrote, and none otherwise; an earlier burst's echoes are never judged again, and no timer throws.",
+    authority:
+      "SPEC §13 item 5; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: the three watcher laws, of which this is the first (which events count), with its two paths, changes no event reports and changes undone before the deadline.",
+    limits:
+      "Events while a pass runs and passes that overlap a burst, judged by the burst property above and by serve-schedule.oracle.test.ts; skipped and exempt events, judged by the burst property above; native watcher delivery (serve-echoes.test.mjs).",
+  },
+  owns: ["src/builders/serve.ts#settle"],
+  histories: {
+    arbitrary: sequenceArbitrary,
+    runs: 40,
+    fixedSeeds: [1],
+    bases: 1,
+    states: [
+      "two echoes, neither changed",
+      "two echoes, only the first changed",
+      "two echoes, only the later changed",
+      "two echoes, both changed",
+      "an echoed definition changed and restored before the deadline",
+      "echoes with a page edit",
+      "one echo after an earlier burst's echo changed",
+      "one echo after a pass stopped recording an earlier echo",
+      "an event for a definition after a failed pass",
+      "an event for a definition the latest pass didn't write",
+      "an echo after a failed pass and a later write",
+    ],
+    constructed: [
+      {
+        name: "two echoes of unchanged definitions",
+        enters: ["two echoes, neither changed"],
+        build: () =>
+          sequence(
+            [],
+            echoBurst([
+              [0, "a"],
+              [50, "b"],
+            ]),
+          ),
+      },
+      {
+        name: "the first of two echoes changed with no event",
+        enters: ["two echoes, only the first changed"],
+        build: () =>
+          sequence(
+            [],
+            echoBurst(
+              [
+                [0, "a"],
+                [50, "b"],
+              ],
+              [[100, "a", "edited"]],
+            ),
+          ),
+      },
+      {
+        name: "the first of two echoes changed with no event, in the other order",
+        enters: ["two echoes, only the first changed"],
+        build: () =>
+          sequence(
+            [],
+            echoBurst(
+              [
+                [0, "b"],
+                [50, "a"],
+              ],
+              [[100, "b", "edited"]],
+            ),
+          ),
+      },
+      {
+        name: "the later of two echoes changed with no event",
+        enters: ["two echoes, only the later changed"],
+        build: () =>
+          sequence(
+            [],
+            echoBurst(
+              [
+                [0, "a"],
+                [50, "b"],
+              ],
+              [[100, "b", "edited"]],
+            ),
+          ),
+      },
+      {
+        name: "both echoes changed with no event",
+        enters: ["two echoes, both changed"],
+        build: () =>
+          sequence(
+            [],
+            echoBurst(
+              [
+                [0, "a"],
+                [50, "b"],
+              ],
+              [
+                [60, "a", "edited"],
+                [120, "b", "edited"],
+              ],
+            ),
+          ),
+      },
+      {
+        name: "an echoed change undone before the deadline",
+        enters: [
+          "two echoes, neither changed",
+          "an echoed definition changed and restored before the deadline",
+        ],
+        build: () =>
+          sequence(
+            [],
+            echoBurst(
+              [
+                [0, "a"],
+                [50, "b"],
+              ],
+              [
+                [60, "a", "edited"],
+                [120, "a", "restored"],
+              ],
+            ),
+          ),
+      },
+      {
+        name: "two echoes and a page edit",
+        enters: ["echoes with a page edit"],
+        build: () =>
+          sequence(
+            [],
+            echoBurst([
+              [0, "a"],
+              [50, "page"],
+              [100, "b"],
+            ]),
+          ),
+      },
+      {
+        name: "an earlier echo changed once its delay ended",
+        enters: ["one echo after an earlier burst's echo changed"],
+        build: () =>
+          sequence([], echoBurst([[0, "a"]], [[300, "a", "edited"]]), echoBurst([[0, "b"]])),
+      },
+      {
+        name: "an earlier echo changed once its delay ended, in the other order",
+        enters: ["one echo after an earlier burst's echo changed"],
+        build: () =>
+          sequence([], echoBurst([[0, "b"]], [[300, "b", "edited"]]), echoBurst([[0, "a"]])),
+      },
+      {
+        name: "one echo after a pass wrote only it",
+        enters: ["one echo after a pass stopped recording an earlier echo"],
+        build: () =>
+          sequence(
+            ["writes b"],
+            echoBurst([[0, "a"]]),
+            echoBurst([[0, "page"]]),
+            echoBurst([[0, "b"]]),
+          ),
+      },
+      {
+        name: "echoes after a failed pass and its recovery",
+        enters: [
+          "an event for a definition after a failed pass",
+          "an echo after a failed pass and a later write",
+        ],
+        build: () =>
+          sequence(
+            ["fails"],
+            echoBurst([[0, "page"]]),
+            echoBurst([[0, "a"]]),
+            echoBurst([
+              [0, "a"],
+              [50, "b"],
+            ]),
+          ),
+      },
+      {
+        name: "an event for the definition the latest pass didn't write",
+        enters: ["an event for a definition the latest pass didn't write"],
+        build: () => sequence(["writes a"], echoBurst([[0, "page"]]), echoBurst([[0, "b"]])),
+      },
+    ],
+  },
+  resolve: resolveSequence,
+  model: sequenceModel,
+  reached: (_history, _trace, expected) => expected.notes,
+  driver: inWorkspace(driveSequence),
+  check,
+  calibrations: [
+    {
+      name: "only the latest of two echoes judged",
+      law,
+      history: { constructed: "the first of two echoes changed with no event" },
+      corrupt: (trace) => replace(trace, "starts", [0]),
+    },
+    {
+      name: "a change undone before the deadline that runs a pass",
+      law,
+      history: { constructed: "an echoed change undone before the deadline" },
+      corrupt: (trace) => replace(trace, "starts", [0, firstBurst + 50 + quiet]),
+    },
+    {
+      name: "an earlier burst's echo judged again",
+      law,
+      history: { constructed: "an earlier echo changed once its delay ended" },
+      corrupt: (trace) => replace(trace, "starts", [0, firstBurst + slot + quiet]),
+    },
+    {
+      name: "a settle delay that throws on a stale echo",
+      law,
+      history: { constructed: "one echo after a pass wrote only it" },
+      corrupt: (trace) => replace(trace, "failures", { teardown: undefined, timers: ["thrown"] }),
+    },
+    {
+      name: "a failed pass that keeps the record before it",
+      law,
+      history: { constructed: "echoes after a failed pass and its recovery" },
+      corrupt: (trace) => replace(trace, "starts", [0, firstBurst + quiet]),
+    },
+    {
+      name: "a record kept for a definition the latest pass didn't write",
+      law,
+      history: { constructed: "an event for the definition the latest pass didn't write" },
+      corrupt: (trace) => replace(trace, "starts", [0, firstBurst + quiet]),
+    },
+  ],
+});
+
 // Windows' native rename hint (SPEC §13 item 5), judged on `renamedDirectory` itself: the builder
 // listens for it only on win32.
 const renameLaw = "a native rename counts only for a directory directly inside the scan root";
@@ -1257,10 +1921,11 @@ function renameModel(history: RenameHistory): { counts: boolean; notes: Set<stri
 }
 
 async function renameDriver(
+  directoryRoot: string,
   history: RenameHistory,
   observe: (checkpoint: string, value: unknown) => void,
 ) {
-  const root = resolve(await workspace(), "src/routes");
+  const root = resolve(directoryRoot, "src/routes");
   const outside = dirname(root);
   const directory =
     history.watched === "inside"
@@ -1422,7 +2087,7 @@ oracleProperty({
   },
   model: renameModel,
   reached: (_history, _trace, expected) => expected.notes,
-  driver: renameDriver,
+  driver: inWorkspace(renameDriver),
   check: (_history, trace, expected) =>
     differs("counts", renameLaw, valueAt(trace, "counts"), expected.counts, "whether it counts") ??
     pass,

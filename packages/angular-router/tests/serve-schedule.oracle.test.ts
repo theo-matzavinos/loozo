@@ -2,7 +2,7 @@
  * This oracle owns when `ng serve`'s regeneration passes start, checked on the start instants,
  * failure logs, cancellations and teardown of the serve builder run through Architect. It owns the
  * pass scheduling in `src/builders/serve.ts`: `startPass`, `passEnded`, `edited`, `schedule`,
- * `settle` and `stop`.
+ * `settle` and `stop`, and the effect of a regular stylesheet in `changed` on a queued pass.
  *
  * ```ts
  * // a pass runs from 152 to 330; page.ts is saved at 160 and again at 320
@@ -43,7 +43,8 @@
  * the harness's clock (`serve-oracle.ts`), emits each edit as a watcher event, rewrites the
  * tsconfig with a new size for a config change, writes a marked `route.generated.ts` for a marked
  * write, emits an event for `a/route.ts` for an echo, and returns each pass after the plan's
- * duration, a successful one writing `a/route.ts` with its own bytes, observing every start
+ * duration. Each success writes `a/route.ts`. A regular stylesheet can be skipped only while
+ * idle after a success. The driver observes every start
  * instant, every logged error, which passes saw the stop, the dev server's start and stop, the
  * builder's outputs, what stays open after teardown, how many passes still ran when it ended, and
  * any state serve never reached. At one instant the config check and the end of a quiet
@@ -52,7 +53,7 @@
  * Limits: real watcher delivery and native timing (`serve-echoes.test.mjs`), Architect validation,
  * locale tables and startup races (`serve.test.mjs`); a pass that fails after a stop, which the
  * driver returns successfully; a config check and a quiet period ending at the same instant, whose
- * order the contract doesn't fix, which the grammar excludes; which events count, judged by
+ * order the contract doesn't fix, which the grammar excludes; other event filtering, judged by
  * `serve-events.oracle.test.ts`; Launch's own scheduler and its lock retry, judged by Launch's
  * `serve.test.mjs`.
  */
@@ -66,8 +67,9 @@ import {
   openServe,
   Stuck,
   until,
-  workspace,
+  inWorkspace,
   type Pass,
+  type Session,
 } from "./serve-oracle.js";
 const law = "passes start at the first allowed instant";
 
@@ -81,7 +83,7 @@ const firstCheck = startup + checkEvery;
 // A later pass the plan doesn't describe takes this long and succeeds.
 const otherPass = { duration: 100, fails: false };
 
-type Kind = "edit" | "config" | "marked" | "echo" | "stop";
+type Kind = "edit" | "asset" | "config" | "marked" | "echo" | "stop";
 
 interface Action {
   at: number;
@@ -161,6 +163,9 @@ function model(plan: Plan): Expected {
   let latestAccepted = -Infinity;
   // Whether the latest completed pass wrote route.ts and no pass runs: an event for it is an echo.
   let wrote = false;
+  // A signal during a pass can finish its quiet period while the generator is busy.
+  // Until the owed pass starts, even a stylesheet edit counts as another signal.
+  let rerunDue = false;
   // Whether a config input changed after the latest baseline, which each pass's refresh and each
   // check take.
   let configChanged = false;
@@ -193,6 +198,7 @@ function model(plan: Plan): Expected {
     expected.starts.push(at);
     running = { index, end: at + outcome(plan, index).duration, signals: [] };
     wrote = false;
+    rerunDue = false;
     uncovered = [];
     configChanged = false;
   }
@@ -222,12 +228,12 @@ function model(plan: Plan): Expected {
     wrote = !fails;
 
     if (uncovered.length > 0) {
-      const owedBeforeTheEnd = uncovered[0] + quiet <= at;
+      rerunDue = uncovered.some((time, index) => time + quiet <= (uncovered[index + 1] ?? at));
       const latest = latestAccepted;
 
       if (latest + quiet > at) {
         expected.notes.add(
-          owedBeforeTheEnd
+          rerunDue
             ? "a queued pass waits for a newer change still settling"
             : "a change during a pass goes quiet after it",
         );
@@ -279,6 +285,20 @@ function model(plan: Plan): Expected {
   function act(action: Action): void {
     if (action.kind === "edit") {
       signal(action.at);
+
+      return;
+    }
+
+    if (action.kind === "asset") {
+      if (running !== undefined || rerunDue || !wrote) {
+        if (rerunDue && !stopped) {
+          expected.notes.add("a stylesheet edit while a queued pass waits");
+        }
+
+        signal(action.at);
+      } else if (!stopped && uncovered.length > 0) {
+        expected.notes.add("a stylesheet edit while only an idle burst settles");
+      }
 
       return;
     }
@@ -449,6 +469,7 @@ const arbitrary: fc.Arbitrary<ScheduleHistory> = fc.record({
         { arbitrary: fc.constant<Kind>("marked"), weight: 2 },
         { arbitrary: fc.constant<Kind>("echo"), weight: 2 },
         { arbitrary: fc.constant<Kind>("stop"), weight: 1 },
+        { arbitrary: fc.constant<Kind>("asset"), weight: 1 },
       ),
     }),
     { maxLength: 8 },
@@ -479,9 +500,25 @@ const marker = "// @loozo/angular-router routegen: owned route.generated.ts";
  * next end of a running pass and the next action, in that order at one instant, and serve is
  * stopped at the horizon unless the plan stopped it.
  */
-async function drive(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
-  const root = await workspace();
-  const session = await openServe(root, { start: startup });
+async function drive(
+  root: string,
+  plan: Plan,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  let session: Session;
+
+  try {
+    session = await openServe(root, { start: startup });
+  } catch (error) {
+    if (!(error instanceof Stuck)) {
+      throw error;
+    }
+
+    observe("stuck", error.state);
+
+    return;
+  }
+
   const { clock, scenario } = session;
   const page = resolve(root, "src/routes/page.ts");
   // Every successful pass writes this definition, with its own bytes.
@@ -615,6 +652,11 @@ async function drive(plan: Plan, observe: (checkpoint: string, value: unknown) =
 
         if (kind === "edit") {
           session.watcher().emit("all", "change", page);
+        } else if (kind === "asset") {
+          const sheet = resolve(root, "src/routes/page.css");
+
+          writeFileSync(sheet, "body {}");
+          session.watcher().emit("all", "change", sheet);
         } else if (kind === "config") {
           // A new size, so the config check's signature differs whatever the clock's resolution.
           configWrites++;
@@ -666,9 +708,8 @@ async function drive(plan: Plan, observe: (checkpoint: string, value: unknown) =
     }
 
     observe("stuck", error.state);
-    void session.stop();
   } finally {
-    closeServe(session);
+    await closeServe(session);
   }
 }
 
@@ -772,12 +813,13 @@ oracleProperty({
     authority:
       "SPEC §13 items 2–9; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: one follow-up starts when the current pass has finished and the latest accepted change has been quiet for 150 ms, whichever is later, with no fresh wait once the generator is free.",
     limits:
-      "Real watcher delivery and native timing (serve-echoes.test.mjs); Architect validation, locale tables and startup races (serve.test.mjs); a pass failing after a stop, which the driver returns successfully; a config check and a quiet period ending at one instant, which the grammar excludes; which events count (serve-events.oracle.test.ts); Launch's own scheduler and lock retry (Launch serve.test.mjs).",
+      "Real watcher delivery and native timing (serve-echoes.test.mjs); Architect validation, locale tables and startup races (serve.test.mjs); a pass failing after a stop, which the driver returns successfully; a config check and a quiet period ending at one instant, which the grammar excludes; other event filtering (serve-events.oracle.test.ts); Launch's own scheduler and lock retry (Launch serve.test.mjs).",
   },
   owns: [
     "src/builders/serve.ts#startPass",
     "src/builders/serve.ts#passEnded",
     "src/builders/serve.ts#edited",
+    "src/builders/serve.ts#changed",
     "src/builders/serve.ts#schedule",
     "src/builders/serve.ts#settle",
     "src/builders/serve.ts#stop",
@@ -798,6 +840,9 @@ oracleProperty({
       "a pass reads a config change before the check sees it",
       "a marked write while a pass runs or is owed",
       "a later pass fails with a change queued behind it",
+      "a later pass fails",
+      "a stylesheet edit while a queued pass waits",
+      "a stylesheet edit while only an idle burst settles",
       "the initial pass fails",
       "an edit during the initial pass",
       "an edit before the watcher is ready",
@@ -807,7 +852,6 @@ oracleProperty({
       "an echo alone",
       "an event for route.ts with no write on record",
     ],
-    measured: ["a later pass fails"],
     constructed: [
       {
         name: "a newer save while a queued pass waits",
@@ -866,6 +910,35 @@ oracleProperty({
         name: "a marked write while a pass is queued",
         enters: ["a marked write while a pass runs or is owed"],
         build: (): ScheduleHistory => queued(178, { at: 320, kind: "marked" }),
+      },
+      {
+        name: "a failed pass with a rerun already due and no newer save",
+        enters: ["a later pass fails with a change queued behind it"],
+        build: (): ScheduleHistory => ({
+          ...queued(178),
+          later: [{ duration: 178, fails: true }],
+        }),
+      },
+      {
+        name: "a stylesheet edit after recovery is inert again",
+        enters: ["a later pass fails"],
+        build: (): ScheduleHistory =>
+          history({
+            later: [{ duration: 50, fails: true }],
+            actions: [...edits(2, 220), { at: 500, kind: "asset" }],
+          }),
+      },
+      {
+        name: "a stylesheet edit moves a waiting rerun",
+        enters: ["a stylesheet edit while a queued pass waits"],
+        build: (): ScheduleHistory => queued(178, ...edits(320), { at: 400, kind: "asset" }),
+      },
+      {
+        name: "a stylesheet edit leaves an idle burst alone",
+        enters: ["a stylesheet edit while only an idle burst settles"],
+        // The extra save at 270 interrupts the delay for the edit at 160. Nothing went
+        // quiet before this pass ended, so the stylesheet leaves the deadline at 470.
+        build: (): ScheduleHistory => queued(178, ...edits(270, 320), { at: 400, kind: "asset" }),
       },
       {
         name: "a failed pass with a newer save queued behind it",
@@ -934,7 +1007,7 @@ oracleProperty({
   resolve: resolveHistory,
   model,
   reached: (_plan, _trace, expected) => expected.notes,
-  driver: drive,
+  driver: inWorkspace(drive),
   check,
   calibrations: [
     {
@@ -970,8 +1043,14 @@ oracleProperty({
     {
       name: "a failed pass that drops the pass queued behind it",
       law,
-      history: { constructed: "a failed pass with a newer save queued behind it" },
+      history: { constructed: "a failed pass with a rerun already due and no newer save" },
       corrupt: (trace) => replace(trace, "starts", [0, 152]),
+    },
+    {
+      name: "a stylesheet edit ignored while a rerun waits",
+      law,
+      history: { constructed: "a stylesheet edit moves a waiting rerun" },
+      corrupt: (trace) => replace(trace, "starts", [0, 152, 470]),
     },
     {
       name: "a failed pass whose error is lost",
