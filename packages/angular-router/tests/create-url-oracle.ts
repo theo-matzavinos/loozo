@@ -996,7 +996,7 @@ export const misuseDraw = fc.record({
   // Where the misuse goes: the URL options, the params or the search record, or a position.
   pick: fc.nat(2),
   // Which wrong value it uses, from the misuse's own list.
-  variant: fc.nat(8),
+  variant: fc.nat(9),
   // Where an application codec's output or failure lands (see `applicationSites`). For a misuse
   // checked before any stringifier, an odd site makes the counted codecs throw if they run.
   // Site 2 isolates missing or malformed options and supplies every key for callable params.
@@ -1116,6 +1116,7 @@ export const malformedRecords = [
   ["bigint", 1n],
   ["false", false],
   ["keyless function", keylessCallable],
+  ["empty string", ""],
 ] as const;
 
 // Where createUrl meets ill-formed Unicode it has to write. A declared key with a lone surrogate

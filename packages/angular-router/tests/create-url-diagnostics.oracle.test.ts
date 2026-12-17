@@ -21,7 +21,8 @@
  * needs its noun ("needs at least one path segment"). A denial ("doesn't need a segment"),
  * an already sufficient group or a demand for an empty one contradicts the reason.
  * For params, an explicit restriction and a refusal of other fields say the same thing.
- * A nearby negation ("does not take only its params") reverses the restriction.
+ * A nearby negation ("does not take only its params") reverses the restriction. It stops
+ * at a conjunction so refusing search can precede a separate restriction on params.
  *
  * Limits: facts, not sentences. A new way to state a reason, or an opposite outside the forms,
  * may need a form added to the vocabulary; a form that reads a correct sentence as an opposite
@@ -80,6 +81,24 @@ function expectedFacts(plan: MisusePlan): Facts {
 const pathNoun = String.raw`(?:(?:path )?segments?\b|path(?=$|[.,:;!?]| (?:and|but|for|in) ))`;
 const pathQuantity = String.raw`(?:an?|(?:at least )?(?:one|1)(?: or more)?) (?:non[- ]?empty )?${pathNoun}`;
 
+// Both requests and permissions can name the same forbidden result.
+const emptyGroup = String.raw`(?<!\bnon[- ])\bempty (?:outlet )?group\b`;
+const emptyResult = String.raw`(?:(?:an? )?${emptyGroup}|(?:no|zero) ${pathNoun})`;
+
+// Use each restriction for both readings. A negation can govern it through a
+// verb and its object, as in "doesn't restrict the caller to only its params".
+const paramsOnly = [
+  /\bparams?[- ](?:only|alone)\b/i,
+  /\b(?:only|just|nothing but) (?:its |the |their )?(?:path )?params\b/i,
+  /\bparams (?:and (?:nothing else|no other option)|but neither search nor (?:a )?fragment)\b/i,
+  /\blimited to (?:its |the |their )?(?:path )?params\b/i,
+];
+const negation = String.raw`(?:\bnot|n't|\bcannot|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:(?!(?:and|but|or)\b)\w+\s+){0,4}?`;
+
+// Both orders of a list can grant another field alongside params.
+const join = String.raw`(?:, |,? (?:and|or|with|plus|as well as|besides) )`;
+const extraField = String.raw`(?:search|fragments?)\b`;
+
 /**
  * A test-local reading of each reason, as phrase forms that carry the words deciding what they
  * say. A message states the reason when one of its forms is there and none of its opposites. The
@@ -98,7 +117,7 @@ const reasons: Record<Facts["reason"], { states: RegExp[]; opposites: RegExp[] }
       // The state that breaks the rule.
       /\b(?:is|are) empty\b/i,
       new RegExp(String.raw`\b(?:no|zero|too few) ${pathNoun}`, "i"),
-      /(?<!\bnon[- ])\bempty (?:outlet )?group\b/i,
+      new RegExp(emptyGroup, "i"),
       /\b(?:doesn't|does not|don't|do not) have (?:enough|any|a|at least (?:one|1)|one or more) (?:path )?segments?\b/i,
     ],
     opposites: [
@@ -112,37 +131,38 @@ const reasons: Record<Facts["reason"], { states: RegExp[]; opposites: RegExp[] }
         "i",
       ),
       new RegExp(
-        String.raw`\b(?:needs?|requires?|expects?|allows?|may have) (?:no|zero) ${pathNoun}`,
+        String.raw`\b(?:needs?|requires?|expects?|(?:must|should|needs? to|has to|have to) (?:have|contain)) ${emptyResult}`,
         "i",
       ),
-      /\b(?:needs?|requires?|expects?|allows?|(?:must|should|may|has to) (?:have|contain)) (?:an? )?empty (?:outlet )?group\b/i,
+      // Refusing an empty group states the rule. Granting it, in either voice, reverses it.
+      new RegExp(
+        String.raw`(?<!(?:\bnot|n't|\bnever|\bcannot|\bno longer) )\b(?:allows?|accepts?|(?:can|may) (?:have|contain)) ${emptyResult}`,
+        "i",
+      ),
+      new RegExp(
+        String.raw`\b${emptyResult} (?:is|are) (?:required|needed|allowed|accepted)\b`,
+        "i",
+      ),
       /\bempty,? (?:which )?is allowed\b/i,
       /\b(?:must|should|needs? to|has to|have to) (?:be|stay|remain) empty\b/i,
-      new RegExp(
-        String.raw`\b(?:must|should|needs? to|has to|have to) (?:have|contain) (?:no|zero) ${pathNoun}`,
-        "i",
-      ),
       /\btoo many\b/i,
     ],
   },
   "params only": {
-    states: [
-      /\bparams?[- ](?:only|alone)\b/i,
-      /\b(?:only|just|nothing but) (?:its |the |their )?(?:path )?params\b/i,
-      /\bparams (?:and (?:nothing else|no other option)|but neither search nor (?:a )?fragment)\b/i,
-      /\blimited to (?:its |the |their )?(?:path )?params\b/i,
-    ],
+    states: paramsOnly,
     opposites: [
-      // A qualifier changes which params are allowed. A list can grant an extra
-      // field on either side of the restriction.
       /\bsearch params?[- ](?:only|alone)\b/i,
-      /(?<!\bnot )\bparams(?:[- ](?:only|alone))?(?:,| and| or| with| plus| as well as) (?:(?:a|the|its|their) )?(?:search|fragment)\b/i,
-      /\b(?:search|fragment) (?:and|or|plus) (?:its |the |their )?(?:path )?params?[- ](?:only|alone)\b/i,
-      /\b(?:search|fragment) (?:is|are) allowed\b/i,
+      new RegExp(
+        String.raw`(?<!\bnot )\bparams(?:[- ](?:only|alone))?${join}(?:(?:a|the|its|their) )?${extraField}`,
+        "i",
+      ),
+      new RegExp(
+        String.raw`\b${extraField}${join}(?:its |the |their )?(?:path )?params?[- ](?:only|alone)\b`,
+        "i",
+      ),
+      new RegExp(String.raw`\b${extraField} (?:is|are) allowed\b`, "i"),
       /\b(?:rejects?|seldom (?:takes?|accepts?)) (?:only )?(?:its |the |their )?(?:path )?params\b/i,
-      // A negation can govern the restriction through a verb and its object,
-      // as in "doesn't restrict the caller to only its params".
-      /(?:\bnot|n't|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:\w+\s+){0,4}?(?:params?[- ](?:only|alone)|(?:only|just|nothing but) (?:its |the |their )?(?:path )?params|params and nothing else)\b/i,
+      ...paramsOnly.map((form) => new RegExp(negation + form.source, form.flags)),
       /\b(?:more than|other than|besides) (?:its |the |their )?(?:path )?params\b/i,
       /(?:\bnot|n't|\bnever) (?:takes?|accepts?) (?:its |the |their )?(?:path )?params\b/i,
     ],
@@ -275,7 +295,7 @@ oracleProperty({
     authority:
       "Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the oracles check which outlet and target produced an empty group and which outlet takes params only; wording may change, and the public error types stay as they are.",
     limits:
-      "The whole target, the outlet outside the target, then a reason in the remaining text. The outlet and reason must use separate occurrences even if they share a word. An empty group needs a path or segment, prohibits emptiness or reports a shortage. Denying a need for a different field is allowed. Denials, sufficient groups and demands for an empty group contradict it. A params restriction can also refuse other options. Granting search or a fragment, denying params or negating the restriction within four words contradicts it. The phrase lists bound both readings. A new expression or opposite may need a form added or narrowed. Search-key errors belong to search-keys.oracle.test.ts. Other messages are illustrative.",
+      "The whole target, the outlet outside the target, then a reason in the remaining text. The outlet and reason must use separate occurrences even if they share a word. An empty group needs a path or segment, prohibits emptiness or reports a shortage. Denying a need for a different field is allowed. Denials, sufficient groups and demands for an empty group contradict it. A params restriction can also refuse other options. Granting search or a fragment, denying params or negating the restriction within four words of the same clause contradicts it. The phrase lists bound both readings. A new expression or opposite may need a form added or narrowed. Search-key errors belong to search-keys.oracle.test.ts. Other messages are illustrative.",
   },
   owns: ["_core/src/url.ts#createUrl"],
   histories: {
@@ -569,14 +589,22 @@ oracleProperty({
       corrupt: (trace, plan) =>
         rewriteMessage(trace, () => `Outlet ${plan.child.outlet} takes only params and a fragment`),
     },
-    {
-      name: "an empty group required instead of forbidden",
+    ...[
+      "needs an empty group",
+      "accepts an empty group",
+      "says an empty group is required",
+      "says no path segment is required",
+    ].map((reason) => ({
+      name: `an outlet that ${reason}`,
       law: "diagnostic facts",
       history: { constructed: "an empty group of a destination at the root" },
-      corrupt: (trace, plan) =>
-        rewriteMessage(trace, () => `Outlet ${plan.child.outlet} needs an empty group: ${plan.id}`),
-    },
+      corrupt: (trace: ReadonlyArray<Observation>, plan: MisusePlan) =>
+        rewriteMessage(trace, () => `Outlet ${plan.child.outlet} ${reason}: ${plan.id}`),
+    })),
     ...[
+      "is not limited to its path params",
+      "takes params only, and search",
+      "takes a fragment with params only",
       "takes search params only",
       "takes a fragment and params only",
       "takes only its params and its search",
