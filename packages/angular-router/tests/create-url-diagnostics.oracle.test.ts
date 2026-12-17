@@ -75,6 +75,11 @@ function expectedFacts(plan: MisusePlan): Facts {
   };
 }
 
+// Bind both a request and its denial to the same noun. A message may require a
+// segment and correctly deny any need for a fragment.
+const pathNoun = String.raw`(?:(?:path )?segments?\b|path(?=$|[.,:;!?]| (?:and|but|for|in) ))`;
+const pathQuantity = String.raw`(?:an?|(?:at least )?(?:one|1)(?: or more)?) (?:non[- ]?empty )?${pathNoun}`;
+
 /**
  * A test-local reading of each reason, as phrase forms that carry the words deciding what they
  * say. A message states the reason when one of its forms is there and none of its opposites. The
@@ -85,24 +90,38 @@ const reasons: Record<Facts["reason"], { states: RegExp[]; opposites: RegExp[] }
   "empty group": {
     states: [
       // A quantity alone could require something unrelated, such as a fragment.
-      /\b(?:needs?|requires?|(?:must|should|has to) (?:have|contain)|is missing) (?:a|an|at least (?:one|1)|one or more) (?:non[- ]?empty )?(?:(?:path )?segments?\b|path(?=$|[.,:;!?]| for | in ))/i,
+      new RegExp(
+        String.raw`\b(?:needs?|requires?|(?:must|should|has to) (?:have|contain)|is missing|lacks|has fewer than) ${pathQuantity}`,
+        "i",
+      ),
       /\b(?:must not|mustn't|cannot|can't|can not|may not) (?:be|stay|remain) empty\b/i,
       // The state that breaks the rule.
       /\b(?:is|are) empty\b/i,
-      /\b(?:no|zero|too few) (?:(?:path )?segments?\b|path(?=$|[.,:;!?]| for | in ))/i,
+      new RegExp(String.raw`\b(?:no|zero|too few) ${pathNoun}`, "i"),
       /(?<!\bnon[- ])\bempty (?:outlet )?group\b/i,
       /\b(?:doesn't|does not|don't|do not) have (?:enough|any|a|at least (?:one|1)|one or more) (?:path )?segments?\b/i,
     ],
     opposites: [
       // A sufficient or non-empty group.
       /(?<!\b(?:doesn't|does not|don't|do not|must|should|to) )\b(?:has|have) (?:enough|at least (?:one|1)|one or more|too many|more than)\b/i,
-      /\b(?:isn't|aren't|is not|are not|is never|are never|is no longer|are no longer) (?:an? )?empty\b/i,
+      /\b(?:isn't|aren't|is not|are not|is never|are never|is no longer|are no longer) (?:an? )?empty\b(?! is required\b)/i,
       /\b(?:has|contains|is|are) (?:an? )?non[- ]?empty\b/i,
       // Denying the requirement, or requiring the opposite.
-      /(?:\bnot|n't|\bnever|\bno longer) (?:needs?|requires?)\b/i,
-      /\b(?:needs?|requires?) (?:no|zero)\b/i,
+      new RegExp(
+        String.raw`(?:\bnot|n't|\bnever|\bno longer|\bhardly|\bseldom) (?:needs?|requires?) (?:${pathQuantity}|(?:any )?${pathNoun})`,
+        "i",
+      ),
+      new RegExp(
+        String.raw`\b(?:needs?|requires?|expects?|allows?|may have) (?:no|zero) ${pathNoun}`,
+        "i",
+      ),
+      /\b(?:needs?|requires?|expects?|allows?|(?:must|should|may|has to) (?:have|contain)) (?:an? )?empty (?:outlet )?group\b/i,
+      /\bempty,? (?:which )?is allowed\b/i,
       /\b(?:must|should|needs? to|has to|have to) (?:be|stay|remain) empty\b/i,
-      /\b(?:must|should|needs? to|has to|have to) (?:have|contain) (?:no|zero)\b/i,
+      new RegExp(
+        String.raw`\b(?:must|should|needs? to|has to|have to) (?:have|contain) (?:no|zero) ${pathNoun}`,
+        "i",
+      ),
       /\btoo many\b/i,
     ],
   },
@@ -110,11 +129,17 @@ const reasons: Record<Facts["reason"], { states: RegExp[]; opposites: RegExp[] }
     states: [
       /\bparams?[- ](?:only|alone)\b/i,
       /\b(?:only|just|nothing but) (?:its |the |their )?(?:path )?params\b/i,
-      /\bparams and nothing else\b/i,
+      /\bparams (?:and (?:nothing else|no other option)|but neither search nor (?:a )?fragment)\b/i,
+      /\blimited to (?:its |the |their )?(?:path )?params\b/i,
     ],
     opposites: [
-      // The same clause must not grant an extra field after saying "only".
-      /(?<!\bnot )\bparams(?:[- ](?:only|alone))?(?:,| and| or| with| plus) (?:a )?(?:search|fragment)\b/i,
+      // A qualifier changes which params are allowed. A list can grant an extra
+      // field on either side of the restriction.
+      /\bsearch params?[- ](?:only|alone)\b/i,
+      /(?<!\bnot )\bparams(?:[- ](?:only|alone))?(?:,| and| or| with| plus| as well as) (?:(?:a|the|its|their) )?(?:search|fragment)\b/i,
+      /\b(?:search|fragment) (?:and|or|plus) (?:its |the |their )?(?:path )?params?[- ](?:only|alone)\b/i,
+      /\b(?:search|fragment) (?:is|are) allowed\b/i,
+      /\b(?:rejects?|seldom (?:takes?|accepts?)) (?:only )?(?:its |the |their )?(?:path )?params\b/i,
       // A negation can govern the restriction through a verb and its object,
       // as in "doesn't restrict the caller to only its params".
       /(?:\bnot|n't|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:\w+\s+){0,4}?(?:params?[- ](?:only|alone)|(?:only|just|nothing but) (?:its |the |their )?(?:path )?params|params and nothing else)\b/i,
@@ -162,13 +187,35 @@ function factsFound(message: string, facts: Facts): Record<string, boolean> {
 
   const name = facts.outlet.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 
-  found.outlet = new RegExp(`(^|[^A-Za-z0-9_-])${name}($|[^A-Za-z0-9_-])`).test(rest);
-  rest = rest.split(facts.outlet).join(" ");
+  // One occurrence can identify the outlet or state the reason, never both.
+  // Either may come first, as in "params only for outlet params".
+  const outlet = new RegExp(`(?<![A-Za-z0-9_-])${name}(?![A-Za-z0-9_-])`, "g");
+  const matches = [...rest.matchAll(outlet)];
+  // Prefer an explicitly named outlet. Otherwise masking a different "params"
+  // could hide a contradiction such as "accepts more than params".
+  const labelled = matches.find(({ index }) => /\boutlet\s+["']?$/i.test(rest.slice(0, index)));
 
+  function hasSeparateReason({ index }: RegExpExecArray): boolean {
+    const otherWords = rest.slice(0, index) + " " + rest.slice(index + facts.outlet.length);
+
+    return statesReason(otherWords, facts.reason);
+  }
+
+  found.outlet = matches.length > 0;
+  found.reason = labelled ? hasSeparateReason(labelled) : matches.some(hasSeparateReason);
+
+  return found;
+}
+
+function statesReason(rest: string, kind: Facts["reason"]): boolean {
   // Denying permission for other fields restates the params-only rule. Read that
   // clause as a whole before checking for permission to take something else.
-  if (facts.reason === "params only") {
+  if (kind === "params only") {
     rest = rest
+      .replace(
+        /\b(?:search|fragment)(?: and (?:search|fragment))? (?:is|are) (?:refused|forbidden|not allowed)\b/gi,
+        " ",
+      )
       .replace(/\bonly (takes|accepts)\b/gi, "$1 only")
       .replace(/\b(?:no more than|nothing other than)\b/gi, "only")
       .replace(
@@ -177,13 +224,12 @@ function factsFound(message: string, facts: Facts): Record<string, boolean> {
       );
   }
 
-  const reason = reasons[facts.reason];
+  const reason = reasons[kind];
 
-  found.reason =
+  return (
     reason.states.some((form) => form.test(rest)) &&
-    !reason.opposites.some((form) => form.test(rest));
-
-  return found;
+    !reason.opposites.some((form) => form.test(rest))
+  );
 }
 
 function factStates(plan: MisusePlan): string[] {
@@ -191,6 +237,14 @@ function factStates(plan: MisusePlan): string[] {
 
   if (plan.form !== undefined) {
     states.push(plan.form);
+  }
+
+  if (plan.misuse === "empty outlet group" && plan.child.outlet === "needs") {
+    states.push("outlet named needs in an empty group");
+  }
+
+  if (plan.misuse !== "empty outlet group" && plan.child.outlet === "params") {
+    states.push("outlet named params with a forbidden field");
   }
 
   if (plan.id.split("/").includes(plan.child.outlet!)) {
@@ -221,7 +275,7 @@ oracleProperty({
     authority:
       "Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the oracles check which outlet and target produced an empty group and which outlet takes params only; wording may change, and the public error types stay as they are.",
     limits:
-      "The whole target, the outlet outside the target, then a reason in the remaining text. An empty group needs a path or segment, prohibits emptiness or reports a shortage. Denials, sufficient groups and demands for an empty group contradict it. A params restriction can also refuse other options. Granting search or a fragment, denying params or negating the restriction within four words contradicts it. The phrase lists bound both readings. A new expression or opposite may need a form added or narrowed. Search-key errors belong to search-keys.oracle.test.ts. Other messages are illustrative.",
+      "The whole target, the outlet outside the target, then a reason in the remaining text. The outlet and reason must use separate occurrences even if they share a word. An empty group needs a path or segment, prohibits emptiness or reports a shortage. Denying a need for a different field is allowed. Denials, sufficient groups and demands for an empty group contradict it. A params restriction can also refuse other options. Granting search or a fragment, denying params or negating the restriction within four words contradicts it. The phrase lists bound both readings. A new expression or opposite may need a form added or narrowed. Search-key errors belong to search-keys.oracle.test.ts. Other messages are illustrative.",
   },
   owns: ["_core/src/url.ts#createUrl"],
   histories: {
@@ -234,6 +288,8 @@ oracleProperty({
       "route target",
       "copy target",
       "id names the outlet",
+      "outlet named needs in an empty group",
+      "outlet named params with a forbidden field",
       "root branch",
       "branch below an anchor",
       ...outletForms,
@@ -284,6 +340,24 @@ oracleProperty({
           ...h,
           misuse: "empty outlet group",
           base: { ...h.base, target: "copy", parent: anchorDecl },
+        }),
+      },
+      {
+        name: "a fragment in the params outlet",
+        enters: ["fragment in an outlet", "outlet named params with a forbidden field"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "fragment in an outlet",
+          base: { ...h.base, outletName: "params" },
+        }),
+      },
+      {
+        name: "an empty group in the needs outlet",
+        enters: ["empty outlet group", "outlet named needs in an empty group"],
+        build: (h: FactHistory): FactHistory => ({
+          ...h,
+          misuse: "empty outlet group",
+          base: { ...h.base, outletName: "needs" },
         }),
       },
       {
@@ -376,6 +450,24 @@ oracleProperty({
             .map((part) => part.replaceAll(plan.child.outlet!, ""))
             .join(plan.id),
         ),
+    },
+    {
+      name: "the params outlet named only by the params rule",
+      law: "diagnostic facts",
+      history: { constructed: "a fragment in the params outlet" },
+      corrupt: (trace) =>
+        rewriteMessage(trace, () => "A destination in an outlet takes params only"),
+    },
+    {
+      name: "the needs outlet named only by the path requirement",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group in the needs outlet" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, () => {
+          const target = expectedFacts(plan).target;
+
+          return `A destination in an outlet needs at least one path segment: ${target}`;
+        }),
     },
     {
       name: "a generic outlet error",
@@ -477,6 +569,24 @@ oracleProperty({
       corrupt: (trace, plan) =>
         rewriteMessage(trace, () => `Outlet ${plan.child.outlet} takes only params and a fragment`),
     },
+    {
+      name: "an empty group required instead of forbidden",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a destination at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, () => `Outlet ${plan.child.outlet} needs an empty group: ${plan.id}`),
+    },
+    ...[
+      "takes search params only",
+      "takes a fragment and params only",
+      "takes only its params and its search",
+    ].map((reason) => ({
+      name: `an outlet that ${reason}`,
+      law: "diagnostic facts",
+      history: { constructed: "a fragment alone in an outlet at the root" },
+      corrupt: (trace: ReadonlyArray<Observation>, plan: MisusePlan) =>
+        rewriteMessage(trace, () => `Outlet ${plan.child.outlet} ${reason}`),
+    })),
     // The same reversals in words the forms must read in context: a requirement already met, a
     // negated state, a requirement of the opposite, and a negation before a determiner.
     {

@@ -163,7 +163,8 @@ const declDraw = fc.record(declFields);
 
 // Generated ids are source paths. Some name an outlet the grammar draws, so an error that names
 // the outlet only inside the id can't pass for one that names the outlet.
-const outletNames = ["detail", "chat", "side_panel"] as const;
+// Some valid outlet names also occur in the reason for rejecting a URL.
+const outletNames = ["detail", "chat", "side_panel", "params", "needs"] as const;
 
 const destinationIds = [
   "src/routes/gallery/index/route.ts",
@@ -747,7 +748,12 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
   application.thrown = [];
 
   try {
-    url = createUrl(target as never, (plan.passed ? plan.passed.value : plan.values) as never);
+    const options = plan.passed ? plan.passed.value : plan.values;
+    // Calling with one argument and passing an explicit undefined are distinct JS calls.
+    url =
+      options === omittedOptions
+        ? Reflect.apply(createUrl, undefined, [target])
+        : createUrl(target as never, options as never);
   } catch (error) {
     observe("createUrl", caught(error));
     observe("calls", application.calls);
@@ -993,7 +999,7 @@ export const misuseDraw = fc.record({
   variant: fc.nat(8),
   // Where an application codec's output or failure lands (see `applicationSites`). For a misuse
   // checked before any stringifier, an odd site makes the counted codecs throw if they run.
-  // For malformed records, site 2 also removes the risk of a second, missing-value error.
+  // Site 2 isolates missing or malformed options and supplies every key for callable params.
   site: fc.nat(3),
 });
 
@@ -1097,18 +1103,20 @@ function callableRecord(fields: Record<string, unknown>) {
 
 const keylessCallable = callableRecord({});
 
-// Values that aren't an own record, for each of the three records.
-const malformedRecords: readonly unknown[] = [
-  [],
-  "text",
-  7,
-  null,
-  true,
-  () => ({}),
-  1n,
-  false,
-  keylessCallable,
-];
+export const omittedOptions = Symbol("omitted options");
+
+// Draw each value at any record site. The labels also name the constructed histories.
+export const malformedRecords = [
+  ["array", []],
+  ["string", "text"],
+  ["number", 7],
+  ["null", null],
+  ["true", true],
+  ["function", () => ({})],
+  ["bigint", 1n],
+  ["false", false],
+  ["keyless function", keylessCallable],
+] as const;
 
 // Where createUrl meets ill-formed Unicode it has to write. A declared key with a lone surrogate
 // is accepted; only writing it fails, so its omitted and empty-list neighbors don't.
@@ -1436,37 +1444,40 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
 
       return { ...plan, values: { ...plan.values, query: {} }, at: [] };
     }
-    case "missing record": {
-      // No options record, or no params record on a route with params.
-      const plan = resolve(counted);
-      const at = history.pick === 0 ? [] : ["counted search beside the params record"];
-
-      if (history.pick === 0) {
-        return { ...plan, passed: { value: undefined }, at };
-      }
-
-      const { params: _params, ...values } = plan.values;
-
-      return {
-        ...plan,
-        values: history.pick === 1 ? values : { ...values, params: undefined },
-        at,
-      };
-    }
+    case "missing record":
     case "malformed record": {
-      // Draw the value independently of which record it replaces.
-      const value = variantOf(malformedRecords, history.variant);
-      const at = recordSite(history);
-
-      // A missing path value would throw the same TypeError even if createUrl accepted
-      // the record. Give options a route that needs nothing and callable params every key.
-      if (history.site === 2 && history.pick === 0) {
+      if (history.pick === 0) {
+        const value =
+          misuse === "malformed record"
+            ? variantOf(malformedRecords, history.variant)[1]
+            : history.variant % 2 === 0
+              ? undefined
+              : omittedOptions;
+        // A missing path value would throw the same TypeError even if the options check
+        // were removed. Site 2 has no required fields, so {} would always succeed.
         const segments = primary.child.segments.filter((segment) => segment.kind === "static");
-        const plan = resolve({ ...primary, parent: null, child: { ...plainDecl, segments } });
+        const plan = resolve(
+          history.site === 2
+            ? { ...primary, parent: null, child: { ...plainDecl, segments } }
+            : counted,
+        );
 
-        return { ...plan, passed: { value }, at };
+        return { ...plan, passed: { value }, at: [] };
       }
 
+      if (misuse === "missing record") {
+        const plan = resolve(counted);
+        const { params: _params, ...values } = plan.values;
+
+        return {
+          ...plan,
+          values: history.pick === 1 ? values : { ...values, params: undefined },
+          at: ["counted search beside the params record"],
+        };
+      }
+
+      const value = variantOf(malformedRecords, history.variant)[1];
+      const at = recordSite(history);
       const plan = resolve(counted);
 
       if (history.site === 2 && history.pick === 1 && value === keylessCallable) {

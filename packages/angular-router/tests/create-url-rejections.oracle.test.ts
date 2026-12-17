@@ -24,9 +24,10 @@
  * stringifier's own throw by `Object.is`, and how many application stringifiers ran. Constructed
  * histories add each misuse, a stringifier that throws if it runs before each array-shape and
  * record check, each thrown kind at each codec position, each wrong fragment kind, non-string
- * output and ill-formed Unicode at each position. To isolate record checks, a route with no
- * params gets a number or a keyless function as options. Functions also stand in for params
- * with all required keys and for search with none. Accepting any of them would write a URL.
+ * output and ill-formed Unicode at each position. A route with no required fields gets each
+ * malformed options value, an explicit undefined and no second argument. A route declaring
+ * search gets each malformed search value with valid params. Treating the bad record as {}
+ * would write a URL. A callable used as params supplies every required path value.
  *
  * Limits: which error a call with two misuses throws. The message, beyond the facts
  * `create-url-diagnostics` judges. Call counts for output checks, ill-formed Unicode and the
@@ -44,11 +45,14 @@ import {
   driver,
   fragmentKinds,
   illFormedSites,
+  malformedRecords,
   type Misuse,
   misuseDraw,
   type MisuseHistory,
   type MisusePlan,
   misuses,
+  omittedOptions,
+  plainDecl,
   resolveMisuse,
   scriptedValue,
   throwables,
@@ -117,27 +121,34 @@ function observedRejection(
   return observed as Rejection;
 }
 
+const missingOptions = ["explicit undefined options", "omitted options"] as const;
+const recordCases = malformedRecords.flatMap(([label, value], variant) => [
+  { name: `${label} as options without path params`, value, variant, pick: 0 },
+  { name: `${label} as search`, value, variant, pick: 2 },
+]);
+
 function rejectionStates(plan: MisusePlan): string[] {
   const states: string[] = [plan.misuse, ...plan.at];
 
+  const { params, search } = plan.values;
+
+  if (plan.misuse === "missing record" && plan.passed && params === undefined) {
+    if (plan.passed.value === undefined) {
+      states.push(missingOptions[0]);
+    } else if (plan.passed.value === omittedOptions) {
+      states.push(missingOptions[1]);
+    }
+  }
+
   if (plan.misuse === "malformed record") {
-    const options = plan.passed?.value;
-    const { params, search } = plan.values;
-
-    if (Array.isArray(options)) {
-      states.push("array as URL options");
-    }
-
-    if (params === undefined && typeof options === "number") {
-      states.push("numeric options without path params");
-    }
-
-    if (
-      params === undefined &&
-      typeof options === "function" &&
-      Reflect.ownKeys(options).length === 0
-    ) {
-      states.push("callable options without path params");
+    for (const { name, value, pick } of recordCases) {
+      if (
+        pick === 0
+          ? params === undefined && Object.is(plan.passed?.value, value)
+          : Object.is(search, value)
+      ) {
+        states.push(name);
+      }
     }
 
     if (typeof params === "function") {
@@ -146,10 +157,6 @@ function rejectionStates(plan: MisusePlan): string[] {
       if (required.length > 0 && required.every((key) => Object.hasOwn(params, key))) {
         states.push("callable params with every path value");
       }
-    }
-
-    if (typeof search === "function" && Reflect.ownKeys(search).length === 0) {
-      states.push("keyless callable record");
     }
   }
 
@@ -184,11 +191,9 @@ const variantStates = [
   ...illFormedSites.map((site) => `ill-formed ${site}`),
   "throwing codec before the check",
   "counted search beside the params record",
-  "array as URL options",
-  "numeric options without path params",
-  "callable options without path params",
+  ...missingOptions,
+  ...recordCases.map(({ name }) => name),
   "callable params with every path value",
-  "keyless callable record",
 ];
 
 oracleProperty({
@@ -293,40 +298,39 @@ oracleProperty({
           variant,
         }),
       })),
-      // An array is rejected before the prototype check, even when it has no elements.
-      {
-        name: "an empty array as URL options",
-        enters: ["malformed record", "array as URL options"],
+      ...missingOptions.map((name, variant) => ({
+        name,
+        enters: ["missing record", name],
         build: (h: MisuseHistory): MisuseHistory => ({
           ...h,
-          misuse: "malformed record",
+          misuse: "missing record",
+          site: 2,
           pick: 0,
-          variant: 0,
+          variant,
         }),
-      },
-      // These would all serialize if record validation were skipped at the chosen site.
-      ...[
-        { name: "numeric options without path params", pick: 0, variant: 2 },
-        { name: "callable options without path params", pick: 0, variant: 8 },
-        { name: "callable params with every path value", pick: 1, variant: 8 },
-      ].map(({ name, pick, variant }) => ({
+      })),
+      ...recordCases.map(({ name, pick, variant }) => ({
         name,
         enters: ["malformed record", name],
         build: (h: MisuseHistory): MisuseHistory => ({
           ...h,
+          // For a bad search record, isolate one declared key beside one counted
+          // param. The arbitrary histories also exercise full parent and child chains.
+          base: pick === 2 ? { ...h.base, parent: null, child: plainDecl } : h.base,
           misuse: "malformed record",
+          site: 2,
           pick,
           variant,
-          site: 2,
         }),
       })),
       {
-        name: "a keyless callable as the search record",
-        enters: ["malformed record", "keyless callable record"],
+        name: "callable params with every path value",
+        enters: ["malformed record", "callable params with every path value"],
         build: (h: MisuseHistory): MisuseHistory => ({
           ...h,
           misuse: "malformed record",
-          pick: 2,
+          site: 2,
+          pick: 1,
           variant: 8,
         }),
       },
