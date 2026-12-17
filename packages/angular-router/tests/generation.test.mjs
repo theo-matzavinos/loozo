@@ -1049,6 +1049,240 @@ test("output checked out with CRLF line endings stays owned and current", async 
   assert.doesNotMatch(await project.routes(), /\r/);
 });
 
+// Every relative module reference in the files, as TypeScript's Bundler resolution resolves it
+// from the importing file: workspace-relative POSIX paths, or null when it resolves to nothing.
+async function moduleReferences(root, files) {
+  const options = {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const references = [];
+
+  for (const file of files) {
+    const from = resolve(root, file);
+    const source = ts.createSourceFile(
+      from,
+      await readFile(from, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    function visit(node) {
+      let argument;
+
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        argument = node.moduleSpecifier;
+      } else if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword
+      ) {
+        argument = node.arguments[0];
+      }
+
+      if (argument && ts.isStringLiteral(argument) && argument.text.startsWith(".")) {
+        const found = ts.resolveModuleName(argument.text, from, options, ts.sys).resolvedModule;
+        let target = null;
+
+        if (found) {
+          target = relative(root, resolve(found.resolvedFileName)).split(sep).join("/");
+        }
+
+        references.push({ file, specifier: argument.text, target });
+      }
+
+      ts.forEachChild(node, visit);
+    }
+
+    visit(source);
+  }
+
+  return references;
+}
+
+// The files below a directory, workspace-relative and POSIX, without node_modules.
+async function listFiles(root, directory = "") {
+  const files = [];
+
+  for (const entry of await readdir(resolve(root, directory), { withFileTypes: true })) {
+    const path = directory === "" ? entry.name : `${directory}/${entry.name}`;
+
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules") {
+        files.push(...(await listFiles(root, path)));
+      }
+    } else {
+      files.push(path);
+    }
+  }
+
+  return files.sort((a, b) => (a < b ? -1 : 1));
+}
+
+async function fileStates(root) {
+  const states = new Map();
+
+  for (const file of await listFiles(root)) {
+    const info = await stat(resolve(root, file), { bigint: true });
+
+    states.set(file, { bytes: await readFile(resolve(root, file), "utf8"), mtimeNs: info.mtimeNs });
+  }
+
+  return states;
+}
+
+for (const mode of ["filesystem", "explicit"]) {
+  test(`${mode} mode: dot-prefixed child directories resolve beside their ordinary sibling, and reruns converge`, async () => {
+    const isExplicit = mode === "explicit";
+    // TypeScript's `**` skips directories whose names start with a dot, so the application
+    // includes each one by name.
+    const tsconfig = (project) =>
+      project.write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "ESNext",
+            moduleResolution: "Bundler",
+            strict: true,
+            skipLibCheck: true,
+            experimentalDecorators: true,
+            lib: ["ES2022", "DOM"],
+            types: [],
+          },
+          include: [
+            "src/**/*.ts",
+            "src/routes/.well-known/*.ts",
+            "src/routes/.well-known/..sibling/*.ts",
+          ],
+        }),
+      );
+    const authored = async (project) => {
+      await tsconfig(project);
+
+      for (const directory of ["", ".well-known", "well-known", ".well-known/..sibling"]) {
+        await project.write(
+          `src/routes/${directory === "" ? "" : `${directory}/`}page.ts`,
+          `import { Component } from "@angular/core";\n\n@Component({ template: "${directory}" })\nexport default class Page {}\n`,
+        );
+      }
+
+      if (isExplicit) {
+        const { header } = project;
+
+        await project.write(
+          "src/routes/route.ts",
+          `${header}\nexport default defineRoute("", {});\n`,
+        );
+
+        for (const [directory, path, parent] of [
+          [".well-known", "security", "../route.js"],
+          ["well-known", "known", "../route.js"],
+          [".well-known/..sibling", "next", "../route.js"],
+        ]) {
+          await project.write(
+            `src/routes/${directory}/route.ts`,
+            `${header}import parent from "${parent}";\n\nexport default defineRoute("${path}", { parent });\n`,
+          );
+        }
+      }
+    };
+    const project = await filesystemProject(isExplicit ? { autoDefineRoutes: false } : {});
+
+    await authored(project);
+    await project.generate();
+
+    const written = (await listFiles(project.root)).filter(
+      (file) => file.endsWith(".generated.ts") || (!isExplicit && file.endsWith("/route.ts")),
+    );
+    const references = await moduleReferences(project.root, written);
+    const targets = (file) =>
+      references
+        .filter((reference) => reference.file === file)
+        .map((reference) => reference.target);
+
+    // Every reference generation wrote is relative and resolves to a file of the project.
+    assert.ok(references.length > 0);
+
+    for (const reference of references) {
+      assert.match(reference.specifier, /^\.\.?\//, `${reference.file}: ${reference.specifier}`);
+      assert.notEqual(reference.target, null, `${reference.file}: ${reference.specifier}`);
+    }
+
+    // The children tables load the dot-prefixed child and its ordinary sibling, each its own.
+    for (const target of [
+      "src/routes/.well-known/page.ts",
+      "src/routes/.well-known/destination.generated.ts",
+      "src/routes/well-known/page.ts",
+      "src/routes/well-known/destination.generated.ts",
+      "src/routes/.well-known/children.generated.ts",
+    ]) {
+      assert.ok(targets("src/routes/children.generated.ts").includes(target), target);
+    }
+
+    for (const target of [
+      "src/routes/.well-known/..sibling/page.ts",
+      "src/routes/.well-known/..sibling/destination.generated.ts",
+    ]) {
+      assert.ok(targets("src/routes/.well-known/children.generated.ts").includes(target), target);
+    }
+
+    assert.ok(
+      targets("src/routes/.well-known/..sibling/destination.generated.ts").includes(
+        "src/routes/.well-known/destination.generated.ts",
+      ),
+    );
+
+    if (!isExplicit) {
+      assert.deepEqual(targets("src/routes/.well-known/..sibling/route.ts"), [
+        "src/routes/.well-known/route.ts",
+      ]);
+    }
+
+    // The application typechecks with the generated files.
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+      resolve(project.root, "tsconfig.json"),
+      {},
+      {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (error) =>
+          assert.fail(ts.flattenDiagnosticMessageText(error.messageText, "\n")),
+      },
+    );
+    const program = ts.createProgram(parsed.fileNames, { ...parsed.options, noEmit: true });
+
+    assert.deepEqual(
+      ts
+        .getPreEmitDiagnostics(program)
+        .map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n")),
+      [],
+    );
+
+    // A warm rerun of the same inputs writes nothing, and a check passes.
+    const before = await fileStates(project.root);
+
+    await project.generate({ check: true });
+    await project.generate();
+    assert.deepEqual(await fileStates(project.root), before);
+
+    // A clean pass over the same final authored inputs writes the same files.
+    const clean = await filesystemProject(isExplicit ? { autoDefineRoutes: false } : {});
+
+    for (const [file, { bytes }] of before) {
+      if (!file.endsWith(".generated.ts")) {
+        await clean.write(file, bytes);
+      }
+    }
+
+    await clean.generate();
+
+    const cleanFiles = new Map(
+      [...(await fileStates(clean.root))].map(([file, { bytes }]) => [file, bytes]),
+    );
+
+    assert.deepEqual(cleanFiles, new Map([...before].map(([file, { bytes }]) => [file, bytes])));
+  });
+}
+
 test("route type bindings follow paths, so adding or removing a route changes only its own lines", async () => {
   const project = await filesystemProject();
   // The per-route imports and RouteTypes entries; the routes array nests records, and the

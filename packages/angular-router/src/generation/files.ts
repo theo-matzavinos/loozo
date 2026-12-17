@@ -96,13 +96,17 @@ function current(bytes: string, expected: string): boolean {
 
 /** The `.js`-suffixed relative specifier `from` uses to import the TypeScript file `file`. */
 export function specifier(from: string, file: string): string {
-  let name = relative(dirname(from), file).split(sep).join("/").replace(/\.ts$/, ".js");
+  const name = relative(dirname(from), file).split(sep).join("/").replace(/\.ts$/, ".js");
+  // path.relative starts a path outside the importer's directory with "../" and never with
+  // "./". Anything else is below it, even a name like ".well-known" or "..sibling", and a
+  // specifier is relative only with an explicit "./".
+  const isAbove = name.startsWith("../");
 
-  if (!name.startsWith(".")) {
-    name = `./${name}`;
+  if (isAbove) {
+    return name;
   }
 
-  return name;
+  return `./${name}`;
 }
 
 export function contains(directory: string, file: string): boolean {
@@ -408,17 +412,15 @@ export function publish(
   }
 
   // No awaits from the final stop check through this short publication section.
+  // Strings are written as UTF-8. A seed is created only where no file exists yet, so a file
+  // another writer created first is kept and the write fails.
   for (const [file, bytes] of authored) {
-    if (seeds.has(file)) {
-      writeFileSync(file, bytes, { encoding: "utf8", flag: "wx" });
-    } else {
-      writeFileSync(file, bytes, "utf8");
-    }
+    writeFileSync(file, bytes, { flag: seeds.has(file) ? "wx" : "w" });
   }
 
   for (const path of [...plan.changed, ...plan.missing]) {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, plan.desired.get(path)!, "utf8");
+    writeFileSync(path, plan.desired.get(path)!);
   }
 
   for (const path of plan.stale) {

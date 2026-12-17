@@ -1288,6 +1288,21 @@ const repaired = await snapshot();
 await expectBuild({ check: true });
 assert.deepEqual(await snapshot(), repaired);
 
+// A route directory whose name starts with a dot, beside its ordinary sibling: generation reaches
+// it with "./", the official build compiles both, and the dev server below renders both.
+// TypeScript's `**` skips directories whose names start with a dot, so the generation tsconfig
+// includes it by name.
+const dottedConfig = JSON.parse(await read("tsconfig.routes.json"));
+
+dottedConfig.include = [...(dottedConfig.include ?? []), "src/routes/.well-known/**/*.ts"];
+await write("tsconfig.routes.json", JSON.stringify(dottedConfig));
+await write("src/routes/.well-known/page.ts", page("dot-prefixed"));
+await write("src/routes/well-known/page.ts", page("ordinary sibling"));
+await expectBuild();
+assert.match(await read(rootChildren), /import\("\.\/\.well-known\/page"\)/);
+assert.match(await read(rootChildren), /import\("\.\/well-known\/page"\)/);
+await expectBuild({ check: true });
+
 // Real official dev-server consumes add/change/remove/repair without restart.
 const serverArchitect = await architect();
 const logger = new core.logging.Logger("filesystem-serve");
@@ -1465,6 +1480,8 @@ try {
   await rendered("renamed", "plain");
   await rendered("teams/7/item", "item");
   await rendered("files/a/b", "files");
+  await rendered(".well-known", "dot-prefixed");
+  await rendered("well-known", "ordinary sibling");
   await write("src/routes/watched/page.ts", page("watched"));
   await waitFor(() => exists("src/routes/watched/route.ts"), "Watcher did not seed a new page");
   await waitFor(

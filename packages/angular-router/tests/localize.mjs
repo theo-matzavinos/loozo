@@ -861,11 +861,34 @@ export default class Offers {}
 `,
 );
 
+// A child directory whose name starts with a dot: its parent's children table imports it with
+// "./", so extraction reaches its word through the lazy table. TypeScript's `**` skips
+// directories whose names start with a dot, so the generation tsconfig includes it by name.
+const dotted = join(strict, "src/routes/teams/$teamId/.well-known");
+const strictRoutesConfig = JSON.parse(await readFile(join(strict, "tsconfig.routes.json"), "utf8"));
+
+strictRoutesConfig.include.push("src/routes/teams/$teamId/.well-known/**/*.ts");
+await writeFile(join(strict, "tsconfig.routes.json"), JSON.stringify(strictRoutesConfig));
+await mkdir(dotted);
+await writeFile(
+  join(dotted, "page.ts"),
+  `import { Component } from "@angular/core";
+
+@Component({ template: \`<p id="well-known">Well-known</p>\` })
+export default class WellKnown {}
+`,
+);
+
 const missing = await cli(strict, "strict-build-missing", ["build"]);
 
 assert.notEqual(missing.code, 0);
 assert.match(missing.output, /route\.segment\.offers/);
 assert.equal(await exists(join(strict, "src/routes/offers/destination.generated.ts")), true);
+assert.equal(await exists(join(dotted, "destination.generated.ts")), true);
+assert.match(
+  await readFile(join(strict, "src/routes/teams/$teamId/children.generated.ts"), "utf8"),
+  /import\("\.\/\.well-known\/page"\)/,
+);
 
 const strictExtracted = join(evidence, "strict-i18n");
 
@@ -873,6 +896,10 @@ await succeeds(strict, "strict-extract-i18n", ["extract-i18n", `--output-path=${
 assert.match(
   await readFile(join(strictExtracted, "messages.xlf"), "utf8"),
   /<trans-unit id="route\.segment\.offers"/,
+);
+assert.match(
+  await readFile(join(strictExtracted, "messages.xlf"), "utf8"),
+  /<trans-unit id="route\.segment\.\.well-known"/,
 );
 
 const original = await readFile(catalog, "utf8");
@@ -884,6 +911,10 @@ await writeFile(
     `      <trans-unit id="route.segment.offers" datatype="html">
         <source>offers</source>
         <target>angebote</target>
+      </trans-unit>
+      <trans-unit id="route.segment..well-known" datatype="html">
+        <source>.well-known</source>
+        <target>.bekannt</target>
       </trans-unit>
     </body>`,
   ),
@@ -901,6 +932,7 @@ for (const file of await files(join(strict, "dist/proof/browser/de"))) {
 
 assert.equal(strictTables.length, 1);
 assert.deepEqual(strictTables[0].locales[1].words, [
+  [".well-known", ".bekannt"],
   ["members", "mitglieder"],
   ["offers", "angebote"],
   ["old-products", "alte-produkte"],
@@ -926,6 +958,12 @@ try {
 
   assert.equal(offersHtml.offers, true);
   expectSwitcher(offersHtml, "/en/offers", "/de/angebote", "de");
+
+  const wellKnown = await request(`http://127.0.0.1:${strictPort}/de/teams/7/.bekannt`);
+
+  await writeFile(join(evidence, "strict-de-well-known.html"), wellKnown.body);
+  assert.equal(wellKnown.status, 200);
+  assert.match(wellKnown.body, /<p id="well-known"[^>]*>Well-known<\/p>/);
 } finally {
   await stop(strictServer, "strict-server.log");
 }

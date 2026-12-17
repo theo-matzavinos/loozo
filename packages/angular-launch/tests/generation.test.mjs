@@ -546,6 +546,101 @@ test("generation deletes a marked rpc.generated.ts or context.generated.d.ts an 
   await generate(root, { ...options, check: true });
 });
 
+test("a dot-prefixed route directory beside its ordinary sibling: every generated import resolves, and a rerun writes nothing", async () => {
+  const root = await fixture();
+  const tsconfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+
+  // TypeScript's `**` skips directories whose names start with a dot.
+  tsconfig.include.push("src/routes/.well-known/**/*.ts");
+  await put(root, "tsconfig.json", JSON.stringify(tsconfig));
+
+  for (const [name, namespace] of [
+    [".well-known", "security"],
+    ["well-known", "known"],
+  ]) {
+    // Children of the root route, so the root's children table imports down into each.
+    await put(
+      root,
+      `src/routes/${name}/route.ts`,
+      `${launch} import parent from '../route';
+export default defineRoute('${name}', {parent}).remote(({query}) => ({${namespace}: {list: query({handler: async () => ({value: 1})})}}));`,
+    );
+    await put(
+      root,
+      `src/routes/${name}/page.ts`,
+      `import { Component } from '@angular/core'; @Component({selector:'fixture-${namespace}',template:'ok'}) export default class Page {}`,
+    );
+  }
+
+  await generate(root, options);
+
+  const resolution = {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const generated = await snapshot(root);
+  const references = [];
+
+  for (const [file, { bytes }] of Object.entries(generated)) {
+    const from = resolve(root, file);
+    const source = ts.createSourceFile(from, bytes, ts.ScriptTarget.Latest, true);
+
+    function visit(node) {
+      let argument;
+
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        argument = node.moduleSpecifier;
+      } else if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword
+      ) {
+        argument = node.arguments[0];
+      }
+
+      if (argument && ts.isStringLiteral(argument) && argument.text.startsWith(".")) {
+        const found = ts.resolveModuleName(argument.text, from, resolution, ts.sys).resolvedModule;
+        const target =
+          found && relative(root, resolve(found.resolvedFileName)).split(sep).join("/");
+
+        references.push({ file, specifier: argument.text, target });
+      }
+
+      ts.forEachChild(node, visit);
+    }
+
+    visit(source);
+  }
+
+  for (const { file, specifier, target } of references) {
+    assert.match(specifier, /^\.\.?\//, `${file}: ${specifier}`);
+    assert.ok(target, `${file}: ${specifier}`);
+  }
+
+  const targets = (file) =>
+    references.filter((reference) => reference.file === file).map((r) => r.target);
+
+  for (const name of [".well-known", "well-known"]) {
+    assert.ok(
+      targets("generated/server.generated.ts").includes(`src/routes/${name}/route.ts`),
+      name,
+    );
+    assert.ok(
+      targets("src/routes/children.generated.ts").includes(`src/routes/${name}/page.ts`),
+      name,
+    );
+    assert.ok(
+      targets(`src/routes/${name}/route.generated.ts`).includes(
+        `src/routes/${name}/destination.generated.ts`,
+      ),
+      name,
+    );
+  }
+
+  await generate(root, { ...options, check: true });
+  await generate(root, options);
+  assert.deepEqual(await snapshot(root), generated);
+});
+
 test("every server payload import rejects native suffix redirection before writes/check", async () => {
   for (const target of ["src/routes/left/route", "src/routes/right/route"]) {
     const root = await fixture();
