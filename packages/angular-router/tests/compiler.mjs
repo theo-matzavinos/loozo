@@ -12,7 +12,8 @@
 // must be there too. Those places also hold the fact's siblings, so each rejection's neighbour
 // is derived here from the rejection itself, its marked fact replaced by the case's `fix` and
 // nothing else, and must be accepted: a diagnostic a sibling causes survives the repair.
-// Diagnostics outside every block (the imports, the shared declarations) fail the run.
+// Diagnostics outside every block (the imports, the shared declarations) fail the run. A case
+// that only one exact optional mode can judge is skipped in the other, with its neighbour.
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,7 +70,9 @@ function repair(entry) {
 /** Each case, every rejection preceded by its neighbour. */
 function expand(entries) {
   return entries.flatMap((entry) => {
-    const rejects = [false, true].some((exactOptional) => entry.expect(exactOptional) !== "accept");
+    const rejects = [false, true].some(
+      (exactOptional) => !["accept", "skip"].includes(entry.expect(exactOptional)),
+    );
     const marks = entry.text.split("⟦").length - 1;
 
     if (!rejects) {
@@ -80,10 +83,11 @@ function expand(entries) {
       throw new Error(`compiler: rejection "${entry.id}" needs one marked fact and its fix`);
     }
 
+    // A case judged in one mode only has its neighbour judged there too.
     const neighbour = {
       id: `${entry.id} (neighbour)`,
       text: repair(entry),
-      expect: () => "accept",
+      expect: (exactOptional) => (entry.expect(exactOptional) === "skip" ? "skip" : "accept"),
     };
 
     return [neighbour, entry];
@@ -232,6 +236,11 @@ function judge(diagnostics, blocks, exactOptional, source = text) {
 
   for (const [block, spans] of found) {
     const expected = block.entry.expect(exactOptional);
+
+    if (expected === "skip") {
+      continue;
+    }
+
     const seen = spans.map(
       (s) => `${s.kind} ${JSON.stringify(source.slice(s.start, s.end)).slice(0, 60)}`,
     );
@@ -321,15 +330,15 @@ const calibrations = [
   {
     id: "resolver data widened to any",
     file: "loozo-angular-router-_core.d.ts",
-    find: "type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved<Resolvers[Key]>; };",
-    replace: "type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: any; };",
+    find: "]: Resolved<Own[Key]>; } : never;",
+    replace: "]: any; } : never;",
     catches: ["page data of a number", "a number: subscribe on the page"],
   },
   {
     id: "resolver data collapsed to never",
     file: "loozo-angular-router-_core.d.ts",
-    find: "type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved<Resolvers[Key]>; };",
-    replace: "type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: never; };",
+    find: "]: Resolved<Own[Key]>; } : never;",
+    replace: "]: never; } : never;",
     catches: ["page data of a number", "a number: subscribe on the page (neighbour)"],
   },
   {
@@ -499,12 +508,11 @@ const calibrations = [
   {
     id: "a broad search map's inherited keys unchecked",
     file: "loozo-angular-router-_core.d.ts",
-    find: "(true extends IndexKey<MemberKeys<Search>> ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>> : unknown)",
+    find: "(true extends IndexKey<MemberKeys<Search>> ? { [Key in KeyIdentity<MemberKeys<SearchOf<Parent>>>]?: Key extends keyof Apparent ? Apparent[Key] & {\n    parse?: never;\n  } : never; } : unknown)",
     replace: "unknown",
     catches: [
       "an inline conditional search with inherited key q below owner",
       'an inline conditional search with inherited key "0" below owner',
-      "a search union of an inherited key and a string index",
     ],
   },
   {
@@ -534,9 +542,8 @@ const calibrations = [
   {
     id: "a union of resolver maps laid over the inherited data as one map",
     file: "loozo-angular-router-_core.d.ts",
-    find: "type EffectiveData<Resolvers, Parent> = Resolvers extends unknown ? Unshadowed<Parent extends {\n  readonly __data?: infer Data;\n} ? Data : {}, keyof DeclaredResolvers<Resolvers>> & LocalData<DeclaredResolvers<Resolvers>> : never;",
-    replace:
-      "type EffectiveData<Resolvers, Parent> = Unshadowed<Parent extends {\n  readonly __data?: infer Data;\n} ? Data : {}, keyof Resolvers> & LocalData<Resolvers>;",
+    find: "type EffectiveData<Resolvers, Parent> = Resolvers extends unknown ? Overlay<",
+    replace: "type EffectiveData<Resolvers, Parent> = [Resolvers] extends [unknown] ? Overlay<",
     catches: [
       "page data of a typed choice",
       "narrowed data of an inline choice: toFixed(0)",
@@ -552,7 +559,118 @@ const calibrations = [
     catches: [
       "page data of an inline choice",
       "narrowed data of a choice of a promise of a stream",
+    ],
+  },
+  // Kept as optional keys without a callback, the placeholders above add nothing to an inherited
+  // key; read as resolvers that deliver undefined, they would.
+  {
+    id: "an absent key read as a resolver that delivers undefined",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "type DeclaredResolvers<Resolvers> = { [Key in keyof Resolvers as unknown extends Resolvers[Key] ? Key : [Resolvers[Key]] extends [undefined] ? never : Key]: Resolvers[Key]; };",
+    replace:
+      "type DeclaredResolvers<Resolvers> = { [Key in keyof Resolvers]: [Resolvers[Key]] extends [undefined] ? () => undefined : Resolvers[Key]; };",
+    catches: [
+      "page data of an inline choice",
+      "narrowed data of a choice of a promise of a stream",
       "page data of a choice of numeric and symbol keys",
+    ],
+  },
+  {
+    id: "a resolver typed any read as an absent key",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "unknown extends Resolvers[Key] ? Key : ",
+    replace: "",
+    catches: [
+      "page data of resolvers typed any",
+      "narrowed data of resolvers typed any: view.data().score",
+    ],
+  },
+  {
+    id: "a local key that may be absent replaces the inherited one",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>> ? never : Key]: Inherited[Key] | Resolved<Overlapping<Own, Key>>; } & { readonly [Key in keyof Own as Key extends RequiredKeys<Own> ? Key : KeyIdentity<Key> extends KeyIdentity<keyof Inherited> ? never : Key]",
+    replace:
+      "KeyIdentity<Key> extends KeyIdentity<keyof Own> ? never : Key]: Inherited[Key]; } & { readonly [Key in keyof Own]",
+    catches: [
+      "page data of an optional resolver",
+      "narrowed data of an optional resolver in one alternative",
+      "page data of an optional resolver on a route copy",
+      "narrowed data of an index-only resolver map",
+      "page data of an index member of a union",
+    ],
+  },
+  {
+    id: "a local result that may be absent left out of the inherited value",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Inherited[Key] | Resolved<Overlapping<Own, Key>>",
+    replace: "Inherited[Key]",
+    catches: [
+      "page data of an extension's optional resolver",
+      "narrowed data of an optional resolver below a pathless parent",
+      "page data of an optional resolver below an optional one",
+      "page data of a numeric index over a numeric and a named key",
+    ],
+  },
+  {
+    id: "an index's results kept from the inherited keys it covers",
+    file: "loozo-angular-router-_core.d.ts",
+    find: ": KeyIdentity<Key> extends KeyIdentity<Keys> ? Map[Keys] : never : never;",
+    replace: ": never : never;",
+    catches: [
+      "page data of an index-only resolver map",
+      "narrowed data of a numeric index over a numeric and a named key",
+    ],
+  },
+  {
+    id: "a hidden numeric key compared by its spelling",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>> ? never : Key]",
+    replace: "Key extends RequiredKeys<Own> ? never : Key]",
+    catches: ["inherited, shadowed and symbol data"],
+  },
+  {
+    id: "an optional numeric key compared by its spelling",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Keys extends keyof Map ? KeyIdentity<Keys> extends KeyIdentity<Key> ? Map[Keys] : KeyIdentity<Key> extends KeyIdentity<Keys> ? Map[Keys]",
+    replace: "Keys extends keyof Map ? Keys extends Key ? Map[Keys] : Key extends Keys ? Map[Keys]",
+    catches: ["page data of optional numeric and symbol resolvers"],
+  },
+  {
+    id: "Object's methods read as inherited codecs beside a search index",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Key extends keyof Apparent ? Apparent[Key] & {\n    parse?: never;\n  } : never",
+    replace: "never",
+    catches: ["indexed search maps below an owner of Object's method names"],
+  },
+  {
+    id: "a callable codec admitted at an Object method name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Apparent[Key] & {\n    parse?: never;\n  }",
+    replace: "Apparent[Key]",
+    catches: [
+      "a search map with a string index beside a callable constructor codec below methods by defineRoute",
+      "a search map with a string index beside a callable constructor codec below a child of methods by extended",
+      "a destination search map with a string index beside a callable constructor codec below methods",
+    ],
+  },
+  {
+    id: "a conditional held in a variable refused",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Record<PropertyKey, Callback | undefined>",
+    replace: "Record<PropertyKey, Callback>",
+    catches: [
+      "page data of a conditional held in a variable",
+      "narrowed data of an extension's conditional returned by a function",
+    ],
+  },
+  {
+    id: "a key without a callback admitted",
+    file: "loozo-angular-router-_core.d.ts",
+    find: " & { [Key in keyof New]: Callback; }",
+    replace: "",
+    catches: [
+      "an undefined resolver by defineRoute",
+      "a resolver that may be undefined by extended",
     ],
   },
   {
@@ -652,6 +770,15 @@ const forgeries = [
     fix: '"z"',
     flags: ["neighbour"],
   },
+  // A union holding an index refused whatever its keys must not count: judged with exact optional
+  // property types, a union with no index and no inherited key is accepted, so the case flags.
+  {
+    id: "a union member's index case whose union is the only cause",
+    case: "a search map with a union member with a number index beside key 0 below owner by defineRoute",
+    text: 'type C = typeof stringParam;\ndeclare const codecs: { y: C } | { x: C };\ndefineRoute("item", { parent: owner, search: ⟦codecs⟧ });',
+    exactOptional: true,
+    flags: ["case"],
+  },
   {
     id: "a valid operand inside a wrong param value",
     case: "createUrl with a wrong param value",
@@ -673,8 +800,11 @@ for (const resolution of ["nodenext", "bundler"]) {
     const label = `${resolution}, exact optional properties ${exactOptional ? "on" : "off"}`;
     const { wrong, stray } = judge(compile(resolution, exactOptional, text), blocks, exactOptional);
 
+    const judged = blocks.filter((block) => block.entry.expect(exactOptional) !== "skip").length;
+    const skipped = blocks.length - judged;
+
     console.log(
-      `compiler: ${label}: ${blocks.length - wrong.length} of ${blocks.length} cases agree`,
+      `compiler: ${label}: ${judged - wrong.length} of ${judged} cases agree${skipped ? `, ${skipped} judged in the other mode only` : ""}`,
     );
 
     for (const item of stray) {
@@ -784,10 +914,11 @@ for (const forgery of forgeries) {
     at === index ? { ...entry, text: forgery.text, fix: forgery.fix ?? entry.fix } : entry,
   );
   const swapped = layout(expand(forged));
+  const exactOptional = forgery.exactOptional ?? false;
   const { wrong } = judge(
-    compile("nodenext", false, swapped.text),
+    compile("nodenext", exactOptional, swapped.text),
     swapped.blocks,
-    false,
+    exactOptional,
     swapped.text,
   );
   const pair = { case: forgery.case, neighbour: `${forgery.case} (neighbour)` };

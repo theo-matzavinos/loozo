@@ -66,8 +66,13 @@ export type UrlFacts<
     Record<OwnedKeys<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never> &
     // A map with an index signature (string, number, symbol or a pattern, alone or beside
     // named keys, in any member) may still hold an inherited key: each it has must be never.
+    // Every object has Object's methods, such as `constructor`; a codec there is still refused.
     (true extends IndexKey<MemberKeys<Search>>
-      ? Partial<Record<KeyIdentity<MemberKeys<SearchOf<Parent>>>, never>>
+      ? {
+          [Key in KeyIdentity<MemberKeys<SearchOf<Parent>>>]?: Key extends keyof Apparent
+            ? Apparent[Key] & { parse?: never }
+            : never;
+        }
       : unknown) &
     SyncCodecs<NoInfer<Search>> &
     (InBranch<Parent, Outlet> extends true ? never : unknown);
@@ -124,6 +129,14 @@ type OutletName<Outlet> = string extends Outlet
   : false extends OutletSpelling<Outlet>
     ? never
     : unknown;
+// The members every object type has: Object's methods, such as `constructor`.
+// oxlint-disable-next-line no-wrapper-object-types
+type Apparent = Object;
+// A record of callbacks. A conditional held in a variable gives each alternative the other's keys
+// as `?: undefined`, which may stay; every key a map has must hold a callback.
+type ResolverMap<New, Callback> = Record<PropertyKey, Callback | undefined> & {
+  [Key in keyof New]: Callback;
+};
 // Every union member's own keys: `keyof` a union holds only the keys all its members share.
 type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
 // Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.
@@ -360,8 +373,8 @@ export interface RouteSteps<
     resolvers: New &
       // `& "__proto__"` tells TypeScript no other key is never, so callbacks keep their inputs.
       Record<ProtoKeys<New> & "__proto__", never> &
-      Record<
-        PropertyKey,
+      ResolverMap<
+        New,
         Enrich<Resolver<Eff<P, Params, Parent>, Srch<Search, Parent>>, X<E, Parent, Own>>
       >,
   ): RouteBuilder<P, Parent, Params, Search, New, F, T, O, Used | "resolve", E, Own, Remaining>;

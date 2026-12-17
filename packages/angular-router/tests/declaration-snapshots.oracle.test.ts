@@ -27,7 +27,8 @@
  * keeps its first value by identity, and the surplus values stay unkept, unrun and unfrozen; a
  * list or map step refuses an invalid first value even when a valid one follows it. A resolver map with an own string key `"__proto__"` throws a TypeError
  * at `.resolve`: Angular assigns results onto a plain object, where that name sets no own
- * property, so the page would never see it. A symbol described `"__proto__"`, `constructor`, `""`
+ * property, so the page would never see it. So does an entry that is undefined: a resolver is a
+ * function. A symbol described `"__proto__"`, `constructor`, `""`
  * and integer-like keys are ordinary resolver keys, and data takes any key.
  *
  * How the oracle knows: every supplied value is a token the driver labels from the plan
@@ -36,8 +37,9 @@
  * the generated callbacks, and the codec maps and fragment list from the route's URL metadata, which
  * URL code reads, mapping each reference to its label. The model predicts the labels
  * from the plan: the inputs as supplied, or, for the later route, as the plan's mutation left
- * them. Lists compare in order, the fragment list (`["z", "a", "z"]`) too, so a sorted or
- * deduplicated copy differs; maps compare as sets of entries, since no key order is promised.
+ * them. Lists compare in order, the fragment list (`["z", " a ", "", "z"]`) too, so a sorted,
+ * trimmed, emptied or deduplicated copy differs; maps compare as sets of entries, since no key
+ * order is promised.
  *
  * Limits: whether Angular then calls the guards in that order and delivers resolver data is the
  * generated application suites' (`tests/lifecycle.mjs`); here it is the retained handoff. A
@@ -92,7 +94,7 @@ const snapshotDraw = fc.record({
   title: fc.constantFrom("text", "callback"),
   policy: fc.constantFrom("always", "callback"),
   urls: fc.record({
-    fragments: fc.integer({ min: 0, max: 3 }),
+    fragments: fc.integer({ min: 0, max: 4 }),
     mutation: fc.constantFrom("none", "replace"),
   }),
   // The router's factory or an extension's, each called with its two arguments only or with a
@@ -103,12 +105,14 @@ const snapshotDraw = fc.record({
   calls: fc.constantFrom("direct", "map", "surplus"),
   // List and map steps called with an invalid value first and a valid one after it.
   invalidFirst: fc.boolean(),
+  // A resolver map that also holds an entry `u` whose value is undefined.
+  undefinedResolver: fc.constantFrom(false, false, false, true),
 });
 type SnapshotHistory = typeof snapshotDraw extends fc.Arbitrary<infer H> ? H : never;
-// The supplied fragment list: out of order and with a name repeated, so a list kept sorted or
-// without repeats differs from it.
+// The supplied fragment list: out of order, a name padded with spaces, an empty name and a name
+// repeated, so a list kept sorted, trimmed, without empty names or without repeats differs.
 const fragmentsOf = (plan: SnapshotHistory): string[] =>
-  ["z", "a", "z"].slice(0, plan.urls.fragments);
+  ["z", " a ", "", "z"].slice(0, plan.urls.fragments);
 type ListInput = SnapshotHistory["lists"][ListStep];
 type MapInput = SnapshotHistory["maps"][MapStep];
 
@@ -194,7 +198,7 @@ function expectedFor(plan: SnapshotHistory, step: SnapshotStep, mutated: boolean
   if ((mapSteps as readonly string[]).includes(step)) {
     const entries = mapLabels(step as MapStep, plan.maps[step as MapStep], mutated);
 
-    if (step === "resolve" && undeliverable(entries)) {
+    if (step === "resolve" && (undeliverable(entries) || plan.undefinedResolver)) {
       return "TypeError";
     }
 
@@ -469,7 +473,9 @@ function reachedStates(plan: SnapshotHistory): string[] {
         }
       }
 
-      if (step === "resolve" && input.keys.length > 0 && !input.keys.includes("__proto__")) {
+      if (step === "resolve" && plan.undefinedResolver) {
+        states.add("undefined resolver refused");
+      } else if (step === "resolve" && input.keys.length > 0 && !input.keys.includes("__proto__")) {
         states.add("resolver map kept");
       }
 
@@ -516,7 +522,7 @@ oracleProperty({
   id: "declaration keeps its own snapshot",
   law: {
     statement:
-      'For every admitted set of URL facts and behavior steps, in any order, the declaration retains its own frozen shallow copy of each guard list, provider list, resolver map, data record, codec map and fragment list as supplied, every entry the caller\'s own value by identity, string and symbol keys alike; later caller edits change no declared route, a route declared after them takes the edited contents, caller containers, callbacks and opaque values stay unfrozen, and no application callback runs. Either factory and each step take their first value and ignore the rest, called as an Array map callback or with surplus values, which stay unkept, unrun and unfrozen; a list or map step refuses an invalid first value beside a valid one. A resolver map with an own string key "__proto__" throws a TypeError at .resolve; a symbol described "__proto__", constructor, "" and integer-like keys are ordinary.',
+      'For every admitted set of URL facts and behavior steps, in any order, the declaration retains its own frozen shallow copy of each guard list, provider list, resolver map, data record, codec map and fragment list as supplied, every entry the caller\'s own value by identity, string and symbol keys alike; later caller edits change no declared route, a route declared after them takes the edited contents, caller containers, callbacks and opaque values stay unfrozen, and no application callback runs. Either factory and each step take their first value and ignore the rest, called as an Array map callback or with surplus values, which stay unkept, unrun and unfrozen; a list or map step refuses an invalid first value beside a valid one. A resolver map with an own string key "__proto__", or with an entry that is undefined, throws a TypeError at .resolve; a symbol described "__proto__", constructor, "" and integer-like keys are ordinary.',
     authority:
       'SPEC §2 "Route declarations" (declaration runs no parser, guard, resolver, title, provider factory or predicate; guard and fragment lists snapshotted without freezing caller objects) and "Immutability and public route type" (codec records copied, resolver maps copied and shallow-frozen with callback identities); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an own "__proto__" resolver key is rejected at declaration.',
     limits:
@@ -547,6 +553,7 @@ oracleProperty({
       "symbol resolve key",
       "symbol data key",
       "resolver map kept",
+      "undefined resolver refused",
       "title callback",
       "url facts replaced",
       "steps as map callbacks",
@@ -576,6 +583,7 @@ oracleProperty({
           title: "callback",
           calls: "direct",
           invalidFirst: false,
+          undefinedResolver: false,
         }),
       },
       {
@@ -593,6 +601,7 @@ oracleProperty({
           title: "callback",
           calls: "map",
           invalidFirst: false,
+          undefinedResolver: false,
         }),
       },
       {
@@ -606,6 +615,7 @@ oracleProperty({
           factory: "extension",
           calls: "surplus",
           invalidFirst: false,
+          undefinedResolver: false,
         }),
       },
       {
@@ -617,6 +627,7 @@ oracleProperty({
           lists: { ...h.lists, canActivate: { size: 1, mutation: "none" } },
           calls: "surplus",
           invalidFirst: true,
+          undefinedResolver: false,
         }),
       },
       {
@@ -625,6 +636,7 @@ oracleProperty({
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
           invalidFirst: false,
+          undefinedResolver: false,
           order: ["canMatch", "canActivateChild", "canActivate"],
           lists: {
             ...h.lists,
@@ -640,6 +652,7 @@ oracleProperty({
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
           invalidFirst: false,
+          undefinedResolver: false,
           order: ["data", "resolve", "title"],
           maps: {
             resolve: { keys: ["__proto__", "a"], mutation: "none" },
@@ -653,6 +666,7 @@ oracleProperty({
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
           invalidFirst: false,
+          undefinedResolver: false,
           order: ["resolve", "canActivate"],
           lists: { ...h.lists, canActivate: quiet },
           maps: {
@@ -667,6 +681,7 @@ oracleProperty({
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
           invalidFirst: false,
+          undefinedResolver: false,
           order: ["data", "resolve"],
           maps: {
             resolve: { keys: ["toString", "@s"], mutation: "clear" },
@@ -675,14 +690,26 @@ oracleProperty({
         }),
       },
       {
+        name: "an undefined resolver beside a valid one",
+        enters: ["undefined resolver refused"],
+        build: (h: SnapshotHistory): SnapshotHistory => ({
+          ...h,
+          invalidFirst: false,
+          undefinedResolver: true,
+          order: ["resolve", "title"],
+          maps: { ...h.maps, resolve: { keys: ["a"], mutation: "none" } },
+        }),
+      },
+      {
         name: "codec maps and fragments replaced after declaration",
         enters: ["url facts replaced"],
         build: (h: SnapshotHistory): SnapshotHistory => ({
           ...h,
           invalidFirst: false,
+          undefinedResolver: false,
           order: [],
           maps: { resolve: noKeys, data: noKeys },
-          urls: { fragments: 3, mutation: "replace" },
+          urls: { fragments: 4, mutation: "replace" },
         }),
       },
     ],
@@ -743,6 +770,10 @@ oracleProperty({
       const maps = Object.fromEntries(
         mapSteps.map((step) => [step, mapValue(step, plan.maps[step], tokens)]),
       ) as Record<MapStep, Record<PropertyKey, unknown>>;
+
+      if (plan.undefinedResolver) {
+        maps.resolve.u = undefined;
+      }
       const scalars: Record<string, unknown> = {
         title: plan.title === "text" ? "Title" : tokens.callback("title"),
         runGuardsAndResolvers:
@@ -968,7 +999,36 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "urls"
-            ? { ...o, value: { ...(o.value as UrlView), fragments: ["a", "z", "z"] } }
+            ? { ...o, value: { ...(o.value as UrlView), fragments: ["", " a ", "z", "z"] } }
+            : o,
+        ),
+    },
+    {
+      name: "an undefined resolver skipped",
+      law: "declaration snapshots",
+      history: { constructed: "an undefined resolver beside a valid one" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "outcomes" ? { ...o, value: ["stage", "stage"] } : o)),
+    },
+    {
+      name: "fragment names trimmed",
+      law: "declaration snapshots",
+      history: { constructed: "codec maps and fragments replaced after declaration" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "urls"
+            ? { ...o, value: { ...(o.value as UrlView), fragments: ["z", "a", "", "z"] } }
+            : o,
+        ),
+    },
+    {
+      name: "an empty fragment name dropped",
+      law: "declaration snapshots",
+      history: { constructed: "codec maps and fragments replaced after declaration" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "urls"
+            ? { ...o, value: { ...(o.value as UrlView), fragments: ["z", " a ", "z"] } }
             : o,
         ),
     },
@@ -979,7 +1039,7 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "urls"
-            ? { ...o, value: { ...(o.value as UrlView), fragments: ["z", "a"] } }
+            ? { ...o, value: { ...(o.value as UrlView), fragments: ["z", " a ", ""] } }
             : o,
         ),
     },

@@ -89,6 +89,15 @@ function reject(id, rule, text, fix, kind) {
   cases.push({ id, rule, text, fix, expect: () => kind });
 }
 
+/**
+ * A rejection judged only with exact optional property types on, as is its neighbour: for a
+ * rule the other mode can't show, such as a union holding an index (refused there whatever its
+ * keys, a known limit).
+ */
+function rejectWhereExact(id, rule, text, fix, kind) {
+  cases.push({ id, rule, text, fix, expect: (exactOptional) => (exactOptional ? kind : "skip") });
+}
+
 /** A rejection of `template` with `§` as `⟦bad⟧`, which `good` repairs. */
 function swap(id, rule, template, good, bad, kind) {
   reject(
@@ -288,11 +297,14 @@ for (const [parent, key, other] of [
   );
 }
 
-reject(
-  "a search union of an inherited key and a string index",
+// A union of a named map and a string index is refused whatever its keys, and without exact
+// optional properties so is any union holding an index (known limits): this union has a number
+// index, and is judged with them, its neighbour the same union without the inherited key.
+rejectWhereExact(
+  "a search union of an inherited key and a number index",
   1,
-  'declare const codecs: { q: typeof stringParam } | Record<string, typeof stringParam>;\ndefineRoute("item", { parent: owner, search: ⟦codecs⟧ });',
-  "null as unknown as Record<string, typeof stringParam>",
+  'declare const codecs: { q: typeof stringParam } | Record<number, typeof stringParam>;\ndefineRoute("item", { parent: owner, search: ⟦codecs⟧ });',
+  "null as unknown as { x: typeof stringParam } | Record<number, typeof stringParam>",
   "assign",
 );
 accept(
@@ -313,7 +325,10 @@ const ancestors = {
   spelledOwner: '{ "1": numberParam }',
 };
 
-for (const [label, type, parent] of [
+// Without exact optional properties every union holding an index is refused whatever its keys,
+// a known limit, so a union member's case is judged only with them, its neighbour the same
+// union without the inherited key.
+for (const [label, type, parent, valid = '{ "00": C }'] of [
   ["a number index beside key 0", "Record<number, C> & { 0: C }", "owner"],
   ['a number index beside key "1"', 'Record<number, C> & { "1": C }', "spelledOwner"],
   ['a numeric pattern index beside key "1"', 'Record<`${number}`, C> & { "1": C }', "spelledOwner"],
@@ -322,30 +337,33 @@ for (const [label, type, parent] of [
     "a union member with a number index beside key 0",
     "(Record<number, C> & { 0: C }) | { x: C }",
     "owner",
+    "(Record<number, C> & { 1: C }) | { x: C }",
   ],
   [
     "a union member with a pattern index beside the key q",
     "(Record<`q${string}`, C> & { q: C }) | { x: C }",
     "owner",
+    "(Record<`q${string}`, C> & { qa: C }) | { x: C }",
   ],
 ]) {
   const codecs = `type C = typeof stringParam;\ndeclare const codecs: ${type};\n`;
+  const refuse = type.includes(" | ") ? rejectWhereExact : reject;
 
   for (const factory of ["defineRoute", "extended"]) {
-    reject(
+    refuse(
       `a search map with ${label} below ${parent} by ${factory}`,
       1,
       `${codecs}${factory}("item", { parent: ${parent}, search: ⟦codecs⟧ });`,
-      'null as unknown as { "00": C }',
+      `null as unknown as ${valid}`,
       "assign",
     );
   }
 
-  reject(
+  refuse(
     `a destination search map with ${label} below ${parent}`,
     1,
     `${codecs}const parent = defineDestination("", { search: ${ancestors[parent]} }, "parent");\ndefineDestination("item", { parent, search: ⟦codecs⟧ }, "item");`,
-    'null as unknown as { "00": C }',
+    `null as unknown as ${valid}`,
     "assign",
   );
 }
@@ -365,6 +383,109 @@ extended("item", { parent: owner, search: ${search} });
 defineDestination("item", { parent, search: ${search} }, "item");`,
   )
   .join("\n")}`,
+);
+
+// Every object has Object's methods, so an inherited key named like one (`constructor`,
+// `toString`, `valueOf`, `hasOwnProperty`) is no reason to refuse an indexed map; a codec at that
+// name, callable or not, still is.
+const methods =
+  "{ constructor: stringParam, toString: stringParam, valueOf: stringParam, hasOwnProperty: stringParam }";
+const methodOwners = `type C = typeof stringParam;
+const methods = defineRoute("", { search: ${methods} });
+const below = defineRoute("m", { parent: methods });
+const parent = defineDestination("", { search: ${methods} }, "parent");
+`;
+
+accept(
+  "indexed search maps below an owner of Object's method names",
+  1,
+  `${methodOwners}declare const numbered: Record<number, C>;
+declare const patterned: Record<\`c\${string}\`, C>;
+declare const digits: Record<\`\${number}\`, C>;
+declare const broad: Record<string, C>;
+${[
+  "numbered",
+  "patterned",
+  "digits",
+  "broad",
+  "{ 1: stringParam }",
+  "coin ? { x: stringParam } : { z: stringParam }",
+]
+  .map(
+    (search) => `defineRoute("item", { parent: methods, search: ${search} });
+extended("item", { parent: below, search: ${search} });
+defineDestination("item", { parent, search: ${search} }, "item");`,
+  )
+  .join("\n")}`,
+);
+
+for (const [label, type, valid] of [
+  [
+    "a pattern index beside a constructor codec",
+    "Record<`c${string}`, C> & { constructor: C }",
+    "Record<`c${string}`, C>",
+  ],
+  [
+    "a string index beside a callable constructor codec",
+    "Record<string, C> & { constructor: C & Function }",
+    "Record<string, C>",
+  ],
+  [
+    "a number index beside a toString codec",
+    "Record<number, C> & { toString: C }",
+    "Record<number, C>",
+  ],
+]) {
+  const codecs = `${methodOwners}declare const codecs: ${type};\n`;
+
+  reject(
+    `a search map with ${label} below methods by defineRoute`,
+    1,
+    `${codecs}defineRoute("item", { parent: methods, search: ⟦codecs⟧ });`,
+    `null as unknown as ${valid}`,
+    "assign",
+  );
+  reject(
+    `a search map with ${label} below a child of methods by extended`,
+    1,
+    `${codecs}extended("item", { parent: below, search: ⟦codecs⟧ });`,
+    `null as unknown as ${valid}`,
+    "assign",
+  );
+  reject(
+    `a destination search map with ${label} below methods`,
+    1,
+    `${codecs}defineDestination("item", { parent, search: ⟦codecs⟧ }, "item");`,
+    `null as unknown as ${valid}`,
+    "assign",
+  );
+}
+
+for (const factory of ["defineRoute", "extended"]) {
+  swap(
+    `a literal constructor codec below methods by ${factory}`,
+    1,
+    `${methodOwners}${factory}("item", { parent: methods, search: { § } });`,
+    "built: stringParam",
+    "constructor: stringParam",
+    "assign",
+  );
+  rejectWhereExact(
+    `a search union member with a constructor codec beside a number index by ${factory}`,
+    1,
+    `${methodOwners}declare const codecs: { constructor: C } | Record<number, C>;\n${factory}("item", { parent: methods, search: ⟦codecs⟧ });`,
+    "null as unknown as { built: C } | Record<number, C>",
+    "assign",
+  );
+}
+
+swap(
+  "an inline conditional search with a constructor codec below methods",
+  1,
+  `${methodOwners}defineRoute("item", { parent: methods, search: § });`,
+  "coin ? { built: stringParam } : { x: stringParam }",
+  "coin ? { constructor: stringParam } : { x: stringParam }",
+  "assign",
 );
 
 accept(
@@ -657,6 +778,24 @@ accept(
   1,
   'defineRoute("a", {}).resolve({ value: () => ({ ["__proto__"]: 1 }) });',
 );
+
+// Every key a map has holds a callback, and only a record is a map. The `?: undefined` keys a
+// conditional held in a variable gives its alternatives are no exception: they have no key.
+for (const factory of ["defineRoute", "extended"]) {
+  for (const [label, block, fix] of [
+    ["an undefined resolver", `${factory}("a", {}).resolve({ x: ⟦undefined⟧ });`, "() => 1"],
+    [
+      "a resolver that may be undefined",
+      `declare const maybe: (() => number) | undefined;\n${factory}("a", {}).resolve({ score: ⟦maybe⟧ });`,
+      "() => 1",
+    ],
+    ["a scalar resolver map", `${factory}("a", {}).resolve(⟦3⟧);`, "{ a: () => 1 }"],
+    ["an array of resolvers", `${factory}("a", {}).resolve(⟦[() => 1]⟧);`, "{ a: () => 1 }"],
+    ["a function for a resolver map", `${factory}("a", {}).resolve(⟦() => 1⟧);`, "{ a: () => 1 }"],
+  ]) {
+    reject(`${label} by ${factory}`, 1, block, fix, "assign");
+  }
+}
 
 // SPEC §2: a step is offered once, redirect ends the chain and isn't offered after a guard,
 // onInvalidParams or errorComponent, and onInvalidParams needs a local placeholder. A step that
@@ -1053,7 +1192,8 @@ accept(
 const root = defineRoute("r", {}).resolve({ a: () => 1, b: async () => of("b"), [key]: () => true, 1: () => 1 });
 const leaf = defineRoute("l", { parent: root }).resolve({ b: () => of(2), "1": () => "one" });
 declare const page: Handle<typeof leaf>;
-exact<Equal<Flat<ReturnType<typeof page.data>>, { readonly a: number; readonly b: number; readonly [key]: boolean; readonly "1": string }>>();`,
+exact<Equal<Flat<ReturnType<typeof page.data>>, { readonly a: number; readonly b: number; readonly [key]: boolean; readonly "1": string }>>();
+exact<Equal<keyof ReturnType<typeof page.data>, "a" | "b" | typeof key | "1">>();`,
 );
 accept(
   "inherited data through a pathless layout after narrowing",
@@ -1071,7 +1211,10 @@ if (tree.is(destination)) {
 // A union of resolver maps is one map per alternative: each lies over the inherited data on
 // its own, so a key one alternative replaces keeps its inherited type in the others. An inline
 // conditional gives each branch the other's keys as `?: undefined`, which aren't resolvers; a
-// callback that returns undefined is one.
+// callback that returns undefined is one, and so is a resolver typed `any`. Only a required key
+// replaces an inherited one: an optional key, or an index signature's, may be absent, so the
+// inherited value stays possible, and as required as it was. A record's `expected` names the
+// type of each key read by name: `Flat` would lose a named key beside an index signature.
 const choice = "{ readonly score: number; readonly other: number }";
 const top = 'const top = defineRoute("top", {}).resolve({ score: () => 1 });\n';
 const typedChoice = "declare const choice: { score: () => string } | { other: () => number };\n";
@@ -1084,7 +1227,18 @@ const scoreOps = {
   ],
 };
 
-/** @type {{ label: string; setup: string; declaration: string; expected: string; ops: { usable: string; missing: string[][] } }[]} */
+const scoreEither = {
+  usable:
+    'const score = view.data().score;\nif (typeof score === "string") {\n  void score.toUpperCase();\n} else {\n  void score.toFixed(0);\n}',
+  missing: [
+    ["void view.data().score.⟦toUpperCase()⟧;", "valueOf()"],
+    ["void view.data().score.⟦toFixed(0)⟧;", "valueOf()"],
+  ],
+};
+const optionalScore = '{ ...(coin ? { score: () => "s" } : {}) }';
+const either = "{ readonly score: number | string }";
+
+/** @type {{ label: string; setup: string; declaration: string; expected: string | Record<string, string>; ops: { usable: string; missing: string[][] } }[]} */
 const choices = [
   {
     label: "a typed choice",
@@ -1157,6 +1311,148 @@ const choices = [
     },
   },
   {
+    label: "an optional resolver",
+    setup: top,
+    declaration: `defineRoute("child", { parent: top }).resolve(${optionalScore})`,
+    expected: either,
+    ops: scoreEither,
+  },
+  {
+    label: "an extension's optional resolver",
+    setup: `${top}declare const optional: { score?: () => string };\n`,
+    declaration: 'extended("child", { parent: top }).resolve(optional)',
+    expected: either,
+    ops: scoreEither,
+  },
+  {
+    label: "an optional resolver below a pathless parent",
+    setup: `${top}const layout = defineRoute("", { parent: top });\n`,
+    declaration: `defineRoute("child", { parent: layout }).resolve(${optionalScore})`,
+    expected: either,
+    ops: scoreEither,
+  },
+  {
+    label: "an optional resolver on a route copy",
+    setup:
+      'const topPlace = defineDestination("top", {}, "top");\nconst childPlace = defineDestination("child", { parent: topPlace }, "child");\nconst top = routeOf(defineRoute, topPlace).resolve({ score: () => 1 });\n',
+    declaration: `routeOf(defineRoute, childPlace, top).resolve(${optionalScore})`,
+    expected: either,
+    ops: scoreEither,
+  },
+  {
+    label: "an optional resolver in one alternative",
+    setup: top,
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(coin ? { yes: () => true, ...(coin ? { score: () => "s" } : {}) } : { other: () => 2 })',
+    expected: `{ readonly score: number | string; readonly yes: boolean } | ${choice}`,
+    ops: {
+      usable:
+        'const data = view.data();\nif ("yes" in data) {\n  const score = data.score;\n  if (typeof score === "string") {\n    void score.toUpperCase();\n  } else {\n    void score.toFixed(0);\n  }\n} else {\n  void data.score.toFixed(0);\n}',
+      missing: [
+        [
+          'const data = view.data();\nif ("yes" in data) {\n  void data.score.⟦toUpperCase()⟧;\n}',
+          "valueOf()",
+        ],
+      ],
+    },
+  },
+  {
+    label: "optional numeric and symbol resolvers",
+    setup:
+      'const key = Symbol("k");\nconst top = defineRoute("top", {}).resolve({ 1: () => 1, [key]: () => true });\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ ...(coin ? { "1": () => "one", [key]: () => "s" } : {}) })',
+    expected: "{ readonly 1: number | string; readonly [key]: boolean | string }",
+    ops: {
+      usable:
+        "const data = view.data();\nconst one: number | string = data[1];\nconst keyed: boolean | string = data[key];",
+      missing: [["void view.data()[1].⟦toFixed(0)⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "an optional resolver below an optional one",
+    setup:
+      'declare const maybe: { score?: () => number };\nconst top = defineRoute("top", {}).resolve(maybe);\n',
+    declaration: `defineRoute("child", { parent: top }).resolve(${optionalScore})`,
+    expected: "{ readonly score?: number | string }",
+    ops: {
+      usable: "void view.data().score?.valueOf();",
+      missing: [["void view.data().score?.⟦toUpperCase()⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "resolvers typed any",
+    setup: `${top}declare const legacy: any;\ndeclare function count(value: number): void;\n`,
+    declaration: 'extended("child", { parent: top }).resolve({ score: legacy, user: legacy })',
+    expected: "{ readonly score: unknown; readonly user: unknown }",
+    ops: {
+      usable:
+        "const data = view.data();\nconst score: unknown = data.score;\nconst user: unknown = data.user;",
+      missing: [["count(⟦view.data().score⟧);", "n", "assign"]],
+    },
+  },
+  {
+    label: "a callback typed to return any",
+    setup: `${top}declare const legacy: any;\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve({ score: (): any => legacy })',
+    expected: "{ readonly score: any }",
+    ops: { usable: "void view.data().score.anything;", missing: [] },
+  },
+  {
+    label: "an index-only resolver map",
+    setup: `${top}declare const dynamic: Record<string, () => string>;\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(dynamic)',
+    expected: { score: "number | string" },
+    ops: scoreEither,
+  },
+  {
+    label: "a numeric index over a numeric and a named key",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ 1: () => "one", score: () => true });\ndeclare const numbered: Record<number, () => number>;\n',
+    declaration: 'extended("child", { parent: top }).resolve(numbered)',
+    expected: { 1: "string | number", score: "boolean" },
+    ops: {
+      usable:
+        "const data = view.data();\nconst one: string | number = data[1];\nconst flag: boolean = data.score;",
+      missing: [
+        ["void view.data()[1].⟦toFixed(0)⟧;", "valueOf()"],
+        ["void view.data().score.⟦toFixed(0)⟧;", "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "an index member of a union",
+    setup: `${top}declare const indexed: Record<string, () => string> | { score: () => string };\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(indexed)',
+    expected: { score: "number | string" },
+    ops: scoreEither,
+  },
+  {
+    label: "a required resolver below an index-only map",
+    setup:
+      'declare const dynamic: Record<string, () => number>;\nconst top = defineRoute("top", {}).resolve(dynamic);\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve({ id: () => "item" })',
+    expected: { id: "string" },
+    ops: {
+      usable: "void view.data().id.toUpperCase();",
+      missing: [["void view.data().id.⟦toFixed(0)⟧;", "toUpperCase()"]],
+    },
+  },
+  {
+    label: "a conditional held in a variable",
+    setup: `${top}const held = coin ? { score: () => "s" } : { other: () => 2 };\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(held)',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
+  },
+  {
+    label: "an extension's conditional returned by a function",
+    setup: `${top}const pick = () => (coin ? { score: () => "s" } : { other: () => 2 });\n`,
+    declaration: 'extended("child", { parent: top }).resolve(pick())',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
+  },
+  {
     label: "a concrete replacement",
     setup: top,
     declaration: 'defineRoute("child", { parent: top }).resolve({ score: () => "s" })',
@@ -1178,20 +1474,26 @@ declare const tree: ActiveRoute<{ child: { schema: RouteSchema<typeof child> }; 
     `${route}if (tree.is(destination)) {\n  const view = tree;\n  ${body.replaceAll("\n", "\n  ")}\n}`;
   const onPage = (body) => `${route}const view = page;\n${body}`;
 
-  for (const [where, block] of Object.entries({ page: onPage, narrowed })) {
-    accept(
-      `${where} data of ${label}`,
-      2,
-      block(`exact<Equal<Flat<ReturnType<typeof view.data>>, ${expected}>>();\n${ops.usable}`),
-    );
+  const shape =
+    typeof expected === "string"
+      ? `exact<Equal<Flat<ReturnType<typeof view.data>>, ${expected}>>();`
+      : Object.entries(expected)
+          .map(
+            ([key, type]) =>
+              `exact<Equal<ReturnType<typeof view.data>[${JSON.stringify(key)}], ${type}>>();`,
+          )
+          .join("\n");
 
-    for (const [missing, fix] of ops.missing) {
+  for (const [where, block] of Object.entries({ page: onPage, narrowed })) {
+    accept(`${where} data of ${label}`, 2, block(`${shape}\n${ops.usable}`));
+
+    for (const [missing, fix, kind = "member"] of ops.missing) {
       reject(
         `${where} data of ${label}: ${missing.slice(missing.indexOf("⟦") + 1, missing.indexOf("⟧"))}`,
         2,
         block(missing),
         fix,
-        "member",
+        kind,
       );
     }
   }

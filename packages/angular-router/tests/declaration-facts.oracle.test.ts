@@ -183,10 +183,20 @@ type OneOutlet = Exclude<OutletHistory["outlet"], { kind: "sweep" }>;
 // The sweep's names: each character first, after one letter and after two. Beside ASCII, letters
 // and digits outside it: an accented letter, the Kelvin sign and the long s (which a
 // case-insensitive Unicode match folds to k and s), an Arabic-Indic digit, a fullwidth letter and
-// a superscript digit.
+// a superscript digit. Then names that hold the reserved one or repeat a separator, all valid.
 const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
 const swept = [...ascii, "é", "\u212A", "\u017F", "\u0661", "\uFF21", "\u00B2"];
-const sweepNames = swept.flatMap((c) => [`${c}a`, `a${c}`, `ab${c}`]);
+const sweepNames = [
+  ...swept.flatMap((c) => [`${c}a`, `a${c}`, `ab${c}`]),
+  "primaryPanel",
+  "myprimary",
+  "Xprimary",
+  "primary-",
+  "primary_x",
+  "a--b",
+  "a__b",
+  "a-_-b",
+];
 
 const asciiLetter = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z");
 const asciiDigit = (c: string): boolean => c >= "0" && c <= "9";
@@ -331,7 +341,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Named outlets"; outlet names decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17.',
     limits:
-      "Values are a pool of spellings, random strings of up to six characters (ASCII, and any code point but a lone surrogate), five non-strings (undefined among them) and a sweep of every ASCII character and six non-ASCII letters and digits first, after a letter and after two; paths are item, a/b and empty; parents none, primary and named; only the error class is judged.",
+      "Values are a pool of spellings, random strings of up to six characters (ASCII, and any code point but a lone surrogate), five non-strings (undefined among them) and a sweep of every ASCII character and six non-ASCII letters and digits first, after a letter and after two, and of valid names that hold primary or repeat a separator; paths are item, a/b and empty; parents none, primary and named; only the error class is judged.",
   },
   owns: ["_core/src/route.ts#ownOutlet"],
   histories: {
@@ -495,6 +505,22 @@ oracleProperty({
                 ...o,
                 value: (o.value as [string, Declared][]).map(([name, declared]) =>
                   name === "abé" ? [name, { url: "/(abé:item)" }] : [name, declared],
+                ),
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a valid name holding primary refused",
+      law: "declared outlets",
+      history: { constructed: "every swept character first and later" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "declared"
+            ? {
+                ...o,
+                value: (o.value as [string, Declared][]).map(([name, declared]) =>
+                  name === "myprimary" ? [name, { error: "TypeError" }] : [name, declared],
                 ),
               }
             : o,
@@ -735,13 +761,23 @@ oracleProperty({
 
 // Each level's own keys, so no key is inherited twice: the inherited-key rule stays out of it.
 const levelKeys = { owner: ["q1", "q2"], middle: ["m1", "m2"], child: ["c1", "c2"] } as const;
-const ids = ["alpha", "beta", "gamma"] as const;
+// "Alpha" is another id than "alpha": ids compare exactly.
+const ids = ["alpha", "beta", "gamma", "Alpha"] as const;
+// The owner's path as authored, with its placeholder: static text and a placeholder in either
+// case, a quoted segment beside a non-ASCII one, and a backslash.
+const ownerPaths = [
+  { path: "orders/$order", param: "order" },
+  { path: "Orders/$Order", param: "Order" },
+  { path: 'a "quoted" b/é/$id', param: "id" },
+  { path: "back\\slash/$id", param: "id" },
+] as const;
 const rememberedKeys = (keys: readonly string[]) =>
   fc.record(
     Object.fromEntries(keys.map((key) => [key, fc.constantFrom(null, "plain", ...ids)])),
   ) as fc.Arbitrary<Record<string, null | "plain" | (typeof ids)[number]>>;
 const rememberedDraw = fc.record({
   via: fc.constantFrom("route", "destination"),
+  ownerPath: fc.constantFrom(...ownerPaths),
   owner: rememberedKeys(levelKeys.owner),
   // The middle level is left out, has a path of its own, or is pathless.
   middle: fc.option(
@@ -764,7 +800,8 @@ type RememberedOutcome =
 function rememberedLevels(
   plan: RememberedHistory,
 ): { level: Level; path: string; effective: string; keys: RememberedHistory["child"] }[] {
-  const owner = { level: "owner" as Level, path: "orders/$order", effective: "/orders/$order" };
+  const authored = plan.ownerPath.path;
+  const owner = { level: "owner" as Level, path: authored, effective: `/${authored}` };
   const middle =
     plan.middle === null
       ? []
@@ -772,7 +809,7 @@ function rememberedLevels(
           {
             level: "middle" as Level,
             path: plan.middle.path,
-            effective: plan.middle.path === "" ? "/orders/$order" : "/orders/$order/lines",
+            effective: plan.middle.path === "" ? `/${authored}` : `/${authored}/lines`,
             keys: plan.middle.keys,
           },
         ];
@@ -833,7 +870,7 @@ function rememberedDriver(
     const facts: Record<string, unknown> = { search };
 
     if (level === "owner") {
-      facts.params = { order: stringParam };
+      facts.params = { [plan.ownerPath.param]: stringParam };
     }
 
     if (parent !== undefined) {
@@ -873,14 +910,22 @@ function rememberedStates(plan: RememberedHistory): string[] {
     );
 
     states.add(used.length >= 2 ? "distinct ids admitted" : "chain accepted");
+
+    if (used.includes("alpha") && used.includes("Alpha")) {
+      states.add("ids differing only in case admitted");
+    }
   } else if (expected.owners.length === 0) {
     states.add("one level repeats an id");
   } else {
     states.add(
-      plan.middle?.path === "" && expected.owners[0] === "/orders/$order"
+      plan.middle?.path === "" && expected.owners[0] === `/${plan.ownerPath.path}`
         ? "inherited through a pathless level"
         : "inherited id repeated",
     );
+
+    if (plan.ownerPath.path !== "orders/$order") {
+      states.add("an owner path with capitals, quotes or other characters");
+    }
   }
 
   if (plan.via === "destination") {
@@ -890,8 +935,44 @@ function rememberedStates(plan: RememberedHistory): string[] {
   return [...states];
 }
 
+/**
+ * The history's paths the message gives, in order, each the longest one at its place and in a
+ * legible spelling: quoted and escaped as JSON, or bare when nothing in it needs escaping and no
+ * path character continues it. One right after the word below is context, not an owner.
+ */
+function pathsGiven(message: string, candidates: readonly string[]): string[] {
+  const found: { at: number; end: number; path: string }[] = [];
+
+  for (const path of [...new Set(candidates)].sort((a, b) => b.length - a.length)) {
+    const spellings = [JSON.stringify(path), ...(/["\\]/.test(path) ? [] : [path])];
+
+    for (const spelling of spellings) {
+      for (let at = message.indexOf(spelling); at >= 0; at = message.indexOf(spelling, at + 1)) {
+        const end = at + spelling.length;
+        const continued = spelling === path && /[\w$/-]/.test(message[end] ?? "");
+
+        if (!continued && !found.some((other) => at < other.end && end > other.at)) {
+          found.push({ at, end, path });
+        }
+      }
+    }
+  }
+
+  return found
+    .filter(({ at }) => !/\bbelow\s*$/.test(message.slice(0, at)))
+    .sort((a, b) => a.at - b.at)
+    .map(({ path }) => path);
+}
+
 const unused = { q1: null, q2: null } as const;
 const inheritedRepeat = "a child repeats its grandparent's id below a middle level with a path";
+const repeatBelow = (h: RememberedHistory, at: number): RememberedHistory => ({
+  ...h,
+  ownerPath: ownerPaths[at],
+  owner: { q1: "plain", q2: "beta" },
+  middle: { path: "lines", keys: { m1: "alpha", m2: null } },
+  child: { c1: "gamma", c2: "beta" },
+});
 /** A calibration's refusal of the right level with `message` in place of production's. */
 const refusedWith =
   (message: string) =>
@@ -908,7 +989,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Parent composition" and §4 "remembered"; stored-text decision by Theophilos Matzavinos (GitHub theo-matzavinos): duplicate-id admission stays with declarations.',
     limits:
-      "Three ids over two keys per level, each level's keys its own; the middle level may be pathless. The message is read for the id and keys as whole words and for the paths it gives: each is the owner it attributes, except one right after the word below, which is context. Its other wording isn't judged.",
+      "Four ids, alpha and Alpha among them, over two keys per level, each level's keys its own; the middle level may be pathless; the owner's path is one of four authored spellings: lowercase, capitalized static text and placeholder, a quoted segment beside a non-ASCII one, and a backslash. The message is read for the id and keys as whole words and for the history's paths it gives, each quoted and escaped as JSON, or bare when it needs no escaping and no path character follows: each is the owner it attributes, except one right after the word below, which is context. Other spellings of a path, and the message's other wording, aren't judged.",
   },
   owns: ["_core/src/route.ts#checkRememberedIds", "_core/src/route.ts#ownerPath"],
   histories: {
@@ -922,6 +1003,8 @@ oracleProperty({
       "inherited id repeated",
       "inherited through a pathless level",
       "destinations",
+      "ids differing only in case admitted",
+      "an owner path with capitals, quotes or other characters",
     ],
     constructed: [
       {
@@ -937,11 +1020,32 @@ oracleProperty({
       {
         name: inheritedRepeat,
         enters: ["inherited id repeated"],
+        build: (h: RememberedHistory): RememberedHistory => repeatBelow(h, 0),
+      },
+      {
+        name: "an inherited repeat below an owner path with capitals",
+        enters: [
+          "inherited id repeated",
+          "an owner path with capitals, quotes or other characters",
+        ],
+        build: (h: RememberedHistory): RememberedHistory => repeatBelow(h, 1),
+      },
+      {
+        name: "an inherited repeat below an owner path with quotes",
+        enters: [
+          "inherited id repeated",
+          "an owner path with capitals, quotes or other characters",
+        ],
+        build: (h: RememberedHistory): RememberedHistory => repeatBelow(h, 2),
+      },
+      {
+        name: "ids differing only in case",
+        enters: ["distinct ids admitted", "ids differing only in case admitted"],
         build: (h: RememberedHistory): RememberedHistory => ({
           ...h,
-          owner: { q1: "plain", q2: "beta" },
-          middle: { path: "lines", keys: { m1: "alpha", m2: null } },
-          child: { c1: "gamma", c2: "beta" },
+          owner: { q1: "alpha", q2: null },
+          middle: null,
+          child: { c1: "Alpha", c2: null },
         }),
       },
       {
@@ -949,6 +1053,7 @@ oracleProperty({
         enters: ["inherited through a pathless level"],
         build: (h: RememberedHistory): RememberedHistory => ({
           ...h,
+          ownerPath: ownerPaths[0],
           owner: { q1: "beta", q2: null },
           middle: { path: "", keys: { m1: null, m2: "alpha" } },
           child: { c1: "alpha", c2: null },
@@ -959,6 +1064,7 @@ oracleProperty({
         enters: ["distinct ids admitted", "destinations"],
         build: (): RememberedHistory => ({
           via: "destination",
+          ownerPath: ownerPaths[3],
           owner: { q1: "alpha", q2: "plain" },
           middle: { path: "lines", keys: { m1: "beta", m2: null } },
           child: { c1: "gamma", c2: null },
@@ -985,7 +1091,7 @@ oracleProperty({
       observe("threw", thrown(error));
     }
   },
-  check: (_plan, trace, expected) => {
+  check: (plan, trace, expected) => {
     const observed = at(trace, "outcome") as
       | { accepted: true }
       | { refused: Level; error: string; message: string }
@@ -1000,12 +1106,14 @@ oracleProperty({
       );
     }
 
-    // Whole words, so "beta" isn't found in "betamax"; and every path the message gives, except
-    // the context after "below" (where the child is composed), as the owner it attributes.
+    // Whole words, so "beta" isn't found in "betamax"; and every path of the history the message
+    // gives, except the context after "below" (where the child is composed), as the owner it
+    // attributes.
     const words: readonly string[] = observed.message.match(/[\w$-]+/g) ?? [];
-    const owners = [...observed.message.matchAll(/\/[\w$/-]+/g)]
-      .filter((path) => !/\bbelow\s*["'`]?$/.test(observed.message.slice(0, path.index)))
-      .map(([path]) => path);
+    const owners = pathsGiven(
+      observed.message,
+      rememberedLevels(plan).map(({ effective }) => effective),
+    );
 
     return (
       differs(
@@ -1053,6 +1161,38 @@ oracleProperty({
       corrupt: refusedWith(
         'Remembered search id betamax is used by c2 and by q2, inherited from "/orders/$order"',
       ),
+    },
+    {
+      name: "the owner's path lowercased",
+      law: "remembered search ids",
+      history: { constructed: "an inherited repeat below an owner path with capitals" },
+      corrupt: refusedWith(
+        'Remembered search id "beta" is used by c2 and by q2, inherited from "/orders/$order"',
+      ),
+    },
+    {
+      name: "the owner's quotes left unescaped",
+      law: "remembered search ids",
+      history: { constructed: "an inherited repeat below an owner path with quotes" },
+      corrupt: refusedWith(
+        'Remembered search id "beta" is used by c2 and by q2, inherited from "/a "quoted" b/é/$id"',
+      ),
+    },
+    {
+      name: "ids compared without case",
+      law: "remembered search ids",
+      history: { constructed: "ids differing only in case" },
+      corrupt: () => [
+        {
+          checkpoint: "outcome",
+          value: {
+            refused: "child",
+            error: "TypeError",
+            message:
+              'Remembered search id "Alpha" is used by c1 and by q1, inherited from "/orders/$order"',
+          },
+        },
+      ],
     },
   ],
 });
@@ -1114,7 +1254,8 @@ type AdmissionOutcome =
       readonly fragments: readonly string[];
     };
 
-// The parents: each primary one reads `q` and remembers `pr` under the id "rid".
+// The parents: each primary one reads `q`, remembers `pr` under the id "rid" and names the
+// fragment `parent`, which a child doesn't inherit.
 const parentPath = { static: "/p", param: "/p/v" } as const;
 const localNames = (path: Admission["path"]): string[] =>
   path === "item/$id" ? ["id"] : path === "docs/$rest[]" ? ["rest"] : [];
@@ -1206,18 +1347,22 @@ function admissionModel(plan: Admission): AdmissionOutcome {
           : plan.search === "inherited remembered id"
             ? ["r"]
             : [],
-    fragments: plan.fragments === "list" ? ["a", "b"] : [],
+    fragments: plan.fragments === "list" ? ["a", " b ", ""] : [],
   };
 }
 
 // Declared inside each run, so a mutant that breaks declaring them is observed by the law.
 const admissionParents: Record<Exclude<Admission["parent"], "none">, () => object> = {
   static: () =>
-    declare("p", { search: { q: stringParam, pr: remembered(stringParam as never, "rid") } }),
+    declare("p", {
+      search: { q: stringParam, pr: remembered(stringParam as never, "rid") },
+      fragments: ["parent"],
+    }),
   param: () =>
     declare("p/$id", {
       params: { id: stringParam },
       search: { q: stringParam, pr: remembered(stringParam as never, "rid") },
+      fragments: ["parent"],
     }),
   catchall: () => declare("docs/$rest[]", { params: { rest: stringParam } }),
   branch: () => declare("s", { outlet: "side" }),
@@ -1270,7 +1415,8 @@ function admissionFacts(plan: Admission): unknown {
   }
 
   const fragments: Record<string, unknown> = {
-    list: ["a", "b"],
+    // Kept as supplied: a name padded with spaces and an empty one included.
+    list: ["a", " b ", ""],
     "empty list": [],
     "not a list": "a",
     "not strings": [1],
@@ -1406,7 +1552,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Route declarations", "Parent composition", "Named outlets" and "Immutability and public route type"; §3 path grammar; §4 codec kinds.',
     limits:
-      "One value per dimension from a fixed catalogue, each dimension's admitted value favoured; params use stringParam and the parents are fixed declarations. Which rule a refusal names is not judged, only that a TypeError is thrown; the detailed outlet, inherited-key and remembered-id rules have their own laws.",
+      "One value per dimension from a fixed catalogue, each dimension's admitted value favoured; params use stringParam and the parents are fixed declarations, the primary ones with a fragment of their own; the fragment list holds a padded and an empty name. Which rule a refusal names is not judged, only that a TypeError is thrown; the detailed outlet, inherited-key and remembered-id rules have their own laws.",
   },
   owns: [
     "_core/src/route.ts#facts",

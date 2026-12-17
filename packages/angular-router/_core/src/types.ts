@@ -152,21 +152,61 @@ export type EffectiveSearch<Codecs, Parent> = SearchOf<Parent> & SearchValues<Co
 /** The data Angular delivers for a declaration's own resolvers, excluding redirects. */
 export type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved<Resolvers[Key]> };
 /**
- * Resolver data of a declaration's whole chain: the parent's effective data with
- * the local results laid over it, so a local key hides an inherited key of the same name.
- * Each alternative of a union of resolver maps is laid over the parent's data on its own.
+ * Resolver data of a declaration's whole chain: the parent's effective data with the local
+ * results laid over it. A required local key hides an inherited key of the same name; a local
+ * key that may be absent (optional, or an index signature's) adds its result to the inherited
+ * value it covers, which stays as required as it was. Each alternative of a union of resolver
+ * maps is laid over the parent's data on its own.
  */
 export type EffectiveData<Resolvers, Parent> = Resolvers extends unknown
-  ? Unshadowed<
+  ? Overlay<
       Parent extends { readonly __data?: infer Data } ? Data : {},
-      keyof DeclaredResolvers<Resolvers>
-    > &
-      LocalData<DeclaredResolvers<Resolvers>>
+      DeclaredResolvers<Resolvers>
+    >
   : never;
 // An inline conditional's alternative gets the other's keys as `?: undefined`: no resolver there.
+// A resolver typed `any` is one.
 type DeclaredResolvers<Resolvers> = {
-  [Key in keyof Resolvers as [Resolvers[Key]] extends [undefined] ? never : Key]: Resolvers[Key];
+  [
+    Key in keyof Resolvers as unknown extends Resolvers[Key]
+      ? Key
+      : [Resolvers[Key]] extends [undefined]
+        ? never
+        : Key
+  ]: Resolvers[Key];
 };
+// Each inherited key stays unless a required local key replaces it, and adds the results of the
+// local keys that may be absent there, an index's included; such a local key that is inherited,
+// or that an inherited index covers, is laid over that key instead of standing on its own.
+type Overlay<Inherited, Own> = Inherited extends unknown
+  ? {
+      readonly [
+        Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>>
+          ? never
+          : Key
+      ]: Inherited[Key] | Resolved<Overlapping<Own, Key>>;
+    } & {
+      readonly [
+        Key in keyof Own as Key extends RequiredKeys<Own>
+          ? Key
+          : KeyIdentity<Key> extends KeyIdentity<keyof Inherited>
+            ? never
+            : Key
+      ]: Resolved<Own[Key]>;
+    }
+  : never;
+type RequiredKeys<Map> = keyof {
+  [Key in keyof Map as {} extends Pick<Map, Key> ? never : Key]: never;
+};
+// The values of Map's keys that are Key's property, an index covering it, or covered by Key's
+// index. Distributed over the keys: an index map indexed by never gives its index value.
+type Overlapping<Map, Key, Keys = keyof Map> = Keys extends keyof Map
+  ? KeyIdentity<Keys> extends KeyIdentity<Key>
+    ? Map[Keys]
+    : KeyIdentity<Key> extends KeyIdentity<Keys>
+      ? Map[Keys]
+      : never
+  : never;
 /**
  * The named outlet a declaration renders in, or `undefined` in the primary outlet.
  *
@@ -195,11 +235,6 @@ export type EffectiveTitle<LocalTitle, Parent> = unknown extends LocalTitle
  * @internal
  */
 export type KeyIdentity<Key> = Key extends number ? `${Key}` : Key;
-type Unshadowed<Inherited, Local> = {
-  readonly [
-    Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<Local> ? never : Key
-  ]: Inherited[Key];
-};
 /**
  * Shared parsed inputs supplied to typed guards and resolvers.
  * The container and maps are shallow-frozen; nested codec values remain opaque.

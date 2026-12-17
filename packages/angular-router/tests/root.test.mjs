@@ -1437,14 +1437,18 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
     },
     stringify: (value) => value,
   };
-  const team = defineDestination("teams/$teamId", { params: { teamId: counted } }, "team");
+  const team = defineDestination(
+    "teams/$teamId",
+    { params: { teamId: counted }, search: { view: stringParam } },
+    "team",
+  );
   const item = defineDestination(
     "items/$id",
     {
       parent: team,
       params: { id: numberParam },
       search: { sort: stringParam },
-      fragments: ["detail"],
+      fragments: ["overview", "detail"],
     },
     "item",
   );
@@ -1472,14 +1476,14 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
   assert.deepEqual(Object.keys(routeMetadata(itemCopy).localParams), ["id"]);
   assert.equal(routeMetadata(itemCopy).localParams.id, numberParam);
   assert.equal(routeMetadata(itemCopy).localSearch.sort, stringParam);
-  assert.deepEqual(routeMetadata(itemCopy).fragments, ["detail"]);
+  assert.deepEqual(routeMetadata(itemCopy).fragments, ["overview", "detail"]);
   assert.equal(
     createUrl(itemCopy, {
       params: { teamId: "t", id: 2 },
-      search: { sort: "abc" },
+      search: { sort: "abc", view: "grid" },
       fragment: "detail",
     }),
-    "/teams/t/items/2?sort=abc#detail",
+    "/teams/t/items/2?sort=abc&view=grid#detail",
   );
 
   // A copy is a route, not a destination.
