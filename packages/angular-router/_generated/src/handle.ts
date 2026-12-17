@@ -185,8 +185,8 @@ export function seededView(destination: Destination<AnyRoute>, snapshot: Snapsho
 
 /**
  * The resolver results of the destination's whole chain. Each owner's keys are the
- * authored ones its generated record carries, never Angular's resolve map, which Angular
- * extends during resolution; their values come from the owner's own record of the
+ * authored ones its generated record carries, never the native resolve map or data, which
+ * can hold Angular's title entry; their values come from the owner's own record of the
  * snapshot, so the result doesn't depend on Angular's paramsInheritanceStrategy. Nearer
  * owners overwrite outer ones.
  */

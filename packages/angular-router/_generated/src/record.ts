@@ -93,7 +93,8 @@ export function recordExtension(config: Route | null | undefined): RecordExtensi
 
 /**
  * The authored resolver keys of a route copy, stamped next to the native resolve map.
- * Angular adds its own entries to that map during resolution, so handles read these instead.
+ * That map and Angular's data can hold entries the route didn't author, such as Angular's title
+ * entry, so handles read these instead.
  */
 export function resolverStamp(keys: readonly PropertyKey[]): {
   readonly [generatedResolvers]: readonly PropertyKey[];
