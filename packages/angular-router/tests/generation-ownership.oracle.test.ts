@@ -14,27 +14,32 @@
  *
  * The workspace, its labels and the model are `generation-files-oracle.ts`'s. A file at a
  * generated name is owned only when it carries that name's marker, spelled as SPEC §11 spells it,
- * on the line §11 puts it, at a location §11 lists; a marked file anywhere else is unrelated; the
- * retired forms §11 keeps count at their own locations only; Launch's names count only in Launch
- * mode. From the labels alone the model classifies each slot as current, changed, missing, stale,
- * unrelated or a refusal (a symbolic link, a directory where an output belongs, an unmarked file
- * where generation wants its bytes); a package manager's dependency link in a `node_modules`
- * directory is no refusal (§10).
+ * on the line §11 puts it, at a location §11 lists for that name: the global and retired outputs
+ * directly in the output directory, and the per-route files (with Launch's retired
+ * `rpc.generated.ts` in Launch mode) in the scan tree. A marked file anywhere else, such as
+ * another application's output nested in this one's, a route copy kept below the output
+ * directory, or a Launch output in the scan tree, is unrelated; the retired forms §11 keeps count
+ * at their own locations only; Launch's names count only in Launch mode. From the labels alone
+ * the model classifies each slot as current, changed, missing, stale, unrelated or a refusal (a
+ * symbolic link, a directory where an output belongs, an unmarked file where generation wants its
+ * bytes, a path it looks at but can't inspect); a package manager's dependency link in a real
+ * `node_modules` directory is no refusal (§10), but a link at `node_modules` itself is.
  *
  * The law. Generation changes only the files it owns: for every workspace in the grammar, in
  * Router and Launch mode, a pass with a symbolic link in or above its scan or output directory,
  * other than a dependency link in a `node_modules` directory, a regular file where a directory
- * above an output belongs, a directory where an output belongs or an unmarked file where
- * generation wants its bytes is refused, names one such path and no other, and leaves every
- * entry, byte and modification time as it was, whether `lstat` reports ENOTDIR below a regular
- * file, as POSIX does, or ENOENT, as Windows does; a check names exactly the paths of either the
- * definitions it would synchronize or the first non-empty group among the changed outputs, the
- * missing outputs and the stale outputs, names no other kind of drift for them, and changes
- * nothing; a check that passes and a stopped pass report and write nothing; and an
- * accepted write changes no entry but the changed, missing and stale owned outputs, the
- * directories it creates for them and the definitions it synchronizes (SPEC §10 "Dependency
- * package-manager links remain valid"; §11 "Ownership and filesystem effects", "Angular
- * build/serve entry points and CI"; §12; Launch SPEC "Generation and builders"; ADR 0007).
+ * above an output belongs, a directory where an output belongs, an unmarked file where
+ * generation wants its bytes, or an output path it can't inspect, is refused, names one such
+ * path and no other, and leaves every entry, byte and modification time as it was, whether
+ * `lstat` reports ENOTDIR below a regular file, as POSIX does, or ENOENT, as Windows does; a
+ * check names exactly the paths of either the definitions it would synchronize or the first
+ * non-empty group among the changed outputs, the missing outputs and the stale outputs, names no
+ * other kind of drift for them, and changes nothing; a check that passes and a stopped pass report
+ * and write nothing; and an accepted write changes no entry but the changed, missing and stale
+ * owned outputs, the directories it creates for them and the definitions it synchronizes, and
+ * keeps every directory, including one a deletion empties (SPEC §10 "Dependency package-manager
+ * links remain valid"; §11 "Ownership and filesystem effects", "Angular build/serve entry points
+ * and CI"; §12; Launch SPEC "Generation and builders"; ADR 0007).
  *
  * How the oracle knows: the driver lists the directories with `walk`, plans with `planOutputs`
  * with the inventory and globals each generator passes, and publishes, then records the refusal,
@@ -45,20 +50,22 @@
  *
  * Limits: which slot a refusal names when several qualify (the model allows any of them); the
  * diagnostic words, which §11 leaves open; whether a check with both reports the definitions or
- * the outputs (§11 orders only the outputs; the model allows either); special files, a regular
- * file at the scan or output directory itself, and `lstat` errors other than ENOENT and ENOTDIR,
- * such as a permission error, which the grammar doesn't draw; native Windows, whose `lstat` error below a regular file the driver only
- * simulates (the hosted Windows job runs the rest); an entry another process changes between the
- * plan and the write, but for the racing seed `generation-writes.oracle.test.ts` judges; the exact result of an accepted write and its rerun,
- * which `generation-writes.oracle.test.ts` judges; real discovery, the explicit mode's authored
- * definitions and the serve builder's own-write skip, which `generation.test.mjs` judges; hard
- * links, which are unsupported (§11).
+ * the outputs (§11 orders only the outputs; the model allows either); special files and a
+ * regular file at the scan or output directory itself, which the grammar doesn't draw; native
+ * Windows and real permissions, whose `lstat` errors the driver only simulates (the hosted
+ * Windows job runs the rest); an entry another process changes between the plan and the write,
+ * but for the racing seed `generation-writes.oracle.test.ts` judges; the exact result of an
+ * accepted write and its rerun, which `generation-writes.oracle.test.ts` judges; real discovery,
+ * the explicit mode's authored definitions, two real applications and the serve builder's
+ * own-write skip, which `generation.test.mjs` and Launch's generation tests judge; hard links,
+ * which are unsupported (§11).
  */
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
 import {
   at,
   considered,
   drive,
+  listed,
   fileBytes,
   historyDraw,
   initialDisk,
@@ -98,10 +105,29 @@ function reachedStates(plan: FilesPlan): string[] {
     states.add("a pass without an output directory");
   }
 
-  if (plan.dependencies && plan.layout !== "linked source") {
+  if (plan.dependencies === "inside" && plan.layout !== "linked source") {
     states.add(
       refused ? "refused beside a dependency link" : "an accepted pass with a dependency link",
     );
+  }
+
+  if (plan.dependencies === "linked" && plan.layout !== "linked source") {
+    states.add("refused at a node_modules link");
+  }
+
+  if (plan.lstat === "denied" && !refused) {
+    states.add("an accepted pass beside a directory it can't search");
+  }
+
+  // A deletion that leaves its directory with no other entry: the directory stays.
+  const emptied = expected.drift.stale.some((path) => {
+    const directory = path.slice(0, path.lastIndexOf("/") + 1);
+
+    return !Object.keys(expected.written).some((other) => other.startsWith(directory));
+  });
+
+  if (!refused && plan.phase === "write" && emptied) {
+    states.add("a stale deletion empties its directory");
   }
 
   for (const entry of plan.entries) {
@@ -123,8 +149,27 @@ function reachedStates(plan: FilesPlan): string[] {
 
     const bytes = fileBytes(entry.slot, entry.content);
 
-    if (!refused && entry.slot.place === "stray" && bytes.startsWith("// @loozo")) {
+    if (!refused && !listed(entry.slot, plan.mode) && bytes.includes("// @loozo")) {
       states.add("a marked file at a location generation doesn't own");
+
+      if (entry.slot.place === "nested") {
+        states.add("a marked file in another application's output directory");
+      } else if (entry.slot.place === "output") {
+        states.add("an unlisted marked file directly in the output directory");
+      } else {
+        states.add("a marked output name in the scan tree");
+      }
+    }
+
+    // A current route copy kept below the output directory belongs to whoever copied it.
+    if (
+      !refused &&
+      plan.mode === "router-and-launch" &&
+      entry.slot.place !== "scan" &&
+      entry.slot.name === "route.generated.ts" &&
+      (entry.content === "current" || entry.content === "crlf")
+    ) {
+      states.add("a current route copy below the output directory in Launch mode");
     }
     const isConsidered = considered(entry, plan.mode);
     const isOwned = owned(entry, bytes, plan.mode);
@@ -141,13 +186,14 @@ function reachedStates(plan: FilesPlan): string[] {
       states.add("a retired route facade in a scan directory");
     }
 
+    // 0.0.x's facade counted only beside declarations, so a copy in the output directory is unrelated.
     if (
-      plan.mode === "router-and-launch" &&
+      !refused &&
       entry.slot.place === "output" &&
       entry.slot.name === "route.generated.ts" &&
       entry.content === "flipped"
     ) {
-      states.add("a first-line route marker in the output directory");
+      states.add("a retired route facade in the output directory");
     }
 
     if (plan.mode === "router" && entry.content === "current" && /launch/.test(bytes)) {
@@ -164,6 +210,26 @@ function reachedStates(plan: FilesPlan): string[] {
       if (moved.includes(entry.content)) {
         states.add(`a write next to a ${entry.content} marker`);
       }
+    }
+
+    if (
+      !refused &&
+      plan.mode === "router-and-launch" &&
+      entry.slot.name === "rpc.generated.ts" &&
+      entry.slot.place === "scan" &&
+      isConsidered &&
+      isOwned
+    ) {
+      states.add("Launch's retired rpc file beside a route");
+    }
+
+    if (
+      !refused &&
+      plan.mode === "router-and-launch" &&
+      entry.slot.path === `${output}/context.generated.d.ts` &&
+      isOwned
+    ) {
+      states.add("Launch's retired context file in the output directory");
     }
 
     if (refused && entry.desired && moved.includes(entry.content)) {
@@ -186,6 +252,18 @@ function reachedStates(plan: FilesPlan): string[] {
     if (contents.some(isFile)) {
       states.add("refused at an unmarked collision");
     }
+  }
+
+  const uninspected = plan.entries.filter(
+    (entry) => plan.lstat === "denied" && expected.refusal?.includes(entry.slot.path),
+  );
+
+  if (uninspected.some((entry) => isFile(entry.content))) {
+    states.add("refused at an unmarked collision it can't inspect");
+  }
+
+  if (uninspected.some((entry) => entry.content === "absent")) {
+    states.add("refused at a missing output it can't inspect");
   }
 
   if (refused && expected.refusal?.includes(`${scan}/.new`)) {
@@ -266,11 +344,11 @@ oracleProperty({
   id: "generation changes only the files it owns",
   law: {
     statement:
-      "For every workspace in the grammar, in Router and Launch mode, a pass with a symbolic link in or above its scan or output directory, other than a dependency link in a node_modules directory, a regular file where a directory above an output belongs, a directory where an output belongs, or an unmarked file where generation wants its bytes is refused, names one such path and no other, and leaves every entry, byte and modification time as it was, whatever lstat reports below a regular file; a check names exactly the paths of either the definitions it would synchronize or the first non-empty group among the changed, the missing and the stale outputs, names no other kind of drift for them, and changes nothing; a check that passes and a stopped pass report and write nothing; and an accepted write changes no entry but the changed, missing and stale owned outputs, the directories it creates for them and the definitions it synchronizes. A marked file at a location §11 doesn't list is unrelated.",
+      "For every workspace in the grammar, in Router and Launch mode, a pass with a symbolic link in or above its scan or output directory, other than a dependency link in a node_modules directory, a regular file where a directory above an output belongs, a directory where an output belongs, an unmarked file where generation wants its bytes, or an output path it can't inspect, is refused, names one such path and no other, and leaves every entry, byte and modification time as it was, whatever lstat reports below a regular file; a check names exactly the paths of either the definitions it would synchronize or the first non-empty group among the changed, the missing and the stale outputs, names no other kind of drift for them, and changes nothing; a check that passes and a stopped pass report and write nothing; and an accepted write changes no entry but the changed, missing and stale owned outputs, the directories it creates for them and the definitions it synchronizes, and keeps every directory. An output is owned only at a location §11 lists for its name: the global and retired outputs directly in the output directory, and the per-route files and Launch's retired rpc.generated.ts in the scan tree; a marked file anywhere else is unrelated.",
     authority:
       'SPEC §10 ("Dependency package-manager links remain valid"); SPEC §11 "Ownership and filesystem effects" (exact markers and locations, the retired forms, Launch mode, "Never overwrite an unmarked expected-path collision", "Reject unsafe/symlink output paths", "A failed preflight must leave all previous output bytes unchanged") and "Angular build/serve entry points and CI" ("check is read-only", "changed, then missing, then stale", "Diagnostic wording … not prescribed"); SPEC §12; Launch SPEC "Generation and builders"; ADR 0007.',
     limits:
-      "Which path a refusal names when several qualify; diagnostic wording; whether a check with both reports definitions or outputs first; special files (FIFOs, sockets, devices), a regular file at the scan or output directory itself, and lstat errors other than ENOENT and ENOTDIR, such as a permission error, which the grammar doesn't draw; Windows, whose lstat error below a regular file the grammar simulates on the host's filesystem; an entry another process changes between the plan and the write (a racing seed is generation-writes.oracle.test.ts's); the exact result of an accepted write and its rerun (generation-writes.oracle.test.ts); real discovery, explicit-mode definitions and serve's own-write skip (generation.test.mjs); hard links, which are unsupported.",
+      "Which path a refusal names when several qualify; diagnostic wording; whether a check with both reports definitions or outputs first; special files (FIFOs, sockets, devices) and a regular file at the scan or output directory itself, which the grammar doesn't draw; native Windows and real permissions, whose lstat errors are simulated; an entry another process changes between the plan and the write (a racing seed is generation-writes.oracle.test.ts's); the exact result of an accepted write and its rerun (generation-writes.oracle.test.ts); real discovery, explicit-mode definitions, two real applications and serve's own-write skip (generation.test.mjs, Launch's generation tests); hard links, which are unsupported.",
   },
   owns: [
     "src/generation/files.ts#planOutputs",
@@ -290,7 +368,7 @@ oracleProperty({
       "a directory at the retired shared file",
       "a CRLF checkout of a current output",
       "a retired route facade in a scan directory",
-      "a first-line route marker in the output directory",
+      "a retired route facade in the output directory",
       "a Launch output in Router mode",
       "a Launch output in Launch mode",
       "a write next to an unowned file at a generated name",
@@ -314,6 +392,17 @@ oracleProperty({
       "a write next to a indented marker",
       "a write next to a spaced marker",
       "a write next to a recased marker",
+      "refused at a node_modules link",
+      "an accepted pass beside a directory it can't search",
+      "a stale deletion empties its directory",
+      "a marked file in another application's output directory",
+      "an unlisted marked file directly in the output directory",
+      "a marked output name in the scan tree",
+      "a current route copy below the output directory in Launch mode",
+      "Launch's retired rpc file beside a route",
+      "Launch's retired context file in the output directory",
+      "refused at an unmarked collision it can't inspect",
+      "refused at a missing output it can't inspect",
     ],
     constructed: [
       {
@@ -322,7 +411,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "check",
@@ -346,7 +435,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "check",
@@ -364,7 +453,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router-and-launch",
           phase: "check",
@@ -372,8 +461,10 @@ oracleProperty({
           b: "keep",
           slots: [
             slot("generated/server.generated.ts", "absent", true),
-            slot("generated/rpc.generated.ts", "current", false),
+            slot(`${scan}/a/rpc.generated.ts`, "current", false),
             slot(`${scan}/a/children.generated.ts`, "crlf", true),
+            // Not a location §11 lists for it: someone else's, kept.
+            slot("generated/rpc.generated.ts", "current", false),
           ],
         }),
       },
@@ -383,7 +474,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "check",
@@ -401,7 +492,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "check",
@@ -420,7 +511,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           phase: "write",
           slots: [
@@ -435,7 +526,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "write",
@@ -452,7 +543,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "write",
@@ -474,7 +565,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "write",
@@ -490,16 +581,17 @@ oracleProperty({
         }),
       },
       {
-        name: "a Launch write with retired Launch outputs and a first-line route marker",
+        name: "a Launch write with retired Launch outputs and a route facade in the output directory",
         enters: [
           "a Launch output in Launch mode",
-          "a first-line route marker in the output directory",
-          "a write next to an unowned file at a generated name",
+          "a retired route facade in the output directory",
+          "a marked file at a location generation doesn't own",
+          "an unlisted marked file directly in the output directory",
         ],
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router-and-launch",
           phase: "write",
@@ -521,7 +613,7 @@ oracleProperty({
           mode: "router",
           phase: "check",
           layout: "linked source",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           slots: [slot(`${scan}/a/route.generated.ts`, "changed", true)],
         }),
@@ -534,7 +626,7 @@ oracleProperty({
           mode: "router-and-launch",
           phase: "check",
           layout: "no output",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           slots: [slot(`${output}/routes.generated.ts`, "absent", true)],
         }),
@@ -545,7 +637,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "stop",
@@ -567,7 +659,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router-and-launch",
           phase: "write",
@@ -580,7 +672,7 @@ oracleProperty({
             slot(`${output}/nested/destinations.generated.ts`, "crlf", false),
             slot(`${output}/destinations.generated.ts`, "current", false),
             slot(`${output}/routes.generated.ts`, "changed", true),
-            slot(`${output}/server.generated.ts`, "absent", true),
+            slot(`${output}/server.generated.ts`, "changed", true),
             slot(`${output}/rpc.generated.ts`, "current", false),
           ],
         }),
@@ -594,7 +686,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "check",
@@ -615,7 +707,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: true,
+          dependencies: "inside",
           lstat: "native",
           mode: "router",
           phase: "write",
@@ -633,7 +725,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: true,
+          dependencies: "inside",
           lstat: "native",
           mode: "router-and-launch",
           phase: "check",
@@ -654,7 +746,7 @@ oracleProperty({
           build: (h: FilesHistory): FilesHistory => ({
             ...h,
             layout: "file at .new",
-            dependencies: false,
+            dependencies: "none",
             lstat,
             mode: "router",
             phase,
@@ -678,7 +770,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat,
           mode: "router",
           phase: "write",
@@ -703,7 +795,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "write",
@@ -727,7 +819,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory => ({
           ...h,
           layout: "plain",
-          dependencies: false,
+          dependencies: "none",
           lstat: "native",
           mode: "router",
           phase: "write",
@@ -739,6 +831,186 @@ oracleProperty({
           ],
         }),
       })),
+      ...(["check", "write"] as const).map((phase) => ({
+        name: `a Launch ${phase} beside another application's outputs and misplaced marked files`,
+        enters: [
+          "a marked file in another application's output directory",
+          "an unlisted marked file directly in the output directory",
+          "a marked output name in the scan tree",
+          "Launch's retired rpc file beside a route",
+        ],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "none",
+          lstat: "native",
+          mode: "router-and-launch",
+          phase,
+          a: "keep",
+          b: "keep",
+          slots: [
+            slot(`${output}/nested/server.generated.ts`, "current", false),
+            slot(`${output}/nested/destination.generated.ts`, "current", false),
+            slot(`${output}/children.generated.ts`, "current", false),
+            slot(`${output}/rpc.generated.ts`, "current", false),
+            slot(`${scan}/a/server.generated.ts`, "current", false),
+            slot(`${scan}/a/context.generated.d.ts`, "current", false),
+            slot(`${scan}/a/rpc.generated.ts`, "current", false),
+            slot(`${output}/routes.generated.ts`, "current", true),
+          ],
+        }),
+      })),
+      ...(["check", "write"] as const).map((phase) => ({
+        name: `a Launch ${phase} beside current route copies below the output directory`,
+        enters: ["a current route copy below the output directory in Launch mode"],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "none",
+          lstat: "native",
+          mode: "router-and-launch",
+          phase,
+          a: "keep",
+          b: "keep",
+          slots: [
+            slot(`${output}/route.generated.ts`, "current", false),
+            slot(`${output}/nested/route.generated.ts`, "crlf", false),
+            slot(`${output}/nested/routes.generated.ts`, "current", false),
+            slot(`${scan}/c/route.generated.ts`, "current", false),
+            slot(`${output}/routes.generated.ts`, "current", true),
+          ],
+        }),
+      })),
+      {
+        name: "a Router write beside misplaced marked files",
+        enters: [
+          "a marked file in another application's output directory",
+          "an unlisted marked file directly in the output directory",
+          "a marked output name in the scan tree",
+        ],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "none",
+          lstat: "native",
+          mode: "router",
+          phase: "write",
+          a: "keep",
+          b: "keep",
+          slots: [
+            slot(`${output}/nested/children.generated.ts`, "current", false),
+            slot(`${output}/destination.generated.ts`, "current", false),
+            slot(`${output}/server.generated.ts`, "current", false),
+            slot(`${scan}/a/routes.generated.ts`, "current", false),
+            slot(`${scan}/a/rpc.generated.ts`, "current", false),
+            slot(`${scan}/.b/children.generated.ts`, "current", false),
+            slot(`${scan}/a/route.generated.ts`, "changed", true),
+          ],
+        }),
+      },
+      {
+        name: "a Launch write that cleans its retired and stale outputs where it wrote them",
+        enters: [
+          "Launch's retired rpc file beside a route",
+          "Launch's retired context file in the output directory",
+          "a stale deletion empties its directory",
+        ],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "none",
+          lstat: "native",
+          mode: "router-and-launch",
+          phase: "write",
+          a: "keep",
+          b: "keep",
+          slots: [
+            slot(`${output}/destinations.generated.ts`, "current", false),
+            slot(`${output}/context.generated.d.ts`, "crlf", false),
+            slot(`${output}/redirects.generated.ts`, "current", false),
+            slot(`${scan}/a/rpc.generated.ts`, "changed", false),
+            slot(`${scan}/c/children.generated.ts`, "current", false),
+            slot(`${scan}/.b/route.generated.ts`, "flipped", false),
+            slot(`${output}/routes.generated.ts`, "changed", true),
+          ],
+        }),
+      },
+      {
+        name: "a write that deletes the only entry of its directory",
+        enters: ["a stale deletion empties its directory"],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "none",
+          lstat: "native",
+          mode: "router",
+          phase: "write",
+          a: "keep",
+          b: "keep",
+          slots: [
+            slot(`${scan}/c/destination.generated.ts`, "current", false),
+            slot(`${scan}/a/route.generated.ts`, "changed", true),
+          ],
+        }),
+      },
+      ...(["check", "write"] as const).map((phase) => ({
+        name: `a ${phase} refused at a node_modules link`,
+        enters: ["refused at a node_modules link"],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "linked",
+          lstat: "native",
+          mode: phase === "check" ? "router-and-launch" : "router",
+          phase,
+          a: "seed",
+          b: "edit",
+          slots: [slot(`${scan}/a/route.generated.ts`, "changed", true)],
+        }),
+      })),
+      ...(["check", "write"] as const).flatMap((phase) =>
+        (["unmarked", "absent"] as const).map((content) => ({
+          name: `a ${phase} refused at ${content === "absent" ? "a missing output" : "an unmarked collision"} it can't inspect`,
+          enters: [
+            content === "absent"
+              ? "refused at a missing output it can't inspect"
+              : "refused at an unmarked collision it can't inspect",
+          ],
+          build: (h: FilesHistory): FilesHistory => ({
+            ...h,
+            layout: "plain",
+            dependencies: "none",
+            lstat: "denied",
+            mode: "router",
+            phase,
+            a: "seed",
+            b: "edit",
+            slots: [
+              slot(`${scan}/.b/destination.generated.ts`, content, true),
+              slot(`${scan}/a/route.generated.ts`, "changed", true),
+              slot(`${scan}/c/children.generated.ts`, "absent", true),
+            ],
+          }),
+        })),
+      ),
+      {
+        name: "a write beside a directory it can't search",
+        enters: ["an accepted pass beside a directory it can't search"],
+        build: (h: FilesHistory): FilesHistory => ({
+          ...h,
+          layout: "plain",
+          dependencies: "inside",
+          lstat: "denied",
+          mode: "router",
+          phase: "write",
+          a: "seed",
+          b: "edit",
+          slots: [
+            slot(`${scan}/a/route.generated.ts`, "changed", true),
+            slot(`${scan}/c/children.generated.ts`, "absent", true),
+          ],
+        }),
+      },
     ],
   },
   resolve: resolveHistory,
@@ -1045,6 +1317,89 @@ oracleProperty({
               }
             : o,
         ),
+    },
+    {
+      name: "a write that deleted another application's server output",
+      law,
+      history: {
+        constructed:
+          "a Launch write beside another application's outputs and misplaced marked files",
+      },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "disk") {
+            return o;
+          }
+
+          const disk = { ...(o.value as Record<string, State>) };
+
+          delete disk[`${output}/nested/server.generated.ts`];
+
+          return { ...o, value: disk };
+        }),
+    },
+    {
+      name: "a check that reported a route copy below the output directory stale",
+      law,
+      history: {
+        constructed: "a Launch check beside current route copies below the output directory",
+      },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "check"
+            ? {
+                ...o,
+                value: `Generated artifacts stale:\n<root>/${output}/route.generated.ts\n<root>/${scan}/c/route.generated.ts\n`,
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a pass that accepted a node_modules link",
+      law,
+      history: { constructed: "a check refused at a node_modules link" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "refusal" ? { ...o, value: null } : o)),
+    },
+    {
+      name: "a write that removed the directory its deletion emptied",
+      law,
+      history: { constructed: "a write that deletes the only entry of its directory" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "disk") {
+            return o;
+          }
+
+          const disk = { ...(o.value as Record<string, State>) };
+
+          delete disk[`${scan}/c`];
+
+          return { ...o, value: disk };
+        }),
+    },
+    {
+      name: "a write that overwrote an unmarked file it couldn't inspect",
+      law,
+      history: { constructed: "a write refused at an unmarked collision it can't inspect" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint === "refusal") {
+            return { ...o, value: null };
+          }
+
+          if (o.checkpoint !== "disk") {
+            return o;
+          }
+
+          return {
+            ...o,
+            value: {
+              ...(o.value as Record<string, State>),
+              [`${scan}/.b/destination.generated.ts`]: { bytes: "// overwritten\n", mtime: "new" },
+            },
+          };
+        }),
     },
     {
       name: "a check that named definitions and outputs together",

@@ -546,6 +546,146 @@ test("generation deletes a marked rpc.generated.ts or context.generated.d.ts an 
   await generate(root, { ...options, check: true });
 });
 
+// Every file below root, with its bytes and modification time in nanoseconds.
+async function everything(root) {
+  const result = {};
+
+  async function visit(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = resolve(directory, entry.name);
+
+      if (entry.isDirectory()) {
+        await visit(path);
+      } else {
+        result[relative(root, path).split(sep).join("/")] = {
+          bytes: (await readFile(path)).toString("base64"),
+          mtime: (await stat(path, { bigint: true })).mtimeNs.toString(),
+        };
+      }
+    }
+  }
+
+  await visit(root);
+
+  return result;
+}
+
+test("two applications, one's output nested in the other's: each pass leaves the other's outputs and kept copies of generated files alone", async () => {
+  const root = resolve(scratch, `generation-${process.pid}-${++sequence}`);
+  const apps = {
+    shop: {
+      tsconfig: "tsconfig.shop.json",
+      scanDirectories: ["src/shop"],
+      outDirectory: "generated",
+    },
+    admin: {
+      tsconfig: "tsconfig.admin.json",
+      scanDirectories: ["src/admin"],
+      outDirectory: "generated/admin",
+    },
+  };
+  const pass = (app, check) => generate(root, { ...apps[app], check });
+
+  await put(
+    root,
+    "package.json",
+    JSON.stringify({ name: "launch-two-apps-fixture", private: true, type: "module" }),
+  );
+
+  for (const [app, { tsconfig, outDirectory }] of Object.entries(apps)) {
+    await put(
+      root,
+      tsconfig,
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          strict: true,
+          skipLibCheck: true,
+          experimentalDecorators: true,
+          types: ["node"],
+        },
+        include: [`src/${app}/**/*.ts`, `${outDirectory}/*.ts`],
+      }),
+    );
+    await put(
+      root,
+      `src/${app}/route.ts`,
+      `${launch} export default defineRoute('${app}', {}).context(async ({ request }) => ({ request, app: '${app}' }));`,
+    );
+    await put(
+      root,
+      `src/${app}/page.ts`,
+      `import { Component } from '@angular/core'; @Component({selector:'fixture-${app}',template:'${app}'}) export default class Page {}`,
+    );
+  }
+
+  for (const app of ["shop", "admin"]) {
+    await pass(app, false);
+    await pass(app, true);
+  }
+
+  // Byte copies of current generated files, kept below the shop's output directory, where
+  // neither application writes them: the shop's route copy and its server binding.
+  const copy = await readFile(resolve(root, "src/shop/route.generated.ts"));
+
+  assert.match(
+    copy.toString().trimEnd(),
+    /\/\/ @loozo\/angular-router routegen: owned route.generated.ts$/,
+  );
+  await put(root, "generated/fixtures/route.generated.ts", copy);
+  await put(
+    root,
+    "generated/fixtures/server.generated.ts",
+    await readFile(resolve(root, "generated/server.generated.ts")),
+  );
+
+  const before = await everything(root);
+
+  assert.ok(before["generated/admin/server.generated.ts"]);
+
+  for (const [app, other] of [
+    ["shop", "admin"],
+    ["admin", "shop"],
+  ]) {
+    await pass(app, false);
+    await pass(other, true);
+    await pass(app, true);
+    assert.deepEqual(await everything(root), before);
+  }
+
+  // A copy that the application's tsconfig includes is source: its imports no longer resolve
+  // where it stands, so validation refuses the pass, and nothing changes. The other application
+  // doesn't include it and passes.
+  for (const [path, source] of [
+    ["generated/route.generated.ts", "src/shop/route.generated.ts"],
+    ["src/shop/fixtures/server.generated.ts", "generated/server.generated.ts"],
+  ]) {
+    await put(root, path, await readFile(resolve(root, source)));
+
+    const kept = await everything(root);
+    const spelled = path.replaceAll(".", "\\.");
+
+    for (const check of [true, false]) {
+      await assert.rejects(
+        pass("shop", check),
+        new RegExp(`${spelled}:\\d+:\\d+: Unresolved import`),
+      );
+      assert.deepEqual(await everything(root), kept);
+      await pass("admin", check);
+      assert.deepEqual(await everything(root), kept);
+    }
+
+    await rm(resolve(root, path));
+  }
+
+  await rm(resolve(root, "src/shop/fixtures"), { recursive: true });
+  await pass("shop", true);
+  await pass("admin", true);
+  assert.deepEqual(await everything(root), before);
+});
+
 test("a dot-prefixed route directory beside its ordinary sibling: every generated import resolves, and a rerun writes nothing", async () => {
   const root = await fixture();
   const tsconfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));

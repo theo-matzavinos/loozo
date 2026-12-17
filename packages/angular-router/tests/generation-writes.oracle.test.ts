@@ -26,7 +26,9 @@
  * would, in no promised order; it writes each changed or missing owned output with generation's
  * LF UTF-8 bytes, creating its directory; it deletes each stale owned output; every other entry keeps its kind,
  * bytes and modification time, a current output checked out with CRLF, a marked file at a
- * location §11 doesn't list and a dependency link included, and no other entry appears; and once
+ * location §11 doesn't list (another application's output nested in this one's, a route copy kept
+ * below the output directory, a Launch output in the scan tree), a dependency link and a directory
+ * a deletion empties included, and no other entry appears; and once
  * the write succeeds, a check of the same inputs passes and a second write changes no entry, byte
  * or modification time (SPEC §11 "Ownership and filesystem effects": "Do not rewrite byte-identical
  * outputs or change their mtimes. Outputs are written with LF line endings.", the CRLF rule and
@@ -42,7 +44,7 @@
  * `generation.test.mjs` judges; a write interrupted partway for another reason, which §11 leaves
  * to a successful rerun to repair; the order in which a raced write publishes definitions and
  * outputs, and rollback, which §11 and §12 don't promise; races other than another writer
- * creating a seeded definition; native Windows, whose `lstat` error below a regular file the
+ * creating a seeded definition; native Windows and real permissions, whose `lstat` errors the
  * driver only simulates; hard links, which are unsupported (§11).
  */
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
@@ -52,6 +54,7 @@ import {
   at,
   drive,
   historyDraw,
+  listed,
   model,
   output,
   resolveHistory,
@@ -78,8 +81,23 @@ function reachedStates(plan: FilesPlan): string[] {
     states.add("Launch mode");
   }
 
-  if (plan.dependencies) {
+  if (plan.dependencies !== "none") {
     states.add("keeps a dependency link");
+  }
+
+  if (plan.lstat === "denied") {
+    states.add("a write beside a directory it can't search");
+  }
+
+  // A deletion that leaves its directory with no other entry: the directory stays.
+  const emptied = stale.some((path) => {
+    const directory = path.slice(0, path.lastIndexOf("/") + 1);
+
+    return !Object.keys(expected.written).some((other) => other.startsWith(directory));
+  });
+
+  if (emptied) {
+    states.add("keeps the directory a deletion empties");
   }
 
   if (plan.layout === "file at .new") {
@@ -129,10 +147,32 @@ function reachedStates(plan: FilesPlan): string[] {
 
     if (isFile && !entry.desired && !isDrift) {
       states.add(
-        entry.slot.place === "stray"
-          ? "keeps a marked file at a location generation doesn't own"
-          : "keeps an unowned file at a generated name",
+        listed(entry.slot, plan.mode)
+          ? "keeps an unowned file at a generated name"
+          : "keeps a marked file at a location generation doesn't own",
       );
+
+      if (entry.slot.place === "nested") {
+        states.add("keeps a marked file in another application's output directory");
+      }
+
+      if (
+        plan.mode === "router-and-launch" &&
+        entry.slot.place !== "scan" &&
+        entry.slot.name === "route.generated.ts" &&
+        (entry.content === "current" || entry.content === "crlf")
+      ) {
+        states.add("keeps a current route copy below the output directory in Launch mode");
+      }
+    }
+
+    if (
+      plan.mode === "router-and-launch" &&
+      entry.slot.place === "scan" &&
+      entry.slot.name === "rpc.generated.ts" &&
+      isDrift
+    ) {
+      states.add("deletes Launch's retired rpc file beside a route");
     }
   }
 
@@ -169,7 +209,7 @@ const write = (h: FilesHistory, change: Partial<FilesHistory>): FilesHistory => 
   a: "keep",
   b: "keep",
   layout: "plain",
-  dependencies: false,
+  dependencies: "none",
   lstat: "native",
   ...change,
 });
@@ -232,11 +272,11 @@ oracleProperty({
   id: "accepted generation writes converge",
   law: {
     statement:
-      "For every accepted workspace in the grammar, in Router and Launch mode, whatever lstat reports below a regular file, the write publishes the definitions it synchronizes, creating a seed only where no file exists, and reports the definitions it wrote with their bytes; when another writer created a seed's file first, it fails with EEXIST, keeps that writer's bytes and leaves every other entry either as it was or as the complete write would, in no promised order; writes each changed or missing owned output with generation's LF UTF-8 bytes, creating its directory; deletes each stale owned output; leaves every other entry's kind, bytes and modification time, a current CRLF checkout, a marked file at a location §11 doesn't list and a dependency link included, and creates no other entry; and once the write succeeds, a check of the same inputs passes and a second write changes, adds and removes no entry, byte or modification time.",
+      "For every accepted workspace in the grammar, in Router and Launch mode, whatever lstat reports below a regular file, the write publishes the definitions it synchronizes, creating a seed only where no file exists, and reports the definitions it wrote with their bytes; when another writer created a seed's file first, it fails with EEXIST, keeps that writer's bytes and leaves every other entry either as it was or as the complete write would, in no promised order; writes each changed or missing owned output with generation's LF UTF-8 bytes, creating its directory; deletes each stale owned output; leaves every other entry's kind, bytes and modification time, a current CRLF checkout, a marked file at a location §11 doesn't list (another application's nested output, a route copy below the output directory, a Launch output in the scan tree), a dependency link and a directory a deletion empties included, and creates no other entry; and once the write succeeds, a check of the same inputs passes and a second write changes, adds and removes no entry, byte or modification time.",
     authority:
       'SPEC §11 "Ownership and filesystem effects" ("Do not rewrite byte-identical outputs or change their mtimes. Outputs are written with LF line endings.", the CRLF rule, stale removal, "a successful rerun repairs them"); SPEC §12; Launch SPEC "Generation and builders".',
     limits:
-      "A clean build of the same final inputs, real discovery and real generated bytes (generation.test.mjs); writes interrupted for another reason; the order of a raced write's effects, and rollback, which aren't promised; races other than another writer creating a seeded definition; native Windows, whose lstat error below a regular file is simulated; hard links, which are unsupported.",
+      "A clean build of the same final inputs, real discovery and real generated bytes (generation.test.mjs); writes interrupted for another reason; the order of a raced write's effects, and rollback, which aren't promised; races other than another writer creating a seeded definition; native Windows and real permissions, whose lstat errors are simulated; hard links, which are unsupported.",
   },
   owns: [
     "src/generation/files.ts#planOutputs",
@@ -266,6 +306,11 @@ oracleProperty({
       "a write with Windows' lstat errors",
       "keeps a file with a moved, indented, spaced or recased marker",
       "another writer creates the first definition first",
+      "a write beside a directory it can't search",
+      "keeps the directory a deletion empties",
+      "keeps a marked file in another application's output directory",
+      "keeps a current route copy below the output directory in Launch mode",
+      "deletes Launch's retired rpc file beside a route",
     ],
     constructed: [
       {
@@ -358,7 +403,7 @@ oracleProperty({
         build: (h: FilesHistory): FilesHistory =>
           write(h, {
             mode: "router-and-launch",
-            dependencies: true,
+            dependencies: "inside",
             slots: [
               slot(`${scan}/a/routes.generated.ts`, "current", false),
               slot(`${scan}/a/destinations.generated.ts`, "crlf", false),
@@ -405,6 +450,58 @@ oracleProperty({
               slot(`${scan}/a/destination.generated.ts`, "spaced", false),
               slot(`${scan}/.b/destination.generated.ts`, "recased", false),
               slot(`${scan}/a/route.generated.ts`, "changed", true),
+            ],
+          }),
+      },
+      {
+        name: "a write that deletes the only entry of its directory",
+        enters: ["keeps the directory a deletion empties", "deletes a stale output"],
+        build: (h: FilesHistory): FilesHistory =>
+          write(h, {
+            mode: "router",
+            slots: [
+              slot(`${scan}/c/destination.generated.ts`, "current", false),
+              slot(`${scan}/a/route.generated.ts`, "changed", true),
+            ],
+          }),
+      },
+      {
+        name: "a Launch write beside another application's outputs and route copies",
+        enters: [
+          "keeps a marked file in another application's output directory",
+          "keeps a current route copy below the output directory in Launch mode",
+          "keeps a marked file at a location generation doesn't own",
+          "deletes Launch's retired rpc file beside a route",
+          "keeps the directory a deletion empties",
+        ],
+        build: (h: FilesHistory): FilesHistory =>
+          write(h, {
+            mode: "router-and-launch",
+            slots: [
+              slot(`${output}/nested/server.generated.ts`, "current", false),
+              slot(`${output}/nested/route.generated.ts`, "crlf", false),
+              slot(`${output}/route.generated.ts`, "current", false),
+              slot(`${output}/rpc.generated.ts`, "current", false),
+              slot(`${scan}/a/server.generated.ts`, "current", false),
+              slot(`${scan}/a/rpc.generated.ts`, "current", false),
+              slot(`${scan}/c/route.generated.ts`, "current", false),
+              slot(`${output}/routes.generated.ts`, "changed", true),
+            ],
+          }),
+      },
+      {
+        name: "a write beside a directory it can't search",
+        enters: ["a write beside a directory it can't search", "seeds a definition"],
+        build: (h: FilesHistory): FilesHistory =>
+          write(h, {
+            mode: "router",
+            lstat: "denied",
+            dependencies: "inside",
+            a: "seed",
+            b: "edit",
+            slots: [
+              slot(`${scan}/a/route.generated.ts`, "changed", true),
+              slot(`${scan}/c/children.generated.ts`, "absent", true),
             ],
           }),
       },
@@ -608,6 +705,41 @@ oracleProperty({
           "a write beside a regular file in the scan directory, with Windows' lstat errors",
       },
       corrupt: (trace) => replaceDisk(trace, "disk", `${scan}/.new`, "directory"),
+    },
+    {
+      name: "a write that removed the directory its deletion emptied",
+      law,
+      history: { constructed: "a write that deletes the only entry of its directory" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "disk") {
+            return o;
+          }
+
+          const disk = { ...(o.value as Record<string, State>) };
+
+          delete disk[`${scan}/c`];
+
+          return { ...o, value: disk };
+        }),
+    },
+    {
+      name: "a write that deleted another application's server output",
+      law,
+      history: {
+        constructed: "a Launch write beside another application's outputs and route copies",
+      },
+      corrupt: (trace) =>
+        replaceDisk(trace, "disk", `${output}/nested/server.generated.ts`, "absent"),
+    },
+    {
+      name: "a rerun that deleted a route copy below the output directory",
+      law,
+      history: {
+        constructed: "a Launch write beside another application's outputs and route copies",
+      },
+      corrupt: (trace) =>
+        replaceDisk(trace, "rerun disk", `${output}/route.generated.ts`, "absent"),
     },
     {
       name: "a write that deleted a file with a recased marker",

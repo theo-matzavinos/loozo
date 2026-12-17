@@ -310,18 +310,20 @@ export async function planOutputs(
   }
 
   const possible = new Set([...desired.keys(), ...globals, ...retired]);
-  const ownership: Record<string, string> = { ...markers, ...retiredMarkers };
+  // A candidate's name and location already say which generator owns it, so one table serves
+  // both modes: Router mode never meets a Launch name below.
+  const ownership: Record<string, string> = { ...markers, ...retiredMarkers, ...launchMarkers };
+  const isLaunch = mode === "router-and-launch";
 
-  if (mode === "router-and-launch") {
-    Object.assign(ownership, launchMarkers);
-  }
-
+  // Cleanup reaches only the locations §11 lists: the global and retired outputs directly in the
+  // output directory, added above, and the per-route files and Launch's retired rpc.generated.ts
+  // in the scan inventory. A marked file anywhere else, such as another application's output
+  // nested in this one's or a copy kept below the output directory, is someone else's.
   for (const path of encountered) {
-    if (
-      [...colocatedFiles].some((name) => path.endsWith(`${sep}${name}`)) ||
-      (mode === "router-and-launch" &&
-        Object.keys(launchMarkers).some((name) => path.endsWith(`${sep}${name}`)))
-    ) {
+    const name = path.slice(path.lastIndexOf(sep) + 1);
+    const isRouteFile = colocatedFiles.has(name) || (isLaunch && name === "rpc.generated.ts");
+
+    if (isRouteFile && !outputDirectories.some((directory) => contains(directory, path))) {
       possible.add(path);
     }
   }
@@ -351,18 +353,10 @@ export async function planOutputs(
 
     const bytes = await readFile(path, "utf8");
     const name = path.slice(path.lastIndexOf(sep) + 1);
-    // 0.0.x wrote its route facades beside declarations only. Launch also passes its output
-    // directory's inventory here, where such a facade is someone else's file.
-    const inOutputDirectory = outputDirectories.some((directory) => contains(directory, path));
-    let owned: boolean;
 
-    if (inOutputDirectory) {
-      owned = ownedBy(name, bytes, ownership);
-    } else {
-      owned = ownedOrRetired(name, bytes, ownership);
-    }
-
-    if (!owned) {
+    // No candidate in the output directory is a route copy, so 0.0.x's facade counts only beside
+    // declarations, where it stood.
+    if (!ownedOrRetired(name, bytes, ownership)) {
       if (expected !== undefined) {
         throw new Error(`Unmarked generated-output collision: ${path}`);
       }
