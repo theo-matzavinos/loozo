@@ -961,6 +961,21 @@ oracleProperty({
           history({ initial: { duration: 300, fails: false }, actions: edits(20) }),
       },
       {
+        name: "a newer save delays the rerun after startup and again after that rerun",
+        enters: [
+          "an edit during the initial pass",
+          "a queued pass waits for a newer change still settling",
+        ],
+        // The initial pass ends at 180 and the next runs from 320 to 620.
+        // Each has a settled edit and another save in its last 150 ms.
+        build: (): ScheduleHistory =>
+          history({
+            initial: { duration: 180, fails: false },
+            later: [{ duration: 300, fails: false }],
+            actions: edits(10, 170, 340, 570),
+          }),
+      },
+      {
         name: "an edit before the watcher is ready",
         enters: ["an edit before the watcher is ready"],
         build: (): ScheduleHistory => history({ early: -100, actions: edits(400) }),

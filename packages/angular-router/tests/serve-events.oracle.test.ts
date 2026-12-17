@@ -1009,6 +1009,12 @@ oracleProperty({
           history({ events: [at(0, "change", generated("children.generated.ts", "last"))] }),
       },
       {
+        name: "a removed route copy",
+        enters: ["an unmarked or misplaced generated file"],
+        build: () =>
+          history({ events: [at(0, "unlink", generated("route.generated.ts", "absent"))] }),
+      },
+      {
         name: "an exempt asset after a signal",
         enters: ["an exempt asset event"],
         build: () =>
@@ -1030,6 +1036,16 @@ oracleProperty({
         name: "an asset that is a link",
         enters: ["an asset event lstat can't clear"],
         build: () => history({ events: [at(0, "change", asset(".html", "link"))] }),
+      },
+      {
+        name: "an asset missing by the time its add event is inspected",
+        enters: ["an asset event lstat can't clear"],
+        build: () => history({ events: [at(0, "add", asset(".css", "absent"))] }),
+      },
+      {
+        name: "an asset missing by the time its change event is inspected",
+        enters: ["an asset event lstat can't clear"],
+        build: () => history({ events: [at(0, "change", asset(".css", "absent"))] }),
       },
       {
         name: "a removed asset",
@@ -1270,9 +1286,8 @@ const writtenBy: Record<Exclude<PassOutcome, "fails">, DefinitionFile[]> = {
   "writes b": ["b"],
   "writes nothing": [],
 };
-const passBytes = (file: DefinitionFile, index: number) =>
-  `export default defineRoute('${file}', {});\n// pass ${index}\n`;
-const editedBytes = (file: DefinitionFile) => `export default '${file} edited';\n`;
+const passBytes = (path: string, index: number) =>
+  `export default defineRoute('${path}', {});\n// pass ${index}\n`;
 
 function sequenceModel(history: SequenceHistory): Expected {
   const expected: Expected = { starts: [0], errors: [], notes: new Set() };
@@ -1317,13 +1332,16 @@ function sequenceModel(history: SequenceHistory): Expected {
 
     const deadline = Math.max(...events.map((event) => event.offset)) + quiet;
     let next = 0;
-    const touched = new Set<DefinitionFile>();
+    const restored = new Set<DefinitionFile>();
     const applyUntil = (until: number) => {
       for (; next < changes.length && changes[next].offset < until; next++) {
         const { file, to } = changes[next];
 
+        if (to === "restored" && disk[file] === "edited") {
+          restored.add(file);
+        }
+
         disk[file] = to === "edited" ? "edited" : lastWrite[file];
-        touched.add(file);
       }
     };
 
@@ -1357,7 +1375,7 @@ function sequenceModel(history: SequenceHistory): Expected {
       }
     }
 
-    if (!signalled && echoed.some((file) => touched.has(file) && holdsWrite(file))) {
+    if (!signalled && echoed.some((file) => restored.has(file) && holdsWrite(file))) {
       expected.notes.add("an echoed definition changed and restored before the deadline");
     }
 
@@ -1508,11 +1526,12 @@ async function driveSequence(
     for (const { offset: at, file, to } of changes) {
       actions.push({
         at: base + at,
-        run: () =>
-          writeFileSync(
-            pathOf(file),
-            to === "edited" ? editedBytes(file) : passBytes(file, lastWrite[file]),
-          ),
+        run: () => {
+          // Changing only the route's case keeps the byte count of the last write.
+          const path = to === "edited" ? file.toUpperCase() : file;
+
+          writeFileSync(pathOf(file), passBytes(path, lastWrite[file]));
+        },
       });
     }
 

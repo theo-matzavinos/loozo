@@ -705,6 +705,57 @@ test(
   },
 );
 
+await test(
+  "replacing a directory with a FIFO at a catalog path is reported once",
+  { skip: !posix },
+  () => {
+    const directory = fixture("catalog-kind", app);
+    const catalog = resolve(directory, "messages.xlf");
+
+    mkdirSync(catalog);
+    const watching = watch(directory, { catalogs: [catalog] });
+
+    rmSync(catalog, { recursive: true });
+    execFileSync("mkfifo", [catalog]);
+    poll();
+    assert.equal(watching.reports, 1, "The entry changed kind");
+    poll();
+    assert.equal(watching.reports, 1, "The same FIFO");
+    watching.handle.close();
+  },
+);
+
+await test("a change of stat error at a catalog path is reported once", () => {
+  const directory = fixture("catalog-error", app);
+  const catalog = resolve(directory, "messages.xlf");
+  const watching = watch(directory, { catalogs: [catalog] });
+  const stat = fs.statSync;
+  let code = "EACCES";
+  const stats = mock.method(fs, "statSync", (path, options) => {
+    if (path === catalog) {
+      throw Object.assign(new Error(code), { code });
+    }
+
+    return stat(path, options);
+  });
+
+  syncBuiltinESMExports();
+
+  try {
+    poll();
+    assert.equal(watching.reports, 1, "The absent catalog became inaccessible");
+    code = "ELOOP";
+    poll();
+    assert.equal(watching.reports, 2, "A different error");
+    poll();
+    assert.equal(watching.reports, 2, "The same error");
+  } finally {
+    stats.mock.restore();
+    syncBuiltinESMExports();
+    watching.handle.close();
+  }
+});
+
 test("a catalog deleted and recreated is reported each time", () => {
   const directory = fixture("catalogs", { ...app, "locale/messages.de.xlf": "<xliff/>\n" });
   const catalog = resolve(directory, "locale/messages.de.xlf");
