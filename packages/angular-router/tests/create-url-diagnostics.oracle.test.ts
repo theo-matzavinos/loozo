@@ -17,13 +17,11 @@
  *
  * How the oracle knows: the check finds the target whole, not inside a longer path, then the
  * outlet as a whole name outside the target, then the reason in what's left. A reason holds when
- * one of its affirmative forms is there and none of its opposite forms. Each form carries the
- * words around it that decide what it says: a requirement ("needs at least one path segment",
- * "must not be empty"), the state that breaks it ("has no path segments", "doesn't have enough"),
- * and the opposites, an assertion that it is met ("already has at least one"), a negated state
- * ("isn't empty") or a requirement of the opposite ("must stay empty"); for params only, a
- * phrase governed by a negation two words before it or less ("does not take only its params")
- * is an opposite.
+ * one of its affirmative forms is there and none of its opposite forms. A path requirement
+ * needs its noun ("needs at least one path segment"). A denial ("doesn't need a segment"),
+ * an already sufficient group or a demand for an empty one contradicts the reason.
+ * For params, an explicit restriction and a refusal of other fields say the same thing.
+ * A nearby negation ("does not take only its params") reverses the restriction.
  *
  * Limits: facts, not sentences. A new way to state a reason, or an opposite outside the forms,
  * may need a form added to the vocabulary; a form that reads a correct sentence as an opposite
@@ -86,37 +84,42 @@ function expectedFacts(plan: MisusePlan): Facts {
 const reasons: Record<Facts["reason"], { states: RegExp[]; opposites: RegExp[] }> = {
   "empty group": {
     states: [
-      // The requirement: "needs at least one path segment", "requires a segment".
-      /\b(?:needs?|requires?|must (?:have|contain)) (?:a|an|at least one|one or more)\b/i,
+      // A quantity alone could require something unrelated, such as a fragment.
+      /\b(?:needs?|requires?|(?:must|should|has to) (?:have|contain)|is missing) (?:a|an|at least (?:one|1)|one or more) (?:non[- ]?empty )?(?:(?:path )?segments?\b|path(?=$|[.,:;!?]| for | in ))/i,
       /\b(?:must not|mustn't|cannot|can't|can not|may not) (?:be|stay|remain) empty\b/i,
-      // The state that breaks it: "has no path segments", "doesn't have enough".
+      // The state that breaks the rule.
       /\b(?:is|are) empty\b/i,
-      /\b(?:no|zero) (?:path )?(?:segments?|path)\b/i,
-      /\bempty (?:outlet )?group\b/i,
-      /\b(?:doesn't|does not|don't|do not) have (?:enough|any|a|at least one|one or more)\b/i,
+      /\b(?:no|zero|too few) (?:(?:path )?segments?\b|path(?=$|[.,:;!?]| for | in ))/i,
+      /(?<!\bnon[- ])\bempty (?:outlet )?group\b/i,
+      /\b(?:doesn't|does not|don't|do not) have (?:enough|any|a|at least (?:one|1)|one or more) (?:path )?segments?\b/i,
     ],
     opposites: [
-      // The requirement met: "already has at least one", "has enough".
-      /(?<!\b(?:doesn't|does not|don't|do not|must|should|to) )\b(?:has|have) (?:enough|at least one|one or more|too many|more than)\b/i,
-      /\b(?:isn't|aren't|is not|are not|is never|are never|is no longer|are no longer) empty\b/i,
-      // A requirement of the opposite: "must stay empty", "must have no path segments".
+      // A sufficient or non-empty group.
+      /(?<!\b(?:doesn't|does not|don't|do not|must|should|to) )\b(?:has|have) (?:enough|at least (?:one|1)|one or more|too many|more than)\b/i,
+      /\b(?:isn't|aren't|is not|are not|is never|are never|is no longer|are no longer) (?:an? )?empty\b/i,
+      /\b(?:has|contains|is|are) (?:an? )?non[- ]?empty\b/i,
+      // Denying the requirement, or requiring the opposite.
+      /(?:\bnot|n't|\bnever|\bno longer) (?:needs?|requires?)\b/i,
+      /\b(?:needs?|requires?) (?:no|zero)\b/i,
       /\b(?:must|should|needs? to|has to|have to) (?:be|stay|remain) empty\b/i,
-      /\b(?:must|should|needs? to|has to|have to) have no\b/i,
+      /\b(?:must|should|needs? to|has to|have to) (?:have|contain) (?:no|zero)\b/i,
       /\btoo many\b/i,
     ],
   },
   "params only": {
     states: [
       /\bparams?[- ](?:only|alone)\b/i,
-      /\b(?:only|just|nothing but) (?:its |the |their |path )?params\b/i,
+      /\b(?:only|just|nothing but) (?:its |the |their )?(?:path )?params\b/i,
       /\bparams and nothing else\b/i,
     ],
     opposites: [
-      // One of the forms, governed by a negation two words before it or less: "does not take only
-      // its params", "takes more than just its params", "no longer takes params only".
-      /(?:\bnot|n't|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:\w+\s+){0,2}?(?:params?[- ](?:only|alone)|(?:only|just|nothing but) (?:its |the |their |path )?params|params and nothing else)\b/i,
-      /\b(?:more than|other than|besides) (?:its |the |their |path )?params\b/i,
-      /(?:\bnot|n't|\bnever) (?:take|takes|accept|accepts) (?:its |the |their |path )?params\b/i,
+      // The same clause must not grant an extra field after saying "only".
+      /(?<!\bnot )\bparams(?:[- ](?:only|alone))?(?:,| and| or| with| plus) (?:a )?(?:search|fragment)\b/i,
+      // A negation can govern the restriction through a verb and its object,
+      // as in "doesn't restrict the caller to only its params".
+      /(?:\bnot|n't|\bnever|\bno longer|\bmore than|\bother than|\bbesides|\brather than)\s+(?:\w+\s+){0,4}?(?:params?[- ](?:only|alone)|(?:only|just|nothing but) (?:its |the |their )?(?:path )?params|params and nothing else)\b/i,
+      /\b(?:more than|other than|besides) (?:its |the |their )?(?:path )?params\b/i,
+      /(?:\bnot|n't|\bnever) (?:takes?|accepts?) (?:its |the |their )?(?:path )?params\b/i,
     ],
   },
 };
@@ -162,6 +165,18 @@ function factsFound(message: string, facts: Facts): Record<string, boolean> {
   found.outlet = new RegExp(`(^|[^A-Za-z0-9_-])${name}($|[^A-Za-z0-9_-])`).test(rest);
   rest = rest.split(facts.outlet).join(" ");
 
+  // Denying permission for other fields restates the params-only rule. Read that
+  // clause as a whole before checking for permission to take something else.
+  if (facts.reason === "params only") {
+    rest = rest
+      .replace(/\bonly (takes|accepts)\b/gi, "$1 only")
+      .replace(/\b(?:no more than|nothing other than)\b/gi, "only")
+      .replace(
+        /\b(?:(?:does not|doesn't|cannot|can't|never) (?:take|accept)|(?:takes|accepts) no) (?:options |fields |anything )?(?:other than|besides)\b/gi,
+        "accepts only",
+      );
+  }
+
   const reason = reasons[facts.reason];
 
   found.reason =
@@ -206,7 +221,7 @@ oracleProperty({
     authority:
       "Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the oracles check which outlet and target produced an empty group and which outlet takes params only; wording may change, and the public error types stay as they are.",
     limits:
-      "Facts, not sentences: the check finds the target whole, not inside a longer path, then the outlet as a whole name outside the target, then the reason in what's left by a short list of phrase forms, each with the words that decide what it says. Empty group: a requirement (needs, requires or must have a, an, at least one or one or more; must not or cannot be empty) or the breaking state (is empty, no or zero segments or path, an empty outlet group, doesn't have enough); its opposites are the requirement met (has enough, at least one, too many or more than, unless negated or after a modal), a negated state (isn't, is not, is never or is no longer empty) and a requirement of the opposite (must be or stay empty, must have no). Params only: params only or alone, params-only, only, just or nothing but (its, the, their or path) params, params and nothing else; its opposites are any of those with not, never, no longer, more than, other than, besides or rather than up to two words before it, more than or other than params, and not taking params. A new way to state a reason, or an opposite outside the forms, may need a form added; a form that reads a correct sentence as an opposite needs its context narrowed. Search-key errors are search-keys.oracle.test.ts's. Other errors' messages are illustrative.",
+      "The whole target, the outlet outside the target, then a reason in the remaining text. An empty group needs a path or segment, prohibits emptiness or reports a shortage. Denials, sufficient groups and demands for an empty group contradict it. A params restriction can also refuse other options. Granting search or a fragment, denying params or negating the restriction within four words contradicts it. The phrase lists bound both readings. A new expression or opposite may need a form added or narrowed. Search-key errors belong to search-keys.oracle.test.ts. Other messages are illustrative.",
   },
   owns: ["_core/src/url.ts#createUrl"],
   histories: {
@@ -426,6 +441,41 @@ oracleProperty({
           trace,
           () => `A destination in outlet ${plan.child.outlet} doesn't take params only`,
         ),
+    },
+    {
+      name: "an unrelated requirement for the same outlet and target",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a destination at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, () => `Outlet ${plan.child.outlet} needs a fragment: ${plan.id}`),
+    },
+    {
+      name: "a path segment said to be unnecessary",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a destination at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () => `Outlet ${plan.child.outlet} does not need a path segment: ${plan.id}`,
+        ),
+    },
+    {
+      name: "a segment requested for a group said to be non-empty",
+      law: "diagnostic facts",
+      history: { constructed: "an empty group of a destination at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(
+          trace,
+          () =>
+            `Outlet ${plan.child.outlet} has a non-empty outlet group but needs a path segment: ${plan.id}`,
+        ),
+    },
+    {
+      name: "an outlet that also accepts a fragment",
+      law: "diagnostic facts",
+      history: { constructed: "a fragment alone in an outlet at the root" },
+      corrupt: (trace, plan) =>
+        rewriteMessage(trace, () => `Outlet ${plan.child.outlet} takes only params and a fragment`),
     },
     // The same reversals in words the forms must read in context: a requirement already met, a
     // negated state, a requirement of the opposite, and a negation before a determiner.

@@ -36,10 +36,10 @@
  * values are up to 3 strings of up to 6 code points; up to twelve keys per declaration, at most
  * one rejected. Constructed histories add keys of 682 and 683 three-byte characters, either side
  * of 2,048 UTF-8 bytes, and one of 1,024. The check identifies the rejected key in the message:
- * `""` quoted, said as the empty string, key or name, or as a key or name that can't be empty;
+ * `""` quoted, said as the empty string, key or name, or as a key or name that is empty or can't be empty;
  * `__proto__` quoted or as a bare word. A message that lists both rejected keys identifies
- * neither. Advice to choose a non-empty key doesn't name the empty key as the offender. The
- * wording around it is free.
+ * neither. Advice to choose a non-empty key or a constraint on its replacement doesn't name
+ * the offending key. The wording around it is free.
  *
  * Limits: keys with a lone surrogate, which `createUrl` can't encode. Which key a declaration with
  * two rejected keys names. The rest of the message, which SPEC "Stability" calls illustrative.
@@ -196,8 +196,10 @@ function names(message: string, key: string): boolean {
   );
 
   const saidEmpty =
-    /(?<!\bnon[- ])\bempty (?:search )?(?:string|key|name)\b/i.test(message) ||
-    /\b(?:key|name)s? (?:can't|cannot|can not|must not|mustn't|may not) be empty\b/i.test(message);
+    /(?<!\bnon[- ])\bempty (?:search )?(?:string|keys?|names?)\b/i.test(message) ||
+    /(?<!\b(?:replacement|new|different) (?:search )?)\b(?:key|name)s? (?:(?:can't|cannot|can not|must not|mustn't|may not) be|is|are) empty\b/i.test(
+      message,
+    );
 
   return key === ""
     ? quoted || saidEmpty
@@ -279,7 +281,7 @@ oracleProperty({
     authority:
       'Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-07: a search key Angular\'s parser drops, "" or "__proto__", is rejected at declaration like a path name (_core/src/path.ts); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the error identifies the rejected key. SPEC §2 "Route declarations"; README "Codecs" (array keys).',
     limits:
-      "Keys with a lone surrogate, which createUrl can't encode, aren't drawn; one rejected key per declaration, so which of two the error names is open; the message's other words, which SPEC \"Stability\" calls illustrative, aren't judged. The key is identified as \"\" quoted, as the empty string, key or name, or as a key or name that can't be empty, and __proto__ quoted or as a bare word; a new way to say either may need the check's phrases updated.",
+      "Keys with a lone surrogate, which createUrl can't encode, aren't drawn; one rejected key per declaration, so which of two the error names is open; the message's other words, which SPEC \"Stability\" calls illustrative, aren't judged. The key is identified as \"\" quoted, as the empty string, key or name, or as a key or name that is empty or can't be empty. A rule for a new or replacement key is advice. The name __proto__ can be quoted or a bare word; a new way to say either may need the check's phrases updated.",
   },
   owns: ["_core/src/url.ts#createUrl", "_core/src/route.ts#checkSearchKey"],
   histories: {
@@ -488,6 +490,17 @@ oracleProperty({
             ? { ...o, value: { ...(o.value as object), message: "Invalid search key: undefined" } }
             : o,
         ),
+    },
+    {
+      name: "only a rule for a replacement key",
+      law: "declarable search keys",
+      history: { constructed: "the empty key" },
+      corrupt: () => [
+        {
+          checkpoint: "declare",
+          value: { error: "TypeError", message: "A replacement key must not be empty." },
+        },
+      ],
     },
     {
       name: "both rejected keys listed",

@@ -5,11 +5,10 @@
  * thrown value) and `create-url-diagnostics` (the facts an outlet error names). This module
  * registers no tests.
  *
- * Why four files: the gap check runs a mutant's copy from the first test that reaches the change
- * to the end of each owning file, and gives it ten times the summed work of the owning files'
- * heaviest tests. A copy past that budget is counted as `bounded work`, and its own verdicts are
- * dropped, so a file that does more than ten times its heaviest test can't report a change no law
- * notices. Each file here stays under that, whatever order its tests run in.
+ * The gap check charges a generated mutant for the tests from its first hit in each owning
+ * file until a failure or the end of the file. Once the total exceeds its budget the runner
+ * discards that copy's verdicts and reports `bounded work`. Grouping by law keeps each file
+ * below ten times its heaviest test, so even a change that no law catches can finish.
  *
  * Three parts decide the URL: the chain (the declarations from the root to the destination,
  * whose segments and search keys a destination inherits), the codec texts (each value's
@@ -249,7 +248,7 @@ export interface Plan {
   readonly parent: DeclPlan | undefined;
   readonly child: DeclPlan;
   readonly values: Values;
-  /** What createUrl takes instead of `values`: a non-record only the rejections law passes. */
+  /** The actual options when read back supplies a prototype-free record or a misuse replaces it. */
   readonly passed?: { readonly value: unknown };
   readonly target: Target;
   /** The destination's generated id. */
@@ -991,9 +990,10 @@ export const misuseDraw = fc.record({
   // Where the misuse goes: the URL options, the params or the search record, or a position.
   pick: fc.nat(2),
   // Which wrong value it uses, from the misuse's own list.
-  variant: fc.nat(7),
+  variant: fc.nat(8),
   // Where an application codec's output or failure lands (see `applicationSites`). For a misuse
   // checked before any stringifier, an odd site makes the counted codecs throw if they run.
+  // For malformed records, site 2 also removes the risk of a second, missing-value error.
   site: fc.nat(3),
 });
 
@@ -1083,13 +1083,19 @@ export const throwKinds = [
   "a string",
 ];
 
-// A function with no prototype and no own keys: a check that reads only its keys and prototype
-// takes it for an empty record, and it is still a function, not a record.
-const keylessCallable = (): void => undefined;
+// Keep exactly the supplied own keys. A check of keys and prototype alone mistakes
+// this function for a prototype-free record.
+function callableRecord(fields: Record<string, unknown>) {
+  const callable = (): void => undefined;
 
-Reflect.deleteProperty(keylessCallable, "length");
-Reflect.deleteProperty(keylessCallable, "name");
-Object.setPrototypeOf(keylessCallable, null);
+  Reflect.deleteProperty(callable, "length");
+  Reflect.deleteProperty(callable, "name");
+  Object.setPrototypeOf(callable, null);
+
+  return Object.assign(callable, fields);
+}
+
+const keylessCallable = callableRecord({});
 
 // Values that aren't an own record, for each of the three records.
 const malformedRecords: readonly unknown[] = [
@@ -1396,7 +1402,7 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
     }
     case "fragment in an outlet": {
       const plan = resolve({ ...h, outlet: true, child: withCounted(h.child) });
-      // `pick` widens `variant`'s eight to every form.
+      // The outlet diagnostics use groups of eight. The ninth draw overlaps the next group.
       const [form, fragment] = variantOf(outletFragments, history.variant + 8 * history.pick);
 
       return {
@@ -1448,14 +1454,28 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
       };
     }
     case "malformed record": {
-      // `variant + 8 * pick` picks the value, so every value reaches the records it can.
-      const plan = resolve(counted);
-      const value = variantOf(malformedRecords, history.variant + 8 * history.pick);
+      // Draw the value independently of which record it replaces.
+      const value = variantOf(malformedRecords, history.variant);
       const at = recordSite(history);
+
+      // A missing path value would throw the same TypeError even if createUrl accepted
+      // the record. Give options a route that needs nothing and callable params every key.
+      if (history.site === 2 && history.pick === 0) {
+        const segments = primary.child.segments.filter((segment) => segment.kind === "static");
+        const plan = resolve({ ...primary, parent: null, child: { ...plainDecl, segments } });
+
+        return { ...plan, passed: { value }, at };
+      }
+
+      const plan = resolve(counted);
+
+      if (history.site === 2 && history.pick === 1 && value === keylessCallable) {
+        return { ...changeRecord(plan, history.pick, callableRecord), at };
+      }
 
       return {
         ...changeRecord(plan, history.pick, () => value),
-        at: value === keylessCallable ? [...at, "keyless callable record"] : at,
+        at,
       };
     }
     case "inherited record": {

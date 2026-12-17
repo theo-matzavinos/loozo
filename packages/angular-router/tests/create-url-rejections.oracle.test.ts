@@ -24,8 +24,9 @@
  * stringifier's own throw by `Object.is`, and how many application stringifiers ran. Constructed
  * histories add each misuse, a stringifier that throws if it runs before each array-shape and
  * record check, each thrown kind at each codec position, each wrong fragment kind, non-string
- * output and ill-formed Unicode at each position, and a callable record with no prototype and
- * no keys, which is still not a record.
+ * output and ill-formed Unicode at each position. To isolate record checks, a route with no
+ * params gets a number or a keyless function as options. Functions also stand in for params
+ * with all required keys and for search with none. Accepting any of them would write a URL.
  *
  * Limits: which error a call with two misuses throws. The message, beyond the facts
  * `create-url-diagnostics` judges. Call counts for output checks, ill-formed Unicode and the
@@ -118,6 +119,40 @@ function observedRejection(
 
 function rejectionStates(plan: MisusePlan): string[] {
   const states: string[] = [plan.misuse, ...plan.at];
+
+  if (plan.misuse === "malformed record") {
+    const options = plan.passed?.value;
+    const { params, search } = plan.values;
+
+    if (Array.isArray(options)) {
+      states.push("array as URL options");
+    }
+
+    if (params === undefined && typeof options === "number") {
+      states.push("numeric options without path params");
+    }
+
+    if (
+      params === undefined &&
+      typeof options === "function" &&
+      Reflect.ownKeys(options).length === 0
+    ) {
+      states.push("callable options without path params");
+    }
+
+    if (typeof params === "function") {
+      const required = Object.keys({ ...plan.parent?.params, ...plan.child.params });
+
+      if (required.length > 0 && required.every((key) => Object.hasOwn(params, key))) {
+        states.push("callable params with every path value");
+      }
+    }
+
+    if (typeof search === "function" && Reflect.ownKeys(search).length === 0) {
+      states.push("keyless callable record");
+    }
+  }
+
   const scripted = plan.script?.[scriptedValue];
 
   if (
@@ -149,6 +184,10 @@ const variantStates = [
   ...illFormedSites.map((site) => `ill-formed ${site}`),
   "throwing codec before the check",
   "counted search beside the params record",
+  "array as URL options",
+  "numeric options without path params",
+  "callable options without path params",
+  "callable params with every path value",
   "keyless callable record",
 ];
 
@@ -254,16 +293,41 @@ oracleProperty({
           variant,
         }),
       })),
-      // Taken for an empty record, the callable would let the call write a URL.
+      // An array is rejected before the prototype check, even when it has no elements.
+      {
+        name: "an empty array as URL options",
+        enters: ["malformed record", "array as URL options"],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "malformed record",
+          pick: 0,
+          variant: 0,
+        }),
+      },
+      // These would all serialize if record validation were skipped at the chosen site.
+      ...[
+        { name: "numeric options without path params", pick: 0, variant: 2 },
+        { name: "callable options without path params", pick: 0, variant: 8 },
+        { name: "callable params with every path value", pick: 1, variant: 8 },
+      ].map(({ name, pick, variant }) => ({
+        name,
+        enters: ["malformed record", name],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "malformed record",
+          pick,
+          variant,
+          site: 2,
+        }),
+      })),
       {
         name: "a keyless callable as the search record",
         enters: ["malformed record", "keyless callable record"],
-        // `variant + 8 * pick` picks the last malformed value.
         build: (h: MisuseHistory): MisuseHistory => ({
           ...h,
           misuse: "malformed record",
           pick: 2,
-          variant: 1,
+          variant: 8,
         }),
       },
       {
