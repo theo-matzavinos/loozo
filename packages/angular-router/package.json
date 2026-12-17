@@ -38,7 +38,7 @@
     "build": "node scripts/builder-schemas.mjs && rm -rf node && tsc -p tsconfig.node.json && tsc -p src/generation/tsconfig.json && ng-packagr -p ng-package.json -c tsconfig.build.json && node ../../scripts/finish-package.mjs .",
     "prepublishOnly": "echo \"Publish from dist/: pnpm build, then pnpm --dir dist publish\" >&2 && exit 1",
     "check": "vp check && pnpm run lint:oracles",
-    "lint:oracles": "eslint -c eslint.oracle.config.mjs tests/*oracle*.ts _core/src",
+    "lint:oracles": "eslint -c eslint.oracle.config.mjs tests/*oracle*.ts _core/src src/generation/files.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.oracles.json --noEmit",
     "test": "pnpm run test:root && pnpm run test:oracles && pnpm run test:locale-urls && pnpm run test:locale-table && pnpm run test:compose && pnpm run test:docs && pnpm run test:schema && pnpm run test:conditions && pnpm run test:generation && pnpm run test:serve && pnpm run test:serve-echoes && pnpm run test:serve-config && pnpm run test:ng-add && pnpm run snippets:check && pnpm run typecheck:consumers",
     "test:root": "node --test tests/root.test.mjs",

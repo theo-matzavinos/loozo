@@ -96,13 +96,17 @@ function current(bytes: string, expected: string): boolean {
 
 /** The `.js`-suffixed relative specifier `from` uses to import the TypeScript file `file`. */
 export function specifier(from: string, file: string): string {
-  let name = relative(dirname(from), file).split(sep).join("/").replace(/\.ts$/, ".js");
+  const name = relative(dirname(from), file).split(sep).join("/").replace(/\.ts$/, ".js");
+  // path.relative starts a path outside the importer's directory with "../" and never with
+  // "./". Anything else is below it, even a name like ".well-known" or "..sibling", and a
+  // specifier is relative only with an explicit "./".
+  const isAbove = name.startsWith("../");
 
-  if (!name.startsWith(".")) {
-    name = `./${name}`;
+  if (isAbove) {
+    return name;
   }
 
-  return name;
+  return `./${name}`;
 }
 
 export function contains(directory: string, file: string): boolean {
@@ -207,16 +211,27 @@ export async function workspacePaths(workspace: string) {
 }
 
 export async function auditPath(path: string): Promise<void> {
+  await auditEntry(path, false);
+}
+
+// Every ancestor must be a real directory. A regular file there is refused by kind, not by the
+// error lstat reports below it: POSIX reports ENOTDIR, but Windows reports ENOENT, which would
+// otherwise read as an absent output and let a write start before mkdir fails.
+async function auditEntry(path: string, isAncestor: boolean): Promise<void> {
   const parent = dirname(path);
 
   if (parent !== path) {
-    await auditPath(parent);
+    await auditEntry(parent, true);
   }
 
   const info = await metadata(path);
 
   if (info?.isSymbolicLink()) {
     throw new Error(`Unsafe source/output symbolic link: ${path}`);
+  }
+
+  if (isAncestor && info?.isFile()) {
+    throw new Error(`A regular file stands where a directory belongs: ${path}`);
   }
 
   if (info && parent !== path && !info.isDirectory() && !info.isFile()) {
@@ -295,18 +310,20 @@ export async function planOutputs(
   }
 
   const possible = new Set([...desired.keys(), ...globals, ...retired]);
-  const ownership: Record<string, string> = { ...markers, ...retiredMarkers };
+  // A candidate's name and location already say which generator owns it, so one table serves
+  // both modes: Router mode never meets a Launch name below.
+  const ownership: Record<string, string> = { ...markers, ...retiredMarkers, ...launchMarkers };
+  const isLaunch = mode === "router-and-launch";
 
-  if (mode === "router-and-launch") {
-    Object.assign(ownership, launchMarkers);
-  }
-
+  // Cleanup reaches only the locations §11 lists: the global and retired outputs directly in the
+  // output directory, added above, and the per-route files and Launch's retired rpc.generated.ts
+  // in the scan inventory. A marked file anywhere else, such as another application's output
+  // nested in this one's or a copy kept below the output directory, is someone else's.
   for (const path of encountered) {
-    if (
-      [...colocatedFiles].some((name) => path.endsWith(`${sep}${name}`)) ||
-      (mode === "router-and-launch" &&
-        Object.keys(launchMarkers).some((name) => path.endsWith(`${sep}${name}`)))
-    ) {
+    const name = path.slice(path.lastIndexOf(sep) + 1);
+    const isRouteFile = colocatedFiles.has(name) || (isLaunch && name === "rpc.generated.ts");
+
+    if (isRouteFile && !outputDirectories.some((directory) => contains(directory, path))) {
       possible.add(path);
     }
   }
@@ -336,18 +353,10 @@ export async function planOutputs(
 
     const bytes = await readFile(path, "utf8");
     const name = path.slice(path.lastIndexOf(sep) + 1);
-    // 0.0.x wrote its route facades beside declarations only. Launch also passes its output
-    // directory's inventory here, where such a facade is someone else's file.
-    const inOutputDirectory = outputDirectories.some((directory) => contains(directory, path));
-    let owned: boolean;
 
-    if (inOutputDirectory) {
-      owned = ownedBy(name, bytes, ownership);
-    } else {
-      owned = ownedOrRetired(name, bytes, ownership);
-    }
-
-    if (!owned) {
+    // No candidate in the output directory is a route copy, so 0.0.x's facade counts only beside
+    // declarations, where it stood.
+    if (!ownedOrRetired(name, bytes, ownership)) {
       if (expected !== undefined) {
         throw new Error(`Unmarked generated-output collision: ${path}`);
       }
@@ -408,17 +417,15 @@ export function publish(
   }
 
   // No awaits from the final stop check through this short publication section.
+  // Strings are written as UTF-8. A seed is created only where no file exists yet, so a file
+  // another writer created first is kept and the write fails.
   for (const [file, bytes] of authored) {
-    if (seeds.has(file)) {
-      writeFileSync(file, bytes, { encoding: "utf8", flag: "wx" });
-    } else {
-      writeFileSync(file, bytes, "utf8");
-    }
+    writeFileSync(file, bytes, { flag: seeds.has(file) ? "wx" : "w" });
   }
 
   for (const path of [...plan.changed, ...plan.missing]) {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, plan.desired.get(path)!, "utf8");
+    writeFileSync(path, plan.desired.get(path)!);
   }
 
   for (const path of plan.stale) {

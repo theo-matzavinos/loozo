@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import ts from "typescript";
-import { mkdir, writeFile, readFile, readdir, stat, rm, rename, symlink } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  appendFile,
+  readFile,
+  readdir,
+  stat,
+  rm,
+  rename,
+  symlink,
+} from "node:fs/promises";
 import { resolve, dirname, join, relative, sep } from "node:path";
 import { createBuilderSession, runGeneration } from "../dist/generation/run.js";
 
@@ -544,6 +554,338 @@ test("generation deletes a marked rpc.generated.ts or context.generated.d.ts an 
     "// an authored file of the same name\n",
   );
   await generate(root, { ...options, check: true });
+});
+
+// Every file below root, with its bytes and modification time in nanoseconds.
+async function everything(root) {
+  const result = {};
+
+  async function visit(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = resolve(directory, entry.name);
+
+      if (entry.isDirectory()) {
+        await visit(path);
+      } else {
+        result[relative(root, path).split(sep).join("/")] = {
+          bytes: (await readFile(path)).toString("base64"),
+          mtime: (await stat(path, { bigint: true })).mtimeNs.toString(),
+        };
+      }
+    }
+  }
+
+  await visit(root);
+
+  return result;
+}
+
+test("two applications, one's output nested in the other's: each pass leaves the other's outputs and kept copies of generated files alone", async () => {
+  const root = resolve(scratch, `generation-${process.pid}-${++sequence}`);
+  const apps = {
+    shop: {
+      tsconfig: "tsconfig.shop.json",
+      scanDirectories: ["src/shop"],
+      outDirectory: "generated",
+    },
+    admin: {
+      tsconfig: "tsconfig.admin.json",
+      scanDirectories: ["src/admin"],
+      outDirectory: "generated/admin",
+    },
+  };
+  const pass = (app, check) => generate(root, { ...apps[app], check });
+
+  async function expectUnresolvedImport(path) {
+    const kept = await everything(root);
+    const spelled = path.replaceAll(".", "\\.").replaceAll("/", "[\\\\/]");
+
+    for (const check of [true, false]) {
+      await assert.rejects(
+        pass("shop", check),
+        new RegExp(`${spelled}:\\d+:\\d+: Unresolved import`),
+      );
+      const refused = await everything(root);
+
+      assert.deepEqual(refused, kept);
+      await pass("admin", check);
+
+      const accepted = await everything(root);
+
+      assert.deepEqual(accepted, kept);
+    }
+  }
+
+  await put(
+    root,
+    "package.json",
+    JSON.stringify({ name: "launch-two-apps-fixture", private: true, type: "module" }),
+  );
+
+  for (const [app, { tsconfig, outDirectory }] of Object.entries(apps)) {
+    await put(
+      root,
+      tsconfig,
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          strict: true,
+          skipLibCheck: true,
+          experimentalDecorators: true,
+          types: ["node"],
+        },
+        include: [`src/${app}/**/*.ts`, `${outDirectory}/**/*.ts`],
+      }),
+    );
+    await put(
+      root,
+      `src/${app}/route.ts`,
+      `${launch} export default defineRoute('${app}', {}).context(async ({ request }) => ({ request, app: '${app}' }));`,
+    );
+    await put(
+      root,
+      `src/${app}/page.ts`,
+      `import { Component } from '@angular/core'; @Component({selector:'fixture-${app}',template:'${app}'}) export default class Page {}`,
+    );
+  }
+
+  for (const app of ["shop", "admin"]) {
+    await pass(app, false);
+    await pass(app, true);
+  }
+
+  const copy = await readFile(resolve(root, "src/shop/route.generated.ts"));
+
+  assert.match(
+    copy.toString().trimEnd(),
+    /\/\/ @loozo\/angular-router routegen: owned route.generated.ts$/,
+  );
+
+  // The recursive include from ng add admits the copy. Its relative imports now point at
+  // the wrong files, so both modes must refuse without deleting it or changing either app.
+  const fixturePath = "generated/fixtures/route.generated.ts";
+
+  await pass("shop", true);
+
+  // Leave a write pending so publishing before validation would change the snapshot.
+  const table = "generated/routes.generated.ts";
+  const clean = await everything(root);
+
+  await appendFile(resolve(root, table), "\n");
+  await put(root, fixturePath, copy);
+  await expectUnresolvedImport(fixturePath);
+
+  // Exclude just the fixtures. The shop still sees the admin app's nested output.
+  const configText = await readFile(resolve(root, apps.shop.tsconfig), "utf8");
+  const config = JSON.parse(configText);
+  const server = await readFile(resolve(root, "generated/server.generated.ts"));
+
+  config.exclude = ["generated/fixtures"];
+  await put(root, apps.shop.tsconfig, JSON.stringify(config));
+  await put(root, "generated/fixtures/server.generated.ts", server);
+
+  // With the broken copy excluded, the shop can repair its table and only its table.
+  const { [table]: drift, ...otherFiles } = await everything(root);
+
+  assert.notEqual(drift.bytes, clean[table].bytes);
+  await pass("shop", false);
+
+  const before = await everything(root);
+  const { [table]: repaired, ...afterRepair } = before;
+
+  assert.equal(repaired.bytes, clean[table].bytes);
+  assert.deepEqual(afterRepair, otherFiles);
+  assert.ok(before["generated/admin/server.generated.ts"]);
+
+  for (const [app, other] of [
+    ["shop", "admin"],
+    ["admin", "shop"],
+  ]) {
+    await pass(app, false);
+    await pass(other, true);
+    await pass(app, true);
+    assert.deepEqual(await everything(root), before);
+  }
+
+  // A copy that the application's tsconfig includes is source: its imports no longer resolve
+  // where it stands, so validation refuses the pass, and nothing changes. The other application
+  // doesn't include it and passes.
+  for (const [path, source] of [
+    ["generated/route.generated.ts", "src/shop/route.generated.ts"],
+    ["src/shop/fixtures/server.generated.ts", "generated/server.generated.ts"],
+  ]) {
+    const bytes = await readFile(resolve(root, source));
+
+    await put(root, path, bytes);
+    await expectUnresolvedImport(path);
+    await rm(resolve(root, path));
+  }
+
+  await rm(resolve(root, "src/shop/fixtures"), { recursive: true });
+  await pass("shop", true);
+  await pass("admin", true);
+  assert.deepEqual(await everything(root), before);
+});
+
+test("a dot-prefixed route directory beside its ordinary sibling: every generated import resolves, and a rerun writes nothing", async () => {
+  const root = await fixture();
+  const tsconfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+
+  // TypeScript's `**` skips directories whose names start with a dot.
+  tsconfig.include.push("src/routes/.well-known/**/*.ts");
+  await put(root, "tsconfig.json", JSON.stringify(tsconfig));
+
+  for (const [name, namespace] of [
+    [".well-known", "security"],
+    ["well-known", "known"],
+  ]) {
+    // Children of the root route, so the root's children table imports down into each.
+    await put(
+      root,
+      `src/routes/${name}/route.ts`,
+      `${launch} import parent from '../route';
+export default defineRoute('${name}', {parent}).remote(({query}) => ({${namespace}: {list: query({handler: async () => ({value: 1})})}}));`,
+    );
+    await put(
+      root,
+      `src/routes/${name}/page.ts`,
+      `import { Component } from '@angular/core'; @Component({selector:'fixture-${namespace}',template:'ok'}) export default class Page {}`,
+    );
+  }
+
+  await generate(root, options);
+
+  const resolution = {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const generated = await snapshot(root);
+  const references = [];
+  // Each route record of a table, with what its references resolve to.
+  const records = {};
+
+  for (const [file, { bytes }] of Object.entries(generated)) {
+    const from = resolve(root, file);
+    const source = ts.createSourceFile(from, bytes, ts.ScriptTarget.Latest, true);
+    const target = (specifier) => {
+      const found = ts.resolveModuleName(specifier, from, resolution, ts.sys).resolvedModule;
+
+      return found ? relative(root, resolve(found.resolvedFileName)).split(sep).join("/") : null;
+    };
+    const bindings = new Map();
+
+    for (const statement of source.statements) {
+      const named = statement.importClause?.namedBindings;
+
+      if (ts.isImportDeclaration(statement) && named && ts.isNamedImports(named)) {
+        for (const element of named.elements) {
+          bindings.set(element.name.text, target(statement.moduleSpecifier.text));
+        }
+      }
+    }
+
+    const lazy = (node) => {
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        return target(node.arguments[0].text);
+      }
+
+      return ts.forEachChild(node, lazy);
+    };
+
+    records[file] = [];
+
+    function collect(node) {
+      if (ts.isObjectLiteralExpression(node)) {
+        const record = {};
+
+        for (const property of node.properties) {
+          if (ts.isSpreadAssignment(property) && ts.isCallExpression(property.expression)) {
+            record[property.expression.expression.getText(source)] =
+              property.expression.arguments.map((argument) =>
+                bindings.get(argument.getText(source)),
+              );
+          } else if (ts.isPropertyAssignment(property)) {
+            const name = property.name.getText(source);
+
+            record[name] =
+              name === "path" ? property.initializer.text : (lazy(property.initializer) ?? null);
+          }
+        }
+
+        if ("path" in record) {
+          records[file].push(record);
+        }
+      }
+
+      ts.forEachChild(node, collect);
+    }
+
+    collect(source);
+
+    function visit(node) {
+      let argument;
+
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        argument = node.moduleSpecifier;
+      } else if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword
+      ) {
+        argument = node.arguments[0];
+      }
+
+      if (argument && ts.isStringLiteral(argument) && argument.text.startsWith(".")) {
+        const found = ts.resolveModuleName(argument.text, from, resolution, ts.sys).resolvedModule;
+        const target =
+          found && relative(root, resolve(found.resolvedFileName)).split(sep).join("/");
+
+        references.push({ file, specifier: argument.text, target });
+      }
+
+      ts.forEachChild(node, visit);
+    }
+
+    visit(source);
+  }
+
+  for (const { file, specifier, target } of references) {
+    assert.match(specifier, /^\.\.?\//, `${file}: ${specifier}`);
+    assert.ok(target, `${file}: ${specifier}`);
+  }
+
+  const targets = (file) =>
+    references.filter((reference) => reference.file === file).map((r) => r.target);
+
+  // Each record of the root's children table loads its own page, destination and route copy:
+  // the dot-prefixed route's and its ordinary sibling's are never each other's.
+  assert.deepEqual(
+    records["src/routes/children.generated.ts"].filter(({ path }) => /known/.test(path)),
+    [".well-known", "well-known"].map((name) => ({
+      path: name,
+      record: [`src/routes/${name}/destination.generated.ts`],
+      extension: [`src/routes/${name}/route.generated.ts`],
+      loadComponent: `src/routes/${name}/page.ts`,
+    })),
+  );
+
+  for (const name of [".well-known", "well-known"]) {
+    assert.ok(
+      targets("generated/server.generated.ts").includes(`src/routes/${name}/route.ts`),
+      name,
+    );
+    assert.ok(
+      targets(`src/routes/${name}/route.generated.ts`).includes(
+        `src/routes/${name}/destination.generated.ts`,
+      ),
+      name,
+    );
+  }
+
+  await generate(root, { ...options, check: true });
+  await generate(root, options);
+  assert.deepEqual(await snapshot(root), generated);
 });
 
 test("every server payload import rejects native suffix redirection before writes/check", async () => {
