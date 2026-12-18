@@ -1272,6 +1272,19 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
   const page = `import { Component } from "@angular/core";\n\n@Component({ template: "docs" })\nexport default class Page {}\n`;
   const header = 'import { defineRoute } from "@loozo/angular-router";\n';
 
+  // Every generated file in the workspace, outside node_modules, with its bytes.
+  async function generatedFiles(workspace) {
+    const files = new Map();
+
+    for (const file of await readdir(workspace, { recursive: true })) {
+      if (file.endsWith(".generated.ts") && !file.startsWith("node_modules")) {
+        files.set(file, await readFile(resolve(workspace, file), "utf8"));
+      }
+    }
+
+    return files;
+  }
+
   // An app under projects/shop with its own tsconfig and an outDir. `routes` is where its routes
   // sit, relative to the workspace, and `route` the docs route's source.
   async function nested({ options = shop, rootDir, include = ["src/**/*.ts"], routes, route }) {
@@ -1386,6 +1399,79 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
         outDirectory,
       },
     };
+  }
+
+  // A hand-written cfg/tsconfig.routes.json beside the workspace ws/, listing the app entry first as
+  // an app tsconfig does; the route imports cfg/helper.ts, beside the tsconfig and outside ws/.
+  async function besideConfig(rootDir) {
+    const top = await fixture();
+    const workspace = resolve(top, "ws");
+    const packageDirectory = resolve(import.meta.dirname, "..");
+    const write = async (path, bytes) => {
+      await mkdir(dirname(resolve(top, path)), { recursive: true });
+      await writeFile(resolve(top, path), bytes);
+    };
+
+    await mkdir(resolve(workspace, "node_modules/@loozo"), { recursive: true });
+    await symlink(
+      packageDirectory,
+      resolve(workspace, "node_modules/@loozo/angular-router"),
+      "dir",
+    );
+    await symlink(
+      resolve(packageDirectory, "node_modules/@angular"),
+      resolve(workspace, "node_modules/@angular"),
+      "dir",
+    );
+    const tsconfig = (compilerOptions) =>
+      write(
+        "cfg/tsconfig.routes.json",
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "ESNext",
+            moduleResolution: "Bundler",
+            strict: true,
+            skipLibCheck: true,
+            experimentalDecorators: true,
+            lib: ["ES2022", "DOM"],
+            types: [],
+            ...compilerOptions,
+          },
+          files: ["../ws/src/main.ts"],
+          include: ["../ws/src/**/*.ts", "../ws/generated/**/*.ts"],
+        }),
+      );
+
+    await tsconfig({});
+    await write("cfg/helper.ts", 'export const helper = "Docs";\n');
+    await write("ws/src/main.ts", "export const entry = undefined;\n");
+    await write(
+      "ws/src/routes/docs/route.ts",
+      `${header}\nexport default defineRoute("docs", {});\n`,
+    );
+    await write("ws/src/routes/docs/page.ts", page);
+
+    const options = {
+      tsconfig: "../cfg/tsconfig.routes.json",
+      scanDirectories: ["../ws/src/routes"],
+      outDirectory: "generated",
+    };
+
+    // The app generated once with no root check, as after ng add. Then the tsconfig gains an outDir,
+    // the entry imports the route's destination, and the route imports the helper.
+    await generate(workspace, options, () => false);
+    await tsconfig({ outDir: "out-tsc", ...(rootDir === undefined ? {} : { rootDir }) });
+    await write(
+      "ws/src/main.ts",
+      'import { destination } from "./routes/docs/destination.generated";\n\nexport const entry = destination;\n',
+    );
+    await write(
+      "ws/src/routes/docs/route.ts",
+      `${header}import { helper } from "../../../../cfg/helper";\n\nexport default defineRoute("docs", {}).title(helper);\n`,
+    );
+
+    return { workspace, options };
   }
 
   async function tableImport(rootDir) {
@@ -1521,6 +1607,16 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
       },
       rootDir: "",
     },
+    // The workspace root leaves out the helper beside the tsconfig, so the route fails.
+    "a tsconfig beside the workspace whose route imports a source beside the tsconfig": {
+      layout: () => besideConfig(),
+      fails:
+        /route\.ts:\d+:\d+: TS6059: File '[^']*[\\/]cfg[\\/]helper\.ts' is not under 'rootDir' '[^']*[\\/]ws'/,
+    },
+    "the same with rootDir .. set": {
+      layout: () => besideConfig(".."),
+      rootDir: "..",
+    },
     "a tsconfig above the workspace whose route imports a source beside it": {
       layout: () => configAbove(),
       rootDir: undefined,
@@ -1550,6 +1646,10 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
       const routes = resolve(workspace, options.outDirectory, "routes.generated.ts");
 
       if (fails) {
+        // A refused run writes nothing: a layout that never generated keeps no output, and one that
+        // generated before keeps its files as they were.
+        const before = await generatedFiles(workspace);
+
         await assert.rejects(
           generate(workspace, options, () => false),
           fails,
@@ -1558,7 +1658,11 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
           generate(workspace, { ...options, check: true }, () => false),
           fails,
         );
-        await assert.rejects(stat(routes), { code: "ENOENT" });
+        assert.deepEqual(await generatedFiles(workspace), before);
+
+        if (before.size === 0) {
+          await assert.rejects(stat(routes), { code: "ENOENT" });
+        }
 
         return;
       }
