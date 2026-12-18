@@ -88,8 +88,10 @@ import {
 
 const refusalLaw = "refusals are safe and named";
 const effectsLaw = "setup makes exactly its effects";
-const standalone = /\bprovideRouter\s*\(\s*(?:routes|\(\s*routes\s*\))\s*\)/;
 const rerunLaw = "a rerun changes nothing";
+
+// Calibrations replace the call through its first argument, keeping any features and closing paren.
+const standalonePrefix = /\bprovideRouter\s*\(\s*(?:routes|\(\s*routes\s*\))(?=\s*[,)])/;
 
 const authority =
   'README.md Setup, "With ng add" (the refusal list: "`ng add` itself has changed nothing", the retry line, "Running it again on an application it set up, with that setup unchanged, changes nothing") and SPEC.md §1 Stability (ng add); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: setup refuses an output or scan directory that is, or lies below, a file setup creates, whatever its case; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 17 December 2026: the three setup laws.';
@@ -354,7 +356,8 @@ function stepsDiffer(text: string, owed: Instructions): unknown[] {
   for (const call of calls) {
     const argument = text.slice(call.index + call[0].length);
 
-    if (!/^\s*(?:routes|\(\s*routes\s*\))\s*\)/.test(argument)) {
+    // Angular takes router features or module options after the routes.
+    if (!/^\s*(?:routes|\(\s*routes\s*\))\s*[,)]/.test(argument)) {
       problems.push({ install: call[1], argument: argument.split("\n")[0] });
     }
   }
@@ -1508,10 +1511,10 @@ oracleProperty({
   id: rerunLaw,
   law: {
     statement:
-      "For every workspace ng add accepts, running it again on the result, with the same release and nothing changed, requests no tree edit or task and keeps every file's bytes; and both runs print next steps, each instruction judged on its own words, that name the page at <scan directory>/page.ts; <source root>/app/ and an import of the binding routes from the module relative to it; provideRouter or RouterModule.forRoot, each shown passing routes, with a call to provideRouter when imported; a plain `ng build <project>`; the scan directory and the generated files to commit, in one instruction; the page's declaration exactly when autoDefineRoutes is false, and the build's seeding otherwise; **/*.generated.ts only in an instruction to ignore it; and at least one CI command, every `ng build` naming the project and every one with --configuration naming the build's defaultConfiguration before ci, or ci alone without one.",
+      "For every workspace ng add accepts, running it again on the result, with the same release and nothing changed, requests no tree edit or task and keeps every file's bytes; and both runs print next steps, each instruction judged on its own words, that name the page at <scan directory>/page.ts; <source root>/app/ and an import of the binding routes from the module relative to it; provideRouter or RouterModule.forRoot, each shown passing routes as its first argument, with a call to provideRouter when imported; a plain `ng build <project>`; the scan directory and the generated files to commit, in one instruction; the page's declaration exactly when autoDefineRoutes is false, and the build's seeding otherwise; **/*.generated.ts only in an instruction to ignore it; and at least one CI command, every `ng build` naming the project and every one with --configuration naming the build's defaultConfiguration before ci, or ci alone without one.",
     authority,
     limits:
-      "The steps' wording and order, which the README leaves free, as far as the oracle reads them: an instruction is a line or a sentence (the page and its declaration may span two sentences on one line), a path a whitespace-separated word compared by component with single separators, a command `ng build` and its space-separated arguments, and an instruction's kind is marked by commit or check in, seed, declaration or ignore, so a rewording that drops these words is reported, and one that keeps them while saying the opposite passes (the handwritten suite pins the printed text); README links; a rerun after the user changes the workspace or upgrades the release; a failed write between the two runs (README Setup: fix it and run ng add again).",
+      "The steps' wording and order, which the README leaves free, as far as the oracle reads them: an instruction is a line or a sentence (the page and its declaration may span two sentences on one line), a path a whitespace-separated word compared by component with single separators, an installation passes the routes binding directly or in parentheses before a comma or closing parenthesis (later features and options are outside this check), a command `ng build` and its space-separated arguments, and an instruction's kind is marked by commit or check in, seed, declaration or ignore, so a rewording that drops these words is reported, and one that keeps them while saying the opposite passes (the handwritten suite pins the printed text); README links; a rerun after the user changes the workspace or upgrades the release; a failed write between the two runs (README Setup: fix it and run ng add again).",
   },
   owns: ["schematics/ng-add/index.ts#ngAdd"],
   histories: {
@@ -1656,14 +1659,14 @@ oracleProperty({
       law: rerunLaw,
       history: { constructed: "a plain setup" },
       corrupt: (trace) =>
-        editText(trace, "second", (text) => text.replace(standalone, "provideRouter([])")),
+        editText(trace, "second", (text) => text.replace(standalonePrefix, "provideRouter([]")),
     },
     {
       name: "a spaced call with no routes",
       law: rerunLaw,
       history: { constructed: "a plain setup" },
       corrupt: (trace) =>
-        editText(trace, "second", (text) => text.replace(standalone, "provideRouter ([])")),
+        editText(trace, "second", (text) => text.replace(standalonePrefix, "provideRouter ([]")),
     },
     {
       name: "an empty slice of the routes in the standalone app",
@@ -1671,7 +1674,16 @@ oracleProperty({
       history: { constructed: "a plain setup" },
       corrupt: (trace) =>
         editText(trace, "first", (text) =>
-          text.replace(standalone, "provideRouter(routes.slice(0, 0))"),
+          text.replace(standalonePrefix, "provideRouter(routes.slice(0, 0)"),
+        ),
+    },
+    {
+      name: "routes passed after a router feature",
+      law: rerunLaw,
+      history: { constructed: "a plain setup" },
+      corrupt: (trace) =>
+        editText(trace, "first", (text) =>
+          text.replace(standalonePrefix, "provideRouter(withComponentInputBinding(), routes"),
         ),
     },
     {
