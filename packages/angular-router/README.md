@@ -859,13 +859,15 @@ Generation checks route structure, not your whole program. Type errors elsewhere
 
 Generation's own type checks choose a `rootDir` when your generation tsconfig doesn't set one. With `outDir`, `sourceRoot` or `mapRoot`, a `declarationDir` with `declaration` or `composite`, or an `outFile` outside `noEmit` and `composite`, TypeScript checks the sources it would emit against `rootDir`, which defaults to the tsconfig's own directory, so a tsconfig in `config/` would reject your routes in `src/`. When your scan directory lies outside the tsconfig's directory, generation uses the workspace root instead. Otherwise the tsconfig's directory stays the root, even when your output directory lies outside it, as for an app under `projects/shop` with its own tsconfig. The root also decides where TypeScript looks for the source behind a package import that maps to an output path, such as `#helper` mapped to `./out-tsc/src/helper.js`: with the workspace root, a moved tsconfig's mapping can find a different file than your build does. With the tsconfig's directory as the root, a route that is the first file to import a type from generated files outside it, or to import any source outside it, can fail generation with TS6059. In both cases, set `rootDir` in a generation tsconfig of its own (the `tsconfig` option), one that covers what the routes import, or point the import's types at the source. A `rootDir` in the tsconfig Angular compiles with also applies to Angular's build, which can fail when that root leaves out generated files. A `rootDir` your tsconfig or a config it extends sets stays in force, so one that doesn't contain your routes and generated files can fail generation with TS6059. Without those options generation supplies no `rootDir`. The choice exists only in generation's memory: your tsconfig isn't changed, and Angular's own compiler settings are separate. Launch's generation also uses the workspace root when only its output directory lies outside the tsconfig's directory.
 
-A generation tsconfig beside the workspace, rather than above it, needs one more setting when a route imports a source beside the tsconfig. With your scan directory outside the tsconfig's directory, the workspace root leaves that source out, so generation fails with TS6059, even for a build that passed before. Set `rootDir` in the separate generation tsconfig to a directory that holds both; it resolves from the tsconfig's directory:
+A generation tsconfig can sit beside the workspace. Consider a route in `ws/src/routes` that imports `cfg/helper.ts`.
 
 ```text
 cfg/tsconfig.routes.json   the router's `tsconfig` option
 cfg/helper.ts              imported by a route
 ws/                        the workspace, with src/routes
 ```
+
+With `outDir` set and no `rootDir`, generation uses `ws/` as the root. If the route is the first file to import the helper, TypeScript reports TS6059 on the route because the helper is outside `ws/`. This can stop a build that previously passed. To cover both directories, set `rootDir` in `cfg/tsconfig.routes.json`. TypeScript resolves `..` from `cfg/`.
 
 ```json
 { "compilerOptions": { "rootDir": ".." } }
