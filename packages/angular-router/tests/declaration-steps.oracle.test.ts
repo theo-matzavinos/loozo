@@ -32,8 +32,9 @@
  * stage's enumerable keys, own step names, router-step config keys and freezing, so a later call
  * that changed an earlier stage is seen. Values are tracked tokens: a callback records any call.
  *
- * Invalid entries occur alone and alongside two other callbacks, under string, number and
- * symbol keys. Functions include ordinary, async and generator functions and class constructors.
+ * Invalid entries occur alone, alongside callbacks and beside another invalid value, under
+ * string, numeric and symbol keys. Functions include ordinary and bound callbacks, async
+ * functions, sync and async generators and class constructors.
  * This only checks the declaration step, never whether Angular can call the supplied value.
  *
  * Limits: which stages retain which values is the snapshot oracle's
@@ -91,9 +92,12 @@ type Base = keyof typeof bases;
 
 // Retry with each kind of non-function under each kind of property key.
 const resolverKeys = ["a", 17, Symbol("s")];
-const nonResolvers = [undefined, null, false, true, 0, 0n, 1n, "", "load", Symbol("value"), {}];
+const ordinaryInvalid = [undefined, null, false, true, 0, 0n, 1n, "", "load", Symbol("value"), {}];
+const invalidNumbers = [NaN, Infinity, -1];
+const invalidValues = [...ordinaryInvalid, ...invalidNumbers];
 const firstEntryVariant = 12;
-const valuesPerMap = resolverKeys.length * nonResolvers.length;
+const entryLayouts = ["alone", "between callbacks", "among symbols", "several invalid"] as const;
+const valuesPerMap = resolverKeys.length * invalidValues.length;
 
 const callDraw = fc.record({
   // Which earlier stage the call starts from, counted back from the newest.
@@ -101,7 +105,7 @@ const callDraw = fc.record({
   step: fc.constantFrom(...steps),
   // Which of the step's valid or invalid values: see `valueOf`.
   valid: fc.boolean(),
-  variant: fc.nat(firstEntryVariant + 2 * valuesPerMap - 1),
+  variant: fc.nat(firstEntryVariant + entryLayouts.length * valuesPerMap - 1),
   surplus: fc.boolean(),
 });
 const chainDraw = fc.record({
@@ -201,12 +205,26 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
     case "resolve":
       if (!valid && variant >= firstEntryVariant) {
         const index = (variant - firstEntryVariant) % valuesPerMap;
-        const key = resolverKeys[Math.floor(index / nonResolvers.length)];
-        const bad = nonResolvers[index % nonResolvers.length];
+        const key = resolverKeys[Math.floor(index / invalidValues.length)];
+        const bad = invalidValues[index % invalidValues.length];
 
-        return variant < firstEntryVariant + valuesPerMap
-          ? { [key]: bad }
-          : { first: tokens.callback(), [key]: bad, last: tokens.callback() };
+        const layout = entryLayouts[Math.floor((variant - firstEntryVariant) / valuesPerMap)];
+        switch (layout) {
+          case "alone":
+            return { [key]: bad };
+          case "between callbacks":
+            return { first: tokens.callback(), [key]: bad, last: tokens.callback() };
+          case "among symbols":
+            return {
+              [Symbol("first")]: tokens.callback(),
+              first: tokens.callback(),
+              [key]: bad,
+              last: tokens.callback(),
+              [Symbol("last")]: tokens.callback(),
+            };
+          case "several invalid":
+            return { [key]: bad, valid: tokens.callback(), [Symbol("number")]: NaN };
+        }
       }
 
       return valid
@@ -231,6 +249,12 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
               },
               hasOwnProperty: class {
                 readonly value = tokens.callback()();
+              },
+            }),
+            () => ({
+              valueOf: tokens.callback().bind(null),
+              " __proto__ ": async function* () {
+                yield await Promise.resolve(tokens.callback()());
               },
             }),
           ])
@@ -616,9 +640,9 @@ oracleProperty({
         build: (h: ChainHistory): ChainHistory => ({
           ...h,
           calls: [
-            ...nonResolvers.map((_, offset) => ({
+            ...ordinaryInvalid.map((_, offset) => ({
               ...call("resolve", 0, false),
-              variant: firstEntryVariant + index * nonResolvers.length + offset,
+              variant: firstEntryVariant + index * invalidValues.length + offset,
             })),
             { ...call("resolve"), variant: [3, 4, 2][index] },
           ],
@@ -632,10 +656,37 @@ oracleProperty({
           calls: [
             ...resolverKeys.map((_, index) => ({
               ...call("resolve", 0, false),
-              variant: firstEntryVariant + valuesPerMap + index * nonResolvers.length + index,
+              variant: firstEntryVariant + valuesPerMap + index * invalidValues.length + index,
             })),
             { ...call("resolve"), variant: 5 },
           ],
+        }),
+      },
+      ...resolverKeys.map((key, index) => ({
+        name: `invalid numbers and mixed entries under a ${typeof key} key leave the stage intact`,
+        enters: ["invalid value"],
+        build: (h: ChainHistory): ChainHistory => ({
+          ...h,
+          calls: entryLayouts.flatMap((_, layout) =>
+            invalidNumbers.map((_, offset) => ({
+              ...call("resolve", 0, false),
+              variant:
+                firstEntryVariant +
+                layout * valuesPerMap +
+                index * invalidValues.length +
+                ordinaryInvalid.length +
+                offset,
+            })),
+          ),
+        }),
+      })),
+      {
+        name: "bound and async generator resolvers accept ordinary and padded names",
+        enters: ["local base"],
+        build: (h: ChainHistory): ChainHistory => ({
+          ...h,
+          base: "local",
+          calls: [{ ...call("resolve"), variant: 6 }],
         }),
       },
       {

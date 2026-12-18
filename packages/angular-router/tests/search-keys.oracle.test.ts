@@ -107,10 +107,15 @@ const keyDraw = fc.oneof(
     "0__proto__",
     "__ｐｒｏｔｏ__",
     "prototype",
+    ...["constructor", "item", "__proto__"].flatMap((name) => [
+      name + ".prototype",
+      name + "[prototype]",
+      "\ufeff" + name,
+    ]),
   ),
   fc.constantFrom(
-    ...["", " ", "id", "."].flatMap((before) =>
-      ["", " ", "[id]", ".id", "-"].map((after) => [before, "__proto__", after].join("")),
+    ...["", " ", "\t", "\ufeff", "id", "."].flatMap((before) =>
+      ["", " ", "\t", "[id]", ".id", "-"].map((after) => [before, "__proto__", after].join("")),
     ),
   ),
   fc.string({ unit: "binary", maxLength: 32 }),
@@ -325,9 +330,17 @@ oracleProperty({
         enters: ["ordinary key", "several keys"],
         build: (h: KeysHistory): KeysHistory => ({
           ...h,
-          entries: ["prototype", " __proto__ ", "__proto__[id]", "__proto__.id", "a\u0000b"].map(
-            (key) => present(key, ["1"]),
-          ),
+          entries: [
+            "prototype",
+            " __proto__ ",
+            "__proto__[id]",
+            "__proto__.id",
+            "a\u0000b",
+            "\t__proto__\t",
+            "constructor.prototype",
+            "constructor[prototype]",
+            "\ufeffitem",
+          ].map((key) => present(key, ["1"])),
         }),
       },
       {

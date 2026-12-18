@@ -238,11 +238,13 @@ type RequiredKeys<Map> = keyof {
 type Names<Map> = keyof { [Key in keyof Map as {} extends Record<Key, 1> ? never : Key]: never };
 // A name can be supplied by several indexes. A direct Map[Key] can select just the
 // narrowest one or even an undeclared Object method. Check each declared key instead.
+// A pattern can in turn absorb a declared name from keyof. Collect names separately so
+// that an optional callback at an inherited name still contributes its own result.
 // A read through an index also includes names and other indexes it can select.
 type Overlapping<Map, Key extends PropertyKey> =
   {} extends Record<Key, 1>
     ? SharedIndex<Map, Key> | SharedIndex<Map, Key, NarrowerKeys<Map>> | IndexedNames<Map, Key>
-    : ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;
+    : ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;
 // Names of numbers that `${infer Value extends number}` infers no number from.
 type NonFinite = "Infinity" | "-Infinity" | "NaN";
 // Map's keys without a string index: `keyof` lets a string index absorb narrower patterns.

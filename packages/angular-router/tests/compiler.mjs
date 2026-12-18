@@ -624,7 +624,7 @@ const calibrations = [
   {
     id: "an index's results kept from the inherited keys it covers",
     file: "loozo-angular-router-_core.d.ts",
-    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;",
     replace: ": Key extends Names<Map> ? Map[Key & keyof Map] : never;",
     catches: [
       "page data of an index-only resolver map",
@@ -989,9 +989,9 @@ const calibrations = [
   {
     id: "Object's member read in place of an index entry",
     file: "loozo-angular-router-_core.d.ts",
-    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;",
     replace:
-      ': Key extends keyof Map & keyof ObjectConstructor["prototype"] ? Map[Key] : ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;',
+      ': Key extends keyof Map & keyof ObjectConstructor["prototype"] ? Map[Key] : ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;',
     catches: [
       "page data of resolvers that may be absent named like Object members below a dictionary",
       "narrowed data of a callable resolver that may be absent named like an Object method below a dictionary",
@@ -1001,8 +1001,8 @@ const calibrations = [
   {
     id: "a hidden pattern skipped at an inherited name",
     file: "loozo-angular-router-_core.d.ts",
-    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
-    replace: ": ValuesAt<Map, Key>;",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;",
+    replace: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, Names<Map>>;",
     catches: [
       "page data of a string index and a narrower pattern over inherited names",
       "narrowed data of a string index and a narrower pattern over inherited names",
@@ -1011,11 +1011,38 @@ const calibrations = [
   {
     id: "a broad index skipped at an inherited name",
     file: "loozo-angular-router-_core.d.ts",
-    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
-    replace: ": ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;",
+    replace: ": ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;",
     catches: [
       "page data of a string index and a narrower pattern over inherited names",
       "narrowed data of a string index and a narrower pattern over inherited names",
+    ],
+  },
+  {
+    id: "an index hiding an optional callback at an inherited name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;",
+    replace: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    catches: [
+      "page data of an optional name and its map's pattern below inherited names",
+      "narrowed data of an optional name and its map's pattern below inherited names",
+      "page data of an optional name and its map's pattern below inherited names: view.data().id",
+      "narrowed data of an optional name and its map's pattern below inherited names: view.data().item",
+      "page data of an optional numeric name over a number index below a required name: view.data()[1]",
+      "narrowed data of an optional symbol over a symbol index below a required name: view.data()[mark]",
+    ],
+  },
+  {
+    id: "a narrower pattern skipped at an optional local name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); }",
+    replace:
+      "Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | (Key extends RequiredKeys<Own> ? never : {} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> : Resolved<ValuesAt<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); }",
+    catches: [
+      "page data of an optional name covered by a dictionary and a narrower pattern in one map",
+      "page data of an optional name covered by a dictionary and a narrower pattern in one map: view.data().itemA",
+      "narrowed data of an optional name covered by a dictionary and a narrower pattern in one map",
+      "narrowed data of an optional name covered by a dictionary and a narrower pattern in one map: view.data().itemA",
     ],
   },
   {

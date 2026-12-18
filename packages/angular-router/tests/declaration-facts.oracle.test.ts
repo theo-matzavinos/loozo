@@ -1266,9 +1266,10 @@ const admissionDraw: fc.Arbitrary<Admission> = fc.record({
   names: fc.array(
     fc.oneof(
       fc.constantFrom("\ud800", "\udfff", "x".repeat(33), "é".repeat(256)),
+      fc.constantFrom("a+b", "a\tb", "a%2fb", "a%2Fb", "a/b", "a b", "z".repeat(513)),
       fc.string({ unit: "binary", maxLength: 24 }),
     ),
-    { minLength: 1, maxLength: 8 },
+    { minLength: 1, maxLength: 16 },
   ),
 });
 type AdmissionOutcome =
@@ -1569,6 +1570,23 @@ const admissionCases: [string, Partial<Admission>][] = [
   ["fragments not a list", { fragments: "not a list" }],
   ["fragments not strings", { fragments: "not strings" }],
   ["accepted", { names: ["#part", "a  b", "a%20b", "é".repeat(256)] }],
+  [
+    "accepted",
+    {
+      names: [
+        "a+b",
+        "a b",
+        "a\tb",
+        "a/b",
+        "a%2fb",
+        "a%2Fb",
+        "a%252fb",
+        "z".repeat(513),
+        "a+b",
+        "last",
+      ],
+    },
+  ],
 ];
 const admissionStates = [...new Set(admissionCases.map(([state]) => state))];
 

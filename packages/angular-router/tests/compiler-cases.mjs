@@ -2230,6 +2230,68 @@ const numeric: Record<number, () => string> = { 1: () => "one" };
     },
   },
   {
+    label: "an optional name covered by a dictionary and a narrower pattern in one map",
+    setup: `${broadTags}declare const partial: { itemA?: () => boolean; other?: () => boolean; itemB: () => boolean };\n`,
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, broad, tags, partial))',
+    expected: {
+      itemA: "boolean | number | string | undefined",
+      other: "boolean | number | undefined",
+      itemB: "boolean",
+    },
+    ops: {
+      usable:
+        'const value = view.data().itemA;\nif (typeof value === "string") void value.toUpperCase();',
+      missing: [
+        ["void later<boolean | number | undefined>(⟦view.data().itemA⟧);", "undefined", "assign"],
+      ],
+    },
+  },
+  {
+    label: "an optional name and its map's pattern below inherited names",
+    setup:
+      'declare const previous: { id: () => boolean; item?: () => boolean; other: () => boolean; image: () => boolean };\nconst top = defineRoute("top", {}).resolve(previous);\nconst numbers: Record<`i${string}`, () => number> = { id: () => 7 };\nconst local: { id?: () => string; item?: () => string; other?: () => string; image: () => string } = { image: () => "image" };\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(Object.assign({}, numbers, local))',
+    expected: {
+      id: "boolean | number | string",
+      item: "boolean | number | string | undefined",
+      other: "boolean | string",
+      image: "string",
+    },
+    ops: {
+      usable:
+        'const id = view.data().id;\nif (typeof id === "string") void id.toUpperCase();\nvoid view.data().image.toUpperCase();',
+      missing: [
+        ["void later<boolean | number>(⟦view.data().id⟧);", "true", "assign"],
+        ["void later<boolean | number | undefined>(⟦view.data().item⟧);", "true", "assign"],
+      ],
+    },
+  },
+  {
+    label: "an optional numeric name over a number index below a required name",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ 1: (): boolean => true });\nconst numbers: Record<number, () => number> = { 2: () => 2 };\nconst partial: { 1?: () => string } = { 1: () => "local" };\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(Object.assign({}, numbers, partial))',
+    expected: { 1: "boolean | number | string" },
+    ops: {
+      usable: 'const one = view.data()[1];\nif (typeof one === "string") void one.toUpperCase();',
+      missing: [["void later<boolean | number>(⟦view.data()[1]⟧);", "true", "assign"]],
+    },
+  },
+  {
+    label: "an optional symbol over a symbol index below a required name",
+    setup:
+      'const mark = Symbol("mark");\nconst top = defineRoute("top", {}).resolve({ [mark]: (): boolean => true });\nconst numbers: Record<symbol, () => number> = { [Symbol("other")]: () => 2 };\nconst partial: { [mark]?: () => string } = { [mark]: () => "local" };\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(Object.assign({}, numbers, partial))',
+    expected: {},
+    ops: {
+      usable:
+        'const entry = view.data()[mark];\nexact<Equal<typeof entry, boolean | number | string>>();\nif (typeof entry === "string") void entry.toUpperCase();',
+      missing: [["void later<boolean | number>(⟦view.data()[mark]⟧);", "true", "assign"]],
+    },
+  },
+  {
     label: "optional numeric names over their map's numeric index",
     setup:
       'const numbers: Record<number, () => number> = { 2: () => 41 };\nconst partial: { 1?: () => string; "01"?: () => string } = {};\n',
