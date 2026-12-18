@@ -346,6 +346,47 @@ describe("ng-add", () => {
     await assertRefuses(runner, configured, /build configuration "production" sets ssr/);
   });
 
+  test("refuses an output or scan directory at .prettierignore, which it writes", async () => {
+    // The file doesn't exist yet; ng add would create it where generation needs a directory.
+    for (const [option, value] of [
+      ["outDirectory", ".prettierignore/new"],
+      ["outDirectory", ".PRETTIERIGNORE"],
+      ["scanDirectories", ["./.prettierignore/"]],
+    ]) {
+      const { runner } = createRunner();
+      const tree = await createWorkspace(runner);
+
+      editAngularJson(tree, (projects) => {
+        projects.app.architect.build.options[option] = value;
+      });
+      await assertRefuses(
+        runner,
+        tree,
+        new RegExp(`\\.prettierignore or inside it, .*Set build\\.options\\.${option} elsewhere`),
+      );
+      assert.equal(installs(runner).length, 0, `${option} ${value}: installs`);
+    }
+
+    // A longer name is another path: setup completes, and a second run changes nothing.
+    const { runner } = createRunner();
+    const tree = await createWorkspace(runner);
+
+    editAngularJson(tree, (projects) => {
+      projects.app.architect.build.options.outDirectory = ".prettierignore-old";
+    });
+
+    const first = await runner.runSchematic("ng-add", { project: "app" }, tree);
+    const before = snapshot(first);
+    const second = await runner.runSchematic("ng-add", { project: "app" }, first);
+
+    assert.equal(
+      readJson(first, "angular.json").projects.app.architect.build.builder,
+      "@loozo/angular-launch:application",
+    );
+    assert.deepEqual(snapshot(second), before);
+    assert.equal(installs(runner).length, 0);
+  });
+
   test("refuses router-only options, a nameless package and conflicting router declarations", async () => {
     const { runner } = createRunner();
 

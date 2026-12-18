@@ -47,6 +47,9 @@ export interface Layout {
   readonly routesImport: string;
 }
 
+/** A target's options, or one configuration's. */
+type Options = NonNullable<TargetDefinition["options"]>;
+
 export const stockBuilders: Builders = {
   application: "@angular/build:application",
   serve: "@angular/build:dev-server",
@@ -67,6 +70,9 @@ const baseOnlyOptions = [
 ];
 
 export const ignoreLine = "**/*.generated.ts";
+
+/** The workspace root's ignore file, which setup creates or appends to. */
+const ignoreFile = ".prettierignore";
 
 export function refuse(owner: Owner, message: string): never {
   throw new SchematicsException(`${owner.name}: ${message}`);
@@ -136,8 +142,9 @@ export async function validate<T>(
   try {
     return await phase();
   } catch (error) {
-    // Unreadable input, such as a tsconfig with a syntax error, gets the same footer.
-    const message = error instanceof Error ? error.message : String(error);
+    // Unreadable input, such as a tsconfig with a syntax error, gets the same footer. The phase
+    // throws only errors: refusals, and the Tree's and JSON parser's own.
+    const { message } = error as Error;
 
     throw new SchematicsException(
       `${message}\n${owner.name} is installed; ng add changed nothing else. Once that's fixed, run \`ng add ${owner.name} --project ${project}\` again.`,
@@ -150,12 +157,8 @@ export async function validate<T>(
  * `architect` and `targets` across projects could get the edits under the wrong key.
  */
 export function checkTargetKeys(owner: Owner, tree: Tree): void {
-  let path = "angular.json";
-
-  if (!tree.exists(path)) {
-    path = ".angular.json";
-  }
-
+  // ng add has read the workspace from angular.json already, so the file is there.
+  const path = "angular.json";
   const projects = new JSONFile(tree, path).get(["projects"]);
   const keys = new Set<string>();
 
@@ -339,7 +342,8 @@ export function resolveLayout(
     project.sourceRoot === undefined
       ? posix.join(root, "src")
       : workspacePath(owner, "the project's sourceRoot", project.sourceRoot);
-  const appTsconfig = build.options?.["tsConfig"];
+  const options = build.options ?? {};
+  const appTsconfig = options["tsConfig"];
 
   if (typeof appTsconfig !== "string") {
     refuse(owner, `build.options has no tsConfig.`);
@@ -354,14 +358,13 @@ export function resolveLayout(
     );
   }
 
-  const configured = build.options?.["tsconfig"];
+  const configured = options["tsconfig"];
   let tsconfig: string;
 
   if (configured === undefined) {
     tsconfig = defaultTsconfig(appTsconfig);
   } else if (
     typeof configured === "string" &&
-    configured.trim() !== "" &&
     tree.exists(workspacePath(owner, "build.options.tsconfig", configured))
   ) {
     tsconfig = configured;
@@ -375,19 +378,22 @@ export function resolveLayout(
   const outDirectory = workspacePath(
     owner,
     "build.options.outDirectory",
-    stringOption(owner, build, "outDirectory") ?? posix.join(root, "generated"),
+    stringOption(owner, options, "outDirectory") ?? posix.join(root, "generated"),
   );
-  const scanDirectories = scanDirectoriesOption(owner, build) ?? [
+  const scanDirectories = scanDirectoriesOption(owner, options) ?? [
     posix.relative(posix.dirname(tsconfig), posix.join(sourceRoot, "routes")) || ".",
   ];
-  // Generation resolves the scan directory from the generation tsconfig's directory.
-  const scanRoot = posix.join(
-    posix.dirname(tsconfig),
-    workspacePath(
-      owner,
-      "build.options.scanDirectories",
-      scanDirectories[0] as string,
+  // Generation resolves the scan directory from the generation tsconfig's directory. Without a
+  // trailing separator, so the printed steps name `<scanRoot>/page.ts`.
+  const scanRoot = trimSeparator(
+    posix.join(
       posix.dirname(tsconfig),
+      workspacePath(
+        owner,
+        "build.options.scanDirectories",
+        scanDirectories[0] as string,
+        posix.dirname(tsconfig),
+      ),
     ),
   );
 
@@ -405,7 +411,7 @@ export function resolveLayout(
     }
   }
 
-  checkAngularOutput(owner, name, build, { outDirectory, scanRoot });
+  checkAngularOutput(owner, name, build, options, { outDirectory, scanRoot });
 
   // Generation refuses an overlapping pair on every build (the builder compares exact paths;
   // this also refuses a pair that differs only by case).
@@ -438,13 +444,14 @@ function checkAngularOutput(
   owner: Owner,
   name: string,
   build: TargetDefinition,
+  options: Options,
   generation: { readonly outDirectory: string; readonly scanRoot: string },
 ): void {
-  const runs: [string, unknown][] = [["options", build.options?.["outputPath"]]];
+  const runs: [string, unknown][] = [["options", options["outputPath"]]];
 
-  for (const [configuration, options] of Object.entries(build.configurations ?? {})) {
-    if (options !== undefined && Object.hasOwn(options, "outputPath")) {
-      runs.push([`configuration "${configuration}"`, options["outputPath"]]);
+  for (const [configuration, overrides] of Object.entries(build.configurations ?? {})) {
+    if (overrides !== undefined && Object.hasOwn(overrides, "outputPath")) {
+      runs.push([`configuration "${configuration}"`, overrides["outputPath"]]);
     }
   }
 
@@ -487,21 +494,49 @@ function outputBase(value: unknown): string | undefined {
   return undefined;
 }
 
-/** The path itself or the nearest ancestor of it that is a file, if any. */
+// The scan root is a relative path that posix.join made, so it's never `/` itself.
+function trimSeparator(path: string): string {
+  return path.endsWith("/") ? path.slice(0, -1) : path;
+}
+
+/**
+ * Generation needs its output and scan directories to be directories, so neither may be, or sit
+ * inside, a file setup itself writes: the workspace's `.prettierignore`, and `created`, such as
+ * the router's default generation tsconfig. Compared by case too, as the other guards here.
+ */
+export function checkPlannedFiles(owner: Owner, layout: Layout, created: readonly string[]): void {
+  for (const file of [ignoreFile, ...created]) {
+    for (const [directory, option] of [
+      [layout.outDirectory, "outDirectory"],
+      [layout.scanRoot, "scanDirectories"],
+    ] as const) {
+      if (mayBeWithin(file, directory)) {
+        refuse(
+          owner,
+          `${directory} is ${file} or inside it, which ng add writes as a file, so generation couldn't create that directory. Set build.options.${option} elsewhere.`,
+        );
+      }
+    }
+  }
+}
+
+/** The path itself or one of its ancestors that is a file, if any; a file has no children. */
 function fileOnPath(tree: Tree, path: string): string | undefined {
-  for (let current = posix.normalize(path); current !== "." && current !== "/";) {
+  let current = "";
+
+  for (const part of posix.normalize(path).split("/")) {
+    current = posix.join(current, part);
+
     if (tree.exists(current)) {
       return current;
     }
-
-    current = posix.dirname(current);
   }
 
   return undefined;
 }
 
-function stringOption(owner: Owner, build: TargetDefinition, option: string): string | undefined {
-  const value = build.options?.[option];
+function stringOption(owner: Owner, options: Options, option: string): string | undefined {
+  const value = options[option];
 
   if (value === undefined) {
     return undefined;
@@ -514,13 +549,14 @@ function stringOption(owner: Owner, build: TargetDefinition, option: string): st
   return value;
 }
 
-function scanDirectoriesOption(owner: Owner, build: TargetDefinition): string[] | undefined {
-  const value = build.options?.["scanDirectories"];
+function scanDirectoriesOption(owner: Owner, options: Options): string[] | undefined {
+  const value = options["scanDirectories"];
 
   if (value === undefined) {
     return undefined;
   }
 
+  // A blank entry would make the generation tsconfig's own directory the scan directory.
   const isListOfOne =
     Array.isArray(value) &&
     value.length === 1 &&
@@ -582,12 +618,11 @@ export function checkSharedAppTsconfig(
       continue;
     }
 
-    const all = [build.options, ...Object.values(build.configurations ?? {})];
-    const shares = all.some((options) => {
+    for (const options of [build.options, ...Object.values(build.configurations ?? {})]) {
       const value = options?.["tsConfig"];
 
       if (typeof value !== "string") {
-        return false;
+        continue;
       }
 
       // `../app/tsconfig.app.json` can name this app's file, so a spelling the comparison can't
@@ -599,16 +634,14 @@ export function checkSharedAppTsconfig(
         );
       }
 
-      return (
+      if (
         posix.normalize(value).toLowerCase() === posix.normalize(layout.appTsconfig).toLowerCase()
-      );
-    });
-
-    if (shares) {
-      refuse(
-        owner,
-        `${layout.appTsconfig} is also "${other}"'s build tsConfig, so the generated files would join its compilation too. Give "${name}" a tsconfig of its own.`,
-      );
+      ) {
+        refuse(
+          owner,
+          `${layout.appTsconfig} is also "${other}"'s build tsConfig, so the generated files would join its compilation too. Give "${name}" a tsconfig of its own.`,
+        );
+      }
     }
   }
 }
@@ -620,7 +653,8 @@ export function appendInclude(tree: Tree, layout: Layout): void {
 /** Whether the conventional check configuration needs adding; any other one is left alone. */
 export function needsCheckConfiguration(owner: Owner, build: TargetDefinition): boolean {
   const name = owner.checkConfiguration;
-  const existing = build.configurations?.[name];
+  const configurations = build.configurations ?? {};
+  const existing = configurations[name];
   const defaultName = build.defaultConfiguration;
 
   if (defaultName === name) {
@@ -630,36 +664,37 @@ export function needsCheckConfiguration(owner: Owner, build: TargetDefinition): 
     );
   }
 
-  if (defaultName?.includes(",")) {
-    refuse(
-      owner,
-      `the build's defaultConfiguration "${defaultName}" is a list of configurations; ng add supports one.`,
-    );
+  if (defaultName !== undefined) {
+    // Angular splits the name on commas, so a configuration named with one can't be the default.
+    if (defaultName.includes(",")) {
+      refuse(
+        owner,
+        `the build's defaultConfiguration "${defaultName}" is a list of configurations; ng add supports one.`,
+      );
+    }
+
+    const selected = configurations[defaultName];
+
+    if (selected === undefined) {
+      refuse(owner, `the build's defaultConfiguration "${defaultName}" doesn't exist.`);
+    }
+
+    if (selected["check"] === true) {
+      refuse(
+        owner,
+        `the build's defaultConfiguration "${defaultName}" sets check: true; ng build must generate. Pick another default.`,
+      );
+    }
   }
 
-  if (defaultName !== undefined && build.configurations?.[defaultName] === undefined) {
-    refuse(owner, `the build's defaultConfiguration "${defaultName}" doesn't exist.`);
-  }
-
-  if (defaultName !== undefined && build.configurations?.[defaultName]?.["check"] === true) {
-    refuse(
-      owner,
-      `the build's defaultConfiguration "${defaultName}" sets check: true; ng build must generate. Pick another default.`,
-    );
-  }
-
-  if (existing === undefined) {
-    return true;
-  }
-
-  if (existing["check"] !== true) {
+  if (existing !== undefined && existing["check"] !== true) {
     refuse(
       owner,
       `build configuration "${name}" exists without check: true. Add check: true to it, or rename it.`,
     );
   }
 
-  return false;
+  return existing === undefined;
 }
 
 /**
@@ -668,26 +703,15 @@ export function needsCheckConfiguration(owner: Owner, build: TargetDefinition): 
  */
 export function configureTargets(owner: Owner, selection: Selection, layout: Layout): void {
   const { build, serve } = selection;
-  const options = build.options ?? {};
+  // resolveLayout refused a build without base options, and the layout keeps every generation
+  // option the build already had, so writing all three changes only the missing ones.
+  const options = build.options as Options;
 
   build.builder = owner.builders.application;
   serve.builder = owner.builders.serve;
-
-  for (const option of generationOptions) {
-    if (options[option] === undefined) {
-      options[option] = layoutValue(layout, option);
-    }
-  }
-
-  build.options = options;
-}
-
-function layoutValue(layout: Layout, option: (typeof generationOptions)[number]) {
-  if (option === "scanDirectories") {
-    return [...layout.scanDirectories];
-  }
-
-  return layout[option];
+  options["tsconfig"] = layout.tsconfig;
+  options["scanDirectories"] = [...layout.scanDirectories];
+  options["outDirectory"] = layout.outDirectory;
 }
 
 // Adds to the tracked object when there is one, so the writer edits one property and keeps the
@@ -703,41 +727,33 @@ export function addCheckConfiguration(owner: Owner, build: TargetDefinition): vo
 }
 
 export function needsIgnoreLine(owner: Owner, tree: Tree): boolean {
-  if (isDirectory(tree, ".prettierignore")) {
+  if (isDirectory(tree, ignoreFile)) {
     refuse(
       owner,
       `.prettierignore is a directory; ng add adds a line to that file. Move the directory.`,
     );
   }
 
-  if (!tree.exists(".prettierignore")) {
-    return true;
-  }
+  const lines = tree.exists(ignoreFile) ? tree.readText(ignoreFile).split(/\r?\n/) : [];
 
   // Prettier drops trailing spaces from a pattern, and keeps leading spaces and tabs.
-  for (const line of tree.readText(".prettierignore").split(/\r?\n/)) {
-    if (line.replace(/ +$/, "") === ignoreLine) {
-      return false;
-    }
-  }
-
-  return true;
+  return !lines.some((line) => line.replace(/ +$/, "") === ignoreLine);
 }
 
 /** Adds the ignore line to the workspace root's `.prettierignore`, after the existing lines. */
 export function addIgnoreLine(tree: Tree): void {
-  if (!tree.exists(".prettierignore")) {
-    tree.create(".prettierignore", `${ignoreLine}\n`);
+  if (!tree.exists(ignoreFile)) {
+    tree.create(ignoreFile, `${ignoreLine}\n`);
 
     return;
   }
 
-  const text = tree.readText(".prettierignore");
+  const text = tree.readText(ignoreFile);
   let separator = "";
 
   if (text.length > 0 && !text.endsWith("\n")) {
     separator = "\n";
   }
 
-  tree.overwrite(".prettierignore", `${text}${separator}${ignoreLine}\n`);
+  tree.overwrite(ignoreFile, `${text}${separator}${ignoreLine}\n`);
 }

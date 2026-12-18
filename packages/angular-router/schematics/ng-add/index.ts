@@ -8,6 +8,7 @@ import {
   addCheckConfiguration,
   addIgnoreLine,
   appendInclude,
+  checkPlannedFiles,
   checkSharedAppTsconfig,
   checkTargetKeys,
   configureTargets,
@@ -46,9 +47,11 @@ const readme = "https://github.com/theo-matzavinos/loozo/tree/main/packages/angu
 export default function ngAdd({ project: name }: NgAddOptions): Rule {
   return async (tree, context) => {
     const workspace = await readWorkspace(tree);
-    const builder = workspace.projects.get(name)?.targets.get("build")?.builder;
+    const build = workspace.projects.get(name)?.targets.get("build");
+    // Read before setup fills in the generation options; it leaves autoDefineRoutes as it is.
+    const explicit = build?.options?.["autoDefineRoutes"] === false;
 
-    if (builder === launchApplication) {
+    if (build?.builder === launchApplication) {
       refuse(owner, `@loozo/angular-launch already generates routes for "${name}"; nothing to do.`);
     }
 
@@ -66,6 +69,8 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
         );
         let routesTsconfig: object | undefined;
 
+        // The default generation tsconfig is a file setup creates; a named one is the app's own.
+        checkPlannedFiles(owner, layout, isDefaultTsconfig ? [layout.tsconfig] : []);
         checkRouterOptions(selection, layout);
 
         if (isDefaultTsconfig) {
@@ -109,14 +114,7 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
       addIgnoreLine(tree);
     }
 
-    context.logger.info(
-      nextSteps(
-        name,
-        layout,
-        selection.build.options?.["autoDefineRoutes"] === false,
-        selection.build.defaultConfiguration,
-      ),
-    );
+    context.logger.info(nextSteps(name, layout, explicit, selection.build.defaultConfiguration));
   };
 }
 

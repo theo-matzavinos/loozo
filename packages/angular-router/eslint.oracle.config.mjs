@@ -13,12 +13,15 @@ export default [
       "src/generation/files.ts",
       "src/builders/serve.ts",
       "src/builders/serve-events.ts",
+      "schematics/setup.ts",
+      "schematics/ng-add/index.ts",
     ],
     languageOptions: { parser: typescript },
   },
-  // The oracles own `_core/src`, which the production preset's `src/**` doesn't reach.
+  // The oracles own `_core/src` and the setup schematics, which the production preset's `src/**`
+  // doesn't reach.
   {
-    files: ["_core/src/**/*.ts"],
+    files: ["_core/src/**/*.ts", "schematics/setup.ts", "schematics/ng-add/index.ts"],
     plugins: { oracle: oracles },
     rules: { "oracle/probe-form": "error" },
   },

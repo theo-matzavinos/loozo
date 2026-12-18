@@ -8,6 +8,7 @@ import {
   addCheckConfiguration,
   addIgnoreLine,
   appendInclude,
+  checkPlannedFiles,
   checkSharedAppTsconfig,
   checkTargetKeys,
   configureTargets,
@@ -72,6 +73,8 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
         // Launch generation reads the app tsconfig unless the build names another.
         const layout = resolveLayout(owner, tree, selection, (appTsconfig) => appTsconfig);
 
+        // Launch creates no generation tsconfig; .prettierignore is the one file it may create.
+        checkPlannedFiles(owner, layout, []);
         checkLaunchOptions(selection, layout);
 
         const pin = routerPin(tree);
