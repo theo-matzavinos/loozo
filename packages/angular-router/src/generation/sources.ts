@@ -793,6 +793,32 @@ export async function discover(
     );
   }
 
+  // With any of these options, TypeScript checks every source it would emit against rootDir, which
+  // otherwise defaults to the config's own directory: a tsconfig in config/ would reject the routes
+  // in src/. When the scan directory lies outside the config's directory, generation's programs use
+  // the workspace root instead, and so do Launch's when its output directory does: Launch checks
+  // the files it generates and the compiler's options, while the router reads only route files'
+  // diagnostics. Otherwise the config's directory stays the root, since TypeScript also maps a
+  // package's output paths back to sources below it, and a config above the workspace keeps its
+  // wider root. A rootDir the config or one it extends sets still decides, and without these
+  // options TypeScript checks no root, so generation adds none. The options count when truthy, as
+  // TypeScript reads them.
+  const { outDir, sourceRoot, mapRoot, declarationDir, outFile, noEmit, composite, declaration } =
+    parsed.options;
+  const emitsDeclarations = declaration || composite;
+  const checksRoot =
+    outDir ||
+    sourceRoot ||
+    mapRoot ||
+    (emitsDeclarations && declarationDir) ||
+    (!noEmit && !composite && outFile);
+  const needsWorkspaceRoot =
+    !contains(configDirectory, root) || (launch && !contains(configDirectory, output));
+
+  if (checksRoot && needsWorkspaceRoot) {
+    parsed.options.rootDir ??= access.canonical;
+  }
+
   // Canonicalize only permitted workspace-access prefixes, never source links.
   // Membership, candidate discovery and the final program share these roots.
   const admitted = new Set<string>();

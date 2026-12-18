@@ -996,6 +996,302 @@ test("final check covers generated outputs, declarations and direct importers bu
   await generate(root, { ...options, check: true });
 });
 
+// With an outDir, TypeScript 6 checks each source it would emit against rootDir, which otherwise
+// defaults to the tsconfig's own directory. Generation defaults it to the workspace root instead,
+// so an app tsconfig kept in config/ reads sources in src/; a rootDir the tsconfig or a config it
+// extends sets still decides.
+test("an app tsconfig in config/ checks sources against the workspace root unless a config sets rootDir", async (t) => {
+  const settings = {
+    omitted: {},
+    explicit: { app: { rootDir: ".." } },
+    inherited: { base: { rootDir: "." } },
+    "narrower than the sources": { app: { rootDir: "." }, narrow: true },
+  };
+  const moved = {
+    tsconfig: "config/tsconfig.app.json",
+    scanDirectories: ["../src/routes"],
+    outDirectory: "generated",
+  };
+
+  for (const [name, { app = {}, base = {}, narrow = false }] of Object.entries(settings)) {
+    await t.test(`rootDir ${name}`, async () => {
+      const root = await fixture();
+      const baseConfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+      const appConfig = JSON.stringify({
+        extends: "../tsconfig.json",
+        compilerOptions: app,
+        include: ["../src/**/*.ts", "../generated/**/*.ts", "../tools/**/*.ts"],
+      });
+
+      Object.assign(baseConfig.compilerOptions, { outDir: "out-tsc" }, base);
+      await put(root, "tsconfig.json", JSON.stringify(baseConfig));
+      await put(root, "config/tsconfig.app.json", appConfig);
+      // A file the app tsconfig includes outside both config/ and the scan directory.
+      await put(root, "tools/format.ts", "export const format = (text: string) => text.trim();\n");
+
+      if (narrow) {
+        await rejectUnchanged(root, /TS6059/, moved);
+        await rejectUnchanged(root, /TS6059/, { ...moved, check: true });
+        assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
+
+        return;
+      }
+
+      await generate(root, moved);
+
+      const cold = await snapshot(root);
+
+      assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
+      await generate(root, { ...moved, check: true });
+
+      const session = createBuilderSession(root, moved, "generation test");
+
+      try {
+        await session.generate();
+        await session.generate();
+        await session.generate({ check: true });
+      } finally {
+        await session.dispose();
+      }
+
+      assert.deepEqual(await snapshot(root), cold);
+      assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
+    });
+  }
+});
+
+// Angular's own tsconfig templates set no outDir, so TypeScript checks no root and a route can
+// import a source the app shares with a sibling outside the workspace; generation adds no root.
+test("without an outDir, a route imports a source from outside the workspace", async () => {
+  const root = await fixture();
+  // Not `${root}-shared`: TypeScript tests containment in rootDir as a string prefix.
+  const shared = resolve(dirname(root), `shared-${sequence}-${process.pid}/filters.ts`);
+  const route = resolve(root, "src/routes/left/route.ts");
+  const specifier = relative(dirname(route), shared.slice(0, -".ts".length)).split(sep).join("/");
+
+  await put(dirname(shared), "filters.ts", "export const filters = 'shared filters';\n");
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    leaf("left", `({query}) => ({todos: {list: query({handler: () => filters})}})`, {
+      before: `import { filters } from '${specifier}';`,
+    }),
+  );
+
+  await generate(root, options);
+
+  const cold = await snapshot(root);
+
+  assert.match(cold["generated/server.generated.ts"].bytes, /"src\/routes\/left\/route\.ts"/);
+  await generate(root, { ...options, check: true });
+
+  const session = createBuilderSession(root, options, "generation test");
+
+  try {
+    await session.generate();
+    await session.generate({ check: true });
+  } finally {
+    await session.dispose();
+  }
+
+  assert.deepEqual(await snapshot(root), cold);
+});
+
+// The default is the workspace root as the file system spells it, not the app tsconfig's parent
+// nor the path the workspace was reached through: the tsconfig sits two directories down, and
+// generation runs through a link to the workspace from outside it.
+test("an app tsconfig in config/ts/ reached through a workspace link checks sources against the real workspace root", async () => {
+  const root = await fixture();
+  const link = resolve(dirname(root), `link-${sequence}-${process.pid}`);
+  const deep = {
+    tsconfig: "config/ts/tsconfig.app.json",
+    scanDirectories: ["../../src/routes"],
+    outDirectory: "generated",
+  };
+  const baseConfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+  const appConfig = JSON.stringify({
+    extends: "../../tsconfig.json",
+    include: ["../../src/**/*.ts", "../../generated/**/*.ts"],
+  });
+
+  baseConfig.compilerOptions.outDir = "out-tsc";
+  await put(root, "tsconfig.json", JSON.stringify(baseConfig));
+  await put(root, "config/ts/tsconfig.app.json", appConfig);
+  await symlink(root, link, "dir");
+
+  await generate(link, deep);
+
+  const cold = await snapshot(root);
+
+  assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
+  await generate(link, { ...deep, check: true });
+
+  const session = createBuilderSession(link, deep, "generation test");
+
+  try {
+    await session.generate();
+    await session.generate({ check: true });
+  } finally {
+    await session.dispose();
+  }
+
+  assert.deepEqual(await snapshot(root), cold);
+  assert.equal(await readFile(resolve(root, "config/ts/tsconfig.app.json"), "utf8"), appConfig);
+});
+
+// TypeScript's default rootDir, the tsconfig's directory, also maps a package's output paths back
+// to sources below it. Generation keeps that default while the scan and output directories both
+// lie inside the tsconfig's directory, so TypeScript's own root diagnostics stay as they are, and
+// supplies the workspace root only when one lies outside.
+test("an app tsconfig keeps its own directory as the root unless the scan or output directory lies outside it", async (t) => {
+  const shop = {
+    tsconfig: "projects/shop/tsconfig.json",
+    scanDirectories: ["src/routes"],
+    outDirectory: "projects/shop/generated",
+  };
+
+  // An app under projects/shop whose tsconfig sets an outDir. With `moved`, its routes move from
+  // the workspace's src/ into projects/shop/src/; `filters` is the left route's import.
+  async function nested({ rootDir, include, moved = true, filters }) {
+    const root = await fixture();
+    const config = {
+      extends: "../../tsconfig.json",
+      compilerOptions: { outDir: "out-tsc", ...(rootDir === undefined ? {} : { rootDir }) },
+      include,
+    };
+
+    if (moved) {
+      await mkdir(resolve(root, "projects/shop"), { recursive: true });
+      await rename(resolve(root, "src"), resolve(root, "projects/shop/src"));
+    }
+
+    await put(root, "projects/shop/tsconfig.json", JSON.stringify(config));
+
+    if (filters) {
+      await put(
+        root,
+        `${moved ? "projects/shop/" : ""}src/routes/left/route.ts`,
+        leaf(
+          "left",
+          `({query}) => ({todos: {list: query({handler: () => filters.has('open')})}})`,
+          {
+            before: `import { filters } from '${filters}';`,
+          },
+        ),
+      );
+    }
+
+    return root;
+  }
+
+  // The workspace package maps `#filters` to the output path of projects/shop/src/filters.ts, and
+  // the workspace's own src/filters.ts exports a number.
+  async function packageImport(rootDir) {
+    const root = await nested({
+      rootDir,
+      include: ["src/**/*.ts", "generated/**/*.ts"],
+      filters: "#filters",
+    });
+    const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+
+    manifest.imports = {
+      "#filters": {
+        types: "./projects/shop/out-tsc/src/filters.js",
+        default: "./projects/shop/src/filters.ts",
+      },
+    };
+    await put(root, "package.json", JSON.stringify(manifest));
+    await put(root, "projects/shop/src/filters.ts", "export const filters = new Set(['open']);\n");
+    await put(root, "src/filters.ts", "export const filters = 47;\n");
+
+    return { root, options: shop };
+  }
+
+  // Only the left route imports a source in the workspace's shared/.
+  async function sharedImport(rootDir) {
+    const root = await nested({
+      rootDir,
+      include: ["src/**/*.ts", "generated/**/*.ts"],
+      filters: "../../../../../shared/filters",
+    });
+
+    await put(root, "shared/filters.ts", "export const filters = new Set(['open']);\n");
+
+    return { root, options: shop };
+  }
+
+  // The workspace's own tsconfig with an outDir, and every source, generated files included,
+  // under src/.
+  async function underSrc(compilerOptions) {
+    const root = await fixture();
+    const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+
+    Object.assign(config.compilerOptions, compilerOptions);
+    config.include = ["src/**/*.ts"];
+    await put(root, "tsconfig.json", JSON.stringify(config));
+
+    return { root, options: { ...options, outDirectory: "src/generated" } };
+  }
+
+  const layouts = {
+    "an app's package import, inside the tsconfig's directory": () => packageImport(),
+    "an app's package import with rootDir . set": () => packageImport("."),
+    "a scan directory outside the tsconfig's directory": async () => ({
+      root: await nested({ moved: false, include: ["../../src/**/*.ts", "generated/**/*.ts"] }),
+      options: { ...shop, scanDirectories: ["../../src/routes"] },
+    }),
+    "an output directory outside the tsconfig's directory": async () => ({
+      root: await nested({ include: ["src/**/*.ts", "../../generated/**/*.ts"] }),
+      options: { ...shop, outDirectory: "generated" },
+    }),
+    "only an imported source outside the tsconfig's directory": {
+      layout: () => sharedImport(),
+      fails: /TS5011|TS6059/,
+    },
+    "an imported source outside with rootDir ../.. set": () => sharedImport("../.."),
+    "a workspace tsconfig with an outDir and every source under src/": {
+      layout: () => underSrc({ outDir: "out-tsc" }),
+      fails: /TS5011/,
+    },
+    "the same with rootDir . set": () => underSrc({ outDir: "out-tsc", rootDir: "." }),
+    "the same without an outDir": () => underSrc({}),
+  };
+
+  for (const [name, entry] of Object.entries(layouts)) {
+    const { layout, fails } = typeof entry === "function" ? { layout: entry } : entry;
+
+    await t.test(name, async () => {
+      const { root, options: configuration } = await layout();
+
+      if (fails) {
+        await rejectUnchanged(root, fails, configuration);
+        await rejectUnchanged(root, fails, { ...configuration, check: true });
+
+        return;
+      }
+
+      await generate(root, configuration);
+
+      const cold = await snapshot(root);
+      const server = `${configuration.outDirectory}/server.generated.ts`;
+
+      assert.match(cold[server].bytes, /routes\/left\/route\.ts/);
+      await generate(root, { ...configuration, check: true });
+
+      const session = createBuilderSession(root, configuration, "generation test");
+
+      try {
+        await session.generate();
+        await session.generate({ check: true });
+      } finally {
+        await session.dispose();
+      }
+
+      assert.deepEqual(await snapshot(root), cold);
+    });
+  }
+});
+
 test("only __proto__ namespace/procedure is reserved before cold publication, updates or check", async () => {
   for (const [remote, diagnostic] of [
     [
