@@ -6,8 +6,9 @@
  *
  * Model terms. A *cause* is one reason the README's Setup section gives for a refusal, with the
  * facts a message has to name (the project, option or path) and whether it carries the retry
- * command. A *planned file* is a file setup creates or edits: the workspace's `.prettierignore`,
- * and the default generation tsconfig when the build names none (decision by Theophilos
+ * command. Setup reserves both *planned files* even when their contents already match.
+ * These are the workspace's `.prettierignore` and, when the build names no generation tsconfig,
+ * the default generation tsconfig (decision by Theophilos
  * Matzavinos (GitHub theo-matzavinos), 16 December 2026). The *effects* are the files a completed
  * setup leaves; the *instructions* are the facts its printed next steps must hold. Production's
  * `Layout` and `Selection` are its own; the model rebuilds the coordinates it needs from the
@@ -165,8 +166,11 @@ export interface SetupHistory {
    * Applies only without a labelled refusal, which may need a configuration.
    */
   readonly configurations: "present" | "absent";
-  /** `absent`: the project names no sourceRoot, so it's `<root>/src`; `custom`: `<root>/source`. */
-  readonly sourceRoot: "set" | "absent" | "custom";
+  /**
+   * Absent defaults to <root>/src, custom names <root>/source. Only for a refusal without a
+   * labelled fault, a yet uncreated source root may name the default config setup would create.
+   */
+  readonly sourceRoot: "set" | "absent" | "custom" | "planned tsconfig";
   /** `bare`: the other application's build has no base options. */
   readonly otherBuild: "full" | "bare";
   /** `identical`: the default generation tsconfig exists with what setup would write. */
@@ -370,7 +374,12 @@ const relations = [
   "suffix",
 ] as const satisfies readonly Relation[];
 
-function variations(fault: fc.Arbitrary<Fault>): fc.Arbitrary<SetupHistory> {
+const sourceRoots = ["set", "absent", "custom"] as const;
+
+function variations(
+  fault: fc.Arbitrary<Fault>,
+  roots: readonly SetupHistory["sourceRoot"][] = sourceRoots,
+): fc.Arbitrary<SetupHistory> {
   return fc.record({
     project: fc.constantFrom<ProjectName>("app", "shop"),
     key: fc.constantFrom<TargetKey>("architect", "targets"),
@@ -380,7 +389,7 @@ function variations(fault: fc.Arbitrary<Fault>): fc.Arbitrary<SetupHistory> {
     checkFalse: fc.boolean(),
     serve: fc.constantFrom("configurations" as const, "base" as const, "plain" as const),
     configurations: fc.constantFrom("present" as const, "absent" as const),
-    sourceRoot: fc.constantFrom("set" as const, "absent" as const, "custom" as const),
+    sourceRoot: fc.constantFrom(...roots),
     otherBuild: fc.constantFrom("full" as const, "bare" as const),
     tsconfig: fc.constantFrom("default" as const, "custom" as const, "identical" as const),
     appTsconfig: fc.constantFrom("root" as const, "config" as const),
@@ -429,6 +438,7 @@ export const anyHistory = variations(
     { weight: 1, arbitrary: fc.constant<Fault>("none") },
     { weight: 1, arbitrary: fc.constantFrom<Fault>(...faults) },
   ),
+  [...sourceRoots, "planned tsconfig"],
 );
 
 /**
@@ -599,13 +609,22 @@ export function resolve(history: SetupHistory): SetupPlan {
   const { project: name, key } = history;
   const other: ProjectName = name === "app" ? "shop" : "app";
   const { root } = coordinates[name];
-  const sourceRoot =
-    history.sourceRoot === "custom" ? under(root, "source") : coordinates[name].sourceRoot;
   const appTsconfig = under(
     root,
     history.appTsconfig === "config" ? "config/tsconfig.app.json" : "tsconfig.app.json",
   );
   const routes = under(directoryOf(appTsconfig), "tsconfig.routes.json");
+  let sourceRoot = coordinates[name].sourceRoot;
+
+  if (history.sourceRoot === "custom") {
+    sourceRoot = under(root, "source");
+  } else if (
+    history.sourceRoot === "planned tsconfig" &&
+    history.tsconfig === "default" &&
+    history.fault === "none"
+  ) {
+    sourceRoot = routes;
+  }
 
   for (const each of Object.values(workspace.projects)) {
     if (key === "targets") {

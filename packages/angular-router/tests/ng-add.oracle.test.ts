@@ -23,9 +23,9 @@
  * isn't a string, a non-empty string, exactly one scan directory, `ci` as the default itself, the
  * `tsConfig` a missing app tsconfig comes from, and the builders ng add supports. The *planned files*: the
  * workspace's `.prettierignore`, and the default generation tsconfig beside the app tsconfig when
- * the build names no `tsconfig`; generation's output and scan directories may be neither of them
- * nor below them. The *effects*: the files a completed setup leaves, each either untouched or
- * carrying exactly setup's additions.
+ * the build names no `tsconfig`, even if that file already has the expected contents. Neither
+ * the output nor the scan directory may equal a planned file or lie below one. The *effects* are
+ * the files a completed setup leaves, each either untouched or carrying exactly setup's additions.
  *
  * The laws. *Refusals are safe and named*: for every workspace and `--project`, ng add accepts
  * exactly the shapes with no cause, and otherwise refuses before requesting any edit or task or
@@ -45,7 +45,8 @@
  * with the build's default configuration before `ci`. When precedence among several causes is
  * open, any one of them names a true fix; wording is free.
  *
- * How the oracle reads a message: an instruction is a line or a sentence; a path is a
+ * How the oracle reads a message: the page and declaration share a line and may span two
+ * sentences. Other instructions occupy a line or sentence. A path is a
  * whitespace-separated word, compared by component with one separator between them, so
  * `src/site` doesn't match inside `src/site/page.ts`; a command is `ng build` and its space-separated arguments. A few words mark an
  * instruction's kind: commit or check in, seed, declaration, ignore. Rewording that keeps these
@@ -75,6 +76,7 @@ import {
   resolve,
   run,
   setupHistory,
+  under,
   type Cause,
   type Expected,
   type ExpectedFile,
@@ -86,6 +88,7 @@ import {
 
 const refusalLaw = "refusals are safe and named";
 const effectsLaw = "setup makes exactly its effects";
+const standalone = /\bprovideRouter\s*\(\s*(?:routes|\(\s*routes\s*\))\s*\)/;
 const rerunLaw = "a rerun changes nothing";
 
 const authority =
@@ -117,8 +120,14 @@ function retryOf(plan: SetupPlan): string {
  * A path as a message spells it, by component: `./src/site/` and `src/site` are one. A doubled
  * separator stays its own spelling, so `src/site//page.ts` doesn't name `src/site/page.ts`.
  */
-function pathKey(path: string): string | undefined {
-  return path.includes("//") ? path : components(path)?.join("/");
+function pathKey(path: string): string {
+  // A scan option can start with ../ from the generation tsconfig. In a message it is
+  // a valid spelling in its own right, even when it would leave the workspace from its root.
+  if (path.includes("//")) {
+    return path;
+  }
+
+  return components(path)?.join("/") ?? path;
 }
 
 /** The words of a text that read as paths, by key; quotes, brackets and end punctuation dropped. */
@@ -128,7 +137,7 @@ function pathWords(text: string): Set<string> {
   for (const raw of text.split(/\s+/)) {
     const key = pathKey(raw.replace(/^[("'`[<{]+/, "").replace(/[)"'`\]>},.:;!?]+$/, ""));
 
-    if (key !== undefined && key !== "") {
+    if (key !== "") {
       words.add(key);
     }
   }
@@ -137,9 +146,7 @@ function pathWords(text: string): Set<string> {
 }
 
 function names(words: Set<string>, path: string): boolean {
-  const key = pathKey(path);
-
-  return key !== undefined && words.has(key);
+  return words.has(pathKey(path));
 }
 
 /** The projects each `ng add @loozo/angular-router --project` retry in the text names. */
@@ -180,6 +187,8 @@ function namesCause(plan: SetupPlan, text: string, causes: readonly Cause[]): bo
   return causes.some(
     (cause) =>
       cause.facts.every((fact) => text.includes(fact)) &&
+      (cause.reason !== plannedReason ||
+        /\b(?:set|move|change|choose|use|pick|configure|point|select)\b/i.test(text)) &&
       cause.paths.every((spellings) => spellings.some((path) => names(words, path))) &&
       retryOk(cause.retry),
   );
@@ -307,7 +316,8 @@ function stepsDiffer(text: string, owed: Instructions): unknown[] {
   const problems: unknown[] = [];
   const parts = instructionsOf(text);
   const page = `${owed.scanRoot}/page.ts`;
-  const pageStep = parts.find((part) => names(pathWords(part), page));
+  // The page and its declaration may each have a sentence in the same numbered step.
+  const pageStep = text.split("\n").find((line) => names(pathWords(line), page));
 
   if (pageStep === undefined) {
     problems.push({ page });
@@ -327,11 +337,26 @@ function stepsDiffer(text: string, owed: Instructions): unknown[] {
     problems.push({ app: owed.app, routesImport: owed.routesImport });
   }
 
-  // Every router installation the steps show passes the generated routes.
-  const installs = [...text.matchAll(/\b(?:provideRouter|RouterModule\.forRoot)\(([^()]*)\)/g)];
+  // Find each call before checking its argument. A nested expression must not hide a
+  // wrong standalone example behind correct NgModule examples, or the other way around.
+  const calls = [...text.matchAll(/\b(provideRouter|RouterModule\.forRoot)\s*\(/g)];
+  const importsProvider = imports.some((match) =>
+    (match[1] as string).split(",").some((binding) => binding.trim() === "provideRouter"),
+  );
 
-  if (installs.length === 0 || installs.some((match) => (match[1] as string).trim() !== "routes")) {
-    problems.push({ installs: installs.map((match) => match[0]) });
+  if (
+    calls.length === 0 ||
+    (importsProvider && !calls.some((call) => call[1] === "provideRouter"))
+  ) {
+    problems.push({ missingInstall: true });
+  }
+
+  for (const call of calls) {
+    const argument = text.slice(call.index + call[0].length);
+
+    if (!/^\s*(?:routes|\(\s*routes\s*\))\s*\)/.test(argument)) {
+      problems.push({ install: call[1], argument: argument.split("\n")[0] });
+    }
   }
 
   // The plain build and the CI build, for this project and no other.
@@ -359,7 +384,7 @@ function stepsDiffer(text: string, owed: Instructions): unknown[] {
   }
 
   // With autoDefineRoutes false the page step adds its declaration; otherwise the build seeds it.
-  const declares = pageStep !== undefined && /\bdeclaration/i.test(pageStep);
+  const declares = pageStep !== undefined && /\bdeclaration\b/i.test(pageStep);
   const seeds = /\bseed(?:s|ed)?\b/i.test(text);
 
   if (declares !== owed.explicit || seeds === owed.explicit) {
@@ -496,8 +521,18 @@ function reached(plan: SetupPlan, _: readonly Observation[], expected: Expected)
     };
 
     has(expected.causes.length === 1, "refuses: a planned file, the only cause");
-    has(history.project === "shop", "refuses: a nested application's planned file");
-    has(inConfig(where.app), "refuses: a planned file beside an app tsconfig in config/");
+    // A conflict with the workspace ignore file says nothing about the app's own config.
+    const routes = under(where.generationDirectory, "tsconfig.routes.json");
+    const plannedConfig = planned.some((cause) => cause.paths[0]?.includes(routes));
+
+    has(
+      plannedConfig && history.project === "shop",
+      "refuses: a nested application's planned file",
+    );
+    has(
+      plannedConfig && inConfig(where.app),
+      "refuses: a planned file beside an app tsconfig in config/",
+    );
     has(
       ["upper", "upper child"].includes(
         planned.some((cause) => cause.facts.includes("outDirectory"))
@@ -736,10 +771,10 @@ oracleProperty({
   id: refusalLaw,
   law: {
     statement:
-      "For every workspace Angular's schematics make, varied by the labelled shapes and generation paths, and every --project, ng add completes exactly when the README's Setup section lists no refusal for the selected application; otherwise it refuses before requesting any tree edit or task, leaves every file as it was, prints no next steps, and names one true cause's project, option or path, each path as a whole word (with the rule broken where the handwritten suite requires it, and the supported builders for an unsupported one), with the retry command `ng add @loozo/angular-router --project <name>` for exactly the selected project except when Launch already sets the application up. An output or scan directory that is, or lies below, .prettierignore or the default generation tsconfig setup creates, whatever its case, is such a cause.",
+      "For every workspace Angular's schematics make, varied by the labelled shapes and generation paths, and every --project, ng add completes exactly when the README's Setup section lists no refusal for the selected application; otherwise it refuses before requesting any tree edit or task, leaves every file as it was, prints no next steps, and names one true cause's project, option or path, each path as a whole word (with the rule broken where the handwritten suite requires it, and the supported builders for an unsupported one), with the retry command `ng add @loozo/angular-router --project <name>` for exactly the selected project except when Launch already sets the application up. An output or scan directory that is, or lies below, .prettierignore or the default generation tsconfig when the build names no tsconfig, whatever its case, is such a cause even when the file already has the expected contents. The message identifies the directory option to change.",
     authority,
     limits:
-      "One labelled refusal per history beside any number of path causes, so combinations of two labelled refusals aren't drawn; which cause a message names when several hold, and its wording, are free, so a check that misses one cause goes unseen wherever another always holds: a scan directory below the default generation tsconfig is also outside the source root, because that tsconfig sits beside the app tsconfig, which may not be under the source root, so skipping the generation tsconfig in the scan check can't be told from naming the other cause; a planned file is named as the option spells the directory or as generation resolves it; the CLI's own package install before the rule; symbolic and hard links, which setup's path checks don't resolve (README); writes the file system rejects after validation; Launch's ng add, whose setup.ts copy ng-add.test.mjs checks byte for byte and whose own refusals it covers.",
+      "One labelled refusal per history beside any number of path causes, so combinations of two labelled refusals aren't drawn; which cause a message names when several hold, and its wording, are free; for a planned file the message names the directory as the option spells it or as generation resolves it and suggests a change with set, move, change, choose, use, pick, configure, point or select; the CLI's own package install before the rule; symbolic and hard links, which setup's path checks don't resolve (README); writes the file system rejects after validation; Launch's ng add, whose setup.ts copy ng-add.test.mjs checks byte for byte and whose own refusals it covers.",
   },
   owns: ["schematics/ng-add/index.ts#ngAdd"],
   histories: {
@@ -757,6 +792,13 @@ oracleProperty({
         outRelation: "child",
         tsconfig: "default",
       }),
+      // The source root can name a directory that doesn't exist yet. Its default scan is
+      // inside that root but conflicts with the file setup is about to create there.
+      located(
+        "the source root names the planned generation tsconfig",
+        "refuses: a planned file, the only cause",
+        { sourceRoot: "planned tsconfig", tsconfig: "default" },
+      ),
       located("an output directory at the ignore file", planned, {
         ignore: "absent",
         out: "ignore",
@@ -806,7 +848,25 @@ oracleProperty({
       located(
         "a scan directory below the ignore file, spelled from the generation tsconfig",
         "refuses: a planned file under a scan directory spelled from the generation tsconfig",
-        { tsconfig: "custom", scan: "ignore", scanRelation: "child", scanFrom: "generation" },
+        {
+          tsconfig: "custom",
+          scan: "ignore",
+          scanRelation: "child",
+          scanFrom: "generation",
+          ignore: "absent",
+        },
+      ),
+      // A matching tsconfig still occupies the planned path even when setup needn't write it.
+      located(
+        "an output directory below the existing default generation tsconfig by case",
+        "refuses: a planned file, the only cause",
+        {
+          tsconfig: "identical",
+          out: "routes",
+          outRelation: "upper child",
+          sourceRoot: "set",
+          include: "missing",
+        },
       ),
       // With the ignore file present, an uppercase spelling misses it as an existing file, so the
       // planned file is the one cause.
@@ -1084,9 +1144,41 @@ oracleProperty({
       name: "names the ignore file for the default generation tsconfig",
       law: refusalLaw,
       history: { constructed: "an output directory below the generation tsconfig setup creates" },
-      corrupt: (trace) =>
-        editText(trace, "first", (text) =>
-          text.replace(/ is \S+ or inside it/, " is .prettierignore or inside it"),
+      corrupt: (trace, plan) => {
+        const directory = under(placed(plan).generationDirectory, "tsconfig.routes.json/new");
+        return editText(
+          trace,
+          "first",
+          () =>
+            `${directory} conflicts with .prettierignore. Set build.options.outDirectory elsewhere. Run ${retryOf(plan)}.`,
+        );
+      },
+    },
+    {
+      name: "a planned-file refusal with no corrective action",
+      law: refusalLaw,
+      history: { constructed: "an output directory below the generation tsconfig setup creates" },
+      corrupt: (trace, plan) => {
+        const file = under(placed(plan).generationDirectory, "tsconfig.routes.json");
+        return editText(
+          trace,
+          "first",
+          () => `Invalid outDirectory ${file}/new for ${file}. Run ${retryOf(plan)}.`,
+        );
+      },
+    },
+    {
+      name: "one parent too many in the authored scan option",
+      law: refusalLaw,
+      history: {
+        constructed: "a scan directory below the ignore file, spelled from the generation tsconfig",
+      },
+      corrupt: (trace, plan) =>
+        editText(
+          trace,
+          "first",
+          () =>
+            `../../.prettierignore/new is inside .prettierignore. Set build.options.scanDirectories elsewhere. Retry ${retryOf(plan)}`,
         ),
     },
     {
@@ -1416,10 +1508,10 @@ oracleProperty({
   id: rerunLaw,
   law: {
     statement:
-      "For every workspace ng add accepts, running it again on the result, with the same release and nothing changed, requests no tree edit or task and keeps every file's bytes; and both runs print next steps, each instruction judged on its own words, that name the page at <scan directory>/page.ts; <source root>/app/ and an import of the binding routes from the module relative to it; provideRouter or RouterModule.forRoot, each shown passing routes; a plain `ng build <project>`; the scan directory and the generated files to commit, in one instruction; the page's declaration exactly when autoDefineRoutes is false, and the build's seeding otherwise; **/*.generated.ts only in an instruction to ignore it; and at least one CI command, every `ng build` naming the project and every one with --configuration naming the build's defaultConfiguration before ci, or ci alone without one.",
+      "For every workspace ng add accepts, running it again on the result, with the same release and nothing changed, requests no tree edit or task and keeps every file's bytes; and both runs print next steps, each instruction judged on its own words, that name the page at <scan directory>/page.ts; <source root>/app/ and an import of the binding routes from the module relative to it; provideRouter or RouterModule.forRoot, each shown passing routes, with a call to provideRouter when imported; a plain `ng build <project>`; the scan directory and the generated files to commit, in one instruction; the page's declaration exactly when autoDefineRoutes is false, and the build's seeding otherwise; **/*.generated.ts only in an instruction to ignore it; and at least one CI command, every `ng build` naming the project and every one with --configuration naming the build's defaultConfiguration before ci, or ci alone without one.",
     authority,
     limits:
-      "The steps' wording and order, which the README leaves free, as far as the oracle reads them: an instruction is a line or a sentence, a path a whitespace-separated word compared by component with single separators, a command `ng build` and its space-separated arguments, and an instruction's kind is marked by commit or check in, seed, declaration or ignore, so a rewording that drops these words is reported, and one that keeps them while saying the opposite passes (the handwritten suite pins the printed text); README links; a rerun after the user changes the workspace or upgrades the release; a failed write between the two runs (README Setup: fix it and run ng add again).",
+      "The steps' wording and order, which the README leaves free, as far as the oracle reads them: an instruction is a line or a sentence (the page and its declaration may span two sentences on one line), a path a whitespace-separated word compared by component with single separators, a command `ng build` and its space-separated arguments, and an instruction's kind is marked by commit or check in, seed, declaration or ignore, so a rewording that drops these words is reported, and one that keeps them while saying the opposite passes (the handwritten suite pins the printed text); README links; a rerun after the user changes the workspace or upgrades the release; a failed write between the two runs (README Setup: fix it and run ng add again).",
   },
   owns: ["schematics/ng-add/index.ts#ngAdd"],
   histories: {
@@ -1519,7 +1611,7 @@ oracleProperty({
       law: rerunLaw,
       history: { constructed: "explicit authoring" },
       corrupt: (trace) =>
-        editText(trace, "second", (text) => text.replace(", and its declaration beside it", "")),
+        editText(trace, "second", (text) => text.replace(/\bdeclaration\b/i, "details")),
     },
     {
       name: "an automatic setup that doesn't say the build seeds",
@@ -1564,8 +1656,22 @@ oracleProperty({
       law: rerunLaw,
       history: { constructed: "a plain setup" },
       corrupt: (trace) =>
-        editText(trace, "second", (text) =>
-          text.replace("provideRouter(routes)", "provideRouter([])"),
+        editText(trace, "second", (text) => text.replace(standalone, "provideRouter([])")),
+    },
+    {
+      name: "a spaced call with no routes",
+      law: rerunLaw,
+      history: { constructed: "a plain setup" },
+      corrupt: (trace) =>
+        editText(trace, "second", (text) => text.replace(standalone, "provideRouter ([])")),
+    },
+    {
+      name: "an empty slice of the routes in the standalone app",
+      law: rerunLaw,
+      history: { constructed: "a plain setup" },
+      corrupt: (trace) =>
+        editText(trace, "first", (text) =>
+          text.replace(standalone, "provideRouter(routes.slice(0, 0))"),
         ),
     },
     {
