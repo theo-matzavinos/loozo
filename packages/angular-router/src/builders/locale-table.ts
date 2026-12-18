@@ -24,24 +24,57 @@ interface LocaleBase {
   readonly subPath: string;
 }
 
-/**
- * angular.json's project `i18n`, as Angular's workspace schema validates it: the source locale is
- * a code or `{ code, baseHref, subPath }`, and each translation a file, a list of files or
- * `{ translation, baseHref, subPath }`. A file or a list has no `baseHref` or `subPath` to read.
- */
-interface I18nMetadata {
-  readonly sourceLocale?: string | (LocaleOptions & { readonly code?: string });
-  readonly locales?: Readonly<Record<string, LocaleOptions>>;
+function record(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Readonly<Record<string, unknown>>;
+  }
+
+  return undefined;
 }
 
-interface LocaleOptions {
-  readonly baseHref?: string;
-  readonly subPath?: string;
+function text(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  return undefined;
 }
 
-/** A URL part without one leading and one trailing slash, as Angular's joinUrlParts trims it. */
-function trimSlashes(part: string): string {
-  return part.slice(part.startsWith("/") ? 1 : 0, part.endsWith("/") ? -1 : undefined);
+// Angular's joinUrlParts (@angular/build 22.3 src/utils/url.js).
+function joinUrlParts(...parts: string[]): string {
+  const normalized: string[] = [];
+
+  for (const part of parts) {
+    if (part === "") {
+      continue;
+    }
+
+    let trimmed = part;
+
+    if (part.startsWith("/")) {
+      trimmed = trimmed.slice(1);
+    }
+
+    if (part.endsWith("/")) {
+      trimmed = trimmed.slice(0, -1);
+    }
+
+    if (trimmed !== "") {
+      normalized.push(trimmed);
+    }
+  }
+
+  const joined = normalized.join("/");
+
+  if (normalized.length > 0 && /^https?:\/\//.test(normalized[0])) {
+    return joined;
+  }
+
+  if (joined.startsWith("/")) {
+    return joined;
+  }
+
+  return `/${joined}`;
 }
 
 /**
@@ -57,14 +90,7 @@ export function localeBaseHref(baseHref: string, locale: LocaleBase): string | u
     return undefined;
   }
 
-  // Angular's joinUrlParts (@angular/build 22.3 src/utils/url.js): the trimmed nonempty parts
-  // joined by "/", after a leading "/" unless the first is an http(s) URL or already has one.
-  const parts = [baseHref, suffix].map(trimSlashes).filter((part) => part !== "");
-  let joined = parts.join("/");
-
-  if (!/^https?:\/\//.test(parts[0]) && !joined.startsWith("/")) {
-    joined = `/${joined}`;
-  }
+  let joined = joinUrlParts(baseHref, suffix);
 
   if (!joined.endsWith("/")) {
     joined = `${joined}/`;
@@ -81,18 +107,41 @@ export function localeBaseHref(baseHref: string, locale: LocaleBase): string | u
 /**
  * The configured locales in Angular's order (@angular/build 22.3 createI18nOptions): the source
  * locale (a code, `{ code, baseHref, subPath }`, or en-US when omitted) first, then `i18n.locales`
- * in order, each a translation file, a list, or `{ translation, baseHref, subPath }`.
+ * in order, each a translation file, a list, or `{ translation, baseHref, subPath }`. Angular
+ * validates the configuration when it builds; a field of the wrong type reads as absent here.
  */
-function configuredLocales(i18n: I18nMetadata | undefined): (LocaleBase & { code: string })[] {
-  const source = i18n?.sourceLocale;
-  const sourceOptions = typeof source === "string" ? { code: source } : source;
-  const code = sourceOptions?.code ?? "en-US";
-  const locales: (LocaleBase & { code: string })[] = [
-    { code, baseHref: sourceOptions?.baseHref, subPath: sourceOptions?.subPath ?? code },
+function configuredLocales(i18n: unknown): (LocaleBase & { readonly code: string })[] {
+  const metadata = record(i18n) ?? {};
+  const source = metadata.sourceLocale;
+  let code = "en-US";
+  let sourceBase: string | undefined;
+  let sourcePath: string | undefined;
+
+  if (typeof source === "string") {
+    code = source;
+  } else {
+    const options = record(source);
+
+    code = text(options?.code) ?? code;
+    sourceBase = text(options?.baseHref);
+    sourcePath = text(options?.subPath);
+  }
+
+  const locales: (LocaleBase & { readonly code: string })[] = [
+    { code, baseHref: sourceBase, subPath: sourcePath ?? code },
   ];
 
-  for (const [locale, options] of Object.entries(i18n?.locales ?? {})) {
-    locales.push({ code: locale, baseHref: options.baseHref, subPath: options.subPath ?? locale });
+  for (const [locale, value] of Object.entries(record(metadata.locales) ?? {})) {
+    const options = record(value);
+    let baseHref: string | undefined;
+    let subPath: string | undefined;
+
+    if (options && "translation" in options) {
+      baseHref = text(options.baseHref);
+      subPath = text(options.subPath);
+    }
+
+    locales.push({ code: locale, baseHref, subPath: subPath ?? locale });
   }
 
   return locales;
@@ -136,7 +185,8 @@ export function localeTable({
     return undefined;
   }
 
-  // Angular's schema validates the options, and angular.json's i18n with the workspace.
+  // Architect validates the build options against the builder's schema, so baseHref is a string
+  // or absent. It doesn't validate the project's i18n, which configuredLocales reads defensively.
   const buildBase = (baseHref as string | undefined) ?? "";
   let fallback = buildBase;
 
@@ -146,7 +196,7 @@ export function localeTable({
 
   const locales: LocaleTable["locales"][number][] = [];
 
-  for (const locale of configuredLocales(i18n as I18nMetadata | undefined)) {
+  for (const locale of configuredLocales(i18n)) {
     let base: string | undefined;
 
     if (locale.code !== flat) {
@@ -190,7 +240,7 @@ export function localeTableWarnings(table: LocaleTable): string[] {
 
 /** Throws when an application's own `define` takes the table's key. */
 export function checkDefine(define: unknown): void {
-  // Angular's schema validates `define` as an object of strings.
+  // Architect validates `define` against the builder's schema as an object of strings.
   if (Object.hasOwn((define as object | undefined) ?? {}, localeTableKey)) {
     throw new Error(
       `define.${localeTableKey} is reserved by @loozo/angular-router: remove it from the build options`,

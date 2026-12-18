@@ -15,9 +15,19 @@
  * The model reads only the plan and the table. Each static word is its locale's text for the
  * authored word, never the build's text; each component is spelled as its UTF-8 bytes with an
  * independent table (SPEC §5 "Serialization"); the base is kept as written, with a final `/`
- * added. An application codec counts its calls and writes `prefix + value`, so its text is known
- * ahead of time; a plan may script its n-th call, over all passes, to throw a fresh value or to
- * return a non-string.
+ * added.
+ *
+ * How the stringifier calls are observed. The application codec numbers its calls over the whole
+ * `localeUrls` call and writes `app:<n>:<value>`, so a URL's text shows which call wrote each
+ * value, and it records each value it was given, in order. The model walks the same document
+ * order with its own counter: each locale's pass in table order (one pass without a table), and
+ * in a pass the path's param occurrences and catchall elements, then each present search value
+ * and array element by key in code-unit order. So the owed values tell a pass that checks
+ * `"wrong"` in place of the caller's value, and passes run backwards and reordered, from the
+ * real thing, even where the call count agrees. A plan may script the n-th call to throw a fresh
+ * value or to return a non-string: the values are then owed up to and including that call, and
+ * none after it. The model's counter is local to each `expected` call and the driver's lives in
+ * `application`, reset before each call: they share no state.
  */
 import fc from "fast-check";
 import { differs, pass, violation, type Observation, type Verdict } from "@tanstack/oracles";
@@ -88,6 +98,11 @@ export const misuses = [
   "fragment on a branch",
   "undeclared fragment",
   "unknown option",
+  // A forbidden option is forbidden even when it's undefined (SPEC §5 "Input typing").
+  "params undefined without path params",
+  "search undefined without search",
+  "search undefined on a branch",
+  "fragment undefined on a branch",
 ] as const;
 
 export const targets = ["destination", "route", "spread", "null", "text"] as const;
@@ -350,6 +365,16 @@ function misused(
       return isBranch ? values : { ...values, fragment: "undeclared" };
     case "unknown option":
       return { ...values, unknown: true };
+    case "params undefined without path params":
+      return params.length === 0 ? { ...values, params: undefined } : values;
+    case "search undefined without search":
+      return !isBranch && !chain.some((decl) => decl.search.length > 0)
+        ? { ...values, search: undefined }
+        : values;
+    case "search undefined on a branch":
+      return isBranch ? { ...values, search: undefined } : values;
+    case "fragment undefined on a branch":
+      return isBranch ? { ...values, fragment: undefined } : values;
     case "none":
       return values;
   }
@@ -369,7 +394,13 @@ export function isMisused(plan: Plan): boolean {
     case "extra param":
       return true;
     case "params without path params":
+    case "params undefined without path params":
       return declared.length === 0;
+    case "search undefined without search":
+      return plan.branch === undefined && !plan.chain.some((decl) => decl.search.length > 0);
+    case "search undefined on a branch":
+    case "fragment undefined on a branch":
+      return plan.branch !== undefined;
     case "catchall not an array":
       return plan.chain.at(-1)!.segments.some((segment) => segment.kind === "catchall");
     case "search array not an array":
@@ -386,9 +417,18 @@ export function isMisused(plan: Plan): boolean {
   }
 }
 
-/** A codec's text: a string as is; the application codec's prefix, then the value. */
-function codecText(codec: Codec, value: string): string {
-  return codec === "app" ? `app:${value}` : value;
+/**
+ * A codec's text: a string as is; for the application codec, its call number in this call and
+ * the value, recorded in `inputs` in call order.
+ */
+function codecText(codec: Codec, value: string, inputs: string[]): string {
+  if (codec !== "app") {
+    return value;
+  }
+
+  inputs.push(value);
+
+  return `app:${inputs.length}:${value}`;
 }
 
 /** A code point's UTF-8 bytes (RFC 3629 §3). */
@@ -439,6 +479,7 @@ function segmentTexts(
   plan: Plan,
   decls: readonly DeclPlan[],
   localeWords: ReadonlyMap<string, string>,
+  inputs: string[],
 ): string[] {
   const texts: string[] = [];
   const params = plan.values.params ?? {};
@@ -448,10 +489,12 @@ function segmentTexts(
       if (segment.kind === "static") {
         texts.push(spell(localeWords.get(segment.word) ?? segment.word));
       } else if (segment.kind === "scalar") {
-        texts.push(spell(codecText(decl.params[segment.name], params[segment.name] as string)));
+        texts.push(
+          spell(codecText(decl.params[segment.name], params[segment.name] as string, inputs)),
+        );
       } else {
         for (const value of params[segment.name] as string[]) {
-          texts.push(spell(codecText(decl.params[segment.name], value)));
+          texts.push(spell(codecText(decl.params[segment.name], value, inputs)));
         }
       }
     }
@@ -461,7 +504,7 @@ function segmentTexts(
 }
 
 /** The query: keys across the chain in code-unit order, one pair per present value. */
-function queryPairs(plan: Plan): string[] {
+function queryPairs(plan: Plan, inputs: string[]): string[] {
   const search = plan.values.search ?? {};
   const entries = plan.chain.flatMap((decl) => decl.search);
   const pairs: string[] = [];
@@ -474,7 +517,7 @@ function queryPairs(plan: Plan): string[] {
     }
 
     for (const element of Array.isArray(value) ? value : [value]) {
-      pairs.push(`${spell(entry.key)}=${spell(codecText(entry.codec, element))}`);
+      pairs.push(`${spell(entry.key)}=${spell(codecText(entry.codec, element, inputs))}`);
     }
   }
 
@@ -482,10 +525,14 @@ function queryPairs(plan: Plan): string[] {
 }
 
 /** SPEC §5: the route portion, `/` and the segments, a branch below its anchor or at the root. */
-export function routePortion(plan: Plan, localeWords: ReadonlyMap<string, string>): string {
+export function routePortion(
+  plan: Plan,
+  localeWords: ReadonlyMap<string, string>,
+  inputs: string[],
+): string {
   const split = plan.branch ?? plan.chain.length;
-  const anchor = segmentTexts(plan, plan.chain.slice(0, split), localeWords);
-  const group = segmentTexts(plan, plan.chain.slice(split), localeWords);
+  const anchor = segmentTexts(plan, plan.chain.slice(0, split), localeWords, inputs);
+  const group = segmentTexts(plan, plan.chain.slice(split), localeWords, inputs);
   let url = `/${anchor.join("/")}`;
 
   if (plan.branch !== undefined) {
@@ -494,7 +541,7 @@ export function routePortion(plan: Plan, localeWords: ReadonlyMap<string, string
     url = anchor.length === 0 ? `/${outlet}` : `/${anchor.join("/")}/${outlet}`;
   }
 
-  const pairs = queryPairs(plan);
+  const pairs = queryPairs(plan, inputs);
 
   if (pairs.length > 0) {
     url = `${url}?${pairs.join("&")}`;
@@ -538,66 +585,81 @@ export function callsPerPass(plan: Plan): number {
   return calls;
 }
 
-export type Expected =
+export type Expected = { readonly inputs: readonly string[] } & (
   | {
       readonly urls: readonly { readonly locale: string; readonly url: string }[];
       readonly calls: number;
     }
   | { readonly rejects: "TypeError"; readonly calls: number; readonly genuine: boolean }
-  | { readonly throws: "the codec's own value"; readonly calls: number };
+  | { readonly throws: "the codec's own value"; readonly calls: number }
+);
 
 /**
  * The law. A nongenuine target, then a misuse, is a TypeError before any codec runs. Otherwise
- * one pass per locale (one pass without a table) runs the codec `callsPerPass` times; a scripted
- * call inside those passes ends the call there, with the codec's own value or, for a non-string,
- * a TypeError. Else each locale gets its base, a `/` added when missing, and its route portion.
+ * one pass per locale in table order (one pass without a table) gives the codec its values in
+ * document order; a scripted call inside those passes ends the call there, with the codec's own
+ * value or, for a non-string, a TypeError, and the values given so far. Else each locale gets its
+ * base, a `/` added when missing, and its route portion.
  */
 export function expected(plan: Plan, table: Table | undefined): Expected {
   if (plan.target !== "destination") {
-    return { rejects: "TypeError", calls: 0, genuine: false };
+    return { rejects: "TypeError", inputs: [], calls: 0, genuine: false };
   }
 
   if (isMisused(plan)) {
-    return { rejects: "TypeError", calls: 0, genuine: true };
+    return { rejects: "TypeError", inputs: [], calls: 0, genuine: true };
   }
 
-  const passes = table ? table.locales.length : 1;
-  const total = passes * callsPerPass(plan);
-  const { call, kind } = plan.script;
+  const inputs: string[] = [];
 
-  if (call > 0 && call <= total && kind === "throws") {
-    return { throws: "the codec's own value", calls: call };
-  }
-
-  if (call > 0 && call <= total) {
-    return { rejects: "TypeError", calls: call, genuine: true };
+  // Without a table the pass checks the values and writes nothing.
+  if (!table) {
+    routePortion(plan, new Map(), inputs);
   }
 
   const urls = (table?.locales ?? []).map(({ code, baseHref, words }) => {
     const base = baseHref.endsWith("/") ? baseHref : `${baseHref}/`;
 
-    return { locale: code, url: `${base}${routePortion(plan, new Map(words)).slice(1)}` };
+    return { locale: code, url: `${base}${routePortion(plan, new Map(words), inputs).slice(1)}` };
   });
+  const { call, kind } = plan.script;
 
-  return { urls, calls: total };
+  if (call === 0 || call > inputs.length) {
+    return { urls, calls: inputs.length, inputs };
+  }
+
+  const throughFailure = { calls: call, inputs: inputs.slice(0, call) };
+
+  if (kind === "throws") {
+    return { throws: "the codec's own value", ...throughFailure };
+  }
+
+  return { rejects: "TypeError", genuine: true, ...throughFailure };
 }
 
 // ---------------------------------------------------------------------------------------------
 // The driver: the real declarations, `localeUrls` and, for a misuse, `createUrl` on the same call.
 
 /**
- * What the application's codecs did during the current call: how many times their stringify ran
- * over every pass, what the plan scripts, and every value they threw.
+ * What the application's codecs did during the current call: the value each stringify call was
+ * given, in order over every pass, how many calls ran, what the plan scripts, and every value they
+ * threw. The driver resets it before each call; the model never reads it.
  */
-const application = { calls: 0, script: { call: 0, kind: "throws" }, thrown: [] as unknown[] };
+const application = {
+  inputs: [] as string[],
+  calls: 0,
+  script: { call: 0, kind: "throws" },
+  thrown: [] as unknown[],
+};
 
 const applicationCodec: ParamCodec<string> = {
   parse: (raw) => raw.slice("app:".length),
   stringify: (value) => {
     application.calls += 1;
+    application.inputs.push(value);
 
     if (application.calls !== application.script.call) {
-      return `app:${value}`;
+      return `app:${application.calls}:${value}`;
     }
 
     if (application.script.kind === "returns a number") {
@@ -697,6 +759,7 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
   const target = targetOf(plan, destination!);
 
   application.calls = 0;
+  application.inputs = [];
   application.thrown = [];
   application.script = plan.script;
 
@@ -711,7 +774,9 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
     observe("localeUrls", caught(error));
   }
 
+  // Every call the passes made, the failing one included and any after it.
   observe("calls", application.calls);
+  observe("inputs", [...application.inputs]);
 
   // createUrl's own answer to the same call, unscripted: a misuse's message is its message.
   if (plan.target === "destination") {
@@ -734,7 +799,8 @@ export function at(trace: ReadonlyArray<Observation>, checkpoint: string): unkno
 // The check and the states both files share.
 
 /**
- * The URLs, frozen, or the rejection's class, or the codec's own value; and the codec's calls. A
+ * The URLs, frozen, or the rejection's class, or the codec's own value; then the codec's calls and
+ * the values it was given, in order, through a failing call and none after it. A
  * nongenuine target's message is SPEC §5's; a misuse's is the one `createUrl` gives the same call
  * (SPEC §5: "validation, encoding, errors and application stringifier failures are createUrl's").
  */
@@ -776,10 +842,22 @@ export function judge(law: string, trace: ReadonlyArray<Observation>, owed: Expe
     verdict = differs("localeUrls", law, { identical: result.identical }, { identical: true });
   }
 
-  return verdict ?? differs("calls", law, at(trace, "calls"), owed.calls) ?? pass;
+  return (
+    verdict ??
+    differs("calls", law, at(trace, "calls"), owed.calls) ??
+    differs("inputs", law, at(trace, "inputs"), owed.inputs) ??
+    pass
+  );
 }
 
 const prototypeNames = new Set(["__proto__", "constructor", "toString"]);
+
+const undefinedOptions = new Set<string>([
+  "params undefined without path params",
+  "search undefined without search",
+  "search undefined on a branch",
+  "fragment undefined on a branch",
+]);
 
 function hasRepeatedPlaceholder(decl: DeclPlan): boolean {
   const names = decl.segments.flatMap((segment) =>
@@ -796,6 +874,11 @@ export function reachedStates(plan: Plan, table: Table | undefined): string[] {
   }
 
   if (isMisused(plan)) {
+    // Each undefined forbidden option is a state of its own, named as its misuse.
+    if (undefinedOptions.has(plan.misuse)) {
+      return ["misuse rejected", plan.misuse];
+    }
+
     return ["misuse rejected"];
   }
 

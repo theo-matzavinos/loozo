@@ -39,13 +39,22 @@
  * model asks the installed Angular for its normalized i18n options and `getLocaleBaseHref`, the
  * function SPEC §12 names as the authority, and supplies the fallback and flat bases itself; the
  * words model filters and sorts the plan's catalog text. Definitions are built with `JSON.parse`,
- * as Angular reads them, so `__proto__` stays an own key in the input. The driver calls the
- * source functions and records tables, own entries and messages as data.
+ * as Angular reads them, so `__proto__` stays an own key in the input. The driver imports the
+ * source functions and records tables, own entries with their raw values (a `"true"` string and
+ * `true` differ), the input's entries after the calls, and messages as data.
+ *
+ * The grammar draws only configurations Angular accepts. Two locales Angular inlines may not share
+ * a subPath, so a draw that gives them one keeps it for the first in configuration order and drops
+ * the later one's (`distinctInlinedPaths`); a locale it doesn't inline keeps a shared subPath, and
+ * a state checks that it does. Malformed metadata, such as a numeric `baseHref` or a `null`
+ * translation, is Angular's to report when it builds; `locale-table.test.mjs` checks that the
+ * table reads such a field as absent, so Angular's own message names it.
  *
  * Limits: the build and serve handoffs that call these functions (the router's and Launch's
- * harness and real-build suites own those), Angular's validation of the i18n configuration (the
- * grammar draws valid configurations only), and the relative warning's wording beyond its locale
- * and base, which the handwritten suite pins.
+ * harness and real-build suites own those; Angular's dev server then assigns serve definitions
+ * onto a build target's own `define`, which can drop a serve-only `__proto__`, and that isn't this
+ * handoff), malformed i18n (above), and the warnings' wording beyond what the check names: a
+ * relative warning's locale and base, the changed warning's ids, count and restart guidance.
  */
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -96,7 +105,17 @@ const { getLocaleBaseHref } = require(join(angular, "src/builders/application/op
 
 // Bases a locale or the source may name: absolute, root-relative, the root, relative, a domain
 // and the empty suffix, with and without a trailing slash.
-const localeBases = ["/x/", "", "/", "https://example.de/", "rel/", "/y", "z"] as const;
+const localeBases = [
+  "/x/",
+  "",
+  "/",
+  "https://example.de/",
+  "http://example.fr/",
+  "http:/relative/",
+  "rel/",
+  "/y",
+  "z",
+] as const;
 // Angular accepts letters, digits, hyphens and underscores; "" is the empty suffix.
 const subPaths = ["", "deutsch", "pt_1", "A-b"] as const;
 const buildBases = [
@@ -108,6 +127,8 @@ const buildBases = [
   "app/",
   "app",
   "https://cdn.example/app/",
+  "http://cdn.example/app/",
+  "http:/relative/",
   "//cdn.example/app/",
 ] as const;
 const translationCodes = ["de", "fr", "pt-BR"] as const;
@@ -163,6 +184,10 @@ interface TablePlan {
   /** The configured translation codes, in `i18n.locales` order. */
   readonly translations: readonly string[];
   readonly sourceCode: string;
+  /** The locales `localize` inlines, in configuration order. */
+  readonly inlined: readonly string[];
+  /** Inlined locales whose drawn subPath repeated an earlier inlined one's, so they have none. */
+  readonly dropped: readonly string[];
 }
 
 function locale(draw: TableHistory["locales"][number]): unknown {
@@ -248,6 +273,11 @@ function resolveTable(history: TableHistory): TablePlan {
     list: selected,
   }[history.localize];
 
+  const inlined = configured.filter(
+    (code) => localize === true || (history.localize === "list" && selected.includes(code)),
+  );
+  const dropped = distinctInlinedPaths(i18n, sourceCode, inlined);
+
   let words: Map<string, Map<string, string>> | undefined;
 
   if (history.words !== null) {
@@ -278,7 +308,71 @@ function resolveTable(history: TableHistory): TablePlan {
     words,
     translations,
     sourceCode,
+    inlined,
+    dropped,
   };
+}
+
+/** The explicit `subPath` of a configured locale, or undefined when it has none. */
+function explicitPath(
+  i18n: Readonly<Record<string, unknown>>,
+  sourceCode: string,
+  code: string,
+): string | undefined {
+  let entry = (i18n.locales as Readonly<Record<string, unknown>> | undefined)?.[code];
+
+  if (code === sourceCode) {
+    entry = i18n.sourceLocale;
+  }
+
+  if (entry && typeof entry === "object" && "subPath" in entry) {
+    return entry.subPath as string;
+  }
+
+  return undefined;
+}
+
+/**
+ * Angular refuses two inlined locales with one subPath ("Locales 'en-US' and 'de' cannot have the
+ * same subPath"), and compares only the locales it inlines. So when a draw gives two inlined
+ * locales one explicit subPath, the later one in configuration order loses its explicit subPath
+ * and takes its code, whatever the selection's order. A default subPath is the locale's code, and
+ * no explicit subPath this grammar draws is a code, so only explicit ones can meet. A locale
+ * Angular doesn't inline keeps its subPath even when an inlined one shares it: that's legal.
+ * Returns the codes that lost theirs.
+ */
+function distinctInlinedPaths(
+  i18n: Record<string, unknown>,
+  sourceCode: string,
+  inlined: readonly string[],
+): string[] {
+  const taken = new Set<string>();
+  const dropped: string[] = [];
+
+  for (const code of inlined) {
+    const path = explicitPath(i18n, sourceCode, code);
+
+    if (path === undefined) {
+      continue;
+    }
+
+    if (!taken.has(path)) {
+      taken.add(path);
+
+      continue;
+    }
+
+    let entry = (i18n.locales as Record<string, Record<string, unknown>>)[code];
+
+    if (code === sourceCode) {
+      entry = i18n.sourceLocale as Record<string, unknown>;
+    }
+
+    delete entry.subPath;
+    dropped.push(code);
+  }
+
+  return dropped;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -296,7 +390,7 @@ function requiresTable(plan: TablePlan): boolean {
 }
 
 /** Code-unit order, SPEC §12 "sorted by authored word". */
-function byWord(a: readonly [string, string], b: readonly [string, string]): number {
+function byWord(a: readonly [string, unknown], b: readonly [string, unknown]): number {
   if (a[0] === b[0]) {
     return 0;
   }
@@ -363,6 +457,25 @@ function tableStates(plan: TablePlan): string[] {
     states.push("no i18n");
   }
 
+  if (plan.dropped.length > 0) {
+    states.push("duplicate inlined subPath dropped");
+  }
+
+  // Reached only if the grammar kept the unselected locale's subPath: a check on the grammar.
+  const inlinedPaths = new Set<string | undefined>();
+
+  for (const code of plan.inlined) {
+    inlinedPaths.add(explicitPath(plan.i18n ?? {}, plan.sourceCode, code));
+  }
+
+  for (const code of [plan.sourceCode, ...plan.translations]) {
+    const path = explicitPath(plan.i18n ?? {}, plan.sourceCode, code);
+
+    if (!plan.inlined.includes(code) && path !== undefined && inlinedPaths.has(path)) {
+      states.push("unselected locale shares an inlined subPath");
+    }
+  }
+
   if (Array.isArray(plan.localize) && plan.localize.length < expected.locales.length) {
     states.push("unselected locale listed");
   }
@@ -401,6 +514,11 @@ function tableStates(plan: TablePlan): string[] {
 
     if (configured.baseHref === "/") {
       states.push("locale at the root");
+    }
+
+    // Where a wrong scheme test shows: no later strip hides a slash added before "http://".
+    if (configured.baseHref?.startsWith("http://") && (buildBase === "" || buildBase === "/")) {
+      states.push("HTTP locale base without a build path");
     }
 
     if (configured.baseHref === undefined && configured.subPath !== code) {
@@ -476,6 +594,113 @@ const english = {
 
 // Each keeps the generated build base, words and selection where its state allows them.
 const tableConstructed = [
+  // Duplicate subPaths: Angular refuses two inlined locales with one, so the grammar drops the
+  // later one's (distinctInlinedPaths); a locale it doesn't inline keeps a shared one.
+  {
+    name: "two selected locales draw the same explicit subPath",
+    enters: ["build table", "own subPath", "duplicate inlined subPath dropped"],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: { ...english, form: "object", subPath: "A-b" },
+      locales: [{ ...german, form: "object", subPath: "A-b" }],
+      localize: "true",
+      served: false,
+    }),
+  },
+  {
+    name: "only one of two locales with the same subPath is inlined on an HTTP base",
+    enters: [
+      "build table",
+      "own subPath",
+      "absolute base",
+      "unselected locale listed",
+      "unselected locale shares an inlined subPath",
+    ],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: { ...english, form: "object", subPath: "A-b" },
+      locales: [{ ...german, form: "object", subPath: "A-b" }],
+      baseHref: "http://cdn.example/app/",
+      localize: "list",
+      selected: [1],
+      served: false,
+    }),
+  },
+  {
+    name: "Angular's default source beside two selected siblings with one subPath",
+    enters: [
+      "build table",
+      "own subPath",
+      "unselected locale listed",
+      "duplicate inlined subPath dropped",
+    ],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: { ...english, form: "absent" },
+      locales: [
+        { ...german, form: "object", subPath: "deutsch" },
+        { ...german, code: "fr", form: "object", subPath: "deutsch" },
+      ],
+      localize: "list",
+      selected: [1, 2],
+      served: false,
+    }),
+  },
+  {
+    name: "the same siblings selected in reverse order",
+    enters: ["build table", "own subPath", "duplicate inlined subPath dropped"],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: { ...english, form: "absent" },
+      locales: [
+        { ...german, form: "object", subPath: "deutsch" },
+        { ...german, code: "fr", form: "object", subPath: "deutsch" },
+      ],
+      localize: "list",
+      selected: [2, 1],
+      served: false,
+    }),
+  },
+  {
+    name: "two inlined locales at the empty subPath",
+    enters: ["build table", "own subPath", "duplicate inlined subPath dropped"],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: english,
+      locales: [
+        { ...german, form: "object", subPath: "" },
+        { ...german, code: "fr", form: "object", subPath: "" },
+      ],
+      localize: "true",
+      served: false,
+    }),
+  },
+  {
+    name: "an empty subPath shared with an unselected neighbour",
+    enters: [
+      "build table",
+      "own subPath",
+      "unselected locale listed",
+      "unselected locale shares an inlined subPath",
+    ],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: english,
+      locales: [
+        { ...german, form: "object", subPath: "" },
+        { ...german, code: "fr", form: "object", subPath: "" },
+      ],
+      localize: "list",
+      selected: [2],
+      served: false,
+    }),
+  },
   {
     name: "a build that doesn't localize",
     enters: ["build without a table"],
@@ -576,6 +801,34 @@ const tableConstructed = [
     }),
   },
   {
+    // "http:/relative/" is a near miss: one slash, so Angular joins it under "/".
+    name: "an HTTP locale and a single-slash prefix without a build base",
+    enters: ["build table", "absolute base", "HTTP locale base without a build path"],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: { ...english, form: "object", baseHref: "http:/relative/" },
+      locales: [{ ...german, form: "object", baseHref: "http://example.fr/" }],
+      baseHref: "none",
+      served: false,
+      localize: "true",
+    }),
+  },
+  {
+    // The "/" build base trims to an empty part, which the join must drop before the scheme test.
+    name: "a build base of just a slash leaves the HTTP locale absolute",
+    enters: ["build table", "absolute base", "HTTP locale base without a build path"],
+    build: (h: TableHistory): TableHistory => ({
+      ...h,
+      i18n: "present",
+      source: english,
+      locales: [{ ...german, form: "object", baseHref: "http://example.fr/" }],
+      baseHref: "/",
+      served: false,
+      localize: "true",
+    }),
+  },
+  {
     name: "a root-relative locale base and own subPaths under a build base",
     enters: ["build table", "locale base under a build base", "own subPath"],
     build: (h: TableHistory): TableHistory => ({
@@ -650,9 +903,11 @@ oracleProperty({
     authority:
       'SPEC §12 "Locales", "Base hrefs" and "Words"; SPEC §13 item 10; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the table selection and contents law.',
     limits:
-      "Angular's own validation of the configuration, which the grammar never violates; an index.html base, which the table doesn't read; the builders that call localeTable.",
+      "Only configurations Angular accepts: never two inlined locales with one subPath, which Angular refuses (the grammar drops the later one's), and no malformed i18n, which Angular reports when it builds; locale-table.test.mjs checks that the table reads a wrongly typed field as absent so Angular's diagnostic names it. Also outside: an index.html base, which the table doesn't read; the builders that call localeTable.",
   },
   owns: ["src/builders/locale-table.ts#localeTable"],
+  // The join skips an empty part before trimming it and tests the scheme only on a first part.
+  work: { ratio: 1 },
   histories: {
     arbitrary: tableDraw,
     runs: 100,
@@ -672,7 +927,10 @@ oracleProperty({
       "empty suffix under a base without a trailing slash",
       "locale base under a build base",
       "locale at the root",
+      "HTTP locale base without a build path",
       "own subPath",
+      "duplicate inlined subPath dropped",
+      "unselected locale shares an inlined subPath",
       "unchanged word",
       "prototype-named word",
       "words for a locale not configured",
@@ -724,6 +982,18 @@ oracleProperty({
         ),
       })),
     },
+    {
+      name: "an HTTP base made root-relative",
+      law: "table selection and contents",
+      history: { constructed: "a build base of just a slash leaves the HTTP locale absolute" },
+      corrupt: rewriteTable((table) => ({
+        locales: table.locales.map((entry) =>
+          entry.baseHref.startsWith("http://")
+            ? { ...entry, baseHref: `/${entry.baseHref}` }
+            : entry,
+        ),
+      })),
+    },
   ],
 });
 
@@ -754,6 +1024,8 @@ const tableBases = [
   "x",
   "https://cdn.example/app/",
   "http://example.de",
+  "http:/relative/",
+  "httpx://relative/",
   "httpx/",
 ] as const;
 // Words whose message ids need percent-encoding beside ones that don't.
@@ -937,7 +1209,7 @@ function expectedOptions(plan: OptionsPlan): OptionsExpected {
   };
 }
 
-function byKey(entries: [string, string][]): [string, string][] {
+function byKey<T>(entries: [string, T][]): [string, T][] {
   return entries.sort(byWord);
 }
 
@@ -970,6 +1242,11 @@ function optionsStates(plan: OptionsPlan): string[] {
 
   if (relative > 0 && relative < plan.started.locales.length) {
     states.push("relative beside absolute bases");
+  }
+
+  // One slash, or a scheme that merely starts with "http": relative all the same.
+  if (plan.started.locales.some(({ baseHref }) => /^http(?::\/[^/]|x)/.test(baseHref))) {
+    states.push("near-miss absolute base");
   }
 
   if (ids.length > 3) {
@@ -1008,11 +1285,9 @@ function optionsStates(plan: OptionsPlan): string[] {
 // ---------------------------------------------------------------------------------------------
 // Law B's driver: each source function on a fresh `define`, recorded as own entries and messages.
 
-function ownEntries(value: object): [string, string][] {
-  return Object.keys(value).map((key): [string, string] => [
-    key,
-    String((value as Record<string, unknown>)[key]),
-  ]);
+/** Own enumerable entries with their raw values: `"true"`, `true` and `["true"]` all differ. */
+function ownEntries(value: object): [string, unknown][] {
+  return Object.entries(value as Record<string, unknown>);
 }
 
 function failure(error: unknown): { error: string; message: string } {
@@ -1030,7 +1305,13 @@ function optionsDriver(plan: OptionsPlan, observe: (checkpoint: string, value: u
   try {
     const merged = withLocaleTable(define, plan.started);
     const hasTable = Object.hasOwn(merged, "loozoRouterLocales");
-    const table: unknown = hasTable ? JSON.parse(merged.loozoRouterLocales) : null;
+    let table: unknown = null;
+
+    // Only a string is the table's JSON: JSON.parse would read ["…"] back as the same table.
+    if (hasTable && typeof merged.loozoRouterLocales === "string") {
+      table = JSON.parse(merged.loozoRouterLocales);
+    }
+
     const entries = ownEntries(merged).filter(([key]) => key !== "loozoRouterLocales");
 
     observe("merge", { entries: byKey(entries), hasTable, table });
@@ -1061,8 +1342,11 @@ function optionsDriver(plan: OptionsPlan, observe: (checkpoint: string, value: u
 }
 
 // ---------------------------------------------------------------------------------------------
-// Law B's check. The changed-words warning is SPEC §13's text; within its parentheses the first
-// three ids come first, joined by ", ", and the number of the others follows when there are more.
+// Law B's check. A relative warning names its locale as a token of its own ("de", not "des" or
+// "/de/") and its base quoted, by JSON or in single quotes; the rest of its wording is free. The
+// changed-words warning is SPEC §13's text, restart guidance included; within its parentheses the
+// first three ids come first, joined by ", ", and when there are more, the rest holds no other id
+// and exactly one number, the count of the others, unsigned. Its wording around that is free.
 
 const changedPrefix = "Locale words changed (";
 const changedSuffix =
@@ -1105,12 +1389,12 @@ function checkOptions(
   for (const [index, { code, baseHref }] of expected.relative.entries()) {
     const warning = relative[index];
 
-    // The code as a word of its own, so "de" doesn't match inside "/de/" or "decode".
-    const namesLocale = warning
-      .split(/[\s'"(),.:]+/)
-      .some((word) => word === code || word === `${code}s`);
+    // The code as a word of its own, so "de" doesn't match inside "/de/", "des" or "decode".
+    const namesLocale = warning.split(/[\s'"(),.:]+/).some((word) => word === code);
+    const namesBase =
+      warning.includes(JSON.stringify(baseHref)) || warning.includes(`'${baseHref}'`);
 
-    if (!namesLocale || !warning.includes(JSON.stringify(baseHref))) {
+    if (!namesLocale || !namesBase) {
       return violation("relative", `warning ${index} names another locale or base`, law, {
         actual: warning,
         expected: { code, baseHref },
@@ -1142,7 +1426,11 @@ function checkOptions(
     });
   }
 
-  if (expected.more > 0 && !new RegExp(`\\b${expected.more}\\b`).test(rest)) {
+  // A sign or a fraction stays part of the number, so "-2" and "2.0" aren't 2.
+  const numbers = rest.match(/[+-]?\d+(?:\.\d+)?/g) ?? [];
+  const saysCount = numbers.length === 1 && numbers[0] === String(expected.more);
+
+  if (expected.more > 0 && (rest.includes("route.segment.") || !saysCount)) {
     return violation("changed", `the warning doesn't say ${expected.more} more changed`, law, {
       actual: rest,
       expected: expected.more,
@@ -1164,6 +1452,7 @@ const optionsConstructed = [
         { key: "__proto__", value: '"1"' },
         { key: "appVersion", value: '"1"' },
         { key: "constructor", value: "true" },
+        { key: "hasOwnProperty", value: "null" },
         { key: "process.env.API", value: "{}" },
       ],
     }),
@@ -1183,6 +1472,19 @@ const optionsConstructed = [
     name: "no define",
     enters: ["no define"],
     build: (h: OptionsHistory): OptionsHistory => ({ ...h, define: null }),
+  },
+  {
+    name: "only HTTP and HTTPS with two slashes are absolute",
+    enters: ["several relative bases", "relative beside absolute bases", "near-miss absolute base"],
+    build: (h: OptionsHistory): OptionsHistory => ({
+      ...h,
+      locales: [
+        { ...plainLocale, code: "en", baseHref: "http://example.de" },
+        { ...plainLocale, code: "de", baseHref: "http:/relative/" },
+        { ...plainLocale, code: "fr", baseHref: "https://cdn.example/app/" },
+        { ...plainLocale, code: "pt-BR", baseHref: "httpx://relative/" },
+      ],
+    }),
   },
   {
     name: "relative bases between absolute ones",
@@ -1249,7 +1551,7 @@ oracleProperty({
     authority:
       'SPEC §12 (the define, its reserved key and message, "A relative base logs one warning per locale naming it"); SPEC §13 item 10 (the changed-words text); SPEC §11 (message ids); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the options and warnings law.',
     limits:
-      "The relative warning's wording beyond its locale and base and the wording of the remaining count; the build and serve code that logs these warnings and passes the define to Angular, which the harness and real-build suites check.",
+      "The relative warning's wording beyond its locale and quoted base, and the changed warning's wording around its count; the merged define's prototype, since the law fixes its own keys and values; the build and serve code that logs these warnings and passes the define to Angular, which the harness and real-build suites check; and what Angular does with it then: its dev server assigns serve definitions onto a build target's existing define, which drops a serve-only own __proto__.",
   },
   owns: [
     "src/builders/locale-table.ts#withLocaleTable",
@@ -1268,6 +1570,7 @@ oracleProperty({
       "no define",
       "several relative bases",
       "relative beside absolute bases",
+      "near-miss absolute base",
       "more than three changes",
       "encoded message id",
       "changes in several locales",
@@ -1332,6 +1635,84 @@ oracleProperty({
         ...(value as [string, string][]),
         ["loozoRouterLocales", "{}"],
       ]),
+    },
+    {
+      name: "string definitions read as their JSON",
+      law: "options and warnings",
+      history: { constructed: "own __proto__ and constructor definitions beside ordinary ones" },
+      corrupt: rewrite("merge", (value) => {
+        const merged = value as { entries: [string, string][] };
+        const entries = merged.entries.map(([key, text]): [string, unknown] => {
+          if (text === "true" || text === "null") {
+            return [key, JSON.parse(text)];
+          }
+
+          return [key, text];
+        });
+
+        return { ...merged, entries };
+      }),
+    },
+    {
+      name: "every definition boxed in an array",
+      law: "options and warnings",
+      history: { constructed: "own __proto__ and constructor definitions beside ordinary ones" },
+      corrupt: rewrite("merge", (value) => {
+        const merged = value as { entries: [string, string][] };
+
+        return { ...merged, entries: merged.entries.map(([key, text]) => [key, [text]]) };
+      }),
+    },
+    {
+      // The driver parses only a string, so a boxed table reads as no table.
+      name: "the table's JSON not a string",
+      law: "options and warnings",
+      history: { constructed: "own __proto__ and constructor definitions beside ordinary ones" },
+      corrupt: rewrite("merge", (value) => ({ ...(value as object), table: null })),
+    },
+    {
+      name: "the caller's definitions typed in place",
+      law: "options and warnings",
+      history: { constructed: "own __proto__ and constructor definitions beside ordinary ones" },
+      corrupt: rewrite("input", (value) =>
+        (value as [string, string][]).map(([key, text]) => [key, text === "true" ? true : text]),
+      ),
+    },
+    {
+      name: "a near-miss base taken for an absolute one",
+      law: "options and warnings",
+      history: { constructed: "only HTTP and HTTPS with two slashes are absolute" },
+      corrupt: rewrite("relative", (value) =>
+        (value as string[]).filter((warning) => !warning.includes("http:/relative/")),
+      ),
+    },
+    {
+      name: "a relative warning naming the locale's plural",
+      law: "options and warnings",
+      history: { constructed: "relative bases between absolute ones" },
+      corrupt: rewrite("relative", (value) =>
+        (value as string[]).map((warning) => warning.replace(/^Locale (\S+?)'s/, "Locale $1s'")),
+      ),
+    },
+    {
+      name: "a fourth id after the count",
+      law: "options and warnings",
+      history: {
+        constructed: "five changes over two locales: added, changed and removed, encoded ids",
+      },
+      // Before the closing text, whatever words carry the count.
+      corrupt: rewrite("changed", (value) =>
+        (value as string).replace(changedSuffix, `, route.segment.Zeta in fr${changedSuffix}`),
+      ),
+    },
+    {
+      name: "a negative remaining count",
+      law: "options and warnings",
+      history: {
+        constructed: "five changes over two locales: added, changed and removed, encoded ids",
+      },
+      // The last number is the count: the closing text has none.
+      corrupt: rewrite("changed", (value) => (value as string).replace(/(\d+)(\D*)$/, "-$1$2")),
     },
   ],
 });

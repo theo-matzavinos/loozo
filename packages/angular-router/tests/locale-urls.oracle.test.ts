@@ -33,12 +33,16 @@
  * boundary").
  *
  * How the oracle knows: the model writes each URL from the plan and the table alone, with its
- * own UTF-8 encoder and spelling table, and an application codec whose text is its prefix and the
- * value; it counts the stringifier calls a pass makes from the plan's occurrences. The driver
- * declares the chain with `defineDestination`, the build's text beside the authored words where
- * the plan translates, and records the URLs, whether the list and its entries are frozen, the
- * calls, the error's class by prototype and message, whether it is the codec's own throw, and
- * what `createUrl` says about the same call.
+ * own UTF-8 encoder and spelling table, and walks the passes in document order to owe the values
+ * the application stringifier is given, each in its call's place; that codec writes its call
+ * number beside the value, so a URL also shows which pass wrote it (`locale-urls-oracle.ts`
+ * explains the codec). The driver declares the chain with `defineDestination`, the build's text
+ * beside the authored words where the plan translates, and records the URLs, whether the list
+ * and its entries are frozen, the stringifier's calls and the values it was given, the error's
+ * class by prototype and message, whether it is the codec's own throw, and what `createUrl` says
+ * about the same call. Forbidden options are tried absent-looking too: `search: undefined` on a
+ * branch or a searchless route, `fragment: undefined` on a branch, `params: undefined` without
+ * path params.
  *
  * Limits: one table per file, because `_core` reads it once when it evaluates. The table is
  * installed as a global where a build has Angular's `define` put it; the router's and Launch's
@@ -181,6 +185,42 @@ const constructed = [
       }),
   },
   {
+    name: "a branch given search: undefined",
+    enters: ["misuse rejected", "search undefined on a branch"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ outlet: true, segments: [param(0)], codecs: ["app", "string"] }),
+        misuse: "search undefined on a branch",
+      }),
+  },
+  {
+    name: "a branch given fragment: undefined",
+    enters: ["misuse rejected", "fragment undefined on a branch"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ outlet: true, segments: [param(0)], codecs: ["app", "string"] }),
+        misuse: "fragment undefined on a branch",
+      }),
+  },
+  {
+    name: "a route without params given params: undefined",
+    enters: ["misuse rejected", "params undefined without path params"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ segments: [word("products")] }),
+        misuse: "params undefined without path params",
+      }),
+  },
+  {
+    name: "a route without search given search: undefined",
+    enters: ["misuse rejected", "search undefined without search"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ segments: [word("products"), param(0)], codecs: ["app", "string"] }),
+        misuse: "search undefined without search",
+      }),
+  },
+  {
     name: "an extra param beside a stringifier scripted to throw first",
     enters: ["misuse rejected"],
     build: (h: History): History =>
@@ -240,6 +280,10 @@ oracleProperty({
       "urls written",
       "nongenuine target",
       "misuse rejected",
+      "params undefined without path params",
+      "search undefined without search",
+      "search undefined on a branch",
+      "fragment undefined on a branch",
       "codec throws",
       "non-string output",
       "codec fails in a later locale",
@@ -331,6 +375,34 @@ oracleProperty({
         constructed: "a repeated placeholder, a catchall, duplicate search values and a fragment",
       },
       corrupt: rewrite("calls", (calls: number) => calls / fixedTable.locales.length),
+    },
+    {
+      name: "other values given to the stringifier, as many calls",
+      law,
+      history: {
+        constructed: "a repeated placeholder, a catchall, duplicate search values and a fragment",
+      },
+      corrupt: rewrite("inputs", (inputs: string[]) => inputs.map(() => "wrong")),
+    },
+    {
+      name: "the passes in reverse locale order",
+      law,
+      history: {
+        constructed: "a repeated placeholder, a catchall, duplicate search values and a fragment",
+      },
+      corrupt: rewrite("inputs", (inputs: string[]) => [...inputs].reverse()),
+    },
+    {
+      name: "a stringifier call after the failing one",
+      law,
+      history: { constructed: "a stringifier that throws in the third locale" },
+      corrupt: rewrite("inputs", (inputs: string[]) => [...inputs, inputs[0]]),
+    },
+    {
+      name: "an undefined forbidden option accepted",
+      law,
+      history: { constructed: "a branch given search: undefined" },
+      corrupt: rewrite("localeUrls", () => ({ urls: [], frozen: true })),
     },
     {
       name: "the stringifier's throw wrapped",

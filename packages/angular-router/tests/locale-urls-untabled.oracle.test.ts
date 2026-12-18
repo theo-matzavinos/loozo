@@ -23,7 +23,9 @@
  * table it returns an empty list after checking the values as createUrl would").
  *
  * How the oracle knows: as in `locale-urls.oracle.test.ts`, with no table, so the model owes an
- * empty list and one pass's calls.
+ * empty list and one pass, and with it the values the application stringifier is given in
+ * document order: the caller's own, not stand-ins, so a value that fails in a localized build
+ * fails here too. Forbidden options given as `undefined` are misuses here as well.
  *
  * Limits: the localized build's URLs (`locale-urls.oracle.test.ts`); which error a call with two
  * misuses throws; ill-formed Unicode, path stringifier output of "", "." or "..", and the
@@ -143,6 +145,58 @@ const constructed = [
       }),
   },
   {
+    name: "scalar params and search values through the application stringifier",
+    enters: ["values checked without a table", "app codec in path", "app codec in query"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({
+          segments: [param(0), word("items"), param(1)],
+          codecs: ["app", "app"],
+          values: ["@", "é"],
+          search: [
+            { key: "q", codec: "app", array: false, presence: "present", values: ["1+1=2"] },
+            { key: "tag", codec: "app", array: true, presence: "present", values: ["x", "a b"] },
+          ],
+        }),
+      }),
+  },
+  {
+    name: "a branch given search: undefined",
+    enters: ["misuse rejected", "search undefined on a branch"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ outlet: true, segments: [param(0)], codecs: ["app", "string"] }),
+        misuse: "search undefined on a branch",
+      }),
+  },
+  {
+    name: "a branch given fragment: undefined",
+    enters: ["misuse rejected", "fragment undefined on a branch"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ outlet: true, segments: [param(0)], codecs: ["app", "string"] }),
+        misuse: "fragment undefined on a branch",
+      }),
+  },
+  {
+    name: "a route without params given params: undefined",
+    enters: ["misuse rejected", "params undefined without path params"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ segments: [word("products")] }),
+        misuse: "params undefined without path params",
+      }),
+  },
+  {
+    name: "a route without search given search: undefined",
+    enters: ["misuse rejected", "search undefined without search"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ segments: [word("products"), param(0)], codecs: ["app", "string"] }),
+        misuse: "search undefined without search",
+      }),
+  },
+  {
     name: "a missing param beside a stringifier scripted to throw first",
     enters: ["misuse rejected"],
     build: (h: History): History =>
@@ -186,6 +240,10 @@ oracleProperty({
       "values checked without a table",
       "nongenuine target",
       "misuse rejected",
+      "params undefined without path params",
+      "search undefined without search",
+      "search undefined on a branch",
+      "fragment undefined on a branch",
       "codec throws",
       "non-string output",
       "root-level named outlet",
@@ -217,6 +275,26 @@ oracleProperty({
       law,
       history: { constructed: "a repeated placeholder, a catchall and duplicate search values" },
       corrupt: rewrite("calls", () => 0),
+    },
+    {
+      name: "another value checked in place of the caller's",
+      law,
+      history: {
+        constructed: "scalar params and search values through the application stringifier",
+      },
+      corrupt: rewrite("inputs", (inputs: string[]) => inputs.map(() => "wrong")),
+    },
+    {
+      name: "a stringifier call after the failing one",
+      law,
+      history: { constructed: "a stringifier that throws on its second call" },
+      corrupt: rewrite("inputs", (inputs: string[]) => [...inputs, inputs[0]]),
+    },
+    {
+      name: "an undefined forbidden option accepted",
+      law,
+      history: { constructed: "a route without params given params: undefined" },
+      corrupt: rewrite("localeUrls", () => emptyList),
     },
     {
       name: "a list that isn't frozen",

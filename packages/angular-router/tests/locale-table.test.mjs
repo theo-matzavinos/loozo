@@ -126,6 +126,63 @@ for (const { name, i18n, baseHref } of configurations) {
   }
 }
 
+// Architect validates the build options, but Angular validates the project's i18n only when it
+// builds, after the builder computed the table. So the table reads a field of the wrong type as
+// absent, and the build then fails with Angular's message naming the field. Each case's valid
+// neighbour is the same configuration without that field, which Angular accepts.
+const malformed = [
+  {
+    i18n: { sourceLocale: "en", locales: { de: { translation: "de.xlf", baseHref: 5 } } },
+    neighbour: { sourceLocale: "en", locales: { de: { translation: "de.xlf" } } },
+    message: "Project field 'i18n.locales.de.baseHref' is malformed. Expected a string.",
+  },
+  {
+    i18n: { sourceLocale: "en", locales: { de: { translation: "de.xlf", subPath: 5 } } },
+    neighbour: { sourceLocale: "en", locales: { de: { translation: "de.xlf" } } },
+    message: "Project field 'i18n.locales.de.subPath' is malformed. Expected a string.",
+  },
+  {
+    i18n: { sourceLocale: { code: "en", baseHref: 5 }, locales: { de: "de.xlf" } },
+    neighbour: { sourceLocale: { code: "en" }, locales: { de: "de.xlf" } },
+    message: "Project field 'i18n.sourceLocale.baseHref' is malformed. Expected a string.",
+  },
+  {
+    i18n: { sourceLocale: "en", locales: { de: "de.xlf", fr: null } },
+    neighbour: { sourceLocale: "en", locales: { de: "de.xlf", fr: "fr.xlf" } },
+    message:
+      "Project i18n locales translation field value for 'fr' is malformed. Expected a string, array of strings, or object.",
+  },
+  {
+    i18n: { sourceLocale: "en", locales: ["de.xlf"] },
+    neighbour: { sourceLocale: "en" },
+    message: "Project field 'i18n locales' is malformed. Expected an object.",
+  },
+  {
+    i18n: ["en"],
+    neighbour: undefined,
+    message: "Project field 'i18n' is malformed. Expected an object.",
+  },
+];
+
+for (const { i18n, neighbour, message } of malformed) {
+  test(`malformed i18n reads as absent, and Angular reports it: ${message}`, () => {
+    function table(metadata) {
+      return localeTable({ i18n: metadata, baseHref: "/app/", localize: true, words: undefined });
+    }
+
+    assert.deepEqual(table(i18n), table(neighbour));
+    assert.throws(() => createI18nOptions({ i18n }, true, undefined, false), { message });
+
+    let accepted = {};
+
+    if (neighbour !== undefined) {
+      accepted = { i18n: neighbour };
+    }
+
+    assert.ok(createI18nOptions(accepted, true, undefined, false));
+  });
+}
+
 test("the parity cases give the bases the plan names", () => {
   function bases(baseHref, i18n) {
     const result = {};
