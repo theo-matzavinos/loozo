@@ -71,6 +71,52 @@ async function consumer(name) {
   return fixture;
 }
 
+// The application's own define entries: "__proto__" and "constructor", own entries as Angular
+// reads angular.json, beside an ordinary one, each read by a module both mains import. Every
+// bundle of every locale holds their values beside the locale table.
+const defineMarkers = {
+  // Computed, so it's an own entry: a literal __proto__ key would set the prototype.
+  ["__proto__"]: "loozo-define-proto",
+  constructor: "loozo-define-constructor",
+  loozoDefineMarker: "loozo-define-ordinary",
+};
+
+async function defineInto(fixture) {
+  const path = join(fixture, "angular.json");
+  const workspace = JSON.parse(await readFile(path, "utf8"));
+  const members = Object.entries(defineMarkers).map(
+    ([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(JSON.stringify(value))}`,
+  );
+
+  for (const project of Object.values(workspace.projects)) {
+    // JSON.parse keeps "__proto__" an own entry; JSON.stringify writes it back.
+    project.architect.build.options.define = JSON.parse(`{${members.join(",")}}`);
+  }
+
+  await writeFile(path, JSON.stringify(workspace, null, 2) + "\n");
+  await writeFile(
+    join(fixture, "src/define-markers.ts"),
+    [
+      "declare const __proto__: string;",
+      "declare const constructor: string;",
+      "declare const loozoDefineMarker: string;",
+      "",
+      "(globalThis as { loozoDefineMarkers?: string[] }).loozoDefineMarkers = [",
+      "  __proto__,",
+      "  constructor,",
+      "  loozoDefineMarker,",
+      "];",
+      "",
+    ].join("\n"),
+  );
+
+  for (const main of ["src/main.ts", "src/main.server.ts"]) {
+    const file = join(fixture, main);
+
+    await writeFile(file, `import "./define-markers.js";\n${await readFile(file, "utf8")}`);
+  }
+}
+
 function environment() {
   return { ...process.env, NG_CLI_ANALYTICS: "false", NO_COLOR: "1", FORCE_COLOR: "0" };
 }
@@ -384,6 +430,9 @@ const germanWords = [
 
 // 1. Committed outputs are current, and the ci configuration builds them.
 const app = await consumer("app");
+
+await defineInto(app);
+
 const buildLog = await succeeds(app, "build-ci", ["build", "--configuration", "ci"]);
 const dist = join(app, "dist/proof");
 
@@ -471,6 +520,7 @@ for (const [target, extension] of [
     const productTexts = [];
     const memberFiles = [];
     const tables = [];
+    const markers = new Set();
 
     for (const file of await files(join(dist, target, locale))) {
       if (!file.endsWith(extension)) {
@@ -485,6 +535,13 @@ for (const [target, extension] of [
 
       for (const table of localeTables(code)) {
         tables.push({ file: basename(file), table });
+      }
+
+      for (const marker of Object.values(defineMarkers)) {
+        // The localize pass may rewrite a string literal's quotes, so the text alone.
+        if (code.includes(marker)) {
+          markers.add(marker);
+        }
       }
 
       const memberTexts = translatedArguments(code, membersId);
@@ -517,10 +574,18 @@ for (const [target, extension] of [
       `${target}/${locale}`,
     );
 
+    // The application's own define entries reached Angular beside the table.
+    assert.deepEqual(
+      [...markers].sort(),
+      Object.values(defineMarkers).sort(),
+      `${target}/${locale} define markers`,
+    );
+
     bundleEvidence[`${target}/${locale}`] = {
       products: productTexts,
       members: memberFiles,
       tables,
+      markers: [...markers],
     };
   }
 }

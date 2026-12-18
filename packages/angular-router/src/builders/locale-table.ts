@@ -96,8 +96,8 @@ export function localeBaseHref(baseHref: string, locale: LocaleBase): string | u
     joined = `${joined}/`;
   }
 
-  // Angular's stripLeadingSlash, which leaves "/" alone.
-  if (baseHref !== "" && !baseHref.startsWith("/") && joined.length > 1 && joined.startsWith("/")) {
+  // Angular's stripLeadingSlash under a relative build base, which is never "/" by then.
+  if (baseHref !== "" && !baseHref.startsWith("/") && joined.startsWith("/")) {
     joined = joined.slice(1);
   }
 
@@ -185,7 +185,9 @@ export function localeTable({
     return undefined;
   }
 
-  const buildBase = text(baseHref) ?? "";
+  // Architect validates the build options against the builder's schema, so baseHref is a string
+  // or absent. It doesn't validate the project's i18n, which configuredLocales reads defensively.
+  const buildBase = (baseHref as string | undefined) ?? "";
   let fallback = buildBase;
 
   if (fallback === "") {
@@ -201,25 +203,17 @@ export function localeTable({
       base = localeBaseHref(buildBase, locale);
     }
 
+    const translations = words?.get(locale.code) ?? new Map<string, string>();
     const pairs: [string, string][] = [];
 
-    for (const [word, translation] of words?.get(locale.code) ?? []) {
+    // Code-unit order: each word is a key once.
+    for (const word of [...translations.keys()].sort()) {
+      const translation = translations.get(word) as string;
+
       if (translation !== word) {
         pairs.push([word, translation]);
       }
     }
-
-    pairs.sort(([a], [b]) => {
-      if (a < b) {
-        return -1;
-      }
-
-      if (a > b) {
-        return 1;
-      }
-
-      return 0;
-    });
 
     locales.push({ code: locale.code, baseHref: base ?? fallback, words: pairs });
   }
@@ -246,9 +240,8 @@ export function localeTableWarnings(table: LocaleTable): string[] {
 
 /** Throws when an application's own `define` takes the table's key. */
 export function checkDefine(define: unknown): void {
-  const defined = record(define);
-
-  if (defined && Object.hasOwn(defined, localeTableKey)) {
+  // Architect validates `define` against the builder's schema as an object of strings.
+  if (Object.hasOwn((define as object | undefined) ?? {}, localeTableKey)) {
     throw new Error(
       `define.${localeTableKey} is reserved by @loozo/angular-router: remove it from the build options`,
     );
@@ -259,26 +252,24 @@ export function checkDefine(define: unknown): void {
 export function withLocaleTable(define: unknown, table: LocaleTable): Record<string, string> {
   checkDefine(define);
 
-  const result: Record<string, string> = {};
-
-  for (const [key, value] of Object.entries(record(define) ?? {})) {
-    result[key] = value as string;
-  }
-
-  result[localeTableKey] = JSON.stringify(table);
-
-  return result;
+  // A spread defines each own entry as data, so an own "__proto__" stays a definition; assigning
+  // it would call Object.prototype's setter and drop it.
+  return {
+    ...(define as Readonly<Record<string, string>> | undefined),
+    [localeTableKey]: JSON.stringify(table),
+  };
 }
 
 /**
  * The serve warning for a table that differs from the one the dev server started with, naming up
- * to three of the words that differ.
+ * to three of the words that differ. Both come from one configuration, so they list the same
+ * locales in the same order.
  */
 export function changedTableWarning(started: LocaleTable, current: LocaleTable): string {
   const changes: string[] = [];
 
-  for (const locale of current.locales) {
-    const before = new Map(started.locales.find(({ code }) => code === locale.code)?.words ?? []);
+  for (const [index, locale] of current.locales.entries()) {
+    const before = new Map(started.locales[index].words);
     const after = new Map(locale.words);
 
     for (const word of [...new Set([...before.keys(), ...after.keys()])].sort()) {

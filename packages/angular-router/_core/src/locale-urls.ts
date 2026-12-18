@@ -21,8 +21,8 @@ interface Locale {
 
 declare const loozoRouterLocales: DefinedTable | undefined;
 
-// Read once, at module evaluation. The router's builders replace the identifier with the table in
-// a localized build; anywhere else (unit tests, Launch, an unlocalized build) it isn't defined.
+// Read once, at module evaluation. The router's and Launch's builders replace the identifier with
+// the table in a localized build; anywhere else (unit tests, an unlocalized build) it isn't defined.
 // A side-effect-free expression, so a bundle that never calls localeUrls drops the table.
 const defined = typeof loozoRouterLocales === "undefined" ? undefined : loozoRouterLocales;
 let locales: readonly Locale[] | undefined;
@@ -84,8 +84,8 @@ function localeSegments(
  * a named-outlet destination gives its exact branch URL under each base.
  *
  * Returns an empty list where no build injected a locale table: an unlocalized build, a
- * multi-locale `ng serve`, `ng test`, a build that doesn't run the router's builders
- * (Launch apps included) and plain Node. The values are still checked.
+ * multi-locale `ng serve`, `ng test`, a build that doesn't run the router's or Launch's
+ * builders and plain Node. The values are still checked.
  *
  * Unlike `createUrl`, whose URL is this build's router-root-relative URL for `RouterLink`
  * and navigation, these URLs include each locale's base href: never pass one to

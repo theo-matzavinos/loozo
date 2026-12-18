@@ -150,7 +150,8 @@ async function setUp() {
                     translateSegments: true,
                     polyfills: ["@angular/localize/init"],
                     localize: true,
-                    define: { appVersion: '"1"' },
+                    // A computed key, so angular.json holds an own "__proto__" entry.
+                    define: { ["__proto__"]: '"p"', appVersion: '"1"' },
                   },
                   untranslated: { localize: ["de"] },
                   reserved: { localize: true, define: { loozoRouterLocales: "{}" } },
@@ -1100,6 +1101,8 @@ await test("a localized build gets the router's locale table in Angular's define
   const { define } = callsOf("application").at(-1).options;
 
   assert.equal(define.appVersion, '"1"');
+  assert.deepEqual(Object.getOwnPropertyDescriptor(define, "__proto__")?.value, '"p"');
+  assert.equal(Object.getPrototypeOf(define), Object.prototype);
   assert.deepEqual(JSON.parse(define.loozoRouterLocales), {
     locales: [
       { code: "en", baseHref: "/en/", words: [] },
