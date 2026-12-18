@@ -1365,7 +1365,10 @@ function admissionModel(plan: Admission): AdmissionOutcome {
           : plan.search === "inherited remembered id"
             ? ["r"]
             : [],
-    fragments: plan.fragments === "list" ? ["a", " B ", "", "e\u0301", "é"] : [],
+    fragments:
+      plan.fragments === "list"
+        ? ["a", " B ", "", "e\u0301", "é", "x".repeat(33), "\ud800", "\udfff"]
+        : [],
   };
 }
 
@@ -1434,7 +1437,7 @@ function admissionFacts(plan: Admission): unknown {
 
   const fragments: Record<string, unknown> = {
     // Kept as supplied: a name padded with spaces and an empty one included.
-    list: ["a", " B ", "", "e\u0301", "é"],
+    list: ["a", " B ", "", "e\u0301", "é", "x".repeat(33), "\ud800", "\udfff"],
     "empty list": [],
     "not a list": "a",
     "not strings": [1],
@@ -1570,7 +1573,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Route declarations", "Parent composition", "Named outlets" and "Immutability and public route type"; §3 path grammar; §4 codec kinds.',
     limits:
-      "One value per dimension from a fixed catalogue, each dimension's admitted value favoured; params use stringParam and the parents are fixed declarations, the primary ones with a fragment of their own; the fragment list holds padded and empty names and two canonically equivalent spellings. Which rule a refusal names is not judged, only that a TypeError is thrown; the detailed outlet, inherited-key and remembered-id rules have their own laws.",
+      "One value per dimension from a fixed catalogue, each dimension's admitted value favoured; params use stringParam and the parents are fixed declarations, the primary ones with a fragment of their own; the fragment list holds padded and empty names, two canonically equivalent spellings, a long name and unpaired surrogates. Which rule a refusal names is not judged, only that a TypeError is thrown; the detailed outlet, inherited-key and remembered-id rules have their own laws.",
   },
   owns: [
     "_core/src/route.ts#facts",
@@ -1635,7 +1638,7 @@ oracleProperty({
             url: "/item/w",
             params: ["id"],
             search: ["z"],
-            fragments: ["a", " B ", "", "e\u0301", "é"],
+            fragments: ["a", " B ", "", "e\u0301", "é", "x".repeat(33), "\ud800", "\udfff"],
           },
         },
       ],

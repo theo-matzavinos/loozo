@@ -85,13 +85,18 @@ const bases = {
 } as const;
 type Base = keyof typeof bases;
 
+// Retry with each kind of non-function under each kind of property key.
+const resolverKeys = ["a", 17, Symbol("s")];
+const nonResolvers = [undefined, null, false, true, 0, 0n, 1n, "", "load", Symbol("value"), {}];
+const firstEntryVariant = 12;
+
 const callDraw = fc.record({
   // Which earlier stage the call starts from, counted back from the newest.
   back: fc.nat(6),
   step: fc.constantFrom(...steps),
   // Which of the step's valid or invalid values: see `valueOf`.
   valid: fc.boolean(),
-  variant: fc.nat(11),
+  variant: fc.nat(firstEntryVariant + resolverKeys.length * nonResolvers.length - 1),
   surplus: fc.boolean(),
 });
 const chainDraw = fc.record({
@@ -189,11 +194,28 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
             () => new Set([tokens.callback()]),
           ]);
     case "resolve":
+      if (!valid && variant >= firstEntryVariant) {
+        const index = variant - firstEntryVariant;
+        const key = resolverKeys[Math.floor(index / nonResolvers.length)];
+
+        return { [key]: nonResolvers[index % nonResolvers.length] };
+      }
+
       return valid
         ? pick([
             () => ({}),
             () => ({ a: tokens.callback() }),
             () => ({ [Symbol("s")]: tokens.callback() }),
+            () => ({ __PROTO__: tokens.callback() }),
+            () => {
+              const callback = tokens.callback();
+
+              return {
+                a: async () => {
+                  await Promise.resolve(callback());
+                },
+              };
+            },
           ])
         : pick([
             () => [tokens.callback()],
@@ -571,6 +593,20 @@ oracleProperty({
           ],
         }),
       },
+      ...resolverKeys.map((key, index) => ({
+        name: `invalid resolver values under a ${typeof key} key allow a retry`,
+        enters: ["invalid value"],
+        build: (h: ChainHistory): ChainHistory => ({
+          ...h,
+          calls: [
+            ...nonResolvers.map((_, offset) => ({
+              ...call("resolve", 0, false),
+              variant: firstEntryVariant + index * nonResolvers.length + offset,
+            })),
+            { ...call("resolve"), variant: [3, 4, 2][index] },
+          ],
+        }),
+      })),
       {
         name: "surplus arguments on every step",
         enters: ["surplus argument", "local base"],

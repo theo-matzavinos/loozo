@@ -878,6 +878,53 @@ for (const factory of ["defineRoute", "extended"]) {
       expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
     });
   }
+  // A string enum member is the key its string spells in every alternative, whichever side
+  // spells it so; another member's string is another key.
+  for (const [label, declared, expect] of [
+    [
+      "an undefined key an enum alternative supplies",
+      "{ id?: undefined } | { [Name.Id]: () => number }",
+      (exactOptional) => (exactOptional ? "assign" : "accept"),
+    ],
+    [
+      "an undefined enum key a literal alternative supplies",
+      "{ [Name.Id]?: undefined } | { id: () => number }",
+      (exactOptional) => (exactOptional ? "assign" : "accept"),
+    ],
+    [
+      "a never key an enum alternative supplies",
+      "{ id?: never } | { [Name.Id]: () => number }",
+      () => "accept",
+    ],
+    [
+      "a never enum key a literal alternative supplies",
+      "{ [Name.Id]?: never } | { id: () => number }",
+      () => "accept",
+    ],
+    [
+      "a never key another enum of the same string supplies",
+      "{ [Alias.Id]?: never } | { [Name.Id]: () => number }",
+      () => "accept",
+    ],
+    [
+      "an undefined key another enum member doesn't supply",
+      "{ id?: undefined } | { [Name.Other]: () => number }",
+      () => "assign",
+    ],
+    [
+      "a never enum key another enum member doesn't supply",
+      "{ [Name.Id]?: never } | { [Name.Other]: () => number }",
+      (exactOptional) => (exactOptional ? "accept" : "assign"),
+    ],
+  ]) {
+    cases.push({
+      id: `${label} by ${factory}`,
+      rule: 1,
+      text: `enum Name {\n  Id = "id",\n  Other = "other",\n}\nenum Alias {\n  Id = "id",\n}\ndeclare const maps: ${declared};\n${factory}("a", {}).resolve(⟦maps⟧);`,
+      fix: "{ id: () => 1 }",
+      expect,
+    });
+  }
   cases.push({
     id: `an optional key typed never by ${factory}`,
     rule: 1,
@@ -1372,6 +1419,34 @@ const nonFinite = '{ Infinity: () => "inf", "-Infinity": () => "minus", NaN: () 
 // the data object has no prototype.
 const methodTop =
   'const methods: Record<string, () => number> = { total: () => 41, toString: () => 42 };\nconst top = defineRoute("top", {}).resolve(methods);\n';
+// A string index and a narrower pattern: a name the pattern spells may hold either result.
+const broadTags =
+  'declare const key: string;\ndeclare const tag: `item${string}`;\nconst broad: Record<string, () => number> = { total: () => 41 };\nconst tags: Record<`item${string}`, () => string> = { itemA: () => "yes" };\n';
+const tagged = {
+  usable: `${readAny}\nconst picked = view.data()[tag];\nexact<Equal<typeof picked, number | string | undefined>>();\n${lookup.usable}`,
+  missing: [
+    lookup.missing,
+    ["void later<number | undefined>(⟦view.data().itemA⟧);", "undefined", "assign"],
+  ],
+};
+// A key typed `never` holds no resolver, so its alternative has no such data.
+const enumSupplied = {
+  usable:
+    'const data = view.data();\nif ("other" in data) {\n  const other: boolean = data.other;\n} else {\n  void data.id.toFixed(0);\n}',
+  missing: [
+    [
+      'const data = view.data();\nif ("other" in data) {\n  void data.other;\n} else {\n  void data.id.⟦toUpperCase()⟧;\n}',
+      "toFixed(0)",
+    ],
+  ],
+};
+// Every name `Object.prototype` holds, and an ordinary one.
+const memberNames =
+  '"constructor" | "toString" | "toLocaleString" | "valueOf" | "hasOwnProperty" | "isPrototypeOf" | "propertyIsEnumerable" | "ordinary"';
+const memberTop =
+  'const top = defineRoute("top", {}).resolve({\n  constructor: () => 1,\n  toString: () => 2,\n  toLocaleString: () => 3,\n  valueOf: () => 4,\n  hasOwnProperty: () => 5,\n  isPrototypeOf: () => 6,\n  propertyIsEnumerable: () => 7,\n  ordinary: () => 8,\n});\n';
+const eachMember = (type) =>
+  Object.fromEntries(memberNames.split(" | ").map((name) => [JSON.parse(name), type]));
 
 /** @type {{ label: string; setup: string; declaration: string; expected: string | Record<string, string>; ops: { usable: string; missing: string[][] } }[]} */
 const choices = [
@@ -2004,6 +2079,260 @@ const choices = [
         "const data = view.data();\nexact<Equal<typeof data.toString, string | number>>();\nexact<Equal<typeof data.valueOf, string | number | undefined>>();",
       missing: [["void later<() => string>(⟦view.data().toString⟧);", '() => ""', "assign"]],
     },
+  },
+  {
+    label: "a string index and a narrower pattern in one map",
+    setup: broadTags,
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, broad, tags))',
+    expected: { itemA: "number | string | undefined" },
+    ops: tagged,
+  },
+  {
+    label: "a narrower pattern and a string index in one map",
+    setup: broadTags,
+    declaration: 'extended("child", {}).resolve(Object.assign({}, tags, broad))',
+    expected: { itemA: "number | string | undefined" },
+    ops: tagged,
+  },
+  {
+    label: "a string index below a narrower pattern",
+    setup: `${broadTags}const top = defineRoute("top", {}).resolve(tags);\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(broad)',
+    expected: { itemA: "string | number | undefined" },
+    ops: tagged,
+  },
+  {
+    label: "a string index and a pattern of Object method names in one map",
+    setup: `${broadTags}const methods: Record<\`to\${string}\`, () => string> = { toString: () => "yes" };\n`,
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, broad, methods))',
+    expected: { total: "number | string | undefined" },
+    ops: {
+      usable: `${readAny}\nconst text = view.data().toString;\nexact<Equal<typeof text, number | string | undefined>>();\nif (typeof text === "string") {\n  void text.toUpperCase();\n}`,
+      missing: [
+        lookup.missing,
+        ["void later<number | undefined>(⟦view.data().toString⟧);", "undefined", "assign"],
+      ],
+    },
+  },
+  {
+    label: "resolvers that may be absent named like Object members over inherited ones",
+    setup: `${memberTop}declare const partial: Partial<Record<${memberNames}, () => boolean>>;\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(partial)',
+    expected: eachMember("number | boolean"),
+    ops: {
+      usable:
+        'const value = view.data().valueOf;\nif (typeof value === "number") {\n  void value.toFixed(0);\n}\nconst made: number | boolean = view.data().constructor;',
+      missing: [
+        ["void later<boolean | undefined>(⟦view.data().valueOf⟧);", "undefined", "assign"],
+        ["void later<boolean | undefined>(⟦view.data().toString⟧);", "undefined", "assign"],
+        ["void later<boolean | undefined>(⟦view.data().constructor⟧);", "undefined", "assign"],
+        ["void later<boolean>(⟦view.data().ordinary⟧);", "true", "assign"],
+      ],
+    },
+  },
+  {
+    label: "a spread resolver that may be absent named like an Object method",
+    setup: 'const top = defineRoute("top", {}).resolve({ valueOf: (): number => 41 });\n',
+    declaration:
+      'extended("child", { parent: top }).resolve({ ...(coin ? { valueOf: (): string => "text" } : {}) })',
+    expected: { valueOf: "number | string" },
+    ops: {
+      usable:
+        'const value = view.data().valueOf;\nif (typeof value === "string") {\n  void value.toUpperCase();\n} else {\n  void value.toFixed(0);\n}',
+      missing: [["void later<string | undefined>(⟦view.data().valueOf⟧);", "undefined", "assign"]],
+    },
+  },
+  {
+    label: "a spread number that may be absent over an inherited text named toString",
+    setup: 'const top = defineRoute("top", {}).resolve({ toString: (): string => "text" });\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ ...(coin ? { toString: (): number => 41 } : {}) })',
+    expected: { toString: "string | number" },
+    ops: {
+      usable:
+        'const text = view.data().toString;\nvoid (typeof text === "number" ? text.toFixed(2) : text.toUpperCase());',
+      missing: [["void later<number | undefined>(⟦view.data().toString⟧);", "undefined", "assign"]],
+    },
+  },
+  {
+    label: "a callable resolver that may be absent named like an Object method",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ toString: () => 41 });\ndeclare const formats: { toString?: () => (value: number) => string };\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(formats)',
+    expected: { toString: "number | ((value: number) => string)" },
+    ops: {
+      usable:
+        'const format = view.data().toString;\nvoid (typeof format === "number" ? format.toFixed(0) : format(7).toUpperCase());',
+      missing: [
+        ["void later<(value: number) => string>(⟦view.data().toString⟧);", "String", "assign"],
+      ],
+    },
+  },
+  {
+    label: "required resolvers named like Object methods over inherited ones",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ toString: (): number => 41, toLocaleString: (): number => 42, valueOf: (): number => 43 });\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ toString: (): string => "text", toLocaleString: (): string => "local", valueOf: (): object => ({}) })',
+    expected: { toString: "string", toLocaleString: "string", valueOf: "object" },
+    ops: {
+      usable:
+        "void view.data().toString.toUpperCase();\nvoid view.data().toLocaleString.toLowerCase();\nconst held: object = view.data().valueOf;",
+      missing: [
+        ["void view.data().toString.⟦toFixed(0)⟧;", "toUpperCase()"],
+        ["void later<number>(⟦view.data().valueOf⟧);", "0", "assign"],
+      ],
+    },
+  },
+  {
+    label: "a resolver below a required override named like an Object method",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ toString: (): number => 41 });\nconst middle = defineRoute("middle", { parent: top }).resolve({ toString: (): string => "text" });\n',
+    declaration: 'extended("child", { parent: middle }).resolve({ other: () => true })',
+    expected: { toString: "string", other: "boolean" },
+    ops: {
+      usable: "void view.data().toString.toUpperCase();",
+      missing: [["void view.data().toString.⟦toFixed(0)⟧;", "toUpperCase()"]],
+    },
+  },
+  {
+    label: "a required callable override named like an Object method",
+    setup: 'const top = defineRoute("top", {}).resolve({ toString: () => 41 });\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ toString: () => (value: number): string => value.toFixed(2) })',
+    expected: { toString: "(value: number) => string" },
+    ops: {
+      usable: "void view.data().toString(7).toUpperCase();",
+      missing: [["void ⟦view.data().toString()⟧;", "view.data().toString(7)", "arity"]],
+    },
+  },
+  {
+    label: "a resolver that may be absent named like an Object method, with no inherited one",
+    setup: "",
+    declaration:
+      'defineRoute("child", {}).resolve({ ...(coin ? { valueOf: (): string => "text" } : {}) })',
+    expected: { valueOf: "string | undefined" },
+    ops: {
+      usable: "void view.data().valueOf?.toUpperCase();",
+      missing: [["void later<string>(⟦view.data().valueOf⟧);", '""', "assign"]],
+    },
+  },
+  {
+    label: "an explicitly optional resolver named toString over an inherited one",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ toString: (): number => 41 });\nconst inferred = { ...(coin ? { toString: (): string => "yes" } : {}) };\nconst optional: { toString?: () => string } = inferred;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(optional)',
+    expected: { toString: "number | string" },
+    ops: {
+      usable:
+        'const text = view.data().toString;\nvoid (typeof text === "number" ? text.toFixed(2) : text.toUpperCase());',
+      missing: [
+        ["void later<string>(⟦view.data().toString⟧);", "String(view.data().toString)", "assign"],
+      ],
+    },
+  },
+  {
+    label: "resolvers that may be absent named like Object members below a dictionary",
+    setup: `${methodTop}declare const partial: Partial<Record<${memberNames}, () => string>>;\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(partial)',
+    expected: eachMember("number | string | undefined"),
+    ops: {
+      usable:
+        'const text = view.data().toString;\nif (typeof text === "number") {\n  void text.toFixed(2);\n}',
+      missing: [
+        [
+          "void later<string | (() => string) | undefined>(⟦view.data().toString⟧);",
+          "undefined",
+          "assign",
+        ],
+        ["void later<string | undefined>(⟦view.data().valueOf⟧);", "undefined", "assign"],
+        ["void later<string | undefined>(⟦view.data().constructor⟧);", "undefined", "assign"],
+      ],
+    },
+  },
+  {
+    label: "a callable resolver that may be absent named like an Object method below a dictionary",
+    setup: methodTop,
+    declaration:
+      'extended("child", { parent: top }).resolve({ ...(coin ? { toString: () => (value: number): string => value.toFixed(2) } : {}) })',
+    expected: { toString: "number | ((value: number) => string) | undefined" },
+    ops: {
+      usable:
+        'const format = view.data().toString;\nif (typeof format === "function") {\n  void format(7).toUpperCase();\n}',
+      missing: [
+        [
+          "void later<((value: number) => string) | undefined>(⟦view.data().toString⟧);",
+          "undefined",
+          "assign",
+        ],
+      ],
+    },
+  },
+  {
+    label: "a dictionary below a resolver that may be absent named like an Object method",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ ...(coin ? { toString: (): number => 41 } : {}) });\nconst texts: Record<string, () => string> = { total: () => "text" };\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(texts)',
+    expected: { toString: "number | string | undefined" },
+    ops: {
+      usable:
+        'const text = view.data().toString;\nif (typeof text === "number") {\n  void text.toFixed(2);\n}',
+      missing: [["void later<string | undefined>(⟦view.data().toString⟧);", "undefined", "assign"]],
+    },
+  },
+  {
+    label: "resolvers that may be absent named like Object members below a matching pattern",
+    setup:
+      'declare const methods: Record<`to${string}`, () => number>;\nconst top = defineRoute("top", {}).resolve(methods);\ndeclare const partial: Partial<Record<"toString" | "total", () => string>>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(partial)',
+    expected: { toString: "number | string | undefined", total: "number | string | undefined" },
+    ops: {
+      usable:
+        'const text = view.data().toString;\nif (typeof text === "number") {\n  void text.toFixed(2);\n}',
+      missing: [
+        [
+          "void later<string | (() => string) | undefined>(⟦view.data().toString⟧);",
+          "undefined",
+          "assign",
+        ],
+      ],
+    },
+  },
+  {
+    label: "a dictionary's entries named like Object methods beside a symbol resolver",
+    setup:
+      'const flagKey: unique symbol = Symbol("flag");\nconst top = defineRoute("top", {}).resolve({ [flagKey]: (): boolean => true });\nconst values: Record<string, () => number> = { total: () => 41 };\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(values)',
+    expected: { total: "number | undefined" },
+    ops: {
+      usable:
+        'const entry = view.data().toString;\nexact<Equal<typeof entry, number | undefined>>();\nconst flag: boolean = view.data()[flagKey];\nexact<Equal<Pick<ReturnType<typeof view.data>, "toString"> extends Record<"toString", unknown> ? true : false, false>>();',
+      missing: [
+        ["⟦view.data().toString = 1⟧;", "void view.data().toString", "readonly"],
+        ["void later<() => string>(⟦view.data().toString⟧);", '() => ""', "assign"],
+      ],
+    },
+  },
+  {
+    label: "a choice whose callback a string enum member supplies",
+    setup: `${named}declare const maps: { id?: never; other: () => boolean } | { [Name.Id]: () => number };\n`,
+    declaration: 'defineRoute("child", {}).resolve(maps)',
+    expected: "{ readonly other: boolean } | { readonly id: number }",
+    ops: enumSupplied,
+  },
+  {
+    label: "a choice whose string enum key a literal alternative supplies",
+    setup: `${named}declare const maps: { [Name.Id]?: never; other: () => boolean } | { id: () => number };\n`,
+    declaration: 'extended("child", {}).resolve(maps)',
+    expected: "{ readonly other: boolean } | { readonly id: number }",
+    ops: enumSupplied,
+  },
+  {
+    label: "an empty resolver map below a typed choice",
+    setup: `${top}${typedChoice}const middle = defineRoute("middle", { parent: top }).resolve(choice);\n`,
+    declaration: 'extended("child", { parent: middle }).resolve({})',
+    expected: `{ readonly score: string } | ${choice}`,
+    ops: scoreOps,
   },
 ];
 

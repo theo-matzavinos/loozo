@@ -13,12 +13,12 @@ import type {
   EffectiveParams,
   EffectiveSearch,
   EffectiveTitle,
+  Entries,
   InvalidParamsHandler,
   KeyIdentity,
   LocalParams,
   MatchingGuard,
   OutletOf,
-  Overlapping,
   ParamsOf,
   Redirect,
   Resolver,
@@ -140,7 +140,8 @@ type ResolverMap<New, Callback> = Record<PropertyKey, Callback | undefined> & {
   [Key in keyof New]: Callback;
 } & Record<Uncallable<New>, Callback>;
 // The keys of any union member that may be absent there and hold only `undefined`, where no
-// member holds anything else: `1` and `"1"` are one key.
+// member holds anything else: `1` and `"1"` are one key, and so are a string enum member and its
+// string.
 type Uncallable<New, Key = MemberKeys<New>> = Key extends PropertyKey
   ? unknown extends Entries<New, Key>
     ? never
@@ -154,8 +155,6 @@ type Uncallable<New, Key = MemberKeys<New>> = Key extends PropertyKey
         : never
       : never
   : never;
-// What any union member holds at Key.
-type Entries<New, Key extends PropertyKey> = New extends unknown ? Overlapping<New, Key> : never;
 // Every union member's own keys: `keyof` a union holds only the keys all its members share.
 type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
 // Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.

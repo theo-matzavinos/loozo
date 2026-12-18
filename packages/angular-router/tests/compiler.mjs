@@ -614,7 +614,7 @@ const calibrations = [
   {
     id: "an index's results kept from the inherited keys it covers",
     file: "loozo-angular-router-_core.d.ts",
-    find: ": Key extends keyof Map ? Map[Key] : Key extends number ?",
+    find: ': Key extends keyof Map ? Key extends Exclude<keyof ObjectConstructor["prototype"], Names<Map>> ? SharedIndex<Map, Key> : Map[Key] : Key extends number ?',
     replace:
       ": Key extends keyof { [Name in keyof Map as {} extends Record<Name, 1> ? never : Name]: never } ? Map[Key] : Key extends number ?",
     catches: [
@@ -733,8 +733,8 @@ const calibrations = [
   {
     id: "an index read without the names it can select",
     file: "loozo-angular-router-_core.d.ts",
-    find: "? SharedIndex<Map, Key> | IndexedNames<Map, Key> :",
-    replace: "? SharedIndex<Map, Key> :",
+    find: " | IndexedNames<Map, Key> :",
+    replace: " :",
     catches: [
       "page data of a required resolver below an index-only map: toFixed(2)",
       "narrowed data of a required resolver below an index-only map: toPrecision(2)",
@@ -880,7 +880,7 @@ const calibrations = [
   {
     id: "a key's callback looked up by its own spelling only",
     file: "loozo-angular-router-_core.d.ts",
-    find: "type Entries<New, Key extends PropertyKey> = New extends unknown ? Overlapping<New, Key> : never;",
+    find: "type Entries<New, Key extends PropertyKey> = New extends unknown ? Key extends keyof New ? New[Key] : Overlapping<DeclaredResolvers<New>, PropertyName<Key>> : never;",
     replace:
       "type Entries<New, Key extends PropertyKey> = New extends unknown ? (Key extends keyof New ? New[Key] : never) : never;",
     catches: [
@@ -921,6 +921,100 @@ const calibrations = [
     catches: [
       "page data of callable results named like Object methods below a dictionary",
       "narrowed data of callable results named like Object methods below a dictionary",
+    ],
+  },
+  {
+    id: "Object-method entries writable",
+    file: "loozo-angular-router-_generated.d.ts",
+    find: "{ readonly [Key in ApparentEntries<Data>]?: IndexValue<Data, Key>; }",
+    replace: "{ [Key in ApparentEntries<Data>]?: IndexValue<Data, Key>; }",
+    catches: [
+      "page data of a dictionary's entries named like Object methods beside a symbol resolver: view.data().toString = 1",
+      "narrowed data of a dictionary's entries named like Object methods beside a symbol resolver: view.data().toString = 1",
+    ],
+  },
+  {
+    id: "Object-method entries always present",
+    file: "loozo-angular-router-_generated.d.ts",
+    find: "{ readonly [Key in ApparentEntries<Data>]?: IndexValue<Data, Key>; }",
+    replace: "{ readonly [Key in ApparentEntries<Data>]: IndexValue<Data, Key>; }",
+    catches: [
+      "page data of a dictionary's entries named like Object methods beside a symbol resolver",
+      "narrowed data of a dictionary's entries named like Object methods beside a symbol resolver",
+    ],
+  },
+  {
+    id: "Object-method entries read from every key",
+    file: "loozo-angular-router-_generated.d.ts",
+    find: "type IndexValue<Map, Key, Index = keyof Map> = Index extends keyof Map ? Key extends Index ? Map[Index] : never : never;",
+    replace:
+      "type IndexValue<Map, Key, Index = keyof Map> = Index extends keyof Map ? Map[Index] : never;",
+    catches: [
+      "page data of a dictionary's entries named like Object methods beside a symbol resolver",
+      "narrowed data of a dictionary's entries named like Object methods beside a symbol resolver",
+    ],
+  },
+  // A key is required when the map always has it, whatever its name: the old test compared `{}`'s
+  // own `toString` and `valueOf` with the resolver.
+  {
+    id: "requiredness told by comparing with an empty object",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "type RequiredKeys<Map> = keyof { [Key in keyof Map as {} extends Record<Key, 1> ? never : Map extends Record<Key, unknown> ? Key : never]: never; };",
+    replace:
+      "type RequiredKeys<Map> = keyof { [Key in keyof Map as {} extends Pick<Map, Key> ? never : Key]: never; };",
+    catches: [
+      "page data of resolvers that may be absent named like Object members over inherited ones",
+      "narrowed data of resolvers that may be absent named like Object members over inherited ones: view.data().valueOf",
+      "page data of a spread resolver that may be absent named like an Object method",
+      "narrowed data of a callable resolver that may be absent named like an Object method",
+      "page data of required resolvers named like Object methods over inherited ones",
+      "narrowed data of a resolver below a required override named like an Object method",
+    ],
+  },
+  {
+    id: "Object's member read in place of an index entry",
+    file: "loozo-angular-router-_core.d.ts",
+    find: '? Key extends Exclude<keyof ObjectConstructor["prototype"], Names<Map>> ? SharedIndex<Map, Key> : Map[Key] :',
+    replace: "? Map[Key] :",
+    catches: [
+      "page data of resolvers that may be absent named like Object members below a dictionary",
+      "narrowed data of a callable resolver that may be absent named like an Object method below a dictionary",
+      "page data of resolvers that may be absent named like Object members below a matching pattern",
+    ],
+  },
+  {
+    id: "a narrower pattern left out of a read through a string index",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "? SharedIndex<Map, Key> | SharedIndex<Map, Key, NarrowerKeys<Map>> | IndexedNames<Map, Key> :",
+    replace: "? SharedIndex<Map, Key> | IndexedNames<Map, Key> :",
+    catches: [
+      "page data of a string index and a narrower pattern in one map",
+      "narrowed data of a narrower pattern and a string index in one map: toFixed(2)",
+      "page data of a string index and a pattern of Object method names in one map",
+    ],
+  },
+  {
+    id: "a key's callback looked up by its raw spelling",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "type Entries<New, Key extends PropertyKey> = New extends unknown ? Key extends keyof New ? New[Key] : Overlapping<DeclaredResolvers<New>, PropertyName<Key>> : never;",
+    replace:
+      "type Entries<New, Key extends PropertyKey> = New extends unknown ? Overlapping<New, Key> : never;",
+    catches: [
+      "an undefined key an enum alternative supplies by defineRoute",
+      "a never key an enum alternative supplies by extended",
+      "a never key another enum of the same string supplies by defineRoute",
+      "page data of a choice whose callback a string enum member supplies",
+      "narrowed data of a choice whose callback a string enum member supplies",
+    ],
+  },
+  {
+    id: "an empty resolver map dropping the inherited data",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "type Overlay<Inherited, Own> = keyof Own extends never ? Inherited :",
+    replace: "type Overlay<Inherited, Own> = keyof Own extends never ? {} :",
+    catches: [
+      "page data of an empty resolver map below a typed choice",
+      "narrowed data of an empty resolver map below a typed choice",
     ],
   },
   {

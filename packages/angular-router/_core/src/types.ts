@@ -158,8 +158,9 @@ export type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved
  * value it covers, which stays as required as it was. A name known only through an index may be
  * missing, so it reads as `undefined` too, and a read through an index gives every result its key
  * could select, inherited or local, the same map's names included. Keys are JavaScript property
- * keys: a string enum member is its string, and `1` is `"1"`. Each alternative of a union of
- * resolver maps is laid over the parent's data on its own.
+ * keys: a string enum member is its string, and `1` is `"1"`; a name every object has, such as
+ * `toString`, follows the same rules. Each alternative of a union of resolver maps is laid over
+ * the parent's data on its own.
  */
 export type EffectiveData<Resolvers, Parent> = Resolvers extends unknown
   ? Overlay<
@@ -179,49 +180,71 @@ type DeclaredResolvers<Resolvers> = {
   ]: Resolvers[Key];
 };
 type PropertyName<Key> = Key extends string ? `${Key}` : Key;
+/**
+ * What any alternative of a union of resolver maps holds at Key: its own key's value, else what
+ * its declared resolvers hold under Key's property name, so a string enum member and its string,
+ * or `1` and `"1"`, find each other's callback.
+ *
+ * @internal
+ */
+export type Entries<New, Key extends PropertyKey> = New extends unknown
+  ? Key extends keyof New
+    ? New[Key]
+    : Overlapping<DeclaredResolvers<New>, PropertyName<Key>>
+  : never;
 // Each inherited key stays unless a required local key replaces it, and adds every local result
 // that may sit at its name. A local key that isn't required adds the inherited results that may
 // sit at its name, unless an inherited name lays it over that one. A local index also adds the
 // results of the local names and indexes it can select, and a name known only through an index
 // may be missing, so it reads as `undefined` too.
-type Overlay<Inherited, Own> = Inherited extends unknown
-  ? {
-      readonly [
-        Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>>
-          ? never
-          : Key
-      ]: Inherited[Key] | Resolved<Overlapping<Own, Key>>;
-    } & {
-      readonly [
-        Key in keyof Own as Key extends RequiredKeys<Own>
-          ? Key
-          : KeyIdentity<Key> extends KeyIdentity<Names<Inherited>>
+// A route that contributes no resolver keys leaves the whole inherited type intact.
+type Overlay<Inherited, Own> = keyof Own extends never
+  ? Inherited
+  : Inherited extends unknown
+    ? {
+        readonly [
+          Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>>
             ? never
             : Key
-      ]:
-        | Resolved<Own[Key]>
-        | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>)
-        | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never);
-    }
-  : never;
+        ]: Inherited[Key] | Resolved<Overlapping<Own, Key>>;
+      } & {
+        readonly [
+          Key in keyof Own as Key extends RequiredKeys<Own>
+            ? Key
+            : KeyIdentity<Key> extends KeyIdentity<Names<Inherited>>
+              ? never
+              : Key
+        ]:
+          | Resolved<Own[Key]>
+          | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>)
+          | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never);
+      }
+    : never;
+// The names a map always has, without its index signatures. `{} extends Pick<Map, Key>` would
+// compare `{}`'s own `toString` or `valueOf` with the resolver instead of asking whether it's there.
 type RequiredKeys<Map> = keyof {
-  [Key in keyof Map as {} extends Pick<Map, Key> ? never : Key]: never;
+  [
+    Key in keyof Map as {} extends Record<Key, 1>
+      ? never
+      : Map extends Record<Key, unknown>
+        ? Key
+        : never
+  ]: never;
 };
 // A map's keys without its index signatures.
 type Names<Map> = keyof { [Key in keyof Map as {} extends Record<Key, 1> ? never : Key]: never };
-/**
- * The values Map may hold at Key. A name reads its own property or the index that covers it, an
- * index every index and name it can select. Names are JavaScript property keys: `1` and `"1"` are
- * one name, `"Infinity"`, `"-Infinity"` and `"NaN"` are numbers' names, and `"01"` and `"1.0"`
- * aren't numbers.
- *
- * @internal
- */
-export type Overlapping<Map, Key extends PropertyKey> =
+// The values Map may hold at Key. A name reads its own property or the index that covers it; a
+// name every object has, such as `toString`, that Map doesn't declare reads the index, not
+// `Object`'s member. An index reads every index and name it can select, a narrower pattern
+// beside a string index included. Names are JavaScript property keys: `1` and `"1"` are one name,
+// `"Infinity"`, `"-Infinity"` and `"NaN"` are numbers' names, and `"01"` and `"1.0"` aren't numbers.
+type Overlapping<Map, Key extends PropertyKey> =
   {} extends Record<Key, 1>
-    ? SharedIndex<Map, Key> | IndexedNames<Map, Key>
+    ? SharedIndex<Map, Key> | SharedIndex<Map, Key, NarrowerKeys<Map>> | IndexedNames<Map, Key>
     : Key extends keyof Map
-      ? Map[Key]
+      ? Key extends Exclude<keyof ObjectConstructor["prototype"], Names<Map>>
+        ? SharedIndex<Map, Key>
+        : Map[Key]
       : Key extends number
         ? `${Key}` extends keyof Map
           ? Map[`${Key}`]
@@ -239,6 +262,10 @@ export type Overlapping<Map, Key extends PropertyKey> =
             : never;
 // Names of numbers that `${infer Value extends number}` infers no number from.
 type NonFinite = "Infinity" | "-Infinity" | "NaN";
+// Map's keys without a string index: `keyof` lets a string index absorb narrower patterns.
+type NarrowerKeys<Map> = keyof {
+  [Index in keyof Map as string extends Index ? never : Index]: never;
+};
 // For an index Key: the values of Map's indexes that can share a name with it, partly
 // overlapping patterns included.
 type SharedIndex<Map, Key, Other = keyof Map> = Other extends keyof Map
