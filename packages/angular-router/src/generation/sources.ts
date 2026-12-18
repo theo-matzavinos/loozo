@@ -794,11 +794,13 @@ export async function discover(
   }
 
   // With any of these options, TypeScript checks every source it would emit against rootDir, which
-  // otherwise defaults to the config's own directory: a tsconfig in config/ would reject the
-  // sources in src/ that Angular builds. Generation's programs check against the workspace root
-  // instead. A rootDir the config or one it extends sets still decides, and without these options
-  // TypeScript checks no root, so generation adds none: a route may import a source from outside
-  // the workspace. The options count when truthy, as TypeScript reads them.
+  // otherwise defaults to the config's own directory: a tsconfig in config/ would reject the routes
+  // in src/ and the files generation writes for them. When the scan or output directory lies
+  // outside the config's directory, generation's programs use the workspace root instead. When
+  // both lie inside, the config's directory stays the root, since TypeScript also maps a package's
+  // output paths back to sources below it. A rootDir the config or one it extends sets still
+  // decides, and without these options TypeScript checks no root, so generation adds none. The
+  // options count when truthy, as TypeScript reads them.
   const { outDir, sourceRoot, mapRoot, declarationDir, outFile, noEmit, composite, declaration } =
     parsed.options;
   const emitsDeclarations = declaration || composite;
@@ -808,8 +810,10 @@ export async function discover(
     mapRoot ||
     (emitsDeclarations && declarationDir) ||
     (!noEmit && !composite && outFile);
+  const scanOrOutputOutsideConfig =
+    !contains(configDirectory, root) || !contains(configDirectory, output);
 
-  if (checksRoot) {
+  if (checksRoot && scanOrOutputOutsideConfig) {
     parsed.options.rootDir ??= access.canonical;
   }
 

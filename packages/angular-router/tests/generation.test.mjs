@@ -1104,9 +1104,10 @@ test("a tsconfig in config/ checks sources against the workspace root unless a c
   }
 });
 
-// Generation supplies the workspace root exactly when the pinned compiler, given the parsed config
-// as it is, checks a source outside the config's directory against a root (TS6059). Without such
-// a check it leaves rootDir unset, so a route can still import a source from outside the workspace.
+// With the scan directory outside the config's directory, generation supplies the workspace root
+// exactly when the pinned compiler, given the parsed config as it is, checks a source outside the
+// config's directory against a root (TS6059). Without such a check it leaves rootDir unset, so a
+// route can still import a source from outside the workspace.
 test("generation defaults rootDir to the workspace root exactly when TypeScript checks a root", async (t) => {
   const settings = {
     "no emit options": {},
@@ -1210,6 +1211,269 @@ test("generation defaults rootDir to the workspace root exactly when TypeScript 
     "outFile",
     "explicit rootDir with outDir",
   ]);
+});
+
+// The default is the workspace root as the file system spells it, not the tsconfig's parent nor the
+// path the workspace was reached through: the tsconfig sits two directories down, and generation
+// runs through a link to the workspace from outside it.
+test("a tsconfig in config/ts/ reached through a workspace link checks sources against the real workspace root", async () => {
+  const options = {
+    tsconfig: "config/ts/tsconfig.app.json",
+    scanDirectories: ["../../src/routes"],
+    outDirectory: "generated",
+  };
+  const project = await filesystemProject(options);
+  const appConfig = JSON.stringify({
+    extends: "../../tsconfig.json",
+    include: ["../../src/**/*.ts"],
+  });
+
+  await editTsconfig(project, "tsconfig.json", (config) => {
+    config.compilerOptions.outDir = "out-tsc";
+  });
+  await project.write("config/ts/tsconfig.app.json", appConfig);
+  await project.write(
+    "src/routes/docs/route.ts",
+    `${project.header}\nexport default defineRoute("docs", {});\n`,
+  );
+  await project.page("docs");
+
+  const link = resolve(await fixture(), "workspace");
+  const canonical = await realpath(project.root);
+
+  await symlink(project.root, link, "dir");
+  assert.notEqual(link, canonical);
+
+  await generate(link, options, () => false);
+  assert.match(await project.routes(), /path: "docs"/);
+  await generate(link, { ...options, check: true }, () => false);
+
+  const sources = await discover(
+    link,
+    options.tsconfig,
+    options.scanDirectories,
+    options.outDirectory,
+  );
+
+  assert.equal(sources.parsed.options.rootDir, canonical);
+  assert.equal(await project.read("config/ts/tsconfig.app.json"), appConfig);
+});
+
+// TypeScript's default rootDir, the tsconfig's directory, also maps a package's output paths back
+// to sources below it. Generation keeps that default while the scan and output directories both
+// lie inside the tsconfig's directory, and supplies the workspace root only when one lies outside.
+test("a tsconfig keeps its own directory as the root unless the scan or output directory lies outside it", async (t) => {
+  const shop = {
+    tsconfig: "projects/shop/tsconfig.json",
+    scanDirectories: ["src/routes"],
+    outDirectory: "projects/shop/generated",
+  };
+  const page = `import { Component } from "@angular/core";\n\n@Component({ template: "docs" })\nexport default class Page {}\n`;
+  const header = 'import { defineRoute } from "@loozo/angular-router";\n';
+
+  // An app under projects/shop with its own tsconfig and an outDir. `routes` is where its routes
+  // sit, relative to the workspace, and `route` the docs route's source.
+  async function nested({ options = shop, rootDir, include = ["src/**/*.ts"], routes, route }) {
+    const project = await filesystemProject(options);
+
+    await project.write(
+      "projects/shop/tsconfig.json",
+      JSON.stringify({
+        extends: "../../tsconfig.json",
+        compilerOptions: { outDir: "out-tsc", ...(rootDir === undefined ? {} : { rootDir }) },
+        include,
+      }),
+    );
+    await project.write(`${routes}/docs/route.ts`, route);
+    await project.write(`${routes}/docs/page.ts`, page);
+
+    return { workspace: project.root, options, write: project.write };
+  }
+
+  // The app's own package maps `#helper` and its `./helper` export to the output path of
+  // projects/shop/src/helper.ts; nothing exists at the workspace's src/helper.ts.
+  async function packageImports(rootDir) {
+    const layout = await nested({
+      rootDir,
+      routes: "projects/shop/src/routes",
+      route: `${header}import { helper } from "#helper";\nimport { helper as own } from "shop/helper";\n\nconst label = own;\nexport default defineRoute("docs", {}).title(helper);\n`,
+    });
+
+    await layout.write(
+      "projects/shop/package.json",
+      JSON.stringify({
+        name: "shop",
+        type: "module",
+        imports: { "#helper": "./out-tsc/src/helper.js" },
+        exports: { "./helper": "./out-tsc/src/helper.js" },
+      }),
+    );
+    await layout.write("projects/shop/src/helper.ts", 'export const helper = "Docs";\n');
+
+    return layout;
+  }
+
+  // Only the route imports a source in the workspace's shared/, outside the app's directory.
+  const sharedRoute = `${header}import { filters } from "../../../../../shared/filters";\n\nexport default defineRoute("docs", {}).title(filters);\n`;
+
+  async function sharedImport(rootDir) {
+    const layout = await nested({
+      rootDir,
+      routes: "projects/shop/src/routes",
+      route: sharedRoute,
+    });
+
+    await layout.write("shared/filters.ts", 'export const filters = "Filters";\n');
+
+    return layout;
+  }
+
+  // A hand-written tsconfig in mono/, above the workspace mono/apps/shop; only the route imports
+  // mono/libs/shared/filters.ts, so TypeScript reports a root failure on a file generation reads.
+  async function configAbove(rootDir) {
+    const mono = await fixture();
+    const workspace = resolve(mono, "apps/shop");
+    const packageDirectory = resolve(import.meta.dirname, "..");
+    const write = async (path, bytes) => {
+      await mkdir(dirname(resolve(mono, path)), { recursive: true });
+      await writeFile(resolve(mono, path), bytes);
+    };
+
+    await mkdir(resolve(workspace, "node_modules/@loozo"), { recursive: true });
+    await symlink(
+      packageDirectory,
+      resolve(workspace, "node_modules/@loozo/angular-router"),
+      "dir",
+    );
+    await symlink(
+      resolve(packageDirectory, "node_modules/@angular"),
+      resolve(workspace, "node_modules/@angular"),
+      "dir",
+    );
+    await write(
+      "tsconfig.routes.json",
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          strict: true,
+          skipLibCheck: true,
+          experimentalDecorators: true,
+          lib: ["ES2022", "DOM"],
+          types: [],
+          outDir: "out-tsc",
+          ...(rootDir === undefined ? {} : { rootDir }),
+        },
+        include: ["apps/shop/src/**/*.ts"],
+      }),
+    );
+    await write("libs/shared/filters.ts", 'export const filters = "Filters";\n');
+    await write(
+      "apps/shop/src/routes/docs/route.ts",
+      `${header}import { filters } from "../../../../../libs/shared/filters";\n\nexport default defineRoute("docs", {}).title(filters);\n`,
+    );
+    await write("apps/shop/src/routes/docs/page.ts", page);
+
+    return {
+      workspace,
+      options: {
+        tsconfig: "../../tsconfig.routes.json",
+        scanDirectories: ["apps/shop/src/routes"],
+        outDirectory: "generated",
+      },
+    };
+  }
+
+  // `rootDir` is generation's effective option: undefined where TypeScript's own default stays,
+  // the canonical workspace root where generation supplies it, and otherwise the configured root,
+  // relative to the workspace.
+  const layouts = {
+    "an app's package imports and self-reference, both inside the tsconfig's directory": {
+      layout: () => packageImports(),
+      rootDir: undefined,
+    },
+    "an app's package imports with rootDir . set": {
+      layout: () => packageImports("."),
+      rootDir: "projects/shop",
+    },
+    "a scan directory outside the tsconfig's directory": {
+      layout: () =>
+        nested({
+          options: { ...shop, scanDirectories: ["../../src/routes"] },
+          include: ["../../src/**/*.ts"],
+          routes: "src/routes",
+          route: `${header}\nexport default defineRoute("docs", {});\n`,
+        }),
+      rootDir: "",
+    },
+    "an output directory outside the tsconfig's directory": {
+      layout: () =>
+        nested({
+          options: { ...shop, outDirectory: "generated" },
+          routes: "projects/shop/src/routes",
+          route: `${header}\nexport default defineRoute("docs", {});\n`,
+        }),
+      rootDir: "",
+    },
+    "a tsconfig above the workspace whose route imports a source beside it": {
+      layout: () => configAbove(),
+      rootDir: undefined,
+    },
+    "a tsconfig above the workspace with rootDir . set": {
+      layout: () => configAbove("."),
+      rootDir: "../..",
+    },
+    "only an imported source outside the tsconfig's directory": {
+      layout: () => sharedImport(),
+      fails: /TS6059/,
+    },
+    "an imported source outside with rootDir ../.. set": {
+      layout: () => sharedImport("../.."),
+      rootDir: "",
+    },
+  };
+
+  for (const [name, { layout, rootDir, fails }] of Object.entries(layouts)) {
+    await t.test(name, async () => {
+      const { workspace, options } = await layout();
+      const routes = resolve(workspace, options.outDirectory, "routes.generated.ts");
+
+      if (fails) {
+        await assert.rejects(
+          generate(workspace, options, () => false),
+          fails,
+        );
+        await assert.rejects(
+          generate(workspace, { ...options, check: true }, () => false),
+          fails,
+        );
+        await assert.rejects(stat(routes), { code: "ENOENT" });
+
+        return;
+      }
+
+      await generate(workspace, options, () => false);
+      assert.match(await readFile(routes, "utf8"), /path: "docs"/);
+      await generate(workspace, { ...options, check: true }, () => false);
+
+      const sources = await discover(
+        workspace,
+        options.tsconfig,
+        options.scanDirectories,
+        options.outDirectory,
+      );
+      const actual = sources.parsed.options.rootDir;
+
+      if (rootDir === undefined) {
+        assert.equal(actual, undefined);
+      } else if (rootDir === "") {
+        assert.equal(actual, await realpath(workspace));
+      } else {
+        assert.equal(await realpath(actual), await realpath(resolve(workspace, rootDir)));
+      }
+    });
+  }
 });
 
 test("output checked out with CRLF line endings stays owned and current", async () => {
