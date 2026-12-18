@@ -1260,9 +1260,10 @@ test("a tsconfig in config/ts/ reached through a workspace link checks sources a
 });
 
 // TypeScript's default rootDir, the tsconfig's directory, also maps a package's output paths back
-// to sources below it. Generation keeps that default while the scan and output directories both
-// lie inside the tsconfig's directory, and supplies the workspace root only when one lies outside.
-test("a tsconfig keeps its own directory as the root unless the scan or output directory lies outside it", async (t) => {
+// to sources below it. The router keeps that default while its scan directory lies inside the
+// tsconfig's directory, wherever its output goes, and supplies the workspace root only when the
+// scan directory lies outside.
+test("a tsconfig keeps its own directory as the root unless the scan directory lies outside it", async (t) => {
   const shop = {
     tsconfig: "projects/shop/tsconfig.json",
     scanDirectories: ["src/routes"],
@@ -1292,9 +1293,10 @@ test("a tsconfig keeps its own directory as the root unless the scan or output d
 
   // The app's own package maps `#helper` and its `./helper` export to the output path of
   // projects/shop/src/helper.ts; nothing exists at the workspace's src/helper.ts.
-  async function packageImports(rootDir) {
+  async function packageImports(rootDir, options = shop) {
     const layout = await nested({
       rootDir,
+      options,
       routes: "projects/shop/src/routes",
       route: `${header}import { helper } from "#helper";\nimport { helper as own } from "shop/helper";\n\nconst label = own;\nexport default defineRoute("docs", {}).title(helper);\n`,
     });
@@ -1330,8 +1332,9 @@ test("a tsconfig keeps its own directory as the root unless the scan or output d
 
   // A hand-written tsconfig in mono/, above the workspace mono/apps/shop; only the route imports
   // mono/libs/shared/filters.ts, so TypeScript reports a root failure on a file generation reads.
-  async function configAbove(rootDir) {
-    const mono = await fixture();
+  // `outDirectory` is relative to the workspace; ../../../out lies beside mono/, in the fixture.
+  async function configAbove(rootDir, outDirectory = "generated") {
+    const mono = resolve(await fixture(), "mono");
     const workspace = resolve(mono, "apps/shop");
     const packageDirectory = resolve(import.meta.dirname, "..");
     const write = async (path, bytes) => {
@@ -1380,9 +1383,56 @@ test("a tsconfig keeps its own directory as the root unless the scan or output d
       options: {
         tsconfig: "../../tsconfig.routes.json",
         scanDirectories: ["apps/shop/src/routes"],
-        outDirectory: "generated",
+        outDirectory,
       },
     };
+  }
+
+  async function tableImport(rootDir) {
+    return nested({
+      rootDir,
+      options: { ...shop, outDirectory: "generated" },
+      routes: "projects/shop/src/routes",
+      route: `${header}import type { RouteTypes } from "../../../../../generated/routes.generated.js";\n\nconst known: keyof RouteTypes | undefined = undefined;\n\nexport default defineRoute("docs", {}).title(String(known));\n`,
+    });
+  }
+
+  // The app's routes directory holds its own tsconfig, with the output beside it. Its package maps
+  // `#helper` and `./helper` to the output path of projects/shop/routes/lib/helper.ts.
+  async function routesConfig() {
+    const options = {
+      tsconfig: "projects/shop/routes/tsconfig.json",
+      scanDirectories: ["."],
+      outDirectory: "projects/shop/generated",
+    };
+    const project = await filesystemProject(options);
+
+    await project.write(
+      "projects/shop/routes/tsconfig.json",
+      JSON.stringify({
+        extends: "../../../tsconfig.json",
+        compilerOptions: { outDir: "out-tsc" },
+        include: ["**/*.ts"],
+        exclude: ["out-tsc"],
+      }),
+    );
+    await project.write(
+      "projects/shop/routes/package.json",
+      JSON.stringify({
+        name: "shop",
+        type: "module",
+        imports: { "#helper": "./out-tsc/lib/helper.js" },
+        exports: { "./helper": "./out-tsc/lib/helper.js" },
+      }),
+    );
+    await project.write("projects/shop/routes/lib/helper.ts", 'export const helper = "Docs";\n');
+    await project.write(
+      "projects/shop/routes/docs/route.ts",
+      `${header}import { helper } from "#helper";\nimport { helper as own } from "shop/helper";\n\nconst label = own;\nexport default defineRoute("docs", {}).title(helper);\n`,
+    );
+    await project.write("projects/shop/routes/docs/page.ts", page);
+
+    return { workspace: project.root, options };
   }
 
   // `rootDir` is generation's effective option: undefined where TypeScript's own default stays,
@@ -1391,6 +1441,19 @@ test("a tsconfig keeps its own directory as the root unless the scan or output d
   const layouts = {
     "an app's package imports and self-reference, both inside the tsconfig's directory": {
       layout: () => packageImports(),
+      rootDir: undefined,
+    },
+    "a workspace link and an absolute scan path identify the same project": {
+      layout: async () => {
+        const { workspace, options } = await packageImports();
+        const link = resolve(await fixture(), "workspace");
+        const canonical = await realpath(workspace);
+        const scan = resolve(canonical, "projects/shop/src/routes");
+
+        await symlink(workspace, link, "dir");
+
+        return { workspace: link, options: { ...options, scanDirectories: [scan] } };
+      },
       rootDir: undefined,
     },
     "an app's package imports with rootDir . set": {
@@ -1407,13 +1470,55 @@ test("a tsconfig keeps its own directory as the root unless the scan or output d
         }),
       rootDir: "",
     },
-    "an output directory outside the tsconfig's directory": {
-      layout: () =>
-        nested({
-          options: { ...shop, outDirectory: "generated" },
-          routes: "projects/shop/src/routes",
-          route: `${header}\nexport default defineRoute("docs", {});\n`,
-        }),
+    "an app's package imports and self-reference with only the output outside": {
+      layout: () => packageImports(undefined, { ...shop, outDirectory: "generated" }),
+      rootDir: undefined,
+    },
+    "the same with rootDir . set": {
+      layout: () => packageImports(".", { ...shop, outDirectory: "generated" }),
+      rootDir: "projects/shop",
+    },
+    // The route is the first file to import the generated table, which lies outside the root.
+    "a route that first imports a type from the outside output": {
+      layout: () => tableImport(),
+      fails: /TS6059/,
+    },
+    "a route that first imports a type from the outside output with rootDir ../.. set": {
+      layout: () => tableImport("../.."),
+      // TypeScript spells configured paths with forward slashes even on Windows.
+      rootDir: ".",
+    },
+    "a scan directory that is the tsconfig's own directory, with the output beside it": {
+      layout: () => routesConfig(),
+      rootDir: undefined,
+    },
+    "a tsconfig beside the workspace checks the routes against the workspace root": {
+      layout: async () => {
+        const project = await filesystemProject();
+        const config = await fixture();
+        const workspace = relative(config, project.root).split(sep).join("/");
+        const tsconfig = resolve(config, "tsconfig.json");
+        const scan = `${workspace}/src/routes`;
+
+        await writeFile(
+          tsconfig,
+          JSON.stringify({
+            extends: `${workspace}/tsconfig.json`,
+            compilerOptions: { outDir: "out-tsc" },
+            include: [`${workspace}/src/**/*.ts`],
+          }),
+        );
+        await project.write(
+          "src/routes/docs/route.ts",
+          `${header}\nexport default defineRoute("docs", {});\n`,
+        );
+        await project.page("docs");
+
+        return {
+          workspace: project.root,
+          options: { tsconfig, scanDirectories: [scan], outDirectory: "generated" },
+        };
+      },
       rootDir: "",
     },
     "a tsconfig above the workspace whose route imports a source beside it": {
@@ -1424,13 +1529,18 @@ test("a tsconfig keeps its own directory as the root unless the scan or output d
       layout: () => configAbove("."),
       rootDir: "../..",
     },
+    "a tsconfig above the workspace with the output outside it too": {
+      layout: () => configAbove(undefined, "../../../out"),
+      rootDir: undefined,
+    },
     "only an imported source outside the tsconfig's directory": {
       layout: () => sharedImport(),
       fails: /TS6059/,
     },
     "an imported source outside with rootDir ../.. set": {
       layout: () => sharedImport("../.."),
-      rootDir: "",
+      // TypeScript spells configured paths with forward slashes even on Windows.
+      rootDir: ".",
     },
   };
 
