@@ -1005,6 +1005,213 @@ test("a warm session pass matches a cold pass after each kind of change", async 
   }
 });
 
+// With an outDir, TypeScript 6 checks each source it would emit against rootDir, which otherwise
+// defaults to the tsconfig's own directory. An app that keeps its tsconfig in config/ while its
+// sources sit in src/ builds with Angular, so generation defaults rootDir to the workspace root
+// instead; a rootDir the tsconfig or a config it extends sets still decides.
+test("a tsconfig in config/ checks sources against the workspace root unless a config sets rootDir", async (t) => {
+  const settings = {
+    omitted: {},
+    explicit: { app: { rootDir: ".." } },
+    inherited: { base: { rootDir: "." } },
+    "narrower than the sources": { app: { rootDir: "." }, narrow: true },
+  };
+
+  for (const [name, { app = {}, base = {}, narrow = false }] of Object.entries(settings)) {
+    await t.test(`rootDir ${name}`, async () => {
+      const options = {
+        tsconfig: "config/tsconfig.app.json",
+        scanDirectories: ["../src/routes"],
+        outDirectory: "generated",
+      };
+      const project = await filesystemProject(options);
+      const appConfig = JSON.stringify({
+        extends: "../tsconfig.json",
+        compilerOptions: app,
+        include: ["../src/**/*.ts", "../tools/**/*.ts"],
+      });
+
+      await editTsconfig(project, "tsconfig.json", (config) => {
+        Object.assign(config.compilerOptions, { outDir: "out-tsc" }, base);
+      });
+      await project.write("config/tsconfig.app.json", appConfig);
+      // A file the tsconfig includes outside both config/ and the scan directory, and one it
+      // doesn't include, which stays out of generation's program.
+      await project.write(
+        "tools/format.ts",
+        "export const format = (text: string) => text.trim();\n",
+      );
+      await project.write("scripts/excluded.ts", 'export const wrong: number = "excluded";\n');
+      await project.write(
+        "src/routes/docs/route.ts",
+        `${project.header}\nexport default defineRoute("docs", {});\n`,
+      );
+      await project.page("docs");
+
+      const routes = resolve(project.root, "generated/routes.generated.ts");
+      // Generation's copies of the declaration join the program it reads next.
+      const admittedFiles = [
+        "src/routes/docs/page.ts",
+        "src/routes/docs/route.ts",
+        "tools/format.ts",
+      ];
+      let rootDir = project.root;
+
+      if (narrow) {
+        await assert.rejects(project.generate(), /TS6059/);
+        await assert.rejects(project.generate({ check: true }), /TS6059/);
+        assert.equal(await project.exists("generated/routes.generated.ts"), false);
+        rootDir = resolve(project.root, "config");
+      } else {
+        await project.generate();
+        assert.match(await project.routes(), /path: "docs"/);
+        await project.generate({ check: true });
+
+        // Warm passes on one session write nothing more.
+        const { mtimeNs } = await stat(routes, { bigint: true });
+        const state = {
+          discovery: new CompilerState(),
+          overlay: new CompilerState(),
+          anchor: new AnchorState(),
+        };
+
+        await generate(project.root, options, () => false, state);
+        await generate(project.root, options, () => false, state);
+        await generate(project.root, { ...options, check: true }, () => false, state);
+        assert.equal((await stat(routes, { bigint: true })).mtimeNs, mtimeNs);
+        admittedFiles.push(
+          "src/routes/docs/destination.generated.ts",
+          "src/routes/docs/route.generated.ts",
+        );
+      }
+
+      // The fallback is generation's own effective option: the files the tsconfig admits and
+      // the tsconfig itself stay as they were.
+      const sources = await discover(
+        project.root,
+        options.tsconfig,
+        options.scanDirectories,
+        options.outDirectory,
+      );
+      const admitted = sources.parsed.fileNames.map((file) =>
+        relative(project.root, file).split(sep).join("/"),
+      );
+
+      assert.deepEqual(admitted.sort(), admittedFiles.sort());
+      assert.equal(await realpath(sources.parsed.options.rootDir), await realpath(rootDir));
+      assert.equal(await project.read("config/tsconfig.app.json"), appConfig);
+    });
+  }
+});
+
+// Generation supplies the workspace root exactly when the pinned compiler, given the parsed config
+// as it is, checks a source outside the config's directory against a root (TS6059). Without such
+// a check it leaves rootDir unset, so a route can still import a source from outside the workspace.
+test("generation defaults rootDir to the workspace root exactly when TypeScript checks a root", async (t) => {
+  const settings = {
+    "no emit options": {},
+    outDir: { outDir: "../out-tsc" },
+    "empty outDir": { outDir: "" },
+    "noEmit with outDir": { noEmit: true, outDir: "../out-tsc" },
+    sourceRoot: { sourceMap: true, sourceRoot: "../source" },
+    "empty sourceRoot": { sourceMap: true, sourceRoot: "" },
+    mapRoot: { sourceMap: true, mapRoot: "../maps" },
+    "declaration with declarationDir": { declaration: true, declarationDir: "../types" },
+    "composite with declarationDir": { composite: true, declarationDir: "../types" },
+    "declarationDir without declarations": { declarationDir: "../types" },
+    "declaration alone": { declaration: true },
+    "composite alone": { composite: true },
+    outFile: { outFile: "../out.js", module: "System", ignoreDeprecations: "6.0" },
+    "noEmit with outFile": {
+      noEmit: true,
+      outFile: "../out.js",
+      module: "System",
+      ignoreDeprecations: "6.0",
+    },
+    "composite with outFile": {
+      composite: true,
+      outFile: "../out.js",
+      module: "System",
+      ignoreDeprecations: "6.0",
+    },
+    "explicit rootDir with outDir": { outDir: "../out-tsc", rootDir: "." },
+  };
+  // The settings the compiler checked a root for, so a compiler that checked none can't pass.
+  const checked = [];
+
+  for (const [name, compilerOptions] of Object.entries(settings)) {
+    await t.test(name, async () => {
+      const root = await fixture();
+      const config = resolve(root, "config/tsconfig.json");
+
+      await mkdir(resolve(root, "src/routes"), { recursive: true });
+      await mkdir(resolve(root, "config"));
+      await writeFile(resolve(root, "src/inside.ts"), "export const inside = 1;\n");
+      await writeFile(
+        config,
+        JSON.stringify({
+          compilerOptions: { target: "ES2022", module: "ESNext", types: [], ...compilerOptions },
+          include: ["../src/**/*.ts"],
+        }),
+      );
+
+      // The compiler's own answer, from the config as it parses.
+      const parsed = ts.getParsedCommandLineOfConfigFile(
+        config,
+        {},
+        {
+          ...ts.sys,
+          onUnRecoverableConfigFileDiagnostic: () => {},
+        },
+      );
+      const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options });
+      const diagnostics = [
+        ...program.getOptionsDiagnostics(),
+        ...program.getGlobalDiagnostics(),
+        ...program.getSemanticDiagnostics(),
+      ];
+      const checksRoot = diagnostics.some((diagnostic) => diagnostic.code === 6059);
+
+      if (checksRoot) {
+        checked.push(name);
+      }
+
+      let expected;
+
+      if (parsed.options.rootDir !== undefined) {
+        expected = await realpath(parsed.options.rootDir);
+      } else if (checksRoot) {
+        expected = await realpath(root);
+      }
+
+      const sources = await discover(root, "config/tsconfig.json", ["../src/routes"], "generated");
+      let actual = sources.parsed.options.rootDir;
+
+      if (actual !== undefined) {
+        actual = await realpath(actual);
+      }
+
+      assert.equal(actual, expected);
+    });
+  }
+
+  // TypeScript 6.0.3's verifyCompilerOptions: outDir, sourceRoot, mapRoot, a declarationDir with
+  // declarations, or a rootDir; and an outFile while emitting outside a composite project. Each
+  // counts when truthy: parsing resolves an empty outDir to the config's directory, but leaves an
+  // empty sourceRoot empty.
+  assert.deepEqual(checked, [
+    "outDir",
+    "empty outDir",
+    "noEmit with outDir",
+    "sourceRoot",
+    "mapRoot",
+    "declaration with declarationDir",
+    "composite with declarationDir",
+    "outFile",
+    "explicit rootDir with outDir",
+  ]);
+});
+
 test("output checked out with CRLF line endings stays owned and current", async () => {
   const project = await filesystemProject();
   const files = [

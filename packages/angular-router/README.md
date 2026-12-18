@@ -857,6 +857,8 @@ With `check: true`, the builder computes the same result but writes nothing. It 
 
 Generation checks route structure, not your whole program. Type errors elsewhere still show up in the Angular build itself.
 
+Generation type-checks with your generation tsconfig's compiler options as they are, with one default of its own. With `outDir`, `sourceRoot` or `mapRoot`, a `declarationDir` with `declaration` or `composite`, or an `outFile` outside `noEmit` and `composite`, TypeScript checks each source it would emit against `rootDir`, and without a `rootDir` it uses the tsconfig's own directory, so a tsconfig in `config/` would reject your routes in `src/`. Generation uses the workspace root there instead. A `rootDir` your tsconfig or a config it extends sets still applies: if it doesn't contain your routes and generated files, generation fails with TS6059. Without those options TypeScript checks no root, and neither does generation, so a route can import a TypeScript file from outside the workspace. Generation never writes this setting to your tsconfig, and Angular compiles with your configs unchanged. The same default applies to Launch's generation.
+
 ### Formatters and linters
 
 Leave generated files out of your formatter and linter, including any that run on commit. The check compares each file with what generation writes, accepting only a CRLF checkout of it, so reformatting one fails it; running `ng build` restores them, and the next commit reformats them again. The restore needs each file's ownership marker comment intact: generation refuses a file whose marker a tool changed, so delete that file and run `ng build` again. The two copies beside a route also keep its declaration's line numbers, empty lines included, which reformatting would shift.

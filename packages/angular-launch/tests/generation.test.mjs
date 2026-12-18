@@ -996,6 +996,107 @@ test("final check covers generated outputs, declarations and direct importers bu
   await generate(root, { ...options, check: true });
 });
 
+// With an outDir, TypeScript 6 checks each source it would emit against rootDir, which otherwise
+// defaults to the tsconfig's own directory. Generation defaults it to the workspace root instead,
+// so an app tsconfig kept in config/ reads sources in src/; a rootDir the tsconfig or a config it
+// extends sets still decides.
+test("an app tsconfig in config/ checks sources against the workspace root unless a config sets rootDir", async (t) => {
+  const settings = {
+    omitted: {},
+    explicit: { app: { rootDir: ".." } },
+    inherited: { base: { rootDir: "." } },
+    "narrower than the sources": { app: { rootDir: "." }, narrow: true },
+  };
+  const moved = {
+    tsconfig: "config/tsconfig.app.json",
+    scanDirectories: ["../src/routes"],
+    outDirectory: "generated",
+  };
+
+  for (const [name, { app = {}, base = {}, narrow = false }] of Object.entries(settings)) {
+    await t.test(`rootDir ${name}`, async () => {
+      const root = await fixture();
+      const baseConfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+      const appConfig = JSON.stringify({
+        extends: "../tsconfig.json",
+        compilerOptions: app,
+        include: ["../src/**/*.ts", "../generated/**/*.ts", "../tools/**/*.ts"],
+      });
+
+      Object.assign(baseConfig.compilerOptions, { outDir: "out-tsc" }, base);
+      await put(root, "tsconfig.json", JSON.stringify(baseConfig));
+      await put(root, "config/tsconfig.app.json", appConfig);
+      // A file the app tsconfig includes outside both config/ and the scan directory.
+      await put(root, "tools/format.ts", "export const format = (text: string) => text.trim();\n");
+
+      if (narrow) {
+        await rejectUnchanged(root, /TS6059/, moved);
+        await rejectUnchanged(root, /TS6059/, { ...moved, check: true });
+        assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
+
+        return;
+      }
+
+      await generate(root, moved);
+
+      const cold = await snapshot(root);
+
+      assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
+      await generate(root, { ...moved, check: true });
+
+      const session = createBuilderSession(root, moved, "generation test");
+
+      try {
+        await session.generate();
+        await session.generate();
+        await session.generate({ check: true });
+      } finally {
+        await session.dispose();
+      }
+
+      assert.deepEqual(await snapshot(root), cold);
+      assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
+    });
+  }
+});
+
+// Angular's own tsconfig templates set no outDir, so TypeScript checks no root and a route can
+// import a source the app shares with a sibling outside the workspace; generation adds no root.
+test("without an outDir, a route imports a source from outside the workspace", async () => {
+  const root = await fixture();
+  // Not `${root}-shared`: TypeScript tests containment in rootDir as a string prefix.
+  const shared = resolve(dirname(root), `shared-${sequence}-${process.pid}/filters.ts`);
+  const route = resolve(root, "src/routes/left/route.ts");
+  const specifier = relative(dirname(route), shared.slice(0, -".ts".length)).split(sep).join("/");
+
+  await put(dirname(shared), "filters.ts", "export const filters = 'shared filters';\n");
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    leaf("left", `({query}) => ({todos: {list: query({handler: () => filters})}})`, {
+      before: `import { filters } from '${specifier}';`,
+    }),
+  );
+
+  await generate(root, options);
+
+  const cold = await snapshot(root);
+
+  assert.match(cold["generated/server.generated.ts"].bytes, /"src\/routes\/left\/route\.ts"/);
+  await generate(root, { ...options, check: true });
+
+  const session = createBuilderSession(root, options, "generation test");
+
+  try {
+    await session.generate();
+    await session.generate({ check: true });
+  } finally {
+    await session.dispose();
+  }
+
+  assert.deepEqual(await snapshot(root), cold);
+});
+
 test("only __proto__ namespace/procedure is reserved before cold publication, updates or check", async () => {
   for (const [remote, diagnostic] of [
     [

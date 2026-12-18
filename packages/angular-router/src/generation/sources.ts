@@ -793,6 +793,26 @@ export async function discover(
     );
   }
 
+  // With any of these options, TypeScript checks every source it would emit against rootDir, which
+  // otherwise defaults to the config's own directory: a tsconfig in config/ would reject the
+  // sources in src/ that Angular builds. Generation's programs check against the workspace root
+  // instead. A rootDir the config or one it extends sets still decides, and without these options
+  // TypeScript checks no root, so generation adds none: a route may import a source from outside
+  // the workspace. The options count when truthy, as TypeScript reads them.
+  const { outDir, sourceRoot, mapRoot, declarationDir, outFile, noEmit, composite, declaration } =
+    parsed.options;
+  const emitsDeclarations = declaration || composite;
+  const checksRoot =
+    outDir ||
+    sourceRoot ||
+    mapRoot ||
+    (emitsDeclarations && declarationDir) ||
+    (!noEmit && !composite && outFile);
+
+  if (checksRoot) {
+    parsed.options.rootDir ??= access.canonical;
+  }
+
   // Canonicalize only permitted workspace-access prefixes, never source links.
   // Membership, candidate discovery and the final program share these roots.
   const admitted = new Set<string>();

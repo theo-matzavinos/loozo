@@ -1839,6 +1839,8 @@ The [builders](#builders) run generation; there's no programmatic API. Both read
 
 The tsconfig, scan directory and output directory must all be inside the workspace. For an app under `projects/todos`, `tsconfig` is `projects/todos/tsconfig.app.json` and `scanDirectories` is relative to that file's directory, such as `["src/routes"]`.
 
+Generation type-checks with that tsconfig's compiler options, except that when TypeScript would check sources against the tsconfig's own directory, such as with an `outDir` and no `rootDir`, it uses the workspace root, so an app tsconfig in `config/` reads routes in `src/`. A `rootDir` you set still applies, and your tsconfig isn't changed. The router's [What gets generated](../angular-router/README.md#what-gets-generated) has the details.
+
 Generation reads your source without running it. It writes the router's files, with Launch's additions, plus its own:
 
 | File                                    | Contents                                                                                                                                                                                       |
