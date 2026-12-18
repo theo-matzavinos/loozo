@@ -1033,6 +1033,20 @@ const calibrations = [
     ],
   },
   {
+    id: "an optional numeric resolver looked up only by its declared spelling",
+    file: "loozo-angular-router-_core.d.ts",
+    find: " | ValuesAt<Map, Key, Names<Map>>;",
+    replace: " | (Key extends Names<Map> ? Map[Key & keyof Map] : never);",
+    catches: [
+      "page data of optional numeric resolvers spelled differently from their inherited names",
+      "narrowed data of optional numeric resolvers spelled differently from their inherited names",
+      "page data of optional numeric resolvers spelled differently from their inherited names: view.data()[1]",
+      "narrowed data of optional numeric resolvers spelled differently from their inherited names: view.data()[1]",
+      'page data of optional numeric resolvers spelled differently from their inherited names: view.data()["2"]',
+      'narrowed data of optional numeric resolvers spelled differently from their inherited names: view.data()["2"]',
+    ],
+  },
+  {
     id: "a narrower pattern skipped at an optional local name",
     file: "loozo-angular-router-_core.d.ts",
     find: "Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); }",

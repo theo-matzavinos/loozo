@@ -2278,6 +2278,22 @@ const numeric: Record<number, () => string> = { 1: () => "one" };
       missing: [["void later<boolean | number>(⟦view.data()[1]⟧);", "true", "assign"]],
     },
   },
+  // Each index hides the matching spelling from keyof, so both lookups need the explicit name.
+  {
+    label: "optional numeric resolvers spelled differently from their inherited names",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ "1": (): boolean => true, 2: (): boolean => false });\nconst numbers: Record<number | `${number}`, () => number> = { 2: () => 2 };\nconst partial: { 1?: () => string; "2"?: () => string } = { 1: () => "local" };\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(Object.assign({}, numbers, partial))',
+    expected: { 1: "boolean | number | string", 2: "boolean | number | string" },
+    ops: {
+      usable: 'const one = view.data()["1"];\nif (typeof one === "string") void one.toUpperCase();',
+      missing: [
+        ["void later<boolean | number>(⟦view.data()[1]⟧);", "true", "assign"],
+        ['void later<boolean | number>(⟦view.data()["2"]⟧);', "false", "assign"],
+      ],
+    },
+  },
   {
     label: "an optional symbol over a symbol index below a required name",
     setup:
