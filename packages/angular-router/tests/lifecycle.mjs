@@ -75,7 +75,7 @@ export const localSymbol = Symbol('local data');
 export const opaque = { nested: { value: 'opaque identity' } };
 export const calls: string[] = [];
 export const inputs: any[] = [];
-export const prototypeResults: number[] = [];
+export const constructorResults: number[] = [];
 export const leaves: any[][] = [];
 // Labels whose parser accepts the matching parse and rejects later ones: a nondeterministic codec.
 const failAfter = new Map<string, number>();
@@ -142,10 +142,10 @@ export function record(value: any): number {
   return value.params.id;
 }
 
-export function prototypeResult(value: any): number {
+export function constructorResult(value: any): number {
   const result = record(value);
 
-  prototypeResults.push(result);
+  constructorResults.push(result);
   return result;
 }
 
@@ -301,7 +301,7 @@ await write(
   "src/routes/item/definition.ts",
   `import { defineRoute } from '@loozo/angular-router';
 import team from '../team/definition.js';
-import { codec, record, prototypeResult, token, localSymbol, opaque, slow } from '../../probes.js';
+import { codec, record, constructorResult, token, localSymbol, opaque, slow } from '../../probes.js';
 
 export default defineRoute('items/$id', { parent: team, params: { id: codec('item') } }).providers([{ provide: token, useValue: 'item entry' }]).canActivate([(value) => {
     record(value);
@@ -309,7 +309,7 @@ export default defineRoute('items/$id', { parent: team, params: { id: codec('ite
   }]).title((value) => Promise.resolve('Item ' + record(value))).resolve({
     item: record,
     [localSymbol]: record,
-    ['__proto__']: prototypeResult,
+    constructor: constructorResult,
     empty: () => undefined,
     opaque: () => opaque,
     slow,
@@ -764,8 +764,8 @@ const id: number = params.id;
 const data = handle.data();
 const symbol: number = data[localSymbol];
 const item: number = data.item;
-// Inference is unchanged; documented native-loss availability is the explicit exception.
-const prototype: number = data.__proto__;
+// An Object.prototype name is an ordinary resolver key: its own result is delivered.
+const named: number = data.constructor;
 const empty: undefined = data.empty;
 const slow: number = data.slow;
 const search: Signal<Readonly<{ score?: number }>> = handle.search;
@@ -1006,7 +1006,7 @@ import { destination as squadScope } from './routes/squad-scope/destination.gene
 import { destination as squadMember } from './routes/squad-member/destination.generated.js';
 import { destination as itemDestination } from './routes/item/destination.generated.js';
 import {
-  calls, inputs, localSymbol, leaves, allowLeave, failAfterMatching, prototypeResults, opaque,
+  calls, inputs, localSymbol, leaves, allowLeave, failAfterMatching, constructorResults, opaque,
   ancestry, usePromises, promiseConstructor, guardPromise, resolverPromise, finishGuard,
   finishResolver, promiseEntries, resolverCalls, matchEntries, activations, invalidErrors,
   decisionEntries, decideWith, holdResolver, slowEntries,
@@ -1253,7 +1253,7 @@ export const proofProvider = provideEnvironmentInitializer(() => {
 
     // The guard, title and resolvers share one parse and one inputs container, each entered
     // synchronously in the route's injection context. Own ordinary/symbol/undefined/opaque
-    // results survive projection; accepted native __proto__ loss means absence.
+    // results survive projection, under an Object.prototype name too.
     const itemReader = reader();
 
     await router.navigateByUrl('/teams/7/items/8?score=44');
@@ -1264,13 +1264,13 @@ export const proofProvider = provideEnvironmentInitializer(() => {
     const shared = inputs[0];
     const itemActive = itemReader.read();
 
-    check(sameKeys(localData, ['item', 'empty', 'opaque', 'slow', localSymbol]),
+    check(sameKeys(localData, ['item', 'constructor', 'empty', 'opaque', 'slow', localSymbol]),
       'the item handle has exactly its authored resolver keys');
     check(itemActive !== undefined && itemActive.is(itemDestination), 'the active route is the item');
     check(sameData(localData, itemActive!.data()), 'the active item has the page handle keys and values');
     itemReader.destroy();
 
-    check(inputs.length === 5, 'guard plus title and ordinary/prototype/symbol resolvers');
+    check(inputs.length === 5, 'guard plus title and ordinary/constructor/symbol resolvers');
     check(document.title === 'Item 8', 'title callback resolves from parsed inputs');
     for (const value of inputs) {
       check(value === shared, 'public inputs shared');
@@ -1286,10 +1286,11 @@ export const proofProvider = provideEnvironmentInitializer(() => {
     check(Object.hasOwn(localData, 'empty') && localData.empty === undefined, 'own undefined retained');
     check(localData.opaque === opaque && nativeData.opaque === opaque, 'opaque identity retained');
     check(!Object.isFrozen(opaque) && !Object.isFrozen(opaque.nested), 'opaque not recursively frozen');
-    check(prototypeResults.length === 1 && prototypeResults[0] === 8, 'prototype callback returned8');
-    check(!Object.hasOwn(nativeData, '__proto__'), 'native prototype resolver result not retained');
-    check(!Object.hasOwn(localData, '__proto__') && localData.__proto__ === undefined,
-      'missing native result is not fabricated');
+    check(constructorResults.length === 1 && constructorResults[0] === 8, 'constructor callback returned 8');
+    check(Object.hasOwn(nativeData, 'constructor') && nativeData.constructor === 8,
+      'native constructor resolver result retained');
+    check(Object.hasOwn(localData, 'constructor') && localData.constructor === 8,
+      'constructor resolver result projected');
 
     // While a resolver delays the next navigation, all three keep the committed values.
     // When it commits, they change together, from the one new snapshot.
@@ -1507,8 +1508,7 @@ export const proofProvider = provideEnvironmentInitializer(() => {
 
     return {
       calls, guardResolverShared: true, symbolData: true, unhandled,
-      nativePrototypeResolverResultNotRetained: true, nativeSameUrlRedirect,
-      prototypeCallbackResult: prototypeResults[0], prototypeHandleAbsent: true,
+      nativeSameUrlRedirect, constructorCallbackResult: constructorResults[0],
       nearestDeclaringParent: selectedParent.inputs.params.teamId, ancestryFailures,
       promiseResults, constructorValues: item.first, atActivation,
     };

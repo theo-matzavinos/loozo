@@ -13,7 +13,9 @@ import type {
   EffectiveParams,
   EffectiveSearch,
   EffectiveTitle,
+  Entries,
   InvalidParamsHandler,
+  KeyIdentity,
   LocalParams,
   MatchingGuard,
   OutletOf,
@@ -28,7 +30,8 @@ import type {
 
 /**
  * URL facts: the only object `defineRoute` takes. Behavior goes in chained steps.
- * Local params/search cannot redeclare keys inherited from the parent.
+ * Local params/search cannot redeclare keys inherited from the parent; a search key is one
+ * JavaScript property name, so `0` and `"0"` are the same key.
  *
  * @typeParam Parent - The parent's schema, which the inherited-key, catchall and outlet checks read.
  * @typeParam Outlet - The `outlet` fact, or undefined.
@@ -49,9 +52,11 @@ export type UrlFacts<
     (Parent extends Route<string, any, any, any, any, true, any, any, any> ? never : unknown);
   /**
    * The named outlet this route and its descendants render in, beside the parent's primary
-   * child. Needs a nonempty path; a route inside a named outlet can't name another.
+   * child: a known name, or a union of them, each a letter followed by letters, digits, `-` or
+   * `_`, and not `primary`. Needs a nonempty path; a route inside a named outlet can't name another.
    */
   outlet?: Outlet &
+    OutletName<Outlet> &
     (OutletOf<Parent> extends string ? never : unknown) &
     (Path extends "" ? never : unknown);
   /**
@@ -59,7 +64,17 @@ export type UrlFacts<
    * arrayParam keys always read a value. Not in a named outlet: the query belongs to the primary route.
    */
   search?: Search &
-    Record<Extract<keyof Search, keyof SearchOf<Parent>>, never> &
+    Record<OwnedKeys<MemberKeys<Search>, MemberKeys<SearchOf<Parent>>>, never> &
+    // A map with an index signature (string, number, symbol or a pattern, alone or beside
+    // named keys, in any member) may still hold an inherited key: each it has must be never.
+    // TypeScript can see an inherited method such as `constructor`. Only a codec conflicts.
+    (true extends IndexKey<MemberKeys<Search>>
+      ? {
+          [Key in KeyIdentity<MemberKeys<SearchOf<Parent>>>]?: Key extends keyof Apparent
+            ? Apparent[Key] & { parse?: never }
+            : never;
+        }
+      : unknown) &
     SyncCodecs<NoInfer<Search>> &
     (InBranch<Parent, Outlet> extends true ? never : unknown);
   /**
@@ -82,6 +97,81 @@ export type UrlFacts<
         > &
         SyncCodecs<NoInfer<Params>>;
     });
+
+// Outlet names: a letter, then letters, digits, "-" or "_".
+type Characters<Text, Found = never> = Text extends `${infer Head}${infer Tail}`
+  ? Characters<Tail, Found | Head>
+  : Found;
+type OutletLetter = Characters<"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ">;
+type OutletRest = OutletLetter | Characters<"0123456789-_">;
+// A pattern such as `${string}` matches neither branch, so it isn't a known name.
+type OutletTail<Rest> = Rest extends ""
+  ? true
+  : Rest extends `${infer Head}${infer Tail}`
+    ? Head extends OutletRest
+      ? OutletTail<Tail>
+      : false
+    : false;
+// Per name of a union; "primary" is Angular's own outlet, the other spellings are free.
+type OutletSpelling<Name> = Name extends "primary"
+  ? false
+  : Name extends `${infer Head}${infer Rest}`
+    ? Head extends OutletLetter
+      ? OutletTail<Rest>
+      : false
+    : false;
+/**
+ * `unknown` for a known outlet name, or a union of them, that the outlet grammar admits; `never`
+ * for a plain string, a pattern, or a union with any other name or with undefined (a present
+ * outlet names one, with exact optional property types).
+ */
+type OutletName<Outlet> = string extends Outlet
+  ? never
+  : false extends OutletSpelling<Outlet>
+    ? never
+    : unknown;
+// The apparent members TypeScript gives an object type, such as `constructor`.
+type Apparent = ObjectConstructor["prototype"];
+// A record of callbacks. A conditional held in a variable gives each alternative the other's keys
+// as `?: undefined`, which may stay; every key a map has must hold a callback, and so must an
+// optional key whose only value is `undefined`, such as a spread of `{ score: undefined }`, unless
+// another alternative of a union supplies the callback.
+type ResolverMap<New, Callback> = Record<PropertyKey, Callback | undefined> & {
+  [Key in keyof New]: Callback;
+} & Record<Uncallable<New>, Callback>;
+// The keys of any union member that may be absent there and hold only `undefined`, where no
+// member holds anything else: `1` and `"1"` are one key, and so are a string enum member and its
+// string.
+type Uncallable<New, Key = MemberKeys<New>> = Key extends PropertyKey
+  ? unknown extends Entries<New, Key>
+    ? never
+    : [Entries<New, Key>] extends [undefined]
+      ? New extends unknown
+        ? Key extends keyof New
+          ? Record<Key, undefined> extends Pick<New, Key>
+            ? Key
+            : never
+          : never
+        : never
+      : never
+  : never;
+// Every union member's own keys: `keyof` a union holds only the keys all its members share.
+type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
+// Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.
+// Emit the literal even for an enum key. Intersecting the member with its spelling gives never.
+type ProtoKeys<Value> = Value extends unknown
+  ? keyof { [K in keyof Value as K extends "__proto__" ? "__proto__" : never]: never }
+  : never;
+// `true` for a key that stands for many names (string, number, symbol or a template pattern):
+// an object type can have every one of them, which no literal name allows.
+type IndexKey<Key> = Key extends PropertyKey ? ({} extends Record<Key, 1> ? true : false) : false;
+// A local search key an ancestor already owns: one JavaScript property name, so 0 and "0" are
+// one key, while "00" or "1.0" is another.
+type OwnedKeys<Local, Inherited> = Local extends unknown
+  ? KeyIdentity<Local> extends KeyIdentity<Inherited>
+    ? Local
+    : never
+  : never;
 
 // A route in a named outlet: its own `outlet` fact, or a parent in one.
 type InBranch<Parent, Outlet> = Outlet extends string
@@ -294,11 +384,16 @@ export interface RouteSteps<
   canDeactivate(
     guards: NonNullable<NativeRoute["canDeactivate"]>,
   ): RouteBuilder<P, Parent, Params, Search, R, F, T, O, Used | "canDeactivate", E, Own, Remaining>;
-  /** Local parsed-input resolvers; not snapshot-first native ResolveFn callbacks. */
+  /**
+   * Local parsed-input resolvers; not snapshot-first native ResolveFn callbacks. A key can't be
+   * the string `"__proto__"`: Angular drops that result.
+   */
   resolve<New>(
     resolvers: New &
-      Record<
-        PropertyKey,
+      // `& "__proto__"` tells TypeScript no other key is never, so callbacks keep their inputs.
+      Record<ProtoKeys<New> & "__proto__", never> &
+      ResolverMap<
+        New,
         Enrich<Resolver<Eff<P, Params, Parent>, Srch<Search, Parent>>, X<E, Parent, Own>>
       >,
   ): RouteBuilder<P, Parent, Params, Search, New, F, T, O, Used | "resolve", E, Own, Remaining>;
@@ -805,10 +900,7 @@ export function authoredRouteOf<Authored>(): <
   own?: ContributionRecord,
 ) => AuthoredCopy<Authored, D, Parent, E> {
   return (factory, destination, parent, own) => {
-    if ((factory as unknown) === defineRoute) {
-      throw new TypeError("An authored route copy needs a route extension factory");
-    }
-
+    // Only extension factories have a runtime: the router's own defineRoute has none.
     const runtime = factories.get(factory);
 
     if (!runtime) {

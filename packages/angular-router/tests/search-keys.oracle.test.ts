@@ -30,8 +30,8 @@
  * How the oracle knows: the model predicts from the keys and values alone. The driver declares a
  * route or a destination with those keys, plain or `arrayParam`, calls `createUrl` with some of
  * them, and parses the URL with Angular 22.3's `DefaultUrlSerializer`, the serializer
- * `Router.parseUrl` uses. The grammar draws keys from strings of up to 6 well-formed code points,
- * the two Angular drops, every name `Object.prototype` holds, `a=b`, `+`, and long keys of 33 to
+ * `Router.parseUrl` uses. The grammar draws keys from strings of up to 32 well-formed code points,
+ * the two Angular drops, every name `Object.prototype` holds, `__PROTO__`, `__ｐｒｏｔｏ__`, `__proto__` padded or combined with short strings, digits and punctuation, or inside a longer key at the start, middle or end, `a=b`, `+`, and keys of 33 to
  * 1,024 characters over one-, two-, three- and four-byte characters and the query's delimiters;
  * values are up to 3 strings of up to 6 code points; up to twelve keys per declaration, at most
  * one rejected. Constructed histories add keys of 682 and 683 three-byte characters, either side
@@ -93,8 +93,32 @@ const prototypeNames = [
 const unreadable = new Set(["", "__proto__"]);
 
 const keyDraw = fc.oneof(
-  fc.constantFrom("", "__proto__", ...prototypeNames, "a=b", "+"),
-  fc.string({ unit: "binary", maxLength: 6 }),
+  fc.constantFrom(
+    "",
+    "__proto__",
+    ...prototypeNames,
+    "a=b",
+    "+",
+    "__PROTO__",
+    "a__proto__b",
+    "__proto__x",
+    "x__proto__",
+    "__proto__-",
+    "0__proto__",
+    "__ｐｒｏｔｏ__",
+    "prototype",
+    ...["constructor", "item", "__proto__"].flatMap((name) => [
+      name + ".prototype",
+      name + "[prototype]",
+      "\ufeff" + name,
+    ]),
+  ),
+  fc.constantFrom(
+    ...["", " ", "\t", "\ufeff", "id", "."].flatMap((before) =>
+      ["", " ", "\t", "[id]", ".id", "-"].map((after) => [before, "__proto__", after].join("")),
+    ),
+  ),
+  fc.string({ unit: "binary", maxLength: 32 }),
   // Long keys, past any length a store or a header might cap.
   fc.string({
     unit: fc.constantFrom("k", "é", "\u0800", "😀", "%", "&", "=", " "),
@@ -302,6 +326,24 @@ oracleProperty({
     ],
     constructed: [
       {
+        name: "literal prototype and decorated keys are readable",
+        enters: ["ordinary key", "several keys"],
+        build: (h: KeysHistory): KeysHistory => ({
+          ...h,
+          entries: [
+            "prototype",
+            " __proto__ ",
+            "__proto__[id]",
+            "__proto__.id",
+            "a\u0000b",
+            "\t__proto__\t",
+            "constructor.prototype",
+            "constructor[prototype]",
+            "\ufeffitem",
+          ].map((key) => present(key, ["1"])),
+        }),
+      },
+      {
         name: "the empty key",
         enters: ["empty key"],
         build: (h: KeysHistory): KeysHistory => ({ ...h, entries: [{ ...h.entries[0], key: "" }] }),
@@ -382,6 +424,13 @@ oracleProperty({
             present("tag", ["x", "y", "x"], true),
             { key: "page", array: false, present: false, values: [] },
             present("valueOf", ["2"]),
+            present("__PROTO__", ["3"]),
+            present("a__proto__b", ["4"]),
+            present("__proto__x", ["5"]),
+            present("x__proto__", ["6"]),
+            present("__proto__-", ["7"]),
+            present("0__proto__", ["8"]),
+            present("__ｐｒｏｔｏ__", ["9"]),
             present("list", [], true),
           ],
         }),

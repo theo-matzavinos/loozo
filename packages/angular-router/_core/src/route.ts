@@ -35,7 +35,10 @@ export interface RouteMetadata extends Omit<UrlMetadata, "parent"> {
   readonly parent?: AnyRoute;
   /** A route copy's own destination, kept by every later stage: the route's canonical identity. */
   readonly destination?: Destination<AnyRoute>;
-  /** URL facts and router steps: local codecs, parent, fragments and native behavior. */
+  /**
+   * The declaration's options as given and each router step's kept value, with local params,
+   * search and fragments normalized. A route copy starts from those three alone.
+   */
   readonly config: Readonly<Record<string, unknown>>;
   /** Present once this route or an ancestor was made by an extension factory. Frozen. */
   readonly extension?: {
@@ -305,6 +308,19 @@ function ownOutlet(
   return outlet;
 }
 
+/**
+ * A local search key an ancestor already declares, compared as the property name the URL
+ * spells: one query key can't hold two codecs.
+ */
+function checkInheritedSearch(
+  key: string,
+  inherited: Omit<UrlMetadata, "parent"> | undefined,
+): void {
+  if (inherited && has(inherited.search, key)) {
+    throw new TypeError(`Inherited search already owned: ${key}`);
+  }
+}
+
 /** A parent's URL facts, with its own parent in the same registry. */
 type Inherited = Omit<UrlMetadata, "parent"> & { readonly parent?: unknown };
 
@@ -368,17 +384,10 @@ function ownerPath(
     facts = inheritedOf(facts.parent);
   }
 
-  const parts: string[] = [];
-
-  for (const segment of facts.segments) {
-    if (segment.kind === "static") {
-      parts.push(segment.text);
-    } else if (segment.kind === "scalar") {
-      parts.push(`$${segment.name}`);
-    } else {
-      parts.push(`$${segment.name}[]`);
-    }
-  }
+  // Catchall declarations have no children, so an owner's segments are static or scalar.
+  const parts = facts.segments.map((segment) =>
+    segment.kind === "static" ? segment.text : `$${segment.name}`,
+  );
 
   return JSON.stringify(`/${parts.join("/")}`);
 }
@@ -471,10 +480,7 @@ function facts<Parent>(
 
   for (const key of Object.keys(localSearch)) {
     checkSearchKey(key);
-
-    if (inherited && has(inherited.search, key)) {
-      throw new TypeError(`Inherited search already owned: ${key}`);
-    }
+    checkInheritedSearch(key, inherited);
   }
 
   checkRememberedIds(localSearch, inherited, supplied.parent, inheritedOf);
@@ -556,6 +562,13 @@ const stepValues: Record<RouterStep, (value: unknown, route: RouteMetadata) => u
     const copied: Record<PropertyKey, unknown> = Object.create(null);
 
     for (const key of Reflect.ownKeys(resolve)) {
+      // Angular assigns results onto a plain object, where this name sets no own property.
+      if (key === "__proto__") {
+        throw new TypeError(
+          'A resolver can\'t be named "__proto__": Angular drops its result, so data never has it',
+        );
+      }
+
       if (typeof resolve[key] !== "function") {
         throw new TypeError(`Invalid resolver: ${String(key)}`);
       }
@@ -697,8 +710,9 @@ function stage(state: Stage): AnyRoute {
     }
   }
 
+  // defineProperty's defaults: non-enumerable, non-writable, non-configurable.
   for (const [name, step] of steps) {
-    Object.defineProperty(route, name, { value: step, enumerable: false });
+    Object.defineProperty(route, name, { value: step });
   }
 
   routes.set(route, Object.freeze({ ...state.metadata }));
@@ -745,13 +759,13 @@ function start(
     });
   }
 
+  // A copy's own record closes the contributed steps, so no later step reads it from the stage.
   return stage({
     path,
     metadata: { ...metadata, extension },
     used: new Set(),
     runtime,
     ancestors,
-    own,
     next,
   });
 }
@@ -807,15 +821,11 @@ export function copyRoute(
     throw new TypeError("Route copy parent does not match its destination");
   }
 
-  const config: Record<string, unknown> = {};
-
-  if (parent !== undefined) {
-    config.parent = parent;
-  }
-
-  config.params = record.url.localParams;
-  config.search = record.url.localSearch;
-  config.fragments = record.url.fragments;
+  const config = {
+    params: record.url.localParams,
+    search: record.url.localSearch,
+    fragments: record.url.fragments,
+  };
 
   return start(
     runtime,
@@ -873,8 +883,8 @@ export function copyRoute(
  * fallback or array codecs in path params, a search key `""` or `"__proto__"`, which no URL
  * reads back, inherited key conflicts, a broken outlet rule, and, from the
  * step that supplies them, invalid behavior values, nonarray redirect replacements
- * for array search keys, a nongenuine parent route, or a redirect target that isn't a
- * genuine destination.
+ * for array search keys, an own `"__proto__"` resolver key, which Angular would drop, a
+ * nongenuine parent route, or a redirect target that isn't a genuine destination.
  *
  * @example
  * ```ts

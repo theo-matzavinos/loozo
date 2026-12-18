@@ -36,8 +36,9 @@ export declare const routeSchema: unique symbol;
  * @typeParam Params - Effective inherited and local logical path values.
  * @typeParam Search - Effective inherited and local logical search values; keys
  * without a fallback or array codec are optional. URL creation accepts every key as optional.
- * @typeParam Resolvers - Local resolver callbacks; data unwraps Promise/Observable
- * results and excludes Angular RedirectCommand values.
+ * @typeParam Resolvers - Local resolver callbacks; data is the value Angular delivers for each
+ * result (a stream's first emission, a promise's settled value) and excludes a delivered
+ * Angular RedirectCommand.
  * @typeParam Fragments - This declaration's own allowed fragment-name union.
  * @typeParam Catchall - Whether the declaration is a terminal catchall leaf.
  * @typeParam Data - Effective resolver data: the ancestors' resolver results, then
@@ -84,7 +85,7 @@ export interface Route<
   readonly __params?: Params;
   /** Type-only witness for effective search values; not populated at runtime. */
   readonly __search?: Search;
-  /** Type-only witness for unwrapped effective resolver data, excluding redirects. */
+  /** Type-only witness for the effective resolver data Angular delivers, excluding redirects. */
   readonly __data?: Data;
   /** Type-only witness: string when this declaration or an ancestor declares a title. */
   readonly __title?: Title;
@@ -95,11 +96,15 @@ export interface Route<
 /** A method-free projection of an authored declaration, for generated consumers. */
 export type RouteSchema<Target extends AnyRoute> = Target[typeof routeSchema];
 
-type Unwrap<Value> = Value extends Promise<infer Inner> | Observable<infer Inner>
-  ? Unwrap<Inner>
-  : Value;
+/**
+ * What Angular delivers for a resolver's result: a stream's first emission as it is, or a
+ * promise's (or thenable's) settled value, which adopts any thenable it settles with, or the
+ * value itself. A stream or promise inside that value stays one: Angular doesn't wait for it.
+ */
+type Delivered<Value> = Value extends Observable<infer Emitted> ? Emitted : Awaited<Value>;
+// Only a delivered RedirectCommand redirects the navigation instead of becoming data.
 type Resolved<Callback> = Callback extends (...args: any[]) => infer Value
-  ? Exclude<Unwrap<Value>, RedirectCommand>
+  ? Exclude<Delivered<Value>, RedirectCommand>
   : never;
 export type AnyRoute = Route<string, any, any, any, any, boolean, any, any, any>;
 /** Extracts a declaration's effective inherited and local path-value types. */
@@ -144,17 +149,143 @@ export type SearchValues<Codecs> = {
 export type EffectiveParams<Path extends string, Codecs, Parent> = ParamsOf<Parent> &
   LocalParams<Path, Codecs>;
 export type EffectiveSearch<Codecs, Parent> = SearchOf<Parent> & SearchValues<Codecs>;
-/** Unwrapped results of a declaration's own resolvers, excluding redirects. */
+/** The data Angular delivers for a declaration's own resolvers, excluding redirects. */
 export type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved<Resolvers[Key]> };
 /**
- * Resolver data of a declaration's whole chain: the parent's effective data with
- * the local results laid over it, so a local key hides an inherited key of the same name.
+ * Resolver data of a declaration's whole chain: the parent's effective data with the local
+ * results laid over it. A required local key hides an inherited key of the same name; a local
+ * key that may be absent (optional, or an index signature's) adds its result to the inherited
+ * value it covers, which stays as required as it was. A name known only through an index may be
+ * missing, so it reads as `undefined` too, and a read through an index gives every result its key
+ * could select, inherited or local, the same map's names included. Keys are JavaScript property
+ * keys: a string enum member is its string, and `1` is `"1"`; a name every object has, such as
+ * `toString`, follows the same rules. Each alternative of a union of resolver maps is laid over
+ * the parent's data on its own.
  */
-export type EffectiveData<Resolvers, Parent> = Unshadowed<
-  Parent extends { readonly __data?: infer Data } ? Data : {},
-  keyof Resolvers
-> &
-  LocalData<Resolvers>;
+export type EffectiveData<Resolvers, Parent> = Resolvers extends unknown
+  ? Overlay<
+      Parent extends { readonly __data?: infer Data } ? Data : {},
+      // Most routes have no resolvers. Skip remapping an empty set of keys.
+      keyof Resolvers extends never ? Resolvers : DeclaredResolvers<Resolvers>
+    >
+  : never;
+// An inline conditional's alternative gets the other's keys as `?: undefined`: no resolver there.
+// A resolver typed `any` is one. A string enum member names the property its string does.
+type DeclaredResolvers<Resolvers> = {
+  [
+    Key in keyof Resolvers as unknown extends Resolvers[Key]
+      ? PropertyName<Key>
+      : [Resolvers[Key]] extends [undefined]
+        ? never
+        : PropertyName<Key>
+  ]: Resolvers[Key];
+};
+type PropertyName<Key> = Key extends string ? `${Key}` : Key;
+/**
+ * What any alternative of a union of resolver maps holds at Key: its own key's value, else what
+ * its declared resolvers hold under Key's property name, so a string enum member and its string,
+ * or `1` and `"1"`, find each other's callback.
+ *
+ * @internal
+ */
+export type Entries<New, Key extends PropertyKey> = New extends unknown
+  ? Key extends keyof New
+    ? New[Key]
+    : Overlapping<DeclaredResolvers<New>, PropertyName<Key>>
+  : never;
+// Each inherited key stays unless a required local key replaces it, and adds every local result
+// that may sit at its name. A local key that isn't required adds the inherited results that may
+// sit at its name, unless an inherited name lays it over that one. A local key that isn't
+// required also adds every result its own map's indexes may supply at its name, and a local index
+// the results of the local names and indexes it can select. A name known only through an index
+// may be missing, so it reads as `undefined` too. A required local name keeps its own result.
+// A route that contributes no resolver keys leaves the whole inherited type intact.
+type Overlay<Inherited, Own> = keyof Own extends never
+  ? Inherited
+  : Inherited extends unknown
+    ? {
+        readonly [
+          Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>>
+            ? never
+            : Key
+        ]: Inherited[Key] | Resolved<Overlapping<Own, Key>>;
+      } & {
+        readonly [
+          Key in keyof Own as Key extends RequiredKeys<Own>
+            ? Key
+            : KeyIdentity<Key> extends KeyIdentity<Names<Inherited>>
+              ? never
+              : Key
+        ]:
+          | Resolved<Own[Key]>
+          | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>)
+          | (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>)
+          | ({} extends Record<Key, 1> ? undefined : never);
+      }
+    : never;
+// The names a map always has, without its index signatures. `{} extends Pick<Map, Key>` would
+// compare `{}`'s own `toString` or `valueOf` with the resolver instead of asking whether it's there.
+type RequiredKeys<Map> = keyof {
+  [
+    Key in keyof Map as {} extends Record<Key, 1>
+      ? never
+      : Map extends Record<Key, unknown>
+        ? Key
+        : never
+  ]: never;
+};
+// A map's keys without its index signatures.
+type Names<Map> = keyof { [Key in keyof Map as {} extends Record<Key, 1> ? never : Key]: never };
+// A name can be supplied by several indexes. A direct Map[Key] can select just the
+// narrowest one or even an undeclared Object method. Check each declared key instead.
+// A pattern can in turn absorb a declared name from keyof. Collect names separately so
+// that an optional callback at an inherited name still contributes its own result.
+// A read through an index also includes names and other indexes it can select.
+type Overlapping<Map, Key extends PropertyKey> =
+  {} extends Record<Key, 1>
+    ? SharedIndex<Map, Key> | SharedIndex<Map, Key, NarrowerKeys<Map>> | IndexedNames<Map, Key>
+    : ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>> | ValuesAt<Map, Key, Names<Map>>;
+// Names of numbers that `${infer Value extends number}` infers no number from.
+type NonFinite = "Infinity" | "-Infinity" | "NaN";
+// Map's keys without a string index: `keyof` lets a string index absorb narrower patterns.
+type NarrowerKeys<Map> = keyof {
+  [Index in keyof Map as string extends Index ? never : Index]: never;
+};
+// For an index Key: the values of Map's indexes that can share a name with it, partly
+// overlapping patterns included.
+type SharedIndex<Map, Key, Other = keyof Map> = Other extends keyof Map
+  ? {} extends Record<Other, 1>
+    ? [KeyIdentity<Key> & KeyIdentity<Other>] extends [never]
+      ? never
+      : Map[Other]
+    : never
+  : never;
+// For an index, collect each declared name it covers. For a name, collect each key
+// that covers it. The same property spelling rules apply in both directions.
+type IndexedNames<Map, Key, Other = Names<Map>> = Other extends keyof Map
+  ? CoveredValue<Key, Other, Map[Other]>
+  : never;
+type ValuesAt<Map, Name, Key = keyof Map> = Key extends keyof Map
+  ? CoveredValue<Key, Name, Map[Key]>
+  : never;
+// Numeric names use their canonical spelling. "01" and "1.0" are distinct from 1.
+type CoveredValue<Index, Name, Result> = Name extends Index
+  ? Result
+  : Name extends number
+    ? `${Name}` extends Index
+      ? Result
+      : never
+    : Name extends NonFinite
+      ? number extends Index
+        ? Result
+        : never
+      : Name extends `${infer Value extends number}`
+        ? number extends Value
+          ? never
+          : Value extends Index
+            ? Result
+            : never
+        : never;
 /**
  * The named outlet a declaration renders in, or `undefined` in the primary outlet.
  *
@@ -177,13 +308,12 @@ export type EffectiveTitle<LocalTitle, Parent> = unknown extends LocalTitle
   : [LocalTitle] extends [undefined]
     ? TitleOf<Parent>
     : string;
-// JavaScript property identity: a numeric key and its string spelling are one property.
-type KeyIdentity<Key> = Key extends number ? `${Key}` : Key;
-type Unshadowed<Inherited, Local> = {
-  readonly [
-    Key in keyof Inherited as KeyIdentity<Key> extends KeyIdentity<Local> ? never : Key
-  ]: Inherited[Key];
-};
+/**
+ * JavaScript property identity: a numeric key and its string spelling are one property.
+ *
+ * @internal
+ */
+export type KeyIdentity<Key> = Key extends number ? `${Key}` : Key;
 /**
  * Shared parsed inputs supplied to typed guards and resolvers.
  * The container and maps are shallow-frozen; nested codec values remain opaque.

@@ -1437,10 +1437,19 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
     },
     stringify: (value) => value,
   };
-  const team = defineDestination("teams/$teamId", { params: { teamId: counted } }, "team");
+  const team = defineDestination(
+    "teams/$teamId",
+    { params: { teamId: counted }, search: { view: stringParam } },
+    "team",
+  );
   const item = defineDestination(
     "items/$id",
-    { parent: team, params: { id: numberParam }, fragments: ["detail"] },
+    {
+      parent: team,
+      params: { id: numberParam },
+      search: { sort: stringParam },
+      fragments: ["overview", "detail"],
+    },
     "item",
   );
   const teamCopy = routeOf(defineRoute, team).resolve({ team: () => 1 });
@@ -1462,12 +1471,19 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
 
   assert.equal(routeMetadata(teamCopy).destination, team);
   assert.equal(routeMetadata(defineRoute("plain", {})).destination, undefined);
-  // URL facts come from the destination.
+  // URL facts come from the destination: its own codecs, by identity, and its fragments.
   assert.deepEqual(Object.keys(routeMetadata(itemCopy).params), ["teamId", "id"]);
-  assert.deepEqual(routeMetadata(itemCopy).fragments, ["detail"]);
+  assert.deepEqual(Object.keys(routeMetadata(itemCopy).localParams), ["id"]);
+  assert.equal(routeMetadata(itemCopy).localParams.id, numberParam);
+  assert.equal(routeMetadata(itemCopy).localSearch.sort, stringParam);
+  assert.deepEqual(routeMetadata(itemCopy).fragments, ["overview", "detail"]);
   assert.equal(
-    createUrl(itemCopy, { params: { teamId: "t", id: 2 }, fragment: "detail" }),
-    "/teams/t/items/2#detail",
+    createUrl(itemCopy, {
+      params: { teamId: "t", id: 2 },
+      search: { sort: "abc", view: "grid" },
+      fragment: "detail",
+    }),
+    "/teams/t/items/2?sort=abc&view=grid#detail",
   );
 
   // A copy is a route, not a destination.
@@ -1601,7 +1617,7 @@ test("authoredRouteOf copies end their chain with their own data and offer no co
 
   assert.throws(
     () => authoredRouteOf()(defineRoute, parent),
-    /^TypeError: An authored route copy needs a route extension factory$/,
+    /^TypeError: Expected a route factory$/,
   );
   assert.throws(() => authoredRouteOf()({}, parent), /^TypeError: Expected a route factory$/);
 });
