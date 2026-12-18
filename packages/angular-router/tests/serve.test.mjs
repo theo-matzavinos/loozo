@@ -983,13 +983,16 @@ test("serve merges the table into its own define, and rejects the reserved key i
     {
       ...localized,
       build: { ...localized.build, baseHref: "/app/" },
-      serveOptions: { define: { apiUrl: '"/api"' } },
+      // As angular.json gives it: JSON.parse keeps "__proto__" an own entry.
+      serveOptions: { define: JSON.parse('{"__proto__":"\\"p\\"","apiUrl":"\\"/api\\""}') },
     },
     germanWords([]),
   );
   const { define } = merged.scenario.servers[0].options;
 
   assert.equal(define.apiUrl, '"/api"');
+  assert.deepEqual(Object.getOwnPropertyDescriptor(define, "__proto__")?.value, '"p"');
+  assert.equal(Object.getPrototypeOf(define), Object.prototype);
   // The served locale sits at the build's baseHref; the others keep their production base.
   assert.deepEqual(JSON.parse(define.loozoRouterLocales).locales, [
     { code: "en", baseHref: "/app/en/", words: [] },

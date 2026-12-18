@@ -71,6 +71,52 @@ async function consumer(name) {
   return fixture;
 }
 
+// The application's own define entries: "__proto__" and "constructor", own entries as Angular
+// reads angular.json, beside an ordinary one, each read by a module both mains import. Every
+// bundle of every locale holds their values beside the router's locale table.
+const defineMarkers = {
+  // Computed, so it's an own entry: a literal __proto__ key would set the prototype.
+  ["__proto__"]: "loozo-define-proto",
+  constructor: "loozo-define-constructor",
+  loozoDefineMarker: "loozo-define-ordinary",
+};
+
+async function defineInto(fixture) {
+  const path = join(fixture, "angular.json");
+  const workspace = JSON.parse(await readFile(path, "utf8"));
+  const members = Object.entries(defineMarkers).map(
+    ([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(JSON.stringify(value))}`,
+  );
+
+  for (const project of Object.values(workspace.projects)) {
+    // JSON.parse keeps "__proto__" an own entry; JSON.stringify writes it back.
+    project.architect.build.options.define = JSON.parse(`{${members.join(",")}}`);
+  }
+
+  await writeFile(path, JSON.stringify(workspace, null, 2) + "\n");
+  await writeFile(
+    join(fixture, "src/define-markers.ts"),
+    [
+      "declare const __proto__: string;",
+      "declare const constructor: string;",
+      "declare const loozoDefineMarker: string;",
+      "",
+      "(globalThis as { loozoDefineMarkers?: string[] }).loozoDefineMarkers = [",
+      "  __proto__,",
+      "  constructor,",
+      "  loozoDefineMarker,",
+      "];",
+      "",
+    ].join("\n"),
+  );
+
+  for (const main of ["src/main.ts", "src/main.server.ts"]) {
+    const file = join(fixture, main);
+
+    await writeFile(file, `import "./define-markers.js";\n${await readFile(file, "utf8")}`);
+  }
+}
+
 function environment() {
   return { ...process.env, NG_CLI_ANALYTICS: "false", NO_COLOR: "1", FORCE_COLOR: "0" };
 }
@@ -443,6 +489,9 @@ function inspect(body) {
 // 1. Generation is deterministic: a build writes the generated files, and the ci configuration
 // then checks them without writing.
 const app = await consumer("app");
+
+await defineInto(app);
+
 const buildLog = await cli(app, "build", ["build"]);
 
 await cli(app, "build-ci", ["build", "--configuration", "ci"]);
@@ -508,7 +557,15 @@ for (const [target, extension] of [
     const tables = localeTables(code);
 
     assert.deepEqual(tables, [localeTable], `${target}/${locale} locale tables`);
-    bundles[`${target}/${locale}`] = { words, tables };
+
+    // The application's own define entries reached Angular beside the table.
+    const markers = Object.values(defineMarkers).filter((marker) =>
+      // The localize pass may rewrite a string literal's quotes, so the text alone.
+      code.includes(marker),
+    );
+
+    assert.deepEqual(markers, Object.values(defineMarkers), `${target}/${locale} define markers`);
+    bundles[`${target}/${locale}`] = { words, tables, markers };
   }
 }
 

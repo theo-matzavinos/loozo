@@ -24,57 +24,24 @@ interface LocaleBase {
   readonly subPath: string;
 }
 
-function record(value: unknown): Readonly<Record<string, unknown>> | undefined {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Readonly<Record<string, unknown>>;
-  }
-
-  return undefined;
+/**
+ * angular.json's project `i18n`, as Angular's workspace schema validates it: the source locale is
+ * a code or `{ code, baseHref, subPath }`, and each translation a file, a list of files or
+ * `{ translation, baseHref, subPath }`. A file or a list has no `baseHref` or `subPath` to read.
+ */
+interface I18nMetadata {
+  readonly sourceLocale?: string | (LocaleOptions & { readonly code?: string });
+  readonly locales?: Readonly<Record<string, LocaleOptions>>;
 }
 
-function text(value: unknown): string | undefined {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  return undefined;
+interface LocaleOptions {
+  readonly baseHref?: string;
+  readonly subPath?: string;
 }
 
-// Angular's joinUrlParts (@angular/build 22.3 src/utils/url.js).
-function joinUrlParts(...parts: string[]): string {
-  const normalized: string[] = [];
-
-  for (const part of parts) {
-    if (part === "") {
-      continue;
-    }
-
-    let trimmed = part;
-
-    if (part.startsWith("/")) {
-      trimmed = trimmed.slice(1);
-    }
-
-    if (part.endsWith("/")) {
-      trimmed = trimmed.slice(0, -1);
-    }
-
-    if (trimmed !== "") {
-      normalized.push(trimmed);
-    }
-  }
-
-  const joined = normalized.join("/");
-
-  if (normalized.length > 0 && /^https?:\/\//.test(normalized[0])) {
-    return joined;
-  }
-
-  if (joined.startsWith("/")) {
-    return joined;
-  }
-
-  return `/${joined}`;
+/** A URL part without one leading and one trailing slash, as Angular's joinUrlParts trims it. */
+function trimSlashes(part: string): string {
+  return part.slice(part.startsWith("/") ? 1 : 0, part.endsWith("/") ? -1 : undefined);
 }
 
 /**
@@ -90,14 +57,21 @@ export function localeBaseHref(baseHref: string, locale: LocaleBase): string | u
     return undefined;
   }
 
-  let joined = joinUrlParts(baseHref, suffix);
+  // Angular's joinUrlParts (@angular/build 22.3 src/utils/url.js): the trimmed nonempty parts
+  // joined by "/", after a leading "/" unless the first is an http(s) URL or already has one.
+  const parts = [baseHref, suffix].map(trimSlashes).filter((part) => part !== "");
+  let joined = parts.join("/");
+
+  if (!/^https?:\/\//.test(parts[0]) && !joined.startsWith("/")) {
+    joined = `/${joined}`;
+  }
 
   if (!joined.endsWith("/")) {
     joined = `${joined}/`;
   }
 
-  // Angular's stripLeadingSlash, which leaves "/" alone.
-  if (baseHref !== "" && !baseHref.startsWith("/") && joined.length > 1 && joined.startsWith("/")) {
+  // Angular's stripLeadingSlash under a relative build base, which is never "/" by then.
+  if (baseHref !== "" && !baseHref.startsWith("/") && joined.startsWith("/")) {
     joined = joined.slice(1);
   }
 
@@ -107,41 +81,18 @@ export function localeBaseHref(baseHref: string, locale: LocaleBase): string | u
 /**
  * The configured locales in Angular's order (@angular/build 22.3 createI18nOptions): the source
  * locale (a code, `{ code, baseHref, subPath }`, or en-US when omitted) first, then `i18n.locales`
- * in order, each a translation file, a list, or `{ translation, baseHref, subPath }`. Angular
- * validates the configuration when it builds; a field of the wrong type reads as absent here.
+ * in order, each a translation file, a list, or `{ translation, baseHref, subPath }`.
  */
-function configuredLocales(i18n: unknown): (LocaleBase & { readonly code: string })[] {
-  const metadata = record(i18n) ?? {};
-  const source = metadata.sourceLocale;
-  let code = "en-US";
-  let sourceBase: string | undefined;
-  let sourcePath: string | undefined;
-
-  if (typeof source === "string") {
-    code = source;
-  } else {
-    const options = record(source);
-
-    code = text(options?.code) ?? code;
-    sourceBase = text(options?.baseHref);
-    sourcePath = text(options?.subPath);
-  }
-
-  const locales: (LocaleBase & { readonly code: string })[] = [
-    { code, baseHref: sourceBase, subPath: sourcePath ?? code },
+function configuredLocales(i18n: I18nMetadata | undefined): (LocaleBase & { code: string })[] {
+  const source = i18n?.sourceLocale;
+  const sourceOptions = typeof source === "string" ? { code: source } : source;
+  const code = sourceOptions?.code ?? "en-US";
+  const locales: (LocaleBase & { code: string })[] = [
+    { code, baseHref: sourceOptions?.baseHref, subPath: sourceOptions?.subPath ?? code },
   ];
 
-  for (const [locale, value] of Object.entries(record(metadata.locales) ?? {})) {
-    const options = record(value);
-    let baseHref: string | undefined;
-    let subPath: string | undefined;
-
-    if (options && "translation" in options) {
-      baseHref = text(options.baseHref);
-      subPath = text(options.subPath);
-    }
-
-    locales.push({ code: locale, baseHref, subPath: subPath ?? locale });
+  for (const [locale, options] of Object.entries(i18n?.locales ?? {})) {
+    locales.push({ code: locale, baseHref: options.baseHref, subPath: options.subPath ?? locale });
   }
 
   return locales;
@@ -185,7 +136,8 @@ export function localeTable({
     return undefined;
   }
 
-  const buildBase = text(baseHref) ?? "";
+  // Angular's schema validates the options, and angular.json's i18n with the workspace.
+  const buildBase = (baseHref as string | undefined) ?? "";
   let fallback = buildBase;
 
   if (fallback === "") {
@@ -194,32 +146,24 @@ export function localeTable({
 
   const locales: LocaleTable["locales"][number][] = [];
 
-  for (const locale of configuredLocales(i18n)) {
+  for (const locale of configuredLocales(i18n as I18nMetadata | undefined)) {
     let base: string | undefined;
 
     if (locale.code !== flat) {
       base = localeBaseHref(buildBase, locale);
     }
 
+    const translations = words?.get(locale.code) ?? new Map<string, string>();
     const pairs: [string, string][] = [];
 
-    for (const [word, translation] of words?.get(locale.code) ?? []) {
+    // Code-unit order: each word is a key once.
+    for (const word of [...translations.keys()].sort()) {
+      const translation = translations.get(word) as string;
+
       if (translation !== word) {
         pairs.push([word, translation]);
       }
     }
-
-    pairs.sort(([a], [b]) => {
-      if (a < b) {
-        return -1;
-      }
-
-      if (a > b) {
-        return 1;
-      }
-
-      return 0;
-    });
 
     locales.push({ code: locale.code, baseHref: base ?? fallback, words: pairs });
   }
@@ -246,9 +190,8 @@ export function localeTableWarnings(table: LocaleTable): string[] {
 
 /** Throws when an application's own `define` takes the table's key. */
 export function checkDefine(define: unknown): void {
-  const defined = record(define);
-
-  if (defined && Object.hasOwn(defined, localeTableKey)) {
+  // Angular's schema validates `define` as an object of strings.
+  if (Object.hasOwn((define as object | undefined) ?? {}, localeTableKey)) {
     throw new Error(
       `define.${localeTableKey} is reserved by @loozo/angular-router: remove it from the build options`,
     );
@@ -259,26 +202,24 @@ export function checkDefine(define: unknown): void {
 export function withLocaleTable(define: unknown, table: LocaleTable): Record<string, string> {
   checkDefine(define);
 
-  const result: Record<string, string> = {};
-
-  for (const [key, value] of Object.entries(record(define) ?? {})) {
-    result[key] = value as string;
-  }
-
-  result[localeTableKey] = JSON.stringify(table);
-
-  return result;
+  // A spread defines each own entry as data, so an own "__proto__" stays a definition; assigning
+  // it would call Object.prototype's setter and drop it.
+  return {
+    ...(define as Readonly<Record<string, string>> | undefined),
+    [localeTableKey]: JSON.stringify(table),
+  };
 }
 
 /**
  * The serve warning for a table that differs from the one the dev server started with, naming up
- * to three of the words that differ.
+ * to three of the words that differ. Both come from one configuration, so they list the same
+ * locales in the same order.
  */
 export function changedTableWarning(started: LocaleTable, current: LocaleTable): string {
   const changes: string[] = [];
 
-  for (const locale of current.locales) {
-    const before = new Map(started.locales.find(({ code }) => code === locale.code)?.words ?? []);
+  for (const [index, locale] of current.locales.entries()) {
+    const before = new Map(started.locales[index].words);
     const after = new Map(locale.words);
 
     for (const word of [...new Set([...before.keys(), ...after.keys()])].sort()) {

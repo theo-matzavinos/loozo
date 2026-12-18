@@ -13,6 +13,7 @@ export default [
       "src/generation/files.ts",
       "src/builders/serve.ts",
       "src/builders/serve-events.ts",
+      "src/builders/locale-table.ts",
       "schematics/setup.ts",
       "schematics/ng-add/index.ts",
     ],
