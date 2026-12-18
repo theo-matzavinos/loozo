@@ -18,6 +18,7 @@ import type {
   LocalParams,
   MatchingGuard,
   OutletOf,
+  Overlapping,
   ParamsOf,
   Redirect,
   Resolver,
@@ -133,20 +134,28 @@ type OutletName<Outlet> = string extends Outlet
 type Apparent = ObjectConstructor["prototype"];
 // A record of callbacks. A conditional held in a variable gives each alternative the other's keys
 // as `?: undefined`, which may stay; every key a map has must hold a callback, and so must an
-// optional key whose only value is `undefined`, such as a spread of `{ score: undefined }`.
+// optional key whose only value is `undefined`, such as a spread of `{ score: undefined }`, unless
+// another alternative of a union supplies the callback.
 type ResolverMap<New, Callback> = Record<PropertyKey, Callback | undefined> & {
   [Key in keyof New]: Callback;
 } & Record<Uncallable<New>, Callback>;
-// The keys of New that may be absent and hold nothing else than `undefined`.
-type Uncallable<New, Key = keyof New> = Key extends keyof New
-  ? unknown extends New[Key]
+// The keys of any union member that may be absent there and hold only `undefined`, where no
+// member holds anything else: `1` and `"1"` are one key.
+type Uncallable<New, Key = MemberKeys<New>> = Key extends PropertyKey
+  ? unknown extends Entries<New, Key>
     ? never
-    : [New[Key]] extends [undefined]
-      ? Record<Key, undefined> extends Pick<New, Key>
-        ? Key
+    : [Entries<New, Key>] extends [undefined]
+      ? New extends unknown
+        ? Key extends keyof New
+          ? Record<Key, undefined> extends Pick<New, Key>
+            ? Key
+            : never
+          : never
         : never
       : never
   : never;
+// What any union member holds at Key.
+type Entries<New, Key extends PropertyKey> = New extends unknown ? Overlapping<New, Key> : never;
 // Every union member's own keys: `keyof` a union holds only the keys all its members share.
 type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
 // Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.

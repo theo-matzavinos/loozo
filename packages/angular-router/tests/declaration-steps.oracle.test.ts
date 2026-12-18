@@ -91,7 +91,7 @@ const callDraw = fc.record({
   step: fc.constantFrom(...steps),
   // Which of the step's valid or invalid values: see `valueOf`.
   valid: fc.boolean(),
-  variant: fc.nat(6),
+  variant: fc.nat(11),
   surplus: fc.boolean(),
 });
 const chainDraw = fc.record({
@@ -203,6 +203,11 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
             () => ({ a: {} }),
             () => ({ a: "load" }),
             () => ({ [Symbol("s")]: false }),
+            () => ({ a: [] }),
+            () => ({ a: Symbol("value") }),
+            () => ({ [Symbol("t")]: null }),
+            () => ({ 17: "load" }),
+            () => ({ "": 42 }),
           ]);
     case "title":
       return valid
@@ -551,6 +556,17 @@ oracleProperty({
           ...h,
           calls: [
             ...[0, 1, 2, 3, 4, 5, 6].map((variant) => ({ ...call("resolve", 0, false), variant })),
+            call("resolve"),
+          ],
+        }),
+      },
+      {
+        name: "invalid resolver entries under string, numeric and symbol keys allow a retry",
+        enters: ["invalid value"],
+        build: (h: ChainHistory): ChainHistory => ({
+          ...h,
+          calls: [
+            ...[7, 8, 9, 10, 11].map((variant) => ({ ...call("resolve", 0, false), variant })),
             call("resolve"),
           ],
         }),

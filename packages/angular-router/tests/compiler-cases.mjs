@@ -825,6 +825,59 @@ for (const factory of ["defineRoute", "extended"]) {
     fix: "{ score: () => 1 }",
     expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
   });
+  // Every key of every member: one with no callback in any member has none, a symbol and a
+  // number included, while `1` and `"1"` are one key.
+  for (const [label, declared, fix] of [
+    [
+      "a member's key no alternative supplies",
+      "{ score?: undefined } | { other: () => number }",
+      "{ other: () => 1 }",
+    ],
+    [
+      "a member's key beside a callback that no alternative supplies",
+      "{ score?: undefined; foo: () => number } | { other: () => number }",
+      "{ foo: () => 1 }",
+    ],
+    ["a symbol key without a callback", "{ [mark]?: undefined }", "{}"],
+    ["a numeric key without a callback", "{ 1?: undefined }", "{}"],
+    [
+      "a member's symbol key no alternative supplies",
+      "{ [mark]?: undefined } | { other: () => number }",
+      "{ other: () => 1 }",
+    ],
+    [
+      "a member's numeric key no alternative supplies",
+      "{ 1?: undefined } | { other: () => number }",
+      "{ other: () => 1 }",
+    ],
+  ]) {
+    reject(
+      `${label} by ${factory}`,
+      1,
+      `declare const mark: unique symbol;\ndeclare const maps: ${declared};\n${factory}("a", {}).resolve(⟦maps⟧);`,
+      fix,
+      "assign",
+    );
+  }
+  reject(
+    `an inline choice of a spread key no alternative supplies by ${factory}`,
+    1,
+    `${factory}("a", {}).resolve(⟦coin ? { ...(coin ? { score: undefined } : {}) } : { other: () => 2 }⟧);`,
+    "coin ? { ...(coin ? { score: () => 1 } : {}) } : { other: () => 2 }",
+    "assign",
+  );
+  for (const [label, declared] of [
+    ["a numeric key a quoted alternative supplies", '{ 1?: undefined } | { "1": () => number }'],
+    ["a quoted key a numeric alternative supplies", '{ "1"?: undefined } | { 1: () => number }'],
+  ]) {
+    cases.push({
+      id: `${label} by ${factory}`,
+      rule: 1,
+      text: `declare const maps: ${declared};\n${factory}("a", {}).resolve(⟦maps⟧);`,
+      fix: "{ 1: () => 1 }",
+      expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
+    });
+  }
   cases.push({
     id: `an optional key typed never by ${factory}`,
     rule: 1,
@@ -1299,6 +1352,26 @@ const idMaybe = {
   ],
 };
 const either = "{ readonly score: number | string }";
+// The exact type of a computed read, whatever noUncheckedIndexedAccess says.
+const readAny =
+  "exact<Equal<(typeof view.data extends () => infer Data ? Data : never)[string], number | string | undefined>>();";
+// A map with an index and a name of another type: TypeScript gives `Object.assign` this type.
+const mixedTop =
+  'declare const key: string;\nconst values: Record<string, () => number> = { total: () => 41 };\nconst mixed = Object.assign(values, { id: (): string => "item" });\n';
+const named = 'enum Name {\n  Id = "id",\n}\n';
+const idEither = {
+  usable:
+    'const id = view.data().id;\nif (typeof id === "string") {\n  void id.toUpperCase();\n} else {\n  void id.toFixed(0);\n}',
+  missing: [
+    ["void view.data().id.⟦toFixed(0)⟧;", "valueOf()"],
+    ["void view.data()[Name.Id].⟦toUpperCase()⟧;", "valueOf()"],
+  ],
+};
+const nonFinite = '{ Infinity: () => "inf", "-Infinity": () => "minus", NaN: () => "nan" }';
+// A name TypeScript gives every object, such as `toString`, is a resolver key like any other:
+// the data object has no prototype.
+const methodTop =
+  'const methods: Record<string, () => number> = { total: () => 41, toString: () => 42 };\nconst top = defineRoute("top", {}).resolve(methods);\n';
 
 /** @type {{ label: string; setup: string; declaration: string; expected: string | Record<string, string>; ops: { usable: string; missing: string[][] } }[]} */
 const choices = [
@@ -1519,10 +1592,14 @@ const choices = [
     setup:
       'declare const key: string;\nconst top = defineRoute("top", {}).resolve({ id: () => "item" });\ndeclare const dynamic: Record<string, () => number>;\n',
     declaration: 'defineRoute("child", { parent: top }).resolve(dynamic)',
-    expected: { id: "number | string" },
+    expected: { id: "number | string", total: "number | string | undefined" },
     ops: {
-      usable: `const id: number | string = view.data().id;\n${lookup.usable}`,
-      missing: [lookup.missing, ["void view.data().id.⟦toFixed(0)⟧;", "valueOf()"]],
+      usable: `const id: number | string = view.data().id;\n${readAny}\n${lookup.usable}`,
+      missing: [
+        lookup.missing,
+        ["void view.data().id.⟦toFixed(0)⟧;", "valueOf()"],
+        ["void later<number | string>(⟦view.data()[key]⟧);", "view.data()[key] ?? 0", "assign"],
+      ],
     },
   },
   {
@@ -1678,6 +1755,254 @@ const choices = [
         ["void later<number>(⟦view.data()[5]⟧);", "view.data()[5] ?? 0", "assign"],
         ['void view.data()["00"]?.⟦toFixed(0)⟧;', "valueOf()"],
       ],
+    },
+  },
+  {
+    label: "an index and a name of another type in one map",
+    setup: mixedTop,
+    declaration: 'defineRoute("child", {}).resolve(mixed)',
+    expected: { id: "string", total: "number | string | undefined" },
+    ops: {
+      usable: `void view.data().id.toUpperCase();\n${readAny}\n${lookup.usable}`,
+      missing: [
+        ["void view.data().id.⟦toFixed(0)⟧;", "toUpperCase()"],
+        lookup.missing,
+        ["void view.data().total?.⟦toPrecision(2)⟧;", "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "a resolver below a map with an index and a name of another type",
+    setup: `${mixedTop}const top = defineRoute("top", {}).resolve(mixed);\n`,
+    declaration: 'extended("child", { parent: top }).resolve({ flag: () => true })',
+    expected: {
+      id: "string",
+      flag: "boolean",
+      total: "number | string | boolean | undefined",
+    },
+    ops: {
+      usable: "const flag: boolean = view.data().flag;\nconst id: string = view.data().id;",
+      missing: [
+        ["void later<number | string | undefined>(⟦view.data()[key]⟧);", "undefined", "assign"],
+      ],
+    },
+  },
+  {
+    label: "overlapping patterns in one map",
+    setup:
+      "declare const patterns: Record<`x${string}`, () => number> & Record<`${string}Id`, () => string>;\n",
+    declaration: 'defineRoute("child", {}).resolve(patterns)',
+    expected: { xId: "number | string | undefined" },
+    ops: idMaybe,
+  },
+  {
+    label: "a symbol index below a numeric index",
+    setup:
+      'declare const at: symbol;\ndeclare const numbered: Record<number, () => number>;\nconst top = defineRoute("top", {}).resolve(numbered);\ndeclare const symbols: Record<symbol, () => string>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(symbols)',
+    expected: { 0: "number | undefined" },
+    ops: {
+      usable:
+        "const keyed = view.data()[at];\nexact<Equal<typeof keyed, string | undefined>>();\nconst first = view.data()[0];\nexact<Equal<typeof first, number | undefined>>();",
+      missing: [["void later<number>(⟦view.data()[0]⟧);", "view.data()[0] ?? 0", "assign"]],
+    },
+  },
+  {
+    label: "a string enum member over an inherited name",
+    setup: `${named}const top = defineRoute("top", {}).resolve({ id: () => 1 });\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve({ [Name.Id]: () => "item" })',
+    expected: { id: "string" },
+    ops: {
+      usable: "void view.data().id.toUpperCase();\nvoid view.data()[Name.Id].toUpperCase();",
+      missing: [
+        ["void view.data().id.⟦toFixed(0)⟧;", "toUpperCase()"],
+        ["void view.data()[Name.Id].⟦toFixed(1)⟧;", "toUpperCase()"],
+      ],
+    },
+  },
+  {
+    label: "a string enum member that may be absent over an inherited name",
+    setup: `${named}const top = defineRoute("top", {}).resolve({ id: () => 1 });\n`,
+    declaration:
+      'extended("child", { parent: top }).resolve({ ...(coin ? { [Name.Id]: () => "item" } : {}) })',
+    expected: { id: "number | string" },
+    ops: idEither,
+  },
+  {
+    label: "a name that may be absent over an inherited string enum member",
+    setup: `${named}const top = defineRoute("top", {}).resolve({ [Name.Id]: () => 1 });\n`,
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ ...(coin ? { id: () => "item" } : {}) })',
+    expected: { id: "number | string" },
+    ops: idEither,
+  },
+  {
+    label: "a required name over an inherited string enum member",
+    setup: `${named}const top = defineRoute("top", {}).resolve({ [Name.Id]: () => 1 });\n`,
+    declaration: 'defineRoute("child", { parent: top }).resolve({ id: () => "item" })',
+    expected: { id: "string" },
+    ops: {
+      usable: "void view.data()[Name.Id].toUpperCase();",
+      missing: [["void view.data().id.⟦toFixed(0)⟧;", "toUpperCase()"]],
+    },
+  },
+  {
+    label: "a numeric name below a string index",
+    setup:
+      'declare const key: string;\nconst top = defineRoute("top", {}).resolve({ 1: () => "one" });\ndeclare const dynamic: Record<string, () => number>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(dynamic)',
+    expected: { 1: "string | number" },
+    ops: {
+      usable: `${readAny}\n${lookup.usable}`,
+      missing: [lookup.missing, ['void view.data()["1"].⟦toUpperCase()⟧;', "valueOf()"]],
+    },
+  },
+  {
+    label: "a string index above a numeric name",
+    setup: dynamicTop,
+    declaration: 'extended("child", { parent: top }).resolve({ 1: () => "one" })',
+    expected: { 1: "string" },
+    ops: {
+      usable: `void view.data()[1].toUpperCase();\n${readAny}\n${lookup.usable}`,
+      missing: [lookup.missing],
+    },
+  },
+  {
+    label: "a numeric name below a pattern of numbers",
+    setup:
+      'declare const at: `${number}`;\nconst top = defineRoute("top", {}).resolve({ 1: () => "one" });\ndeclare const numbered: Record<`${number}`, () => number>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(numbered)',
+    expected: { 1: "string | number" },
+    ops: {
+      usable:
+        "const value = view.data()[at];\nexact<Equal<typeof value, number | string | undefined>>();",
+      missing: [["void view.data()[at]?.⟦toFixed(2)⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "a pattern of numbers above a numeric name",
+    setup:
+      'declare const at: `${number}`;\ndeclare const numbered: Record<`${number}`, () => number>;\nconst top = defineRoute("top", {}).resolve(numbered);\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve({ 1: () => "one" })',
+    expected: { 1: "string" },
+    ops: {
+      usable:
+        "const value = view.data()[at];\nexact<Equal<typeof value, number | string | undefined>>();",
+      missing: [["void view.data()[at]?.⟦toFixed(2)⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "non-finite names below a numeric index",
+    setup:
+      'declare const at: number;\ndeclare const numbered: Record<number, () => number>;\nconst top = defineRoute("top", {}).resolve(numbered);\n',
+    declaration: `defineRoute("child", { parent: top }).resolve(${nonFinite})`,
+    expected: { Infinity: "string", "-Infinity": "string", NaN: "string" },
+    ops: {
+      usable:
+        "const value = view.data()[at];\nexact<Equal<typeof value, number | string | undefined>>();\nconst infinite = view.data()[Infinity];\nexact<Equal<typeof infinite, number | string | undefined>>();",
+      missing: [
+        ["void view.data()[at]?.⟦toFixed(2)⟧;", "valueOf()"],
+        ["void view.data()[NaN]?.⟦toPrecision(2)⟧;", "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "a numeric index below non-finite names",
+    setup: `declare const at: number;\nconst top = defineRoute("top", {}).resolve(${nonFinite});\ndeclare const numbered: Record<number, () => number>;\n`,
+    declaration: 'extended("child", { parent: top }).resolve(numbered)',
+    expected: {
+      Infinity: "string | number",
+      "-Infinity": "string | number",
+      NaN: "string | number",
+    },
+    ops: {
+      usable:
+        "const value = view.data()[at];\nexact<Equal<typeof value, number | string | undefined>>();\nconst nan: string | number = view.data().NaN;",
+      missing: [
+        ["void view.data().Infinity.⟦toUpperCase()⟧;", "valueOf()"],
+        ['void view.data()["-Infinity"].⟦toLowerCase()⟧;', "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "a numeric index below a non-finite name that may be absent",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ ...(coin ? { NaN: () => "nan" } : {}) });\ndeclare const numbered: Record<number, () => number>;\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(numbered)',
+    expected: { NaN: "string | number | undefined" },
+    ops: {
+      usable:
+        'const nan = view.data().NaN;\nif (typeof nan === "number") {\n  void nan.toFixed(0);\n}',
+      missing: [["void view.data().NaN?.⟦toUpperCase()⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "names spelled unlike non-finite numbers below a numeric index",
+    setup:
+      'declare const at: number;\ndeclare const numbered: Record<number, () => number>;\nconst top = defineRoute("top", {}).resolve(numbered);\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ nan: () => "lower", "+Infinity": () => "plus", infinity: () => "case" })',
+    expected: { nan: "string", "+Infinity": "string", infinity: "string" },
+    ops: {
+      usable: "const value = view.data()[at];\nexact<Equal<typeof value, number | undefined>>();",
+      missing: [["void later<number>(⟦view.data()[at]⟧);", "view.data()[at] ?? 0", "assign"]],
+    },
+  },
+  {
+    label: "a dictionary's entries named like Object methods",
+    setup: methodTop,
+    declaration: 'defineRoute("child", { parent: top }).resolve({ id: () => "item" })',
+    expected: { id: "string" },
+    ops: {
+      usable:
+        'const data = view.data();\nconst text = data.toString;\nexact<Equal<typeof text, number | string | undefined>>();\nexact<Equal<typeof data.valueOf, number | string | undefined>>();\nconst made = data["constructor"];\nexact<Equal<typeof made, number | string | undefined>>();\nif (typeof text === "number") {\n  void text.toFixed(2);\n}\nconst fixture: Pick<typeof data, "total"> = { total: 41 };',
+      missing: [
+        [
+          "void later<() => string>(⟦view.data().toString⟧);",
+          "() => String(view.data().toString)",
+          "assign",
+        ],
+        [
+          "void later<() => unknown>(⟦view.data().valueOf⟧);",
+          "() => view.data().valueOf",
+          "assign",
+        ],
+        ['void later<() => string>(⟦view.data()["toLocaleString"]⟧);', '() => ""', "assign"],
+      ],
+    },
+  },
+  {
+    label: "a pattern's entries named like Object methods",
+    setup: "declare const methods: Record<`to${string}`, () => number>;\n",
+    declaration: 'extended("child", {}).resolve(methods)',
+    expected: { total: "number | undefined" },
+    ops: {
+      usable:
+        "const data = view.data();\nexact<Equal<typeof data.toString, number | undefined>>();\nexact<Equal<typeof data.toLocaleString, number | undefined>>();\nexact<Equal<typeof data.valueOf, () => Object>>();",
+      missing: [["void later<() => string>(⟦view.data().toString⟧);", '() => ""', "assign"]],
+    },
+  },
+  {
+    label: "callable results named like Object methods below a dictionary",
+    setup: methodTop,
+    declaration:
+      'defineRoute("child", { parent: top }).resolve({ toString: () => (value: number): string => value.toFixed(2), valueOf: () => 88 })',
+    expected: { toString: "(value: number) => string", valueOf: "number" },
+    ops: {
+      usable: "void view.data().toString(7).toUpperCase();\nvoid view.data().valueOf.toFixed(1);",
+      missing: [["void ⟦view.data().toString()⟧;", "view.data().toString(7)", "arity"]],
+    },
+  },
+  {
+    label: "a dictionary below a name like an Object method",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ toString: () => "required" });\nconst methods: Record<string, () => number> = { total: () => 41 };\n',
+    declaration: 'defineRoute("child", { parent: top }).resolve(methods)',
+    expected: { toString: "string | number" },
+    ops: {
+      usable:
+        "const data = view.data();\nexact<Equal<typeof data.toString, string | number>>();\nexact<Equal<typeof data.valueOf, string | number | undefined>>();",
+      missing: [["void later<() => string>(⟦view.data().toString⟧);", '() => ""', "assign"]],
     },
   },
 ];

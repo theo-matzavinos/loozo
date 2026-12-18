@@ -48,7 +48,27 @@ import { observeRecord, ownRecord, type RouteView } from "./handle.js";
 import { destinationOf } from "./inputs.js";
 import { retainedSearch } from "./retain.js";
 
-type DataOf<Target> = Target extends { readonly __data?: infer Data } ? Readonly<Data> : never;
+type DataOf<Target> = Target extends { readonly __data?: infer Data }
+  ? Data extends unknown
+    ? [ApparentEntries<Data>] extends [never]
+      ? Readonly<Data>
+      : Readonly<Data> & { readonly [Key in ApparentEntries<Data>]?: IndexValue<Data, Key> }
+    : never
+  : never;
+// TypeScript gives every object type Object's methods, such as `toString`, but resolver data has no
+// prototype: a method's name that only an index covers reads as that index's entry.
+type ApparentEntries<Data> = Exclude<
+  keyof Data & keyof ObjectConstructor["prototype"],
+  Names<Data>
+>;
+// A map's keys without its index signatures.
+type Names<Map> = keyof { [Key in keyof Map as {} extends Record<Key, 1> ? never : Key]: never };
+// The values of the indexes of Map that cover the name Key.
+type IndexValue<Map, Key, Index = keyof Map> = Index extends keyof Map
+  ? Key extends Index
+    ? Map[Index]
+    : never
+  : never;
 type IsUnion<Value, Whole = Value> = Value extends unknown
   ? [Whole] extends [Value]
     ? false

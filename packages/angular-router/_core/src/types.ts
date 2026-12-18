@@ -157,8 +157,9 @@ export type LocalData<Resolvers> = { readonly [Key in keyof Resolvers]: Resolved
  * key that may be absent (optional, or an index signature's) adds its result to the inherited
  * value it covers, which stays as required as it was. A name known only through an index may be
  * missing, so it reads as `undefined` too, and a read through an index gives every result its key
- * could select. Each alternative of a union of resolver maps is laid over the parent's data on its
- * own.
+ * could select, inherited or local, the same map's names included. Keys are JavaScript property
+ * keys: a string enum member is its string, and `1` is `"1"`. Each alternative of a union of
+ * resolver maps is laid over the parent's data on its own.
  */
 export type EffectiveData<Resolvers, Parent> = Resolvers extends unknown
   ? Overlay<
@@ -167,20 +168,22 @@ export type EffectiveData<Resolvers, Parent> = Resolvers extends unknown
     >
   : never;
 // An inline conditional's alternative gets the other's keys as `?: undefined`: no resolver there.
-// A resolver typed `any` is one.
+// A resolver typed `any` is one. A string enum member names the property its string does.
 type DeclaredResolvers<Resolvers> = {
   [
     Key in keyof Resolvers as unknown extends Resolvers[Key]
-      ? Key
+      ? PropertyName<Key>
       : [Resolvers[Key]] extends [undefined]
         ? never
-        : Key
+        : PropertyName<Key>
   ]: Resolvers[Key];
 };
+type PropertyName<Key> = Key extends string ? `${Key}` : Key;
 // Each inherited key stays unless a required local key replaces it, and adds every local result
 // that may sit at its name. A local key that isn't required adds the inherited results that may
-// sit at its name, unless an inherited name lays it over that one; a name known only through an
-// index may be missing, so it reads as `undefined` too.
+// sit at its name, unless an inherited name lays it over that one. A local index also adds the
+// results of the local names and indexes it can select, and a name known only through an index
+// may be missing, so it reads as `undefined` too.
 type Overlay<Inherited, Own> = Inherited extends unknown
   ? {
       readonly [
@@ -198,7 +201,7 @@ type Overlay<Inherited, Own> = Inherited extends unknown
       ]:
         | Resolved<Own[Key]>
         | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>)
-        | ({} extends Record<Key, 1> ? undefined : never);
+        | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never);
     }
   : never;
 type RequiredKeys<Map> = keyof {
@@ -206,10 +209,15 @@ type RequiredKeys<Map> = keyof {
 };
 // A map's keys without its index signatures.
 type Names<Map> = keyof { [Key in keyof Map as {} extends Record<Key, 1> ? never : Key]: never };
-// The values Map may hold at Key. A name reads its own property or the index that covers it, an
-// index every index and name it can select. Names compare as the URL spells them: `1` and `"1"`
-// are one name, `"01"` and `"1.0"` aren't numbers.
-type Overlapping<Map, Key extends PropertyKey> =
+/**
+ * The values Map may hold at Key. A name reads its own property or the index that covers it, an
+ * index every index and name it can select. Names are JavaScript property keys: `1` and `"1"` are
+ * one name, `"Infinity"`, `"-Infinity"` and `"NaN"` are numbers' names, and `"01"` and `"1.0"`
+ * aren't numbers.
+ *
+ * @internal
+ */
+export type Overlapping<Map, Key extends PropertyKey> =
   {} extends Record<Key, 1>
     ? SharedIndex<Map, Key> | IndexedNames<Map, Key>
     : Key extends keyof Map
@@ -218,13 +226,19 @@ type Overlapping<Map, Key extends PropertyKey> =
         ? `${Key}` extends keyof Map
           ? Map[`${Key}`]
           : never
-        : Key extends `${infer Value extends number}`
-          ? number extends Value
-            ? never
-            : Value extends keyof Map
-              ? Map[Value]
-              : never
-          : never;
+        : Key extends NonFinite
+          ? number extends keyof Map
+            ? Map[number]
+            : never
+          : Key extends `${infer Value extends number}`
+            ? number extends Value
+              ? never
+              : Value extends keyof Map
+                ? Map[Value]
+                : never
+            : never;
+// Names of numbers that `${infer Value extends number}` infers no number from.
+type NonFinite = "Infinity" | "-Infinity" | "NaN";
 // For an index Key: the values of Map's indexes that can share a name with it, partly
 // overlapping patterns included.
 type SharedIndex<Map, Key, Other = keyof Map> = Other extends keyof Map
@@ -235,14 +249,16 @@ type SharedIndex<Map, Key, Other = keyof Map> = Other extends keyof Map
     : never
   : never;
 // For an index Key: the values of Map's names it covers, a numeric name by its canonical
-// spelling.
-type IndexedNames<Map, Key, Other = keyof Map> = Other extends keyof Map
-  ? {} extends Record<Other, 1>
-    ? never
-    : Other extends Key
-      ? Map[Other]
-      : Other extends number
-        ? `${Other}` extends Key
+// spelling. `keyof` a map with a string index loses its names, so they come from `Names`.
+type IndexedNames<Map, Key, Other = Names<Map>> = Other extends keyof Map
+  ? Other extends Key
+    ? Map[Other]
+    : Other extends number
+      ? `${Other}` extends Key
+        ? Map[Other]
+        : never
+      : Other extends NonFinite
+        ? number extends Key
           ? Map[Other]
           : never
         : Other extends `${infer Value extends number}`
