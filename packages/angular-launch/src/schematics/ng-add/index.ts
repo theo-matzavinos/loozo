@@ -3,11 +3,13 @@ import { readWorkspace, writeWorkspace } from "@schematics/angular/utility";
 import { addDependency, DependencyType } from "@schematics/angular/utility/dependency";
 import { JSONFile } from "@schematics/angular/utility/json-file";
 import { readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { message, validateLaunchOptions, type JsonObject } from "../../builders/launch-options.js";
 import {
   addCheckConfiguration,
   addIgnoreLine,
   appendInclude,
+  checkPlannedFiles,
   checkSharedAppTsconfig,
   checkTargetKeys,
   configureTargets,
@@ -72,6 +74,8 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
         // Launch generation reads the app tsconfig unless the build names another.
         const layout = resolveLayout(owner, tree, selection, (appTsconfig) => appTsconfig);
 
+        // Launch creates no generation tsconfig; .prettierignore is the one file it may create.
+        checkPlannedFiles(owner, layout, []);
         checkLaunchOptions(selection, layout);
 
         const pin = routerPin(tree);
@@ -276,7 +280,7 @@ function nextSteps(name: string, layout: Layout, defaultConfiguration: string | 
     `  1. Declare the context on the root route, ${scanRoot}/route.ts, and procedures on your routes:`,
     `     ${readme}#1-declare-the-context-on-the-root-route`,
     `     ${readme}#2-declare-procedures-on-a-route`,
-    `  2. Wire the browser and server apps to the generated files in ${outDirectory}/: the routes,`,
+    `  2. Wire the browser and server apps to the generated files in ${posix.join(outDirectory, "/")}: the routes,`,
     `     provideLaunchServer and the server.ts handler:`,
     `     ${readme}#4-wire-the-browser-and-server-apps`,
     `     Launch's setup is for standalone apps; an NgModule app converts first with`,
