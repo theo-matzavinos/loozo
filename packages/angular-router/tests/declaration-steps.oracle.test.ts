@@ -32,6 +32,10 @@
  * stage's enumerable keys, own step names, router-step config keys and freezing, so a later call
  * that changed an earlier stage is seen. Values are tracked tokens: a callback records any call.
  *
+ * Invalid entries occur alone and alongside two other callbacks, under string, number and
+ * symbol keys. Functions include ordinary, async and generator functions and class constructors.
+ * This only checks the declaration step, never whether Angular can call the supplied value.
+ *
  * Limits: which stages retain which values is the snapshot oracle's
  * (`declaration-snapshots.oracle.test.ts`); contributed steps and route copies' ancestry are the
  * extension oracle's. Error messages are illustrative (SPEC "Stability"); only the class is
@@ -89,6 +93,7 @@ type Base = keyof typeof bases;
 const resolverKeys = ["a", 17, Symbol("s")];
 const nonResolvers = [undefined, null, false, true, 0, 0n, 1n, "", "load", Symbol("value"), {}];
 const firstEntryVariant = 12;
+const valuesPerMap = resolverKeys.length * nonResolvers.length;
 
 const callDraw = fc.record({
   // Which earlier stage the call starts from, counted back from the newest.
@@ -96,7 +101,7 @@ const callDraw = fc.record({
   step: fc.constantFrom(...steps),
   // Which of the step's valid or invalid values: see `valueOf`.
   valid: fc.boolean(),
-  variant: fc.nat(firstEntryVariant + resolverKeys.length * nonResolvers.length - 1),
+  variant: fc.nat(firstEntryVariant + 2 * valuesPerMap - 1),
   surplus: fc.boolean(),
 });
 const chainDraw = fc.record({
@@ -195,10 +200,13 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
           ]);
     case "resolve":
       if (!valid && variant >= firstEntryVariant) {
-        const index = variant - firstEntryVariant;
+        const index = (variant - firstEntryVariant) % valuesPerMap;
         const key = resolverKeys[Math.floor(index / nonResolvers.length)];
+        const bad = nonResolvers[index % nonResolvers.length];
 
-        return { [key]: nonResolvers[index % nonResolvers.length] };
+        return variant < firstEntryVariant + valuesPerMap
+          ? { [key]: bad }
+          : { first: tokens.callback(), [key]: bad, last: tokens.callback() };
       }
 
       return valid
@@ -216,6 +224,15 @@ function valueOf(step: Step, valid: boolean, variant: number, tokens: Tokens): u
                 },
               };
             },
+            // Declaration sees only the function kind. No activation is attempted here.
+            () => ({
+              prototype: function* () {
+                yield tokens.callback()();
+              },
+              hasOwnProperty: class {
+                readonly value = tokens.callback()();
+              },
+            }),
           ])
         : pick([
             () => [tokens.callback()],
@@ -607,6 +624,20 @@ oracleProperty({
           ],
         }),
       })),
+      {
+        name: "bad entries among valid callbacks leave resolve available",
+        enters: ["invalid value"],
+        build: (h: ChainHistory): ChainHistory => ({
+          ...h,
+          calls: [
+            ...resolverKeys.map((_, index) => ({
+              ...call("resolve", 0, false),
+              variant: firstEntryVariant + valuesPerMap + index * nonResolvers.length + index,
+            })),
+            { ...call("resolve"), variant: 5 },
+          ],
+        }),
+      },
       {
         name: "surplus arguments on every step",
         enters: ["surplus argument", "local base"],

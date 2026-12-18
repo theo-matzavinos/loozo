@@ -739,6 +739,20 @@ for (const factory of ["defineRoute", "extended"]) {
 
 for (const factory of ["defineRoute", "extended"]) {
   reject(
+    `an enum resolver named __proto__ by ${factory}`,
+    1,
+    `enum Name { Proto = "__proto__" }\nconst map = { [Name.Proto]: () => 1 };\n${factory}("a", {}).resolve(⟦map⟧);`,
+    "{ id: () => 1 }",
+    "assign",
+  );
+  reject(
+    `an enum resolver named __proto__ in a union by ${factory}`,
+    1,
+    `enum Name { Proto = "__proto__" }\ndeclare const maps: { [Name.Proto]: () => number } | { id: () => number };\n${factory}("a", {}).resolve(⟦maps⟧);`,
+    "{ id: () => 1 }",
+    "assign",
+  );
+  reject(
     `an inline conditional resolver map with __proto__ by ${factory}`,
     1,
     `${factory}("a", {}).resolve(⟦coin ? { ["__proto__"]: () => 1 } : { other: () => 2 }⟧);`,
@@ -880,7 +894,7 @@ for (const factory of ["defineRoute", "extended"]) {
   }
   // A string enum member is the key its string spells in every alternative, whichever side
   // spells it so; another member's string is another key.
-  for (const [label, declared, expect] of [
+  for (const [label, declared, expect] of /** @type {const} */ ([
     [
       "an undefined key an enum alternative supplies",
       "{ id?: undefined } | { [Name.Id]: () => number }",
@@ -916,7 +930,7 @@ for (const factory of ["defineRoute", "extended"]) {
       "{ [Name.Id]?: never } | { [Name.Other]: () => number }",
       (exactOptional) => (exactOptional ? "accept" : "assign"),
     ],
-  ]) {
+  ])) {
     cases.push({
       id: `${label} by ${factory}`,
       rule: 1,
@@ -2030,7 +2044,7 @@ const choices = [
     expected: { id: "string" },
     ops: {
       usable:
-        'const data = view.data();\nconst text = data.toString;\nexact<Equal<typeof text, number | string | undefined>>();\nexact<Equal<typeof data.valueOf, number | string | undefined>>();\nconst made = data["constructor"];\nexact<Equal<typeof made, number | string | undefined>>();\nif (typeof text === "number") {\n  void text.toFixed(2);\n}\nconst fixture: Pick<typeof data, "total"> = { total: 41 };',
+        'const data = view.data();\nconst text = data.toString;\nexact<Equal<typeof text, number | string | undefined>>();\nexact<Equal<typeof data.valueOf, number | string | undefined>>();\nexact<Equal<typeof data.hasOwnProperty, number | string | undefined>>();\nexact<Equal<typeof data.isPrototypeOf, number | string | undefined>>();\nexact<Equal<typeof data.propertyIsEnumerable, number | string | undefined>>();\nconst made = data["constructor"];\nexact<Equal<typeof made, number | string | undefined>>();\nif (typeof text === "number") {\n  void text.toFixed(2);\n}\nconst fixture: Pick<typeof data, "total"> = { total: 41 };',
       missing: [
         [
           "void later<() => string>(⟦view.data().toString⟧);",
@@ -2078,6 +2092,153 @@ const choices = [
       usable:
         "const data = view.data();\nexact<Equal<typeof data.toString, string | number>>();\nexact<Equal<typeof data.valueOf, string | number | undefined>>();",
       missing: [["void later<() => string>(⟦view.data().toString⟧);", '() => ""', "assign"]],
+    },
+  },
+  {
+    label: "a string index and a narrower pattern over inherited names",
+    setup: `const top = defineRoute("top", {}).resolve({ toString: () => true, total: () => false, other: () => true });
+const broad: Record<string, () => number> = { total: () => 41 };
+const methods: Record<\`to\${string}\`, () => string> = { toString: () => "yes" };
+`,
+    declaration: 'defineRoute("child", { parent: top }).resolve(Object.assign({}, broad, methods))',
+    expected: {
+      toString: "number | string | boolean",
+      total: "number | string | boolean",
+      other: "number | boolean",
+    },
+    ops: {
+      usable:
+        'const { toString: name, total } = view.data();\nif (typeof name === "string") void name.toUpperCase();\nif (typeof total === "number") void total.toFixed();',
+      missing: [
+        ["void later<number | boolean>(⟦view.data().toString⟧);", "true", "assign"],
+        ["void later<string | boolean>(⟦view.data().total⟧);", "false", "assign"],
+      ],
+    },
+  },
+  {
+    label: "a string index and a numeric index over inherited names",
+    setup: `const top = defineRoute("top", {}).resolve({ 1: () => true, "2": () => false, NaN: () => true, Infinity: () => false, "-Infinity": () => true, "01": () => false });
+const broad: Record<string, () => number> = { "2": () => 41 };
+const numeric: Record<number, () => string> = { 1: () => "one" };
+`,
+    declaration: 'extended("child", { parent: top }).resolve(Object.assign({}, numeric, broad))',
+    expected: {
+      1: "string | number | boolean",
+      2: "string | number | boolean",
+      NaN: "string | number | boolean",
+      Infinity: "string | number | boolean",
+      "-Infinity": "string | number | boolean",
+      "01": "number | boolean",
+    },
+    ops: {
+      usable:
+        'const entry = view.data()[1];\nif (typeof entry === "string") void entry.toUpperCase();',
+      missing: [
+        ["void later<string | boolean>(⟦view.data()[2]⟧);", "true", "assign"],
+        ["void later<number | boolean>(⟦view.data().NaN⟧);", "false", "assign"],
+      ],
+    },
+  },
+  // One map with an optional named callback and an index that can also supply that name: the
+  // name stays optional and reads every result that may sit there, unless something guarantees
+  // it. A required name keeps its own result; an index that can't spell the name adds nothing.
+  {
+    label: "an optional name over its own map's dictionary",
+    setup:
+      "const numbers: Record<string, () => number> = { total: () => 41 };\nconst partial: { id?: () => string } = {};\n",
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, numbers, partial))',
+    expected: { id: "string | number | undefined", total: "number | string | undefined" },
+    ops: {
+      usable:
+        'exact<Equal<{} extends Pick<ReturnType<typeof view.data>, "id"> ? true : false, true>>();\nconst id = view.data().id;\nif (typeof id === "number") {\n  void id.toFixed(2);\n} else if (id !== undefined) {\n  void id.toUpperCase();\n}',
+      missing: [
+        ["void later<string | undefined>(⟦view.data().id⟧);", "undefined", "assign"],
+        ["void view.data().id?.⟦toUpperCase()⟧;", "valueOf()"],
+      ],
+    },
+  },
+  {
+    label: "a dictionary over an optional name in one map",
+    setup:
+      "const numbers: Record<string, () => number> = { total: () => 41 };\nconst partial: { id?: () => string } = {};\n",
+    declaration: 'extended("child", {}).resolve(Object.assign({}, partial, numbers))',
+    expected: { id: "string | number | undefined", total: "number | string | undefined" },
+    ops: {
+      usable:
+        'exact<Equal<{} extends Pick<ReturnType<typeof view.data>, "id"> ? true : false, true>>();\nconst id = view.data().id;\nif (typeof id === "number") {\n  void id.toFixed(2);\n} else if (id !== undefined) {\n  void id.toUpperCase();\n}',
+      missing: [["void later<string | undefined>(⟦view.data().id⟧);", "undefined", "assign"]],
+    },
+  },
+  {
+    label: "an optional name beside a matching pattern in one map",
+    setup:
+      "const items: Record<`i${string}`, () => number> = { item: () => 41 };\nconst partial: { id?: () => string } = {};\n",
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, items, partial))',
+    expected: { id: "string | number | undefined" },
+    ops: {
+      usable:
+        'exact<Equal<{} extends Pick<ReturnType<typeof view.data>, "id"> ? true : false, true>>();\nconst id = view.data().id;\nif (typeof id === "number") {\n  void id.toFixed(2);\n} else if (id !== undefined) {\n  void id.toUpperCase();\n}',
+      missing: [["void later<string | undefined>(⟦view.data().id⟧);", "undefined", "assign"]],
+    },
+  },
+  {
+    label: "an optional name beside a pattern that can't spell it in one map",
+    setup:
+      "const others: Record<`x${string}`, () => number> = { xA: () => 41 };\nconst partial: { id?: () => string } = {};\n",
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, others, partial))',
+    expected: { id: "string | undefined" },
+    ops: {
+      usable:
+        'exact<Equal<{} extends Pick<ReturnType<typeof view.data>, "id"> ? true : false, true>>();\nvoid view.data().id?.toUpperCase();',
+      missing: [["void later<string>(⟦view.data().id⟧);", '""', "assign"]],
+    },
+  },
+  {
+    label: "a required name over its own map's dictionary",
+    setup:
+      'const numbers: Record<string, () => number> = { total: () => 41 };\nconst required: { id: () => string } = { id: () => "item" };\n',
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, numbers, required))',
+    expected: { id: "string", total: "number | string | undefined" },
+    ops: {
+      usable: "void view.data().id.toUpperCase();",
+      missing: [["void view.data().id.⟦toFixed(2)⟧;", "valueOf()"]],
+    },
+  },
+  {
+    label: "an optional name and its map's dictionary below a required name",
+    setup:
+      'const top = defineRoute("top", {}).resolve({ id: () => true });\nconst numbers: Record<string, () => number> = { total: () => 41 };\nconst partial: { id?: () => string } = {};\n',
+    declaration:
+      'defineRoute("child", { parent: top }).resolve(Object.assign({}, numbers, partial))',
+    expected: { id: "boolean | string | number" },
+    ops: {
+      usable:
+        'const id = view.data().id;\nif (typeof id === "number") {\n  void id.toFixed(2);\n} else if (typeof id === "string") {\n  void id.toUpperCase();\n}',
+      missing: [["void later<boolean | string>(⟦view.data().id⟧);", "true", "assign"]],
+    },
+  },
+  {
+    label: "an optional name and its map's dictionary below an optional name",
+    setup:
+      'declare const maybe: { id?: () => boolean };\nconst top = defineRoute("top", {}).resolve(maybe);\nconst numbers: Record<string, () => number> = { total: () => 41 };\nconst partial: { id?: () => string } = {};\n',
+    declaration: 'extended("child", { parent: top }).resolve(Object.assign({}, numbers, partial))',
+    expected: { id: "boolean | string | number | undefined" },
+    ops: {
+      usable:
+        'exact<Equal<{} extends Pick<ReturnType<typeof view.data>, "id"> ? true : false, true>>();\nconst id = view.data().id;\nif (typeof id === "number") {\n  void id.toFixed(2);\n}',
+      missing: [["void later<boolean | string | number>(⟦view.data().id⟧);", "true", "assign"]],
+    },
+  },
+  {
+    label: "optional numeric names over their map's numeric index",
+    setup:
+      'const numbers: Record<number, () => number> = { 2: () => 41 };\nconst partial: { 1?: () => string; "01"?: () => string } = {};\n',
+    declaration: 'defineRoute("child", {}).resolve(Object.assign({}, numbers, partial))',
+    expected: { 1: "string | number | undefined", "01": "string | undefined" },
+    ops: {
+      usable:
+        'const one = view.data()[1];\nif (typeof one === "number") {\n  void one.toFixed(2);\n}\nvoid view.data()["01"]?.toUpperCase();',
+      missing: [["void later<string | undefined>(⟦view.data()[1]⟧);", "undefined", "assign"]],
     },
   },
   {

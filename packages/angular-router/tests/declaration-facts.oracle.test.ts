@@ -1250,7 +1250,7 @@ const admissionValues = {
   fragments: ["list", "omitted", "empty list", "not a list", "not strings"],
   outlet: ["omitted", "chat"],
 } as const;
-type Admission = {
+type AdmissionShape = {
   -readonly [K in keyof typeof admissionValues]: (typeof admissionValues)[K][number];
 };
 const favour = <V extends string>(values: readonly V[]): fc.Arbitrary<V> =>
@@ -1258,11 +1258,19 @@ const favour = <V extends string>(values: readonly V[]): fc.Arbitrary<V> =>
     { weight: 3, arbitrary: fc.constant(values[0]) },
     { weight: 2, arbitrary: fc.constantFrom(...values) },
   );
-const admissionDraw: fc.Arbitrary<Admission> = fc.record(
-  Object.fromEntries(
+type Admission = AdmissionShape & { names: string[] };
+const admissionDraw: fc.Arbitrary<Admission> = fc.record({
+  ...(Object.fromEntries(
     Object.entries(admissionValues).map(([key, values]) => [key, favour(values)]),
-  ) as { [K in keyof Admission]: fc.Arbitrary<Admission[K]> },
-);
+  ) as { [K in keyof AdmissionShape]: fc.Arbitrary<AdmissionShape[K]> }),
+  names: fc.array(
+    fc.oneof(
+      fc.constantFrom("\ud800", "\udfff", "x".repeat(33), "é".repeat(256)),
+      fc.string({ unit: "binary", maxLength: 24 }),
+    ),
+    { minLength: 1, maxLength: 8 },
+  ),
+});
 type AdmissionOutcome =
   | { readonly refused: readonly string[] }
   | {
@@ -1365,10 +1373,7 @@ function admissionModel(plan: Admission): AdmissionOutcome {
           : plan.search === "inherited remembered id"
             ? ["r"]
             : [],
-    fragments:
-      plan.fragments === "list"
-        ? ["a", " B ", "", "e\u0301", "é", "x".repeat(33), "\ud800", "\udfff"]
-        : [],
+    fragments: plan.fragments === "list" ? [...plan.names] : [],
   };
 }
 
@@ -1436,8 +1441,8 @@ function admissionFacts(plan: Admission): unknown {
   }
 
   const fragments: Record<string, unknown> = {
-    // Kept as supplied: a name padded with spaces and an empty one included.
-    list: ["a", " B ", "", "e\u0301", "é", "x".repeat(33), "\ud800", "\udfff"],
+    // Give the declaration a fresh list so that it cannot change the model input.
+    list: [...plan.names],
     "empty list": [],
     "not a list": "a",
     "not strings": [1],
@@ -1496,6 +1501,7 @@ function admissionDriver(plan: Admission, observe: (checkpoint: string, value: u
 }
 
 const admitted: Admission = {
+  names: ["a", " B ", "", "e\u0301", "é", "x".repeat(33), "\ud800", "\udfff"],
   record: "plain",
   unknownKey: "absent",
   path: "item/$id",
@@ -1562,6 +1568,7 @@ const admissionCases: [string, Partial<Admission>][] = [
   ).map((value): [string, Partial<Admission>] => [`search ${value}`, { search: value }]),
   ["fragments not a list", { fragments: "not a list" }],
   ["fragments not strings", { fragments: "not strings" }],
+  ["accepted", { names: ["#part", "a  b", "a%20b", "é".repeat(256)] }],
 ];
 const admissionStates = [...new Set(admissionCases.map(([state]) => state))];
 
@@ -1573,7 +1580,7 @@ oracleProperty({
     authority:
       'SPEC §2 "Route declarations", "Parent composition", "Named outlets" and "Immutability and public route type"; §3 path grammar; §4 codec kinds.',
     limits:
-      "One value per dimension from a fixed catalogue, each dimension's admitted value favoured; params use stringParam and the parents are fixed declarations, the primary ones with a fragment of their own; the fragment list holds padded and empty names, two canonically equivalent spellings, a long name and unpaired surrogates. Which rule a refusal names is not judged, only that a TypeError is thrown; the detailed outlet, inherited-key and remembered-id rules have their own laws.",
+      "Shapes drawn from a fixed catalogue, each dimension's admitted value favoured; params use stringParam and the parents are fixed declarations, the primary ones with a fragment of their own; fragment names include strings of up to 24 code points and explicit punctuation, whitespace, percent escapes, long names, equivalent Unicode spellings and unpaired surrogates. Which rule a refusal names is not judged, only that a TypeError is thrown; the detailed outlet, inherited-key and remembered-id rules have their own laws.",
   },
   owns: [
     "_core/src/route.ts#facts",

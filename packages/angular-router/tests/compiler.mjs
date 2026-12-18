@@ -330,14 +330,14 @@ const calibrations = [
   {
     id: "resolver data widened to any",
     file: "loozo-angular-router-_core.d.ts",
-    find: "]: Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never); } : never;",
+    find: "]: Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); } : never;",
     replace: "]: any; } : never;",
     catches: ["page data of a number", "a number: subscribe on the page"],
   },
   {
     id: "resolver data collapsed to never",
     file: "loozo-angular-router-_core.d.ts",
-    find: "]: Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never); } : never;",
+    find: "]: Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); } : never;",
     replace: "]: never; } : never;",
     catches: ["page data of a number", "a number: subscribe on the page (neighbour)"],
   },
@@ -424,12 +424,22 @@ const calibrations = [
   {
     id: "a resolver name checked only where every union member has it",
     file: "loozo-angular-router-_core.d.ts",
-    find: 'type ProtoKeys<Value> = Value extends unknown ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never; } : never;',
+    find: 'type ProtoKeys<Value> = Value extends unknown ? keyof { [K in keyof Value as K extends "__proto__" ? "__proto__" : never]: never; } : never;',
     replace:
-      'type ProtoKeys<Value> = keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never; };',
+      'type ProtoKeys<Value> = keyof { [K in keyof Value as K extends "__proto__" ? "__proto__" : never]: never; };',
     catches: [
       "a resolver map with __proto__ in a member by defineRoute",
       "a resolver map with __proto__ in an intersection member by extended",
+    ],
+  },
+  {
+    id: "an enum member kept instead of the forbidden resolver name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: 'K in keyof Value as K extends "__proto__" ? "__proto__" : never',
+    replace: 'K in keyof Value as K extends "__proto__" ? K : never',
+    catches: [
+      "an enum resolver named __proto__ by defineRoute",
+      "an enum resolver named __proto__ in a union by extended",
     ],
   },
   {
@@ -497,7 +507,7 @@ const calibrations = [
   {
     id: "a literal __proto__ lost beside a string index",
     file: "loozo-angular-router-_core.d.ts",
-    find: 'type ProtoKeys<Value> = Value extends unknown ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never; } : never;',
+    find: 'type ProtoKeys<Value> = Value extends unknown ? keyof { [K in keyof Value as K extends "__proto__" ? "__proto__" : never]: never; } : never;',
     replace: 'type ProtoKeys<Value> = Extract<MemberKeys<Value>, "__proto__">;',
     catches: [
       "a resolver map with __proto__ in a string index by defineRoute",
@@ -588,7 +598,7 @@ const calibrations = [
   {
     id: "a local key that may be absent replaces the inherited one",
     file: "loozo-angular-router-_core.d.ts",
-    find: "KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>> ? never : Key]: Inherited[Key] | Resolved<Overlapping<Own, Key>>; } & { readonly [Key in keyof Own as Key extends RequiredKeys<Own> ? Key : KeyIdentity<Key> extends KeyIdentity<Names<Inherited>> ? never : Key]: Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never);",
+    find: "KeyIdentity<Key> extends KeyIdentity<RequiredKeys<Own>> ? never : Key]: Inherited[Key] | Resolved<Overlapping<Own, Key>>; } & { readonly [Key in keyof Own as Key extends RequiredKeys<Own> ? Key : KeyIdentity<Key> extends KeyIdentity<Names<Inherited>> ? never : Key]: Resolved<Own[Key]> | (Key extends RequiredKeys<Own> ? never : Overlapping<Inherited, Key>) | (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never);",
     replace:
       "KeyIdentity<Key> extends KeyIdentity<keyof Own> ? never : Key]: Inherited[Key]; } & { readonly [Key in keyof Own]: Resolved<Own[Key]>;",
     catches: [
@@ -614,9 +624,8 @@ const calibrations = [
   {
     id: "an index's results kept from the inherited keys it covers",
     file: "loozo-angular-router-_core.d.ts",
-    find: ': Key extends keyof Map ? Key extends Exclude<keyof ObjectConstructor["prototype"], Names<Map>> ? SharedIndex<Map, Key> : Map[Key] : Key extends number ?',
-    replace:
-      ": Key extends keyof { [Name in keyof Map as {} extends Record<Name, 1> ? never : Name]: never } ? Map[Key] : Key extends number ?",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    replace: ": Key extends Names<Map> ? Map[Key & keyof Map] : never;",
     catches: [
       "page data of an index-only resolver map",
       "narrowed data of a numeric index over a numeric and a named key",
@@ -632,8 +641,9 @@ const calibrations = [
   {
     id: "an optional numeric key compared by its spelling",
     file: "loozo-angular-router-_core.d.ts",
-    find: "Key extends number ? `${Key}` extends keyof Map ? Map[`${Key}`] : never :",
-    replace: "Key extends number ? never :",
+    find: "? CoveredValue<Key, Name, Map[Key]> : never;",
+    replace:
+      "? Name extends number ? Name extends Key ? Map[Key] : never : CoveredValue<Key, Name, Map[Key]> : never;",
     catches: ["page data of optional numeric and symbol resolvers"],
   },
   {
@@ -699,8 +709,9 @@ const calibrations = [
   {
     id: "a quoted numeric name read past a numeric index",
     file: "loozo-angular-router-_core.d.ts",
-    find: ": Key extends `${infer Value extends number}` ? number extends Value ? never : Value extends keyof Map ? Map[Value] : never : never;",
-    replace: ": never;",
+    find: "? CoveredValue<Key, Name, Map[Key]> : never;",
+    replace:
+      "? Name extends `${number}` ? Name extends Key ? Map[Key] : never : CoveredValue<Key, Name, Map[Key]> : never;",
     catches: [
       "page data of a numeric index over an inherited key spelled as a string",
       "narrowed data of a numeric index over an inherited key spelled as a string",
@@ -709,8 +720,8 @@ const calibrations = [
   {
     id: "a name known only through an index read as present",
     file: "loozo-angular-router-_core.d.ts",
-    find: " | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never)",
-    replace: " | ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> : never)",
+    find: " | ({} extends Record<Key, 1> ? undefined : never); } : never;",
+    replace: "; } : never;",
     catches: [
       "page data of an index-only map read by a name it may lack",
       "narrowed data of numeric and symbol indexes",
@@ -771,7 +782,7 @@ const calibrations = [
   {
     id: "a name spelled like a number read through a numeric index",
     file: "loozo-angular-router-_core.d.ts",
-    find: "? Other extends Key ? Map[Other] : Other extends number ? `${Other}` extends Key ? Map[Other] : never : Other extends NonFinite ? number extends Key ? Map[Other] : never : Other extends `${infer Value extends number}` ? number extends Value ? never : Value extends Key ? Map[Other] : never : never : never;",
+    find: "? CoveredValue<Key, Other, Map[Other]> : never;",
     replace: "? KeyIdentity<Other> extends KeyIdentity<Key> ? Map[Other] : never : never;",
     catches: ["narrowed data of names spelled like numbers below a numeric index"],
   },
@@ -779,8 +790,9 @@ const calibrations = [
   {
     id: "a local index left without the same map's names",
     file: "loozo-angular-router-_core.d.ts",
-    find: "({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never)",
-    replace: "({} extends Record<Key, 1> ? undefined : never)",
+    find: "(Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>)",
+    replace:
+      "(Key extends RequiredKeys<Own> ? never : {} extends Record<Key, 1> ? never : Resolved<Overlapping<Own, Key>>)",
     catches: [
       "page data of an index and a name of another type in one map: toFixed(2)",
       "narrowed data of an index and a name of another type in one map: toPrecision(2)",
@@ -791,9 +803,9 @@ const calibrations = [
   {
     id: "a local index below inherited required names read as always present",
     file: "loozo-angular-router-_core.d.ts",
-    find: "? Resolved<Overlapping<Own, Key>> | undefined : never); } : never;",
+    find: "| ({} extends Record<Key, 1> ? undefined : never); } : never;",
     replace:
-      "? Resolved<Overlapping<Own, Key>> | ({} extends Inherited ? undefined : never) : never); } : never;",
+      "| ({} extends Record<Key, 1> ? ({} extends Inherited ? undefined : never) : never); } : never;",
     catches: [
       "page data of a string index below a required name",
       "narrowed data of a string index below a required name: view.data()[key]",
@@ -802,9 +814,9 @@ const calibrations = [
   {
     id: "a local index without undefined where anything is inherited at its names",
     file: "loozo-angular-router-_core.d.ts",
-    find: "? Resolved<Overlapping<Own, Key>> | undefined : never); } : never;",
+    find: "| ({} extends Record<Key, 1> ? undefined : never); } : never;",
     replace:
-      "? Resolved<Overlapping<Own, Key>> | ([Overlapping<Inherited, Key>] extends [never] ? undefined : never) : never); } : never;",
+      "| ({} extends Record<Key, 1> ? ([Overlapping<Inherited, Key>] extends [never] ? undefined : never) : never); } : never;",
     catches: [
       "page data of a string index below a required name: view.data()[key]",
       "narrowed data of a numeric name below a string index",
@@ -824,8 +836,9 @@ const calibrations = [
   {
     id: "a numeric name not read through a string or pattern index",
     file: "loozo-angular-router-_core.d.ts",
-    find: "? Other extends Key ? Map[Other] : Other extends number ? `${Other}` extends Key ? Map[Other] : never :",
-    replace: "? Other extends Key ? Map[Other] : Other extends number ? never :",
+    find: "? CoveredValue<Key, Other, Map[Other]> : never;",
+    replace:
+      "? Other extends number ? Other extends Key ? Map[Other] : never : CoveredValue<Key, Other, Map[Other]> : never;",
     catches: [
       "page data of a numeric name below a string index",
       "narrowed data of a string index above a numeric name",
@@ -836,8 +849,9 @@ const calibrations = [
   {
     id: "non-finite names not read through a numeric index",
     file: "loozo-angular-router-_core.d.ts",
-    find: "Other extends NonFinite ? number extends Key ? Map[Other] : never : ",
-    replace: "",
+    find: "? CoveredValue<Key, Other, Map[Other]> : never;",
+    replace:
+      "? Other extends NonFinite ? Other extends Key ? Map[Other] : never : CoveredValue<Key, Other, Map[Other]> : never;",
     catches: [
       "page data of non-finite names below a numeric index",
       "narrowed data of non-finite names below a numeric index: toPrecision(2)",
@@ -846,8 +860,9 @@ const calibrations = [
   {
     id: "a non-finite name read without the numeric index that covers it",
     file: "loozo-angular-router-_core.d.ts",
-    find: "Key extends NonFinite ? number extends keyof Map ? Map[number] : never : ",
-    replace: "",
+    find: "? CoveredValue<Key, Name, Map[Key]> : never;",
+    replace:
+      "? Name extends NonFinite ? Name extends Key ? Map[Key] : never : CoveredValue<Key, Name, Map[Key]> : never;",
     catches: [
       "page data of a numeric index below non-finite names",
       "narrowed data of a numeric index below non-finite names: toLowerCase()",
@@ -974,12 +989,58 @@ const calibrations = [
   {
     id: "Object's member read in place of an index entry",
     file: "loozo-angular-router-_core.d.ts",
-    find: '? Key extends Exclude<keyof ObjectConstructor["prototype"], Names<Map>> ? SharedIndex<Map, Key> : Map[Key] :',
-    replace: "? Map[Key] :",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    replace:
+      ': Key extends keyof Map & keyof ObjectConstructor["prototype"] ? Map[Key] : ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;',
     catches: [
       "page data of resolvers that may be absent named like Object members below a dictionary",
       "narrowed data of a callable resolver that may be absent named like an Object method below a dictionary",
       "page data of resolvers that may be absent named like Object members below a matching pattern",
+    ],
+  },
+  {
+    id: "a hidden pattern skipped at an inherited name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    replace: ": ValuesAt<Map, Key>;",
+    catches: [
+      "page data of a string index and a narrower pattern over inherited names",
+      "narrowed data of a string index and a narrower pattern over inherited names",
+    ],
+  },
+  {
+    id: "a broad index skipped at an inherited name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: ": ValuesAt<Map, Key> | ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    replace: ": ValuesAt<Map, Key, NarrowerKeys<Map>>;",
+    catches: [
+      "page data of a string index and a narrower pattern over inherited names",
+      "narrowed data of a string index and a narrower pattern over inherited names",
+    ],
+  },
+  {
+    id: "a matching index dropped at an optional local name",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "| (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); } : never;",
+    replace:
+      "| ({} extends Record<Key, 1> ? Resolved<Overlapping<Own, Key>> | undefined : never); } : never;",
+    catches: [
+      "page data of an optional name over its own map's dictionary",
+      "narrowed data of an optional name over its own map's dictionary",
+      "narrowed data of a dictionary over an optional name in one map",
+      "page data of an optional name beside a matching pattern in one map",
+      "narrowed data of optional numeric names over their map's numeric index",
+    ],
+  },
+  {
+    id: "a required local name read with its map's indexes",
+    file: "loozo-angular-router-_core.d.ts",
+    find: "| (Key extends RequiredKeys<Own> ? never : Resolved<Overlapping<Own, Key>>) | ({} extends Record<Key, 1> ? undefined : never); } : never;",
+    replace:
+      "| Resolved<Overlapping<Own, Key>> | ({} extends Record<Key, 1> ? undefined : never); } : never;",
+    catches: [
+      "page data of a required name over its own map's dictionary",
+      "narrowed data of a required name over its own map's dictionary",
     ],
   },
   {

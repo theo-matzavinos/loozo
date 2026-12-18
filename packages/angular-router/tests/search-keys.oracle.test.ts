@@ -30,8 +30,8 @@
  * How the oracle knows: the model predicts from the keys and values alone. The driver declares a
  * route or a destination with those keys, plain or `arrayParam`, calls `createUrl` with some of
  * them, and parses the URL with Angular 22.3's `DefaultUrlSerializer`, the serializer
- * `Router.parseUrl` uses. The grammar draws keys from strings of up to 6 well-formed code points,
- * the two Angular drops, every name `Object.prototype` holds, `__PROTO__`, `__ｐｒｏｔｏ__`, `__proto__` beside digits and punctuation or inside a longer key at the start, middle or end, `a=b`, `+`, and keys of 33 to
+ * `Router.parseUrl` uses. The grammar draws keys from strings of up to 32 well-formed code points,
+ * the two Angular drops, every name `Object.prototype` holds, `__PROTO__`, `__ｐｒｏｔｏ__`, `__proto__` padded or combined with short strings, digits and punctuation, or inside a longer key at the start, middle or end, `a=b`, `+`, and keys of 33 to
  * 1,024 characters over one-, two-, three- and four-byte characters and the query's delimiters;
  * values are up to 3 strings of up to 6 code points; up to twelve keys per declaration, at most
  * one rejected. Constructed histories add keys of 682 and 683 three-byte characters, either side
@@ -106,8 +106,14 @@ const keyDraw = fc.oneof(
     "__proto__-",
     "0__proto__",
     "__ｐｒｏｔｏ__",
+    "prototype",
   ),
-  fc.string({ unit: "binary", maxLength: 6 }),
+  fc.constantFrom(
+    ...["", " ", "id", "."].flatMap((before) =>
+      ["", " ", "[id]", ".id", "-"].map((after) => [before, "__proto__", after].join("")),
+    ),
+  ),
+  fc.string({ unit: "binary", maxLength: 32 }),
   // Long keys, past any length a store or a header might cap.
   fc.string({
     unit: fc.constantFrom("k", "é", "\u0800", "😀", "%", "&", "=", " "),
@@ -314,6 +320,16 @@ oracleProperty({
       "absent key",
     ],
     constructed: [
+      {
+        name: "literal prototype and decorated keys are readable",
+        enters: ["ordinary key", "several keys"],
+        build: (h: KeysHistory): KeysHistory => ({
+          ...h,
+          entries: ["prototype", " __proto__ ", "__proto__[id]", "__proto__.id", "a\u0000b"].map(
+            (key) => present(key, ["1"]),
+          ),
+        }),
+      },
       {
         name: "the empty key",
         enters: ["empty key"],

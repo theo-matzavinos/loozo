@@ -158,8 +158,9 @@ type Uncallable<New, Key = MemberKeys<New>> = Key extends PropertyKey
 // Every union member's own keys: `keyof` a union holds only the keys all its members share.
 type MemberKeys<Value> = Value extends unknown ? keyof Value : never;
 // Each union member's literal `"__proto__"` key, which `keyof` loses beside an index signature.
+// Emit the literal even for an enum key. Intersecting the member with its spelling gives never.
 type ProtoKeys<Value> = Value extends unknown
-  ? keyof { [K in keyof Value as K extends "__proto__" ? K : never]: never }
+  ? keyof { [K in keyof Value as K extends "__proto__" ? "__proto__" : never]: never }
   : never;
 // `true` for a key that stands for many names (string, number, symbol or a template pattern):
 // an object type can have every one of them, which no literal name allows.
