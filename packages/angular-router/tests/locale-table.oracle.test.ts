@@ -47,8 +47,9 @@
  * a subPath, so a draw that gives them one keeps it for the first in configuration order and drops
  * the later one's (`distinctInlinedPaths`); a locale it doesn't inline keeps a shared subPath, and
  * a state checks that it does. Malformed metadata, such as a numeric `baseHref` or a `null`
- * translation, is Angular's to report when it builds; `locale-table.test.mjs` checks that the
- * table reads such a field as absent, so Angular's own message names it.
+ * translation, is outside the grammar. The router's options reader can reject it before the
+ * build reaches Angular. `locale-table.test.mjs` checks how the table handles malformed fields
+ * and calls Angular's i18n normalizer separately to check its diagnostics.
  *
  * Limits: the build and serve handoffs that call these functions (the router's and Launch's
  * harness and real-build suites own those; Angular's dev server then assigns serve definitions
@@ -903,10 +904,12 @@ oracleProperty({
     authority:
       'SPEC §12 "Locales", "Base hrefs" and "Words"; SPEC §13 item 10; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the table selection and contents law.',
     limits:
-      "Only configurations Angular accepts: never two inlined locales with one subPath, which Angular refuses (the grammar drops the later one's), and no malformed i18n, which Angular reports when it builds; locale-table.test.mjs checks that the table reads a wrongly typed field as absent so Angular's diagnostic names it. Also outside: an index.html base, which the table doesn't read; the builders that call localeTable.",
+      "Only configurations Angular accepts. The grammar drops a duplicate subPath on the later inlined locale. The retained locale-table.test.mjs covers malformed i18n. The router or Angular can report the error during a build. Also outside this law are the index.html base and the builders that call localeTable.",
   },
   owns: ["src/builders/locale-table.ts#localeTable"],
   // The join skips an empty part before trimming it and tests the scheme only on a first part.
+  // The bound can also catch extra work in record and text on valid inputs. Only the retained
+  // malformed cases check how those guards affect the table.
   work: { ratio: 1 },
   histories: {
     arbitrary: tableDraw,
@@ -1013,7 +1016,17 @@ const defineKeys = [
   "appVersion",
   "loozoRouterLocales",
 ] as const;
-const defineValues = ['"1"', "true", "{}", '"__proto__"', "null"] as const;
+// Angular takes replacement text verbatim, including dotted identifiers and whitespace.
+const defineValues = [
+  '"1"',
+  "true",
+  "{}",
+  '"__proto__"',
+  "null",
+  "globalThis.apiBase",
+  '  "api"  ',
+  "1e2",
+] as const;
 const tableCodes = ["en", "de", "fr", "pt-BR"] as const;
 // Relative ones ("rel/", "./x/", "x"), root-relative ones and absolute ones over http(s).
 const tableBases = [
@@ -1232,6 +1245,14 @@ function optionsStates(plan: OptionsPlan): string[] {
 
   if (keys.includes("loozoRouterLocales")) {
     states.push("reserved key");
+  } else if (plan.define) {
+    if (plan.define.some(([, text]) => text.startsWith("globalThis."))) {
+      states.push("identifier replacement");
+    }
+
+    if (plan.define.some(([, text]) => text.trim() !== text)) {
+      states.push("padded replacement");
+    }
   }
 
   const relative = plan.started.locales.filter(({ baseHref }) => isRelative(baseHref)).length;
@@ -1419,7 +1440,10 @@ function checkOptions(
   const list = expected.named.join(", ");
   const rest = named.slice(list.length);
 
-  if (!named.startsWith(list) || (expected.more === 0 && rest !== "")) {
+  // The count must start after the last locale. A prefix like de doesn't name de-GB.
+  const extendsLocale = /^[A-Za-z0-9_-]/.test(rest);
+
+  if (!named.startsWith(list) || extendsLocale || (expected.more === 0 && rest !== "")) {
     return violation("changed", "the warning names other changes", law, {
       actual: named,
       expected: expected.named,
@@ -1443,6 +1467,18 @@ function checkOptions(
 const plainLocale = { code: "en", baseHref: "/en/", started: [], current: [] };
 
 const optionsConstructed = [
+  {
+    name: "an identifier, a padded string and an exponent keep their original spelling",
+    enters: ["identifier replacement", "padded replacement"],
+    build: (h: OptionsHistory): OptionsHistory => ({
+      ...h,
+      define: [
+        { key: "process.env.API", value: "globalThis.apiBase" },
+        { key: "appVersion", value: '  "api"  ' },
+        { key: "constructor", value: "1e2" },
+      ],
+    }),
+  },
   {
     name: "own __proto__ and constructor definitions beside ordinary ones",
     enters: ["own __proto__ definition", "own constructor definition"],
@@ -1567,6 +1603,8 @@ oracleProperty({
       "own __proto__ definition",
       "own constructor definition",
       "reserved key",
+      "identifier replacement",
+      "padded replacement",
       "no define",
       "several relative bases",
       "relative beside absolute bases",
@@ -1690,8 +1728,19 @@ oracleProperty({
       name: "a relative warning naming the locale's plural",
       law: "options and warnings",
       history: { constructed: "relative bases between absolute ones" },
-      corrupt: rewrite("relative", (value) =>
-        (value as string[]).map((warning) => warning.replace(/^Locale (\S+?)'s/, "Locale $1s'")),
+      corrupt: rewrite("relative", (value) => [
+        'Locale des has a relative base "rel/"',
+        ...(value as string[]).slice(1),
+      ]),
+    },
+    {
+      name: "a region added to the third locale before the remaining count",
+      law: "options and warnings",
+      history: {
+        constructed: "five changes over two locales: added, changed and removed, encoded ids",
+      },
+      corrupt: rewrite("changed", (value) =>
+        (value as string).replace("route.segment.%C3%BCber in de", "$&-GB"),
       ),
     },
     {

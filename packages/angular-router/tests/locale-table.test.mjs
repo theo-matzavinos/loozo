@@ -126,10 +126,9 @@ for (const { name, i18n, baseHref } of configurations) {
   }
 }
 
-// Architect validates the build options, but Angular validates the project's i18n only when it
-// builds, after the builder computed the table. So the table reads a field of the wrong type as
-// absent, and the build then fails with Angular's message naming the field. Each case's valid
-// neighbour is the same configuration without that field, which Angular accepts.
+// Compare the table with the valid configuration that omits the field. Check Angular's
+// normalizer separately. With translated segments, the router's options reader can reject
+// malformed locale metadata before Angular sees it.
 const malformed = [
   {
     i18n: { sourceLocale: "en", locales: { de: { translation: "de.xlf", baseHref: 5 } } },
@@ -165,7 +164,7 @@ const malformed = [
 ];
 
 for (const { i18n, neighbour, message } of malformed) {
-  test(`malformed i18n reads as absent, and Angular reports it: ${message}`, () => {
+  test(`the table ignores the malformed field and createI18nOptions throws ${message}`, () => {
     function table(metadata) {
       return localeTable({ i18n: metadata, baseHref: "/app/", localize: true, words: undefined });
     }

@@ -385,7 +385,7 @@ oracleProperty({
       corrupt: rewrite("inputs", (inputs: string[]) => inputs.map(() => "wrong")),
     },
     {
-      name: "the passes in reverse locale order",
+      name: "the stringifier inputs in reverse order within each pass",
       law,
       history: {
         constructed: "a repeated placeholder, a catchall, duplicate search values and a fragment",
