@@ -348,11 +348,14 @@ describe("ng-add", () => {
 
   test("refuses an output or scan directory at .prettierignore, which it writes", async () => {
     // The file doesn't exist yet; ng add would create it where generation needs a directory.
-    for (const [option, value] of [
+    /** @type {[string, string | string[]][]} */
+    const cases = [
       ["outDirectory", ".prettierignore/new"],
       ["outDirectory", ".PRETTIERIGNORE"],
       ["scanDirectories", ["./.prettierignore/"]],
-    ]) {
+    ];
+
+    for (const [option, value] of cases) {
       const { runner } = createRunner();
       const tree = await createWorkspace(runner);
 
@@ -364,7 +367,7 @@ describe("ng-add", () => {
         tree,
         new RegExp(`\\.prettierignore or inside it, .*Set build\\.options\\.${option} elsewhere`),
       );
-      assert.equal(installs(runner).length, 0, `${option} ${value}: installs`);
+      assert.equal(installs(runner).length, 0, `${option} ${JSON.stringify(value)}: installs`);
     }
 
     // A longer name is another path: setup completes, and a second run changes nothing.
@@ -385,6 +388,79 @@ describe("ng-add", () => {
     );
     assert.deepEqual(snapshot(second), before);
     assert.equal(installs(runner).length, 0);
+  });
+
+  test("names a null default configuration before making any changes", async () => {
+    const { runner } = createRunner();
+    const tree = await createWorkspace(runner);
+
+    editAngularJson(tree, (projects) => {
+      projects.app.architect.build.defaultConfiguration = null;
+    });
+    await assertRefuses(runner, tree, /defaultConfiguration.*"null"/);
+    assert.equal(installs(runner).length, 0);
+  });
+
+  test("leaves the router's default config name free and prints one trailing slash", async () => {
+    const { runner, messages } = createRunner();
+    const tree = await createWorkspace(runner);
+
+    editAngularJson(tree, (projects) => {
+      projects.app.architect.build.options.outDirectory = "./tsconfig.routes.json/child//";
+    });
+    const first = await runner.runSchematic("ng-add", { project: "app" }, tree);
+
+    assert.match(messages.join("\n"), /tsconfig\.routes\.json\/child\/(?!\/)/);
+    const before = snapshot(first);
+
+    messages.length = 0;
+    const second = await runner.runSchematic("ng-add", { project: "app" }, first);
+
+    assert.match(messages.join("\n"), /tsconfig\.routes\.json\/child\/(?!\/)/);
+    assert.deepEqual(snapshot(second), before);
+    assert.equal(installs(runner).length, 0);
+  });
+
+  test("keeps .prettierignore's name free in other directories", async () => {
+    // A deeper directory of that name, and a scan directory resolved from a generation tsconfig
+    // below the source root, are elsewhere: setup completes, and a second run changes nothing.
+    for (const [name, edit, option, value] of [
+      ["generated/.prettierignore", () => {}, "outDirectory", "generated/.prettierignore"],
+      [
+        ".prettierignore scanned from src/routes/",
+        (tree) =>
+          tree.create(
+            "src/routes/tsconfig.generation.json",
+            '{ "extends": "../../tsconfig.app.json" }\n',
+          ),
+        "scanDirectories",
+        [".prettierignore"],
+      ],
+    ]) {
+      const { runner } = createRunner();
+      const tree = await createWorkspace(runner);
+
+      edit(tree);
+      editAngularJson(tree, (projects) => {
+        if (option === "scanDirectories") {
+          projects.app.architect.build.options.tsconfig = "src/routes/tsconfig.generation.json";
+        }
+
+        projects.app.architect.build.options[option] = value;
+      });
+
+      const first = await runner.runSchematic("ng-add", { project: "app" }, tree);
+      const before = snapshot(first);
+      const second = await runner.runSchematic("ng-add", { project: "app" }, first);
+
+      assert.deepEqual(
+        readJson(first, "angular.json").projects.app.architect.build.options[option],
+        value,
+        name,
+      );
+      assert.deepEqual(snapshot(second), before, name);
+      assert.equal(installs(runner).length, 0, name);
+    }
   });
 
   test("refuses router-only options, a nameless package and conflicting router declarations", async () => {

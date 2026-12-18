@@ -142,9 +142,8 @@ export async function validate<T>(
   try {
     return await phase();
   } catch (error) {
-    // Unreadable input, such as a tsconfig with a syntax error, gets the same footer. The phase
-    // throws only errors: refusals, and the Tree's and JSON parser's own.
-    const { message } = error as Error;
+    // Unreadable input, such as a tsconfig with a syntax error, gets the same footer.
+    const message = error instanceof Error ? error.message : String(error);
 
     throw new SchematicsException(
       `${message}\n${owner.name} is installed; ng add changed nothing else. Once that's fixed, run \`ng add ${owner.name} --project ${project}\` again.`,
@@ -664,15 +663,15 @@ export function needsCheckConfiguration(owner: Owner, build: TargetDefinition): 
     );
   }
 
-  if (defaultName !== undefined) {
-    // Angular splits the name on commas, so a configuration named with one can't be the default.
-    if (defaultName.includes(",")) {
-      refuse(
-        owner,
-        `the build's defaultConfiguration "${defaultName}" is a list of configurations; ng add supports one.`,
-      );
-    }
+  // Angular can pass a JSON null through here. It must still be checked as a missing name.
+  if (defaultName?.includes(",")) {
+    refuse(
+      owner,
+      `the build's defaultConfiguration "${defaultName}" is a list of configurations; ng add supports one.`,
+    );
+  }
 
+  if (defaultName !== undefined) {
     const selected = configurations[defaultName];
 
     if (selected === undefined) {

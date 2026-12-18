@@ -30,7 +30,14 @@ type TargetKey = "architect" | "targets";
  *
  * - `free`: a directory nothing else claims (`<root>/artifacts/router`, `<sourceRoot>/site` for
  *   the scan).
- * - `ignore`, `routes`: the planned `.prettierignore` and default generation tsconfig.
+ * - `ignore`, `routes`: the planned `.prettierignore` and default generation tsconfig, which sits
+ *   beside the app tsconfig.
+ * - `project routes`, `workspace routes`: the default generation tsconfig's file name at the
+ *   project root and at the workspace root, which is the planned file only when the app tsconfig
+ *   sits there.
+ * - `nested ignore`: the ignore file's name below another directory (`<root>/generated/`).
+ * - `local ignore`: the ignore file's name in the generation tsconfig's directory, which is the
+ *   planned file only when that directory is the workspace root.
  * - `generation`: the generation tsconfig the build uses, its own file when it names one.
  * - `existing`: a file the workspace already has (`<root>/notes.md`).
  * - `scan`, `source`, `dist`: the scan root, the source root and Angular's default output.
@@ -43,6 +50,10 @@ export type Target =
   | "free"
   | "ignore"
   | "routes"
+  | "project routes"
+  | "workspace routes"
+  | "nested ignore"
+  | "local ignore"
   | "generation"
   | "existing"
   | "scan"
@@ -91,6 +102,7 @@ export const faults = [
   "serve without default or base",
   "serve default without configurations",
   "build missing default",
+  "null build default",
   "default without configurations",
   "ci default",
   "default list",
@@ -159,6 +171,8 @@ export interface SetupHistory {
   readonly otherBuild: "full" | "bare";
   /** `identical`: the default generation tsconfig exists with what setup would write. */
   readonly tsconfig: "default" | "custom" | "identical";
+  /** `config`: the app tsconfig sits in `<root>/config/`, and so does the default beside it. */
+  readonly appTsconfig: "root" | "config";
   readonly explicit: boolean;
   /** `present`: the app tsconfig already includes the generated files. */
   readonly include: "missing" | "present";
@@ -177,6 +191,12 @@ export interface SetupHistory {
   readonly outRelation: Relation;
   readonly scan: Target;
   readonly scanRelation: Relation;
+  /**
+   * How the scan option spells its directory, which generation reads from the generation
+   * tsconfig's directory: `workspace` climbs to the workspace root first, so the spelling reads the
+   * same from either place; `generation` is the shortest spelling from that directory.
+   */
+  readonly scanFrom: "workspace" | "generation";
   readonly fault: Fault;
 }
 
@@ -322,6 +342,10 @@ const targets = [
   "free",
   "ignore",
   "routes",
+  "project routes",
+  "workspace routes",
+  "nested ignore",
+  "local ignore",
   "generation",
   "existing",
   "scan",
@@ -359,6 +383,7 @@ function variations(fault: fc.Arbitrary<Fault>): fc.Arbitrary<SetupHistory> {
     sourceRoot: fc.constantFrom("set" as const, "absent" as const, "custom" as const),
     otherBuild: fc.constantFrom("full" as const, "bare" as const),
     tsconfig: fc.constantFrom("default" as const, "custom" as const, "identical" as const),
+    appTsconfig: fc.constantFrom("root" as const, "config" as const),
     explicit: fc.boolean(),
     include: fc.constantFrom("missing" as const, "present" as const),
     ignore: fc.constantFrom(
@@ -393,6 +418,7 @@ function variations(fault: fc.Arbitrary<Fault>): fc.Arbitrary<SetupHistory> {
       { weight: 2, arbitrary: fc.constantFrom<Target>(...targets) },
     ),
     scanRelation: fc.constantFrom<Relation>(...relations),
+    scanFrom: fc.constantFrom("workspace" as const, "generation" as const),
     fault,
   });
 }
@@ -440,6 +466,7 @@ export const plain: SetupHistory = {
   sourceRoot: "set",
   otherBuild: "full",
   tsconfig: "default",
+  appTsconfig: "root",
   explicit: false,
   include: "missing",
   ignore: "absent",
@@ -448,6 +475,7 @@ export const plain: SetupHistory = {
   outRelation: "equal",
   scan: "default",
   scanRelation: "equal",
+  scanFrom: "workspace",
   fault: "none",
 };
 
@@ -477,14 +505,20 @@ function spell(path: string, relation: Relation): string {
   }
 }
 
+/** Where a history's application keeps what the targets name. */
+interface Places {
+  readonly project: ProjectName;
+  readonly sourceRoot: string;
+  readonly scanRoot: string;
+  /** The generation tsconfig the build uses. */
+  readonly generation: string;
+  /** The default generation tsconfig's place, beside the app tsconfig. */
+  readonly routes: string;
+}
+
 /** The workspace path a target names for a project, before its spelling. */
-function located(
-  target: Target,
-  project: ProjectName,
-  sourceRoot: string,
-  scanRoot: string,
-  generation: string,
-): string {
+function located(target: Target, places: Places): string {
+  const { project, sourceRoot, scanRoot, generation, routes } = places;
   const { root } = coordinates[project];
 
   switch (target) {
@@ -494,7 +528,15 @@ function located(
     case "ignore":
       return ".prettierignore";
     case "routes":
+      return routes;
+    case "project routes":
       return under(root, "tsconfig.routes.json");
+    case "workspace routes":
+      return "tsconfig.routes.json";
+    case "nested ignore":
+      return under(root, "generated/.prettierignore");
+    case "local ignore":
+      return under(directoryOf(generation), ".prettierignore");
     case "generation":
       return generation;
     case "existing":
@@ -527,17 +569,18 @@ function located(
 const incomparable: readonly Target[] = ["escape", "parent", "backslash", "absolute", "drive"];
 
 /** Targets whose spelling the relation can change without making it another kind of path. */
-function spelled(
-  target: Target,
-  project: ProjectName,
-  sourceRoot: string,
-  scanRoot: string,
-  generation: string,
-  relation: Relation,
-) {
-  const path = located(target, project, sourceRoot, scanRoot, generation);
+function spelled(target: Target, places: Places, relation: Relation, from = "") {
+  const path = located(target, places);
 
-  return incomparable.includes(target) ? path : spell(path, relation);
+  return incomparable.includes(target) ? path : spell(relative(from, path) || ".", relation);
+}
+
+/**
+ * The app tsconfig moved one directory down, into `config/`: its own relative paths, the
+ * `extends` and the include and exclude globs, gain one `../`.
+ */
+function moved(text: string): string {
+  return text.replace(/"extends": "(?:\.\/)?/, '"extends": "../').replaceAll('"src/', '"../src/');
 }
 
 function json(value: unknown): string {
@@ -558,8 +601,11 @@ export function resolve(history: SetupHistory): SetupPlan {
   const { root } = coordinates[name];
   const sourceRoot =
     history.sourceRoot === "custom" ? under(root, "source") : coordinates[name].sourceRoot;
-  const appTsconfig = under(root, "tsconfig.app.json");
-  const routes = under(root, "tsconfig.routes.json");
+  const appTsconfig = under(
+    root,
+    history.appTsconfig === "config" ? "config/tsconfig.app.json" : "tsconfig.app.json",
+  );
+  const routes = under(directoryOf(appTsconfig), "tsconfig.routes.json");
 
   for (const each of Object.values(workspace.projects)) {
     if (key === "targets") {
@@ -575,6 +621,18 @@ export function resolve(history: SetupHistory): SetupPlan {
   const configurations = build["configurations"] as Record<string, Json>;
   const serving = serve["configurations"] as Record<string, Json>;
   const development = serving["development"] as Json;
+
+  if (history.appTsconfig === "config") {
+    const seeded = under(root, "tsconfig.app.json");
+
+    files[appTsconfig] = moved(files[seeded] as string);
+    delete files[seeded];
+    options["tsConfig"] = appTsconfig;
+    files["tsconfig.json"] = (files["tsconfig.json"] as string).replace(
+      `"./${seeded}"`,
+      `"./${appTsconfig}"`,
+    );
+  }
 
   if (history.sourceRoot === "absent") {
     delete project["sourceRoot"];
@@ -612,18 +670,14 @@ export function resolve(history: SetupHistory): SetupPlan {
     plainReferences(serve, name);
   }
 
-  // The generation tsconfig and the scan directory are read from its directory.
-  let tsconfigDirectory = root;
-
   if (history.tsconfig === "custom") {
     files["config/tsconfig.generation.json"] = json({ extends: `../${appTsconfig}` });
     options["tsconfig"] = "config/tsconfig.generation.json";
-    tsconfigDirectory = "config";
   } else if (history.tsconfig === "identical") {
     files[routes] = json({
       extends: "./tsconfig.app.json",
       files: [],
-      include: [globOf(relative(root, sourceRoot))],
+      include: [globOf(relative(directoryOf(routes), sourceRoot))],
     });
   }
 
@@ -632,6 +686,9 @@ export function resolve(history: SetupHistory): SetupPlan {
   }
 
   const generation = history.tsconfig === "custom" ? "config/tsconfig.generation.json" : routes;
+  // The generation tsconfig's directory, which the scan directory is read from.
+  const tsconfigDirectory = directoryOf(generation);
+  const places = { project: name, sourceRoot, scanRoot: "", generation, routes };
 
   if (history.out === "existing" || history.scan === "existing") {
     files[under(root, "notes.md")] = "keep\n";
@@ -641,28 +698,38 @@ export function resolve(history: SetupHistory): SetupPlan {
   let scanRoot = defaultScan;
 
   if (history.scan !== "default") {
-    scanRoot =
-      history.scan === "free"
-        ? spell(`${sourceRoot}/site`, history.scanRelation)
-        : spelled(history.scan, name, sourceRoot, defaultScan, generation, history.scanRelation);
+    const scanPlaces = { ...places, scanRoot: defaultScan };
 
-    // Spelled from the generation tsconfig's directory, as the option is, keeping the spelling.
+    // The workspace-relative targets outside the workspace stay outside from the generation
+    // tsconfig's directory, however deep it is.
     const up = (components(tsconfigDirectory) ?? []).map(() => "../").join("");
+    const outside = history.scan === "escape" || history.scan === "parent" ? up : "";
 
-    options["scanDirectories"] = [
-      incomparable.includes(history.scan) ? scanRoot : `${up}${scanRoot}`,
-    ];
+    if (history.scanFrom === "generation") {
+      // The shortest spelling from the generation tsconfig's directory.
+      const path =
+        history.scan === "free" ? `${sourceRoot}/site` : located(history.scan, scanPlaces);
+      const spelling = incomparable.includes(history.scan)
+        ? `${outside}${path}`
+        : spell(relative(tsconfigDirectory, path) || ".", history.scanRelation);
+
+      options["scanDirectories"] = [spelling];
+      scanRoot = incomparable.includes(history.scan) ? path : `${tsconfigDirectory}/${spelling}`;
+    } else {
+      scanRoot =
+        history.scan === "free"
+          ? spell(`${sourceRoot}/site`, history.scanRelation)
+          : spelled(history.scan, scanPlaces, history.scanRelation);
+
+      // Spelled from the generation tsconfig's directory, as the option is, keeping the spelling.
+      options["scanDirectories"] = [
+        incomparable.includes(history.scan) ? `${outside}${scanRoot}` : `${up}${scanRoot}`,
+      ];
+    }
   }
 
   if (history.out !== "default") {
-    options["outDirectory"] = spelled(
-      history.out,
-      name,
-      sourceRoot,
-      scanRoot,
-      generation,
-      history.outRelation,
-    );
+    options["outDirectory"] = spelled(history.out, { ...places, scanRoot }, history.outRelation);
   }
 
   const out = (options["outDirectory"] as string | undefined) ?? under(root, "generated");
@@ -697,13 +764,10 @@ export function resolve(history: SetupHistory): SetupPlan {
   }
 
   if (history.include === "present") {
-    const glob = globOf(relative(root, out));
+    const glob = globOf(relative(directoryOf(appTsconfig), out));
     const text = files[appTsconfig] as string;
 
-    files[appTsconfig] = text.replace(
-      '"src/**/*.ts"',
-      `"src/**/*.ts",\n    ${JSON.stringify(glob)}`,
-    );
+    files[appTsconfig] = text.replace('"include": [', `"include": [\n    ${JSON.stringify(glob)},`);
   }
 
   switch (history.ignore) {
@@ -877,6 +941,9 @@ function applyFault(fault: Fault, scene: Scene): string {
       delete build["configurations"];
       plainReferences(serve, name);
       break;
+    case "null build default":
+      build["defaultConfiguration"] = null;
+      break;
     case "build missing default":
       build["defaultConfiguration"] = "nothing";
       break;
@@ -1027,18 +1094,29 @@ const overrides: Readonly<Record<string, unknown>> = {
 /** One reason the README gives to refuse, and what its message must name. */
 export interface Cause {
   readonly reason: string;
-  /** Text the message holds: the project, option or path to change. */
+  /** Text the message holds: the project, option or rule. */
   readonly facts: readonly string[];
+  /**
+   * Paths the message names as whole words, each by one of its spellings, so a path that merely
+   * starts with another's name doesn't stand in for it: the planned file and the directory on it.
+   */
+  readonly paths: readonly (readonly string[])[];
   /** Whether the message ends with the retry command; Launch's ownership has none. */
   readonly retry: boolean;
 }
 
+/** What each run's next steps owe, each judged in its own instruction. */
 export interface Instructions {
   readonly project: string;
-  /** Everything the steps must name: the page, app directory, routes import, commands, glob. */
-  readonly facts: readonly string[];
+  /** The scan directory: the page goes at `<scanRoot>/page.ts`, and it's committed. */
+  readonly scanRoot: string;
+  /** The app directory, `<source root>/app`, which the routes import is relative to. */
+  readonly app: string;
+  /** The module `routes` is imported from. */
+  readonly routesImport: string;
   /** The one CI configuration list, after `ng build <name> --configuration `. */
   readonly ci: string;
+  /** autoDefineRoutes is false: the page step adds its declaration, and nothing is seeded. */
   readonly explicit: boolean;
 }
 
@@ -1103,6 +1181,7 @@ const named: Readonly<Record<Exclude<Fault, "none">, (plan: SetupPlan, at: At) =
     cause("serve default is missing", ['"development"']),
   "default without configurations": () =>
     cause("serve builds a missing configuration", ['"production"']),
+  "null build default": () => cause("build default is missing", ["defaultConfiguration", '"null"']),
   "build missing default": () => cause("build default is missing", ['"nothing"']),
   "ci default": () =>
     cause("the check configuration is the default", [
@@ -1156,13 +1235,14 @@ const named: Readonly<Record<Exclude<Fault, "none">, (plan: SetupPlan, at: At) =
 
 /** The serve refusal each build-default fault adds when serve builds the default. */
 const servedDefault: Partial<Record<Fault, Cause>> = {
+  "null build default": cause("serve builds a missing configuration", ['"null"']),
   "build missing default": cause("serve builds a missing configuration", ['"nothing"']),
   "ci default": cause("serve builds a check configuration", ['"ci"', "check: true"]),
   "checking default": cause("serve builds a check configuration", ['"verify"', "check: true"]),
 };
 
 function cause(reason: string, facts: readonly string[], retry = true): Cause {
-  return { reason, facts, retry };
+  return { reason, facts, paths: [], retry };
 }
 
 function notAnApplication(plan: SetupPlan): Cause {
@@ -1319,7 +1399,7 @@ function directoryCauses(plan: SetupPlan, selected: Selected, found: Directories
     ["scanDirectories", found.scanRoot, found.scanValue],
   ] as const;
 
-  for (const [option, directory] of pairs) {
+  for (const [option, directory, spelling] of pairs) {
     for (const file of Object.keys(plan.files)) {
       if (within(file, directory, false)) {
         causes.push(cause("a file where generation needs a directory", [file, option]));
@@ -1328,7 +1408,13 @@ function directoryCauses(plan: SetupPlan, selected: Selected, found: Directories
 
     for (const file of planned) {
       if (within(file, directory, true)) {
-        causes.push(cause("a planned file where generation needs a directory", [file, option]));
+        causes.push({
+          reason: "a planned file where generation needs a directory",
+          facts: [option],
+          // The directory as the option spells it or as generation resolves it.
+          paths: [[file], [spelling, directory]],
+          retry: true,
+        });
       }
     }
   }
@@ -1566,20 +1652,13 @@ function instructions(
   const scanRoot = (components(found.scanRoot) as string[]).join("/") || ".";
   const app = `${at.sourceRoot}/app`;
   const target = relative(app, `${found.out}/routes.generated`);
-  const routesImport = target.startsWith("../") ? target : `./${target}`;
   const defaultConfiguration = build["defaultConfiguration"] as string | undefined;
 
   return {
     project: plan.name,
-    facts: [
-      `"${plan.name}"`,
-      `${scanRoot}/page.ts`,
-      `${app}/`,
-      `import { routes } from "${routesImport}";`,
-      `ng build ${plan.name}`,
-      `${scanRoot}/`,
-      ignoreLine,
-    ],
+    scanRoot,
+    app,
+    routesImport: target.startsWith("../") ? target : `./${target}`,
     ci: defaultConfiguration === undefined ? "ci" : `${defaultConfiguration},ci`,
     explicit: options["autoDefineRoutes"] === false,
   };
@@ -1593,6 +1672,8 @@ export interface Run {
   readonly outcome: "accepted" | "refused";
   /** The refusal's message, or the logged next steps. */
   readonly text: string;
+  /** Everything the run logged, a refusal's included, apart from the message it threw. */
+  readonly logs: string;
   /** Tree edits the rule requested, as `operation path`. */
   readonly requests: readonly string[];
   readonly tasks: readonly string[];
@@ -1651,11 +1732,10 @@ export async function run(name: string, files: Readonly<Record<string, string>>)
       }),
     );
   let outcome: Run["outcome"] = "accepted";
-  let text: string;
+  let text: string | undefined;
 
   try {
     await lastValueFrom(runner.callRule(rule, observed));
-    text = messages.join("\n");
   } catch (error) {
     outcome = "refused";
     text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -1664,11 +1744,13 @@ export async function run(name: string, files: Readonly<Record<string, string>>)
     logger.complete();
   }
 
+  const logs = messages.join("\n");
+
   const after: Record<string, string> = {};
 
   for (const path of tree.files) {
     after[path.slice(1)] = tree.readText(path);
   }
 
-  return { outcome, text, requests, tasks, files: after };
+  return { outcome, text: text ?? logs, logs, requests, tasks, files: after };
 }

@@ -65,6 +65,25 @@ function editAngularJson(tree, edit) {
   tree.overwrite("angular.json", JSON.stringify(angularJson, null, 2));
 }
 
+// Moves the root app's tsconfig into config/, keeping what it extends and includes.
+function moveAppTsconfig(tree) {
+  tree.create(
+    "config/tsconfig.app.json",
+    tree
+      .readText("tsconfig.app.json")
+      .replace(/"extends": "(?:\.\/)?/, '"extends": "../')
+      .replaceAll('"src/', '"../src/'),
+  );
+  tree.delete("tsconfig.app.json");
+  tree.overwrite(
+    "tsconfig.json",
+    tree.readText("tsconfig.json").replace('"./tsconfig.app.json"', '"./config/tsconfig.app.json"'),
+  );
+  editAngularJson(tree, (projects) => {
+    projects.app.architect.build.options.tsConfig = "config/tsconfig.app.json";
+  });
+}
+
 async function assertRefuses(runner, tree, project, message, { retry = true } = {}) {
   const before = snapshot(tree);
 
@@ -651,6 +670,23 @@ describe("ng-add", () => {
       }
     });
 
+    test("an output directory at the default generation tsconfig beside a moved app tsconfig", async () => {
+      // The default generation tsconfig goes beside the app tsconfig, so config/ holds it.
+      const { runner } = createRunner();
+      const tree = await createWorkspace(runner);
+
+      moveAppTsconfig(tree);
+      editAngularJson(tree, (projects) => {
+        projects.app.architect.build.options.outDirectory = "config/tsconfig.routes.json/out";
+      });
+      await assertRefuses(
+        runner,
+        tree,
+        "app",
+        /config\/tsconfig\.routes\.json\/out is config\/tsconfig\.routes\.json or inside it, .*Set build\.options\.outDirectory elsewhere/,
+      );
+    });
+
     test("a configuration overriding the layout or server options", async () => {
       /** @type {[string, unknown][]} */
       const overrides = [
@@ -903,6 +939,61 @@ describe("ng-add", () => {
 
       assert.match(output, / at src\/site\/page\.ts \("\/"\)/);
       assert.match(output, /then commit src\/site\/ \(/);
+    });
+
+    test("keeps the planned files' names free in other directories", async () => {
+      // Each case names a planned file's name somewhere setup writes nothing: a deeper directory,
+      // the workspace root when the app tsconfig sits in config/, and a scan directory resolved
+      // from a generation tsconfig below the source root.
+      const cases = [
+        {
+          name: "generated/.prettierignore",
+          edit: (tree) =>
+            editAngularJson(tree, (projects) => {
+              projects.app.architect.build.options.outDirectory = "generated/.prettierignore";
+            }),
+          option: ["outDirectory", "generated/.prettierignore"],
+        },
+        {
+          name: "the root's tsconfig.routes.json with config/tsconfig.app.json",
+          edit: (tree) => {
+            moveAppTsconfig(tree);
+            editAngularJson(tree, (projects) => {
+              projects.app.architect.build.options.outDirectory = "tsconfig.routes.json/out";
+            });
+          },
+          option: ["outDirectory", "tsconfig.routes.json/out"],
+        },
+        {
+          name: ".prettierignore scanned from src/routes/",
+          edit: (tree) => {
+            tree.create(
+              "src/routes/tsconfig.generation.json",
+              '{ "extends": "../../tsconfig.app.json" }\n',
+            );
+            editAngularJson(tree, (projects) => {
+              projects.app.architect.build.options.tsconfig = "src/routes/tsconfig.generation.json";
+              projects.app.architect.build.options.scanDirectories = [".prettierignore"];
+            });
+          },
+          option: ["scanDirectories", [".prettierignore"]],
+        },
+      ];
+
+      for (const { name, edit, option } of cases) {
+        const { runner } = createRunner();
+        const tree = await createWorkspace(runner);
+
+        edit(tree);
+
+        const first = await runner.runSchematic("ng-add", { project: "app" }, tree);
+        const before = snapshot(first);
+        const second = await runner.runSchematic("ng-add", { project: "app" }, first);
+        const options = readJson(first, "angular.json").projects.app.architect.build.options;
+
+        assert.deepEqual(options[option[0]], option[1], name);
+        assert.deepEqual(snapshot(second), before, name);
+      }
     });
 
     test("scans the generation tsconfig's own directory as '.'", async () => {
