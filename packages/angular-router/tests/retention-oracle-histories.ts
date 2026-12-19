@@ -84,7 +84,7 @@ import {
 export const authority =
   'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: a link refused for its behavior options names exactly the rejected option keys, in any wording and order.';
 export const limits =
-  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The diagnostic check looks for every supplied key as a whole identifier, including the misspelling replaceURL. It also checks for adjacent names among the eight Angular behavior options and five URL fields, allowing spacing, punctuation, and the conjunctions `and` and `or`. A bare `to` between words reads as a preposition. It cannot distinguish an isolated extra name from prose or a supplied name used only as prose.";
+  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The option histories draw enumerable own string keys. They leave symbol keys and hidden properties untested. The diagnostic check draws identifier keys, excluding conjunctions. It reads whole names in lists and clauses that explicitly reject options. Dotted and hyphenated names stay together. An initial URL field followed by a colon and space is a label. It recognizes the eight Angular options, the URL fields, the supplied keys and other camelCase names such as replaceURL. Without a marked list or recognized refusal it looks for clauses containing supplied keys. It treats a bare to in prose as a preposition. Other phrasings can be ambiguous, especially when advice uses an option name as an ordinary word.";
 
 export const keysOfOrders = [
   { name: "workspace", wrap: "scalar", kind: "text" },
@@ -442,6 +442,31 @@ export const constructed: ReadonlyArray<{ name: string; enters: string[]; histor
       {
         misuse: "link with a behavior option",
         options: "replaceUrl and state",
+        state: { record: "O", raws: orders },
+      },
+    ]),
+  },
+  ...(["replaceUrl undefined", "state undefined and info"] as const).map((options) => ({
+    name: `an own undefined option is present: ${options}`,
+    enters: [`refused: link with ${options}`, `navigate with ${options}`],
+    history: historyOf(keysOfOrders, "O", [
+      { misuse: "link with a behavior option", options, state: { record: "O", raws: orders } },
+      { navigate: true, options, state: { record: "O", raws: orders } },
+    ]),
+  })),
+  {
+    name: "navigate forwards unknown options and link refuses an own __proto__",
+    enters: [
+      "navigate with replaceURL",
+      "navigate with __proto__",
+      "refused: link with only __proto__",
+    ],
+    history: historyOf(keysOfOrders, "O", [
+      { navigate: true, options: "replaceURL", state: { record: "O", raws: orders } },
+      { navigate: true, options: "__proto__", state: { record: "O", raws: orders } },
+      {
+        misuse: "link with a behavior option",
+        options: "__proto__",
         state: { record: "O", raws: orders },
       },
     ]),

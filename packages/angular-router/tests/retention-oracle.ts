@@ -299,13 +299,16 @@ export const singleOptions = [
 ] as const;
 
 /**
- * Options in insertion order. The misspelled replaceURL is a runtime input to link only.
+ * Options in insertion order. Both methods see unknown keys and present undefined values.
  * A link rejects every key outside the URL fields, even one Angular doesn't recognize.
  */
 export const optionKinds = [
   "none",
   ...singleOptions,
   "replaceURL",
+  "__proto__",
+  "replaceUrl undefined",
+  "state undefined and info",
   "state and replaceUrl",
   "replaceUrl and state",
   "state and info",
@@ -706,7 +709,6 @@ function optionsFor(misuse: Misuse, method: Call["method"], drawn: OptionKind): 
     misuse === "to a route" ||
     misuse === "close not true" ||
     misuse === "unknown string selector" ||
-    drawn === "replaceURL" ||
     method === "link"
   ) {
     return "none";
@@ -796,6 +798,9 @@ export const optionNames: Readonly<Record<OptionKind, readonly string[]>> = {
   scroll: ["scroll"],
   focusReset: ["focusReset"],
   replaceURL: ["replaceURL"],
+  ["__proto__"]: ["__proto__"],
+  "replaceUrl undefined": ["replaceUrl"],
+  "state undefined and info": ["info", "state"],
   "state and replaceUrl": ["replaceUrl", "state"],
   "replaceUrl and state": ["replaceUrl", "state"],
   "state and info": ["info", "state"],
@@ -811,6 +816,8 @@ export const optionNames: Readonly<Record<OptionKind, readonly string[]>> = {
 /** The option names and the URL fields that can be confused with them. */
 const nameable: readonly string[] = [
   ...singleOptions,
+  "replaceURL",
+  "__proto__",
   "to",
   "params",
   "search",
@@ -1208,6 +1215,12 @@ function optionsOf(kind: Call["options"]): Record<string, unknown> {
       return { focusReset: "after-transition" };
     case "replaceURL":
       return { replaceURL: true };
+    case "__proto__":
+      return { ["__proto__"]: { own: true } };
+    case "replaceUrl undefined":
+      return { replaceUrl: undefined };
+    case "state undefined and info":
+      return { state: undefined, info: { tag: "info" } };
     case "state and replaceUrl":
       return { state: { from: "retention" }, replaceUrl: true };
     case "replaceUrl and state":
@@ -1224,9 +1237,9 @@ function optionsOf(kind: Call["options"]): Record<string, unknown> {
 }
 
 /**
- * A supplied option can appear anywhere. Also report any other known key listed with it.
- * A separate explanation such as "pass search here" or "move state to RouterLink" can
- * mention fields as ordinary words. A bare "to" between words can be a preposition.
+ * A clause made up of keys is a list. A rejection can also name keys in prose,
+ * even separately from the list. Keep ordinary words in other advice out of it.
+ * In an unlabelled message the supplied keys locate the list.
  */
 function namedIn(error: unknown, options: Record<string, unknown>): string[] | null {
   if (!(error instanceof Error) || typeof error.message !== "string") {
@@ -1234,43 +1247,63 @@ function namedIn(error: unknown, options: Record<string, unknown>): string[] | n
   }
 
   const found = new Set<string>();
-  const group: string[] = [];
-  let end = 0;
+  const unlabelled = new Set<string>();
+  // Keep qualified and hyphenated names together. A final period is punctuation.
+  // A leading field label describes the subject, not a rejection.
+  const text = error.message.replace(/^\s*(?:to|params|search|fragment|close):\s+/u, "");
+  const parts = text.split(/[()[\]{}:;!?\n]|\.(?![$\p{ID_Continue}])/u);
 
-  function finish() {
-    if (group.some((key) => Object.hasOwn(options, key))) {
-      for (const key of group) {
-        found.add(key);
+  for (const part of parts) {
+    const words = part.match(/[$\p{ID_Continue}]+(?:[.-][$\p{ID_Continue}]+)*/gu) ?? [];
+    const names: string[] = [];
+    let onlyKeys = true;
+
+    const refusal =
+      /\b(?:reject(?:ed|s)?|refuse[ds]?|invalid|unsupported|forbidden|not allowed)\b/iu.test(part);
+    // A list can be followed by another clause, as in "replaceUrl and search stays here".
+    let beforeConjunction = 0;
+    for (const word of words) {
+      if (word === "and" || word === "or" || word === "also") {
+        beforeConjunction = names.length;
+        continue;
+      }
+
+      const optionSpelling = /^[a-z].*[A-Z]/u.test(word);
+      if (Object.hasOwn(options, word) || optionSpelling || nameable.includes(word)) {
+        names.push(word);
+      } else if (onlyKeys && beforeConjunction > 0 && !refusal && !names.includes("to")) {
+        names.length = beforeConjunction;
+        break;
+      } else {
+        onlyKeys = false;
       }
     }
 
-    group.length = 0;
-  }
+    let target = found;
+    if (!onlyKeys && !refusal) {
+      if (!names.some((name) => Object.hasOwn(options, name))) {
+        continue;
+      }
 
-  for (const token of error.message.matchAll(/[$\p{ID_Continue}]+/gu)) {
-    const word = token[0];
-
-    if (word === "and" || word === "or") {
-      continue;
+      target = unlabelled;
     }
 
-    const start = token.index;
-    const separated = error.message.slice(end, start).trim() !== "";
-    end = start + word.length;
-    const preposition =
-      word === "to" && !separated && /^\s+[$\p{ID_Continue}]/u.test(error.message.slice(end));
-
-    const supplied = Object.hasOwn(options, word);
-
-    if (supplied || (nameable.includes(word) && !preposition)) {
-      group.push(word);
-    } else {
-      finish();
+    const hasPreposition = !onlyKeys && /\sto\s+[$\p{ID_Continue}]/u.test(part);
+    for (const name of names) {
+      if (name === "to" && hasPreposition) {
+        continue;
+      }
+      target.add(name);
     }
   }
 
-  finish();
-  return [...found].sort();
+  // Advice cannot supply a missing name when the message gives an empty list.
+  const emptyList = /\(\s*\)|\[\s*\]|\{\s*\}/u.test(error.message);
+  if (found.size > 0 || emptyList) {
+    return [...found].sort();
+  }
+
+  return [...unlabelled].sort();
 }
 
 /** The record a call passes, and what a check needs to judge it. */
@@ -1352,7 +1385,8 @@ function argumentOf(
 
   const options = optionsOf(call.options);
 
-  Object.assign(record, options);
+  // Define an own __proto__ like any other option, without invoking the inherited setter.
+  Object.defineProperties(record, Object.getOwnPropertyDescriptors(options));
 
   // Not one plain record: the valid record's entries with a second argument, or on an array.
   const args =
@@ -1591,6 +1625,10 @@ export function reachOf(plan: Plan, expected: readonly Expected[]): string[] {
         states.add(`refused: link with ${call.options}`);
       }
 
+      if (call.options === "replaceUrl undefined" || call.options === "state undefined and info") {
+        states.add(`refused: link with ${call.options}`);
+      }
+
       if (result.rejected.length > 1) {
         states.add("refused: link with several behavior options");
       }
@@ -1621,6 +1659,15 @@ export function reachOf(plan: Plan, expected: readonly Expected[]): string[] {
     states.add(call.method);
 
     if (call.method === "navigate") {
+      if (
+        call.options === "replaceURL" ||
+        call.options === "__proto__" ||
+        call.options === "replaceUrl undefined" ||
+        call.options === "state undefined and info"
+      ) {
+        states.add(`navigate with ${call.options}`);
+      }
+
       if (call.options === "state and info") {
         states.add("navigate with state and info");
       } else if (call.options === "none") {
