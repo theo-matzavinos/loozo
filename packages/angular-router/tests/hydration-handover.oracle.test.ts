@@ -147,6 +147,7 @@ const activationDraw = {
   fresh: fc.boolean(),
   // Keep most activations available for reads by live readers.
   leave: fc.oneof(
+    { withCrossShrink: true },
     { weight: 3, arbitrary: fc.constant(undefined) },
     { weight: 1, arbitrary: fc.constantFrom("A" as const, "Q" as const, "latest" as const) },
   ),
