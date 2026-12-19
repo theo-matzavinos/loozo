@@ -2656,7 +2656,7 @@ for (const [directory, expression, parent] of [
   ["+workspace/orders", "defineRoute('orders', { parent })", "../definition.js"],
   [
     "+workspace/orders/$id",
-    "defineRoute('$id', { parent, params: { id: numberParam } })",
+    "defineRoute('$id', { parent, params: { id: numberParam }, fragments: ['summary'] })",
     "../definition.js",
   ],
   ["login", "defineRoute('login', {})", undefined],
@@ -2769,6 +2769,51 @@ try {
     };
   });
 
+  // A search record or fragment given undefined is omitted (SPEC §5), so a conditional link
+  // keeps the retained keys and its navigation resolves there; where a field is forbidden, an
+  // undefined one throws before anything navigates.
+  const omitted = await tab.evaluate(async () => {
+    const { router, destinations, handles } = window.retained;
+    const page = handles["workspace-orders-id"];
+    const values = (open) => ({
+      params: { id: 8 },
+      search: open ? { workspace: "beta" } : undefined,
+      fragment: open ? "summary" : undefined,
+    });
+    const links = {
+      closed: router.serializeUrl(page.link(values(false))),
+      open: router.serializeUrl(page.link(values(true))),
+    };
+    const refused = [];
+
+    for (const record of [
+      { to: destinations.login, fragment: undefined },
+      { to: destinations.login, search: undefined },
+    ]) {
+      try {
+        page.navigate(record);
+        refused.push("returned");
+      } catch (error) {
+        refused.push(`${error.name}: ${error.message}`);
+      }
+    }
+
+    const afterRefusals = router.url;
+    const navigation = page.navigate(values(false));
+
+    return {
+      links,
+      refused,
+      afterRefusals,
+      promise: navigation instanceof Promise,
+      settled: await navigation,
+      url: router.url,
+    };
+  });
+  const omittedAddress = new URL(tab.url());
+
+  omitted.address = `${omittedAddress.pathname}${omittedAddress.search}${omittedAddress.hash}`;
+
   // A repeated scalar copies nothing; a valid key alone is copied (`tags` holds strings, so
   // `x` is valid). The all-or-nothing array rule is covered in tests/root.test.mjs.
   await open("/orders?workspace=a&workspace=b&tags=x", "workspace-orders");
@@ -2789,7 +2834,15 @@ try {
     };
   });
 
-  Object.assign(retainedObservations, { inside, own, detail, repeated, unrelated, retainedErrors });
+  Object.assign(retainedObservations, {
+    inside,
+    own,
+    detail,
+    omitted,
+    repeated,
+    unrelated,
+    retainedErrors,
+  });
   await tab.screenshot({ path: join(evidence, "retained.png") });
 
   assert.deepEqual(inside, {
@@ -2807,6 +2860,21 @@ try {
   assert.deepEqual(detail, {
     url: "/orders/7?tags=a&tags=b&workspace=acme",
     up: "/orders?tags=a&tags=b&workspace=acme",
+  });
+  assert.deepEqual(omitted, {
+    links: {
+      closed: "/orders/8?tags=a&tags=b&workspace=acme",
+      open: "/orders/8?tags=a&tags=b&workspace=beta#summary",
+    },
+    refused: [
+      "TypeError: Fragment must belong to this declaration",
+      "TypeError: Route has no search declarations",
+    ],
+    afterRefusals: "/orders/7?tags=a&tags=b&workspace=acme",
+    promise: true,
+    settled: true,
+    url: "/orders/8?tags=a&tags=b&workspace=acme",
+    address: "/orders/8?tags=a&tags=b&workspace=acme",
   });
   assert.deepEqual(repeated, {
     page: "/orders/7?tags=x",

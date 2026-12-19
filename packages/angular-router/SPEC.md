@@ -327,10 +327,11 @@ The string is relative to the router root. In an Angular localize build, the loc
 ### Input typing and runtime boundary
 
 - All effective inherited/local path values are required and codec-typed.
-- Every search key is optional: the search record may be omitted, `{ search: {} }`, or any subset of declared keys, each codec-typed or `undefined`. Keys with a fallback are optional here too. An `arrayParam` key takes a readonly array of element-codec values, including `[]`; a single value fails typing, and a non-array value is a TypeError before any stringifier runs.
+- Every search key is optional: the search record may be omitted, `undefined`, `{ search: {} }`, or any subset of declared keys, each codec-typed or `undefined`. Keys with a fallback are optional here too. An `arrayParam` key takes a readonly array of element-codec values, including `[]`; a single value fails typing, and a non-array value is a TypeError before any stringifier runs.
 - Searchless routes forbid the search option.
 - Routes with no effective path params forbid a params map.
 - Fragment is optional and restricted to the selected declaration's own declared names; without a list, the fragment option is forbidden.
+- A declared search or fragment option given `undefined` is omitted, as if absent, here and in `localeUrls`, `link` and `navigate`, with exact optional property types too. A forbidden option given `undefined` throws like any value: on a searchless route, without fragment names, in a named outlet and with `close`. Types refuse it only with `exactOptionalPropertyTypes`: otherwise TypeScript lets an optional `never` field take `undefined`, so `params: undefined` on a paramless route, `search: undefined` on a searchless one and the like type-check and throw at runtime. Required path params stay required, `undefined` included.
 - Catchall values are required readonly arrays of element-codec values, including a valid empty array, except for a branch root whose whole path is one catchall (below). Scalar and catchall cardinalities are distinct.
 - A destination in a named outlet takes params only: a `search` or `fragment` key fails typing and throws `TypeError("A destination in outlet <name> takes params only")`, inherited primary search included.
 - Literal unknown value/option keys and wrong values fail typing; exact local codec-key typing also covers variables as described in §2.
@@ -348,8 +349,8 @@ Do not promise universally exact TypeScript object types: normal structural assi
 2. Component-encode every static segment and stringified dynamic value, additionally escaping parentheses, with the spelling below. A dynamic slash becomes `%2F`.
 3. Repeat a repeated scalar placeholder's supplied value at each occurrence; expand a catchall array element-by-element with the same segment encoding and output restrictions.
 4. Emit present search keys in globally lexical key order across ancestry, comparing the keys' UTF-16 code units before encoding. Encode keys and values at the URL boundary. An `arrayParam` key emits one `key=value` pair per element, contiguously and in array order, duplicates kept.
-5. Omit search keys that are absent or equal to undefined, and `arrayParam` keys equal to `[]`. Present empty strings produce `key=`, including an empty-string array element.
-6. Component-encode an optional fragment after the query string.
+5. Omit search keys that are absent or equal to undefined, and `arrayParam` keys equal to `[]`, and every key when the search record is undefined. Present empty strings produce `key=`, including an empty-string array element.
+6. Component-encode an optional fragment after the query string; an undefined fragment writes nothing, not even `#`.
 
 ```ts
 const literal = defineRoute("a(b)/%2e/$id", { params: { id: stringParam } });
@@ -458,11 +459,11 @@ B is the router state's URL (`routerState.snapshot.url`), except in the browser 
 
 A declaration marks a search key it owns as retained by wrapping its codec: `search: { workspace: retained(stringParam) }`. The key's **owner** is the declaration that declares it; its descendants inherit it (§2 "Parent composition"). `link` and `navigate` with a primary destination T that has the key in its effective search copy the key's value from the current URL when:
 
-- the caller's `search` record has no own entry for the key (`Object.hasOwn`): an own entry, `undefined` included, is the caller's choice, so `undefined` drops the key;
+- the caller's `search` record has no own entry for the key (`Object.hasOwn`): an own entry, `undefined` included, is the caller's choice, so `undefined` drops the key. An omitted or `undefined` `search` record has no entries, so it copies every retained key;
 - the current URL is inside the key's owner: the owner is in the declaration ancestry of the deepest generated primary record of a router state of that URL (below); and
 - the URL holds a present valid value: a scalar key exactly one value that parses to something other than `undefined`, an array key at least one value, each parsing (§4). A missing, repeated or invalid value, `[]` and a fallback copy nothing.
 
-The copy is the parsed value, which `createUrl` stringifies and validates like a caller's, so the URL is canonical. Which handle calls doesn't matter: a page's, an ancestor layout's or the active route's handle, with an own, `..` or `to` target, retains the same keys. A key of the same name owned by an unrelated declaration is a different key: its value is copied only into destinations below that owner, and only while the URL is inside it. A branch destination takes params only (§5) and retains nothing. Types are unchanged: every search key may still be omitted or `undefined`; the difference is runtime presence, so `{ ...defaults, workspace: undefined }` drops the key.
+The copy is the parsed value, which `createUrl` stringifies and validates like a caller's, so the URL is canonical. Which handle calls doesn't matter: a page's, an ancestor layout's or the active route's handle, with an own, `..` or `to` target, retains the same keys. A key of the same name owned by an unrelated declaration is a different key: its value is copied only into destinations below that owner, and only while the URL is inside it. A branch destination takes params only (§5) and retains nothing. Types don't tell these apart: every search key may still be omitted or `undefined`; the difference is runtime presence, so `{ ...defaults, workspace: undefined }` drops the key while `{ search: undefined }` keeps it.
 
 Each call reads the URL and its owners once, from one state of that URL, so values and owners never come from different URLs:
 

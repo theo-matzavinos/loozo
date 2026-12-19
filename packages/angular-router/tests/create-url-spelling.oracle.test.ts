@@ -14,7 +14,8 @@
  *
  * The laws. Raw spelling: the URL is exactly the chain's spelled segments joined by `/`, a branch
  * as `(outlet:group)` below its anchor, then `?` and the spelled pairs, then `#` and the spelled
- * fragment (SPEC §5 "Serialization"). Query order: one pair per present value, keys sorted
+ * fragment (SPEC §5 "Serialization"); a declared search record or fragment passed as an own
+ * `undefined` writes nothing, like one left out. Query order: one pair per present value, keys sorted
  * across the chain by UTF-16 code units, an array key's pairs together in array order, no `?`
  * without a pair.
  *
@@ -55,6 +56,13 @@ import {
   searchEntry,
   searchFields,
   segmentTexts,
+  givenSlots,
+  type Slots,
+  slotsDraw,
+  spell,
+  isLiteral,
+  literalMarks,
+  withSlots,
 } from "./create-url-oracle.js";
 
 /** The query's keys in URL order: each present key, sorted, once per value. */
@@ -63,61 +71,6 @@ function expectedOrder(plan: Plan): string[] {
   const keys = pairs.map(([key]) => key).sort();
 
   return keys.flatMap((key) => pairs.find(([k]) => k === key)![1].map(() => key));
-}
-
-/** A code point's UTF-8 bytes (RFC 3629 §3). */
-function utf8(codePoint: number): number[] {
-  if (codePoint < 0x80) {
-    return [codePoint];
-  }
-
-  if (codePoint < 0x800) {
-    return [0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f)];
-  }
-
-  if (codePoint < 0x10000) {
-    return [0xe0 | (codePoint >> 12), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f)];
-  }
-
-  return [
-    0xf0 | (codePoint >> 18),
-    0x80 | ((codePoint >> 12) & 0x3f),
-    0x80 | ((codePoint >> 6) & 0x3f),
-    0x80 | (codePoint & 0x3f),
-  ];
-}
-
-// SPEC §5 "Serialization": these stay as they are; every other byte is `%HH` in uppercase hex.
-const literalMarks = new Set(["-", "_", ".", "!", "~", "*", "'"]);
-
-function isLiteral(character: string): boolean {
-  return /^[A-Za-z0-9]$/.test(character) || literalMarks.has(character);
-}
-
-/** A component's spelling: its text's UTF-8 bytes, with no normalization. */
-function spell(text: string): string {
-  let spelled = "";
-
-  for (const character of text) {
-    const codePoint = character.codePointAt(0)!;
-
-    if (codePoint >= 0xd800 && codePoint <= 0xdfff) {
-      // Ill-formed text is the rejections law's; no legal plan carries it.
-      throw new Error(`a legal plan holds a lone surrogate: ${JSON.stringify(text)}`);
-    }
-
-    if (isLiteral(character)) {
-      spelled += character;
-
-      continue;
-    }
-
-    for (const byte of utf8(codePoint)) {
-      spelled += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
-    }
-  }
-
-  return spelled;
 }
 
 /**
@@ -259,10 +212,14 @@ const rawSearch = fc.oneof(
   }),
 );
 
+// A declared search record or fragment may also be left out or passed as an own undefined.
 const rawHistory = fc.record({
   ...historyFields,
   child: fc.record({ ...declFields, search: fc.array(rawSearch, { maxLength: 3 }) }),
+  slots: slotsDraw,
 });
+
+type RawHistory = History & { readonly slots: Slots };
 
 function rawStates(plan: Plan): string[] {
   const states: string[] = [];
@@ -349,6 +306,12 @@ function rawStates(plan: Plan): string[] {
 
   if (plan.values.fragment === "") {
     states.push("empty fragment");
+  }
+
+  for (const option of ["search", "fragment"] as const) {
+    if (Object.hasOwn(plan.values, option) && plan.values[option] === undefined) {
+      states.push(`own undefined ${option}`);
+    }
   }
 
   if (plan.child.outlet !== undefined) {
@@ -567,9 +530,9 @@ oracleProperty({
   id: "createUrl raw spelling",
   law: {
     statement:
-      "For every chain, values record and target the read back law takes, createUrl returns exactly the chain's segments joined by /, a named-outlet branch as (outlet:group) below its anchor or at the root, then ? and one key=value pair per present value in query order, then # and the fragment when one is given, where each static word, codec text, key, value and fragment is spelled as its UTF-8 bytes, each %HH in uppercase hex except ASCII letters, digits and - _ . ! ~ * ', with no normalization; the delimiters and the outlet name are written as they are.",
+      "For every chain, values record and target the read back law takes, createUrl returns exactly the chain's segments joined by /, a named-outlet branch as (outlet:group) below its anchor or at the root, then ? and one key=value pair per present value in query order, then # and the fragment when one is given (an own undefined search record or fragment the destination declares is none given), where each static word, codec text, key, value and fragment is spelled as its UTF-8 bytes, each %HH in uppercase hex except ASCII letters, digits and - _ . ! ~ * ', with no normalization; the delimiters and the outlet name are written as they are.",
     authority:
-      'SPEC §5 "Serialization"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: createUrl\'s exact component spelling is public from 1.0, and Angular stays free to spell the same tree its own way.',
+      'SPEC §5 "Serialization"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: createUrl\'s exact component spelling is public from 1.0, and Angular stays free to spell the same tree its own way; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an explicitly undefined search object or fragment counts as omitted where the destination declares that slot.',
     limits:
       "Not localeUrls, which spells by the same rules over a locale table; not ill-formed text that must be written, which the rejections law judges; not how Angular, RouterLink or the address bar spell the same tree.",
   },
@@ -596,10 +559,36 @@ oracleProperty({
       "application text in the path",
       "application text in the query",
       "application text as given",
+      "own undefined search",
+      "own undefined fragment",
     ],
-    constructed: rawConstructed,
+    constructed: [
+      // Each keeps the options its state needs; the last one passes both as an own undefined.
+      ...rawConstructed.map((entry) => ({
+        ...entry,
+        build: (h: RawHistory): RawHistory => ({ ...entry.build(h), slots: givenSlots }),
+      })),
+      {
+        // "Omit search keys that are absent", and an absent fragment writes no `#`: an own
+        // undefined record or fragment the destination declares is one left out.
+        name: "an own undefined search record and fragment",
+        enters: ["own undefined search", "own undefined fragment"],
+        build: (h: RawHistory): RawHistory => ({
+          ...h,
+          slots: { search: "undefined", fragment: "undefined" },
+          outlet: false,
+          parent: { ...plainDecl, search: [searchEntry("b", "plain", "present", [m("1")])] },
+          child: {
+            ...h.child,
+            search: [searchEntry("a", "array", "present", [m("2")])],
+            fragments: ["f"],
+            fragment: 0,
+          },
+        }),
+      },
+    ],
   },
-  resolve,
+  resolve: (history: RawHistory) => withSlots(resolve(history), history.slots),
   model: (plan) => ({ url: expectedUrl(plan) }),
   reached: (plan) => rawStates(plan),
   driver,
@@ -617,6 +606,12 @@ oracleProperty({
     return differs("createUrl", "raw spelling", { url: created.url }, expected) ?? pass;
   },
   calibrations: [
+    {
+      name: "an own undefined fragment written as text",
+      law: "raw spelling",
+      history: { constructed: "an own undefined search record and fragment" },
+      corrupt: rewriteUrl((url) => `${url}#undefined`),
+    },
     {
       name: "escapes in lowercase hex",
       law: "raw spelling",

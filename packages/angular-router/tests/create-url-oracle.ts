@@ -189,6 +189,23 @@ export const historyFields = {
 
 export const historyDraw = fc.record(historyFields);
 
+// The optional top-level search and fragment options: as the plan gives them, left out, or an
+// own `undefined`. An own undefined reads as omitted where the primary destination declares that
+// option (decision by Theophilos Matzavinos, 2026-12-16), so the laws that take legal plans draw
+// it only there; where the option is forbidden it's a misuse (`misuses`).
+const slot = fc.oneof(
+  { arbitrary: fc.constant("given" as const), weight: 3 },
+  { arbitrary: fc.constant("omitted" as const), weight: 1 },
+  { arbitrary: fc.constant("undefined" as const), weight: 1 },
+);
+
+export const slotsDraw = fc.record({ search: slot, fragment: slot });
+
+export type Slots = typeof slotsDraw extends fc.Arbitrary<infer S> ? S : never;
+
+/** The plan's own options, for the histories whose state needs them. */
+export const givenSlots: Slots = { search: "given", fragment: "given" };
+
 export type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
 
 export type Decl = History["child"];
@@ -249,7 +266,7 @@ export interface Plan {
   readonly parent: DeclPlan | undefined;
   readonly child: DeclPlan;
   readonly values: Values;
-  /** The actual options when read back supplies a prototype-free record or a misuse replaces it. */
+  /** The actual options when read back varies the record shape or a misuse replaces it. */
   readonly passed?: { readonly value: unknown };
   readonly target: Target;
   /** The destination's generated id. */
@@ -445,6 +462,37 @@ export function resolve(history: History): Plan {
   }
 
   return { parent: parent?.decl, child: childDecl, values, target: history.target, id: history.id };
+}
+
+/**
+ * The plan with its search record and fragment left out or passed as an own `undefined`, as
+ * `slots` asks, where the primary destination declares that option. A named-outlet branch takes
+ * params only and an undeclared option is forbidden, so those keep the plan's options.
+ */
+export function withSlots(plan: Plan, slots: Slots): Plan {
+  if (plan.child.outlet) {
+    return plan;
+  }
+
+  const values: Values = { ...plan.values };
+  const declared = {
+    search: chainSearch(plan).length > 0,
+    fragment: plan.child.fragments.length > 0,
+  };
+
+  for (const option of ["search", "fragment"] as const) {
+    if (!declared[option] || slots[option] === "given") {
+      continue;
+    }
+
+    if (slots[option] === "omitted") {
+      delete values[option];
+    } else {
+      values[option] = undefined;
+    }
+  }
+
+  return { ...plan, values };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1377,6 +1425,24 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
       };
     }
     case "undeclared fragment": {
+      // An own undefined reads as no fragment only where the declaration names some (SPEC §5):
+      // where it names none, the option itself is forbidden.
+      if (history.variant % 2 === 1) {
+        const plan = resolve({ ...counted, child: { ...counted.child, fragments: [] } });
+
+        return {
+          ...plan,
+          values: { ...plan.values, fragment: undefined },
+          at: ["undefined fragment without declarations"],
+        };
+      }
+
+      if (history.variant === 2) {
+        const plan = resolve({ ...counted, child: { ...counted.child, fragments: ["top"] } });
+
+        return { ...plan, values: { ...plan.values, fragment: "" }, at: [] };
+      }
+
       const plan = resolve(counted);
       let fragment = "f";
 
@@ -1557,6 +1623,15 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
         child: { ...counted.child, search: [] },
       });
 
+      // An own undefined is still a search option, which a searchless route forbids.
+      if (history.variant % 2 === 1) {
+        return {
+          ...plan,
+          values: { ...plan.values, search: undefined },
+          at: ["undefined search without declarations"],
+        };
+      }
+
       return { ...plan, values: { ...plan.values, search: {} }, at: [] };
     }
     case "params without declarations": {
@@ -1571,6 +1646,15 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
         parent: primary.parent && paramless(primary.parent),
         child: withCountedSearch(paramless(primary.child)),
       });
+
+      // An own undefined is still a params option, which a paramless route forbids.
+      if (history.variant % 2 === 1) {
+        return {
+          ...plan,
+          values: { ...plan.values, params: undefined },
+          at: ["undefined params without declarations"],
+        };
+      }
 
       return { ...plan, values: { ...plan.values, params: {} }, at: [] };
     }
@@ -1619,4 +1703,59 @@ export function applicationTexts(plan: Plan): { path: boolean; written: boolean 
   }
 
   return found;
+}
+
+/** A code point's UTF-8 bytes (RFC 3629 §3). */
+function utf8(codePoint: number): number[] {
+  if (codePoint < 0x80) {
+    return [codePoint];
+  }
+
+  if (codePoint < 0x800) {
+    return [0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f)];
+  }
+
+  if (codePoint < 0x10000) {
+    return [0xe0 | (codePoint >> 12), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f)];
+  }
+
+  return [
+    0xf0 | (codePoint >> 18),
+    0x80 | ((codePoint >> 12) & 0x3f),
+    0x80 | ((codePoint >> 6) & 0x3f),
+    0x80 | (codePoint & 0x3f),
+  ];
+}
+
+// SPEC §5 "Serialization": these stay as they are; every other byte is `%HH` in uppercase hex.
+export const literalMarks = new Set(["-", "_", ".", "!", "~", "*", "'"]);
+
+export function isLiteral(character: string): boolean {
+  return /^[A-Za-z0-9]$/.test(character) || literalMarks.has(character);
+}
+
+/** A component's spelling: its text's UTF-8 bytes, with no normalization. */
+export function spell(text: string): string {
+  let spelled = "";
+
+  for (const character of text) {
+    const codePoint = character.codePointAt(0)!;
+
+    if (codePoint >= 0xd800 && codePoint <= 0xdfff) {
+      // Ill-formed text is the rejections law's; no legal plan carries it.
+      throw new Error(`a legal plan holds a lone surrogate: ${JSON.stringify(text)}`);
+    }
+
+    if (isLiteral(character)) {
+      spelled += character;
+
+      continue;
+    }
+
+    for (const byte of utf8(codePoint)) {
+      spelled += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+    }
+  }
+
+  return spelled;
 }

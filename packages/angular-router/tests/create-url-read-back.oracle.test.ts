@@ -17,13 +17,18 @@
  * and names one URL on the app's origin, a named-outlet branch sits at its anchor's level with
  * no other branch, and Angular's `UrlSerializer` and the router's readers read it as the same
  * params, search and fragment, `-0` as `0` and an omitted, `undefined` or `[]` key as absent, its
- * fallback or `[]` (JSDoc, README "Search params").
+ * fallback or `[]` (JSDoc, README "Search params"). Where the primary destination declares a
+ * search record or a fragment, an own `undefined` for it reads as one left out: a conditional
+ * `{ fragment: show ? "top" : undefined }` writes no `#` (decision by Theophilos Matzavinos,
+ * 2026-12-16).
  *
  * How the oracle knows: the model predicts from the plan alone, with the documented codec texts,
  * the decoded segments and query pairs Angular's parser yields, and the values the router's
  * readers return. The values go in as plain records or as records with no prototype, both own
- * records. Constructed histories add the application codec at each position, reserved text, every
- * target and outlet placement.
+ * records, with a declared search record and fragment given, left out or an own `undefined`.
+ * Constructed histories add the application codec at each position, reserved text, every target
+ * and outlet placement, and an own undefined search record and fragment. One values record
+ * offers defaults on a direct read of missing options. Only the URL is judged, never the reads.
  *
  * Limits: the exact text, which `create-url-spelling` judges. Codec aliases `createUrl` never
  * writes (`numberParam` reading `0x32`), the codecs' own promise. Search keys `""` and
@@ -40,6 +45,7 @@ import {
   byKey,
   chainSearch,
   driver,
+  givenSlots,
   historyFields,
   m,
   plainDecl,
@@ -49,7 +55,9 @@ import {
   resolve,
   searchEntry,
   segmentTexts,
+  slotsDraw,
   type Value,
+  withSlots,
 } from "./create-url-oracle.js";
 
 /** What a codec parses its own text back to: the value, with `-0` as `0` (numberParam's JSDoc). */
@@ -184,13 +192,32 @@ function reachedStates(plan: Plan): string[] {
     states.push("prototype-free records");
   }
 
+  if (
+    passed &&
+    typeof passed === "object" &&
+    !("search" in passed) &&
+    !("fragment" in passed) &&
+    Reflect.get(passed, "search") !== undefined &&
+    Reflect.get(passed, "fragment") !== undefined
+  ) {
+    states.push("omitted options with readable defaults");
+  }
+
+  for (const option of ["search", "fragment"] as const) {
+    if (Object.hasOwn(plan.values, option) && plan.values[option] === undefined) {
+      states.push(`own undefined ${option}`);
+    }
+  }
+
   return states;
 }
 
-// The values go in as plain records or with no prototype; both are own records (SPEC §5).
+// The values go in as plain records or with no prototype; both are own records (SPEC §5). A
+// declared search record or fragment may be left out or passed as an own undefined.
 const readBackDraw = fc.record({
   ...historyFields,
-  records: fc.constantFrom("plain", "prototype-free"),
+  records: fc.constantFrom("plain", "prototype-free", "defaults"),
+  slots: slotsDraw,
 });
 
 type ReadBackHistory = typeof readBackDraw extends fc.Arbitrary<infer H> ? H : never;
@@ -200,9 +227,24 @@ function withoutPrototype(record: object): object {
   return Object.assign(Object.create(null) as object, record);
 }
 
-/** The plan, its values passed as prototype-free records when the history asks for them. */
+/** Readable defaults don't add entries to the options record. */
 function resolveReadBack(history: ReadBackHistory): Plan {
-  const plan = resolve(history);
+  const source = resolve(history);
+  const plan = withSlots(source, history.slots);
+
+  if (history.records === "defaults") {
+    const value = new Proxy(plan.values, {
+      get(record, key, receiver): unknown {
+        if ((key === "search" || key === "fragment") && !Reflect.has(record, key)) {
+          return source.values[key];
+        }
+
+        return Reflect.get(record, key, receiver);
+      },
+    });
+
+    return { ...plan, passed: { value } };
+  }
 
   if (history.records === "plain") {
     return plan;
@@ -238,6 +280,9 @@ const readBackStates = [
   "application text in the path",
   "application text in the query",
   "prototype-free records",
+  "own undefined search",
+  "own undefined fragment",
+  "omitted options with readable defaults",
 ] as const;
 
 const readBackConstructed = [
@@ -252,6 +297,7 @@ const readBackConstructed = [
       ...h,
       ...applicationHistory(h),
       records: "prototype-free",
+      slots: givenSlots,
     }),
   },
   {
@@ -262,7 +308,11 @@ const readBackConstructed = [
       "catchall",
       "array key",
     ],
-    build: (h: ReadBackHistory): ReadBackHistory => ({ ...h, ...applicationHistory(h) }),
+    build: (h: ReadBackHistory): ReadBackHistory => ({
+      ...h,
+      ...applicationHistory(h),
+      slots: givenSlots,
+    }),
   },
   {
     name: "a catchall of two elements",
@@ -312,6 +362,7 @@ const readBackConstructed = [
     enters: ["empty search text"],
     build: (h: ReadBackHistory): ReadBackHistory => ({
       ...h,
+      slots: givenSlots,
       outlet: false,
       parent: null,
       child: {
@@ -338,6 +389,7 @@ const readBackConstructed = [
     enters: ["array key"],
     build: (h: ReadBackHistory): ReadBackHistory => ({
       ...h,
+      slots: givenSlots,
       outlet: false,
       parent: null,
       child: { ...h.child, search: [searchEntry("tag", "array", "present", [m("y"), m("x")])] },
@@ -358,8 +410,43 @@ const readBackConstructed = [
     enters: ["inherited search"],
     build: (h: ReadBackHistory): ReadBackHistory => ({
       ...h,
+      slots: givenSlots,
       outlet: false,
       parent: { ...plainDecl, search: [searchEntry("b", "plain", "present", [m("1")])] },
+    }),
+  },
+  {
+    name: "the caller omitted both options despite readable defaults",
+    enters: ["omitted options with readable defaults"],
+    build: (h: ReadBackHistory): ReadBackHistory => ({
+      ...h,
+      records: "defaults",
+      slots: { search: "omitted", fragment: "omitted" },
+      outlet: false,
+      child: {
+        ...h.child,
+        search: [searchEntry("q", "plain", "present", [m("x")])],
+        fragments: ["f"],
+        fragment: 0,
+      },
+    }),
+  },
+  {
+    // An own undefined is no value where the destination declares the option (SPEC §5): a
+    // declared fragment, and a search record whose keys hold values and an inherited fallback.
+    name: "an own undefined search record and fragment",
+    enters: ["own undefined search", "own undefined fragment", "fallback read"],
+    build: (h: ReadBackHistory): ReadBackHistory => ({
+      ...h,
+      slots: { search: "undefined", fragment: "undefined" },
+      outlet: false,
+      parent: { ...plainDecl, search: [searchEntry("page", "fallback", "present", [m("3")])] },
+      child: {
+        ...h.child,
+        search: [searchEntry("q", "plain", "present", [m("x")])],
+        fragments: ["f"],
+        fragment: 0,
+      },
     }),
   },
   {
@@ -415,9 +502,9 @@ oracleProperty({
   id: "createUrl read back",
   law: {
     statement:
-      "For every chain of static, $param and terminal $rest[] segments, primary or in a named-outlet branch, every values record its codecs accept, and its destination, a route with the same facts or the destination's route copy, createUrl's URL is root-relative, so it starts with exactly one / and names one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's level with no other branch, and Angular's UrlSerializer and the router's readers read it as the same params, search and fragment: -0 reads as 0, and an omitted, undefined or [] key reads as absent, its fallback or [].",
+      "For every chain of static, $param and terminal $rest[] segments, primary or in a named-outlet branch, every values record its codecs accept, with a search record and fragment the primary destination declares given, left out or passed as an own undefined, and its destination, a route with the same facts or the destination's route copy, createUrl's URL is root-relative, so it starts with exactly one / and names one URL on the app's origin from any of its pages, a named-outlet branch sits at its anchor's level with no other branch, and Angular's UrlSerializer and the router's readers read it as the same params, search and fragment: -0 reads as 0, an omitted, undefined or [] key reads as absent, its fallback or [], and an own undefined search record or fragment reads as one left out.",
     authority:
-      'createUrl JSDoc (_core/src/url.ts): "@returns A root-relative URL string", "A route copy and its destination create the same URL", component-encoded values, a dynamic slash becomes %2F, omitted and undefined values left out, one pair per arrayParam element; numberParam JSDoc (-0 becomes "0"); README "Search params".',
+      'createUrl JSDoc (_core/src/url.ts): "@returns A root-relative URL string", "A route copy and its destination create the same URL", component-encoded values, a dynamic slash becomes %2F, omitted and undefined values left out, one pair per arrayParam element; numberParam JSDoc (-0 becomes "0"); README "Search params"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an explicitly undefined search object or fragment counts as omitted where the destination declares that slot.',
     limits:
       'Not the exact text, which the raw spelling law judges; not codec aliases createUrl never writes; not search keys "" and "__proto__", which no declaration accepts, or keys with a lone surrogate; not withSearch\'s retained keys.',
   },
@@ -473,6 +560,15 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "an own undefined fragment written as a declared name",
+      law: "read back",
+      history: { constructed: "an own undefined search record and fragment" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "read" ? { ...o, value: { ...(o.value as Read), fragment: "f" } } : o,
+        ),
+    },
     {
       name: "a param read back as different text",
       law: "read back",
