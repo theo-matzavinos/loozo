@@ -23,8 +23,9 @@
  * A navigation may start before the initializer, during a table load or after publication.
  * When a navigation crosses publication, either reader can be destroyed before its outcome.
  * The first navigation step finishes that same navigation. During activation, a reader can
- * leave after the target state is installed and before route notifications or the outcome.
- * Check its subscriptions there, while the other readers still follow the navigation.
+ * leave before route notifications or the outcome. The driver installs all target snapshots
+ * before checking cleanup. Angular deactivates outgoing pages before advancing snapshots.
+ * Check subscriptions while the other readers still follow the navigation.
  *
  * Three parts decide. The seed's outcome: a redirect or a superseding navigation keeps it, the
  * first success it sees hands it over to that success's navigation, even when another
@@ -144,11 +145,11 @@ const activationDraw = {
   activationRead: fc.boolean(),
   // A reader created during this activation, such as a routed component's, and read there first.
   fresh: fc.boolean(),
-  // Destroy an existing reader as Angular deactivates the outgoing page.
-  leave: fc.option(fc.constantFrom("A" as const, "Q" as const, "latest" as const), {
-    nil: undefined,
-    freq: 3,
-  }),
+  // Keep most activations available for reads by live readers.
+  leave: fc.oneof(
+    { weight: 3, arbitrary: fc.constant(undefined) },
+    { weight: 1, arbitrary: fc.constantFrom("A" as const, "Q" as const, "latest" as const) },
+  ),
 };
 const stepDraw = fc.oneof(
   fc.record({ kind: fc.constant("outcome" as const), event: fc.constantFrom(...outcomeEvents) }),
@@ -994,15 +995,23 @@ function model(plan: Plan): Expected {
       }
 
       if (step.activationRead) {
-        observations.push([`${name} activation reader A`, read(reader("A"))]);
-        reached.add(
-          step.kind === "fail" ? "read during a failed activation" : "read during activation",
-        );
+        const active = reader("A");
+        observations.push([`${name} activation reader A`, read(active)]);
+        if (active.alive) {
+          if (step.kind === "fail") {
+            reached.add("read during a failed activation");
+          } else {
+            reached.add("read during activation");
+          }
+        }
       }
 
       if (step.kind === "commit" && plan.quiet === "activation" && firstCommit) {
-        observations.push([`${name} activation reader Q`, read(reader("Q"))]);
-        reached.add("quiet reader first read during activation");
+        const quiet = reader("Q");
+        observations.push([`${name} activation reader Q`, read(quiet)]);
+        if (quiet.alive) {
+          reached.add("quiet reader first read during activation");
+        }
       }
 
       if (step.fresh) {
@@ -1673,7 +1682,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" (outcome table, seeded handles) and "Active route values"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the hydration design.',
     limits:
-      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
+      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. The driver has already assigned all target snapshots when the reader leaves. Angular destroys outgoing pages before advancing route snapshots. Only live readers count toward activation reads. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
   },
   owns: [
     "_generated/src/hydration.ts#SeedControl.settle",

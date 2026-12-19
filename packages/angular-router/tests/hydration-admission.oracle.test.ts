@@ -1207,8 +1207,10 @@ function checkParses(trace: ReadonlyArray<Observation>, expected: Expected) {
 
   if (failing) {
     const last = groups.at(-1) ?? [];
+    // A key can recur on a child snapshot, but each codec runs at most once in this record.
     const ok =
       last.includes(failing.call) &&
+      new Set(last).size === last.length &&
       last.every((call) => expected.parses[failing.record].includes(call));
 
     return (
@@ -1542,6 +1544,19 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "the failing record calls its throwing codec twice",
+      law,
+      history: { constructed: "a codec throws after redirect during a load" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "parses") {
+            return o;
+          }
+          const calls = o.value as readonly string[];
+          return { ...o, value: [...calls, "p2=t9"] };
+        }),
+    },
     ...[
       { name: "no load reaches the retirement", loads: [] },
       { name: "the loads are out of order at retirement", loads: ["load 1", "load 0"] },
