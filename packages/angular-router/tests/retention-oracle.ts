@@ -287,13 +287,27 @@ const hazards = new Set(["later", "explode", "count", "lone"]);
 
 export const ids = ["7", "a b", "é"];
 
+export const singleOptions = [
+  "replaceUrl",
+  "state",
+  "info",
+  "skipLocationChange",
+  "browserUrl",
+  "onSameUrlNavigation",
+  "scroll",
+  "focusReset",
+] as const;
+
 /**
- * A call's behavior options, as the record passes them, keys in this order. The reversed pair
- * passes the same two keys in the other order.
+ * Options in insertion order. The misspelled replaceURL is a runtime input to link only.
+ * A link rejects every key outside the URL fields, even one Angular doesn't recognize.
  */
 export const optionKinds = [
   "none",
-  "replaceUrl",
+  ...singleOptions,
+  "replaceURL",
+  "state and replaceUrl",
+  "replaceUrl and state",
   "state and info",
   "skipLocationChange and replaceUrl",
   "replaceUrl and skipLocationChange",
@@ -678,26 +692,21 @@ function resolveCall(plan: Omit<Plan, "calls">, draw: CallDraw, stateDraw: State
   return { ...call, state: withoutIdleThenable({ ...plan, calls: [] }, call) };
 }
 
-/**
- * A link refused for its behavior options takes a kind whose names are all `nameable`, or
- * replaceUrl; `state` and `info` stay navigate's. Other refusals and links pass none.
- */
+/** Refused links need at least one option. Other links and malformed calls pass none. */
 function optionsFor(misuse: Misuse, method: Call["method"], drawn: OptionKind): OptionKind {
   if (misuse === "link with a behavior option") {
-    const names = optionNames[drawn];
-    const isRefusable = names.length > 0 && names.every((name) => nameable.includes(name));
-
-    if (isRefusable) {
-      return drawn;
+    if (drawn === "none") {
+      return "replaceUrl";
     }
 
-    return "replaceUrl";
+    return drawn;
   }
 
   if (
     misuse === "to a route" ||
     misuse === "close not true" ||
     misuse === "unknown string selector" ||
+    drawn === "replaceURL" ||
     method === "link"
   ) {
     return "none";
@@ -779,6 +788,16 @@ export interface Tree {
 export const optionNames: Readonly<Record<OptionKind, readonly string[]>> = {
   none: [],
   replaceUrl: ["replaceUrl"],
+  state: ["state"],
+  info: ["info"],
+  skipLocationChange: ["skipLocationChange"],
+  browserUrl: ["browserUrl"],
+  onSameUrlNavigation: ["onSameUrlNavigation"],
+  scroll: ["scroll"],
+  focusReset: ["focusReset"],
+  replaceURL: ["replaceURL"],
+  "state and replaceUrl": ["replaceUrl", "state"],
+  "replaceUrl and state": ["replaceUrl", "state"],
   "state and info": ["info", "state"],
   "skipLocationChange and replaceUrl": ["replaceUrl", "skipLocationChange"],
   "replaceUrl and skipLocationChange": ["replaceUrl", "skipLocationChange"],
@@ -789,16 +808,10 @@ export const optionNames: Readonly<Record<OptionKind, readonly string[]>> = {
   ],
 };
 
-/**
- * The names a link's refusal may name: the option names a refused link passes, and the URL
- * fields besides `to`, which it must not name. `state`, `info` and `to` are ordinary words a
- * message may use, so they aren't counted.
- */
-export const nameable: readonly string[] = [
-  "browserUrl",
-  "onSameUrlNavigation",
-  "replaceUrl",
-  "skipLocationChange",
+/** The option names and the URL fields that can be confused with them. */
+const nameable: readonly string[] = [
+  ...singleOptions,
+  "to",
   "params",
   "search",
   "fragment",
@@ -1156,7 +1169,7 @@ export function queryOf(url: string): [string, string[]][] {
 export interface CallObservation {
   /** A link's tree, or what it returned instead of one. */
   readonly outcome: { returned: Tree | { notATree: string } | null } | { error: string };
-  /** The `nameable` names a thrown error's message holds as whole words, sorted; else null. */
+  /** Names in a refused link's option list, sorted, or null for other failures. */
   readonly named: readonly string[] | null;
   readonly reads: number;
   readonly parsed: readonly string[];
@@ -1179,6 +1192,26 @@ function optionsOf(kind: Call["options"]): Record<string, unknown> {
       return {};
     case "replaceUrl":
       return { replaceUrl: true };
+    case "state":
+      return { state: { from: "retention" } };
+    case "info":
+      return { info: { tag: "info" } };
+    case "skipLocationChange":
+      return { skipLocationChange: true };
+    case "browserUrl":
+      return { browserUrl: "/elsewhere" };
+    case "onSameUrlNavigation":
+      return { onSameUrlNavigation: "reload" };
+    case "scroll":
+      return { scroll: "manual" };
+    case "focusReset":
+      return { focusReset: "after-transition" };
+    case "replaceURL":
+      return { replaceURL: true };
+    case "state and replaceUrl":
+      return { state: { from: "retention" }, replaceUrl: true };
+    case "replaceUrl and state":
+      return { replaceUrl: true, state: { from: "retention" } };
     case "state and info":
       return { state: { from: "retention" }, info: { tag: "info" } };
     case "skipLocationChange and replaceUrl":
@@ -1190,23 +1223,54 @@ function optionsOf(kind: Call["options"]): Record<string, unknown> {
   }
 }
 
-/** The `nameable` names `error`'s message holds, each bounded by no identifier character. */
-function namedIn(error: unknown): string[] | null {
+/**
+ * A supplied option can appear anywhere. Also report any other known key listed with it.
+ * A separate explanation such as "pass search here" or "move state to RouterLink" can
+ * mention fields as ordinary words. A bare "to" between words can be a preposition.
+ */
+function namedIn(error: unknown, options: Record<string, unknown>): string[] | null {
   if (!(error instanceof Error) || typeof error.message !== "string") {
     return null;
   }
 
-  const found: string[] = [];
+  const found = new Set<string>();
+  const group: string[] = [];
+  let end = 0;
 
-  for (const name of nameable) {
-    const whole = new RegExp(`(?<![\\w$])${name}(?![\\w$])`, "u");
+  function finish() {
+    if (group.some((key) => Object.hasOwn(options, key))) {
+      for (const key of group) {
+        found.add(key);
+      }
+    }
 
-    if (whole.test(error.message)) {
-      found.push(name);
+    group.length = 0;
+  }
+
+  for (const token of error.message.matchAll(/[$\p{ID_Continue}]+/gu)) {
+    const word = token[0];
+
+    if (word === "and" || word === "or") {
+      continue;
+    }
+
+    const start = token.index;
+    const separated = error.message.slice(end, start).trim() !== "";
+    end = start + word.length;
+    const preposition =
+      word === "to" && !separated && /^\s+[$\p{ID_Continue}]/u.test(error.message.slice(end));
+
+    const supplied = Object.hasOwn(options, word);
+
+    if (supplied || (nameable.includes(word) && !preposition)) {
+      group.push(word);
+    } else {
+      finish();
     }
   }
 
-  return found.sort();
+  finish();
+  return [...found].sort();
 }
 
 /** The record a call passes, and what a check needs to judge it. */
@@ -1404,7 +1468,9 @@ export function driver(
       outcome = { returned: call.method === "link" ? treeOrKind(returned) : null };
     } catch (error) {
       outcome = { error: classify(error) };
-      named = namedIn(error);
+      if (call.misuse === "link with a behavior option") {
+        named = namedIn(error, argument.options);
+      }
     }
 
     const observation = {
@@ -1514,6 +1580,17 @@ export function reachOf(plan: Plan, expected: readonly Expected[]): string[] {
         typeof call.search === "object" ||
         typeof call.fragment === "string";
 
+      if (result.rejected.length === 1) {
+        states.add(`refused: link with only ${result.rejected[0]}`);
+      } else if (call.options === "state and info") {
+        states.add("refused: link with state and info");
+      } else if (
+        call.options === "state and replaceUrl" ||
+        call.options === "replaceUrl and state"
+      ) {
+        states.add(`refused: link with ${call.options}`);
+      }
+
       if (result.rejected.length > 1) {
         states.add("refused: link with several behavior options");
       }
@@ -1544,13 +1621,13 @@ export function reachOf(plan: Plan, expected: readonly Expected[]): string[] {
     states.add(call.method);
 
     if (call.method === "navigate") {
-      states.add(
-        call.options === "state and info"
-          ? "navigate with state and info"
-          : call.options === "none"
-            ? "navigate without options"
-            : "navigate with replaceUrl",
-      );
+      if (call.options === "state and info") {
+        states.add("navigate with state and info");
+      } else if (call.options === "none") {
+        states.add("navigate without options");
+      } else if (optionNames[call.options].includes("replaceUrl")) {
+        states.add("navigate with replaceUrl");
+      }
     }
 
     if (result.kind === "close") {

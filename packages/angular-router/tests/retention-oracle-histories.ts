@@ -78,12 +78,13 @@ import {
   type History,
   type Plan,
   reachOf,
+  singleOptions,
 } from "./retention-oracle.js";
 
 export const authority =
   'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: a link refused for its behavior options names exactly the rejected option keys, in any wording and order.';
 export const limits =
-  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. A refused link's message is judged only for the names it holds as whole words, among Angular's camelCase option names a refused link passes and the URL fields besides `to`: `state`, `info` and `to` aren't counted, since a message may use them as words.";
+  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The diagnostic check looks for every supplied key as a whole identifier, including the misspelling replaceURL. It also checks for adjacent names among the eight Angular behavior options and five URL fields, allowing spacing, punctuation, and the conjunctions `and` and `or`. A bare `to` between words reads as a preposition. It cannot distinguish an isolated extra name from prose or a supplied name used only as prose.";
 
 export const keysOfOrders = [
   { name: "workspace", wrap: "scalar", kind: "text" },
@@ -396,6 +397,51 @@ export const constructed: ReadonlyArray<{ name: string; enters: string[]; histor
       {
         navigate: true,
         options: "browserUrl, onSameUrlNavigation and replaceUrl",
+        state: { record: "O", raws: orders },
+      },
+    ]),
+  },
+  ...singleOptions.map((options) => ({
+    name: `link refuses ${options} alone and navigate forwards it`,
+    enters: [`refused: link with only ${options}`],
+    history: historyOf(keysOfOrders, "O", [
+      { misuse: "link with a behavior option", options, state: { record: "O", raws: orders } },
+      { navigate: true, options, state: { record: "O", raws: orders } },
+    ]),
+  })),
+  {
+    name: "two behavior options whose names are ordinary words",
+    enters: ["refused: link with state and info", "refused: link with several behavior options"],
+    history: historyOf(keysOfOrders, "O", [
+      {
+        misuse: "link with a behavior option",
+        options: "state and info",
+        state: { record: "O", raws: orders },
+      },
+      { navigate: true, options: "state and info", state: { record: "O", raws: orders } },
+    ]),
+  },
+  {
+    name: "a key outside Angular's options and state beside replaceUrl in either order",
+    enters: [
+      "refused: link with only replaceURL",
+      "refused: link with state and replaceUrl",
+      "refused: link with replaceUrl and state",
+    ],
+    history: historyOf(keysOfOrders, "O", [
+      {
+        misuse: "link with a behavior option",
+        options: "replaceURL",
+        state: { record: "O", raws: orders },
+      },
+      {
+        misuse: "link with a behavior option",
+        options: "state and replaceUrl",
+        state: { record: "O", raws: orders },
+      },
+      {
+        misuse: "link with a behavior option",
+        options: "replaceUrl and state",
         state: { record: "O", raws: orders },
       },
     ]),

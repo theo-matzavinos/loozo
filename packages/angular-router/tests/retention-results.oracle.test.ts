@@ -11,7 +11,7 @@
  */
 import "@angular/compiler";
 import { differs, oracleProperty, violation, type Observation } from "@tanstack/oracles";
-import { driver, model, optionNames, resolve } from "./retention-oracle.js";
+import { driver, model, optionNames, resolve, singleOptions } from "./retention-oracle.js";
 import {
   authority,
   comparable,
@@ -41,6 +41,11 @@ const resultStates = [
   "refused: undeclared empty fragment on link",
   "refused: undeclared empty fragment on navigate",
   "refused: link with a behavior option",
+  ...singleOptions.map((name) => `refused: link with only ${name}`),
+  "refused: link with only replaceURL",
+  "refused: link with state and replaceUrl",
+  "refused: link with replaceUrl and state",
+  "refused: link with state and info",
   "refused: link with several behavior options",
   "refused: link with behavior options beside URL fields",
   "refused: caller stringify throws",
@@ -154,6 +159,18 @@ oracleProperty({
       );
     }),
   calibrations: [
+    namedCalibration(
+      "state missing from a refusal that still names info",
+      0,
+      (names) => names.filter((name) => name !== "state"),
+      "two behavior options whose names are ordinary words",
+    ),
+    namedCalibration(
+      "the refusal corrects the caller's spelling instead of naming the key",
+      0,
+      () => ["replaceUrl"],
+      "a key outside Angular's options and state beside replaceUrl in either order",
+    ),
     namedCalibration("no rejected option named", 1, () => []),
     namedCalibration("one of several rejected options named", 1, (names) => names.slice(1)),
     namedCalibration("an option the caller didn't pass named", 0, () => ["skipLocationChange"]),
@@ -264,18 +281,19 @@ oracleProperty({
 });
 
 /**
- * A calibration on "behavior options refused by name beside URL fields": call 0 refuses
- * replaceUrl beside params, search and a fragment, call 1 three options on a close.
+ * In the default history, call 0 refuses replaceUrl beside URL fields and call 1
+ * refuses three options on a close.
  */
 function namedCalibration(
   name: string,
   call: number,
   rename: (names: readonly string[]) => readonly string[],
+  constructed = "behavior options refused by name beside URL fields",
 ) {
   return {
     name,
     law: "retention results",
-    history: { constructed: "behavior options refused by name beside URL fields" },
+    history: { constructed },
     corrupt: (trace: ReadonlyArray<Observation>): Observation[] =>
       trace.map((o) => {
         const value = o.value as { named?: readonly string[] | null };
