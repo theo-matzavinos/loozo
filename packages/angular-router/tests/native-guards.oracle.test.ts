@@ -37,8 +37,11 @@
  * run: invalid local params refuse every authored adapter, and the generated guard returns `false`
  * or what `onInvalidParams` delivers, rejecting `true` or any other value with a TypeError; a
  * thenable parse fails every guard with one TypeError; an authored callback's result or throw comes
- * back as itself. (SPEC §8 "Guard adaptation" and "Matching"; §7 "Input ownership and errors" and
- * "Sharing"; §11 `onlyAtEnd`; decision by Theophilos Matzavinos (GitHub theo-matzavinos),
+ * back as itself. An eligible candidate whose record carries another declaration's facts, or none,
+ * fails every adapter that reads inputs with the wiring error naming its own destination, before
+ * any parse or call. (SPEC §8 "Guard adaptation" and "Matching", and "Check the exact record before
+ * parsing/callback invocation"; §7 "Input ownership and errors", "Sharing" and the wiring errors;
+ * §11 `onlyAtEnd`; decision by Theophilos Matzavinos (GitHub theo-matzavinos),
  * 2026-12-17: rule C of the native records design, with the approved search-reading rules.)
  *
  * How the oracle knows: codecs, callbacks, the handler and the extension's `input` are scripted by
@@ -58,9 +61,12 @@
  * the order keys are parsed in isn't promised. Whether a thenable's rejection is handled is seen
  * only through Vitest's unhandled-rejection report, not by a law. Records have at most three local
  * segments and a catchall, three own search keys and one inherited one, three authored callbacks.
+ * A wrong record is drawn as another declaration's facts or none on the candidate's own config; an
+ * identity at the root of the snapshot never happens under Angular, which always roots it at its
+ * own root route, so it isn't drawn.
  */
 import "@angular/compiler";
-import { InjectionToken, Injector, inject, runInInjectionContext } from "@angular/core";
+import { InjectionToken, Injector, runInInjectionContext } from "@angular/core";
 import { RedirectCommand, UrlSegment, UrlTree, convertToParamMap } from "@angular/router";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
@@ -78,10 +84,13 @@ import { owned } from "../_generated/src/owned.js";
 import { record, resolverKeys } from "../_generated/src/record.js";
 import {
   Labels,
+  angularDevMode,
   at,
   behaviourOf,
   errorClass,
+  fieldsOf,
   groupOwns,
+  injectedLabel,
   judged,
   readSearchKey,
   restoreAngularDevMode,
@@ -89,7 +98,9 @@ import {
   segmentWords,
   staticWords,
   type Claim,
+  type Observe,
   type SearchKind,
+  type Subject,
 } from "./native-oracle.js";
 
 restoreAngularDevMode();
@@ -134,6 +145,7 @@ const shapes = ["plain", "onlyAtEnd", "group", "bare group"] as const;
 const extensions = ["none", "members", "throws", "names params", "names search"] as const;
 const malformations = ["none", "non-string", "short"] as const;
 const orders = ["forward", "reverse", "rotate"] as const;
+const wirings = ["foreign", "missing"] as const;
 
 const claimDraw = fc.record({
   words: fc.array(fc.oneof(fc.constantFrom(...staticWords), fc.constant(":")), { maxLength: 2 }),
@@ -167,6 +179,12 @@ const historyDraw = fc.record({
     minLength: 1,
     maxLength: 3,
   }),
+  // Which record facts the candidate's native record carries: its own, another declaration's
+  // (a copy's adapters spread into the wrong record), or none (a hand-written native record).
+  wiring: fc.oneof(
+    { arbitrary: fc.constant("own" as const), weight: 6 },
+    { arbitrary: fc.constantFrom(...wirings), weight: 2 },
+  ),
 });
 type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
 
@@ -201,6 +219,7 @@ interface Plan {
   readonly extension: History["extension"];
   readonly others: boolean;
   readonly claims: readonly Claim[];
+  readonly wiring: History["wiring"];
   readonly rounds: readonly {
     readonly snapshot: number;
     readonly order: History["rounds"][number]["order"];
@@ -320,6 +339,7 @@ function resolve(h: History): Plan {
     extension: h.shape === "bare group" ? "none" : h.extension,
     others: h.others && h.shape === "group",
     claims: grouped ? claims : [],
+    wiring: h.wiring,
     rounds,
   };
 }
@@ -572,6 +592,13 @@ function model(plan: Plan): Expected {
         params.push([key, array ? { list: values, frozen: true } : values[0]]);
       }
 
+      // Codec effects above follow declaration order. A callback sees a map, so compare
+      // its entries by key even when the path declares $b before $a.
+      params.sort(([left], [right]) => {
+        if (left < right) return -1;
+        if (left > right) return 1;
+        return 0;
+      });
       cell ??= { ok: params };
     }
 
@@ -683,6 +710,15 @@ function model(plan: Plan): Expected {
 
       if (!eligible) {
         sync.push("boolean:false");
+        continue;
+      }
+
+      // §7 "Input ownership and errors", §8 "Check the exact record before parsing/callback
+      // invocation": a record carrying another declaration's facts, or none, fails every adapter
+      // that would read inputs, naming the adapter's own destination, before any parse or call.
+      // The error's identity isn't promised, only its class and message.
+      if (plan.wiring !== "own") {
+        sync.push("threw Error: Generated route wiring identity mismatch: <destination>");
         continue;
       }
 
@@ -941,6 +977,14 @@ function statesOf(plan: Plan, rounds: readonly Round[]): readonly string[] {
 
   const names = plan.tokens.flatMap((token) => (token.kind === "scalar" ? [token.name] : []));
 
+  if (
+    names.indexOf("b") >= 0 &&
+    names.indexOf("a") > names.indexOf("b") &&
+    entries.some((entry) => entry.e === "authored")
+  ) {
+    states.add("params declared out of lexical order");
+  }
+
   if (new Set(names).size < names.length && entries.some((entry) => entry.e === "path")) {
     states.add("repeated local name");
   }
@@ -983,6 +1027,20 @@ function statesOf(plan: Plan, rounds: readonly Round[]): readonly string[] {
     states.add("other slots beside the group");
   }
 
+  const readers = adaptersOf(plan).some((adapter) => adapter.kind !== "ownership");
+
+  if (plan.wiring !== "own" && readers) {
+    states.add(
+      `record carries ${plan.wiring === "foreign" ? "another declaration's" : "no"} facts`,
+    );
+
+    if (outcomes.some((outcome) => outcome.includes("wiring identity mismatch"))) {
+      states.add("wiring error before any parse or call");
+    } else {
+      states.add("ineligible candidate never reads its record facts");
+    }
+  }
+
   return [...states];
 }
 
@@ -1010,10 +1068,7 @@ type Guard = (route: unknown, segments: unknown, snapshot: unknown) => unknown;
 
 let declarations = 0;
 
-async function drive(
-  plan: Plan,
-  observe: (checkpoint: string, value: unknown) => void,
-): Promise<void> {
+async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<void> {
   const labels = new Labels();
   const counts: Record<string, number> = {};
   const parses: Record<string, string[]> = {};
@@ -1023,7 +1078,7 @@ async function drive(
 
   // A scripted codec: the raw text says what it does, and every call is logged.
   const codec = (key: string, path: boolean) => ({
-    parse(raw: string): unknown {
+    parse: subject.fixture((raw: string): unknown => {
       const n = (counts[key] = (counts[key] ?? 0) + 1);
 
       (parses[key] ??= []).push(raw);
@@ -1033,7 +1088,7 @@ async function drive(
         case "undefined":
           return undefined;
         case "throw": {
-          const thrown = { thrown: `${key}!${n}` };
+          const thrown = subject.scripted({ thrown: `${key}!${n}` });
 
           labels.name(thrown, `${key}!${n}`);
           throw thrown;
@@ -1043,10 +1098,10 @@ async function drive(
           const reason = { rejected: name };
 
           return {
-            then(_resolve: unknown, reject: (reason: unknown) => void) {
+            then: subject.fixture((_resolve: unknown, reject: (reason: unknown) => void) => {
               log.push({ e: "observed", thenable: name });
               reject(reason);
-            },
+            }),
           };
         }
         default: {
@@ -1057,7 +1112,7 @@ async function drive(
           return value;
         }
       }
-    },
+    }),
     stringify: String,
   });
 
@@ -1068,7 +1123,7 @@ async function drive(
         const scripted = codec(key, false);
 
         if (kind === "array") {
-          return [key, looseArray(scripted)];
+          return [key, subject.call(() => looseArray(scripted))];
         }
 
         if (kind === "fallback") {
@@ -1076,7 +1131,7 @@ async function drive(
 
           labels.name(fallback, `fallback:${key}`);
 
-          return [key, looseFallback(scripted, fallback)];
+          return [key, subject.call(() => looseFallback(scripted, fallback))];
         }
 
         return [key, scripted];
@@ -1089,14 +1144,11 @@ async function drive(
   const inherited = plan.search.filter((key) => key.key === "p");
   const own = plan.search.filter((key) => key.key !== "p");
   const parentPath = plan.parentParam ? "par/$z" : "par";
-  const parent = looseDestination(
-    parentPath,
-    {
-      ...(plan.parentParam ? { params: { z: codec("z", true) } } : {}),
-      ...(inherited.length > 0 ? { search: search(inherited) } : {}),
-    },
-    `${id}-parent`,
-  );
+  const parentFacts = {
+    ...(plan.parentParam ? { params: { z: codec("z", true) } } : {}),
+    ...(inherited.length > 0 ? { search: search(inherited) } : {}),
+  };
+  const parent = subject.call(() => looseDestination(parentPath, parentFacts, `${id}-parent`));
   const names = new Set(
     plan.tokens.flatMap((token) => (token.kind === "scalar" ? [token.name] : [])),
   );
@@ -1115,15 +1167,12 @@ async function drive(
     params.rest = codec("rest", true);
   }
 
-  const destination = looseDestination(
-    pathText,
-    {
-      parent,
-      ...(names.size > 0 || "rest" in params ? { params } : {}),
-      ...(own.length > 0 ? { search: search(own) } : {}),
-    },
-    id,
-  );
+  const facts = {
+    parent,
+    ...(names.size > 0 || "rest" in params ? { params } : {}),
+    ...(own.length > 0 ? { search: search(own) } : {}),
+  };
+  const destination = subject.call(() => looseDestination(pathText, facts, id));
 
   // The extension: its input logs the chain it is given and the injected value.
   const contribution = { contribution: true };
@@ -1132,49 +1181,55 @@ async function drive(
 
   let inputs = 0;
   let members = 0;
-  const factory = looseFactory({
-    steps: [{ name: "extra", arity: { min: 1, max: 1 }, serverOnly: false }],
-    input(chain: readonly Record<string, unknown>[]) {
-      inputs += 1;
-      log.push({
-        e: "input",
-        chain: chain.flatMap((entry) =>
-          Object.entries(entry).map(([step, value]) => `${step}:${labels.of(value)}`),
-        ),
-        injected: labels.of(inject(token)),
-      });
+  const input = subject.fixture((chain: readonly Record<string, unknown>[]) => {
+    inputs += 1;
+    log.push({
+      e: "input",
+      chain: chain.flatMap((entry) =>
+        Object.entries(entry).map(([step, value]) => `${step}:${labels.of(value)}`),
+      ),
+      injected: injectedLabel(labels, token),
+    });
 
-      if (plan.extension === "throws") {
-        const thrown = { thrown: `input!${inputs}` };
+    if (plan.extension === "throws") {
+      const thrown = subject.scripted({ thrown: `input!${inputs}` });
 
-        labels.name(thrown, `input!${inputs}`);
-        throw thrown;
-      }
+      labels.name(thrown, `input!${inputs}`);
+      throw thrown;
+    }
 
-      if (plan.extension === "names params") {
-        return { params: {} };
-      }
+    if (plan.extension === "names params") {
+      return { params: {} };
+    }
 
-      if (plan.extension === "names search") {
-        return { search: {} };
-      }
+    if (plan.extension === "names search") {
+      return { search: {} };
+    }
 
-      members += 1;
+    members += 1;
 
-      const member = { member: members };
+    const member = { member: members };
 
-      labels.name(member, `member#${members}`);
+    labels.name(member, `member#${members}`);
 
-      return { member };
-    },
-    handle: () => ({}),
+    return { member };
   });
+  const factory = subject.call(() =>
+    looseFactory({
+      steps: [{ name: "extra", arity: { min: 1, max: 1 }, serverOnly: false }],
+      input,
+      handle: () => ({}),
+    }),
+  );
   const extended = plan.extension !== "none";
-  const parentCopy = looseRouteOf(extended ? factory : defineRoute, parent);
-  let copy = looseRouteOf(extended ? factory : defineRoute, destination, parentCopy);
+  const make = extended ? factory : defineRoute;
+  const parentCopy = subject.call(() => looseRouteOf(make, parent));
+  let copy = subject.call(() => looseRouteOf(make, destination, parentCopy));
 
   if (extended) {
-    copy = copy.extra!(contribution);
+    const contributed = copy;
+
+    copy = subject.call(() => contributed.extra!(contribution));
   }
 
   let config: Record<PropertyKey, unknown> = {};
@@ -1200,7 +1255,7 @@ async function drive(
       case "stream":
         return of(true);
       default:
-        return { thrown: `throw:${index}` };
+        return subject.scripted({ thrown: `throw:${index}` });
     }
   });
 
@@ -1235,21 +1290,22 @@ async function drive(
     Array.isArray(value)
       ? { list: value.map((element) => labels.of(element)), frozen: Object.isFrozen(value) }
       : labels.of(value);
-  const entries = (map: object): [string, unknown][] =>
-    Object.keys(map)
+  const entries = (map: unknown): [string, unknown][] => {
+    if (typeof map !== "object" || map === null) {
+      return [["not a map", labels.of(map)]];
+    }
+
+    return Object.keys(map)
       .sort()
       .map((key) => [key, valueView((map as Record<string, unknown>)[key])]);
+  };
 
-  const authored = plan.authored.map(
-    (_, index) =>
-      (
-        inputsValue: Record<string, unknown>,
-        route: unknown,
-        passed: unknown,
-        partial: unknown,
-      ): unknown => {
-        const extensionMember = Object.hasOwn(inputsValue, "member")
-          ? labels.of(inputsValue.member)
+  const authored = plan.authored.map((_, index) =>
+    subject.fixture(
+      (inputsValue: unknown, route: unknown, passed: unknown, partial: unknown): unknown => {
+        const fields = fieldsOf(inputsValue);
+        const extensionMember = Object.hasOwn(fields, "member")
+          ? labels.of(fields.member)
           : "absent";
 
         log.push({
@@ -1258,17 +1314,17 @@ async function drive(
           inputs: {
             container: snapshotLabel(extended ? "callback inputs" : "inputs", inputsValue),
             frozen: Object.isFrozen(inputsValue),
-            keys: Object.keys(inputsValue).sort(),
-            params: snapshotLabel("params", inputsValue.params),
-            paramsFrozen: Object.isFrozen(inputsValue.params),
-            paramValues: entries(inputsValue.params as object),
-            search: snapshotLabel("search", inputsValue.search),
-            searchFrozen: Object.isFrozen(inputsValue.search),
-            searchValues: entries(inputsValue.search as object),
+            keys: Object.keys(fields).sort(),
+            params: snapshotLabel("params", fields.params),
+            paramsFrozen: Object.isFrozen(fields.params),
+            paramValues: entries(fields.params),
+            search: snapshotLabel("search", fields.search),
+            searchFrozen: Object.isFrozen(fields.search),
+            searchValues: entries(fields.search),
             member: extensionMember,
           },
           args: [route === config, passed === segments, partial === snapshot],
-          injected: labels.of(inject(token)),
+          injected: injectedLabel(labels, token),
         });
 
         if (plan.authored[index] === "throw") {
@@ -1277,9 +1333,10 @@ async function drive(
 
         return returned[index];
       },
+    ),
   );
 
-  const handlerError = { thrown: "handler error" };
+  const handlerError = subject.scripted({ thrown: "handler error" });
   const handlerTree = new UrlTree();
   const handlerCommand = new RedirectCommand(new UrlTree());
 
@@ -1287,99 +1344,119 @@ async function drive(
   labels.name(handlerTree, "handler tree");
   labels.name(handlerCommand, "handler command");
 
-  const handler = (
-    error: Record<string, unknown>,
-    route: unknown,
-    passed: unknown,
-    partial: unknown,
-  ): unknown => {
-    const label = labels.of(error, errorClass(error));
-    const cause =
-      error.cause === undefined ? "undefined" : labels.of(error.cause, errorClass(error.cause));
+  const handler = subject.fixture(
+    (error: unknown, route: unknown, passed: unknown, partial: unknown): unknown => {
+      const fields = fieldsOf(error);
+      const label = labels.of(error, errorClass(error));
+      const cause =
+        fields.cause === undefined
+          ? "undefined"
+          : labels.of(fields.cause, errorClass(fields.cause));
 
-    log.push({
-      e: "handler",
-      error: {
-        label,
-        class: errorClass(error),
-        source: error.source,
-        key: error.key,
-        reason: error.reason,
-        cause,
-      },
-      args: [route === config, passed === segments, partial === snapshot],
-      injected: labels.of(inject(token)),
-    });
+      log.push({
+        e: "handler",
+        error: {
+          label,
+          class: errorClass(error),
+          source: fields.source,
+          key: fields.key,
+          reason: fields.reason,
+          cause,
+        },
+        args: [route === config, passed === segments, partial === snapshot],
+        injected: injectedLabel(labels, token),
+      });
 
-    const { result, mode } = plan.handler!;
-    const value = {
-      false: false,
-      tree: handlerTree,
-      command: handlerCommand,
-      true: true,
-      other: 0,
-      throw: undefined,
-    }[result];
+      const { result, mode } = plan.handler!;
+      const value = {
+        false: false,
+        tree: handlerTree,
+        command: handlerCommand,
+        true: true,
+        other: 0,
+        throw: undefined,
+      }[result];
 
-    if (mode === "now") {
-      if (result === "throw") {
-        throw handlerError;
+      if (mode === "now") {
+        if (result === "throw") {
+          throw handlerError;
+        }
+
+        return value;
       }
 
-      return value;
-    }
+      if (mode === "promise") {
+        return result === "throw" ? Promise.reject(handlerError) : Promise.resolve(value);
+      }
 
-    if (mode === "promise") {
-      return result === "throw" ? Promise.reject(handlerError) : Promise.resolve(value);
-    }
-
-    return result === "throw" ? throwError(() => handlerError) : of(value);
-  };
+      return result === "throw" ? throwError(() => handlerError) : of(value);
+    },
+  );
 
   if (plan.authored.length > 0) {
-    copy = copy.canMatch!(authored);
+    copy = subject.call(() => copy.canMatch!(authored));
   }
 
   if (plan.handler !== null) {
-    copy = copy.onInvalidParams!(handler);
+    copy = subject.call(() => copy.onInvalidParams!(handler));
   }
 
   if (plan.others) {
-    copy = copy.canActivate!([() => true]).resolve!({ user: () => "ada", [Symbol("s")]: () => 1 })
-      .title!("Group");
+    copy = subject.call(() =>
+      copy.canActivate!([() => true]).resolve!({ user: () => "ada", [Symbol("s")]: () => 1 })
+        .title!("Group"),
+    );
   }
 
+  const options = plan.shape === "onlyAtEnd" ? [{ onlyAtEnd: true }] : [];
   const base =
     plan.shape === "bare group"
       ? undefined
-      : callbacks(copy as never, ...(plan.shape === "onlyAtEnd" ? [{ onlyAtEnd: true }] : []));
+      : subject.call(() => callbacks(copy as never, ...options));
   const native =
-    plan.shape === "group" || plan.shape === "bare group" ? owned(plan.claims, base) : base!;
+    plan.shape === "group" || plan.shape === "bare group"
+      ? subject.call(() => owned(plan.claims, base))
+      : base!;
+  const stamp =
+    plan.wiring === "own"
+      ? subject.call(() => record(destination as never))
+      : plan.wiring === "foreign"
+        ? subject.call(() => record(parent as never))
+        : {};
+  // Ids become the names the model uses, the longer one first.
+  const named = (text: string): string =>
+    text.replaceAll(`${id}-parent`, "<parent>").replaceAll(id, "<destination>");
 
   config = {
     path: plan.shape === "plain" ? pathText : "",
-    ...record(destination as never),
+    ...stamp,
     ...native,
   };
 
-  const guards = (native.canMatch ?? []) as unknown as Guard[];
+  const nativeFields = fieldsOf(native);
+  const baseFields = fieldsOf(base);
+  const slot = nativeFields.canMatch;
+  const guards = (Array.isArray(slot) ? slot : []) as Guard[];
 
   // A record with no matching guard has no `canMatch` slot at all (§8 "Guard adaptation").
-  observe("adapters", Object.hasOwn(native, "canMatch") ? guards.length : "no slot");
+  observe(
+    "adapters",
+    Object.hasOwn(nativeFields, "canMatch")
+      ? Array.isArray(slot)
+        ? guards.length
+        : `not a list: ${labels.of(slot)}`
+      : "no slot",
+  );
 
   if (plan.others && base) {
-    const baseKeys = Reflect.ownKeys(base).filter((key) => key !== "canMatch");
-    const nativeKeys = Reflect.ownKeys(native).filter((key) => key !== "canMatch");
+    const baseKeys = Reflect.ownKeys(baseFields).filter((key) => key !== "canMatch");
+    const nativeKeys = Reflect.ownKeys(nativeFields).filter((key) => key !== "canMatch");
 
     observe("passthrough", {
       keys:
         baseKeys.length === nativeKeys.length && baseKeys.every((key) => nativeKeys.includes(key)),
-      same: baseKeys.every(
-        (key) =>
-          (native as Record<PropertyKey, unknown>)[key] ===
-          (base as Record<PropertyKey, unknown>)[key],
-      ),
-      stamp: resolverKeys(native as never) === resolverKeys(base as never),
+      same: baseKeys.every((key) => nativeFields[key] === baseFields[key]),
+      stamp: subject.call(() => resolverKeys(native as never) === resolverKeys(base as never)),
     });
   } else {
     observe("passthrough", null);
@@ -1417,15 +1494,19 @@ async function drive(
     snapshot = partials[wanted];
 
     // Synchronously, as Angular calls them: each in the candidate's injection context.
-    const raw = orderOf(guards, order).map((guard) => {
-      try {
-        return { value: runInInjectionContext(injector, () => guard(config, segments, snapshot)) };
-      } catch (error) {
-        return { threw: error };
-      }
-    });
+    const raw = orderOf(guards, order).map((guard) =>
+      subject.attempt(() =>
+        runInInjectionContext(injector, () => guard(config, segments, snapshot)),
+      ),
+    );
     const outcomes: string[] = raw.map((outcome) => {
       if ("threw" in outcome) {
+        // A plain Error is the wiring error (§7), the only one whose message is promised here.
+        // Its identity isn't: adapters that share a parse may share one, so only its message counts.
+        if (errorClass(outcome.threw) === "Error") {
+          return `threw Error: ${named((outcome.threw as Error).message)}`;
+        }
+
         return `threw ${labels.of(outcome.threw, errorClass(outcome.threw))}`;
       }
 
@@ -1525,6 +1606,7 @@ const authoredHistory = (h: History, overrides: Partial<History>): History => ({
   extension: "none",
   others: false,
   rounds: [{ fresh: true, order: "forward" }],
+  wiring: "own",
   ...overrides,
 });
 const query = (
@@ -1547,11 +1629,11 @@ oracleProperty({
   id: "matching guard adapters",
   law: {
     statement:
-      "For every candidate and each invocation of its matching guards, eligibility (a group's claims fit the remaining segments; an onlyAtEnd leaf has none left) controls all parsing and calls: an ineligible candidate refuses at every adapter with no parse, extension input or authored call. An eligible candidate shares one local path parse, then one effective search parse, and one authored inputs container per partial snapshot, and parses again for a fresh one. The adapters preserve the order, Angular's arguments, injection context, effects, outcomes and failures of the callbacks that may run: invalid local params refuse every authored adapter while the generated guard returns false or what onInvalidParams delivers (true or any other value fails with a TypeError); a thenable parse fails every guard with one TypeError; an authored result or throw comes back as itself.",
+      "For every candidate and each invocation of its matching guards, eligibility (a group's claims fit the remaining segments; an onlyAtEnd leaf has none left) controls all parsing and calls: an ineligible candidate refuses at every adapter with no parse, extension input or authored call. An eligible candidate shares one local path parse, then one effective search parse, and one authored inputs container per partial snapshot, and parses again for a fresh one. The adapters preserve the order, Angular's arguments, injection context, effects, outcomes and failures of the callbacks that may run: invalid local params refuse every authored adapter while the generated guard returns false or what onInvalidParams delivers (true or any other value fails with a TypeError); a thenable parse fails every guard with one TypeError; an authored result or throw comes back as itself. An eligible candidate whose record carries another declaration's facts, or none, fails every input-reading adapter with the wiring error naming its own destination, before any parse or call.",
     authority:
-      'SPEC §8 "Guard adaptation" (signatures, results unchanged, synchronous call in Angular\'s injection context) and "Matching" (generated guard, onInvalidParams, shared parse per candidate, sibling pathless groups); §7 "Input ownership and errors" and "Sharing"; §11 onlyAtEnd; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the native records design and the approved search-reading rules.',
+      'SPEC §8 "Guard adaptation" (signatures, results unchanged, synchronous call in Angular\'s injection context) and "Matching" (generated guard, onInvalidParams, shared parse per candidate, sibling pathless groups, and checking the exact record before parsing or callback invocation); §7 "Input ownership and errors", "Sharing" and the wiring identity error; §11 onlyAtEnd; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the native records design and the approved search-reading rules.',
     limits:
-      "Angular's scheduling and winner selection are the application proofs'. Activation callbacks, resolver keys and titles are the records oracle's. A thenable search value is the only search value parsed in its snapshot (key order isn't promised). A thenable's handled rejection is seen only through Vitest's unhandled-rejection report. At most three local segments plus a catchall, three own search keys and one inherited, three authored callbacks, three rounds. A local scalar always gets at most one raw value from Angular's segments, so the `repeated` input error cannot arise here; wiring-identity assertions (a partial snapshot of another record) carry no contract and are not judged.",
+      "Angular's scheduling and winner selection are the application proofs'. Activation callbacks, resolver keys and titles are the records oracle's. A thenable search value is the only search value parsed in its snapshot (key order isn't promised). A thenable's handled rejection is seen only through Vitest's unhandled-rejection report. At most three local segments plus a catchall, three own search keys and one inherited, three authored callbacks, three rounds. A local scalar always gets at most one raw value from Angular's segments, so the `repeated` input error cannot arise here. A wrong record is drawn as another declaration's facts or none on the candidate's own config; an identity at the snapshot's root never happens under Angular, so it isn't drawn.",
   },
   owns: [
     "_generated/src/callbacks.ts#callbacks",
@@ -1592,12 +1674,108 @@ oracleProperty({
       "fresh snapshot",
       "adapters out of order",
       "repeated local name",
+      "params declared out of lexical order",
       "catchall read",
       "ancestor param not read",
       "non-string query value",
       "other slots beside the group",
+      "record carries another declaration's facts",
+      "record carries no facts",
+      "wiring error before any parse or call",
+      "ineligible candidate never reads its record facts",
+    ],
+    fixed: [
+      {
+        name: "b then a with equal values and an empty catchall",
+        history: {
+          shape: "plain",
+          path: [
+            { scalar: "b", raw: "v1" },
+            { scalar: "a", raw: "v1" },
+          ],
+          catchall: [],
+          malformed: "none",
+          extra: [],
+          own: [],
+          inherited: null,
+          parentParam: false,
+          authored: ["true"],
+          handler: null,
+          extension: "none",
+          others: false,
+          claims: [],
+          groupUrl: { claim: 0, fill: [], longer: false },
+          rounds: [{ fresh: false, order: "forward" }],
+          wiring: "own",
+        },
+      },
     ],
     constructed: [
+      {
+        name: "another declaration's facts fail every adapter before any parse or call",
+        enters: [
+          "record carries another declaration's facts",
+          "wiring error before any parse or call",
+        ],
+        build: (h: History): History =>
+          authoredHistory(h, {
+            path: [{ word: "item" }, { scalar: "a", raw: "t1" }],
+            own: [query("plain", "one")],
+            handler: { result: "tree", mode: "now" },
+            extension: "members",
+            authored: ["tree", "true"],
+            rounds: [
+              { fresh: true, order: "forward" },
+              { fresh: false, order: "reverse" },
+            ],
+            wiring: "foreign",
+          }),
+      },
+      {
+        name: "a record without facts fails an owning group's adapters",
+        enters: [
+          "record carries no facts",
+          "wiring error before any parse or call",
+          "shape group",
+          "group owns the URL",
+        ],
+        build: (h: History): History =>
+          authoredHistory(h, {
+            shape: "group",
+            claims: [{ words: ["team", ":"], rest: false }],
+            groupUrl: { claim: 0, fill: ["x"], longer: false },
+            own: [query("plain", "one")],
+            authored: ["tree"],
+            wiring: "missing",
+          }),
+      },
+      {
+        name: "an ineligible candidate refuses without reading wrong facts",
+        enters: [
+          "record carries another declaration's facts",
+          "ineligible candidate never reads its record facts",
+          "segments left after the leaf",
+        ],
+        build: (h: History): History =>
+          authoredHistory(h, {
+            shape: "onlyAtEnd",
+            path: [],
+            extra: ["x"],
+            own: [query("plain", "one")],
+            authored: ["tree", "true"],
+            wiring: "foreign",
+          }),
+      },
+      {
+        name: "a callback gets both params while b parses before a",
+        enters: ["params declared out of lexical order", "catchall read"],
+        build: (h: History): History =>
+          authoredHistory(h, {
+            path: [{ scalar: "b", raw: "v2" }, { word: "item" }, { scalar: "a", raw: "v1" }],
+            catchall: ["v3"],
+            authored: ["true"],
+          }),
+      },
       {
         name: "a group that doesn't own the URL refuses at every adapter",
         enters: ["shape group", "group refuses the URL", "other slots beside the group"],
@@ -1864,7 +2042,7 @@ oracleProperty({
   },
   model,
   reached: (_plan, _trace, expected) => expected.states,
-  driver: judged(drive),
+  driver: judged(drive, [angularDevMode]),
   check: (_plan, trace: ReadonlyArray<Observation>, expected) =>
     differs(
       "completed",
@@ -1939,6 +2117,18 @@ oracleProperty({
             ? { ...round, log: [{ e: "path", key: "a", raw: "v1" }, ...round.log] }
             : round,
         ),
+    },
+    {
+      name: "an adapter parses another declaration's facts",
+      law,
+      history: {
+        constructed: "another declaration's facts fail every adapter before any parse or call",
+      },
+      corrupt: (trace) =>
+        replaceRounds(trace, (round) => ({
+          ...round,
+          outcomes: round.outcomes.map((o, i) => (i === 0 ? "boolean:true" : o)),
+        })),
     },
     {
       name: "onInvalidParams true accepted",

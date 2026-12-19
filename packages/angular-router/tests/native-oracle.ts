@@ -6,6 +6,7 @@
  * Everything here that predicts an answer is pure and reads only a plan: none of it imports
  * production code.
  */
+import { inject, type ProviderToken } from "@angular/core";
 
 /** A claim: static words, `":"` for one word, and a final `"**"` for zero or more words. */
 export type Claim = readonly string[];
@@ -253,26 +254,184 @@ export function restoreAngularDevMode(): void {
   scope.ngDevMode ??= {};
 }
 
+/**
+ * The label of what `inject(token)` gives a fixture, or `"no injection context"` when production
+ * called the fixture outside one, where Angular's `inject` throws: that is an observation of
+ * production, not a fault of the fixture.
+ */
+export function injectedLabel(labels: Labels, token: ProviderToken<unknown>): string {
+  let value: unknown;
+
+  try {
+    value = inject(token);
+  } catch {
+    return "no injection context";
+  }
+
+  return labels.of(value);
+}
+
+/**
+ * A production result as a record to read fields from: itself when it is an object, else an empty
+ * one. A driver describes whatever production returns, so a wrong value is observed, not thrown.
+ */
+export function fieldsOf(value: unknown): Readonly<Record<PropertyKey, unknown>> {
+  if (typeof value === "object" && value !== null) {
+    return value as Record<PropertyKey, unknown>;
+  }
+
+  return {};
+}
+
+/** Whether a production result is an object a driver can read fields from. */
+export function isRecord(value: unknown): value is Readonly<Record<PropertyKey, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
 /** How a driver records an observation. */
 export type Observe = (checkpoint: string, value: unknown) => void;
 
+/** Something a driver needs from its environment, such as an Angular global, checked by name. */
+export interface Prerequisite {
+  readonly name: string;
+  readonly holds: () => boolean;
+}
+
+/** Angular's dev-mode global, which its injector reads unguarded (see `restoreAngularDevMode`). */
+export const angularDevMode: Prerequisite = {
+  name: "Angular's ngDevMode global",
+  holds: () => "ngDevMode" in globalThis,
+};
+
 /**
- * A driver that records whether it ran to the end, as its `completed` observation: `true`, or the
- * class and message of what production threw while the driver built or read a record. A law
- * expects `true` first, so such a throw is judged rather than ending the property as a crash.
+ * The boundary between production and the rest of a driver. Only what a `call` or `attempt` runs
+ * is production: the library's declaration API and the generated record code. Setup, fixtures, the
+ * observer and the rest of the driver stay outside it.
+ */
+export interface Subject {
+  /** Runs production. If it throws, the history's result is that throw, which every law judges. */
+  call<T>(run: () => T): T;
+  /** Runs production where a law judges what it throws: its value, or what it threw. */
+  attempt<T>(run: () => T): { readonly value: T } | { readonly threw: unknown };
+  /** A fixture production calls. A throw from it that `scripted` didn't mark is a harness fault. */
+  fixture<Args extends unknown[], Result>(
+    body: (...args: Args) => Result,
+  ): (...args: Args) => Result;
+  /** Marks a value a fixture throws on purpose, as the product input it scripts. */
+  scripted<T>(value: T): T;
+}
+
+/** A production throw on its way out of a `call`, to be recorded as the history's result. */
+class ProductionThrow {
+  constructor(readonly error: unknown) {}
+}
+
+/**
+ * A driver whose `completed` observation is `true`, or the class and message of what production
+ * threw inside a `subject.call`. A law expects `true` first, so a production throw is judged.
+ *
+ * Everything else ends the history as a crash, never as a law's verdict: a throw from setup, the
+ * observer or the rest of the driver; an unscripted throw from a fixture, even one production
+ * caught; and a missing prerequisite, checked before and after every production call, so a fault
+ * production only reports (such as Angular reading a missing global inside a callback) is a crash.
  */
 export function judged<Plan>(
-  drive: (plan: Plan, observe: Observe) => void | Promise<void>,
+  drive: (plan: Plan, observe: Observe, subject: Subject) => void | Promise<void>,
+  prerequisites: readonly Prerequisite[] = [],
 ): (plan: Plan, observe: Observe) => Promise<void> {
   return async (plan, observe) => {
+    const faults: unknown[] = [];
+    const scripted = new Set<unknown>();
+
+    // Throws the harness faults so far, with every missing prerequisite, as one crash.
+    const ensureSound = (when: string): void => {
+      const missing: unknown[] = [];
+
+      for (const prerequisite of prerequisites) {
+        if (!prerequisite.holds()) {
+          missing.push(new Error(`Missing environment prerequisite: ${prerequisite.name}`));
+        }
+      }
+
+      if (faults.length > 0 || missing.length > 0) {
+        throw new AggregateError([...faults, ...missing], `Harness fault ${when}`);
+      }
+    };
+
+    const subject: Subject = {
+      call(run) {
+        ensureSound("before a production call");
+
+        let result;
+
+        try {
+          result = run();
+        } catch (error) {
+          ensureSound("while production ran");
+          throw new ProductionThrow(error);
+        }
+
+        ensureSound("while production ran");
+
+        return result;
+      },
+      attempt(run) {
+        ensureSound("before a production call");
+
+        let outcome;
+
+        try {
+          outcome = { value: run() };
+        } catch (error) {
+          outcome = { threw: error };
+        }
+
+        ensureSound("while production ran");
+
+        return outcome;
+      },
+      fixture(body) {
+        return (...args) => {
+          try {
+            return body(...args);
+          } catch (error) {
+            if (!scripted.has(error)) {
+              faults.push(error);
+            }
+
+            throw error;
+          }
+        };
+      },
+      scripted(value) {
+        scripted.add(value);
+
+        return value;
+      },
+    };
+
     try {
-      await drive(plan, observe);
-      observe("completed", true);
+      await drive(plan, observe, subject);
     } catch (error) {
-      observe(
-        "completed",
-        `threw ${errorClass(error)}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      if (!(error instanceof ProductionThrow)) {
+        throw error;
+      }
+
+      ensureSound("while production ran");
+      observe("completed", `threw ${errorClass(error.error)}: ${messageOf(error.error)}`);
+
+      return;
     }
+
+    ensureSound("after the driver");
+    observe("completed", true);
   };
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return String(error);
 }

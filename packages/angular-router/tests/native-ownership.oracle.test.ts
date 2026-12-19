@@ -55,7 +55,16 @@ import { UrlSegment } from "@angular/router";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 import { owned } from "../_generated/src/owned.js";
-import { at, groupOwns, judged, segmentWords, staticWords, type Claim } from "./native-oracle.js";
+import {
+  at,
+  groupOwns,
+  judged,
+  segmentWords,
+  staticWords,
+  type Claim,
+  type Observe,
+  type Subject,
+} from "./native-oracle.js";
 
 const law = "ownership";
 
@@ -196,9 +205,12 @@ function model(plan: Plan): { readonly results: readonly boolean[] } {
  * says, and asks the guard about each URL with Angular's own segments. Angular's route argument
  * is a native record the guard must not read.
  */
-function drive(plan: Plan, observe: (checkpoint: string, value: unknown) => void): void {
+function drive(plan: Plan, observe: Observe, subject: Subject): void {
   const callerClaims = plan.claims.map((claim) => [...claim]);
-  const guard = owned(callerClaims).canMatch![0] as (route: unknown, segments: unknown) => unknown;
+  const guard = subject.call(() => owned(callerClaims).canMatch![0]) as (
+    route: unknown,
+    segments: unknown,
+  ) => unknown;
 
   switch (plan.edit) {
     case "rewrite":
@@ -227,12 +239,13 @@ function drive(plan: Plan, observe: (checkpoint: string, value: unknown) => void
 
   observe(
     "results",
-    plan.urls.map((url) =>
-      guard(
-        route,
-        url.map((segment) => new UrlSegment(segment.text, { ...matrices[segment.matrix] })),
-      ),
-    ),
+    plan.urls.map((url) => {
+      const segments = url.map(
+        (segment) => new UrlSegment(segment.text, { ...matrices[segment.matrix] }),
+      );
+
+      return subject.call(() => guard(route, segments));
+    }),
   );
 }
 
