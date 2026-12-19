@@ -41,8 +41,10 @@
  * and its entries are frozen, the stringifier's calls and the values it was given, the error's
  * class by prototype and message, whether it is the codec's own throw, and what `createUrl` says
  * about the same call. Forbidden options are tried absent-looking too: `search: undefined` on a
- * branch or a searchless route, `fragment: undefined` on a branch, `params: undefined` without
- * path params.
+ * branch or a searchless route, `fragment: undefined` on a branch or a destination naming no
+ * fragment, `params: undefined` without path params. A search record or fragment the primary
+ * destination declares is also passed as an own `undefined`, which writes nothing, like one left
+ * out.
  *
  * Limits: one table per file, because `_core` reads it once when it evaluates. The table is
  * installed as a global where a build has Angular's `define` put it; the router's and Launch's
@@ -74,6 +76,41 @@ const law = "translated document links";
 
 // Each sets the whole chain; the generated history gives only its outlet name.
 const constructed = [
+  {
+    // A declared search record and fragment as an own undefined: no query pair and no `#`, an
+    // application search value left unwritten, and the fragment's misuse twin below.
+    name: "an own undefined search record and fragment",
+    enters: ["urls written", "own undefined search", "own undefined fragment", "app codec in path"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({
+          segments: [word("products"), param(0)],
+          codecs: ["app", "string"],
+          search: [{ key: "tag", codec: "app", array: true, presence: "present", values: ["x"] }],
+          fragments: ["top"],
+          fragment: 0,
+        }),
+        slots: { search: "undefined", fragment: "undefined" },
+      }),
+  },
+  {
+    name: "an empty fragment where only top is declared",
+    enters: ["misuse rejected", "undeclared empty fragment"],
+    build: (h: History): History =>
+      history(h, {
+        child: { ...h.child, outlet: false, fragments: ["top"] },
+        misuse: "undeclared empty fragment",
+      }),
+  },
+  {
+    name: "a route without fragments given fragment: undefined",
+    enters: ["misuse rejected", "fragment undefined without fragments"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ segments: [word("products"), param(0)], codecs: ["app", "string"] }),
+        misuse: "fragment undefined without fragments",
+      }),
+  },
   {
     name: "a root-level named outlet whose build words differ from the authored ones",
     enters: [
@@ -185,6 +222,22 @@ const constructed = [
       }),
   },
   {
+    // An inherited search key makes the same call valid on the anchor, isolating the outlet check.
+    name: "an own undefined search in an outlet below an anchor with search",
+    enters: ["misuse rejected", "search undefined on a branch"],
+    build: (h: History): History =>
+      history(h, {
+        ancestors: [
+          decl({
+            segments: [word("products")],
+            search: [{ key: "q", codec: "app", array: false, presence: "omitted", values: [] }],
+          }),
+        ],
+        child: { ...h.child, outlet: true },
+        misuse: "search undefined on a branch",
+      }),
+  },
+  {
     name: "a branch given search: undefined",
     enters: ["misuse rejected", "search undefined on a branch"],
     build: (h: History): History =>
@@ -265,9 +318,9 @@ oracleProperty({
   id: "localeUrls in a localized build",
   law: {
     statement:
-      "For every genuine destination, chain and values in a localized build, localeUrls returns, frozen, one entry per table locale in table order: the locale's base href as written, a / added when it has none, joined with createUrl's serialization of the destination with every static segment's text replaced by the locale's text for its authored word (inherited, anchor and group segments included, never the build's text), values kept as given and spelled as UTF-8 %HH in uppercase hex with letters, digits and -_.!~*' literal; each locale is one serialization pass that runs an application stringifier once per param occurrence, catchall element and present search value; a stringifier's own throw reaches the caller unchanged and a non-string output is a TypeError in whichever pass; a misuse is createUrl's TypeError and message before any stringifier runs; anything but a genuine destination is TypeError('Expected a genuine destination').",
+      "For every genuine destination, chain and values in a localized build, localeUrls returns, frozen, one entry per table locale in table order: the locale's base href as written, a / added when it has none, joined with createUrl's serialization of the destination with every static segment's text replaced by the locale's text for its authored word (inherited, anchor and group segments included, never the build's text), values kept as given (a search record or fragment the primary destination declares, passed as an own undefined, writes nothing) and spelled as UTF-8 %HH in uppercase hex with letters, digits and -_.!~*' literal; each locale is one serialization pass that runs an application stringifier once per param occurrence, catchall element and present search value; a stringifier's own throw reaches the caller unchanged and a non-string output is a TypeError in whichever pass; a misuse is createUrl's TypeError and message before any stringifier runs; anything but a genuine destination is TypeError('Expected a genuine destination').",
     authority:
-      'SPEC §5 "URLs in every locale", "Serialization" and "Input typing and runtime boundary"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the translated document links law.',
+      'SPEC §5 "URLs in every locale", "Serialization" and "Input typing and runtime boundary"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the translated document links law; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an explicitly undefined search object or fragment counts as omitted where the destination declares that slot, and forbidden fields still throw.',
     limits:
       "One fixed table per file, read once when _core evaluates, and installed as a global rather than by Angular's define, which the router's and Launch's real localized builds witness; the table's construction (locale-table oracle); Angular's RouterLink spelling; which error two misuses throw; ill-formed Unicode, empty or dot path stringifier output and serialization beyond this grammar (createUrl oracles).",
   },
@@ -284,6 +337,10 @@ oracleProperty({
       "search undefined without search",
       "search undefined on a branch",
       "fragment undefined on a branch",
+      "fragment undefined without fragments",
+      "undeclared empty fragment",
+      "own undefined search",
+      "own undefined fragment",
       "codec throws",
       "non-string output",
       "codec fails in a later locale",

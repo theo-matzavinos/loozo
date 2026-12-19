@@ -463,6 +463,12 @@ test("URL runtime boundary validates unknown keys, records, encoding and output 
   const valid = { params: { id: "a/b" }, search: { q: "", opt: undefined } };
 
   assert.equal(createUrl(route, valid), "/a%28b%29/%252e/a%2Fb?q=");
+  // A declared search record or fragment given undefined is omitted.
+  assert.equal(createUrl(route, { ...valid, fragment: undefined }), "/a%28b%29/%252e/a%2Fb?q=");
+  assert.equal(
+    createUrl(route, { ...valid, search: undefined, fragment: undefined }),
+    "/a%28b%29/%252e/a%2Fb",
+  );
 
   for (const options of [
     undefined,
@@ -473,7 +479,7 @@ test("URL runtime boundary validates unknown keys, records, encoding and output 
     { ...valid, params: { id: "x", extra: "y" } },
     { ...valid, search: { q: "x", extra: "y" } },
     { ...valid, search: null },
-    { ...valid, fragment: undefined },
+    { ...valid, params: undefined },
   ]) {
     assert.throws(() => createUrl(route, options), TypeError);
   }
@@ -494,6 +500,10 @@ test("URL runtime boundary validates unknown keys, records, encoding and output 
   );
   assert.throws(() => createUrl(defineRoute("plain", {}), { search: {} }), TypeError);
   assert.throws(() => createUrl(defineRoute("plain", {}), { params: {} }), TypeError);
+  // Where a field is forbidden, undefined is refused like any value.
+  for (const options of [{ search: undefined }, { fragment: undefined }, { params: undefined }]) {
+    assert.throws(() => createUrl(defineRoute("plain", {}), options), TypeError);
+  }
 });
 
 test("grammar rejects reserved markers, nonterminal catchalls and static invalid Unicode", () => {
@@ -2192,7 +2202,11 @@ test("link and navigate copy an omitted retained key from the current URL inside
     },
     "retain-workspace",
   );
-  const orders = defineDestination("orders", { parent: workspace }, "retain-orders");
+  const orders = defineDestination(
+    "orders",
+    { parent: workspace, fragments: ["top"] },
+    "retain-orders",
+  );
   const order = defineDestination(
     "orders/$id",
     { parent: workspace, params: { id: numberParam }, search: { tab: retained(stringParam) } },
@@ -2234,6 +2248,23 @@ test("link and navigate copy an omitted retained key from the current URL inside
     "/orders/7?page=3&tags=a&tags=b&workspace=acme",
   );
   assert.equal(href(page.link({})), "/orders?page=3&tags=a&tags=b&workspace=acme");
+  // A declared search record or fragment given undefined is omitted, so retained keys still copy.
+  assert.equal(
+    href(page.link({ search: undefined, fragment: undefined })),
+    "/orders?page=3&tags=a&tags=b&workspace=acme",
+  );
+  assert.equal(
+    href(page.link({ search: undefined, fragment: "top" })),
+    "/orders?page=3&tags=a&tags=b&workspace=acme#top",
+  );
+  // Where the field is forbidden, undefined throws before anything reaches the router.
+  const sent = calls.length;
+
+  assert.throws(
+    () => page.navigate({ to: login, fragment: undefined }),
+    /^TypeError: Fragment must belong to this declaration$/,
+  );
+  assert.equal(calls.length, sent);
   // Own entries are the caller's: a value replaces, undefined drops; unretained keys aren't copied.
   assert.equal(
     href(page.link({ search: { workspace: "beta", tags: undefined, page: undefined } })),
@@ -2250,6 +2281,11 @@ test("link and navigate copy an omitted retained key from the current URL inside
   await page.navigate({ to: order, params: { id: 8 }, search: { tab: "x" }, replaceUrl: true });
   assert.deepEqual(calls.at(-1), [
     "/orders/8?page=3&tab=x&tags=a&tags=b&workspace=acme",
+    { replaceUrl: true },
+  ]);
+  await page.navigate({ search: undefined, fragment: undefined, replaceUrl: true });
+  assert.deepEqual(calls.at(-1), [
+    "/orders?page=3&tags=a&tags=b&workspace=acme",
     { replaceUrl: true },
   ]);
 
