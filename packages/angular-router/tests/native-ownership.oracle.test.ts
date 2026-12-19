@@ -91,6 +91,8 @@ const freeDraw = fc.array(
 const urlDraw = fc.oneof(fc.record({ from: fromClaimDraw }), fc.record({ free: freeDraw }));
 
 const edits = ["none", "rewrite", "truncate", "extend"] as const;
+// How a constructed history's name describes each edit of the caller's arrays.
+const editedAs = { rewrite: "rewritten", truncate: "emptied", extend: "extended" } as const;
 const historyDraw = fc.record({
   claims: fc.array(claimDraw, { maxLength: 4 }),
   urls: fc.array(urlDraw, { minLength: 1, maxLength: 6 }),
@@ -461,7 +463,7 @@ oracleProperty({
       ...edits
         .filter((edit) => edit !== "none")
         .map((edit) => ({
-          name: `the caller's arrays ${edit === "rewrite" ? "rewritten" : edit === "truncate" ? "emptied" : "extended"} after owned returns`,
+          name: `the caller's arrays ${editedAs[edit]} after owned returns`,
           enters: ["caller arrays changed", "admitted", "refused"],
           build: (h: History): History => ({
             ...h,
@@ -507,22 +509,26 @@ oracleProperty({
       law,
       history: { constructed: "matrix params beside admitted segments" },
       corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "results"
-            ? { ...o, value: (o.value as boolean[]).map((v, i) => (i === 0 ? false : v)) }
-            : o,
-        ),
+        trace.map((o) => {
+          if (o.checkpoint !== "results") {
+            return o;
+          }
+
+          return { ...o, value: (o.value as boolean[]).map((v, i) => (i === 0 ? false : v)) };
+        }),
     },
     {
       name: "a truthy non-boolean result",
       law,
       history: { constructed: "one empty claim owns the empty URL only" },
       corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "results"
-            ? { ...o, value: (o.value as unknown[]).map((v) => (v === true ? 1 : v)) }
-            : o,
-        ),
+        trace.map((o) => {
+          if (o.checkpoint !== "results") {
+            return o;
+          }
+
+          return { ...o, value: (o.value as unknown[]).map((v) => (v === true ? 1 : v)) };
+        }),
     },
   ],
 });

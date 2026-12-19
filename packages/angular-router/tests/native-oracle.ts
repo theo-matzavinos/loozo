@@ -482,3 +482,13 @@ export function messageOf(value: unknown): string {
     return "a thrown value that can't be printed";
   }
 }
+
+/**
+ * Whether a thrown value's message names `id` as a whole word, hyphens included, so a longer id
+ * such as a parent's or a sibling's, which starts with `id`, doesn't count.
+ */
+export function namesRecord(thrown: unknown, id: string): boolean {
+  const words: readonly string[] = messageOf(thrown).match(/[\w-]+/g) ?? [];
+
+  return words.includes(id);
+}

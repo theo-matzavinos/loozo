@@ -42,7 +42,9 @@
  * any parse or call. (SPEC §8 "Guard adaptation" and "Matching", and "Check the exact record before
  * parsing/callback invocation"; §7 "Input ownership and errors", "Sharing" and the wiring errors;
  * §11 `onlyAtEnd`; decision by Theophilos Matzavinos (GitHub theo-matzavinos),
- * 2026-12-17: rule C of the native records design, with the approved search-reading rules.)
+ * 2026-12-17: rule C of the native records design, with the approved search-reading rules; and
+ * his decision of 2026-12-19 to check a diagnostic's class, timing and relevant id, not its
+ * wording.)
  *
  * How the oracle knows: codecs, callbacks, the handler and the extension's `input` are scripted by
  * the plan, so the model predicts every parse, call and result from the plan alone: a raw text
@@ -94,6 +96,7 @@ import {
   groupOwns,
   injectedLabel,
   judged,
+  namesRecord,
   readSearchKey,
   restoreAngularDevMode,
   searchParses,
@@ -241,23 +244,82 @@ function queryValues({ shape, first, second }: History["own"][number]): readonly
   }
 }
 
+/** A path token as Angular hands it over: its word, its raw value or the catchall's raws. */
+function tokenRaws(token: Token): readonly unknown[] {
+  if (token.kind === "static") {
+    return [token.word];
+  }
+
+  if (token.kind === "scalar") {
+    return [token.raw];
+  }
+
+  return token.raws;
+}
+
+/** A path token as the declaration spells it. */
+function tokenSpelling(token: Token): string {
+  if (token.kind === "static") {
+    return token.word;
+  }
+
+  if (token.kind === "scalar") {
+    return `$${token.name}`;
+  }
+
+  return "$rest[]";
+}
+
+/** Whether the candidate may match: `onlyAtEnd` with nothing left, or a group that owns the URL. */
+function eligibleFor(plan: Plan): boolean {
+  if (plan.shape === "onlyAtEnd") {
+    return plan.segments.length === 0;
+  }
+
+  if (plan.shape === "group" || plan.shape === "bare group") {
+    return groupOwns(plan.claims, plan.segments);
+  }
+
+  return true;
+}
+
+/** What an authored adapter's drawn result becomes in the round's outcomes. */
+function authoredOutcome(result: History["authored"][number], index: number): string {
+  if (result === "throw") {
+    return `threw throw:${index}`;
+  }
+
+  if (result === "true" || result === "false") {
+    return `boolean:${result}`;
+  }
+
+  if (result === "undefined") {
+    return "undefined";
+  }
+
+  return `${result}:${index}`;
+}
+
 function resolve(h: History): Plan {
   const grouped = h.shape === "group" || h.shape === "bare group";
-  const tokens: Token[] =
-    h.shape === "plain"
-      ? [
-          ...h.path.map((token): Token =>
-            "word" in token
-              ? { kind: "static", word: token.word }
-              : { kind: "scalar", name: token.scalar, raw: token.raw },
-          ),
-          ...(h.catchall === null ? [] : [{ kind: "catchall", raws: h.catchall } as const]),
-        ]
-      : [];
+  const tokens: Token[] = [];
+
+  if (h.shape === "plain") {
+    for (const token of h.path) {
+      if ("word" in token) {
+        tokens.push({ kind: "static", word: token.word });
+      } else {
+        tokens.push({ kind: "scalar", name: token.scalar, raw: token.raw });
+      }
+    }
+
+    if (h.catchall !== null) {
+      tokens.push({ kind: "catchall", raws: h.catchall });
+    }
+  }
+
   const local = tokens.some((token) => token.kind !== "static");
-  const url: unknown[] = tokens.flatMap((token) =>
-    token.kind === "static" ? [token.word] : token.kind === "scalar" ? [token.raw] : token.raws,
-  );
+  const url: unknown[] = tokens.flatMap(tokenRaws);
   let malformed: History["malformed"] = "none";
   const firstParam = tokens.findIndex((token) => token.kind !== "static");
   const firstPosition = tokens
@@ -297,19 +359,18 @@ function resolve(h: History): Plan {
 
   // Effective search: the parent's key, then the record's own. A thenable value is drawn alone:
   // the order keys parse in isn't promised, so no other key may parse in a snapshot where one does.
-  let search: SearchKey[] =
-    h.shape === "bare group"
-      ? []
-      : [
-          ...(h.inherited === null
-            ? []
-            : [{ key: "p", kind: h.inherited.kind, values: queryValues(h.inherited) }]),
-          ...h.own.map((draw, index) => ({
-            key: `q${index}`,
-            kind: draw.kind,
-            values: queryValues(draw),
-          })),
-        ];
+  let search: SearchKey[] = [];
+
+  if (h.shape !== "bare group") {
+    if (h.inherited !== null) {
+      search.push({ key: "p", kind: h.inherited.kind, values: queryValues(h.inherited) });
+    }
+
+    for (const [index, draw] of h.own.entries()) {
+      search.push({ key: `q${index}`, kind: draw.kind, values: queryValues(draw) });
+    }
+  }
+
   const thenable = search.find((key) =>
     searchParses(key.kind, key.values).some((raw) => behaviourOf(raw) === "thenable"),
   );
@@ -697,12 +758,7 @@ function model(plan: Plan): Expected {
     const log: Entry[] = [];
     const thenables: string[] = [];
     const sync: (string | (() => string))[] = [];
-    const eligible =
-      plan.shape === "onlyAtEnd"
-        ? plan.segments.length === 0
-        : plan.shape === "group" || plan.shape === "bare group"
-          ? groupOwns(plan.claims, plan.segments)
-          : true;
+    const eligible = eligibleFor(plan);
 
     for (const adapter of orderOf(adapters, round.order)) {
       if (adapter.kind === "ownership") {
@@ -718,9 +774,9 @@ function model(plan: Plan): Expected {
       // §7 "Input ownership and errors", §8 "Check the exact record before parsing/callback
       // invocation": a record carrying another declaration's facts, or none, fails every adapter
       // that would read inputs, naming the adapter's own destination, before any parse or call.
-      // The error's identity isn't promised, only its class and message.
+      // Its class and the destination's whole id are checked; the wording may change (§1).
       if (plan.wiring !== "own") {
-        sync.push("threw Error: Generated route wiring identity mismatch: <destination>");
+        sync.push("threw Error naming the destination");
         continue;
       }
 
@@ -740,8 +796,13 @@ function model(plan: Plan): Expected {
         const { result, mode } = plan.handler;
         const cause = path.invalid.cause;
         const error = name(path.error);
-        const causeLabel =
-          cause === undefined ? "undefined" : typeof cause === "string" ? cause : name(cause);
+        let causeLabel = "undefined";
+
+        if (typeof cause === "string") {
+          causeLabel = cause;
+        } else if (cause !== undefined) {
+          causeLabel = name(cause);
+        }
 
         log.push({
           e: "handler",
@@ -759,24 +820,25 @@ function model(plan: Plan): Expected {
 
         const legal = handlerValue(result);
 
+        // A handler's own throw, its legal value, or the TypeError for an illegal one. The
+        // TypeError's label is drawn only when the outcome is read, as before.
+        const outcome = (): string => {
+          if (result === "throw") {
+            return "threw handler error";
+          }
+
+          if (legal !== "") {
+            return legal;
+          }
+
+          return `threw ${name({ class: "TypeError" })}`;
+        };
+
         if (mode === "now") {
-          sync.push(
-            result === "throw"
-              ? "threw handler error"
-              : legal !== ""
-                ? legal
-                : `threw ${name({ class: "TypeError" })}`,
-          );
+          sync.push(outcome());
         } else {
           // Promise and stream deliveries are awaited after the round, in order.
-          const delivered = (): string =>
-            result === "throw"
-              ? "delivered threw handler error"
-              : legal !== ""
-                ? `delivered ${legal}`
-                : `delivered threw ${name({ class: "TypeError" })}`;
-
-          sync.push(delivered);
+          sync.push((): string => `delivered ${outcome()}`);
         }
 
         continue;
@@ -830,15 +892,7 @@ function model(plan: Plan): Expected {
 
       const result = plan.authored[adapter.index];
 
-      sync.push(
-        result === "throw"
-          ? `threw throw:${adapter.index}`
-          : result === "true" || result === "false"
-            ? `boolean:${result}`
-            : result === "undefined"
-              ? "undefined"
-              : `${result}:${adapter.index}`,
-      );
+      sync.push(authoredOutcome(result, adapter.index));
     }
 
     // Labels are given in the order the driver sees them: every synchronous result first, then
@@ -1036,7 +1090,7 @@ function statesOf(plan: Plan, rounds: readonly Round[]): readonly string[] {
       `record carries ${plan.wiring === "foreign" ? "another declaration's" : "no"} facts`,
     );
 
-    if (outcomes.some((outcome) => outcome.includes("wiring identity mismatch"))) {
+    if (outcomes.includes("threw Error naming the destination")) {
       states.add("wiring error before any parse or call");
     } else {
       states.add("ineligible candidate never reads its record facts");
@@ -1154,11 +1208,7 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
   const names = new Set(
     plan.tokens.flatMap((token) => (token.kind === "scalar" ? [token.name] : [])),
   );
-  const pathText = plan.tokens
-    .map((token) =>
-      token.kind === "static" ? token.word : token.kind === "scalar" ? `$${token.name}` : "$rest[]",
-    )
-    .join("/");
+  const pathText = plan.tokens.map(tokenSpelling).join("/");
   const params: Record<string, object> = {};
 
   for (const name of names) {
@@ -1417,15 +1467,19 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
     plan.shape === "group" || plan.shape === "bare group"
       ? subject.call(() => owned(plan.claims, base))
       : base!;
-  const stamp =
-    plan.wiring === "own"
-      ? subject.call(() => record(destination as never))
-      : plan.wiring === "foreign"
-        ? subject.call(() => record(parent as never))
-        : {};
-  // Ids become the names the model uses, the longer one first.
-  const named = (text: string): string =>
-    text.replaceAll(`${id}-parent`, "<parent>").replaceAll(id, "<destination>");
+  // The facts the candidate's record carries: its own, another declaration's, or none.
+  const stampOf = () => {
+    if (plan.wiring === "own") {
+      return subject.call(() => record(destination as never));
+    }
+
+    if (plan.wiring === "foreign") {
+      return subject.call(() => record(parent as never));
+    }
+
+    return {};
+  };
+  const stamp = stampOf();
 
   config = {
     path: plan.shape === "plain" ? pathText : "",
@@ -1439,14 +1493,19 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
   const guards = (Array.isArray(slot) ? slot : []) as Guard[];
 
   // A record with no matching guard has no `canMatch` slot at all (§8 "Guard adaptation").
-  observe(
-    "adapters",
-    Object.hasOwn(nativeFields, "canMatch")
-      ? Array.isArray(slot)
-        ? guards.length
-        : `not a list: ${labels.of(slot)}`
-      : "no slot",
-  );
+  const adapterCount = (): number | string => {
+    if (!Object.hasOwn(nativeFields, "canMatch")) {
+      return "no slot";
+    }
+
+    if (!Array.isArray(slot)) {
+      return `not a list: ${labels.of(slot)}`;
+    }
+
+    return guards.length;
+  };
+
+  observe("adapters", adapterCount());
 
   if (plan.others && base) {
     const baseKeys = Reflect.ownKeys(baseFields).filter((key) => key !== "canMatch");
@@ -1501,10 +1560,10 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
     );
     const outcomes: string[] = raw.map((outcome) => {
       if ("threw" in outcome) {
-        // A plain Error is the wiring error (§7), the only one whose message is promised here.
-        // Its identity isn't: adapters that share a parse may share one, so only its message counts.
-        if (errorClass(outcome.threw) === "Error") {
-          return `threw Error: ${named((outcome.threw as Error).message)}`;
+        // A plain Error naming the destination's whole id is the wiring error (§7). Its identity
+        // isn't promised: adapters that share a parse may share one.
+        if (errorClass(outcome.threw) === "Error" && namesRecord(outcome.threw, id)) {
+          return "threw Error naming the destination";
         }
 
         return `threw ${labels.of(outcome.threw, errorClass(outcome.threw))}`;
@@ -1631,9 +1690,9 @@ oracleProperty({
     statement:
       "For every candidate and each invocation of its matching guards, eligibility (a group's claims fit the remaining segments; an onlyAtEnd leaf has none left) controls all parsing and calls: an ineligible candidate refuses at every adapter with no parse, extension input or authored call. An eligible candidate shares one local path parse, then one effective search parse, and one authored inputs container per partial snapshot, and parses again for a fresh one. The adapters preserve the order, Angular's arguments, injection context, effects, outcomes and failures of the callbacks that may run: invalid local params refuse every authored adapter while the generated guard returns false or what onInvalidParams delivers (true or any other value fails with a TypeError); a thenable parse fails every guard with one TypeError; an authored result or throw comes back as itself. An eligible candidate whose record carries another declaration's facts, or none, fails every input-reading adapter with the wiring error naming its own destination, before any parse or call.",
     authority:
-      'SPEC §8 "Guard adaptation" (signatures, results unchanged, synchronous call in Angular\'s injection context) and "Matching" (generated guard, onInvalidParams, shared parse per candidate, sibling pathless groups, and checking the exact record before parsing or callback invocation); §7 "Input ownership and errors", "Sharing" and the wiring identity error; §11 onlyAtEnd; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the native records design and the approved search-reading rules.',
+      'SPEC §8 "Guard adaptation" (signatures, results unchanged, synchronous call in Angular\'s injection context) and "Matching" (generated guard, onInvalidParams, shared parse per candidate, sibling pathless groups, and checking the exact record before parsing or callback invocation); §7 "Input ownership and errors", "Sharing" and the wiring identity error; §11 onlyAtEnd; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the native records design and the approved search-reading rules; decision by Theophilos Matzavinos, 2026-12-19: these tests check the class, timing and relevant id of a diagnostic, not its wording.',
     limits:
-      "Angular's scheduling and winner selection are the application proofs'. Activation callbacks, resolver keys and titles are the records oracle's. A thenable search value is the only search value parsed in its snapshot (key order isn't promised). A thenable's handled rejection is seen only through Vitest's unhandled-rejection report. At most three local segments plus a catchall, three own search keys and one inherited, three authored callbacks, three rounds. A local scalar always gets at most one raw value from Angular's segments, so the `repeated` input error cannot arise here. A wrong record is drawn as another declaration's facts or none on the candidate's own config. Matching guards run only on snapshots Angular delivers, which start with its own root route, so no generated record at index 0 is drawn here; hydration's seed chain is the records oracle's.",
+      "Angular's scheduling and winner selection are the application proofs'. Activation callbacks, resolver keys and titles are the records oracle's. A thenable search value is the only search value parsed in its snapshot (key order isn't promised). A thenable's handled rejection is seen only through Vitest's unhandled-rejection report. At most three local segments plus a catchall, three own search keys and one inherited, three authored callbacks, three rounds. A local scalar always gets at most one raw value from Angular's segments, so the `repeated` input error cannot arise here. The wiring check looks for the destination's whole id in the diagnostic, so a longer id that starts with it doesn't count, and allows any wording (§1). A wrong record is drawn as another declaration's facts or none on the candidate's own config. Matching guards run only on snapshots Angular delivers, which start with its own root route, so no generated record at index 0 is drawn here; hydration's seed chain is the records oracle's.",
   },
   owns: [
     "_generated/src/callbacks.ts#callbacks",
