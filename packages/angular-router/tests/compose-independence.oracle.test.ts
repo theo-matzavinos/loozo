@@ -22,9 +22,12 @@ import { authority, histories, limits, reached, type State } from "./compose-ora
 const law = "independence";
 
 // Where an implementation would most easily hand back an input's object: a kept subtree, a
-// repeated query value, a matrix map, a tree with nothing to change, a second call.
+// subtree replaced at the same paths, a repeated query value, a matrix map, a tree with nothing
+// to change, a second call.
 const independenceStates: State[] = [
   "native subtree kept",
+  "same-path reopen changing the matrix params shown",
+  "same-path reopen changing the inner outlet shown",
   "repeated query values kept",
   "repeated target query values",
   "base matrix kept by an open",

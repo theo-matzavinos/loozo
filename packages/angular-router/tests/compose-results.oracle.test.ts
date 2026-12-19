@@ -1,14 +1,26 @@
 /**
  * The composition law: the decoded tree `compose` returns for a current URL and a primary
- * destination, a branch or a close, with every named outlet in its place among its siblings. It
+ * destination, a branch or a close, with every named outlet in its place among its siblings, and written as B is wherever the row
+ * gives B's own URL. It
  * owns `_generated/src/compose.ts#compose`. `compose-oracle.ts` holds the account of what
  * composition promises, its grammar, model and driver; `compose-oracle-histories.ts` the
  * histories every composition law runs. This file holds the law, the states it needs entered,
  * its check and its calibrations.
  */
 import "@angular/compiler";
+import { DefaultUrlSerializer, UrlSegment, UrlSegmentGroup, UrlTree } from "@angular/router";
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
-import { callsOf, driver, eachCall, model, resolve, type FlatView } from "./compose-oracle.js";
+import {
+  baseOf,
+  callsOf,
+  driver,
+  eachCall,
+  flatOf,
+  model,
+  resolve,
+  type FlatView,
+  type GroupView,
+} from "./compose-oracle.js";
 import { allStates, authority, histories, limits, reached } from "./compose-oracle-histories.js";
 
 const law = "composition";
@@ -16,10 +28,12 @@ const law = "composition";
 // Every state: each one is a row, an order case or a spelling the tree has to come out right in.
 const resultStates = [...allStates];
 
-// The first call's returned tree, changed by `change`.
-function changeTree(
+const serializer = new DefaultUrlSerializer();
+
+// The first call's returned tree and URL, changed by `change`.
+function changeReturned(
   trace: ReadonlyArray<Observation>,
-  change: (tree: FlatView) => FlatView,
+  change: (returned: { flat: FlatView; url: string }) => { flat: FlatView; url: string },
 ): Observation[] {
   return trace.map((observation) => {
     if (observation.checkpoint !== "call 0") {
@@ -28,7 +42,13 @@ function changeTree(
 
     const call = callsOf([observation])[0];
 
-    if (!("returned" in call.outcome) || typeof call.outcome.returned.flat === "string") {
+    if (!("returned" in call.outcome)) {
+      return observation;
+    }
+
+    const { flat, url } = call.outcome.returned;
+
+    if (typeof flat === "string" || typeof url !== "string") {
       return observation;
     }
 
@@ -36,19 +56,88 @@ function changeTree(
       ...observation,
       value: {
         ...call,
-        outcome: {
-          returned: { ...call.outcome.returned, flat: change(call.outcome.returned.flat) },
-        },
+        outcome: { returned: { ...call.outcome.returned, ...change({ flat, url }) } },
       },
     };
   });
+}
+
+// The first call's returned tree, changed by `change`.
+function changeTree(
+  trace: ReadonlyArray<Observation>,
+  change: (tree: FlatView) => FlatView,
+): Observation[] {
+  return changeReturned(trace, ({ flat, url }) => ({ flat: change(flat), url }));
+}
+
+// The first call's URL, written again from the same tree with its keys reordered by `reorder`;
+// its decoded tree stays as it was.
+function respell(
+  trace: ReadonlyArray<Observation>,
+  reorder: <T>(entries: [string, T][]) => [string, T][],
+): Observation[] {
+  function group(each: UrlSegmentGroup): UrlSegmentGroup {
+    const children: Record<string, UrlSegmentGroup> = {};
+
+    for (const [outlet, child] of Object.entries(each.children)) {
+      children[outlet] = group(child);
+    }
+
+    const segments = each.segments.map(
+      (segment) =>
+        new UrlSegment(
+          segment.path,
+          Object.fromEntries(reorder(Object.entries(segment.parameters))),
+        ),
+    );
+
+    return new UrlSegmentGroup(segments, children);
+  }
+
+  return changeReturned(trace, ({ flat, url }) => {
+    const tree = serializer.parse(url);
+    const query = Object.fromEntries(reorder(Object.entries(tree.queryParams)));
+
+    return { flat, url: serializer.serialize(new UrlTree(group(tree.root), query, tree.fragment)) };
+  });
+}
+
+// The base's group for the outlet the plan's branch opens, in place of the returned one.
+function keepOld(tree: FlatView, plan: Parameters<typeof model>[0]): FlatView {
+  if (plan.action.kind !== "branch") {
+    return tree;
+  }
+
+  const position = plan.action.anchor.length;
+  const outlet = plan.action.outlet;
+  const old = flatOf(plan.base)
+    .named.find(([at]) => at === position)?.[1]
+    .find(([name]) => name === outlet)?.[1];
+
+  if (old === undefined) {
+    return tree;
+  }
+
+  return {
+    ...tree,
+    named: tree.named.map(([at, siblings]) => {
+      if (at !== position) {
+        return [at, siblings];
+      }
+
+      return [
+        at,
+        siblings.map(([name, group]): [string, GroupView] => [name, name === outlet ? old : group]),
+      ];
+    }),
+  };
 }
 
 oracleProperty({
   id: "composition",
   law: {
     statement:
-      "For every admitted current URL and action, compose returns a UrlTree, without throwing, whose primary segments with their matrix params, named outlets at each anchor in order with their whole subtrees, query with each value's shape, and fragment follow SPEC §6's row for the action: a primary destination takes the target's path, query and fragment and keeps each outlet whose anchor's decoded segments start the target's path; a branch whose anchor is on the current path keeps the current path, matrix params, query and fragment, and replaces that outlet in its place among the siblings at its anchor or appends it after them when it's new; a branch off the current path takes its anchor as the path, keeps the outlets that survive against it, adds the branch and drops the query and fragment; a close whose pattern matches the current path removes that outlet at that anchor and nothing else. Every surviving sibling keeps its relative order, and every call with the same inputs returns that tree.",
+      "For every admitted current URL and action, compose returns a UrlTree, without throwing, whose primary segments with their matrix params, named outlets at each anchor in order with their whole subtrees, query with each value's shape, and fragment follow SPEC §6's row for the action: a primary destination takes the target's path, query and fragment and keeps each outlet whose anchor's decoded segments start the target's path; a branch whose anchor is on the current path keeps the current path, matrix params, query and fragment, and replaces that outlet in its place among the siblings at its anchor or appends it after them when it's new; a branch off the current path takes its anchor as the path, keeps the outlets that survive against it, adds the branch and drops the query and fragment; a close whose pattern matches the current path removes that outlet at that anchor and nothing else. Every surviving sibling keeps its relative order, and every call with the same inputs returns that tree. Where the row gives B's own URL, a branch on the current path that reopens its outlet with the subtree it shows or a close with nothing to close, every call's tree serializes under Angular's default serializer exactly as B does before the first call, query keys and matrix params in B's order; every other row may write query keys and matrix params in any order.",
     authority,
     limits,
   },
@@ -58,19 +147,77 @@ oracleProperty({
   model: (plan) => model(plan),
   reached,
   driver,
-  check: (_plan, trace, expected) =>
-    eachCall(trace, expected, law, (observed, at) => {
-      if ("threw" in observed.outcome) {
-        return violation(at, `compose threw ${observed.outcome.threw}`, law);
-      }
+  check: (_plan, trace, expected) => {
+    const base = baseOf(trace);
 
-      if (!observed.outcome.returned.isTree) {
-        return violation(at, "compose returned something other than a UrlTree", law);
-      }
+    return (
+      eachCall(trace, expected, law, (observed, at) => {
+        if ("threw" in observed.outcome) {
+          return violation(at, `compose threw ${observed.outcome.threw}`, law);
+        }
 
-      return differs(at, law, observed.outcome.returned.flat, expected.tree);
-    }) ?? pass,
+        const { isTree, flat, url } = observed.outcome.returned;
+
+        if (!isTree) {
+          return violation(at, "compose returned something other than a UrlTree", law);
+        }
+
+        const tree = differs(at, law, flat, expected.tree);
+
+        if (tree !== undefined || !expected.keepsUrl) {
+          return tree;
+        }
+
+        if (base === undefined || typeof base.url !== "string") {
+          return violation("base", "B's URL wasn't recorded before the first call", law);
+        }
+
+        if (typeof url !== "string") {
+          return violation(at, `the result has no URL to compare with B's: ${url.unreadable}`, law);
+        }
+
+        return differs(at, law, url, base.url, "the row gives B's URL, written another way");
+      }) ?? pass
+    );
+  },
   calibrations: [
+    {
+      name: "an identical reopen writes B's query keys in another order",
+      law,
+      history: { constructed: "an identical reopen of an earlier sibling beside unsorted keys" },
+      corrupt: (trace) => respell(trace, (entries) => [...entries].reverse()),
+    },
+    {
+      name: "a close with nothing to close writes B's keys sorted",
+      law,
+      history: { constructed: "a close with nothing to close beside unsorted keys" },
+      corrupt: (trace) =>
+        respell(trace, (entries) =>
+          [...entries].sort(([a], [b]) => {
+            if (a < b) {
+              return -1;
+            }
+
+            if (a > b) {
+              return 1;
+            }
+
+            return 0;
+          }),
+        ),
+    },
+    {
+      name: "a reopen at the same paths keeps the matrix params the outlet showed",
+      law,
+      history: { constructed: "a reopen at the same paths with other matrix params" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
+      name: "a reopen at the same paths keeps the inner outlet it showed",
+      law,
+      history: { constructed: "a reopen at the same paths with another inner outlet" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
     {
       name: "the reopened outlet moves after its siblings",
       law,

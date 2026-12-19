@@ -16,9 +16,9 @@
  *
  * Why does reopening chat, which is already open with the same content, matter? Angular compares
  * serialized URLs before it recognizes anything, so a tree that names the same outlets in
- * another order is a different URL: Angular starts a navigation, recognition sorts the outlets
- * back, and the browser gets a history entry that Back then skips with nothing changing on
- * screen. Moving the replaced outlet to the end reorders exactly when another sibling follows it
+ * another order is a different URL: Angular starts a navigation, commits the outlets in its own
+ * order, and the browser gets a history entry that Back then skips with nothing changing on
+ * screen. The same holds for query keys and matrix params written in another order. Moving the replaced outlet to the end reorders exactly when another sibling follows it
  * at the same anchor; the last sibling, or a lone outlet, hides the defect.
  *
  * Three parts decide the result. The anchor is the primary path a named outlet hangs from,
@@ -32,7 +32,9 @@
  * and fragment follow the row, where a replaced outlet keeps its place among its siblings, only a
  * new outlet is appended after them, and every surviving sibling keeps its relative order
  * (SPEC §6 "Composition with the current URL"; decision by Theophilos Matzavinos, 16 December
- * 2026). Independence: neither input changes, and the result shares no tree, group, child map,
+ * 2026). Where the row gives B's own URL, an identical reopen or a close with nothing to close,
+ * every call's tree also serializes exactly as B does, query keys and matrix params in B's
+ * order, since Angular decides a same-URL navigation by comparing those strings. Independence: neither input changes, and the result shares no tree, group, child map,
  * segment list, segment, matrix map, query map or repeated query array with either input or with
  * an earlier result, so editing the result changes nothing else (SPEC §6: "It never mutates B or
  * shares a group, segment or parameter map with it"; `compose`'s contract: "either input").
@@ -48,16 +50,20 @@
  * subtree, query pairs, fragment). The model reads that plan alone and applies the row to it; it
  * never calls Angular's parser or serializer, or any router function. The driver spells the plan
  * as URL text with an independent percent-encoder, has Angular's default parser build the input
- * trees, checks that they hold exactly the planned data, calls `compose` once or twice, and
- * records the result as decoded data, the result's serialization and its read-back, which
+ * trees, checks that they hold exactly the planned data, records B's serialization before the
+ * first call, calls `compose` once or twice, and records the result as decoded data, the
+ * result's serialization and its read-back, which
  * objects it shares with the inputs, the inputs' state after the call and after it edits the
  * result. The check of each law compares those observations with the model, or, for read-back,
- * with each other. Every history is a parser output with nonempty segments, so the default
+ * with each other. Whether the row gives B's own URL comes from the plan alone, never from what
+ * `compose` returned. Every history is a parser output with nonempty segments, so the default
  * serializer can write every result the model expects: read-back is owed on every history.
  *
  * Limits: an outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
  * plain object, which lists such names first in numeric order whatever order the URL gives. The
- * order of query keys and of a segment's matrix params isn't judged: both are compared by key.
+ * decoded tree compares query keys and a segment's matrix params by key, so a URL that changes
+ * may write them in any order; only a row that gives B's own URL holds them to B's order,
+ * through the serialization.
  * The typed target, retained keys and Angular's navigation are other oracles' and the outlets
  * suite's; a branch target is always one named outlet at the end of its anchor, with no query or
  * fragment, as `createUrl` writes it. Generated catchall anchors, custom serializers, two opened
@@ -439,6 +445,8 @@ export interface FlatView {
 export interface Expected {
   readonly calls: number;
   readonly tree: FlatView;
+  /** Whether the row gives B's own URL, so every call's tree serializes as B does. */
+  readonly keepsUrl: boolean;
 }
 
 function byKey<T extends readonly [string, unknown]>(entries: readonly T[]): T[] {
@@ -557,13 +565,8 @@ export function composed(plan: Plan): Url {
     }
     case "close": {
       const position = action.pattern.length;
-      const matches =
-        position <= base.primary.length &&
-        action.pattern.every(
-          (entry, index) => entry.kind === "scalar" || entry.text === base.primary[index].path,
-        );
 
-      if (!matches) {
+      if (!closes(base, action.pattern)) {
         return base;
       }
 
@@ -577,8 +580,61 @@ export function composed(plan: Plan): Url {
   }
 }
 
+/** Whether a close's anchor pattern matches the current path: a static entry equals its segment. */
+export function closes(base: Url, pattern: Pattern): boolean {
+  return (
+    pattern.length <= base.primary.length &&
+    pattern.every(
+      (entry, index) => entry.kind === "scalar" || entry.text === base.primary[index].path,
+    )
+  );
+}
+
+/**
+ * Whether SPEC §6 gives B's own URL: a branch on the current path that reopens its outlet with
+ * the subtree it shows, or a close with nothing to close. Every other row may write a URL that
+ * changes in its own order of query keys and matrix params.
+ */
+export function keepsBaseUrl(plan: Plan): boolean {
+  const { base, action } = plan;
+
+  switch (action.kind) {
+    case "primary":
+      return false;
+    case "branch":
+      return isOnPath(base, action.anchor) && reopened(base, action) !== undefined;
+    case "close": {
+      const position = action.pattern.length;
+
+      return (
+        !closes(base, action.pattern) ||
+        !base.named.some(
+          (branch) => branch.position === position && branch.outlet === action.outlet,
+        )
+      );
+    }
+  }
+}
+
+/** Whether a branch's anchor is B's first segments, matrix params aside. */
+export function isOnPath(base: Url, anchor: readonly Seg[]): boolean {
+  return (
+    anchor.length <= base.primary.length && samePaths(base.primary.slice(0, anchor.length), anchor)
+  );
+}
+
+/** B's branch that a branch action reopens with the very subtree it shows, if there is one. */
+function reopened(base: Url, action: Extract<Action, { kind: "branch" }>): Branch | undefined {
+  return base.named.find(
+    (branch) =>
+      branch.position === action.anchor.length &&
+      branch.outlet === action.outlet &&
+      isDeepStrictEqual(branch.subtree, action.subtree),
+  );
+}
+
 export function model(plan: Plan): Expected {
-  return { calls: plan.calls, tree: flatOf(composed(plan)) };
+  return { calls: plan.calls, tree: flatOf(composed(plan)), keepsUrl: keepsBaseUrl(plan) };
 }
 
 // ---------------------------------------------------------------- driver
@@ -984,7 +1040,14 @@ function edit(tree: UrlTree) {
 export interface CallObservation {
   readonly outcome:
     | { readonly threw: string }
-    | { readonly returned: { readonly isTree: boolean; readonly flat: FlatView | string } };
+    | {
+        readonly returned: {
+          readonly isTree: boolean;
+          readonly flat: FlatView | string;
+          /** Angular's default serialization of the result. */
+          readonly url: string | Unreadable;
+        };
+      };
   readonly readBack:
     | {
         readonly first: string;
@@ -1048,6 +1111,9 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
   const before = trees.map(snapshot);
   const earlier: UrlTree[] = [];
 
+  // B's URL as Angular's default serializer writes it, taken before any call can touch B.
+  observe("base", { url: attempt(() => serializer.serialize(base)) } satisfies BaseObservation);
+
   for (let call = 0; call < plan.calls; call += 1) {
     let result: UrlTree;
 
@@ -1075,18 +1141,23 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       flat = `unreadable: ${describe(error)}`;
     }
 
-    try {
-      const first = serializer.serialize(result);
-      const reparsed = serializer.parse(first);
+    const url = attempt(() => serializer.serialize(result));
 
-      readBack = {
-        first,
-        second: serializer.serialize(reparsed),
-        tree: readTree(result),
-        reread: readTree(reparsed),
-      };
-    } catch (error) {
-      readBack = { failed: describe(error) };
+    if (typeof url === "string") {
+      try {
+        const reparsed = serializer.parse(url);
+
+        readBack = {
+          first: url,
+          second: serializer.serialize(reparsed),
+          tree: readTree(result),
+          reread: readTree(reparsed),
+        };
+      } catch (error) {
+        readBack = { failed: describe(error) };
+      }
+    } else {
+      readBack = { failed: url.unreadable };
     }
 
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
@@ -1101,7 +1172,7 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
     earlier.push(result);
 
     observe(`call ${call}`, {
-      outcome: { returned: { isTree, flat } },
+      outcome: { returned: { isTree, flat, url } },
       readBack,
       shared,
       parents,
@@ -1110,6 +1181,22 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       sharedWithEarlier,
     } satisfies CallObservation);
   }
+}
+
+/** What the driver records of B before the first call. */
+export interface BaseObservation {
+  readonly url: string | Unreadable;
+}
+
+/** B's serialization as the trace recorded it before the first call, if it did. */
+export function baseOf(trace: ReadonlyArray<Observation>): BaseObservation | undefined {
+  const found = trace.find((observation) => observation.checkpoint === "base");
+
+  if (found === undefined) {
+    return undefined;
+  }
+
+  return found.value as BaseObservation;
 }
 
 /** The calls a trace recorded, in order. */

@@ -4,8 +4,13 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   historyArbitrary,
+  innerOutlets,
+  keepsBaseUrl,
+  matrixValues,
   outlets,
   positionOf,
+  queryKeys,
+  queryValues,
   samePaths,
   words,
   type ActionSpec,
@@ -21,7 +26,7 @@ export const authority =
   'SPEC §6 "Composition with the current URL"; _generated/src/compose.ts#compose ("Pure: the result shares no group, segment or parameter map with either input"). Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three composition laws, with the existing examples kept as fixed inputs and each assertion retired only once a wrong result it rejects fails an oracle; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an existing named outlet is replaced in its place among its siblings at its anchor, only a new outlet is appended after them, and every surviving sibling keeps its relative order.';
 
 export const limits =
-  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. Query keys and matrix params are compared by key, not in order. A branch target is one named outlet at the end of its anchor with no query or fragment, as createUrl writes it; generated catchall anchors, custom serializers, two outlets opened at once, zero-segment named groups and subtrees deeper than one inner level aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
+  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. The decoded tree compares query keys and matrix params by key, so a URL that changes may write them in any order; only an identical reopen or a close with nothing to close holds them to B's order, through Angular's default serialization of B. A branch target is one named outlet at the end of its anchor with no query or fragment, as createUrl writes it; generated catchall anchors, custom serializers, two outlets opened at once, zero-segment named groups and subtrees deeper than one inner level aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
 
 // ---------------------------------------------------------------- reach
 
@@ -30,12 +35,16 @@ export const allStates = [
   "identical reopen of an earlier deeper sibling",
   "identical reopen of the last sibling",
   "replacement of an earlier sibling with other content",
+  "same-path reopen changing the matrix params shown",
+  "same-path reopen changing the inner outlet shown",
+  "identical reopen beside unsorted query and matrix keys",
   "a new outlet beside siblings",
   "open at a new position above a deeper branch",
   "replacement beside the same outlet at another position",
   "close before a later sibling",
   "close of an absent outlet",
   "close with a mismatched static",
+  "unchanged close beside unsorted query and matrix keys",
   "close longer than the path",
   "open at the empty root",
   "open off the current path",
@@ -57,6 +66,21 @@ export const allStates = [
 export type State = (typeof allStates)[number];
 
 const hasRepeated = (url: Url) => url.query.some(([, value]) => typeof value !== "string");
+
+// Whether some key comes before a key that sorts ahead of it: a sort or a reversal moves it.
+function isUnsorted(keys: readonly string[]): boolean {
+  return keys.some((key, index) => index > 0 && keys[index - 1] > key);
+}
+
+// Keys whose order a respelling would change: unsorted query keys with a repeated value, and
+// unsorted matrix params on one primary segment.
+function hasUnsortedKeys(url: Url): boolean {
+  return (
+    isUnsorted(url.query.map(([key]) => key)) &&
+    hasRepeated(url) &&
+    url.primary.some((segment) => isUnsorted(segment.matrix.map(([key]) => key)))
+  );
+}
 
 /** The states a plan enters, from the plan alone. */
 export function reachOf(plan: Plan): State[] {
@@ -116,6 +140,30 @@ export function reachOf(plan: Plan): State[] {
 
         if (!isIdentical && !isLast) {
           states.push("replacement of an earlier sibling with other content");
+        }
+
+        if (isIdentical && !isLast && hasUnsortedKeys(base)) {
+          states.push("identical reopen beside unsorted query and matrix keys");
+        }
+
+        const shown = siblings[index].subtree;
+        const isSamePath = !isIdentical && samePaths(shown.segments, action.subtree.segments);
+        const showsMatrix = shown.segments.some((segment) => segment.matrix.length > 0);
+
+        if (
+          isSamePath &&
+          showsMatrix &&
+          !isDeepStrictEqual(shown.segments, action.subtree.segments)
+        ) {
+          states.push("same-path reopen changing the matrix params shown");
+        }
+
+        if (
+          isSamePath &&
+          shown.named.length > 0 &&
+          !isDeepStrictEqual(shown.named, action.subtree.named)
+        ) {
+          states.push("same-path reopen changing the inner outlet shown");
         }
 
         if (
@@ -232,6 +280,10 @@ export function reachOf(plan: Plan): State[] {
     states.push("colon after an outlet split");
   }
 
+  if (action.kind === "close" && keepsBaseUrl(plan) && hasUnsortedKeys(base)) {
+    states.push("unchanged close beside unsorted query and matrix keys");
+  }
+
   if (plan.calls === 2) {
     states.push("repeated call");
   }
@@ -335,6 +387,68 @@ function deeperPosition(base: History, path: History["primary"]): number {
 
 const second = (base: History) => base.named[0]?.subtree ?? changed(base.action.subtree);
 
+function otherValue<T>(pool: readonly T[], value: T): T {
+  return pool[(pool.indexOf(value) + 1) % pool.length];
+}
+
+/** `view` before `tab`, on one primary segment and with values the base chooses. */
+function unsortedMatrix(base: History): MatrixSpec[] {
+  const index = base.matrix[0]?.[0] ?? base.action.keep;
+  const value = base.matrix[0]?.[2] ?? "grid";
+
+  return [
+    [index, "view", value],
+    [index, "tab", otherValue(matrixValues, value)],
+  ];
+}
+
+/** A key, a key that sorts ahead of it, the first one again, then one of the base's pairs. */
+function unsortedQuery(base: History): History["query"] {
+  const pick = base.query[0]?.[0] ?? "tag";
+  const steps = 1 + (base.action.keep % (queryKeys.length - 1));
+  const other = queryKeys[(queryKeys.indexOf(pick) + steps) % queryKeys.length];
+  let later = pick;
+  let earlier = other;
+
+  if (later < earlier) {
+    later = other;
+    earlier = pick;
+  }
+
+  const value = base.query[0]?.[1] ?? "a";
+
+  return [
+    [later, value],
+    [earlier, otherValue(queryValues, value)],
+    [later, otherValue(queryValues, otherValue(queryValues, value))],
+    ...base.query.slice(1, 2),
+  ];
+}
+
+/** `name`'s history built on the base with a segment added if it had none, then unsorted keys. */
+function withUnsortedKeys(name: string, base: History): History {
+  const found = constructed.find((each) => each.name === name);
+
+  if (found === undefined) {
+    throw new Error(`no constructed history named ${name}`);
+  }
+
+  const built = found.build({ ...base, primary: pathOf(base, 1) });
+
+  return { ...built, matrix: unsortedMatrix(built), query: unsortedQuery(built) };
+}
+
+const identicalReopens = [
+  "an identical reopen of the earlier of two root siblings",
+  "an identical reopen of the earlier of two deeper siblings",
+];
+
+const unchangedCloses = [
+  "a repeated close of an outlet that isn't open",
+  "a close whose static entry differs at the siblings' anchor",
+  "a close longer than the path",
+];
+
 export const constructed: readonly {
   name: string;
   enters: readonly State[];
@@ -410,6 +524,69 @@ export const constructed: readonly {
           [next, second(base)],
         ]),
         action: branch(base, position, first, changed(own)),
+      };
+    },
+  },
+  {
+    name: "an identical reopen of an earlier sibling beside unsorted keys",
+    enters: ["identical reopen beside unsorted query and matrix keys"],
+    build: (base) =>
+      withUnsortedKeys(identicalReopens[base.action.keep % identicalReopens.length], base),
+  },
+  {
+    name: "a reopen at the same paths with other matrix params",
+    enters: ["same-path reopen changing the matrix params shown"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+      const index = own.matrix[0]?.[0] ?? base.action.keep;
+      const value = own.matrix[0]?.[2] ?? "specs";
+      const shown: SubtreeSpec = { ...own, matrix: [[index, "tab", value]] };
+      // Without the param, or with another value for it, on the same segments.
+      let matrix: MatrixSpec[] = [[index, "tab", otherValue(matrixValues, value)]];
+
+      if (base.action.escaped) {
+        matrix = [];
+      }
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, shown],
+          [next, second(base)],
+        ]),
+        action: branch(base, position, first, { ...own, matrix }),
+      };
+    },
+  },
+  {
+    name: "a reopen at the same paths with another inner outlet",
+    enters: ["same-path reopen changing the inner outlet shown"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+      const inner = own.inner[0] ?? ["x", [otherWord(own.segments[0])]];
+      const shown: SubtreeSpec = { ...own, inner: [inner] };
+      // Under another inner outlet name, or without one: then the primary words would join the
+      // segments, so they go too.
+      let opened: SubtreeSpec = {
+        ...shown,
+        inner: [[otherValue(innerOutlets, inner[0]), inner[1]]],
+      };
+
+      if (base.action.escaped) {
+        opened = { ...shown, primary: [], inner: [] };
+      }
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, shown],
+          [next, second(base)],
+        ]),
+        action: branch(base, position, first, opened),
       };
     },
   },
@@ -511,6 +688,12 @@ export const constructed: readonly {
         action: { ...close(base, position - 1, [otherWord(path[position - 1])], first), scalars },
       };
     },
+  },
+  {
+    name: "a close with nothing to close beside unsorted keys",
+    enters: ["unchanged close beside unsorted query and matrix keys"],
+    build: (base) =>
+      withUnsortedKeys(unchangedCloses[base.action.keep % unchangedCloses.length], base),
   },
   {
     name: "an open at a new position above a deeper branch",
@@ -761,9 +944,10 @@ export const constructed: readonly {
 ];
 
 // ---------------------------------------------------------------- fixed histories
-// The 29 distinct inputs of the seven example tests these laws replaced, as decoded data. Their
-// spelling may differ (an escaped target escapes every byte), their trees don't. Each runs
-// through the same model, driver and check as every other history.
+// The 29 distinct inputs of the seven example tests these laws replaced, as decoded data, then
+// the reopens review found unjudged. Their spelling may differ (an escaped target escapes every
+// byte), their trees don't. Each runs through the same model, driver and check as every other
+// history.
 
 const leaf = (segments: SubtreeSpec["segments"], matrix: MatrixSpec[] = []): SubtreeSpec => ({
   segments,
@@ -843,6 +1027,25 @@ const nested = {
       subtree: { segments: ["help"], matrix: [], primary: [], inner: [["x", ["y"]]] },
     },
   ],
+} as const satisfies Partial<History>;
+
+// /teams;view=grid;tab=specs/4(chat:chat/8//detail:item/1)?tag=a&tag=b&page=2#top
+const keys = {
+  primary: ["teams", "4"],
+  matrix: [
+    [0, "view", "grid"],
+    [0, "tab", "specs"],
+  ],
+  named: [
+    { at: 0, outlet: "chat", subtree: leaf(["chat", "8"]) },
+    { at: 0, outlet: "detail", subtree: leaf(["item", "1"]) },
+  ],
+  query: [
+    ["tag", "a"],
+    ["tag", "b"],
+    ["page", "2"],
+  ],
+  fragment: "top",
 } as const satisfies Partial<History>;
 
 export const fixed: readonly { name: string; history: History }[] = [
@@ -1049,6 +1252,53 @@ export const fixed: readonly { name: string; history: History }[] = [
   {
     name: "native 2: aside closes",
     history: history({ ...nested, action: { kind: "close", keep: 1, outlet: "aside" } }),
+  },
+  // a reopen with the same segment paths replaces what the outlet showed, or keeps B's URL
+  {
+    name: "same paths 1: detail item/3 reopens without tab=specs",
+    history: history({
+      ...matrix,
+      action: { kind: "branch", keep: 1, outlet: "detail", subtree: leaf(["item", "3"]) },
+    }),
+  },
+  {
+    name: "same paths 2: aside help reopens without (x:y)",
+    history: history({
+      ...nested,
+      action: { kind: "branch", keep: 1, outlet: "aside", subtree: leaf(["help"]) },
+    }),
+  },
+  {
+    name: "same paths 3: detail item/3;tab=specs reopens as it shows",
+    history: history({
+      ...matrix,
+      action: {
+        kind: "branch",
+        keep: 1,
+        outlet: "detail",
+        subtree: leaf(["item", "3"], [[1, "tab", "specs"]]),
+      },
+    }),
+  },
+  {
+    name: "same paths 4: aside help/(x:y) reopens as it shows",
+    history: history({
+      ...nested,
+      action: { kind: "branch", keep: 1, outlet: "aside", subtree: nested.named[0].subtree },
+    }),
+  },
+  // B's query keys and matrix params, in an order no sort gives, kept where B's URL is
+  {
+    name: "keys 1: chat chat/8 reopens before detail",
+    history: history({
+      ...keys,
+      action: { kind: "branch", outlet: "chat", subtree: leaf(["chat", "8"]) },
+      calls: 2,
+    }),
+  },
+  {
+    name: "keys 2: aside closes with nothing to close",
+    history: history({ ...keys, action: { kind: "close", outlet: "aside" }, calls: 2 }),
   },
 ];
 

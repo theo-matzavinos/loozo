@@ -1036,8 +1036,8 @@ try {
     moved(state, current);
     assert.ok(!("chat" in state.shown));
 
-    // A new branch goes after its siblings in the composed URL; Angular's committed URL lists
-    // the named outlets of a group in name order.
+    // A new branch goes after its siblings in the composed URL; Angular may reorder a group's
+    // outlets when it commits, and for this app's routes it lists them in name order.
     assert.equal(
       await href(page, "shell-open"),
       url("list//aside:notes/2//detail:item/3", "detail:notice/1//chat:chat/8"),
