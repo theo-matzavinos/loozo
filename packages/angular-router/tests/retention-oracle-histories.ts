@@ -41,13 +41,12 @@
  * "the caller's values are neither read nor stringified again"). Results and failures: a link
  * returns the composed tree without navigating; a navigation sends that tree once with exactly
  * the caller's behavior options and returns Angular's own promise; an invalid caller throws
- * before the current URL is read (a link given behavior options with a message that names
- * exactly those in any order inside the current sentence), a thenable parse throws a
- * TypeError after it, and a
- * copy's stringifier failure reaches the caller as createUrl's would, with nothing sent (SPEC §6
- * and §4). A broken selection loses a workspace or leaks one into an unrelated page; a broken
- * merge writes a URL Angular reorders or decodes differently; a broken result loses a
- * navigation's state or its promise.
+ * before the current URL is read. A link given behavior options names the rejected set in
+ * the current sentence. Order and repetition don't matter. A thenable parse throws a TypeError
+ * after the read, and a copy's stringifier failure reaches the caller as createUrl's would,
+ * with nothing sent (SPEC §6 and §4). A broken selection loses a workspace or leaks one into
+ * an unrelated page. A broken merge writes a URL Angular reorders or decodes differently.
+ * A broken result loses a navigation's state or its promise.
  *
  * How the oracle knows: the model reads the plan alone. It names the declarations, the current
  * URL's raw values and the record whose ancestry are its owners, and four application codecs
@@ -83,9 +82,9 @@ import {
 } from "./retention-oracle.js";
 
 export const authority =
-  'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: the link refusal test uses the current sentence and checks exactly the rejected option keys in any order.';
+  'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: the link refusal test uses the current sentence and compares the set of rejected option keys.';
 export const limits =
-  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The option histories draw enumerable own string keys. They leave symbol keys and hidden properties untested. The diagnostic fixture uses identifier keys and a comma and space between names. Update the fixture when link’s message changes.";
+  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The option histories draw enumerable own string keys. They leave symbol keys and hidden properties untested. The diagnostic fixture uses identifier keys and a comma and space between names. Names are compared as a set, so order and repeated names do not affect the result. Update the fixture when link’s message changes.";
 
 export const keysOfOrders = [
   { name: "workspace", wrap: "scalar", kind: "text" },

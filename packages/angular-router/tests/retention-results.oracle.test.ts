@@ -72,7 +72,7 @@ oracleProperty({
   id: "retention results",
   law: {
     statement:
-      "For every call, a link that succeeds returns the composed tree (for a URL with no open outlet: the destination's URL, or for a close the URL unchanged; a branch keeps the current query and fragment on the anchor's path and drops them off it) and sends nothing; a navigation that succeeds sends that tree once with exactly the caller's behavior options, their values identical, and returns the very promise Angular's navigateByUrl returned; an invalid caller record, selector, close or URL value throws a TypeError, or a caller stringifier's own throw, before the current URL is read, and a link's TypeError for behavior options names exactly the record's keys besides to, params, search, fragment and close, in any order inside the current diagnostic sentence; a copied key whose parse returns a thenable throws a TypeError, and a copy's stringifier throws its own value, a TypeError for nonstring output or a URIError for ill-formed text, after one read; a failed call sends nothing and leaves no rejection unhandled.",
+      "For every call, a link that succeeds returns the composed tree (for a URL with no open outlet: the destination's URL, or for a close the URL unchanged; a branch keeps the current query and fragment on the anchor's path and drops them off it) and sends nothing; a navigation that succeeds sends that tree once with exactly the caller's behavior options, their values identical, and returns the very promise Angular's navigateByUrl returned; an invalid caller record, selector, close or URL value throws a TypeError, or a caller stringifier's own throw, before the current URL is read, and a link's TypeError for behavior options names the set of the record's keys besides to, params, search, fragment and close in the current diagnostic sentence, ignoring order and repetition; a copied key whose parse returns a thenable throws a TypeError, and a copy's stringifier throws its own value, a TypeError for nonstring output or a URIError for ill-formed text, after one read; a failed call sends nothing and leaves no rejection unhandled.",
     authority,
     limits,
   },
@@ -120,7 +120,12 @@ oracleProperty({
           return failed;
         }
 
-        return differs(at, "retention results", observed.named, owed.rejected);
+        let difference = "link named a different set of rejected options";
+        if (observed.named === null) {
+          difference = "link's TypeError does not match the refusal sentence in rejectedNames";
+        }
+
+        return differs(at, "retention results", observed.named, owed.rejected, difference);
       }
 
       if (!("returned" in observed.outcome)) {

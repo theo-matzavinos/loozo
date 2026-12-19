@@ -1161,7 +1161,10 @@ export function queryOf(url: string): [string, string[]][] {
 export interface CallObservation {
   /** A link's tree, or what it returned instead of one. */
   readonly outcome: { returned: Tree | { notATree: string } | null } | { error: string };
-  /** Names in a refused link's option list, sorted, or null for other failures. */
+  /**
+   * The sorted set of keys in link's refusal sentence. Null when the call doesn't test
+   * that refusal or the error doesn't match the sentence in rejectedNames.
+   */
   readonly named: readonly string[] | null;
   readonly reads: number;
   readonly parsed: readonly string[];
