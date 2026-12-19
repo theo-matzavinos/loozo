@@ -473,9 +473,11 @@ export function messageOf(value: unknown): string {
       return "a thrown function";
     }
 
-    return typeof value === "object" && value !== null
-      ? "a thrown non-Error object"
-      : String(value);
+    if (typeof value === "object" && value !== null) {
+      return "a thrown non-Error object";
+    }
+
+    return String(value);
   } catch {
     return "a thrown value that can't be printed";
   }

@@ -75,8 +75,10 @@
  * is drawn as another declaration's facts, no facts, or a native record in place of the generated
  * parent. A generated record at index 0 is drawn only as hydration's seed chain: snapshots Angular
  * delivers to adapters start with its own root route. How hydration builds and times its seed is
- * the hydration proofs'; only the chain's shape is drawn here. Only the extension stamp's refusal
- * has a promised message; the other refusals are judged by class.
+ * the hydration proofs'. Reuse and seed reads exercise the owner walk and resolver merge.
+ * observeRecord, effectiveTitle and seededView remain outside mutation ownership. The lifecycle
+ * suite checks inherited titles, and SSR checks hydration. Within the facts property only the
+ * refusal to stamp a copy without an extension has a promised message.
  */
 import "@angular/compiler";
 import { Location } from "@angular/common";
@@ -220,11 +222,7 @@ const refusals = [
   "callbacks without a copy",
 ] as const;
 // The refusals that ask `extension` to stamp a copy no extension's factory made.
-const extensionRefusals: readonly string[] = [
-  "ordinary copy",
-  "copy below an extension",
-  "route over an extension",
-];
+const extensionRefusals: readonly string[] = ["ordinary copy", "copy below an extension"];
 const factsDraw = fc.record({
   levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
   up: fc.constantFrom(...ups),
@@ -401,16 +399,19 @@ function factsModel(plan: FactsPlan): FactsExpected {
   // forwarded below one; the other refusals promise only their class.
   const unstamped = "threw TypeError: Route extension stamp needs an extension route copy";
 
+  let refusal = "threw TypeError";
+
+  if (plan.refusal === "none") {
+    refusal = "none";
+  } else if (extensionRefusals.includes(plan.refusal)) {
+    refusal = unstamped;
+  }
+
   return {
     stamp: declared ? "accepted" : unstamped,
     stages,
     paths,
-    refusal:
-      plan.refusal === "none"
-        ? "none"
-        : extensionRefusals.includes(plan.refusal)
-          ? unstamped
-          : "threw TypeError",
+    refusal,
     states: factsStates(plan),
   };
 }
@@ -665,18 +666,17 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
 
   if (plan.refusal === "none") {
     observe("refusal", "none");
-  } else {
-    const refused = subject.attempt(refuse);
+    return;
+  }
 
-    // Only `extension`'s refusal has a promised message (§2); the others are judged by class.
-    observe(
-      "refusal",
-      "threw" in refused
-        ? extensionRefusals.includes(plan.refusal)
-          ? described(refused.threw)
-          : `threw ${errorClass(refused.threw)}`
-        : "accepted",
-    );
+  const refused = subject.attempt(refuse);
+
+  if ("value" in refused) {
+    observe("refusal", "accepted");
+  } else if (extensionRefusals.includes(plan.refusal)) {
+    observe("refusal", described(refused.threw));
+  } else {
+    observe("refusal", `threw ${errorClass(refused.threw)}`);
   }
 }
 
@@ -707,7 +707,7 @@ oracleProperty({
     authority:
       'SPEC §11 "Generated product" and the native record contract, §2 "Record stamp", §6 destinations; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule A of the native records design ("Missing, inherited and lookalike metadata contributes nothing"; "No public symbol name or representation is promised").',
     limits:
-      "Which `..` target generation selects and which records it stamps are the generation checks'. At most three destinations of two segments and a catchall on the last; translated text covers static segments only. Only the extension stamp's refusal has a promised message (§2); the other refusals are judged by class.",
+      "Which `..` target generation selects and which records it stamps are the generation checks'. At most three destinations of two segments and a catchall on the last; translated text covers static segments only. The §2 refusal message applies to copies without an extension. Other refusals in this property, including an authored declaration passed as a copy, are judged by class.",
   },
   owns: [
     "_generated/src/record.ts#record",
@@ -1150,6 +1150,7 @@ const additions = [
 // Parent and local declarations choose their maps independently. The same key can be
 // committed by both owners, with distinct results, even across a native wrapper.
 const resolverNames = fc.uniqueArray(fc.constantFrom(...keyNames), { maxLength: 5 });
+const resultKind = fc.constantFrom("value", "undefined", "missing");
 const slotsDraw = fc.record({
   keys: fc.option(resolverNames, { nil: null }),
   title: fc.constantFrom("none", "static", "dynamic"),
@@ -1165,7 +1166,7 @@ const slotsDraw = fc.record({
   extension: fc.boolean(),
   added: fc.uniqueArray(fc.constantFrom(...additions), { maxLength: 4 }),
   // The committed result at the removed adapter's key is independent of the current map.
-  removedResult: fc.constantFrom("value", "undefined", "missing"),
+  removedResult: resultKind,
   copies: fc.array(fc.constantFrom("spread", "inherit"), { maxLength: 2 }),
   // Where the record sits: at the top, below a parent with a param, or with a native record between.
   ancestry: fc.constantFrom("top", "parent", "native between"),
@@ -1173,7 +1174,10 @@ const slotsDraw = fc.record({
   param: fc.constantFrom("none", "with static", "only"),
   // The restore gate's decision for this navigation, when storage is installed.
   storage: fc.constantFrom("none", "redirect", "pass"),
-  parentKeys: resolverNames,
+  parentResolvers: fc.uniqueArray(
+    fc.record({ key: fc.constantFrom(...keyNames), result: resultKind }),
+    { selector: ({ key }) => key, maxLength: 5 },
+  ),
 });
 type SlotsHistory = typeof slotsDraw extends fc.Arbitrary<infer H> ? H : never;
 
@@ -1280,16 +1284,33 @@ function slotsModel(plan: SlotsHistory): SlotsExpected {
   // is unchanged in all three cases. A missing result and an own undefined differ.
   const removed = plan.added.includes("authored removed") ? plan.keys?.[0] : undefined;
   // Ask for the closest committed result of each declared name, without walking snapshots.
-  const parents = plan.ancestry === "top" ? [] : plan.parentKeys;
+  const parents = new Map<(typeof keyNames)[number], string>();
+
+  if (plan.ancestry !== "top") {
+    for (const { key, result } of plan.parentResolvers) {
+      if (result === "value") {
+        parents.set(key, `parent ${key}`);
+      } else if (result === "undefined") {
+        parents.set(key, "undefined");
+      }
+    }
+  }
+
   const data: string[] = [];
 
-  for (const key of new Set([...parents, ...(plan.keys ?? [])])) {
-    if (plan.keys?.includes(key) && !(key === removed && plan.removedResult === "missing")) {
-      const value =
-        key === removed && plan.removedResult === "undefined" ? "undefined" : `key ${key}`;
+  for (const key of new Set([...parents.keys(), ...(plan.keys ?? [])])) {
+    const localMissing = key === removed && plan.removedResult === "missing";
+    const localUndefined = key === removed && plan.removedResult === "undefined";
+    let value = parents.get(key);
+
+    if (localUndefined) {
+      value = "undefined";
+    } else if (plan.keys?.includes(key) && !localMissing) {
+      value = `key ${key}`;
+    }
+
+    if (value !== undefined) {
       data.push(`key ${key} = ${value}`);
-    } else if (parents.includes(key)) {
-      data.push(`key ${key} = parent ${key}`);
     }
   }
 
@@ -1340,7 +1361,7 @@ function slotsModel(plan: SlotsHistory): SlotsExpected {
     if (gate) {
       calls.title = gate;
     } else {
-      authoredCall("title", "titled", "title");
+      authoredCall("title", "string:Order details", "title");
     }
   }
 
@@ -1387,20 +1408,30 @@ function slotsModel(plan: SlotsHistory): SlotsExpected {
   // §7 "Handle values": a page handle reads its own record's snapshot, the nearest declared title
   // included, and throws the wiring error naming its own destination while a reuse strategy has
   // handed that ActivatedRoute another record's snapshot; restored, it reads the same again.
+  const titles = {
+    none: "undefined",
+    static: "string:Orders",
+    dynamic: "string:Order details",
+  };
   const page: HandleRead = {
     data: data.sort(),
-    title: plan.title === "none" ? "undefined" : "own title",
+    title: titles[plan.title],
   };
   const refusal = "threw Error: Generated route wiring identity mismatch: <destination>";
   // Hydration's seed chain holds the generated records alone, the parent first, at index 0. Its
   // view reads both owners' params and the same merged data.
-  const seeded: SeedView | "no parent" =
-    plan.ancestry === "top"
-      ? "no parent"
-      : {
-          params: [...(plan.param !== "none" ? [["id", "i1"] as const] : []), ["s", "s1"]],
-          data: page.data,
-        };
+  let seeded: SeedView | "no parent" = "no parent";
+
+  if (plan.ancestry !== "top") {
+    const params: [string, string][] = [];
+
+    if (plan.param !== "none") {
+      params.push(["id", "i1"]);
+    }
+
+    params.push(["s", "s1"]);
+    seeded = { params, data: page.data };
+  }
 
   return {
     slots,
@@ -1440,18 +1471,26 @@ function slotsStates(plan: SlotsHistory): readonly string[] {
 
   if (plan.ancestry !== "top") {
     states.add("seeded parent at index 0");
-  }
-
-  if (plan.ancestry !== "top") {
     const removed = plan.added.includes("authored removed") ? keys[0] : undefined;
 
-    for (const key of plan.parentKeys) {
-      if (!keys.includes(key)) {
+    for (const { key, result } of plan.parentResolvers) {
+      const shared = keys.includes(key);
+      let local = "value";
+
+      if (!shared) {
+        local = "absent";
+      } else if (key === removed) {
+        local = plan.removedResult;
+      }
+
+      if (result !== "value") {
+        states.add(`parent ${result}, local ${local}`);
+      } else if (!shared) {
         states.add("parent-only result");
-      } else if (key === removed && plan.removedResult !== "value") {
-        states.add(`shared key, local ${plan.removedResult}`);
-      } else {
+      } else if (local === "value") {
         states.add("nearer result wins");
+      } else {
+        states.add(`shared key, local ${local}`);
       }
     }
   }
@@ -1630,11 +1669,15 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
     const parent = subject.call(() => looseRouteOf(make, parentDestination));
     parentCopy = parent;
 
-    if (plan.parentKeys.length) {
+    if (plan.parentResolvers.length) {
       const resolvers: Record<PropertyKey, unknown> = {};
 
-      for (const key of plan.parentKeys) {
-        resolvers[keyOf[key]] = () => token(`parent ${key}`);
+      for (const { key, result } of plan.parentResolvers) {
+        if (result === "undefined") {
+          resolvers[keyOf[key]] = () => undefined;
+        } else {
+          resolvers[keyOf[key]] = () => token(`parent ${key}`);
+        }
       }
 
       parentCopy = subject.call(() => parent.resolve!(resolvers));
@@ -1666,12 +1709,16 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
     stage = subject.call(() => stage.resolve!(map));
   }
 
-  const titleFn = authored("title", token("titled"));
+  const resolvedTitle = "Order details";
+  const titleFn = authored("title", resolvedTitle);
+  let committedTitle: string | undefined;
 
-  if (plan.title !== "none") {
-    const title = plan.title === "static" ? "Orders" : titleFn;
-
-    stage = subject.call(() => stage.title!(title));
+  if (plan.title === "static") {
+    committedTitle = "Orders";
+    stage = subject.call(() => stage.title!(committedTitle));
+  } else if (plan.title === "dynamic") {
+    committedTitle = resolvedTitle;
+    stage = subject.call(() => stage.title!(titleFn));
   }
 
   const keyLabel = (key: PropertyKey): string => {
@@ -1800,8 +1847,19 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
     const native = (parentRecord.resolve ??= {}) as Config;
 
     native.unrelated = () => "unrelated";
-    for (const key of plan.parentKeys) {
-      results[keyOf[key]] = token(`parent ${key}`);
+    for (const { key, result } of plan.parentResolvers) {
+      const name = keyOf[key];
+
+      if (result === "missing") {
+        delete native[name];
+        continue;
+      }
+
+      if (result === "undefined") {
+        results[name] = undefined;
+      } else {
+        results[name] = token(`parent ${key}`);
+      }
     }
 
     parentNode.data = results;
@@ -1957,7 +2015,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
   }
 
   snapshot.data = committed;
-  snapshot.title = token("own title");
+  snapshot.title = committedTitle;
 
   // What a page reads as data: each own key and its value's label, or the wrong value itself.
   const dataView = (data: unknown): string[] =>
@@ -2041,7 +2099,8 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
   // §7 "Handle values": a page handle follows its ActivatedRoute, and a reuse strategy can hand
   // that same ActivatedRoute another generated record's snapshot. Angular replaces the snapshot,
   // then emits; the handle is read on its own snapshot, on the other one, and on its own again.
-  const other = node({ ...config, ...unrelatedRecord }, ownUrl, outlet);
+  const otherConfig = { ...config, ...unrelatedRecord, title: "Other orders" };
+  const other = node(otherConfig, ownUrl, outlet);
   const otherData: Record<PropertyKey, unknown> = {};
 
   for (const key of Reflect.ownKeys(committed)) {
@@ -2049,7 +2108,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
   }
 
   other.data = otherData;
-  other.title = token("other title");
+  other.title = otherConfig.title;
   other.pathFromRoot = [...path, other];
 
   const emissions = new Emitter<void>();
@@ -2121,15 +2180,24 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
       const params = subject.attempt(() => fields.params!());
       const data = subject.attempt(() => fields.data!());
 
+      let pairs: string | (readonly [string, unknown])[];
+
+      if ("threw" in params) {
+        pairs = failure(params.threw);
+      } else {
+        const value = params.value;
+
+        if (isRecord(value)) {
+          pairs = Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]] as const);
+        } else {
+          pairs = `not a record: ${labels.of(value)}`;
+        }
+      }
+
       seeded = {
-        params:
-          "threw" in params
-            ? failure(params.threw)
-            : isRecord(params.value)
-              ? Object.keys(params.value)
-                  .sort()
-                  .map((key) => [key, (params.value as Record<string, unknown>)[key]] as const)
-              : `not a record: ${labels.of(params.value)}`,
+        params: pairs,
         data: "threw" in data ? failure(data.threw) : dataView(data.value),
       };
     }
@@ -2193,7 +2261,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
 const slotsHistory = (h: SlotsHistory, overrides: Partial<SlotsHistory>): SlotsHistory => ({
   ...h,
   keys: ["name", "2", "constructor", "one", "one again"],
-  parentKeys: [],
+  parentResolvers: [],
   title: "dynamic",
   guards: ["canActivate"],
   counts: { canActivate: 1, canActivateChild: 1 },
@@ -2217,7 +2285,7 @@ oracleProperty({
     authority:
       'SPEC §8 "Guard adaptation" and "Authored data" (handles read the authored keys; Angular\'s title entry is not data), §7 remembered search and provideSearchStorage, §7 wiring identity and ancestor errors and "Handle values", §8 checking the exact record before parsing or callback invocation, ADR 0001 (restore in the resolve phase); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule A and the resolver-name decision (the own key `__proto__` is refused upstream).',
     limits:
-      "How restoring decides is the lifecycle and navigation proofs'; here a controlled store and router supply a gate that already decided. Key order in a stamp is not judged. The matching slot's adapters are the matching-guard oracle's; here only its presence and length are. A wrong snapshot is drawn as another declaration's facts, none, or a native record in place of the generated parent. A generated record at index 0 is drawn only as hydration's seed chain, since snapshots Angular delivers start with its own root route; hydration's seed protocol and timing are the hydration proofs'. The reused handle's notification is one emission after the snapshot is replaced, as Angular activates. At most five authored resolver keys per owner, one generated parent and an optional native wrapper, three guards per activation slot and one primary descendant.",
+      "How restoring decides is the lifecycle and navigation proofs'; here a controlled store and router supply a gate that already decided. Key order in a stamp is not judged. The matching slot's adapters are the matching-guard oracle's; here only its presence and length are. A wrong snapshot is drawn as another declaration's facts, none, or a native record in place of the generated parent. A generated record at index 0 is drawn only as hydration's seed chain, since snapshots Angular delivers start with its own root route; hydration's seed protocol and timing are the hydration proofs'. The reused handle's notification is one emission after the snapshot is replaced, as Angular activates. Reuse and seed histories reach the owner walk and resolver merge. Mutation checks here leave observeRecord, effectiveTitle and seededView unowned. The lifecycle suite exercises title inheritance and the SSR suite exercises seed hydration. At most five authored resolver keys per owner, one generated parent and an optional native wrapper, three guards per activation slot and one primary descendant.",
   },
   owns: [
     "_generated/src/callbacks.ts#callbacks",
@@ -2262,6 +2330,11 @@ oracleProperty({
       "nearer result wins",
       "shared key, local missing",
       "shared key, local undefined",
+      ...["undefined", "missing"].flatMap((parent) =>
+        ["absent", "value", "missing", "undefined"].map(
+          (local) => `parent ${parent}, local ${local}`,
+        ),
+      ),
       "ancestry top",
       "ancestry parent",
       "ancestry native between",
@@ -2298,7 +2371,11 @@ oracleProperty({
         build: (h: SlotsHistory): SlotsHistory =>
           slotsHistory(h, {
             ancestry: "native between",
-            parentKeys: ["one", "constructor", "name"],
+            parentResolvers: [
+              { key: "one", result: "value" },
+              { key: "constructor", result: "value" },
+              { key: "name", result: "value" },
+            ],
             keys: ["one again", "name"],
             param: h.param,
             extension: h.extension,
@@ -2310,7 +2387,10 @@ oracleProperty({
         build: (h: SlotsHistory): SlotsHistory =>
           slotsHistory(h, {
             ancestry: "parent",
-            parentKeys: ["2", "one"],
+            parentResolvers: [
+              { key: "2", result: "value" },
+              { key: "one", result: "value" },
+            ],
             keys: null,
             param: h.param,
           }),
@@ -2321,12 +2401,49 @@ oracleProperty({
         build: (h: SlotsHistory): SlotsHistory =>
           slotsHistory(h, {
             ancestry: h.ancestry === "top" ? "parent" : h.ancestry,
-            parentKeys: ["constructor", "one"],
+            parentResolvers: [
+              { key: "constructor", result: "value" },
+              { key: "one", result: "value" },
+            ],
             keys: ["constructor", "one"],
             added: ["authored removed"],
             removedResult,
           }),
       })),
+      ...(["undefined", "missing"] as const).flatMap((result) =>
+        (["missing", "undefined"] as const).map((removedResult) => ({
+          name: `parent ${result} behind a local ${removedResult} and beside an independent symbol`,
+          enters: [
+            `parent ${result}, local absent`,
+            `parent ${result}, local value`,
+            `parent ${result}, local ${removedResult}`,
+          ],
+          build: (h: SlotsHistory): SlotsHistory => {
+            let ancestry = h.ancestry;
+
+            if (ancestry === "top") {
+              ancestry = "parent";
+            }
+
+            return slotsHistory(h, {
+              ancestry,
+              param: h.param,
+              title: h.title,
+              extension: h.extension,
+              parentResolvers: [
+                { key: "constructor", result },
+                { key: "one", result },
+                { key: "name", result },
+                { key: "toString", result },
+                { key: "2", result: "value" },
+              ],
+              keys: ["constructor", "name", "one again"],
+              added: ["authored removed"],
+              removedResult,
+            });
+          },
+        })),
+      ),
       {
         name: "an inherited constructor is not a committed result",
         enters: ["removed result missing"],
@@ -2580,6 +2697,26 @@ oracleProperty({
       corrupt: (trace) => replaceAt(trace, "data", (data: string[]) => data.slice(1)),
     },
     {
+      name: "an own undefined from a parent disappears behind a missing local result",
+      law,
+      history: {
+        constructed: "parent undefined behind a local missing and beside an independent symbol",
+      },
+      corrupt: (trace) =>
+        replaceAt(trace, "data", (data: string[]) =>
+          data.filter((entry) => entry !== "key constructor = undefined"),
+        ),
+    },
+    {
+      name: "a missing parent result becomes an own undefined",
+      law,
+      history: {
+        constructed: "parent missing behind a local undefined and beside an independent symbol",
+      },
+      corrupt: (trace) =>
+        replaceAt(trace, "data", (data: string[]) => [...data, "key one = undefined"].sort()),
+    },
+    {
       name: "a parent result replaces a nearer result",
       law,
       history: { constructed: "a parent-only symbol and a nearer result across a native wrapper" },
@@ -2610,7 +2747,7 @@ oracleProperty({
       corrupt: (trace) =>
         replaceAt(trace, "calls", (calls: Record<string, CallView>) => ({
           ...calls,
-          title: { outcome: "titled", calls: [] },
+          title: { outcome: "string:Order details", calls: [] },
         })),
     },
     {
