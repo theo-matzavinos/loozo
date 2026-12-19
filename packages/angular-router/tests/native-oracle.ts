@@ -350,8 +350,8 @@ class ProductionThrow {
 }
 
 /**
- * A driver whose `completed` observation is `true`, or the class and message of what production
- * threw inside a `subject.call`. A law expects `true` first, so a production throw is judged.
+ * A law checks `completed` first. It expects `true` and reports an unexpected throw from
+ * `subject.call` by class. A message can include a fixture id that changes between replays.
  *
  * Everything else ends the history as a crash, never as a law's verdict: a throw from setup, the
  * observer or the rest of the driver; an unscripted throw from a fixture, even one production
@@ -448,7 +448,7 @@ export function judged<Plan>(
       }
 
       ensureSound("while production ran");
-      observe("completed", `threw ${errorClass(error.error)}: ${messageOf(error.error)}`);
+      observe("completed", `threw ${errorClass(error.error)}`);
 
       return;
     }
