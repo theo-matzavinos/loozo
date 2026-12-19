@@ -22,7 +22,9 @@
  *
  * A navigation may start before the initializer, during a table load or after publication.
  * When a navigation crosses publication, either reader can be destroyed before its outcome.
- * The first navigation step finishes that same navigation.
+ * The first navigation step finishes that same navigation. During activation, a reader can
+ * leave after the target state is installed and before route notifications or the outcome.
+ * Check its subscriptions there, while the other readers still follow the navigation.
  *
  * Three parts decide. The seed's outcome: a redirect or a superseding navigation keeps it, the
  * first success it sees hands it over to that success's navigation, even when another
@@ -142,6 +144,11 @@ const activationDraw = {
   activationRead: fc.boolean(),
   // A reader created during this activation, such as a routed component's, and read there first.
   fresh: fc.boolean(),
+  // Destroy an existing reader as Angular deactivates the outgoing page.
+  leave: fc.option(fc.constantFrom("A" as const, "Q" as const, "latest" as const), {
+    nil: undefined,
+    freq: 3,
+  }),
 };
 const stepDraw = fc.oneof(
   fc.record({ kind: fc.constant("outcome" as const), event: fc.constantFrom(...outcomeEvents) }),
@@ -218,6 +225,7 @@ type Step =
       readonly early: boolean;
       readonly activationRead: boolean;
       readonly fresh: boolean;
+      readonly leave: string | undefined;
     }
   | { readonly kind: "destroy"; readonly reader: ReaderName };
 
@@ -324,9 +332,18 @@ function resolve(history: History): Plan {
     searchless: true,
   };
 
-  const steps: Step[] = history.steps.map((step: StepDraw): Step => {
+  let latestReader: string | undefined;
+  const steps: Step[] = history.steps.map((step: StepDraw, index): Step => {
     if (step.kind !== "commit" && step.kind !== "fail") {
       return step;
+    }
+
+    let leave: string | undefined = step.leave;
+    if (leave === "latest") {
+      leave = latestReader;
+    }
+    if (step.fresh) {
+      latestReader = freshName(index);
     }
 
     let shape: Shape = step.shape;
@@ -366,6 +383,7 @@ function resolve(history: History): Plan {
       early: step.kind === "commit" && step.early,
       activationRead: step.activationRead,
       fresh: step.fresh,
+      leave,
     };
   });
   const levels = history.levels.map(asLevel);
@@ -897,6 +915,19 @@ function model(plan: Plan): Expected {
     return { recs, reused };
   }
 
+  function destroyReader(r: ReaderModel): void {
+    if (!r.alive) {
+      return;
+    }
+    r.alive = false;
+    r.held = undefined;
+    if (seed.kind === "published") {
+      reached.add("a reader destroyed while seeded");
+    } else {
+      reached.add("a reader destroyed after the seed settled");
+    }
+  }
+
   // The start: the seed is published, then both readers exist; A is read, Q maybe.
   observations.push(["readers", "created"]);
   observations.push(["start reader A", read(reader("A"))]);
@@ -944,6 +975,18 @@ function model(plan: Plan): Expected {
       const { recs, reused } = install(target, `c${index + 1}`);
 
       activation = { url: target.url, recs };
+
+      if (step.leave !== undefined) {
+        const leaving = reader(step.leave);
+        if (leaving.alive) {
+          reached.add("a reader destroyed during activation");
+          if (leaving.held?.recs.length) {
+            reached.add("a reader released live records during activation");
+          }
+        }
+        destroyReader(leaving);
+        observations.push([`${name} activation subscriptions`, subscriptions()]);
+      }
 
       if (step.notify && reused.size > 0) {
         notify(reused);
@@ -1055,17 +1098,7 @@ function model(plan: Plan): Expected {
         }
       }
     } else if (step.kind === "destroy") {
-      const r = reader(step.reader);
-
-      if (r.alive) {
-        r.alive = false;
-        r.held = undefined;
-        reached.add(
-          seed.kind === "published"
-            ? "a reader destroyed while seeded"
-            : "a reader destroyed after the seed settled",
-        );
-      }
+      destroyReader(reader(step.reader));
     }
 
     observations.push([`${name} reader A`, read(reader("A"))]);
@@ -1261,6 +1294,12 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       }
     };
     const destroyed = new Set<string>();
+    const destroyReader = (name: string): void => {
+      if (!destroyed.has(name)) {
+        destroyed.add(name);
+        destroy(injectors.get(name)!);
+      }
+    };
     const labels = new Map<object, string>();
     const counters = new Map<string, number>();
 
@@ -1455,6 +1494,11 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         const generated = depthOf.map((at) => records[at + 1]);
         generated.forEach((record) => tracked.add(record));
 
+        if (step.leave !== undefined) {
+          destroyReader(step.leave);
+          observe(`${name} activation subscriptions`, subscriptions());
+        }
+
         if (step.notify) {
           for (const record of reused) {
             record.params.next(record.snapshot.params);
@@ -1501,9 +1545,8 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         if (step.fresh) {
           observe(`${name} reader ${fresh}`, view(fresh));
         }
-      } else if (step.kind === "destroy" && !destroyed.has(step.reader)) {
-        destroyed.add(step.reader);
-        destroy(injectors.get(step.reader)!);
+      } else if (step.kind === "destroy") {
+        destroyReader(step.reader);
       }
 
       observe(`${name} reader A`, view("A"));
@@ -1531,10 +1574,8 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       ),
     );
 
-    for (const [reader, injector] of injectors) {
-      if (!destroyed.has(reader)) {
-        destroy(injector);
-      }
+    for (const reader of injectors.keys()) {
+      destroyReader(reader);
     }
 
     destroy(app.injector);
@@ -1591,6 +1632,7 @@ const commit = (overrides: Partial<CommitDraw> = {}): CommitDraw => ({
   early: false,
   activationRead: false,
   fresh: false,
+  leave: undefined,
   ...overrides,
 });
 const fail = (overrides: Partial<FailDraw> = {}): FailDraw => ({
@@ -1602,6 +1644,7 @@ const fail = (overrides: Partial<FailDraw> = {}): FailDraw => ({
   notify: false,
   activationRead: false,
   fresh: false,
+  leave: undefined,
   ...overrides,
 });
 // Keep the event sequence and declaration identities while varying the values a reader can retain.
@@ -1630,7 +1673,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" (outcome table, seeded handles) and "Active route values"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the hydration design.',
     limits:
-      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Readers may leave before that step. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
+      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
   },
   owns: [
     "_generated/src/hydration.ts#SeedControl.settle",
@@ -1679,6 +1722,8 @@ oracleProperty({
       "quiet reader first read during activation",
       "quiet reader never read before a commit",
       "a reader destroyed while seeded",
+      "a reader destroyed during activation",
+      "a reader released live records during activation",
       "a reader destroyed after the seed settled",
       "committed altLeaf",
       "committed altRoot",
@@ -1907,6 +1952,26 @@ oracleProperty({
           [{ kind: "destroy", reader: "Q" }, { kind: "outcome", event: "reject" }, commit()],
           { start: "during loading", quiet: "never" },
         ),
+      },
+      {
+        name: "the quiet reader leaves during the initial activation",
+        enters: [
+          "a reader destroyed during activation",
+          "pending through publication until commit",
+        ],
+        build: base([commit({ leave: "Q" })], { start: "during loading", quiet: "never" }),
+      },
+      {
+        name: "a routed reader leaves as a different page activates",
+        enters: ["a reader released live records during activation"],
+        build: base([commit({ fresh: true }), commit({ shape: "altRoot", leave: "latest" })], {
+          start: "before initialization",
+        }),
+      },
+      {
+        name: "a reader leaves before reused records emit during a failed activation",
+        enters: ["a reader released live records during activation", "notified during activation"],
+        build: base([commit(), fail({ leave: "A", notify: true }), commit()]),
       },
       {
         name: "readers destroyed before and after the commit",
