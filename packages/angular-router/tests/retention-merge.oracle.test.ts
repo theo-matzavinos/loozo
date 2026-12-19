@@ -85,7 +85,8 @@ const mergeDraw = fc.record({
       array: fc.boolean(),
       kind: fc.nat(mergeKinds.length - 1),
       role: fc.nat(roles.length - 1),
-      values: fc.array(fc.nat(3), { minLength: 1, maxLength: 3 }),
+      // Admit the large fixed regression for replay and shrinking. Ordinary draws stay small.
+      values: fc.array(fc.nat(3), { minLength: 1, maxLength: 200_000, size: "small" }),
     }),
     // A destination without search keys has nothing to add: the handle never merges for one.
     { minLength: 1, maxLength: 6 },
@@ -177,7 +178,9 @@ function mergeModel(plan: MergePlan): MergeExpected {
     stringified: ordered
       .map((name) => plan.keys.find((key) => key.name === name)!)
       .filter((key) => key.role === "addition")
-      .flatMap((key) => key.values.map((value): Stringified => [key.kind, value])),
+      .flatMap((key) =>
+        key.values.map((value): Stringified => [`H.search.${key.name}`, key.kind, value]),
+      ),
   };
 }
 
@@ -185,7 +188,7 @@ function mergeModel(plan: MergePlan): MergeExpected {
 
 interface MergeObservation {
   readonly caller: string;
-  readonly merged: string;
+  readonly merged: string | { threw: "RangeError" };
   readonly stringified: Stringified[];
   /** createUrl of both records together: the second formulation. */
   readonly union: string;
@@ -197,7 +200,7 @@ function mergeDriver(plan: MergePlan, observe: (checkpoint: string, value: unkno
   const log: Stringified[] = [];
   const search = Object.fromEntries(
     plan.keys.map((key) => {
-      const codec = codecOf(key.kind, log);
+      const codec = codecOf(`H.search.${key.name}`, key.kind, log);
 
       return [key.name, key.array ? arrayParam(codec as never) : codec];
     }),
@@ -221,7 +224,19 @@ function mergeDriver(plan: MergePlan, observe: (checkpoint: string, value: unkno
 
   log.length = 0;
 
-  const merged = withSearch(destination, caller, recordOf("addition"));
+  const additions = recordOf("addition");
+  let merged: MergeObservation["merged"];
+
+  try {
+    merged = withSearch(destination, caller, additions);
+  } catch (error) {
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
+
+    merged = { threw: "RangeError" };
+  }
+
   const calls = [...log];
   const union = createUrl(
     destination as never,
@@ -328,7 +343,7 @@ const constructed: ReadonlyArray<{ name: string; enters: string[]; draw: MergeDr
     ),
   },
   {
-    // Declared after a key that sorts before it: its stringifier still runs second.
+    // workspace precedes page in the declaration, yet page is written first.
     name: "additions declared out of code unit order",
     enters: ["additions stringified out of declaration order"],
     draw: mergeHistoryOf(
@@ -341,7 +356,7 @@ const constructed: ReadonlyArray<{ name: string; enters: string[]; draw: MergeDr
     ),
   },
   {
-    name: "no pairs at all, with a fragment",
+    name: "no pairs at all",
     enters: ["no pairs at all"],
     draw: mergeHistoryOf([{ name: "workspace", role: "neither", values: [0] }], true),
   },
@@ -374,10 +389,56 @@ oracleProperty({
     fixedSeeds: [1],
     states,
     measured: [],
+    fixed: [
+      ...constructed.map(({ name, draw }) => ({ name: `original: ${name}`, history: draw })),
+      {
+        name: "one caller array exceeds the function argument limit",
+        history: mergeHistoryOf(
+          [
+            {
+              name: "tags",
+              role: "caller",
+              array: true,
+              values: Array.from({ length: 150_000 }, (_, i) => i % 2),
+            },
+            { name: "workspace", role: "addition", values: [0] },
+          ],
+          false,
+        ),
+      },
+      {
+        name: "distinct text codecs for integer-like keys",
+        history: mergeHistoryOf(
+          [
+            { name: "9", role: "caller", values: [1] },
+            { name: "10", role: "addition", values: [3] },
+          ],
+          false,
+        ),
+      },
+    ],
     constructed: constructed.map(({ name, enters, draw }) => ({
       name,
       enters,
-      build: (): MergeDraw => draw,
+      build: (base: MergeDraw): MergeDraw => {
+        // Keep the roles, ordering and multiplicities that establish the premise.
+        // Vary values and include other generated declarations with compatible roles.
+        const allowed = new Set(draw.keys.map((key) => key.role));
+        const keys = draw.keys.map((key, index) => {
+          const generated = base.keys[index % base.keys.length];
+          const values = key.values.map((_, at) => generated.values[at % generated.values.length]);
+
+          return { ...key, values };
+        });
+
+        for (const key of base.keys) {
+          if (keys.length < 6 && !keys.some((other) => other.name === key.name)) {
+            keys.push(allowed.has(key.role) ? key : { ...key, role: roles.indexOf("neither") });
+          }
+        }
+
+        return { keys, fragment: enters.includes("fragment kept") || base.fragment };
+      },
     })),
   },
   resolve: resolveMerge,
@@ -393,6 +454,10 @@ oracleProperty({
       return violation("merge", "withSearch was not observed", "retention merge");
     }
 
+    if (typeof observed.merged !== "string") {
+      return violation("merge", "withSearch failed to return the merged URL", "retention merge");
+    }
+
     return (
       differs("merge", "retention merge", observed.merged, expected.url) ??
       differs("merge", "retention merge", observed.stringified, expected.stringified) ??
@@ -402,9 +467,33 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: "the merge fails instead of returning a URL",
+      law: "retention merge",
+      history: { fixed: "distinct text codecs for integer-like keys" },
+      corrupt: (trace) =>
+        trace.map((o) => ({
+          ...o,
+          value: { ...(o.value as object), merged: { threw: "RangeError" } },
+        })),
+    },
+    {
+      name: "another text codec writes the same text",
+      law: "retention merge",
+      history: { fixed: "distinct text codecs for integer-like keys" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          const value = o.value as MergeObservation;
+          const changed = value.stringified.map(([, kind, input]) => ["H.search.9", kind, input]);
+
+          return { ...o, value: { ...value, stringified: changed } };
+        }),
+    },
+    {
       name: "additions appended after the URL's pairs",
       law: "retention merge",
-      history: { constructed: "the module example: integer-like keys, an array and a fragment" },
+      history: {
+        fixed: "original: the module example: integer-like keys, an array and a fragment",
+      },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "merge"
@@ -421,7 +510,7 @@ oracleProperty({
     {
       name: "a bare ? when there are no pairs",
       law: "retention merge",
-      history: { constructed: "no pairs at all, with a fragment" },
+      history: { fixed: "original: no pairs at all" },
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "merge"
@@ -438,7 +527,13 @@ oracleProperty({
           const value = o.value as MergeObservation;
 
           return o.checkpoint === "merge"
-            ? { ...o, value: { ...value, stringified: [...value.stringified, ["falsy", ""]] } }
+            ? {
+                ...o,
+                value: {
+                  ...value,
+                  stringified: [...value.stringified, ["H.search.tags", "falsy", ""]],
+                },
+              }
             : o;
         }),
     },

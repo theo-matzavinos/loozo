@@ -41,9 +41,10 @@
  * "the caller's values are neither read nor stringified again"). Results and failures: a link
  * returns the composed tree without navigating; a navigation sends that tree once with exactly
  * the caller's behavior options and returns Angular's own promise; an invalid caller throws
- * before the current URL is read, a thenable parse throws a TypeError after it, and a copy's
- * stringifier failure reaches the caller as createUrl's would, with nothing sent (SPEC §6 and
- * §4). A broken selection loses a workspace or leaks one into an unrelated page; a broken
+ * before the current URL is read (a link given behavior options with a message that names
+ * exactly those, in any order and wording), a thenable parse throws a TypeError after it, and a
+ * copy's stringifier failure reaches the caller as createUrl's would, with nothing sent (SPEC §6
+ * and §4). A broken selection loses a workspace or leaks one into an unrelated page; a broken
  * merge writes a URL Angular reorders or decodes differently; a broken result loses a
  * navigation's state or its promise.
  *
@@ -55,8 +56,9 @@
  * with genuine destinations, Angular's default serializer and a recording router, gives the
  * handle a state of the planned URL on its first read and a URL where every owner is active on
  * any later one, and records reads, the parser's argument, sends, options, the returned promise,
- * every stringifier call and a caller getter's reads. Histories run up to three calls on one
- * handle, so the owners change under it.
+ * every stringifier call and a caller getter's reads. A constructed history keeps the calls
+ * that reach its premise, then runs a generated call with the same handle. Owners can change
+ * between calls.
  *
  * Limits: composition beyond a URL with no open outlet, a branch's tree beyond its query and
  * fragment, and redirects belong to the composition oracle; remembered keys and storage to their
@@ -79,9 +81,9 @@ import {
 } from "./retention-oracle.js";
 
 export const authority =
-  'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key.';
+  'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: a link refused for its behavior options names exactly the rejected option keys, in any wording and order.';
 export const limits =
-  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged.";
+  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. A refused link's message is judged only for the names it holds as whole words, among Angular's camelCase option names a refused link passes and the URL fields besides `to`: `state`, `info` and `to` aren't counted, since a message may use them as words.";
 
 export const keysOfOrders = [
   { name: "workspace", wrap: "scalar", kind: "text" },
@@ -308,6 +310,17 @@ export const constructed: ReadonlyArray<{ name: string; enters: string[]; histor
     ]),
   },
   {
+    name: "an empty fragment where only f is declared",
+    enters: [
+      "refused: undeclared empty fragment on link",
+      "refused: undeclared empty fragment on navigate",
+    ],
+    history: historyOf(keysOfOrders, "O", [
+      { misuse: "undeclared empty fragment", state: { record: "O", raws: orders } },
+      { misuse: "undeclared empty fragment", navigate: true, state: { record: "O", raws: orders } },
+    ]),
+  },
+  {
     name: "forbidden fields given undefined",
     enters: [
       "refused: search undefined on a branch",
@@ -356,6 +369,52 @@ export const constructed: ReadonlyArray<{ name: string; enters: string[]; histor
       { misuse: "link with a behavior option", state: { record: "O", raws: orders } },
       { misuse: "caller stringify throws", navigate: true, state: { record: "O", raws: orders } },
       { misuse: "missing params", navigate: true, state: { record: "O", raws: orders } },
+    ]),
+  },
+  {
+    name: "behavior options refused by name beside URL fields",
+    enters: [
+      "refused: link with a behavior option",
+      "refused: link with several behavior options",
+      "refused: link with behavior options beside URL fields",
+    ],
+    history: historyOf(keysOfOrders, "O", [
+      {
+        misuse: "link with a behavior option",
+        target: "G",
+        search: { workspace: 0 },
+        fragment: "name",
+        options: "replaceUrl",
+        state: { record: "O", raws: orders },
+      },
+      {
+        misuse: "link with a behavior option",
+        target: "close",
+        options: "browserUrl, onSameUrlNavigation and replaceUrl",
+        state: { record: "O", raws: orders },
+      },
+      {
+        navigate: true,
+        options: "browserUrl, onSameUrlNavigation and replaceUrl",
+        state: { record: "O", raws: orders },
+      },
+    ]),
+  },
+  {
+    name: "two behavior options refused in both orders",
+    enters: ["refused: link with a behavior option", "refused: link with several behavior options"],
+    history: historyOf(keysOfOrders, "O", [
+      {
+        misuse: "link with a behavior option",
+        options: "skipLocationChange and replaceUrl",
+        state: { record: "O", raws: orders },
+      },
+      {
+        misuse: "link with a behavior option",
+        options: "replaceUrl and skipLocationChange",
+        state: { record: "O", raws: orders },
+      },
+      { state: { record: "O", raws: orders } },
     ]),
   },
   {
@@ -416,10 +475,11 @@ export function histories(required: readonly string[]) {
     fixedSeeds: [1],
     states: required,
     measured: allStates.filter((state) => !required.includes(state)),
+    fixed: named.map(({ name, history }) => ({ name: `original: ${name}`, history })),
     constructed: named.map(({ name, enters, history }) => ({
       name,
       enters: enters.filter((state) => required.includes(state)),
-      build: (): History => history,
+      build: (base: History): History => ({ ...history, calls: [...history.calls, base.calls[0]] }),
     })),
   };
 }

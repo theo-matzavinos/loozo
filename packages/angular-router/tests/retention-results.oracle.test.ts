@@ -10,8 +10,8 @@
  * needs entered, its check and its calibrations.
  */
 import "@angular/compiler";
-import { differs, oracleProperty, violation } from "@tanstack/oracles";
-import { driver, model, resolve } from "./retention-oracle.js";
+import { differs, oracleProperty, violation, type Observation } from "@tanstack/oracles";
+import { driver, model, optionNames, resolve } from "./retention-oracle.js";
 import {
   authority,
   comparable,
@@ -38,7 +38,11 @@ const resultStates = [
   "refused: close with values",
   "refused: search undefined on a branch",
   "refused: fragment undefined without fragments",
+  "refused: undeclared empty fragment on link",
+  "refused: undeclared empty fragment on navigate",
   "refused: link with a behavior option",
+  "refused: link with several behavior options",
+  "refused: link with behavior options beside URL fields",
   "refused: caller stringify throws",
   "refused: missing params",
   "refused: close of a primary destination",
@@ -56,7 +60,7 @@ oracleProperty({
   id: "retention results",
   law: {
     statement:
-      "For every call, a link that succeeds returns the composed tree (for a URL with no open outlet: the destination's URL, or for a close the URL unchanged; a branch keeps the current query and fragment on the anchor's path and drops them off it) and sends nothing; a navigation that succeeds sends that tree once with exactly the caller's behavior options, their values identical, and returns the very promise Angular's navigateByUrl returned; an invalid caller record, selector, close or URL value throws a TypeError, or a caller stringifier's own throw, before the current URL is read; a copied key whose parse returns a thenable throws a TypeError, and a copy's stringifier throws its own value, a TypeError for nonstring output or a URIError for ill-formed text, after one read; a failed call sends nothing and leaves no rejection unhandled.",
+      "For every call, a link that succeeds returns the composed tree (for a URL with no open outlet: the destination's URL, or for a close the URL unchanged; a branch keeps the current query and fragment on the anchor's path and drops them off it) and sends nothing; a navigation that succeeds sends that tree once with exactly the caller's behavior options, their values identical, and returns the very promise Angular's navigateByUrl returned; an invalid caller record, selector, close or URL value throws a TypeError, or a caller stringifier's own throw, before the current URL is read, and a link's TypeError for behavior options names exactly the record's keys besides to, params, search, fragment and close, in any order and wording; a copied key whose parse returns a thenable throws a TypeError, and a copy's stringifier throws its own value, a TypeError for nonstring output or a URIError for ill-formed text, after one read; a failed call sends nothing and leaves no rejection unhandled.",
     authority,
     limits,
   },
@@ -88,7 +92,7 @@ oracleProperty({
       }
 
       if ("throws" in owed) {
-        return differs(
+        const failed = differs(
           at,
           "retention results",
           {
@@ -99,6 +103,13 @@ oracleProperty({
           },
           { outcome: { error: owed.throws }, reads: owed.afterRead ? 1 : 0, parsed: [], sent: [] },
         );
+
+        if (failed || owed.rejected === undefined) {
+          return failed;
+        }
+
+        // The names as a set: whole words, so no separator, order or wording is assumed.
+        return differs(at, "retention results", observed.named, owed.rejected);
       }
 
       if (!("returned" in observed.outcome)) {
@@ -138,17 +149,17 @@ oracleProperty({
           at,
           "retention results",
           { options: sent.options, identical: sent.identical, promise: observed.promise },
-          {
-            options: { none: [], replaceUrl: ["replaceUrl"], "state and info": ["info", "state"] }[
-              call.options
-            ],
-            identical: true,
-            promise: true,
-          },
+          { options: optionNames[call.options], identical: true, promise: true },
         )
       );
     }),
   calibrations: [
+    namedCalibration("no rejected option named", 1, () => []),
+    namedCalibration("one of several rejected options named", 1, (names) => names.slice(1)),
+    namedCalibration("an option the caller didn't pass named", 0, () => ["skipLocationChange"]),
+    namedCalibration("a URL field named beside the rejected option", 0, (names) =>
+      [...names, "search"].sort(),
+    ),
     {
       name: "a wrapped promise",
       law: "retention results",
@@ -251,3 +262,27 @@ oracleProperty({
     },
   ],
 });
+
+/**
+ * A calibration on "behavior options refused by name beside URL fields": call 0 refuses
+ * replaceUrl beside params, search and a fragment, call 1 three options on a close.
+ */
+function namedCalibration(
+  name: string,
+  call: number,
+  rename: (names: readonly string[]) => readonly string[],
+) {
+  return {
+    name,
+    law: "retention results",
+    history: { constructed: "behavior options refused by name beside URL fields" },
+    corrupt: (trace: ReadonlyArray<Observation>): Observation[] =>
+      trace.map((o) => {
+        const value = o.value as { named?: readonly string[] | null };
+
+        return o.checkpoint === `call ${call}` && value.named
+          ? { ...o, value: { ...value, named: rename(value.named) } }
+          : o;
+      }),
+  };
+}

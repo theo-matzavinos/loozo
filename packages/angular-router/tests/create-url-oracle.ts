@@ -266,7 +266,7 @@ export interface Plan {
   readonly parent: DeclPlan | undefined;
   readonly child: DeclPlan;
   readonly values: Values;
-  /** The actual options when read back supplies a prototype-free record or a misuse replaces it. */
+  /** The actual options when read back varies the record shape or a misuse replaces it. */
   readonly passed?: { readonly value: unknown };
   readonly target: Target;
   /** The destination's generated id. */
@@ -1435,6 +1435,12 @@ function placeMisuse(history: MisuseHistory): Plan & { at: readonly string[]; fo
           values: { ...plan.values, fragment: undefined },
           at: ["undefined fragment without declarations"],
         };
+      }
+
+      if (history.variant === 2) {
+        const plan = resolve({ ...counted, child: { ...counted.child, fragments: ["top"] } });
+
+        return { ...plan, values: { ...plan.values, fragment: "" }, at: [] };
       }
 
       const plan = resolve(counted);

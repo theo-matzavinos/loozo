@@ -97,6 +97,7 @@ export const misuses = [
   "search on a branch",
   "fragment on a branch",
   "undeclared fragment",
+  "undeclared empty fragment",
   "unknown option",
   // A forbidden option is forbidden even when it's undefined (SPEC §5 "Input typing").
   "params undefined without path params",
@@ -390,6 +391,12 @@ function misused(
       return isBranch ? { ...values, fragment: "top" } : values;
     case "undeclared fragment":
       return isBranch ? values : { ...values, fragment: "undeclared" };
+    case "undeclared empty fragment":
+      if (isBranch || chain.at(-1)!.fragments.includes("")) {
+        return values;
+      }
+
+      return { ...values, fragment: "" };
     case "unknown option":
       return { ...values, unknown: true };
     case "params undefined without path params":
@@ -443,6 +450,12 @@ export function isMisused(plan: Plan): boolean {
       return plan.branch !== undefined;
     case "undeclared fragment":
       return plan.branch === undefined;
+    case "undeclared empty fragment":
+      return (
+        plan.branch === undefined &&
+        plan.values.fragment === "" &&
+        !plan.chain.at(-1)!.fragments.includes("")
+      );
     case "unknown option":
       return true;
     case "none":
@@ -908,6 +921,14 @@ export function reachedStates(plan: Plan, table: Table | undefined): string[] {
   }
 
   if (isMisused(plan)) {
+    if (
+      plan.values.fragment === "" &&
+      plan.chain.at(-1)!.fragments.length > 0 &&
+      !plan.chain.at(-1)!.fragments.includes("")
+    ) {
+      return ["misuse rejected", "undeclared empty fragment"];
+    }
+
     // Each undefined forbidden option is a state of its own, named as its misuse.
     if (undefinedOptions.has(plan.misuse)) {
       return ["misuse rejected", plan.misuse];

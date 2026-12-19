@@ -75,6 +75,26 @@ oracleProperty({
     }),
   calibrations: [
     {
+      name: "the caller's text codec writes the retained key instead",
+      law: "retention serialization",
+      history: { constructed: "caller and copied keys interleave in code unit order" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "call 0") {
+            return o;
+          }
+
+          const value = o.value as { stringified: [string, string, unknown][] };
+          const changed = value.stringified.map(([source, kind, input]) => [
+            source === "O.search.10" ? "O.search.9" : source,
+            kind,
+            input,
+          ]);
+
+          return { ...o, value: { ...value, stringified: changed } };
+        }),
+    },
+    {
       name: "copies appended after the caller's pairs",
       law: "retention serialization",
       history: { constructed: "caller and copied keys interleave in code unit order" },
@@ -123,7 +143,10 @@ oracleProperty({
           return o.checkpoint === "call 0" && value.stringified
             ? {
                 ...o,
-                value: { ...value, stringified: [...value.stringified, ["hazard", "7"]] },
+                value: {
+                  ...value,
+                  stringified: [...value.stringified, ["G.params.id", "hazard", "7"]],
+                },
               }
             : o;
         }),

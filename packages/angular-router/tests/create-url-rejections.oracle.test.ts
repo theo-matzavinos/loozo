@@ -147,6 +147,14 @@ function rejectionStates(plan: MisusePlan): string[] {
 
   const { params, search } = plan.values;
 
+  if (
+    plan.values.fragment === "" &&
+    plan.child.fragments.length > 0 &&
+    !plan.child.fragments.includes("")
+  ) {
+    states.push("undeclared empty fragment");
+  }
+
   if (plan.misuse === "missing record" && plan.passed && params === undefined) {
     if (plan.passed.value === undefined) {
       states.push(missingOptions[0]);
@@ -210,6 +218,7 @@ const variantStates = [
   ...recordCases.map(({ name }) => name),
   "callable params with every path value",
   ...forbiddenUndefined,
+  "undeclared empty fragment",
 ];
 
 oracleProperty({
@@ -283,6 +292,16 @@ oracleProperty({
           ...h,
           misuse: "search in an outlet",
           variant: 1,
+        }),
+      },
+      {
+        name: "an empty fragment where only top is declared",
+        enters: ["undeclared fragment", "undeclared empty fragment"],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: "undeclared fragment",
+          variant: 2,
+          site: 1,
         }),
       },
       // Each wrong fragment and each thrown kind, so none depends on a draw.

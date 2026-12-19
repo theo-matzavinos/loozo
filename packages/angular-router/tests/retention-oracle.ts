@@ -1,5 +1,5 @@
-// The retention oracle's grammar, model and driver, shared by its three laws in
-// `retention.oracle.test.ts`. A test-free module: importing it registers nothing.
+// Shared grammar, model and driver for retention selection, serialization and results.
+// The merge oracle also uses the codec fixtures. Importing this module registers no tests.
 //
 // The model reads only the plan: the declarations it names, the current URL's raw values and
 // owners it plans, and the caller's record. It never calls a router function, Angular's URL
@@ -88,9 +88,9 @@ export function stringified(
 export const thrown = { reason: "stringify failed" };
 
 /** A stringifier call: its codec and the value it was given. */
-export type Stringified = [Kind, unknown];
+export type Stringified = [codec: string, kind: Kind, value: unknown];
 
-export function codecOf(kind: Kind, log: Stringified[]): ParamCodec<unknown> {
+export function codecOf(source: string, kind: Kind, log: Stringified[]): ParamCodec<unknown> {
   return {
     parse(raw) {
       const result = parsed(kind, raw);
@@ -108,7 +108,7 @@ export function codecOf(kind: Kind, log: Stringified[]): ParamCodec<unknown> {
       return result.value;
     },
     stringify(value) {
-      log.push([kind, value]);
+      log.push([source, kind, value]);
 
       const result = stringified(kind, value);
 
@@ -191,7 +191,7 @@ const fallbacks: Readonly<Record<Kind, unknown>> = {
 };
 
 function codecFor(key: Key, log: Stringified[]): ParamCodec<unknown> {
-  const codec = codecOf(key.kind, log);
+  const codec = codecOf(`${key.owner}.search.${key.name}`, key.kind, log);
 
   switch (key.wrap) {
     case "scalar":
@@ -228,7 +228,6 @@ let built = 0;
 function declare(plan: Plan, log: Stringified[]): Record<Name, object> {
   const search = (keys: readonly Key[]) =>
     Object.fromEntries(keys.map((key) => [key.name, codecFor(key, log)]));
-  const id = codecOf("hazard", log);
   const suffix = `retention-${(built += 1)}`;
   const O = defineDestination(
     "o",
@@ -242,7 +241,11 @@ function declare(plan: Plan, log: Stringified[]): Record<Name, object> {
   );
   const G = defineDestination(
     "g/$id",
-    { parent: C, params: { id }, fragments: ["f", "top"] } as never,
+    {
+      parent: C,
+      params: { id: codecOf("G.params.id", "hazard", log) },
+      fragments: ["f", "top"],
+    } as never,
     `G-${suffix}`,
   );
   const U = defineDestination("u", { search: search([plan.same]) } as never, `U-${suffix}`);
@@ -250,7 +253,7 @@ function declare(plan: Plan, log: Stringified[]): Record<Name, object> {
   const X = defineDestination("x", { fragments: ["f"] } as never, `X-${suffix}`);
   const P = defineDestination(
     "item/$id",
-    { parent: O, outlet: "panel", params: { id } } as never,
+    { parent: O, outlet: "panel", params: { id: codecOf("P.params.id", "hazard", log) } } as never,
     `P-${suffix}`,
   );
 
@@ -284,6 +287,20 @@ const hazards = new Set(["later", "explode", "count", "lone"]);
 
 export const ids = ["7", "a b", "é"];
 
+/**
+ * A call's behavior options, as the record passes them, keys in this order. The reversed pair
+ * passes the same two keys in the other order.
+ */
+export const optionKinds = [
+  "none",
+  "replaceUrl",
+  "state and info",
+  "skipLocationChange and replaceUrl",
+  "replaceUrl and skipLocationChange",
+  "browserUrl, onSameUrlNavigation and replaceUrl",
+] as const;
+export type OptionKind = (typeof optionKinds)[number];
+
 export const misuses = [
   "none",
   "unknown search key",
@@ -303,6 +320,7 @@ export const misuses = [
   "close not true",
   "to a route",
   "unknown string selector",
+  "undeclared empty fragment",
 ] as const;
 export type Misuse = (typeof misuses)[number];
 
@@ -318,8 +336,8 @@ const callFields = {
   /** omitted, undefined, a declared name */
   fragment: fc.nat(2),
   getter: fc.boolean(),
-  /** none, replaceUrl, state and info */
-  options: fc.nat(2),
+  /** One of `optionKinds`. */
+  options: fc.nat(optionKinds.length - 1),
   misuse: fc.oneof(
     { arbitrary: fc.constant(0), weight: 5 },
     { arbitrary: fc.nat(misuses.length - 1), weight: 1 },
@@ -346,7 +364,7 @@ export const historyDraw = fc.record({
   handle: fc.nat(handles.length - 1),
   calls: fc.array(fc.record({ call: fc.record(callFields), state: fc.record(stateFields) }), {
     minLength: 1,
-    maxLength: 3,
+    maxLength: 4,
   }),
 });
 
@@ -408,7 +426,7 @@ export interface Call {
   readonly getter: string | null;
   /** A declared name, an own undefined, or null when the record has none. */
   readonly fragment: string | null | undefined;
-  readonly options: "none" | "replaceUrl" | "state and info";
+  readonly options: OptionKind;
   readonly misuse: Misuse;
   readonly state: State;
 }
@@ -526,6 +544,9 @@ function resolveCall(plan: Omit<Plan, "calls">, draw: CallDraw, stateDraw: State
     case "search undefined on a branch":
       target = { kind: "to", to: "P" };
       break;
+    case "undeclared empty fragment":
+      target = { kind: "to", to: "O" };
+      break;
     case "fragment undefined without fragments":
       target = { kind: "to", to: "U" };
       break;
@@ -617,6 +638,9 @@ function resolveCall(plan: Omit<Plan, "calls">, draw: CallDraw, stateDraw: State
     case "caller stringify throws":
       params = { id: "explode" };
       break;
+    case "undeclared empty fragment":
+      fragment = "";
+      break;
     case "missing params":
       params = "omitted";
       break;
@@ -637,16 +661,7 @@ function resolveCall(plan: Omit<Plan, "calls">, draw: CallDraw, stateDraw: State
       break;
   }
 
-  const options =
-    misuse === "link with a behavior option"
-      ? "replaceUrl"
-      : misuse === "to a route" ||
-          misuse === "close not true" ||
-          misuse === "unknown string selector"
-        ? "none"
-        : method === "navigate"
-          ? (["none", "replaceUrl", "state and info"] as const)[draw.options]
-          : "none";
+  const options = optionsFor(misuse, method, optionKinds[draw.options]);
   const call: Call = {
     method,
     target,
@@ -661,6 +676,34 @@ function resolveCall(plan: Omit<Plan, "calls">, draw: CallDraw, stateDraw: State
 
   // A thenable that nothing needs to parse may or may not be parsed: keep it off such keys.
   return { ...call, state: withoutIdleThenable({ ...plan, calls: [] }, call) };
+}
+
+/**
+ * A link refused for its behavior options takes a kind whose names are all `nameable`, or
+ * replaceUrl; `state` and `info` stay navigate's. Other refusals and links pass none.
+ */
+function optionsFor(misuse: Misuse, method: Call["method"], drawn: OptionKind): OptionKind {
+  if (misuse === "link with a behavior option") {
+    const names = optionNames[drawn];
+    const isRefusable = names.length > 0 && names.every((name) => nameable.includes(name));
+
+    if (isRefusable) {
+      return drawn;
+    }
+
+    return "replaceUrl";
+  }
+
+  if (
+    misuse === "to a route" ||
+    misuse === "close not true" ||
+    misuse === "unknown string selector" ||
+    method === "link"
+  ) {
+    return "none";
+  }
+
+  return drawn;
 }
 
 function withoutIdleThenable(plan: Plan, call: Call): State {
@@ -732,11 +775,46 @@ export interface Tree {
   readonly fragment: string | null;
 }
 
+/** Each kind's option names, sorted: the record's keys besides `to` and the URL fields. */
+export const optionNames: Readonly<Record<OptionKind, readonly string[]>> = {
+  none: [],
+  replaceUrl: ["replaceUrl"],
+  "state and info": ["info", "state"],
+  "skipLocationChange and replaceUrl": ["replaceUrl", "skipLocationChange"],
+  "replaceUrl and skipLocationChange": ["replaceUrl", "skipLocationChange"],
+  "browserUrl, onSameUrlNavigation and replaceUrl": [
+    "browserUrl",
+    "onSameUrlNavigation",
+    "replaceUrl",
+  ],
+};
+
+/**
+ * The names a link's refusal may name: the option names a refused link passes, and the URL
+ * fields besides `to`, which it must not name. `state`, `info` and `to` are ordinary words a
+ * message may use, so they aren't counted.
+ */
+export const nameable: readonly string[] = [
+  "browserUrl",
+  "onSameUrlNavigation",
+  "replaceUrl",
+  "skipLocationChange",
+  "params",
+  "search",
+  "fragment",
+  "close",
+];
+
 export type Expected =
   | {
       readonly throws: "TypeError" | "URIError" | "thrown";
       /** Whether the current URL was read before the failure. */
       readonly afterRead: boolean;
+      /**
+       * For a link refused for its behavior options: the names its message must name, sorted,
+       * in any order and wording.
+       */
+      readonly rejected?: readonly string[];
     }
   | {
       readonly kind: "primary" | "branch" | "close";
@@ -824,8 +902,8 @@ function isWellFormed(text: string): boolean {
 }
 
 export function sortStringified(log: readonly Stringified[]): Stringified[] {
-  const label = ([kind, value]: Stringified) =>
-    `${kind}\u0000${typeof value}\u0000${String(value)}`;
+  const label = ([source, kind, value]: Stringified) =>
+    `${source}\u0000${kind}\u0000${typeof value}\u0000${String(value)}`;
 
   return [...log].sort((a, b) => (label(a) < label(b) ? -1 : label(a) > label(b) ? 1 : 0));
 }
@@ -843,6 +921,8 @@ function refusal(plan: Plan, call: Call): Expected | null {
       return null;
     case "caller stringify throws":
       return { throws: "thrown", afterRead: false };
+    case "link with a behavior option":
+      return { throws: "TypeError", afterRead: false, rejected: optionNames[call.options] };
     default:
       return { throws: "TypeError", afterRead: false };
   }
@@ -878,7 +958,7 @@ export function expectCall(plan: Plan, call: Call): Expected {
   }
 
   const id = typeof call.params === "object" ? call.params.id : null;
-  const log: Stringified[] = id === null ? [] : [["hazard", id]];
+  const log: Stringified[] = id === null ? [] : [[`${name}.params.id`, "hazard", id]];
 
   if (name === "P") {
     // SPEC §5: the branch below its anchor, with no query; §6: it keeps the current query and
@@ -915,7 +995,7 @@ export function expectCall(plan: Plan, call: Call): Expected {
       const values = codec.wrap === "array" ? (entry.value as unknown[]) : [entry.value];
 
       for (const value of values) {
-        log.push([codec.kind, value]);
+        log.push([`${codec.owner}.search.${key}`, codec.kind, value]);
       }
 
       if (values.length > 0) {
@@ -953,7 +1033,7 @@ export function expectCall(plan: Plan, call: Call): Expected {
     const texts: string[] = [];
 
     for (const element of values) {
-      log.push([codec.kind, element]);
+      log.push([`${codec.owner}.search.${key}`, codec.kind, element]);
 
       const result = stringified(codec.kind, element);
 
@@ -1076,6 +1156,8 @@ export function queryOf(url: string): [string, string[]][] {
 export interface CallObservation {
   /** A link's tree, or what it returned instead of one. */
   readonly outcome: { returned: Tree | { notATree: string } | null } | { error: string };
+  /** The `nameable` names a thrown error's message holds as whole words, sorted; else null. */
+  readonly named: readonly string[] | null;
   readonly reads: number;
   readonly parsed: readonly string[];
   readonly sent: ReadonlyArray<{
@@ -1099,7 +1181,32 @@ function optionsOf(kind: Call["options"]): Record<string, unknown> {
       return { replaceUrl: true };
     case "state and info":
       return { state: { from: "retention" }, info: { tag: "info" } };
+    case "skipLocationChange and replaceUrl":
+      return { skipLocationChange: true, replaceUrl: true };
+    case "replaceUrl and skipLocationChange":
+      return { replaceUrl: true, skipLocationChange: true };
+    case "browserUrl, onSameUrlNavigation and replaceUrl":
+      return { browserUrl: "/elsewhere", onSameUrlNavigation: "reload", replaceUrl: true };
   }
+}
+
+/** The `nameable` names `error`'s message holds, each bounded by no identifier character. */
+function namedIn(error: unknown): string[] | null {
+  if (!(error instanceof Error) || typeof error.message !== "string") {
+    return null;
+  }
+
+  const found: string[] = [];
+
+  for (const name of nameable) {
+    const whole = new RegExp(`(?<![\\w$])${name}(?![\\w$])`, "u");
+
+    if (whole.test(error.message)) {
+      found.push(name);
+    }
+  }
+
+  return found.sort();
 }
 
 /** The record a call passes, and what a check needs to judge it. */
@@ -1288,6 +1395,7 @@ export function driver(
 
     const argument = argumentOf(call, destinations, route);
     let outcome: CallObservation["outcome"];
+    let named: string[] | null = null;
     let returned: unknown;
 
     try {
@@ -1296,10 +1404,12 @@ export function driver(
       outcome = { returned: call.method === "link" ? treeOrKind(returned) : null };
     } catch (error) {
       outcome = { error: classify(error) };
+      named = namedIn(error);
     }
 
     const observation = {
       outcome,
+      named,
       reads,
       parsed: [...parsedUrls],
       sent: sent.map(({ tree, options }) =>
@@ -1324,7 +1434,11 @@ export function driver(
         call.method === "navigate" && "returned" in outcome
           ? sent.length === 1 && returned === sent[0].promise
           : null,
-      stringified: sortStringified(log).map(([kind, value]): Stringified => [kind, dataOf(value)]),
+      stringified: sortStringified(log).map(([source, kind, value]): Stringified => [
+        source,
+        kind,
+        dataOf(value),
+      ]),
       getter: call.getter === null ? null : { ...argument.getter },
     };
 
@@ -1380,10 +1494,33 @@ export function reachOf(plan: Plan, expected: readonly Expected[]): string[] {
     const result = expected[index];
     const name = selected(plan, call.target);
 
-    if (call.misuse !== "none") {
+    if (
+      name !== null &&
+      call.fragment === "" &&
+      fragments(name).length > 0 &&
+      !fragments(name).includes("")
+    ) {
+      states.add(`refused: undeclared empty fragment on ${call.method}`);
+    } else if (call.misuse !== "none") {
       states.add(`refused: ${call.misuse}`);
     } else if (name === null) {
       states.add("refused: unknown selector");
+    }
+
+    if ("rejected" in result && result.rejected !== undefined) {
+      const hasUrlFields =
+        call.target.kind === "close" ||
+        typeof call.params === "object" ||
+        typeof call.search === "object" ||
+        typeof call.fragment === "string";
+
+      if (result.rejected.length > 1) {
+        states.add("refused: link with several behavior options");
+      }
+
+      if (hasUrlFields) {
+        states.add("refused: link with behavior options beside URL fields");
+      }
     }
 
     if ("throws" in result) {
@@ -1592,7 +1729,7 @@ export interface CallSpec {
   readonly search?: "omitted" | "undefined" | Readonly<Record<string, number | "undefined">>;
   readonly fragment?: "omitted" | "undefined" | "name";
   readonly getter?: boolean;
-  readonly options?: "none" | "replaceUrl" | "state and info";
+  readonly options?: OptionKind;
   readonly misuse?: Misuse;
   readonly id?: string;
   readonly state: StateSpec;
@@ -1663,7 +1800,7 @@ export function historyOf(
           values,
           fragment: index(["omitted", "undefined", "name"], spec.fragment ?? "omitted"),
           getter: spec.getter ?? false,
-          options: index(["none", "replaceUrl", "state and info"], spec.options ?? "none"),
+          options: index(optionKinds, spec.options ?? "none"),
           misuse: index(misuses, spec.misuse ?? "none"),
           id: index(ids, spec.id ?? "7"),
         },

@@ -27,7 +27,8 @@
  * readers return. The values go in as plain records or as records with no prototype, both own
  * records, with a declared search record and fragment given, left out or an own `undefined`.
  * Constructed histories add the application codec at each position, reserved text, every target
- * and outlet placement, and an own undefined search record and fragment.
+ * and outlet placement, and an own undefined search record and fragment. One values record
+ * offers defaults on a direct read of missing options. Only the URL is judged, never the reads.
  *
  * Limits: the exact text, which `create-url-spelling` judges. Codec aliases `createUrl` never
  * writes (`numberParam` reading `0x32`), the codecs' own promise. Search keys `""` and
@@ -191,6 +192,17 @@ function reachedStates(plan: Plan): string[] {
     states.push("prototype-free records");
   }
 
+  if (
+    passed &&
+    typeof passed === "object" &&
+    !("search" in passed) &&
+    !("fragment" in passed) &&
+    Reflect.get(passed, "search") !== undefined &&
+    Reflect.get(passed, "fragment") !== undefined
+  ) {
+    states.push("omitted options with readable defaults");
+  }
+
   for (const option of ["search", "fragment"] as const) {
     if (Object.hasOwn(plan.values, option) && plan.values[option] === undefined) {
       states.push(`own undefined ${option}`);
@@ -204,7 +216,7 @@ function reachedStates(plan: Plan): string[] {
 // declared search record or fragment may be left out or passed as an own undefined.
 const readBackDraw = fc.record({
   ...historyFields,
-  records: fc.constantFrom("plain", "prototype-free"),
+  records: fc.constantFrom("plain", "prototype-free", "defaults"),
   slots: slotsDraw,
 });
 
@@ -215,9 +227,24 @@ function withoutPrototype(record: object): object {
   return Object.assign(Object.create(null) as object, record);
 }
 
-/** The plan, its values passed as prototype-free records when the history asks for them. */
+/** Readable defaults don't add entries to the options record. */
 function resolveReadBack(history: ReadBackHistory): Plan {
-  const plan = withSlots(resolve(history), history.slots);
+  const source = resolve(history);
+  const plan = withSlots(source, history.slots);
+
+  if (history.records === "defaults") {
+    const value = new Proxy(plan.values, {
+      get(record, key, receiver): unknown {
+        if ((key === "search" || key === "fragment") && !Reflect.has(record, key)) {
+          return source.values[key];
+        }
+
+        return Reflect.get(record, key, receiver);
+      },
+    });
+
+    return { ...plan, passed: { value } };
+  }
 
   if (history.records === "plain") {
     return plan;
@@ -255,6 +282,7 @@ const readBackStates = [
   "prototype-free records",
   "own undefined search",
   "own undefined fragment",
+  "omitted options with readable defaults",
 ] as const;
 
 const readBackConstructed = [
@@ -385,6 +413,22 @@ const readBackConstructed = [
       slots: givenSlots,
       outlet: false,
       parent: { ...plainDecl, search: [searchEntry("b", "plain", "present", [m("1")])] },
+    }),
+  },
+  {
+    name: "the caller omitted both options despite readable defaults",
+    enters: ["omitted options with readable defaults"],
+    build: (h: ReadBackHistory): ReadBackHistory => ({
+      ...h,
+      records: "defaults",
+      slots: { search: "omitted", fragment: "omitted" },
+      outlet: false,
+      child: {
+        ...h.child,
+        search: [searchEntry("q", "plain", "present", [m("x")])],
+        fragments: ["f"],
+        fragment: 0,
+      },
     }),
   },
   {

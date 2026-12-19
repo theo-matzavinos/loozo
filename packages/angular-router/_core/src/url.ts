@@ -192,7 +192,10 @@ export function withSearch(
     const group = groups.get(key);
 
     if (group) {
-      query.push(...group);
+      for (const part of group) {
+        query.push(part);
+      }
+
       continue;
     }
 
@@ -204,7 +207,13 @@ export function withSearch(
     }
   }
 
-  return `${query.length > 0 ? `${path}?${query.join("&")}` : path}${fragment}` as `/${string}`;
+  let result = path;
+
+  if (query.length > 0) {
+    result = `${result}?${query.join("&")}`;
+  }
+
+  return `${result}${fragment}` as `/${string}`;
 }
 
 /**
@@ -256,24 +265,34 @@ export function serializeUrl(
       throw new TypeError("Route has no search declarations");
     }
   } else {
-    // A declared search option given `undefined` is omitted.
-    const values = has(options, "search") ? options.search : undefined;
+    let given: unknown;
 
-    if (values !== undefined) {
-      search = ownRecord(values, "Search values");
+    if (has(options, "search")) {
+      given = options.search;
+    }
+
+    // A declared search option given `undefined` is omitted.
+    if (given !== undefined) {
+      search = ownRecord(given, "Search values");
     }
 
     checkKeys(search, new Set(searchKeys), "search values");
   }
 
-  const fragment = has(options, "fragment") ? options.fragment : undefined;
+  const isFragmentGiven = has(options, "fragment");
+  let fragment: unknown;
+
+  if (isFragmentGiven) {
+    fragment = options.fragment;
+  }
 
   // A declared fragment option given `undefined` is omitted; without declarations it's forbidden.
-  if (
-    fragment === undefined
-      ? has(options, "fragment") && metadata.fragments.length === 0
-      : typeof fragment !== "string" || !metadata.fragments.includes(fragment)
-  ) {
+  const isOmitted = fragment === undefined;
+  const isForbiddenSlot = isOmitted && isFragmentGiven && metadata.fragments.length === 0;
+  const isUndeclared =
+    !isOmitted && (typeof fragment !== "string" || !metadata.fragments.includes(fragment));
+
+  if (isForbiddenSlot || isUndeclared) {
     throw new TypeError("Fragment must belong to this declaration");
   }
 

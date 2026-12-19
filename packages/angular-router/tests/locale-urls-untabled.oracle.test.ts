@@ -74,6 +74,15 @@ const constructed = [
       }),
   },
   {
+    name: "an empty fragment where only top is declared",
+    enters: ["misuse rejected", "undeclared empty fragment"],
+    build: (h: History): History =>
+      history(h, {
+        child: { ...h.child, outlet: false, fragments: ["top"] },
+        misuse: "undeclared empty fragment",
+      }),
+  },
+  {
     name: "a route without fragments given fragment: undefined",
     enters: ["misuse rejected", "fragment undefined without fragments"],
     build: (h: History): History =>
@@ -193,6 +202,22 @@ const constructed = [
       }),
   },
   {
+    // An inherited search key makes the same call valid on the anchor, isolating the outlet check.
+    name: "an own undefined search in an outlet below an anchor with search",
+    enters: ["misuse rejected", "search undefined on a branch"],
+    build: (h: History): History =>
+      history(h, {
+        ancestors: [
+          decl({
+            segments: [word("products")],
+            search: [{ key: "q", codec: "app", array: false, presence: "omitted", values: [] }],
+          }),
+        ],
+        child: { ...h.child, outlet: true },
+        misuse: "search undefined on a branch",
+      }),
+  },
+  {
     name: "a branch given search: undefined",
     enters: ["misuse rejected", "search undefined on a branch"],
     build: (h: History): History =>
@@ -277,6 +302,7 @@ oracleProperty({
       "search undefined on a branch",
       "fragment undefined on a branch",
       "fragment undefined without fragments",
+      "undeclared empty fragment",
       "own undefined search",
       "own undefined fragment",
       "codec throws",
