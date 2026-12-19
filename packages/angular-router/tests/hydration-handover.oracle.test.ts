@@ -21,7 +21,8 @@
  * seeded handle above it, so that an identity a page holds never changes what it stands for.
  *
  * A navigation may start before the initializer, during a table load or after publication.
- * When the start crosses publication, step one finishes that same navigation.
+ * When a navigation crosses publication, either reader can be destroyed before its outcome.
+ * The first navigation step finishes that same navigation.
  *
  * Three parts decide. The seed's outcome: a redirect or a superseding navigation keeps it, the
  * first success it sees hands it over to that success's navigation, even when another
@@ -369,11 +370,12 @@ function resolve(history: History): Plan {
   });
   const levels = history.levels.map(asLevel);
   const url = spellUrl(chainSegments(levels, 0), history.query, undefined);
-  // A start can cross publication only on a seeded route. A single level has no load.
+  // A reader can leave while the navigation is pending. A skip cannot finish a started
+  // navigation, and a single level has no table load.
   let start = history.start;
-  const first = steps[0];
-  const skipped = first.kind === "outcome" && first.event === "skip";
-  if (!history.provider || first.kind === "destroy" || skipped) {
+  const first = steps.find((step) => step.kind !== "destroy");
+  const skipped = first?.kind === "outcome" && first.event === "skip";
+  if (!history.provider || !first || skipped) {
     start = "after publication";
   } else if (start === "during loading" && count < 2) {
     start = "before initialization";
@@ -907,11 +909,18 @@ function model(plan: Plan): Expected {
     observations.push(["initial seed", seedView()]);
     observations.push(["initial subscriptions", subscriptions()]);
     reached.add(`started ${plan.start}`);
-    const first = plan.steps[0];
-    if (first.kind === "outcome") {
-      reached.add(`pending through publication until ${first.event}`);
-    } else {
-      reached.add(`pending through publication until ${first.kind}`);
+    for (const step of plan.steps) {
+      if (step.kind === "destroy") {
+        reached.add("a reader destroyed while the initial navigation is pending");
+        continue;
+      }
+
+      if (step.kind === "outcome") {
+        reached.add(`pending through publication until ${step.event}`);
+      } else {
+        reached.add(`pending through publication until ${step.kind}`);
+      }
+      break;
     }
   }
 
@@ -1165,8 +1174,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   };
 
   const router = controlledRouter();
-  const first = plan.steps[0];
+  const firstNavigation = plan.steps.findIndex((step) => step.kind !== "destroy");
   const startFirst = () => {
+    const first = plan.steps[firstNavigation];
     let url = plan.url;
     if (first.kind === "commit" || first.kind === "fail") {
       url = first.target.url;
@@ -1367,7 +1377,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     }
 
     for (const [index, step] of plan.steps.entries()) {
-      const alreadyStarted = index === 0 && plan.start !== "after publication";
+      const alreadyStarted = index === firstNavigation && plan.start !== "after publication";
       const name = `step ${index + 1}`;
 
       if (step.kind === "outcome") {
@@ -1620,7 +1630,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" (outcome table, seeded handles) and "Active route values"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the hydration design.',
     limits:
-      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
+      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Readers may leave before that step. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
   },
   owns: [
     "_generated/src/hydration.ts#SeedControl.settle",
@@ -1637,6 +1647,7 @@ oracleProperty({
     states: [
       "started before initialization",
       "started during loading",
+      "a reader destroyed while the initial navigation is pending",
       "pending through publication until commit",
       "pending through publication until fail",
       "pending through publication until reject",
@@ -1871,6 +1882,31 @@ oracleProperty({
           "a retry committed after a failed activation",
         ],
         build: base([fail({ activationRead: true, fresh: true }), commit()]),
+      },
+      {
+        name: "a reader leaves before the initial navigation commits",
+        enters: [
+          "started before initialization",
+          "a reader destroyed while the initial navigation is pending",
+          "pending through publication until commit",
+          "handed over at the first commit",
+        ],
+        build: base([{ kind: "destroy", reader: "A" }, commit()], {
+          start: "before initialization",
+        }),
+      },
+      {
+        name: "the quiet reader leaves before the navigation started during loading is rejected",
+        enters: [
+          "started during loading",
+          "a reader destroyed while the initial navigation is pending",
+          "pending through publication until reject",
+          "retired by reject",
+        ],
+        build: base(
+          [{ kind: "destroy", reader: "Q" }, { kind: "outcome", event: "reject" }, commit()],
+          { start: "during loading", quiet: "never" },
+        ),
       },
       {
         name: "readers destroyed before and after the commit",
