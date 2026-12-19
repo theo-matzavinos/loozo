@@ -6,7 +6,7 @@
  * `_generated/src/hydration.ts#provideActiveRouteHydration` and its call tree.
  *
  * ```ts
- * // Server seed for /w0/l0/7/l1/8;m=1?s1=v2#top, browser at the same URL with #other
+ * // Server seed for /w0/l0/7/l1/8;m=1;p1=999/t0(side:aside/1)?s1=v2#top, browser at it with #other
  * await appInitializers   // → loads l0's children table only, parses each record once, publishes
  * injectActiveRoute()()   // → level1's handle: { p0: "p0:7", p1: "p1:8" }, { s1: "s1:v2", f: "f:home" }, the server's data and title
  * // The browser URL moved, a table failed to load, a range is invalid, a codec throws, or any
@@ -27,7 +27,8 @@
  * loader, in order. The ranges: ordered, integral, non-overlapping and within the browser URL's
  * primary segments, with gaps where native wrappers consumed segments and empty ranges for
  * pathless records. The window: the URL is checked before the loads and after them, and a
- * terminal outcome or a success in between drops the seed.
+ * terminal outcome or a success in between drops the seed. A navigation that has started without
+ * an outcome yet leaves the seed published; its outcome decides.
  *
  * The law. Admission: for every browser seed, URL history and route configuration, the provider
  * takes the transfer entry once and publishes only a complete, usable chain, while still waiting,
@@ -46,12 +47,24 @@
  * Angular's TransferState and event classes and the existing provider, runs its environment and
  * app initializers, and delivers each disturbance from inside the loader it belongs to.
  *
- * Limits: one disturbance or one fault per history, so their combinations aren't drawn. After an
- * outcome drops the seed during a load, stopping or continuing the remaining loads are both
- * allowed. Parse calls are compared per record; their order inside one record isn't promised.
- * Warnings are judged by count in both modes and, in dev mode, by the id, table or param they
- * name (§1: wording is illustrative). URL texts are plain ASCII. Real asset loading, bootstrap order, hydration and
- * Angular's own navigation are the SSR suite's (`tests/ssr.mjs`).
+ * The URLs vary what the provider compares but doesn't own: native segments after the last record
+ * (a valid trailing gap no range covers), a root named-outlet group the same in both URLs or
+ * another in the browser's, and a matrix param named after an ancestor's path param, which
+ * doesn't replace it. Ranges count primary segments only.
+ *
+ * Limits: one disturbance or one fault per history, plus an optional failure of the load after a
+ * disturbance, so other combinations aren't drawn. Loads are compared as a prefix: the loads made
+ * must be the start of the required tables in order, at least through the table a disturbance or
+ * failure arrived in, so a missing, extra or reordered load fails while stopping right after an
+ * outcome drops the seed and finishing the remaining loads are both allowed. So a later failure's
+ * warning is required only when its load ran. A pending navigation is one `NavigationStart` with
+ * `currentNavigation` set, before the app initializer or in the first load. Parse calls are
+ * compared per record; their order inside one record isn't promised. Warnings are judged by count
+ * in both modes and, in dev mode, by whether each one names its cause as a whole word: `URL`,
+ * `range`, `array`, a record id, `table<i>-unavailable` or `p<i>` (§1: wording is illustrative, so
+ * the rest of the text, its prefix included, isn't compared). URL texts are plain ASCII. Real asset
+ * loading, bootstrap order, hydration, URL parsing of the request and Angular's own navigation are
+ * the SSR suite's (`tests/ssr.mjs`), named outlets in a real app `tests/outlets.mjs`'s.
  */
 import "@angular/compiler";
 import { TransferState, runInInjectionContext, createEnvironmentInjector } from "@angular/core";
@@ -84,10 +97,8 @@ import {
   firstThrowingLevel,
   namesWord,
   levelId,
-  levelSegments,
   mergedData,
   nearestTitle,
-  ownSegments,
   ranges,
   spellUrl,
   type Level,
@@ -116,7 +127,14 @@ const queryDraw = fc.array(
 );
 const outcomes = ["redirect", "supersede", "reject", "noData", "abort", "skip", "error"] as const;
 type Outcome = (typeof outcomes)[number];
-const loadEvents = [...outcomes, "success", "silent success", "url change", "fragment change"] as const;
+const nonterminalLoads = ["redirect", "supersede", "fragment change"] as const;
+const loadEvents = [
+  ...outcomes,
+  "success",
+  "silent success",
+  "url change",
+  "fragment change",
+] as const;
 type LoadEvent = (typeof loadEvents)[number];
 const faults = [
   "missing seed",
@@ -138,12 +156,32 @@ type Fault = (typeof faults)[number];
 const troubleDraw = fc.oneof(
   { weight: 3, arbitrary: fc.record({ kind: fc.constant("none" as const) }) },
   fc.record({ kind: fc.constant("browser URL differs" as const) }),
-  fc.record({ kind: fc.constant("before" as const), event: fc.constantFrom(...outcomes, "success" as const) }),
-  fc.record({ kind: fc.constant("during load" as const), event: fc.constantFrom(...loadEvents), at: fc.nat(1) }),
-  fc.record({ kind: fc.constant("fault" as const), fault: fc.constantFrom(...faults), at: fc.nat(2) }),
+  fc.record({
+    kind: fc.constant("before" as const),
+    event: fc.constantFrom(...outcomes, "success" as const),
+  }),
+  fc.record({
+    kind: fc.constant("during load" as const),
+    event: fc.constantFrom(...loadEvents),
+    at: fc.nat(1),
+    // A later children load then throws: the event and a failure in one window.
+    later: fc.boolean(),
+  }),
+  fc.record({
+    kind: fc.constant("fault" as const),
+    fault: fc.constantFrom(...faults),
+    at: fc.nat(2),
+  }),
 );
 const historyDraw = fc.record({
   levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
+  // Native segments after the last generated record, in both URLs; no range covers them.
+  tail: fc.nat(2),
+  // A root named-outlet group: none, the same in both URLs, or another one in the browser's.
+  group: fc.constantFrom("none" as const, "same" as const, "changed" as const),
+  // A navigation started without an outcome yet: before the app initializer, or while the
+  // first children table loads.
+  pending: fc.constantFrom("none" as const, "before start" as const, "during load" as const),
   query: queryDraw,
   serverFragment: fc.boolean(),
   browserFragment: fc.constantFrom("same" as const, "other" as const, "none" as const),
@@ -158,11 +196,22 @@ type Trouble =
   | { readonly kind: "none" }
   | { readonly kind: "browser URL differs" }
   | { readonly kind: "before"; readonly event: Outcome | "success" }
-  | { readonly kind: "during load"; readonly event: LoadEvent; readonly at: number }
+  | {
+      readonly kind: "during load";
+      readonly event: LoadEvent;
+      readonly at: number;
+      /** The load after `at` throws; dropped when there is none. */
+      readonly later: boolean;
+    }
   | { readonly kind: "fault"; readonly fault: Fault; readonly at: number };
 
 interface Plan {
   readonly levels: readonly LevelDraw[];
+  readonly tail: number;
+  /** The seed's and the browser's named-outlet group, or undefined for none. */
+  readonly serverGroup: string | undefined;
+  readonly browserGroup: string | undefined;
+  readonly pending: "none" | "before start" | "during load";
   readonly query: readonly QueryEntry[];
   readonly serverUrl: string;
   readonly browserUrl: string;
@@ -201,7 +250,13 @@ function resolve(history: History): Plan {
   let trouble: Trouble = history.trouble;
 
   if (trouble.kind === "during load") {
-    trouble = loads === 0 ? { kind: "none" } : { ...trouble, at: Math.min(trouble.at, loads - 1) };
+    if (loads === 0) {
+      trouble = { kind: "none" };
+    } else {
+      const at = Math.min(trouble.at, loads - 1);
+
+      trouble = { ...trouble, at, later: trouble.later && at + 1 < loads };
+    }
   } else if (trouble.kind === "fault") {
     const loadFault = ["no loader", "load throws", "load is not an array"].includes(trouble.fault);
     const last = loadFault ? loads - 1 : levels.length - 1;
@@ -221,27 +276,52 @@ function resolve(history: History): Plan {
   }
 
   const query = history.query;
-  const segments = chainSegments(levels, 0);
-  const serverUrl = spellUrl(segments, query, history.serverFragment ? "top" : undefined);
-  const moved: QueryEntry[] = trouble.kind === "browser URL differs" ? [...query, ["zz", "moved"]] : [...query];
-  const fragment = { same: history.serverFragment ? "top" : undefined, other: "other", none: undefined }[
-    history.browserFragment
-  ];
-  const browserUrl = spellUrl(segments, moved, fragment);
+  const segments = chainSegments(levels, history.tail);
+  const serverGroup = history.group === "none" ? undefined : sideGroup;
+  const browserGroup = history.group === "changed" ? otherGroup : serverGroup;
+  const serverUrl = spellUrl(
+    segments,
+    query,
+    history.serverFragment ? "top" : undefined,
+    serverGroup,
+  );
+  const moved: QueryEntry[] =
+    trouble.kind === "browser URL differs" ? [...query, ["zz", "moved"]] : [...query];
+  const fragment = {
+    same: history.serverFragment ? "top" : undefined,
+    other: "other",
+    none: undefined,
+  }[history.browserFragment];
+  const browserUrl = spellUrl(segments, moved, fragment, browserGroup);
 
   return {
     levels,
+    tail: history.tail,
+    serverGroup,
+    browserGroup,
+    // A pending navigation during a load needs a load; otherwise it starts before the initializer.
+    pending: history.pending === "during load" && loads === 0 ? "before start" : history.pending,
     query,
     serverUrl,
     browserUrl,
     trouble,
     production: history.production,
-    seed: seedOf(levels, query, trouble),
+    seed: seedOf(levels, history.tail, serverGroup, query, trouble),
   };
 }
 
+/** The named-outlet groups: the server's, and another the browser may show instead. */
+const sideGroup = "aside/1";
+const otherGroup = "aside/2";
+
 /** The seed a server sends for the chain (hydration-transfer's law), then the plan's corruption. */
-function seedOf(levels: readonly LevelDraw[], query: readonly QueryEntry[], trouble: Trouble): Seed | undefined {
+function seedOf(
+  levels: readonly LevelDraw[],
+  tail: number,
+  group: string | undefined,
+  query: readonly QueryEntry[],
+  trouble: Trouble,
+): Seed | undefined {
   const fault = trouble.kind === "fault" ? trouble : undefined;
 
   if (fault?.fault === "missing seed") {
@@ -255,9 +335,9 @@ function seedOf(levels: readonly LevelDraw[], query: readonly QueryEntry[], trou
     ...(level.data.length > 0 ? { data: Object.fromEntries(serverData(level, index)) } : {}),
     ...(level.title !== "none" ? { title: serverTitle(index) } : {}),
   }));
-  const url = spellUrl(chainSegments(levels, 0), query, undefined);
+  const url = spellUrl(chainSegments(levels, tail), query, undefined, group);
   const last = routes.length - 1;
-  const total = chainSegments(levels, 0).length;
+  const total = chainSegments(levels, tail).length;
   const change = (index: number, patch: Partial<SeedRoute>) => {
     routes[index] = { ...routes[index], ...patch };
   };
@@ -317,17 +397,25 @@ interface Expected {
   readonly parses: readonly (readonly string[])[];
   readonly failing: { readonly record: number; readonly call: string } | undefined;
   /** The published chain: each record's level, segment texts, data and title; or null. */
-  readonly published: readonly {
-    readonly record: string;
-    readonly segments: readonly string[];
-    readonly data: Record<string, string>;
-    readonly title: string | undefined;
-  }[] | null;
+  readonly published:
+    | readonly {
+        readonly record: string;
+        readonly segments: readonly string[];
+        readonly data: Record<string, string>;
+        readonly title: string | undefined;
+      }[]
+    | null;
   /** The reader's chain, top-level first, or null for undefined. */
   readonly reader: readonly HandleView[] | null;
-  /** How many dev-mode warnings, and texts each must name. */
+  /** A dev-mode warning identifies the URL, range or array failure, or names the affected id, load or param. */
   readonly warnings: number;
   readonly names: readonly string[];
+  /**
+   * After a terminal outcome dropped the seed, a later load that throws warns, naming its
+   * table, only if the loads reached it (stopping first is allowed): then `warnings` and `names`
+   * apply when `load` ran and none otherwise.
+   */
+  readonly whenLoaded: string | undefined;
   /** The provider's router-event subscriptions after its environment initializer and after start. */
   readonly observingAfterInit: number;
   readonly observingAfterStart: number;
@@ -344,7 +432,13 @@ function validRanges(routes: readonly SeedRoute[], length: number): boolean {
   let previous = 0;
 
   for (const { from, to } of routes) {
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < previous || to < from || to > length) {
+    if (
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      from < previous ||
+      to < from ||
+      to > length
+    ) {
       return false;
     }
 
@@ -357,7 +451,8 @@ function validRanges(routes: readonly SeedRoute[], length: number): boolean {
 const fragmentFree = (url: string): string => url.split("#")[0];
 
 /** Whether an outcome drops a waiting or published seed (SPEC §7 outcome table). */
-const terminal = (event: Outcome | "success"): boolean => event !== "redirect" && event !== "supersede";
+const terminal = (event: Outcome | "success"): boolean =>
+  event !== "redirect" && event !== "supersede";
 
 function model(plan: Plan): Expected {
   const levels = plan.levels;
@@ -370,6 +465,7 @@ function model(plan: Plan): Expected {
     reader: null,
     warnings: 0,
     names: [],
+    whenLoaded: undefined,
     observingAfterInit,
     observingAfterStart: 0,
     publishedUrl: null,
@@ -393,11 +489,11 @@ function model(plan: Plan): Expected {
     none(1, plan.production ? extra : { warnings: 1, names, ...extra });
 
   if (fragmentFree(plan.browserUrl) !== seed.url) {
-    return fail([]);
+    return fail(["URL"]);
   }
 
-  if (!validRanges(seed.routes, chainSegments(levels, 0).length)) {
-    return fail([]);
+  if (!validRanges(seed.routes, chainSegments(levels, plan.tail).length)) {
+    return fail(["range"]);
   }
 
   // The path: find each record, loading the table of every record but the last.
@@ -408,7 +504,11 @@ function model(plan: Plan): Expected {
     const hidden =
       fault !== undefined &&
       fault.at === index &&
-      ["unknown id", "only in a native lazy branch", "only under another generated record"].includes(fault.fault);
+      [
+        "unknown id",
+        "only in a native lazy branch",
+        "only under another generated record",
+      ].includes(fault.fault);
 
     if (hidden) {
       return fail([seed.routes[index].id], { required: loads, atLeast: loads.length });
@@ -429,15 +529,23 @@ function model(plan: Plan): Expected {
     }
 
     if (fault?.at === index && fault.fault === "load is not an array") {
-      return fail([], { required: loads, atLeast: loads.length });
+      return fail(["array"], { required: loads, atLeast: loads.length });
     }
   }
 
   // The window: a disturbance during load `at`. A terminal outcome drops the seed at once, so the
   // loads after it are no longer required; a recorded success or a moved URL is seen once the loads
   // are done, by the checks after them. A redirect, a supersession or a new fragment changes nothing.
+  // A later load that throws ends the loads there: a failure, unless a terminal outcome already
+  // dropped the seed and the loads stopped before it.
   if (trouble.kind === "during load") {
-    const loaded = { required: loads, atLeast: loads.length };
+    const failing = trouble.later ? trouble.at + 1 : undefined;
+    const upTo = failing === undefined ? loads : loads.slice(0, failing + 1);
+    const loaded = { required: upTo, atLeast: upTo.length };
+
+    if (failing !== undefined && !terminalLoad(trouble.event)) {
+      return fail([loadFailure(failing)], loaded);
+    }
 
     switch (trouble.event) {
       case "redirect":
@@ -447,9 +555,19 @@ function model(plan: Plan): Expected {
       case "silent success":
         return none(1, loaded);
       case "url change":
-        return fail([], loaded);
-      default:
-        return none(1, { required: loads, atLeast: trouble.at + 1 });
+        return fail(["URL"], loaded);
+      default: {
+        const dropped = none(1, { required: upTo, atLeast: trouble.at + 1 });
+
+        return failing === undefined || plan.production
+          ? dropped
+          : {
+              ...dropped,
+              warnings: 1,
+              names: [loadFailure(failing)],
+              whenLoaded: `load ${failing}`,
+            };
+      }
     }
   }
 
@@ -467,9 +585,11 @@ function model(plan: Plan): Expected {
   }
 
   const data = levels.map((level, index) => serverData(level, index));
-  const titles = levels.map((level, index) => (level.title === "none" ? undefined : serverTitle(index)));
+  const titles = levels.map((level, index) =>
+    level.title === "none" ? undefined : serverTitle(index),
+  );
   const declared = levels.map((level) => level.title);
-  const segments = chainSegments(levels, 0);
+  const segments = chainSegments(levels, plan.tail);
   const spans = ranges(levels);
 
   return {
@@ -493,6 +613,7 @@ function model(plan: Plan): Expected {
     })),
     warnings: 0,
     names: [],
+    whenLoaded: undefined,
     observingAfterInit: 1,
     observingAfterStart: 1,
     publishedUrl: fragmentFree(plan.browserUrl),
@@ -501,6 +622,14 @@ function model(plan: Plan): Expected {
 
 const loadFailure = (index: number): string => `table${index}-unavailable`;
 
+/** Whether a during-load event drops the seed at once (SPEC §7 outcome table). */
+const terminalLoad = (event: LoadEvent): boolean =>
+  event !== "redirect" &&
+  event !== "supersede" &&
+  event !== "fragment change" &&
+  event !== "silent success" &&
+  event !== "url change";
+
 // ---------------------------------------------------------------------------------------------
 // Reach, from the plan alone.
 
@@ -508,6 +637,8 @@ function reached(plan: Plan): string[] {
   const states = new Set<string>();
   const expected = model(plan);
   const trouble = plan.trouble;
+  // A browser URL that differs before the loads ends the attempt before any load or range check.
+  const checked = plan.seed !== undefined && fragmentFree(plan.browserUrl) === plan.seed.url;
 
   if (plan.seed === undefined) {
     states.add("no seed");
@@ -536,11 +667,17 @@ function reached(plan: Plan): string[] {
       states.add("matrix params beside a seeded record");
     }
 
-    if (fragmentFree(plan.browserUrl) === fragmentFree(plan.serverUrl) && plan.browserUrl !== plan.serverUrl) {
+    if (
+      fragmentFree(plan.browserUrl) === fragmentFree(plan.serverUrl) &&
+      plan.browserUrl !== plan.serverUrl
+    ) {
       states.add("only the fragment differs");
     }
 
-    if (plan.levels.some((level) => level.title === "none") && plan.levels.some((level) => level.title !== "none")) {
+    if (
+      plan.levels.some((level) => level.title === "none") &&
+      plan.levels.some((level) => level.title !== "none")
+    ) {
       states.add("a title from an ancestor");
     }
 
@@ -548,7 +685,10 @@ function reached(plan: Plan): string[] {
       states.add("search read with a fallback key");
     }
 
-    if (trouble.kind === "during load" && (trouble.event === "redirect" || trouble.event === "supersede")) {
+    if (
+      trouble.kind === "during load" &&
+      (trouble.event === "redirect" || trouble.event === "supersede")
+    ) {
       states.add(`published after a ${trouble.event} during a load`);
     }
 
@@ -559,14 +699,50 @@ function reached(plan: Plan): string[] {
     if (trouble.kind === "before" && !terminal(trouble.event)) {
       states.add("published after a redirect or supersession before start");
     }
+
+    if (plan.tail > 0) {
+      states.add("native segments after the last record");
+    }
+
+    if (plan.serverGroup !== undefined) {
+      states.add("a named-outlet group in both URLs");
+    }
+
+    if (plan.pending !== "none") {
+      states.add(`published while a navigation is pending ${plan.pending}`);
+    }
   }
 
-  if (trouble.kind === "fault" && plan.seed !== undefined) {
+  if (plan.seed !== undefined && plan.serverGroup !== plan.browserGroup) {
+    states.add("the browser's named-outlet group differs");
+  }
+
+  // The pending navigation starts before the disturbance: before the app initializer, or in the
+  // first load, which a disturbance during a load never precedes.
+  if (
+    !expected.published &&
+    ((plan.pending === "before start" && trouble.kind === "before") ||
+      (plan.pending !== "none" && trouble.kind === "during load" && checked))
+  ) {
+    states.add("dropped while a navigation is pending");
+  }
+
+  if (trouble.kind === "fault" && checked) {
     states.add(`fault: ${trouble.fault}`);
   }
 
-  if (trouble.kind === "during load" && !expected.published) {
-    states.add(`dropped by ${trouble.event} during a load`);
+  if (trouble.kind === "during load" && checked && !expected.published) {
+    if (trouble.later) {
+      states.add(
+        terminalLoad(trouble.event)
+          ? "a load fails after a terminal outcome during a load"
+          : "a load fails after a nonterminal event during a load",
+      );
+    } else if (expected.failing) {
+      states.add(`codec failure after ${trouble.event} during a load`);
+    } else {
+      states.add(`dropped by ${trouble.event} during a load`);
+    }
   }
 
   if (trouble.kind === "before" && terminal(trouble.event)) {
@@ -581,8 +757,14 @@ function reached(plan: Plan): string[] {
     states.add("a codec throws while the chain is parsed");
   }
 
-  if (plan.production && plan.seed !== undefined && !expected.published && expected.observingAfterStart === 0) {
-    const failed = trouble.kind === "fault" || trouble.kind === "browser URL differs" || expected.failing;
+  if (
+    plan.production &&
+    plan.seed !== undefined &&
+    !expected.published &&
+    expected.observingAfterStart === 0
+  ) {
+    const failed =
+      trouble.kind === "fault" || trouble.kind === "browser URL differs" || expected.failing;
 
     if (failed) {
       states.add("failed without a warning in production");
@@ -600,13 +782,27 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   const loads: string[] = [];
   const extensionLog: ExtensionLog = { builds: 0, injectors: [] };
   const levels: readonly Level[] = plan.levels;
-  const facts: LevelFacts[] = plan.levels.map((level) => ({ keys: level.data, title: level.title }));
+  const facts: LevelFacts[] = plan.levels.map((level) => ({
+    keys: level.data,
+    title: level.title,
+  }));
   const chain = declareChain(levels, facts, parses, extensionLog);
-  const decoy = declareChain([levels[0]], [{ keys: [], title: "none" }], parses, extensionLog, "decoy-");
+  const decoy = declareChain(
+    [levels[0]],
+    [{ keys: [], title: "none" }],
+    parses,
+    extensionLog,
+    "decoy-",
+  );
   const trouble = plan.trouble;
   const fault = trouble.kind === "fault" ? trouble : undefined;
   let lazyLoads = 0;
-  const router = controlledRouter();
+  // The provider never starts a navigation: Angular's own initial navigation does (SPEC §7).
+  const started: string[] = [];
+  const router = Object.assign(controlledRouter(), {
+    navigate: (...args: unknown[]) => started.push(`navigate ${String(args[0])}`),
+    navigateByUrl: (...args: unknown[]) => started.push(`navigateByUrl ${String(args[0])}`),
+  });
   const location = controlledLocation(plan.browserUrl);
   const configs = chain.configs.map((config) => ({ ...config }) as Record<string, unknown>);
 
@@ -652,11 +848,19 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       loads.push(`load ${index}`);
       await Promise.resolve();
 
+      if (plan.pending === "during load" && index === 0) {
+        startPending();
+      }
+
       if (trouble.kind === "during load" && trouble.at === index) {
         disturb(trouble.event);
       }
 
       if (fault?.at === index && fault.fault === "load throws") {
+        throw new Error(loadFailure(index));
+      }
+
+      if (trouble.kind === "during load" && trouble.later && trouble.at + 1 === index) {
         throw new Error(loadFailure(index));
       }
 
@@ -669,10 +873,20 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     };
   });
 
+  // Navigation 1 starts and has no outcome yet; a later event of this history is its outcome.
+  const startPending = () => {
+    router.events.next(navigationEvent("start", 1, plan.browserUrl));
+    router.currentNavigation.set({ id: 1 });
+  };
   const disturb = (event: LoadEvent | Outcome | "success") => {
     switch (event) {
       case "url change":
-        location.value = spellUrl(chainSegments(levels, 0), [...plan.query, ["zz", "moved"]], undefined);
+        location.value = spellUrl(
+          chainSegments(levels, plan.tail),
+          [...plan.query, ["zz", "moved"]],
+          undefined,
+          plan.browserGroup,
+        );
         break;
       case "fragment change":
         location.value = `${fragmentFree(location.value)}#moved`;
@@ -684,9 +898,16 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       case "success":
         succeed(router);
         router.events.next(navigationEvent("end", 1, "/native"));
+        router.currentNavigation.set(null);
+        break;
+      case "redirect":
+      case "supersede":
+        // The navigation that follows is still under way.
+        router.events.next(navigationEvent(event, 1, plan.browserUrl));
         break;
       default:
         router.events.next(navigationEvent(event as EventKind, 1, plan.browserUrl));
+        router.currentNavigation.set(null);
     }
   };
 
@@ -722,10 +943,19 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
     // A second application on the same TransferState finds nothing left to take.
     const otherRouter = controlledRouter();
-    const other = application("browser", otherRouter, controlledLocation(plan.browserUrl), app.transfer);
+    const other = application(
+      "browser",
+      otherRouter,
+      controlledLocation(plan.browserUrl),
+      app.transfer,
+    );
 
     secondApp = otherRouter.events.observers.length;
     other.injector.destroy();
+
+    if (plan.pending === "before start") {
+      startPending();
+    }
 
     if (trouble.kind === "before") {
       disturb(trouble.event);
@@ -746,6 +976,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   });
 
   observe("completed", threw === undefined ? true : `threw ${threw}`);
+  observe("navigations started", started);
   observe("observing after init", observingAfterInit);
   observe("second application observing", secondApp);
   observe("observing after start", router.events.observers.length);
@@ -806,7 +1037,11 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 }
 
 /** Which record a published entry holds: a level's genuine record by identity, else "another record". */
-function describeRecord(record: unknown, placed: readonly unknown[], genuine: readonly unknown[]): string {
+function describeRecord(
+  record: unknown,
+  placed: readonly unknown[],
+  genuine: readonly unknown[],
+): string {
   const index = placed.indexOf(record);
 
   if (index !== -1) {
@@ -818,7 +1053,9 @@ function describeRecord(record: unknown, placed: readonly unknown[], genuine: re
 
 function succeed(router: ControlledRouter): void {
   // A success to a native page: the live chain has no generated record.
-  installState(router, "/native", [{ config: { path: "native" }, segments: 1, data: {}, title: undefined }]);
+  installState(router, "/native", [
+    { config: { path: "native" }, segments: 1, data: {}, title: undefined },
+  ]);
   router.lastSuccessfulNavigation.set({ id: 1, finalUrl: router.parseUrl("/native") });
 }
 
@@ -833,41 +1070,108 @@ function check(_plan: Plan, trace: ReadonlyArray<Observation>, expected: Expecte
     loads.every((load, index) => load === expected.required[index]);
   const warnings = (at(trace, "warnings") ?? []) as readonly string[];
   const published = at(trace, "published") as unknown;
+  // A later load's failure after a terminal outcome warns only if the loads reached it.
+  const stoppedFirst = expected.whenLoaded !== undefined && !loads.includes(expected.whenLoaded);
+  const warningCount = stoppedFirst ? 0 : expected.warnings;
+  const names = stoppedFirst ? [] : expected.names;
 
   return (
     differs("completed", law, at(trace, "completed"), true, "the app initializers rejected") ??
+    differs(
+      "navigations started",
+      law,
+      at(trace, "navigations started"),
+      [],
+      "the provider started a navigation",
+    ) ??
     differs("taken", law, at(trace, "taken"), true, "the seed is still in TransferState") ??
-    differs("second application observing", law, at(trace, "second application observing"), 0, "a second application found a seed") ??
-    differs("observing after init", law, at(trace, "observing after init"), expected.observingAfterInit) ??
-    differs("loads", law, loadsAllowed ? expected.required.slice(0, loads.length) : loads, expected.required, "the children loads differ from the required tables") ??
-    differs("native lazy loads", law, at(trace, "native lazy loads"), 0, "a native lazy branch was loaded") ??
+    differs(
+      "second application observing",
+      law,
+      at(trace, "second application observing"),
+      0,
+      "a second application found a seed",
+    ) ??
+    differs(
+      "observing after init",
+      law,
+      at(trace, "observing after init"),
+      expected.observingAfterInit,
+    ) ??
+    differs(
+      "loads",
+      law,
+      loadsAllowed,
+      true,
+      "the children loads differ from the required tables",
+    ) ??
+    differs(
+      "native lazy loads",
+      law,
+      at(trace, "native lazy loads"),
+      0,
+      "a native lazy branch was loaded",
+    ) ??
     checkParses(trace, expected) ??
     differs(
       "published",
       law,
-      Array.isArray(published) ? published.map(({ frozen: _frozen, ...entry }: Record<string, unknown>) => entry) : published,
+      Array.isArray(published)
+        ? published.map(({ frozen: _frozen, ...entry }: Record<string, unknown>) => entry)
+        : published,
       expected.published,
     ) ??
     differs(
       "published",
       law,
-      Array.isArray(published) ? published.every((entry: Record<string, unknown>) => entry.frozen === true) : true,
+      Array.isArray(published)
+        ? published.every((entry: Record<string, unknown>) => entry.frozen === true)
+        : true,
       true,
       "the published chain isn't frozen",
     ) ??
-    differs("published url", law, at(trace, "published url"), expected.publishedUrl, "the published seed records another URL") ??
+    differs(
+      "published url",
+      law,
+      at(trace, "published url"),
+      expected.publishedUrl,
+      "the published seed records another URL",
+    ) ??
     differs("reader", law, at(trace, "reader"), expected.reader) ??
-    differs("parses on read", law, at(trace, "parses on read"), [], "reading a seeded handle parsed again") ??
-    differs("warnings", law, warnings.length, expected.warnings, "the number of dev-mode warnings differs") ??
+    differs(
+      "parses on read",
+      law,
+      at(trace, "parses on read"),
+      [],
+      "reading a seeded handle parsed again",
+    ) ??
     differs(
       "warnings",
       law,
-      warnings.every((warning) => expected.names.every((name) => namesWord(warning, name))),
+      warnings.length,
+      warningCount,
+      "the number of dev-mode warnings differs",
+    ) ??
+    differs(
+      "warnings",
+      law,
+      warnings.every((warning) => names.every((name) => namesWord(warning, name))),
       true,
       "a warning doesn't name its cause",
     ) ??
-    differs("observing after start", law, at(trace, "observing after start"), expected.observingAfterStart) ??
-    differs("observing after destroy", law, at(trace, "observing after destroy"), 0, "a subscription outlived the injector") ??
+    differs(
+      "observing after start",
+      law,
+      at(trace, "observing after start"),
+      expected.observingAfterStart,
+    ) ??
+    differs(
+      "observing after destroy",
+      law,
+      at(trace, "observing after destroy"),
+      0,
+      "a subscription outlived the injector",
+    ) ??
     pass
   );
 }
@@ -888,16 +1192,30 @@ function checkParses(trace: ReadonlyArray<Observation>, expected: Expected) {
 
   if (failing) {
     const last = groups.at(-1) ?? [];
-    const ok = last.includes(failing.call) && last.every((call) => expected.parses[failing.record].includes(call));
+    const ok =
+      last.includes(failing.call) &&
+      last.every((call) => expected.parses[failing.record].includes(call));
 
     return (
-      differs("parses", law, groups.slice(0, -1), expected.parses.slice(0, -1), "the parses before the failing record differ") ??
+      differs(
+        "parses",
+        law,
+        groups.slice(0, -1),
+        expected.parses.slice(0, -1),
+        "the parses before the failing record differ",
+      ) ??
       differs("parses", law, ok, true, "the failing record's parse calls differ") ??
       undefined
     );
   }
 
-  return differs("parses", law, [...groups, ...(calls.length > 0 ? [calls] : [])], expected.parses, "the parse calls differ by record");
+  return differs(
+    "parses",
+    law,
+    [...groups, ...(calls.length > 0 ? [calls] : [])],
+    expected.parses,
+    "the parse calls differ by record",
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -912,22 +1230,34 @@ const level = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
   title: "none",
   ...overrides,
 });
+// Keeps the drawn tail, a matching named-outlet group and any pending navigation: incidental here.
 const healthy = (h: History): History => ({
   ...h,
   production: false,
   levels: h.levels.map((l) => ({ ...l, raw: l.raw.startsWith("t") ? "7" : l.raw })),
+  group: h.group === "changed" ? "same" : h.group,
   trouble: { kind: "none" },
 });
-const threeLevels = (h: History): History => ({
-  ...healthy(h),
-  levels: [
-    level({ wrapper: "segment", title: "static", data: ["a", "shared"] }),
-    level({ wrapper: "pathless", pathless: true, data: ["b"] }),
-    level({ matrix: true, data: ["shared"], raw: "v8" }),
-  ],
-  query: [["s2", "v1"], ["zz", "v2"], ["s0", "t3"]],
-});
-const withTrouble = (trouble: History["trouble"]) => (h: History): History => ({ ...threeLevels(h), trouble });
+// Vary what a seeded reader parses while keeping the wrapper and parent table boundaries.
+const threeLevels = (base: History): History => {
+  const h = healthy(base);
+  return {
+    ...h,
+    levels: [
+      level({ wrapper: "segment", title: "static", data: ["a", "shared"], raw: h.levels[0].raw }),
+      level({ wrapper: "pathless", pathless: true, data: ["b"] }),
+      level({ matrix: true, data: ["shared"], raw: "v8" }),
+    ],
+    query: [
+      ["s2", "v1"],
+      ["zz", "v2"],
+      ["s0", "t3"],
+    ],
+  };
+};
+const withTrouble =
+  (trouble: History["trouble"]) =>
+  (h: History): History => ({ ...threeLevels(h), trouble });
 
 oracleProperty({
   id: "hydration admission",
@@ -935,9 +1265,9 @@ oracleProperty({
     statement:
       "For every browser seed, URL history and route configuration, the provider takes the transfer entry once and publishes only a complete, usable chain while still waiting, with no successful navigation and a fragment-free browser URL equal to the seed's at both checks; it finds each record from Router.config down through native eager children only, loads exactly the children tables of the records above the last in order, parses each record once, and otherwise leaves readers as without the provider, with one dev-mode warning naming the cause of a failure.",
     authority:
-      'SPEC §7 "Hydrated pages" steps 2 and 3, its outcome table and failure paragraph; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule B of the hydration design.',
+      'SPEC §7 "Hydrated pages" steps 2 and 3, its outcome table, failure paragraph and "never starts, awaits or alters a navigation"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule B of the hydration design.',
     limits:
-      "One disturbance or fault per history. After an outcome drops the seed during a load, the remaining loads may stop or continue. Parse calls compared per record, not their order inside it. Warnings judged by count in both modes and, in dev mode, by the id, table or param they name. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
+      "One disturbance or fault per history, plus an optional failure of the load after a disturbance. After an outcome drops the seed during a load, the remaining loads may stop or continue, so that failure's warning is required only when its load ran. A pending navigation is one NavigationStart with currentNavigation set, before the app initializer or in the first load. Parse calls compared per record, not their order inside it. Warnings judged by count in both modes and, in dev mode, by naming their cause as a whole word (URL, range, array, a record id, table<i>-unavailable or p<i>); the rest of the text isn't compared. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
   },
   owns: ["_generated/src/hydration.ts#provideActiveRouteHydration"],
   resolve,
@@ -962,12 +1292,28 @@ oracleProperty({
       "published after a redirect or supersession before start",
       "browser URL differs before the loads",
       "a codec throws while the chain is parsed",
+      ...nonterminalLoads.map((event) => `codec failure after ${event} during a load`),
       "failed without a warning in production",
       ...faults.filter((fault) => fault !== "missing seed").map((fault) => `fault: ${fault}`),
-      ...["reject", "noData", "abort", "skip", "error", "success", "silent success", "url change"].map(
-        (event) => `dropped by ${event} during a load`,
-      ),
+      ...[
+        "reject",
+        "noData",
+        "abort",
+        "skip",
+        "error",
+        "success",
+        "silent success",
+        "url change",
+      ].map((event) => `dropped by ${event} during a load`),
       ...["reject", "skip", "error", "success"].map((event) => `dropped by ${event} before start`),
+      "native segments after the last record",
+      "a named-outlet group in both URLs",
+      "the browser's named-outlet group differs",
+      "published while a navigation is pending before start",
+      "published while a navigation is pending during load",
+      "dropped while a navigation is pending",
+      "a load fails after a terminal outcome during a load",
+      "a load fails after a nonterminal event during a load",
     ],
     measured: ["dropped by noData before start", "dropped by abort before start"],
     constructed: [
@@ -987,12 +1333,20 @@ oracleProperty({
       {
         name: "the fragment alone differs",
         enters: ["published", "only the fragment differs", "search read with a fallback key"],
-        build: (h: History): History => ({ ...threeLevels(h), query: [["s2", "v1"]], serverFragment: true, browserFragment: "other" }),
+        build: (h: History): History => ({
+          ...threeLevels(h),
+          query: [["s2", "v1"]],
+          serverFragment: true,
+          browserFragment: "other",
+        }),
       },
       {
         name: "a failed load in production",
         enters: ["failed without a warning in production", "fault: load throws"],
-        build: (h: History): History => ({ ...withTrouble({ kind: "fault", fault: "load throws", at: 0 })(h), production: true }),
+        build: (h: History): History => ({
+          ...withTrouble({ kind: "fault", fault: "load throws", at: 0 })(h),
+          production: true,
+        }),
       },
       {
         name: "no seed",
@@ -1010,7 +1364,10 @@ oracleProperty({
         build: (h: History): History => {
           const base = threeLevels(h);
 
-          return { ...base, levels: base.levels.map((l, i) => (i === 2 ? { ...l, raw: "t9" } : l)) };
+          return {
+            ...base,
+            levels: base.levels.map((l, i) => (i === 2 ? { ...l, raw: "t9" } : l)),
+          };
         },
       },
       ...faults
@@ -1023,20 +1380,44 @@ oracleProperty({
       ...(["redirect", "supersede"] as const).map((event) => ({
         name: `a ${event} during a load`,
         enters: ["published", `published after a ${event} during a load`],
-        build: withTrouble({ kind: "during load", event, at: 1 }),
+        build: withTrouble({ kind: "during load", event, at: 1, later: false }),
+      })),
+      ...nonterminalLoads.map((event) => ({
+        name: `a codec throws after ${event} during a load`,
+        enters: [
+          "a codec throws while the chain is parsed",
+          `codec failure after ${event} during a load`,
+        ],
+        build: (h: History): History => {
+          const chain = threeLevels(h);
+          return {
+            ...chain,
+            levels: [chain.levels[0], chain.levels[1], { ...chain.levels[2], raw: "t9" }],
+            trouble: { kind: "during load", event, at: 0, later: false },
+          };
+        },
       })),
       {
         name: "a fragment change during a load",
         enters: ["published", "published after a fragment change during a load"],
-        build: withTrouble({ kind: "during load", event: "fragment change", at: 0 }),
+        build: withTrouble({ kind: "during load", event: "fragment change", at: 0, later: false }),
       },
-      ...(["reject", "noData", "abort", "skip", "error", "success", "silent success", "url change"] as const).map(
-        (event) => ({
-          name: `${event} during a load`,
-          enters: [`dropped by ${event} during a load`],
-          build: withTrouble({ kind: "during load", event, at: 0 }),
-        }),
-      ),
+      ...(
+        [
+          "reject",
+          "noData",
+          "abort",
+          "skip",
+          "error",
+          "success",
+          "silent success",
+          "url change",
+        ] as const
+      ).map((event) => ({
+        name: `${event} during a load`,
+        enters: [`dropped by ${event} during a load`],
+        build: withTrouble({ kind: "during load", event, at: 0, later: false }),
+      })),
       ...(["reject", "skip", "error", "success"] as const).map((event) => ({
         name: `${event} before start`,
         enters: [`dropped by ${event} before start`],
@@ -1047,6 +1428,84 @@ oracleProperty({
         enters: ["published", "published after a redirect or supersession before start"],
         build: withTrouble({ kind: "before", event: "supersede" }),
       },
+      {
+        name: "native tail segments and a named-outlet group",
+        enters: [
+          "published",
+          "native segments after the last record",
+          "a named-outlet group in both URLs",
+        ],
+        build: (h: History): History => ({
+          ...threeLevels(h),
+          tail: 1 + (h.tail % 2),
+          group: "same",
+        }),
+      },
+      {
+        name: "a range past a URL with native tail segments",
+        enters: ["fault: range past the URL"],
+        build: (h: History): History => ({
+          ...withTrouble({ kind: "fault", fault: "range past the URL", at: 0 })(h),
+          tail: 2,
+        }),
+      },
+      {
+        name: "the browser shows another named-outlet group",
+        enters: ["the browser's named-outlet group differs"],
+        build: (h: History): History => ({ ...threeLevels(h), group: "changed" }),
+      },
+      ...(["before start", "during load"] as const).map((pending) => ({
+        name: `a navigation pending ${pending}`,
+        enters: ["published", `published while a navigation is pending ${pending}`],
+        build: (h: History): History => ({ ...threeLevels(h), pending }),
+      })),
+      {
+        name: "a pending navigation's rejection during a load",
+        enters: ["dropped while a navigation is pending", "dropped by reject during a load"],
+        build: (h: History): History => ({
+          ...withTrouble({ kind: "during load", event: "reject", at: 0, later: false })(h),
+          pending: "during load",
+        }),
+      },
+      {
+        name: "a pending navigation's error before start",
+        enters: ["dropped while a navigation is pending", "dropped by error before start"],
+        build: (h: History): History => ({
+          ...withTrouble({ kind: "before", event: "error" })(h),
+          pending: "before start",
+        }),
+      },
+      ...(["reject", "redirect"] as const).map((event) => ({
+        name: `a load fails after a ${event} during a load`,
+        enters: [
+          terminalLoad(event)
+            ? "a load fails after a terminal outcome during a load"
+            : "a load fails after a nonterminal event during a load",
+        ],
+        build: withTrouble({ kind: "during load", event, at: 0, later: true }),
+      })),
+    ],
+    fixed: [
+      {
+        // The CI counterexample at seed 961380920: a redirect during the first load, then the first
+        // record's codec throws. Its other values are this file's defaults.
+        name: "a redirect during a load, then a codec throws in the first record",
+        history: {
+          levels: [level({ raw: "t9" }), level({ raw: "v8" })],
+          tail: 0,
+          group: "none",
+          pending: "none",
+          query: [],
+          serverFragment: false,
+          browserFragment: "same",
+          trouble: { kind: "during load", event: "redirect", at: 0, later: false },
+          production: false,
+        },
+        enters: [
+          "a codec throws while the chain is parsed",
+          "codec failure after redirect during a load",
+        ],
+      },
     ],
   },
   model,
@@ -1054,31 +1513,59 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    ...[
+      { name: "no load reaches the retirement", loads: [] },
+      { name: "the loads are out of order at retirement", loads: ["load 1", "load 0"] },
+      { name: "a retired chain loads beyond its leaf", loads: ["load 0", "load 1", "load 2"] },
+    ].map(({ name, loads }) => ({
+      name,
+      law,
+      history: { constructed: "reject during a load" },
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map((o) => {
+          if (o.checkpoint === "loads") {
+            return { ...o, value: loads };
+          }
+          return o;
+        }),
+    })),
     {
       name: "the leaf's children table loads too",
       law,
       history: { constructed: "three levels with wrappers, a pathless level and matrix params" },
-      corrupt: (trace) => trace.map((o) => (o.checkpoint === "loads" ? { ...o, value: ["load 0", "load 1", "load 2"] } : o)),
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "loads" ? { ...o, value: ["load 0", "load 1", "load 2"] } : o,
+        ),
     },
     {
       name: "a redirect drops the seed",
       law,
       history: { constructed: "a redirect during a load" },
       corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "published" || o.checkpoint === "reader" ? { ...o, value: null } : o)),
+        trace.map((o) =>
+          o.checkpoint === "published" || o.checkpoint === "reader" ? { ...o, value: null } : o,
+        ),
     },
     {
       name: "the seed stays in TransferState",
       law,
       history: { constructed: "three levels with wrappers, a pathless level and matrix params" },
-      corrupt: (trace) => trace.map((o) => (o.checkpoint === "second application observing" ? { ...o, value: 1 } : o)),
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "second application observing" ? { ...o, value: 1 } : o,
+        ),
     },
     {
       name: "a stale chain after a success during a load",
       law,
       history: { constructed: "success during a load" },
       corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "published" ? { ...o, value: [{ record: "level0", segments: [], data: {}, title: undefined }] } : o)),
+        trace.map((o) =>
+          o.checkpoint === "published"
+            ? { ...o, value: [{ record: "level0", segments: [], data: {}, title: undefined }] }
+            : o,
+        ),
     },
     {
       name: "a failure without a warning",
@@ -1087,10 +1574,20 @@ oracleProperty({
       corrupt: (trace) => trace.map((o) => (o.checkpoint === "warnings" ? { ...o, value: [] } : o)),
     },
     {
+      name: "a moved URL blamed on a bad segment range",
+      law,
+      history: { constructed: "url change during a load" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "warnings" ? { ...o, value: ["invalid segment range"] } : o,
+        ),
+    },
+    {
       name: "a subscription kept after a retirement",
       law,
       history: { constructed: "reject during a load" },
-      corrupt: (trace) => trace.map((o) => (o.checkpoint === "observing after start" ? { ...o, value: 1 } : o)),
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "observing after start" ? { ...o, value: 1 } : o)),
     },
   ],
 });

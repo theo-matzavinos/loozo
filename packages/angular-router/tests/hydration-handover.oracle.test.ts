@@ -22,12 +22,24 @@
  *
  * Three parts decide. The seed's outcome: a redirect or a superseding navigation keeps it, the
  * first success it sees hands it over to that success's navigation, even when another
- * navigation's skip arrives before the success's `NavigationEnd`, and any other terminal outcome
- * retires it for good. The reader: before any success, a published seed is what it reads;
- * afterwards it reads the committed chain, reconciling at each `NavigationEnd` whether read or
- * not, and keeps a handle while its record and the handle above it stay. The handles: live ones
- * follow their records, every router event and record emission bringing in the record's current
- * snapshot; departed and destroyed ones keep their last values and hold no subscription.
+ * navigation's skip arrives before the success's `NavigationEnd`, and any other terminal outcome,
+ * a failed activation's `NavigationError` included, retires it for good. The reader: before any
+ * success, a published seed is what it reads; afterwards it reads the committed chain,
+ * reconciling at each `NavigationEnd` whether read or not. A reader that followed the last commit
+ * keeps it through a later navigation's activation, failed or not; one created after it and first
+ * read during an activation reads nothing until that navigation ends, unless it goes to the last
+ * success's URL, and after a failure reads the restored chain, or nothing when a route Angular
+ * advanced no longer matches. The handles: live ones follow their records, every router event and
+ * record emission bringing in the record's current snapshot; departed and destroyed ones keep
+ * their last values and hold no subscription.
+ *
+ * How the oracle knows: the model states those rules over each reader's history rather than
+ * replaying the reader's cache. Which chain a reader shows follows from its first read, the last
+ * commit and the activation under way. Which handles it holds follows from prefix lengths: between
+ * two chains it reconciles with it keeps the handles of their longest common prefix of records,
+ * and at the handover commit a reader that read the seed keeps the seeded handles of the longest
+ * common prefix of declarations. An incremental formulation, which reconciles entry by entry and
+ * recomputes on dependency changes as production does, agreed with it on every sampled history.
  *
  * The law. Handover: for every sequence of navigation outcomes, commits and reads after a seed
  * is published, the seed is kept through redirects and supersession, handed to the first
@@ -103,29 +115,47 @@ const queryDraw = fc.array(
   fc.tuple(fc.constantFrom("s0", "s1", "s2", "f"), fc.constantFrom("v1", "home", "t3")),
   { maxLength: 3 },
 );
-const outcomeEvents = ["redirect", "supersede", "reject", "noData", "abort", "skip", "error"] as const;
+const outcomeEvents = [
+  "redirect",
+  "supersede",
+  "reject",
+  "noData",
+  "abort",
+  "skip",
+  "error",
+] as const;
 type OutcomeEvent = (typeof outcomeEvents)[number];
-const shapes = ["same", "altLeaf", "altRoot", "shorter"] as const;
+const shapes = ["same", "altLeaf", "altRoot", "shorter", "native"] as const;
 type Shape = (typeof shapes)[number];
+const activationDraw = {
+  shape: fc.constantFrom(...shapes),
+  // Per generated depth: reuse the last committed ActivatedRoute of the same record there.
+  keep: fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
+  raws: fc.tuple(rawDraw, rawDraw, rawDraw),
+  query: queryDraw,
+  // Angular emits a reused record's observables while it activates the navigation.
+  notify: fc.boolean(),
+  activationRead: fc.boolean(),
+  // A reader created during this activation, such as a routed component's, and read there first.
+  fresh: fc.boolean(),
+};
 const stepDraw = fc.oneof(
   fc.record({ kind: fc.constant("outcome" as const), event: fc.constantFrom(...outcomeEvents) }),
   {
     weight: 3,
     arbitrary: fc.record({
       kind: fc.constant("commit" as const),
-      shape: fc.constantFrom(...shapes),
-      // Per generated depth: reuse the previous state's ActivatedRoute when it has the same record.
-      keep: fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
-      raws: fc.tuple(rawDraw, rawDraw, rawDraw),
-      query: queryDraw,
-      // Angular emits a reused record's observables while it activates the navigation.
-      notify: fc.boolean(),
+      ...activationDraw,
       // Another navigation's skip reaches listeners after the success is recorded, before its end.
       early: fc.boolean(),
-      activationRead: fc.boolean(),
     }),
   },
-  fc.record({ kind: fc.constant("destroy" as const), reader: fc.constantFrom("A" as const, "Q" as const) }),
+  // Angular installed the state, then activation threw: NavigationError, no success recorded.
+  fc.record({ kind: fc.constant("fail" as const), ...activationDraw }),
+  fc.record({
+    kind: fc.constant("destroy" as const),
+    reader: fc.constantFrom("A" as const, "Q" as const),
+  }),
 );
 const historyDraw = fc.record({
   levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
@@ -141,6 +171,7 @@ type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
 type LevelDraw = History["levels"][number];
 type StepDraw = History["steps"][number];
 type CommitDraw = Extract<StepDraw, { kind: "commit" }>;
+type FailDraw = Extract<StepDraw, { kind: "fail" }>;
 type ReaderName = "A" | "Q";
 
 /** One declaration of the world: the main chain's levels, a sibling leaf and another root. */
@@ -171,12 +202,13 @@ interface Target {
 type Step =
   | { readonly kind: "outcome"; readonly event: OutcomeEvent }
   | {
-      readonly kind: "commit";
+      readonly kind: "commit" | "fail";
       readonly shape: Shape;
       readonly target: Target;
       readonly notify: boolean;
       readonly early: boolean;
       readonly activationRead: boolean;
+      readonly fresh: boolean;
     }
   | { readonly kind: "destroy"; readonly reader: ReaderName };
 
@@ -214,17 +246,30 @@ const asLevel = (level: LevelDraw): Level => ({
   raw: level.raw,
   matrix: false,
 });
-const plainLevel = (raw: string): Level => ({ wrapper: "none", pathless: false, raw, matrix: false });
+const plainLevel = (raw: string): Level => ({
+  wrapper: "none",
+  pathless: false,
+  raw,
+  matrix: false,
+});
 
 /** What `is` and `contains` throw for anything but a genuine destination (SPEC §6 "Active route"). */
 const genuineOnly = "TypeError: Expected a genuine destination";
 
 /** A record's resolver result and resolved title under a snapshot tag ("server", "c1", …). */
-const dataValue = (tag: string, dest: DestInfo, key: string): string => `${tag} ${dest.name} ${key}`;
+const dataValue = (tag: string, dest: DestInfo, key: string): string =>
+  `${tag} ${dest.name} ${key}`;
 const titleValue = (tag: string, dest: DestInfo): string => `${tag} ${dest.name} title`;
 
 /** The URL a live state of `dests` spells with `levels`' raw texts, wrappers included. */
-function stateUrl(dests: readonly DestInfo[], levels: readonly Level[], query: readonly QueryEntry[]): string {
+function stateUrl(
+  dests: readonly DestInfo[],
+  levels: readonly Level[],
+  query: readonly QueryEntry[],
+): string {
+  if (dests.length === 0) {
+    return spellUrl(["native"], query, undefined);
+  }
   const segments = levels.flatMap((level, index) => [
     ...(dests[index].wrapper === "segment" ? [`w${index}`] : []),
     ...(level.pathless ? [] : [`l${index}`, level.raw]),
@@ -270,7 +315,7 @@ function resolve(history: History): Plan {
   };
 
   const steps: Step[] = history.steps.map((step: StepDraw): Step => {
-    if (step.kind !== "commit") {
+    if (step.kind !== "commit" && step.kind !== "fail") {
       return step;
     }
 
@@ -280,14 +325,16 @@ function resolve(history: History): Plan {
       shape = shape === "altLeaf" ? "altRoot" : "same";
     }
 
-    const dests =
-      shape === "same"
-        ? main
-        : shape === "shorter"
-          ? main.slice(0, count - 1)
-          : shape === "altLeaf"
-            ? [...main.slice(0, count - 1), altLeaf!]
-            : [altRoot];
+    let dests: readonly DestInfo[] = main;
+    if (shape === "native") {
+      dests = [];
+    } else if (shape === "shorter") {
+      dests = main.slice(0, count - 1);
+    } else if (shape === "altLeaf") {
+      dests = [...main.slice(0, count - 1), altLeaf!];
+    } else if (shape === "altRoot") {
+      dests = [altRoot];
+    }
     const levels = dests.map((dest, depth) =>
       dest.name.startsWith("main")
         ? { ...asLevel(history.levels[depth]), raw: step.raws[depth] }
@@ -302,12 +349,13 @@ function resolve(history: History): Plan {
     };
 
     return {
-      kind: "commit",
+      kind: step.kind,
       shape,
       target,
       notify: step.notify,
-      early: step.early,
+      early: step.kind === "commit" && step.early,
       activationRead: step.activationRead,
+      fresh: step.fresh,
     };
   });
   const levels = history.levels.map(asLevel);
@@ -319,7 +367,9 @@ function resolve(history: History): Plan {
       id: levelId(depth),
       ...spans[depth],
       ...(dest.keys.length > 0
-        ? { data: Object.fromEntries(dest.keys.map((key) => [key, dataValue("server", dest, key)])) }
+        ? {
+            data: Object.fromEntries(dest.keys.map((key) => [key, dataValue("server", dest, key)])),
+          }
         : {}),
       ...(dest.title !== "none" ? { title: titleValue("server", dest) } : {}),
     })),
@@ -368,15 +418,21 @@ interface Values {
 
 /** SPEC §7 "Handle values": params and search from the URL, data and title from the owners. */
 function valuesOf(snap: Snap): Values {
-  const levels = snap.owners.map(
-    (owner): Level => ({ wrapper: "none", pathless: owner.dest.pathless, raw: owner.raw, matrix: false }),
-  );
+  const levels = snap.owners.map((owner): Level => ({
+    wrapper: "none",
+    pathless: owner.dest.pathless,
+    raw: owner.raw,
+    matrix: false,
+  }));
   const index = levels.length - 1;
   // A chain without search declarations reads none, and its locale URLs carry no query.
   const searchless = snap.owners.every((owner) => owner.dest.searchless);
   const query = searchless ? [] : snap.query;
   const results = snap.owners.map((owner) =>
-    owner.dest.keys.map((key): readonly [string, string] => [key, dataValue(owner.tag, owner.dest, key)]),
+    owner.dest.keys.map((key): readonly [string, string] => [
+      key,
+      dataValue(owner.tag, owner.dest, key),
+    ]),
   );
   const titles = snap.owners.map((owner) =>
     owner.dest.title === "none" ? undefined : titleValue(owner.tag, owner.dest),
@@ -386,12 +442,16 @@ function valuesOf(snap: Snap): Values {
     params: expectedParams(levels, index),
     search: searchless ? {} : expectedSearch(levels, index, query),
     data: mergedData(results, index),
-    title: nearestTitle(titles, snap.owners.map((owner) => owner.dest.title), index),
+    title: nearestTitle(
+      titles,
+      snap.owners.map((owner) => owner.dest.title),
+      index,
+    ),
     localeUrls: expectedLocaleUrls(levels, index, query),
   };
 }
 
-/** A live record: one ActivatedRoute of a committed state. */
+/** A live record: one ActivatedRoute of a committed or activating state. */
 interface Rec {
   readonly id: number;
   readonly dest: DestInfo;
@@ -400,29 +460,36 @@ interface Rec {
 
 interface HandleModel {
   readonly id: number;
-  readonly reader: ReaderName;
+  readonly reader: string;
   readonly dest: DestInfo;
   readonly chain: readonly number[];
-  /** The snapshot it shows: the record's as of the last notification, or the seed's. */
+  /** What it shows: its record's snapshot at its last notification while held, or the seed's. */
   snap: Snap;
   readonly member: number | null;
-}
-
-interface EntryModel {
-  readonly handle: HandleModel;
-  readonly parent: EntryModel | undefined;
-  /** The record it follows; none for a seeded entry not yet adopted. */
+  /** The record it follows; none for a seeded handle never adopted. */
   rec: Rec | undefined;
 }
 
+/**
+ * One reader as SPEC §7 describes it, by what it has read and when, not by what it caches: the
+ * seeded chain it read, the chain it last reconciled with and its handles, and whether it keeps
+ * what it shows until the next commit.
+ */
 interface ReaderModel {
-  readonly name: ReaderName;
+  readonly name: string;
   alive: boolean;
-  /** The reactive dependencies of its last computation, or undefined before the first. */
-  deps: { success: number | null; seed: number; navigation: number | null | "untracked" } | undefined;
-  seeded: EntryModel[] | undefined;
-  readonly entries: Map<number, EntryModel>;
-  selected: EntryModel | undefined;
+  /** Its seeded chain, made by its first read that showed the seed. */
+  seeded: HandleModel[] | undefined;
+  /** The chain it last reconciled with and that chain's handles: the handles it holds. */
+  held: { readonly recs: readonly Rec[]; readonly handles: readonly HandleModel[] } | undefined;
+  /**
+   * It keeps what it shows until the next commit: it followed the last commit, or it read a
+   * committed chain (or none) since, outside a navigation's activation or as one that looked
+   * committed.
+   */
+  keeps: boolean;
+  /** Its leaf handle as last shown, which a destroyed reader keeps. */
+  shown: HandleModel | undefined;
 }
 
 type SeedModel =
@@ -452,51 +519,89 @@ interface Expected {
   readonly reached: ReadonlySet<string>;
 }
 
+/** A handle's label: its reader's name and a counter, with a dot after a longer name. */
+const labelOf = (reader: string, count: number): string =>
+  reader.length > 1 ? `${reader}.${count}` : `${reader}${count}`;
+
+/** The reader a step creates during its activation: R and the step's number. */
+const freshName = (index: number): string => `R${index + 1}`;
+
 /**
- * Replays the plan against the rules: the seed's outcome table, the reader's selection and
- * reconciliation, the handles' notifications. Each record, handle and reader is a value here;
- * the driver's objects are compared through the labels and values they show.
+ * Replays the plan against SPEC §7's rules. Which chain a reader shows is decided by rules over
+ * its history: the seed while it is published before any success; for a reader that followed the
+ * last commit or has read a committed chain since, that chain; otherwise, during an activation,
+ * the activating chain only when its URL is the last success's, and outside one, the live chain
+ * only while the router's tree still matches its state. Which handles it holds is decided by
+ * prefix lengths: between two chains it reconciles with, it keeps the handles of the longest
+ * common prefix of records, and at the commit the seed is handed over to, a reader that read the
+ * seed keeps the seeded handles of the longest common prefix of declarations.
  */
 function model(plan: Plan): Expected {
   const observations: [string, unknown][] = [];
   const reached = new Set<string>();
   let seed: SeedModel = plan.provider ? { kind: "published" } : { kind: "none" };
-  let seedVersion = 0;
   let success: { id: number; url: string; recs: Rec[] } | null = null;
-  let pending: { id: number; url: string; recs: Rec[] } | null = null;
+  // The state a navigation installed for its activation, until it ends or fails.
+  let activation: { url: string; recs: Rec[] } | null = null;
+  // The router's live generated chain outside an activation, and whether its routes still hold
+  // the state's snapshots: a failed activation that advanced one of them leaves it mismatched.
+  let live: Rec[] = [];
+  let matches = true;
   let builds = 0;
-  const injectors: ReaderName[] = [];
+  const injectors: string[] = [];
   let nextRec = 0;
   let nextHandle = 0;
   let nextNavigation = 1;
   let firstCommit = true;
   const handles = new Map<number, HandleModel>();
   const labels = new Map<number, string>();
-  const counters: Record<ReaderName, number> = { A: 0, Q: 0 };
-  // The committed generated records: Angular's initial state has none.
-  let live: Rec[] = [];
+  const counters = new Map<string, number>();
+  const seen = new Set<Rec>();
   const latest = new Map<string, Rec>();
-  const readers: Record<ReaderName, ReaderModel> = {
-    A: { name: "A", alive: true, deps: undefined, seeded: undefined, entries: new Map(), selected: undefined },
-    Q: { name: "Q", alive: true, deps: undefined, seeded: undefined, entries: new Map(), selected: undefined },
-  };
+  const newReader = (name: string): ReaderModel => ({
+    name,
+    alive: true,
+    seeded: undefined,
+    held: undefined,
+    keeps: false,
+    shown: undefined,
+  });
+  // In creation order, which is also the order their listeners hear an event.
+  const readers: ReaderModel[] = [newReader("A"), newReader("Q")];
+  const reader = (name: string): ReaderModel => readers.find((r) => r.name === name)!;
 
   const seededSnap = (depth: number): Snap => ({
-    owners: plan.main.slice(0, depth + 1).map((dest) => ({ dest, raw: plan.levels[dest.depth].raw, tag: "server" })),
+    owners: plan.main
+      .slice(0, depth + 1)
+      .map((dest) => ({ dest, raw: plan.levels[dest.depth].raw, tag: "server" })),
     query: plan.query,
   });
 
-  function newHandle(reader: ReaderName, dest: DestInfo, parent: EntryModel | undefined, snap: Snap): HandleModel {
+  function newHandle(
+    owner: string,
+    dest: DestInfo,
+    parent: HandleModel | undefined,
+    snap: Snap,
+    rec: Rec | undefined,
+  ): HandleModel {
     let member: number | null = null;
 
     if (plan.extended && dest.name === "main0") {
       builds += 1;
       member = builds;
-      injectors.push(reader);
+      injectors.push(owner);
     }
 
     const id = nextHandle;
-    const handle: HandleModel = { id, reader, dest, chain: [...(parent?.handle.chain ?? []), id], snap, member };
+    const handle: HandleModel = {
+      id,
+      reader: owner,
+      dest,
+      chain: [...(parent?.chain ?? []), id],
+      snap,
+      member,
+      rec,
+    };
 
     nextHandle += 1;
     handles.set(id, handle);
@@ -506,27 +611,30 @@ function model(plan: Plan): Expected {
 
   // Only a published seed changes: no provider means no seed.
   function settle(next: SeedModel): void {
-    if (seed.kind !== "published") {
-      return;
+    if (seed.kind === "published") {
+      seed = next;
     }
-
-    seed = next;
-    seedVersion += 1;
   }
 
   /** SPEC §7's outcome table, for the provider's listener, which subscribed first. */
   function seedHears(event: "start" | OutcomeEvent | "end"): void {
-    if (seed.kind !== "published" || event === "start" || event === "redirect" || event === "supersede") {
-      if (seed.kind === "published" && (event === "redirect" || event === "supersede")) {
-        reached.add(`kept through a ${event === "redirect" ? "redirect" : "supersession"}`);
-      }
+    if (seed.kind !== "published" || event === "start") {
+      return;
+    }
+
+    if (event === "redirect" || event === "supersede") {
+      reached.add(`kept through a ${event === "redirect" ? "redirect" : "supersession"}`);
 
       return;
     }
 
     if (success !== null) {
       settle({ kind: "handedOver", navigation: success.id });
-      reached.add(event === "end" ? "handed over at the first commit" : "handed over by a skip before the success's end");
+      reached.add(
+        event === "end"
+          ? "handed over at the first commit"
+          : "handed over by a skip before the success's end",
+      );
 
       return;
     }
@@ -535,161 +643,127 @@ function model(plan: Plan): Expected {
     reached.add(`retired by ${event}`);
   }
 
-  /** Every live handle takes its record's current snapshot, as its listener would. */
+  /** Every held handle takes its record's current snapshot, as its listener would. */
   function notify(only?: ReadonlySet<Rec>): void {
-    for (const reader of [readers.A, readers.Q]) {
-      if (!reader.alive) {
+    for (const r of readers) {
+      if (!r.alive || !r.held) {
         continue;
       }
 
-      for (const entry of reader.entries.values()) {
-        if (entry.rec && (!only || only.has(entry.rec))) {
-          entry.handle.snap = entry.rec.snap;
+      for (const handle of r.held.handles) {
+        if (handle.rec && (!only || only.has(handle.rec))) {
+          handle.snap = handle.rec.snap;
         }
       }
     }
   }
 
-  // A released entry's handle keeps the snapshot it last showed.
-  function release(reader: ReaderModel, key: number): void {
-    reader.entries.delete(key);
-    reached.add("a live handle departed");
-  }
+  /**
+   * The reader now holds `recs`' handles: those of the longest common record prefix with the
+   * chain it held, then, with `adopt`, its seeded handles of the longest common declaration
+   * prefix with the seed, then new ones. Every other handle it held departs.
+   */
+  function reconcile(r: ReaderModel, recs: readonly Rec[], adopt: boolean): void {
+    const before = r.held;
+    const seeded = adopt ? r.seeded : undefined;
+    let kept = 0;
 
-  // Reuses each entry whose record and parent entry stay; a new entry at depth k adopts seeded
-  // entry k when its parent is the entry just kept and it is of the live record's declaration.
-  function reconcile(reader: ReaderModel, recs: readonly Rec[], adoptable: readonly EntryModel[]): EntryModel | undefined {
-    const kept = new Set<number>();
-    let parent: EntryModel | undefined;
+    while (before && kept < recs.length && before.recs[kept] === recs[kept]) {
+      kept += 1;
+    }
+
+    let adoptable = 0;
+
+    while (seeded && adoptable < recs.length && seeded[adoptable]?.dest === recs[adoptable].dest) {
+      adoptable += 1;
+    }
+
+    const next: HandleModel[] = [];
 
     recs.forEach((rec, depth) => {
-      let entry = reader.entries.get(rec.id);
+      const parent = next.at(-1);
 
-      if (entry && entry.parent !== parent) {
-        release(reader, rec.id);
+      if (depth < kept) {
+        next.push(before!.handles[depth]);
+      } else if (seeded && depth < adoptable) {
+        const handle = seeded[depth];
+
+        handle.rec = rec;
+        handle.snap = rec.snap;
+        next.push(handle);
+      } else {
+        next.push(newHandle(r.name, rec.dest, parent, rec.snap, rec));
+      }
+
+      if (before && depth >= kept && before.recs[depth] === rec) {
         reached.add("a record reused under a new parent");
-        entry = undefined;
       }
-
-      if (!entry) {
-        const candidate = adoptable.at(depth);
-
-        if (candidate && candidate.parent === parent && candidate.handle.dest === rec.dest) {
-          candidate.rec = rec;
-          candidate.handle.snap = rec.snap;
-          entry = candidate;
-        } else {
-          entry = { handle: newHandle(reader.name, rec.dest, parent, rec.snap), parent, rec };
-        }
-
-        reader.entries.set(rec.id, entry);
-      }
-
-      kept.add(rec.id);
-      parent = entry;
     });
 
-    for (const key of [...reader.entries.keys()]) {
-      if (!kept.has(key)) {
-        release(reader, key);
-      }
+    if (before && before.handles.length > kept) {
+      reached.add("a live handle departed");
     }
 
-    return parent;
-  }
-
-  /** The committed chain a reader reads, or undefined while a navigation is under way past it. */
-  function committed(): readonly Rec[] | undefined {
-    if (pending === null) {
-      return live;
-    }
-
-    if (success === null) {
-      return undefined;
-    }
-
-    return success.url === pending.url ? pending.recs : undefined;
-  }
-
-  function compute(reader: ReaderModel): void {
-    if (!reader.alive) {
-      return;
-    }
-
-    const deps = reader.deps;
-    const unchanged =
-      deps !== undefined &&
-      deps.success === (success?.id ?? null) &&
-      deps.seed === seedVersion &&
-      (deps.navigation === "untracked" || deps.navigation === (pending?.id ?? null));
-
-    if (unchanged) {
-      return;
-    }
-
-    reader.deps = { success: success?.id ?? null, seed: seedVersion, navigation: "untracked" };
-
-    if (success === null && seed.kind === "published") {
-      if (!reader.seeded) {
-        const created: EntryModel[] = [];
-
-        plan.main.forEach((dest, depth) => {
-          const parent = created.at(-1);
-
-          created.push({ handle: newHandle(reader.name, dest, parent, seededSnap(depth)), parent, rec: undefined });
-        });
-        reader.seeded = created;
-      }
-
-      reader.selected = reader.seeded.at(-1);
-
-      return;
-    }
-
-    const recs = committed();
-
-    if (!recs) {
-      reader.deps = { ...reader.deps, navigation: pending?.id ?? null };
-
-      if (success === null) {
-        reader.seeded = undefined;
-      }
-
-      reader.selected = undefined;
-
-      return;
-    }
-
-    let adoptable: readonly EntryModel[] = [];
-    const settled: SeedModel = seed;
-
-    if (
-      reader.seeded &&
-      success !== null &&
-      (settled.kind === "published" || (settled.kind === "handedOver" && settled.navigation === success.id))
-    ) {
-      adoptable = reader.seeded;
-    }
-
-    const seeded = reader.seeded;
-
-    reader.seeded = undefined;
-    reader.selected = reconcile(reader, recs, adoptable);
-
-    if (seeded && adoptable.length > 0) {
-      const adopted = seeded.filter((entry) => entry.rec !== undefined).length;
-
+    if (seeded) {
       reached.add(
-        adopted === seeded.length
-          ? `${reader.name === "A" ? "" : "quiet reader "}adopted the whole chain`
-          : adopted === 0
+        adoptable === seeded.length
+          ? `${r.name === "A" ? "" : "quiet reader "}adopted the whole chain`
+          : adoptable === 0
             ? "adopted nothing at a handover"
             : "adopted a prefix",
       );
+
+      if (adoptable < seeded.length) {
+        reached.add("a seeded handle departed");
+      }
     }
 
-    if (seeded && seeded.some((entry) => entry.rec === undefined)) {
-      reached.add("a seeded handle departed");
+    r.held = { recs, handles: next };
+    r.shown = next.at(-1);
+  }
+
+  /** A read: SPEC §7 "Hydrated pages" and "Active route values", in order. */
+  function select(r: ReaderModel): void {
+    if (!r.alive) {
+      return;
+    }
+
+    // Before any success, a published seed is what every reader reads.
+    if (success === null && seed.kind === "published") {
+      r.seeded ??= plan.main.reduce<HandleModel[]>((chain, dest, depth) => {
+        chain.push(newHandle(r.name, dest, chain.at(-1), seededSnap(depth), undefined));
+
+        return chain;
+      }, []);
+      r.shown = r.seeded.at(-1);
+
+      return;
+    }
+
+    // A reader that followed the last commit, or read a committed chain since, keeps it.
+    if (r.keeps) {
+      return;
+    }
+
+    if (activation !== null) {
+      // A navigation to the last success's URL looks committed during its activation.
+      if (success !== null && activation.url === success.url) {
+        reconcile(r, activation.recs, false);
+        r.keeps = true;
+        reached.add("an activating chain looked committed");
+      } else {
+        r.shown = undefined;
+      }
+
+      return;
+    }
+
+    if (matches) {
+      reconcile(r, live, false);
+      r.keeps = true;
+    } else {
+      r.shown = undefined;
+      reached.add("a reader read nothing from a mismatched live tree");
     }
   }
 
@@ -697,8 +771,10 @@ function model(plan: Plan): Expected {
     let name = labels.get(handle.id);
 
     if (name === undefined) {
-      counters[handle.reader] += 1;
-      name = `${handle.reader}${counters[handle.reader]}`;
+      const count = (counters.get(handle.reader) ?? 0) + 1;
+
+      counters.set(handle.reader, count);
+      name = labelOf(handle.reader, count);
       labels.set(handle.id, name);
     }
 
@@ -720,10 +796,10 @@ function model(plan: Plan): Expected {
     };
   }
 
-  function read(reader: ReaderModel): ReaderView {
-    compute(reader);
+  function read(r: ReaderModel): ReaderView {
+    select(r);
 
-    const selected = reader.selected?.handle;
+    const selected = r.shown;
 
     if (!selected) {
       return { leaf: null, chain: [] };
@@ -738,17 +814,17 @@ function model(plan: Plan): Expected {
   function subscriptions(): { events: number; records: number[] } {
     let events = seed.kind === "published" ? 1 : 0;
 
-    for (const reader of [readers.A, readers.Q]) {
-      if (reader.alive) {
-        events += 1 + reader.entries.size;
+    for (const r of readers) {
+      if (r.alive) {
+        events += 1 + (r.held?.handles.length ?? 0);
       }
     }
 
-    const records = live.map((rec) => {
+    const records = Array.from(seen, (rec) => {
       let count = 0;
 
-      for (const reader of [readers.A, readers.Q]) {
-        if (reader.alive && reader.entries.get(rec.id)?.rec === rec) {
+      for (const r of readers) {
+        if (r.alive && r.held?.recs.includes(rec)) {
           count += 5;
         }
       }
@@ -766,68 +842,68 @@ function model(plan: Plan): Expected {
         ? { kind: seed.kind, navigation: seed.navigation }
         : { kind: seed.kind };
 
+  /** The records a target installs, reusing the last of a declaration at a depth when asked. */
+  function install(target: Target, tag: string): { recs: Rec[]; reused: Set<Rec> } {
+    const recs: Rec[] = [];
+    const reused = new Set<Rec>();
+
+    target.dests.forEach((dest, depth) => {
+      const owners: Owner[] = target.dests
+        .slice(0, depth + 1)
+        .map((owner, at) => ({ dest: owner, raw: target.raws[at], tag }));
+      const snap: Snap = { owners, query: target.query };
+      // A reuse strategy may hand back the last committed record of this declaration at this
+      // depth, whether or not the state that left holds it.
+      const before = latest.get(`${depth} ${dest.name}`);
+      let rec: Rec;
+
+      if (target.keep[depth] && before) {
+        before.snap = snap;
+        rec = before;
+        reused.add(before);
+        reached.add(
+          live.includes(before) ? "a kept record advanced" : "a departed record reattached",
+        );
+      } else {
+        rec = { id: nextRec, dest, snap };
+        nextRec += 1;
+      }
+
+      recs.push(rec);
+      seen.add(rec);
+    });
+
+    return { recs, reused };
+  }
+
   // The start: the seed is published, then both readers exist; A is read, Q maybe.
   observations.push(["readers", "created"]);
-  observations.push(["start reader A", read(readers.A)]);
+  observations.push(["start reader A", read(reader("A"))]);
 
   if (plan.quiet === "start") {
-    observations.push(["start reader Q", read(readers.Q)]);
+    observations.push(["start reader Q", read(reader("Q"))]);
   }
 
   plan.steps.forEach((step, index) => {
     const name = `step ${index + 1}`;
 
     if (step.kind === "outcome") {
-      const id = nextNavigation;
-
       nextNavigation += 1;
       seedHears("start");
       notify();
-      pending = { id, url: "", recs: [] };
       seedHears(step.event);
       notify();
-      pending = null;
-
-      if (seed.kind === "retired" && success === null) {
-        // Nothing to adopt any more, whoever reads.
-      }
-    } else if (step.kind === "commit") {
+    } else if (step.kind === "commit" || step.kind === "fail") {
       const id = nextNavigation;
 
       nextNavigation += 1;
       seedHears("start");
       notify();
 
-      const tag = `c${index + 1}`;
-      const recs: Rec[] = [];
-      const reused = new Set<Rec>();
       const target = step.target;
+      const { recs, reused } = install(target, `c${index + 1}`);
 
-      target.dests.forEach((dest, depth) => {
-        const owners: Owner[] = target.dests
-          .slice(0, depth + 1)
-          .map((owner, at) => ({ dest: owner, raw: target.raws[at], tag }));
-        const snap: Snap = { owners, query: target.query };
-        // A reuse strategy may hand back the last record of this declaration at this depth,
-        // whether or not the state that left holds it.
-        const before = latest.get(`${depth} ${dest.name}`);
-        let rec: Rec;
-
-        if (target.keep[depth] && before) {
-          before.snap = snap;
-          rec = before;
-          reused.add(before);
-          reached.add(live.includes(before) ? "a kept record advanced" : "a departed record reattached");
-        } else {
-          rec = { id: nextRec, dest, snap };
-          nextRec += 1;
-        }
-
-        recs.push(rec);
-        latest.set(`${depth} ${dest.name}`, rec);
-      });
-
-      pending = { id, url: target.url, recs };
+      activation = { url: target.url, recs };
 
       if (step.notify && reused.size > 0) {
         notify(reused);
@@ -835,58 +911,137 @@ function model(plan: Plan): Expected {
       }
 
       if (step.activationRead) {
-        observations.push([`${name} activation reader A`, read(readers.A)]);
-        reached.add("read during activation");
+        observations.push([`${name} activation reader A`, read(reader("A"))]);
+        reached.add(
+          step.kind === "fail" ? "read during a failed activation" : "read during activation",
+        );
       }
 
-      if (plan.quiet === "activation" && firstCommit) {
-        observations.push([`${name} activation reader Q`, read(readers.Q)]);
+      if (step.kind === "commit" && plan.quiet === "activation" && firstCommit) {
+        observations.push([`${name} activation reader Q`, read(reader("Q"))]);
         reached.add("quiet reader first read during activation");
       }
 
-      if (seed.kind === "retired" && success === null) {
-        reached.add("a later success after retirement");
+      if (step.fresh) {
+        const fresh = newReader(freshName(index));
+
+        readers.push(fresh);
+        observations.push([`${name} activation reader ${fresh.name}`, read(fresh)]);
+        reached.add(
+          fresh.shown === undefined
+            ? "a fresh reader read nothing during activation"
+            : success === null
+              ? "a fresh reader read the seed during activation"
+              : "a fresh reader read an activating chain",
+        );
       }
 
-      success = { id, url: target.url, recs };
+      activation = null;
 
-      if (step.early) {
-        nextNavigation += 1;
-        seedHears("skip");
+      if (step.kind === "fail") {
+        // Angular restores the state from before the navigation; a route it advanced keeps the
+        // failed snapshot, so the restored tree no longer matches its state.
+        const advanced = live.some((rec) => reused.has(rec));
+
+        reached.add(
+          success === null
+            ? "the first navigation failed its activation"
+            : advanced
+              ? "a failed activation left the live tree mismatched"
+              : "a failed activation restored the committed chain",
+        );
+        matches &&= !advanced;
+        seedHears("error");
         notify();
+      } else {
+        if (seed.kind === "retired" && success === null) {
+          reached.add("a later success after retirement");
+        }
+
+        if (!matches) {
+          reached.add("a commit after a mismatched failure");
+        }
+
+        success = { id, url: target.url, recs };
+
+        if (step.early) {
+          nextNavigation += 1;
+          seedHears("skip");
+          notify();
+        }
+
+        if (step.shape === "native") {
+          if (firstCommit) {
+            reached.add("native at the first commit");
+          } else if (live.length > 0) {
+            reached.add("native after a generated commit");
+          }
+        } else if (!firstCommit && live.length === 0) {
+          reached.add("generated after native");
+        }
+
+        recs.forEach((rec, depth) => latest.set(`${depth} ${rec.dest.name}`, rec));
+        live = recs;
+        matches = true;
+        seedHears("end");
+
+        // Every reader's listener reconciles at the commit; the seed's holders adopt at its handover.
+        const handover = seed.kind === "handedOver" && seed.navigation === id;
+
+        for (const r of readers) {
+          if (r.alive) {
+            reconcile(r, recs, handover && r.seeded !== undefined);
+            r.keeps = true;
+          }
+        }
+
+        notify();
+        firstCommit = false;
+
+        if (step.shape !== "same") {
+          reached.add(`committed ${step.shape}`);
+        }
       }
 
-      live = recs;
-      seedHears("end");
-      compute(readers.A);
-      compute(readers.Q);
-      notify();
-      pending = null;
-      firstCommit = false;
+      if (step.fresh) {
+        observations.push([`${name} reader ${freshName(index)}`, read(reader(freshName(index)))]);
 
-      if (step.shape !== "same") {
-        reached.add(`committed ${step.shape}`);
+        if (step.kind === "fail") {
+          reached.add(
+            reader(freshName(index)).shown === undefined
+              ? "a fresh reader read nothing after a failure"
+              : "a fresh reader read a chain after a failure",
+          );
+        }
       }
-    } else {
-      const reader = readers[step.reader];
+    } else if (step.kind === "destroy") {
+      const r = reader(step.reader);
 
-      if (reader.alive) {
-        reader.alive = false;
-        reader.entries.clear();
-        reached.add(seed.kind === "published" ? "a reader destroyed while seeded" : "a reader destroyed after the seed settled");
+      if (r.alive) {
+        r.alive = false;
+        r.held = undefined;
+        reached.add(
+          seed.kind === "published"
+            ? "a reader destroyed while seeded"
+            : "a reader destroyed after the seed settled",
+        );
       }
     }
 
-    observations.push([`${name} reader A`, read(readers.A)]);
+    observations.push([`${name} reader A`, read(reader("A"))]);
     observations.push([`${name} seed`, seedView()]);
     observations.push([`${name} subscriptions`, subscriptions()]);
   });
 
-  observations.push(["end reader Q", read(readers.Q)]);
-  observations.push(["end reader A", read(readers.A)]);
+  for (const r of readers.slice(2)) {
+    observations.push([`end reader ${r.name}`, read(r)]);
+  }
+
+  observations.push(["end reader Q", read(reader("Q"))]);
+  observations.push(["end reader A", read(reader("A"))]);
   observations.push(["retained", [...labels.keys()].map((id) => handleView(handles.get(id)!))]);
   observations.push(["extension injectors", injectors]);
-  observations.push(["after destroy", { events: 0, records: live.map(() => 0) }]);
+  observations.push(["after destroy", { events: 0, records: Array.from(seen, () => 0) }]);
   observations.push(["destroy errors", []]);
 
   if (plan.quiet === "never" && plan.steps.some((step) => step.kind === "commit")) {
@@ -905,6 +1060,15 @@ function model(plan: Plan): Expected {
     reached.add("without the provider");
   }
 
+  if (
+    plan.steps.some(
+      (step, at) =>
+        step.kind === "commit" && plan.steps.slice(0, at).some((s) => s.kind === "fail"),
+    )
+  ) {
+    reached.add("a retry committed after a failed activation");
+  }
+
   return { observations, reached };
 }
 
@@ -921,7 +1085,11 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   const count = plan.levels.length;
   const main = declareChain(
     plan.levels.map(asLevel),
-    plan.levels.map((level, depth) => ({ keys: level.data, title: level.title, extended: depth === 0 && plan.extended })),
+    plan.levels.map((level, depth) => ({
+      keys: level.data,
+      title: level.title,
+      extended: depth === 0 && plan.extended,
+    })),
     log,
     extensionLog,
   );
@@ -934,11 +1102,18 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   );
   const altLeaf =
     count >= 2
-      ? declareChain([plainLevel("7")], [{ keys: ["shared"], title: "none" }], log, extensionLog, "leaf-", {
-          destination: main.destinations[count - 2],
-          route: main.routes[count - 2],
-          index: count - 1,
-        })
+      ? declareChain(
+          [plainLevel("7")],
+          [{ keys: ["shared"], title: "none" }],
+          log,
+          extensionLog,
+          "leaf-",
+          {
+            destination: main.destinations[count - 2],
+            route: main.routes[count - 2],
+            index: count - 1,
+          },
+        )
       : undefined;
   const configs = new Map<string, Route>();
 
@@ -953,12 +1128,16 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     const config = configs.get(`main${depth}`)!;
     const wrapper = plan.main[depth].wrapper;
 
-    return wrapper === "none" ? config : { path: wrapper === "segment" ? `w${depth}` : "", children: [config] };
+    return wrapper === "none"
+      ? config
+      : { path: wrapper === "segment" ? `w${depth}` : "", children: [config] };
   };
 
   // Each main record's generated loader returns the table holding the next.
   for (let depth = 0; depth < count - 1; depth += 1) {
-    (configs.get(`main${depth}`) as { loadChildren?: unknown }).loadChildren = async () => [placed(depth + 1)];
+    (configs.get(`main${depth}`) as { loadChildren?: unknown }).loadChildren = async () => [
+      placed(depth + 1),
+    ];
   }
 
   const destinations = new Map<object, string>();
@@ -990,20 +1169,23 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
   try {
     let app: Application;
-    let injectors: Record<ReaderName, EnvironmentInjector>;
-    let readers: Record<ReaderName, Signal<unknown>>;
+    const injectors = new Map<string, EnvironmentInjector>();
+    const readers = new Map<string, Signal<unknown>>();
+    const create = (name: string): void => {
+      const injector = createEnvironmentInjector([], app.injector);
+
+      injectors.set(name, injector);
+      readers.set(
+        name,
+        runInInjectionContext(injector, () => injectGeneratedActiveRoute()),
+      );
+    };
 
     try {
       app = application("browser", router, location, transfer, plan.provider);
       await app.start();
-      injectors = {
-        A: createEnvironmentInjector([], app.injector),
-        Q: createEnvironmentInjector([], app.injector),
-      };
-      readers = {
-        A: runInInjectionContext(injectors.A, () => injectGeneratedActiveRoute()),
-        Q: runInInjectionContext(injectors.Q, () => injectGeneratedActiveRoute()),
-      };
+      create("A");
+      create("Q");
     } catch (error) {
       observe("readers", `threw ${errorClass(error)} while starting`);
 
@@ -1020,27 +1202,25 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         destroyErrors.push(errorClass(error));
       }
     };
-    const destroyed = new Set<ReaderName>();
+    const destroyed = new Set<string>();
     const labels = new Map<object, string>();
-    const counters: Record<ReaderName, number> = { A: 0, Q: 0 };
-    const owners = new Map<object, ReaderName>();
+    const counters = new Map<string, number>();
 
-    owners.set(injectors.A, "A");
-    owners.set(injectors.Q, "Q");
-
-    const label = (handle: object, reader: ReaderName): string => {
+    const label = (handle: object, reader: string): string => {
       let name = labels.get(handle);
 
       if (name === undefined) {
-        counters[reader] += 1;
-        name = `${reader}${counters[reader]}`;
+        const count = (counters.get(reader) ?? 0) + 1;
+
+        counters.set(reader, count);
+        name = labelOf(reader, count);
         labels.set(handle, name);
       }
 
       return name;
     };
 
-    const handleView = (handle: Record<string, unknown>, reader: ReaderName): unknown => {
+    const handleView = (handle: Record<string, unknown>, reader: string): unknown => {
       const read = <T>(name: string): T => (handle[name] as () => T)();
       const chain = handle.chain as readonly Record<string, unknown>[];
 
@@ -1063,21 +1243,26 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         search: { ...read<object>("search") },
         data: { ...read<object>("data") },
         title: read<string | undefined>("title"),
-        localeUrls: read<readonly { locale: string; url: string }[]>("localeUrls").map(({ locale, url }) => ({ locale, url })),
+        localeUrls: read<readonly { locale: string; url: string }[]>("localeUrls").map(
+          ({ locale, url }) => ({ locale, url }),
+        ),
         is: plan.all.map((dest) => (handle.is as (d: unknown) => boolean)(declaredOf(dest.name))),
-        contains: plan.all.map((dest) => (handle.contains as (d: unknown) => boolean)(declaredOf(dest.name))),
+        contains: plan.all.map((dest) =>
+          (handle.contains as (d: unknown) => boolean)(declaredOf(dest.name)),
+        ),
         member: Object.hasOwn(handle, "member") ? (handle.member as number) : null,
       };
     };
 
     // Which reader made a handle: the one whose view first showed it.
-    const made = new Map<object, ReaderName>();
-    const readerOf = (handle: object): ReaderName | undefined => made.get(handle);
-    const declaredOf = (name: string): object => [...destinations].find(([, dest]) => dest === name)![0];
+    const made = new Map<object, string>();
+    const readerOf = (handle: object): string | undefined => made.get(handle);
+    const declaredOf = (name: string): object =>
+      [...destinations].find(([, dest]) => dest === name)![0];
 
-    const view = (reader: ReaderName): unknown => {
+    const view = (reader: string): unknown => {
       try {
-        const selected = readers[reader]() as Record<string, unknown> | undefined;
+        const selected = readers.get(reader)!() as Record<string, unknown> | undefined;
 
         if (selected === undefined) {
           return { leaf: null, chain: [] };
@@ -1102,7 +1287,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
     // The last record of each declaration at each depth, which a reuse strategy may hand back.
     const latest = new Map<string, Activated>();
-    let generated: Activated[] = [];
+    const tracked = new Set<Activated>();
     let nextNavigation = 1;
     let firstCommit = true;
 
@@ -1113,11 +1298,13 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         return { kind: "no provider" };
       }
 
-      return state.kind === "handedOver" ? { kind: state.kind, navigation: state.navigation } : { kind: state.kind };
+      return state.kind === "handedOver"
+        ? { kind: state.kind, navigation: state.navigation }
+        : { kind: state.kind };
     };
     const subscriptions = () => ({
       events: router.events.observers.length,
-      records: generated.map(recordObservers),
+      records: Array.from(tracked, recordObservers),
     });
 
     observe("start reader A", view("A"));
@@ -1137,7 +1324,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         router.currentNavigation.set({ id });
         router.events.next(navigationEvent(step.event, id, plan.url));
         router.currentNavigation.set(null);
-      } else if (step.kind === "commit") {
+      } else if (step.kind === "commit" || step.kind === "fail") {
         const id = nextNavigation;
         const target = step.target;
         const tag = `c${index + 1}`;
@@ -1151,6 +1338,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
         const nodes: StateNode[] = [];
         const depthOf: number[] = [];
+        if (step.shape === "native") {
+          nodes.push({ config: { path: "native" }, segments: 1, data: {}, title: undefined });
+        }
 
         target.dests.forEach((dest, depth) => {
           if (dest.wrapper !== "none") {
@@ -1181,16 +1371,21 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           });
         });
 
-        const reused = new Set(nodes.map((node) => node.reuse).filter((node) => node !== undefined));
+        const reused = new Set(
+          nodes.map((node) => node.reuse).filter((node) => node !== undefined),
+        );
+        const previous = router.routerState;
         const records = installState(
           router,
           target.url,
           nodes,
-          plan.side ? { config: configs.get("altRoot")!, segments: 0, data: {}, title: undefined } : undefined,
+          plan.side
+            ? { config: configs.get("altRoot")!, segments: 0, data: {}, title: undefined }
+            : undefined,
         );
 
-        generated = depthOf.map((at) => records[at + 1]);
-        generated.forEach((record, depth) => latest.set(`${depth} ${target.dests[depth].name}`, record));
+        const generated = depthOf.map((at) => records[at + 1]);
+        generated.forEach((record) => tracked.add(record));
 
         if (step.notify) {
           for (const record of reused) {
@@ -1202,23 +1397,45 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           observe(`${name} activation reader A`, view("A"));
         }
 
-        if (plan.quiet === "activation" && firstCommit) {
+        if (step.kind === "commit" && plan.quiet === "activation" && firstCommit) {
           observe(`${name} activation reader Q`, view("Q"));
         }
 
-        router.lastSuccessfulNavigation.set(navigation);
+        const fresh = freshName(index);
 
-        if (step.early) {
-          router.events.next(navigationEvent("skip", nextNavigation, target.url));
-          nextNavigation += 1;
+        if (step.fresh) {
+          create(fresh);
+          observe(`${name} activation reader ${fresh}`, view(fresh));
         }
 
-        router.events.next(navigationEvent("end", id, target.url));
-        router.currentNavigation.set(null);
-        firstCommit = false;
-      } else if (!destroyed.has(step.reader)) {
+        if (step.kind === "fail") {
+          // Angular's default canceledNavigationResolution ("replace") restores the state it
+          // replaced before it emits NavigationError, and records no success.
+          router.routerState = previous;
+          router.events.next(navigationEvent("error", id, target.url));
+          router.currentNavigation.set(null);
+        } else {
+          generated.forEach((record, depth) => {
+            latest.set(`${depth} ${target.dests[depth].name}`, record);
+          });
+          router.lastSuccessfulNavigation.set(navigation);
+
+          if (step.early) {
+            router.events.next(navigationEvent("skip", nextNavigation, target.url));
+            nextNavigation += 1;
+          }
+
+          router.events.next(navigationEvent("end", id, target.url));
+          router.currentNavigation.set(null);
+          firstCommit = false;
+        }
+
+        if (step.fresh) {
+          observe(`${name} reader ${fresh}`, view(fresh));
+        }
+      } else if (step.kind === "destroy" && !destroyed.has(step.reader)) {
         destroyed.add(step.reader);
-        destroy(injectors[step.reader]);
+        destroy(injectors.get(step.reader)!);
       }
 
       observe(`${name} reader A`, view("A"));
@@ -1226,20 +1443,29 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       observe(`${name} subscriptions`, subscriptions());
     }
 
+    for (const reader of [...readers.keys()].slice(2)) {
+      observe(`end reader ${reader}`, view(reader));
+    }
+
     observe("end reader Q", view("Q"));
     observe("end reader A", view("A"));
     observe(
       "retained",
-      [...labels.keys()].map((handle) => handleView(handle as Record<string, unknown>, readerOf(handle) ?? "A")),
+      [...labels.keys()].map((handle) =>
+        handleView(handle as Record<string, unknown>, readerOf(handle) ?? "A"),
+      ),
     );
     observe(
       "extension injectors",
-      extensionLog.injectors.map((injector) => owners.get(injector as object) ?? "another injector"),
+      extensionLog.injectors.map(
+        (injector) =>
+          [...injectors].find(([, owner]) => owner === injector)?.[0] ?? "another injector",
+      ),
     );
 
-    for (const reader of ["A", "Q"] as const) {
+    for (const [reader, injector] of injectors) {
       if (!destroyed.has(reader)) {
-        destroy(injectors[reader]);
+        destroy(injector);
       }
     }
 
@@ -1296,22 +1522,36 @@ const commit = (overrides: Partial<CommitDraw> = {}): CommitDraw => ({
   notify: false,
   early: false,
   activationRead: false,
+  fresh: false,
   ...overrides,
 });
-const base = (steps: StepDraw[], overrides: Partial<History> = {}): ((h: History) => History) => (h) => ({
-  ...h,
-  levels: [
-    level({ wrapper: "segment", data: ["a", "shared"], title: "static" }),
-    level({ data: ["shared"], raw: "v8" }),
-  ],
-  extended: true,
-  query: [["s1", "v1"], ["f", "home"]],
-  quiet: "start",
-  side: true,
-  provider: true,
-  steps,
+const fail = (overrides: Partial<FailDraw> = {}): FailDraw => ({
+  kind: "fail",
+  shape: "same",
+  keep: [true, true, true],
+  raws: ["ab", "7", "v8"],
+  query: [["s1", "v1"]],
+  notify: false,
+  activationRead: false,
+  fresh: false,
   ...overrides,
 });
+// Keep the event sequence and declaration identities while varying the values a reader can retain.
+const base =
+  (steps: StepDraw[], overrides: Partial<History> = {}): ((h: History) => History) =>
+  (h) => ({
+    ...h,
+    levels: [
+      level({ wrapper: "segment", data: ["a", "shared"], title: "static", raw: h.levels[0].raw }),
+      level({ data: ["shared"], raw: "v8" }),
+    ],
+    extended: true,
+    quiet: "start",
+    side: true,
+    provider: true,
+    steps,
+    ...overrides,
+  });
 
 oracleProperty({
   id: "hydration handover",
@@ -1321,7 +1561,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" (outcome table, seeded handles) and "Active route values"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the hydration design.',
     limits:
-      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers on one application, or none of the provider; the seed published through the real provider. Reads happen between events and during a commit's activation; a reader isn't read from inside a listener, and no activation fails. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
+      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
   },
   owns: [
     "_generated/src/hydration.ts#SeedControl.settle",
@@ -1348,6 +1588,10 @@ oracleProperty({
       "adopted nothing at a handover",
       "a seeded handle departed",
       "a live handle departed",
+      "committed native",
+      "native at the first commit",
+      "native after a generated commit",
+      "generated after native",
       "a kept record advanced",
       "a record reused under a new parent",
       "notified during activation",
@@ -1363,6 +1607,19 @@ oracleProperty({
       "extended handles",
       "without the provider",
       "a departed record reattached",
+      "read during a failed activation",
+      "a fresh reader read nothing during activation",
+      "a fresh reader read the seed during activation",
+      "a fresh reader read an activating chain",
+      "an activating chain looked committed",
+      "the first navigation failed its activation",
+      "a failed activation restored the committed chain",
+      "a failed activation left the live tree mismatched",
+      "a reader read nothing from a mismatched live tree",
+      "a fresh reader read nothing after a failure",
+      "a fresh reader read a chain after a failure",
+      "a commit after a mismatched failure",
+      "a retry committed after a failed activation",
     ],
     measured: ["retired by noData", "retired by abort"],
     constructed: [
@@ -1380,8 +1637,27 @@ oracleProperty({
       },
       {
         name: "a supersession, then a commit to a sibling leaf",
-        enters: ["kept through a supersession", "adopted a prefix", "a seeded handle departed", "committed altLeaf"],
+        enters: [
+          "kept through a supersession",
+          "adopted a prefix",
+          "a seeded handle departed",
+          "committed altLeaf",
+        ],
         build: base([{ kind: "outcome", event: "supersede" }, commit({ shape: "altLeaf" })]),
+      },
+      {
+        name: "a native page at the first success, then a generated page",
+        enters: ["committed native", "native at the first commit", "generated after native"],
+        build: base([commit({ shape: "native" }), commit()], { side: false }),
+      },
+      {
+        name: "leave a generated chain for a native page and return",
+        enters: [
+          "native after a generated commit",
+          "a live handle departed",
+          "generated after native",
+        ],
+        build: base([commit(), commit({ shape: "native" }), commit()], { side: false }),
       },
       {
         name: "a commit to another root",
@@ -1391,7 +1667,11 @@ oracleProperty({
       {
         name: "a commit, the parent page, then back",
         enters: ["committed shorter", "a live handle departed"],
-        build: base([commit(), commit({ shape: "shorter" }), commit({ keep: [true, false, false] })]),
+        build: base([
+          commit(),
+          commit({ shape: "shorter" }),
+          commit({ keep: [true, false, false] }),
+        ]),
       },
       {
         name: "a departed record reattached",
@@ -1401,7 +1681,10 @@ oracleProperty({
       {
         name: "without the provider",
         enters: ["without the provider"],
-        build: base([{ kind: "outcome", event: "reject" }, commit(), commit({ shape: "altRoot" })], { provider: false }),
+        build: base(
+          [{ kind: "outcome", event: "reject" }, commit(), commit({ shape: "altRoot" })],
+          { provider: false },
+        ),
       },
       {
         name: "a skip before the success's end",
@@ -1423,7 +1706,12 @@ oracleProperty({
         ],
         build: base([
           commit(),
-          commit({ keep: [false, true, true], raws: ["ab", "7", "7"], notify: true, activationRead: true }),
+          commit({
+            keep: [false, true, true],
+            raws: ["ab", "7", "7"],
+            notify: true,
+            activationRead: true,
+          }),
         ]),
       },
       {
@@ -1437,9 +1725,66 @@ oracleProperty({
         build: base([commit({ shape: "altLeaf" }), commit()], { quiet: "never" }),
       },
       {
+        name: "a failed activation restores the committed chain",
+        enters: [
+          "a failed activation restored the committed chain",
+          "read during a failed activation",
+          "a fresh reader read nothing during activation",
+          "a fresh reader read a chain after a failure",
+        ],
+        build: base([
+          commit(),
+          fail({ keep: [false, false, false], activationRead: true, fresh: true }),
+        ]),
+      },
+      {
+        name: "a failed activation advances the kept routes, then a retry",
+        enters: [
+          "a failed activation left the live tree mismatched",
+          "notified during activation",
+          "a fresh reader read nothing after a failure",
+          "a reader read nothing from a mismatched live tree",
+          "a commit after a mismatched failure",
+          "a retry committed after a failed activation",
+        ],
+        build: base([
+          commit(),
+          fail({ notify: true, activationRead: true, fresh: true }),
+          commit(),
+        ]),
+      },
+      {
+        name: "a failed navigation to the committed URL",
+        enters: [
+          "an activating chain looked committed",
+          "a fresh reader read an activating chain",
+          "a fresh reader read a chain after a failure",
+        ],
+        build: base([
+          commit(),
+          fail({ raws: ["7", "v8", "ab"], keep: [false, false, false], fresh: true }),
+        ]),
+      },
+      {
+        name: "the first navigation fails its activation, then a retry",
+        enters: [
+          "the first navigation failed its activation",
+          "retired by error",
+          "a fresh reader read the seed during activation",
+          "a later success after retirement",
+          "a retry committed after a failed activation",
+        ],
+        build: base([fail({ activationRead: true, fresh: true }), commit()]),
+      },
+      {
         name: "readers destroyed before and after the commit",
         enters: ["a reader destroyed while seeded", "a reader destroyed after the seed settled"],
-        build: base([{ kind: "destroy", reader: "Q" }, commit(), { kind: "destroy", reader: "A" }, commit({ shape: "altRoot" })]),
+        build: base([
+          { kind: "destroy", reader: "Q" },
+          commit(),
+          { kind: "destroy", reader: "A" },
+          commit({ shape: "altRoot" }),
+        ]),
       },
     ],
   },
@@ -1453,7 +1798,9 @@ oracleProperty({
       law,
       history: { constructed: "a redirect, then a commit that keeps the chain" },
       corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "step 1 reader A" ? { ...o, value: { leaf: null, chain: [] } } : o)),
+        trace.map((o) =>
+          o.checkpoint === "step 1 reader A" ? { ...o, value: { leaf: null, chain: [] } } : o,
+        ),
     },
     {
       name: "a sibling leaf adopts the seeded leaf",
@@ -1461,7 +1808,9 @@ oracleProperty({
       history: { constructed: "a supersession, then a commit to a sibling leaf" },
       corrupt: (trace) =>
         trace.map((o) =>
-          o.checkpoint === "step 2 reader A" ? { ...o, value: { ...(o.value as object), leaf: "A2" } } : o,
+          o.checkpoint === "step 2 reader A"
+            ? { ...o, value: { ...(o.value as object), leaf: "A2" } }
+            : o,
         ),
     },
     {
@@ -1473,7 +1822,10 @@ oracleProperty({
           o.checkpoint === "retained"
             ? {
                 ...o,
-                value: (o.value as { params: object }[]).map((view) => ({ ...view, params: { p0: "p0:moved" } })),
+                value: (o.value as { params: object }[]).map((view) => ({
+                  ...view,
+                  params: { p0: "p0:moved" },
+                })),
               }
             : o,
         ),
@@ -1483,13 +1835,38 @@ oracleProperty({
       law,
       history: { constructed: "readers destroyed before and after the commit" },
       corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "after destroy" ? { ...o, value: { events: 1, records: [0] } } : o)),
+        trace.map((o) =>
+          o.checkpoint === "after destroy" ? { ...o, value: { events: 1, records: [0] } } : o,
+        ),
+    },
+    {
+      name: "a fresh reader stays empty after the failure restores the chain",
+      law,
+      history: { constructed: "a failed activation restores the committed chain" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "step 2 reader R2" ? { ...o, value: { leaf: null, chain: [] } } : o,
+        ),
+    },
+    {
+      name: "a failed activation records a success for the seed",
+      law,
+      history: { constructed: "the first navigation fails its activation, then a retry" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "step 1 seed"
+            ? { ...o, value: { kind: "handedOver", navigation: 1 } }
+            : o,
+        ),
     },
     {
       name: "the seed stays published after its success",
       law,
       history: { constructed: "a skip before the success's end" },
-      corrupt: (trace) => trace.map((o) => (o.checkpoint === "step 1 seed" ? { ...o, value: { kind: "published" } } : o)),
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "step 1 seed" ? { ...o, value: { kind: "published" } } : o,
+        ),
     },
   ],
 });

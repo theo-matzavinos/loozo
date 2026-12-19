@@ -27,7 +27,10 @@ export interface Level {
   readonly pathless: boolean;
   /** The param's raw text in the URL; a pathless level has no param of its own. */
   readonly raw: string;
-  /** Whether the param segment carries the matrix param `m=<i>`, which no codec reads. */
+  /**
+   * Whether the param segment carries matrix params: `m=<i>`, which no codec reads, and
+   * `p<i>=999`, which shadows the declared param's name and must not replace its path value.
+   */
   readonly matrix: boolean;
 }
 
@@ -56,7 +59,7 @@ export function levelSegments(level: Level, index: number): string[] {
   }
 
   if (!level.pathless) {
-    segments.push(`l${index}`, level.matrix ? `${level.raw};m=${index}` : level.raw);
+    segments.push(`l${index}`, level.matrix ? `${level.raw};m=${index};p${index}=999` : level.raw);
   }
 
   return segments;
@@ -64,21 +67,29 @@ export function levelSegments(level: Level, index: number): string[] {
 
 /** The segments the level's generated record consumes, without its wrapper's. */
 export function ownSegments(level: Level, index: number): string[] {
-  return level.wrapper === "segment" ? levelSegments(level, index).slice(1) : levelSegments(level, index);
+  return level.wrapper === "segment"
+    ? levelSegments(level, index).slice(1)
+    : levelSegments(level, index);
 }
 
 /**
  * A URL as Angular's default serializer spells it for these plain ASCII texts, which no
- * encoding changes: `/` and the segments, then `?` and the entries with each key's values
- * together at its first appearance, then `#` and the fragment. The texts are chosen so that
- * this spelling needs no escaping, and no key looks like an array index (SPEC §5).
+ * encoding changes: `/` and the primary segments, then the named-outlet group `(side:<group>)`
+ * when there is one, then `?` and the entries with each key's values together at its first
+ * appearance, then `#` and the fragment. The texts are chosen so that this spelling needs no
+ * escaping, and no key looks like an array index (SPEC §5).
  */
 export function spellUrl(
   segments: readonly string[],
   query: readonly QueryEntry[],
   fragment: string | undefined,
+  group?: string,
 ): string {
   let url = `/${segments.join("/")}`;
+
+  if (group !== undefined) {
+    url += `(side:${group})`;
+  }
 
   if (query.length > 0) {
     const keys = [...new Set(query.map(([key]) => key))];

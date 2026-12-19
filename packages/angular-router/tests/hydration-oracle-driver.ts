@@ -53,7 +53,13 @@ import { provideActiveRouteHydration } from "../_generated/src/hydration.js";
 import { nativePath } from "../_generated/src/native-path.js";
 import { extension, record } from "../_generated/src/record.js";
 import { restoreAngularDevMode } from "./native-oracle.js";
-import { fallbackValue, levelId, scripted, type Level, type TitleKind } from "./hydration-oracle.js";
+import {
+  fallbackValue,
+  levelId,
+  scripted,
+  type Level,
+  type TitleKind,
+} from "./hydration-oracle.js";
 
 restoreAngularDevMode();
 
@@ -94,14 +100,21 @@ const looseDestination = defineDestination as unknown as (
   facts: object,
   id: string,
 ) => object;
-const looseRouteOf = routeOf as unknown as (factory: unknown, destination: unknown, parent?: unknown) => Stage;
+const looseRouteOf = routeOf as unknown as (
+  factory: unknown,
+  destination: unknown,
+  parent?: unknown,
+) => Stage;
 const looseCallbacks = callbacks as unknown as (route: unknown) => Record<PropertyKey, unknown>;
 const looseRecord = record as unknown as (destination: unknown) => Record<PropertyKey, unknown>;
 const looseExtension = extension as unknown as (route: unknown) => Record<PropertyKey, unknown>;
 const looseNativePath = nativePath as unknown as (destination: unknown) => string;
 
 /** A scripted codec for `key` that logs each parse into `log`. */
-export function codec(key: string, log: string[]): { parse(raw: string): string; stringify(value: string): string } {
+export function codec(
+  key: string,
+  log: string[],
+): { parse(raw: string): string; stringify(value: string): string } {
   return {
     parse(raw: string): string {
       log.push(`${key}=${raw}`);
@@ -194,7 +207,11 @@ export function declareChain(
       made.push(key);
     }
 
-    let stage = looseRouteOf(facts[position].extended ? factory : defineRoute, destination, routes.at(-1) ?? above?.route);
+    let stage = looseRouteOf(
+      facts[position].extended ? factory : defineRoute,
+      destination,
+      routes.at(-1) ?? above?.route,
+    );
 
     if (made.length > 0) {
       stage = stage.resolve(resolvers);
@@ -276,7 +293,13 @@ export function newActivated(config: Route | null, snapshot: Snapshot): Activate
 
 /** The observers subscribed to a record's five observables. */
 export function recordObservers(activated: Activated): number {
-  return [activated.queryParams, activated.fragment, activated.params, activated.url, activated.data]
+  return [
+    activated.queryParams,
+    activated.fragment,
+    activated.params,
+    activated.url,
+    activated.data,
+  ]
     .map((subject) => subject.observers.length)
     .reduce((sum, count) => sum + count, 0);
 }
@@ -286,7 +309,10 @@ export interface ControlledRouter {
   readonly events: Subject<Event>;
   config: Route[];
   readonly currentNavigation: WritableSignal<{ readonly id: number } | null>;
-  readonly lastSuccessfulNavigation: WritableSignal<{ readonly id: number; readonly finalUrl?: UrlTree } | null>;
+  readonly lastSuccessfulNavigation: WritableSignal<{
+    readonly id: number;
+    readonly finalUrl?: UrlTree;
+  } | null>;
   routerState: { root: Activated; snapshot: { url: string; root: Snapshot } };
   parseUrl(url: string): UrlTree;
   serializeUrl(tree: UrlTree): string;
@@ -337,7 +363,10 @@ export function installState(
   const snapshots: Snapshot[] = [];
   let consumed = 0;
 
-  for (const node of [{ config: null, segments: 0, data: {}, title: undefined } as StateNode, ...nodes]) {
+  for (const node of [
+    { config: null, segments: 0, data: {}, title: undefined } as StateNode,
+    ...nodes,
+  ]) {
     const snapshot: Snapshot = {
       routeConfig: node.config,
       url: segments.slice(consumed, consumed + node.segments),
@@ -447,11 +476,21 @@ export function navigationEvent(kind: EventKind, id: number, url: string): Event
     case "reject":
       return new NavigationCancel(id, url, "guard", NavigationCancellationCode.GuardRejected);
     case "noData":
-      return new NavigationCancel(id, url, "no data", NavigationCancellationCode.NoDataFromResolver);
+      return new NavigationCancel(
+        id,
+        url,
+        "no data",
+        NavigationCancellationCode.NoDataFromResolver,
+      );
     case "abort":
       return new NavigationCancel(id, url, "aborted", NavigationCancellationCode.Aborted);
     case "skip":
-      return new NavigationSkipped(id, url, "same URL", NavigationSkippedCode.IgnoredSameUrlNavigation);
+      return new NavigationSkipped(
+        id,
+        url,
+        "same URL",
+        NavigationSkippedCode.IgnoredSameUrlNavigation,
+      );
     case "error":
       return new NavigationError(id, url, new Error("navigation failed"));
     case "end":
@@ -524,7 +563,9 @@ export function application(
 }
 
 /** Collects `console.warn` calls while `run` runs, as single strings; restores it afterwards. */
-export async function warningsDuring<T>(run: () => Promise<T> | T): Promise<{ value: T; warnings: string[] }> {
+export async function warningsDuring<T>(
+  run: () => Promise<T> | T,
+): Promise<{ value: T; warnings: string[] }> {
   const warnings: string[] = [];
   const original = console.warn;
 

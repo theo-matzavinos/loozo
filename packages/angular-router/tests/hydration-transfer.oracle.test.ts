@@ -5,8 +5,8 @@
  * with hydration admission, `provideActiveRouteHydration`, whose server half only it reaches.
  *
  * ```ts
- * // Server, committed /w0/l0/7/l1/8;m=1?q=1#top, l1 resolving { price: { x: [1, "a"] } }
- * transferState.toJson() // → { url: "/w0/l0/7/l1/8;m=1?q=1", routes: [{ id: "level0", from: 1, to: 3 },
+ * // Server, committed /w0/l0/7/l1/8;m=1;p1=999(side:l0/1)?q=1#top, l1 resolving { price: { x: [1, "a"] } }
+ * transferState.toJson() // → { url: "/w0/l0/7/l1/8;m=1;p1=999(side:l0/1)?q=1", routes: [{ id: "level0", from: 1, to: 3 },
  *                        //     { id: "level1", from: 3, to: 5, data: { price: { x: [1, "a"] } } }] }
  * // Any authored resolver result JSON can't carry unchanged, anywhere in the chain
  * transferState.toJson() // → no entry at all, and one dev-mode warning naming that route and key
@@ -21,11 +21,13 @@
  * a cycle is not.
  *
  * Three parts decide. The committed chain: the server's last successful navigation, its final
- * URL and a router state whose records hold that state's snapshots (a pending navigation counts
- * only when the state is that final URL). The ranges: every primary record of that chain,
- * native wrappers included, consumes its URL segments, so a generated record's range starts
- * after its wrapper's segments. The values: each generated record's own authored resolver
- * results, judged one property at a time.
+ * URL (named-outlet groups included, as Angular serializes it) and a router state whose records
+ * hold that state's snapshots (a pending navigation counts only when the state is that final
+ * URL). The ranges: every primary record of that chain, native wrappers and native segments
+ * after the last generated record included, consumes its URL segments, so a generated record's
+ * range starts after its wrapper's segments; a named outlet's segments and record are never
+ * part of them. The values: each generated record's own authored resolver results, judged one
+ * property at a time.
  *
  * The law. Complete transfer: for every server state and generated primary chain, the
  * TransferState JSON holds exactly the committed URL without its fragment and, top-level first,
@@ -44,15 +46,17 @@
  * the tag alone decides, so the model never inspects a value; the URL, ranges, ids and titles come
  * from the plan's chain description. The driver builds real declarations and generated records
  * (`declareChain`), installs a controlled router state after the provider started, as Angular
- * commits after bootstrap, and reads `TransferState.toJson()`: the bytes the server embeds. It also
- * counts getter calls, dev-mode warnings, router-event subscriptions and children loads.
+ * commits after bootstrap, with a named-outlet record and its URL group only when the history
+ * draws one, and reads `TransferState.toJson()`: the bytes the server embeds. It also counts
+ * getter calls, dev-mode warnings, router-event subscriptions and children loads.
  *
- * Limits: the JSON is compared as data, so key order isn't judged. Warnings are judged in dev mode
- * only, by the route id and key text they contain (§1 "Diagnostics": wording is illustrative);
- * with several offending results any one may be named. Values nest at most three containers deep,
- * three entries each, from a fixed key vocabulary. URL texts are plain ASCII, so encoding isn't
- * exercised here (the URL oracles own it). Angular's own serialization, the HTML escaping and the
- * real HTTP response are the SSR suite's (`tests/ssr.mjs`).
+ * Limits: the JSON is compared as data, so key order isn't judged. Warnings are judged by count in
+ * both modes and, in dev mode, by the route id and key text they contain (§1 "Diagnostics": wording
+ * is illustrative); with several offending results any one may be named. Values nest at most three
+ * containers deep, three entries each, from a fixed key vocabulary. URL texts are plain ASCII, so
+ * encoding isn't exercised here (the URL oracles own it); the one named outlet sits at the root.
+ * Angular's own serialization, the HTML escaping and the real HTTP response are the SSR suite's
+ * (`tests/ssr.mjs`), and real named branches with seeds are `tests/outlets.mjs`'.
  */
 import { TransferState } from "@angular/core";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
@@ -228,7 +232,12 @@ function ownEntries(entries: readonly (readonly [string, unknown])[]): Record<st
   const object: Record<string, unknown> = {};
 
   for (const [key, value] of entries) {
-    Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(object, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
 
   return object;
@@ -247,7 +256,10 @@ function containsShared(tag: Tag): boolean {
   }
 }
 
-function containsObject(tag: Tag, test: (tag: Extract<Tag, { kind: "object" }>) => boolean): boolean {
+function containsObject(
+  tag: Tag,
+  test: (tag: Extract<Tag, { kind: "object" }>) => boolean,
+): boolean {
   switch (tag.kind) {
     case "object":
       return test(tag) || tag.entries.some(([, value]) => containsObject(value, test));
@@ -304,6 +316,9 @@ type LevelDraw = History["levels"][number];
 type KeyDraw = LevelDraw["keys"][number];
 
 const query = (history: History): QueryEntry[] => (history.query ? [["q", "1"]] : []);
+/** The named outlet's URL group: its record's path with its param's raw text. */
+const sideGroup = "l0/1";
+const group = (history: History): string | undefined => (history.side ? sideGroup : undefined);
 const keyText = (name: (typeof keyNames)[number]): string =>
   name === "symbol" ? "Symbol(private)" : name;
 
@@ -358,7 +373,12 @@ function model(history: History): Expected {
 
     return entry;
   });
-  const url = spellUrl(chainSegments(history.levels, history.tail), query(history), undefined);
+  const url = spellUrl(
+    chainSegments(history.levels, history.tail),
+    query(history),
+    undefined,
+    group(history),
+  );
 
   return { transfer: { [seedKey]: { url, routes } }, warnings: 0, named: [] };
 }
@@ -431,7 +451,9 @@ function reached(history: History): string[] {
     states.add("native segments after the last record");
   }
 
-  if (history.levels.some((level) => level.keys.length > 0 && level.keys.some((key) => !key.present))) {
+  if (
+    history.levels.some((level) => level.keys.length > 0 && level.keys.some((key) => !key.present))
+  ) {
     states.add("a declared resolver without a result");
   }
 
@@ -452,7 +474,9 @@ function reached(history: History): string[] {
   }
 
   if (history.side) {
-    states.add("a named outlet left out");
+    states.add("a named outlet's group sent, its record left out");
+  } else {
+    states.add("sent with only the primary outlet");
   }
 
   if (values.some(containsShared)) {
@@ -463,7 +487,11 @@ function reached(history: History): string[] {
     states.add("a null-prototype object sent");
   }
 
-  if (values.some((value) => containsObject(value, (object) => object.entries.some(([key]) => key === "__proto__")))) {
+  if (
+    values.some((value) =>
+      containsObject(value, (object) => object.entries.some(([key]) => key === "__proto__")),
+    )
+  ) {
     states.add("an own __proto__ key sent");
   }
 
@@ -541,7 +569,7 @@ function buildBad(what: BadKind, getters: { count: number }): unknown {
         a = 2;
       })();
     case "Array subclass":
-      return (class List extends Array<number> {}).from([1, 2]);
+      return class List extends Array<number> {}.from([1, 2]);
     case "hole":
       return holey();
     case "hole and extra key":
@@ -584,11 +612,12 @@ function buildBad(what: BadKind, getters: { count: number }): unknown {
   }
 }
 
-/** `[1, <hole>, 3]`: index 1 deleted, length kept. */
+/** `[1, <hole>, 3]`: a length-3 array with no own index 1. */
 function holey(): number[] {
-  const array = [1, 2, 3];
+  const array: number[] = [];
 
-  delete array[1];
+  array[0] = 1;
+  array[2] = 3;
 
   return array;
 }
@@ -605,7 +634,13 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
     title: level.title as TitleKind,
   }));
   const chain = declareChain(levels, facts, parses, extensionLog);
-  const side = declareChain([{ wrapper: "none", pathless: false, raw: "1", matrix: false }], [{ keys: ["value"], title: "none" }], parses, extensionLog, "side-");
+  const side = declareChain(
+    [{ wrapper: "none", pathless: false, raw: "1", matrix: false }],
+    [{ keys: ["value"], title: "none" }],
+    parses,
+    extensionLog,
+    "side-",
+  );
   const getters = { count: 0 };
   let loads = 0;
 
@@ -636,15 +671,24 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
     chainSegments(levels, history.tail),
     query(history),
     history.fragment ? "top" : undefined,
+    group(history),
   );
   const nodes: StateNode[] = [];
 
   history.levels.forEach((level: LevelDraw, index) => {
     if (level.wrapper !== "none") {
-      nodes.push({ config: { path: level.wrapper === "segment" ? `w${index}` : "" }, segments: level.wrapper === "segment" ? 1 : 0, data: { wrapper: index }, title: undefined });
+      nodes.push({
+        config: { path: level.wrapper === "segment" ? `w${index}` : "" },
+        segments: level.wrapper === "segment" ? 1 : 0,
+        data: { wrapper: index },
+        title: undefined,
+      });
     }
 
-    const data: Record<PropertyKey, unknown> = { inherited: "parent", [Symbol("angular title")]: "title" };
+    const data: Record<PropertyKey, unknown> = {
+      inherited: "parent",
+      [Symbol("angular title")]: "title",
+    };
 
     level.keys.forEach((key: KeyDraw, position) => {
       if (key.present) {
@@ -663,12 +707,16 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
     nodes.push({ config: { path: `t${index}` }, segments: 1, data: {}, title: undefined });
   }
 
-  const records = installState(router, url, nodes, {
-    config: side.configs[0],
-    segments: 0,
-    data: { value: new Date(1) },
-    title: undefined,
-  });
+  let sibling: StateNode | undefined;
+  if (history.side) {
+    sibling = {
+      config: side.configs[0],
+      segments: 0,
+      data: { value: new Date(1) },
+      title: undefined,
+    };
+  }
+  const records = installState(router, url, nodes, sibling);
   const finalUrl = router.parseUrl(url);
 
   switch (history.state) {
@@ -738,7 +786,13 @@ function check(_plan: History, trace: ReadonlyArray<Observation>, expected: Expe
     differs("completed", law, at(trace, "completed"), true, "serializing TransferState threw") ??
     differs("transfer", law, at(trace, "transfer"), expected.transfer) ??
     differs("getters", law, at(trace, "getters"), 0, "a getter of an authored result ran") ??
-    differs("warnings", law, warnings.length, expected.warnings, "the number of dev-mode warnings differs") ??
+    differs(
+      "warnings",
+      law,
+      warnings.length,
+      expected.warnings,
+      "the number of dev-mode warnings differs",
+    ) ??
     differs(
       "warnings",
       law,
@@ -748,7 +802,13 @@ function check(_plan: History, trace: ReadonlyArray<Observation>, expected: Expe
       true,
       "a warning names no offending route and key",
     ) ??
-    differs("server subscriptions", law, at(trace, "server subscriptions"), 0, "the server follows navigations") ??
+    differs(
+      "server subscriptions",
+      law,
+      at(trace, "server subscriptions"),
+      0,
+      "the server follows navigations",
+    ) ??
     differs("loads", law, at(trace, "loads"), 0, "the server loaded a children table") ??
     pass
   );
@@ -770,17 +830,19 @@ const segmentLevel = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
   ...overrides,
 });
 const committedBase = (h: History): History => ({ ...h, state: "committed", production: false });
-const refusing = (what: BadKind, nested = false): ((h: History) => History) => (h) => ({
-  ...committedBase(h),
-  levels: [
-    segmentLevel({ keys: [{ name: "owner", present: true, value: leaf(1) }] }),
-    segmentLevel({
-      keys: [
-        plain(nested ? { kind: "array", items: [leaf(2), bad(what)], frozen: false } : bad(what)),
-      ],
-    }),
-  ],
-});
+const refusing =
+  (what: BadKind, nested = false): ((h: History) => History) =>
+  (h) => ({
+    ...committedBase(h),
+    levels: [
+      segmentLevel({ keys: [{ name: "owner", present: true, value: leaf(1) }] }),
+      segmentLevel({
+        keys: [
+          plain(nested ? { kind: "array", items: [leaf(2), bad(what)], frozen: false } : bad(what)),
+        ],
+      }),
+    ],
+  });
 
 const refusalStates = badKinds.map((what) => ({
   name: `refuses ${what}`,
@@ -798,7 +860,10 @@ oracleProperty({
     limits:
       "JSON compared as data, so key order isn't judged. Warnings judged by count in both modes and, in dev mode, by the route id and key they contain; with several offending results any one may be named. The provider's browser half is hydration admission's. Values nest at most three containers, three entries each, from a fixed key vocabulary; URL texts are plain ASCII. A controlled router supplies the committed state; Angular's real commit, HTML embedding and HTTP response are the SSR suite's.",
   },
-  owns: ["_generated/src/hydration.ts#capture", "_generated/src/hydration.ts#provideActiveRouteHydration"],
+  owns: [
+    "_generated/src/hydration.ts#capture",
+    "_generated/src/hydration.ts#provideActiveRouteHydration",
+  ],
   histories: {
     arbitrary: historyDraw,
     runs: 60,
@@ -820,7 +885,8 @@ oracleProperty({
       "a static title",
       "a resolved title",
       "the fragment left out",
-      "a named outlet left out",
+      "a named outlet's group sent, its record left out",
+      "sent with only the primary outlet",
       "a shared value sent",
       "a null-prototype object sent",
       "an own __proto__ key sent",
@@ -842,7 +908,7 @@ oracleProperty({
           "a static title",
           "a resolved title",
           "the fragment left out",
-          "a named outlet left out",
+          "a named outlet's group sent, its record left out",
           "a shared value sent",
           "a null-prototype object sent",
           "an own __proto__ key sent",
@@ -853,7 +919,11 @@ oracleProperty({
           side: true,
           fragment: true,
           levels: [
-            segmentLevel({ wrapper: "segment", title: "static", keys: [{ name: "owner", present: false, value: leaf(1) }] }),
+            segmentLevel({
+              wrapper: "segment",
+              title: "static",
+              keys: [{ name: "owner", present: false, value: leaf(1) }],
+            }),
             segmentLevel({ wrapper: "pathless", pathless: true }),
             segmentLevel({
               matrix: true,
@@ -874,11 +944,24 @@ oracleProperty({
                 {
                   name: "0",
                   present: true,
-                  value: { kind: "array", items: [leaf(-1.75), { kind: "null" }, leaf(Number.MAX_VALUE)], frozen: true },
+                  value: {
+                    kind: "array",
+                    items: [leaf(-1.75), { kind: "null" }, leaf(Number.MAX_VALUE)],
+                    frozen: true,
+                  },
                 },
               ],
             }),
           ],
+        }),
+      },
+      {
+        name: "the primary outlet alone",
+        enters: ["seed sent", "sent with only the primary outlet"],
+        build: (h: History): History => ({
+          ...committedBase(h),
+          side: false,
+          levels: [segmentLevel({ keys: [plain(leaf(1))] })],
         }),
       },
       {
@@ -894,7 +977,11 @@ oracleProperty({
         (state) => ({
           name: `no committed chain: ${state}`,
           enters: [`omitted: ${state}`],
-          build: (h: History): History => ({ ...h, state, levels: [segmentLevel({ keys: [plain(leaf(3))] })] }),
+          build: (h: History): History => ({
+            ...h,
+            state,
+            levels: [segmentLevel({ keys: [plain(leaf(3))] })],
+          }),
         }),
       ),
       {
@@ -969,13 +1056,36 @@ oracleProperty({
             return o;
           }
 
-          const seed = (o.value as Record<string, { routes: { from: number; to: number }[] }>)[seedKey];
+          const seed = (o.value as Record<string, { routes: { from: number; to: number }[] }>)[
+            seedKey
+          ];
 
           return {
             ...o,
             value: {
-              [seedKey]: { ...seed, routes: seed.routes.map((r) => ({ ...r, from: r.from - 1, to: r.to - 1 })) },
+              [seedKey]: {
+                ...seed,
+                routes: seed.routes.map((r) => ({ ...r, from: r.from - 1, to: r.to - 1 })),
+              },
             },
+          };
+        }),
+    },
+    {
+      name: "the named-outlet group dropped from the URL",
+      law,
+      history: { constructed: "a full chain with wrappers, pathless levels and every value shape" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint !== "transfer") {
+            return o;
+          }
+
+          const seed = (o.value as Record<string, { url: string }>)[seedKey];
+
+          return {
+            ...o,
+            value: { [seedKey]: { ...seed, url: seed.url.replace(`(side:${sideGroup})`, "") } },
           };
         }),
     },
@@ -986,7 +1096,12 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((o) =>
           o.checkpoint === "warnings"
-            ? { ...o, value: ["@loozo/angular-router: active route not seeded (resolver owner of level1)"] }
+            ? {
+                ...o,
+                value: [
+                  "@loozo/angular-router: active route not seeded (resolver owner of level1)",
+                ],
+              }
             : o,
         ),
     },
