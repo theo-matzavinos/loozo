@@ -25,7 +25,8 @@
  * How the oracle knows: as in `locale-urls.oracle.test.ts`, with no table, so the model owes an
  * empty list and one pass, and with it the values the application stringifier is given in
  * document order: the caller's own, not stand-ins, so a value that fails in a localized build
- * fails here too. Forbidden options given as `undefined` are misuses here as well.
+ * fails here too. Forbidden options given as `undefined` are misuses here as well, and a declared
+ * search record or fragment given as an own `undefined` is checked as one left out.
  *
  * Limits: the localized build's URLs (`locale-urls.oracle.test.ts`); which error a call with two
  * misuses throws; ill-formed Unicode, path stringifier output of "", "." or "..", and the
@@ -50,6 +51,37 @@ import {
 const law = "translated document links without a table";
 
 const constructed = [
+  {
+    // A declared search record and fragment as an own undefined: no query pair and no `#`, an
+    // application search value left unwritten, and the fragment's misuse twin below.
+    name: "an own undefined search record and fragment",
+    enters: [
+      "values checked without a table",
+      "own undefined search",
+      "own undefined fragment",
+      "app codec in path",
+    ],
+    build: (h: History): History =>
+      history(h, {
+        child: child({
+          segments: [word("products"), param(0)],
+          codecs: ["app", "string"],
+          search: [{ key: "tag", codec: "app", array: true, presence: "present", values: ["x"] }],
+          fragments: ["top"],
+          fragment: 0,
+        }),
+        slots: { search: "undefined", fragment: "undefined" },
+      }),
+  },
+  {
+    name: "a route without fragments given fragment: undefined",
+    enters: ["misuse rejected", "fragment undefined without fragments"],
+    build: (h: History): History =>
+      history(h, {
+        child: child({ segments: [word("products"), param(0)], codecs: ["app", "string"] }),
+        misuse: "fragment undefined without fragments",
+      }),
+  },
   {
     name: "a root-level named outlet with an application stringifier",
     enters: ["values checked without a table", "root-level named outlet", "app codec in path"],
@@ -225,9 +257,9 @@ oracleProperty({
   id: "localeUrls without a table",
   law: {
     statement:
-      "Without a locale table, for every target and values, localeUrls returns a frozen empty list after one serialization pass that checks the values as createUrl would, running an application stringifier once per param occurrence, catchall element and present search value; a stringifier's own throw reaches the caller unchanged and a non-string output is a TypeError; a misuse is createUrl's TypeError and message before any stringifier runs; anything but a genuine destination is TypeError('Expected a genuine destination').",
+      "Without a locale table, for every target and values, localeUrls returns a frozen empty list after one serialization pass that checks the values as createUrl would (a search record or fragment the primary destination declares, passed as an own undefined, as one left out), running an application stringifier once per param occurrence, catchall element and present search value; a stringifier's own throw reaches the caller unchanged and a non-string output is a TypeError; a misuse is createUrl's TypeError and message before any stringifier runs; anything but a genuine destination is TypeError('Expected a genuine destination').",
     authority:
-      'SPEC §5 "URLs in every locale" ("Without a table it returns an empty list after checking the values as createUrl would") and "Input typing and runtime boundary"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the translated document links law.',
+      'SPEC §5 "URLs in every locale" ("Without a table it returns an empty list after checking the values as createUrl would") and "Input typing and runtime boundary"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: the translated document links law; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an explicitly undefined search object or fragment counts as omitted where the destination declares that slot, and forbidden fields still throw.',
     limits:
       "The localized build's URLs (the tabled localeUrls oracle); which error two misuses throw; ill-formed Unicode, empty or dot path stringifier output and serialization beyond this grammar (createUrl oracles).",
   },
@@ -244,6 +276,9 @@ oracleProperty({
       "search undefined without search",
       "search undefined on a branch",
       "fragment undefined on a branch",
+      "fragment undefined without fragments",
+      "own undefined search",
+      "own undefined fragment",
       "codec throws",
       "non-string output",
       "root-level named outlet",

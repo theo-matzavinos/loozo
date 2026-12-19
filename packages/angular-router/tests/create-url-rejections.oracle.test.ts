@@ -27,14 +27,17 @@
  * output and ill-formed Unicode at each position. A route with no required fields gets each
  * malformed options value, an explicit undefined and no second argument. A route declaring
  * search gets each malformed search value with valid params. Treating the bad record as {}
- * would write a URL. A callable used as params supplies every required path value.
+ * would write a URL. A callable used as params supplies every required path value. A route
+ * without search, params or fragment names gets that option as an own `undefined`, which still
+ * names a forbidden option: reading it as omitted, as a declared optional search record or
+ * fragment is, would write a URL.
  *
  * Limits: which error a call with two misuses throws. The message, beyond the facts
  * `create-url-diagnostics` judges. Call counts for output checks, ill-formed Unicode and the
  * empty group: these errors occur while writing, when some stringifiers may already have run.
- * An own `fragment: undefined` or `search: undefined` on a primary destination, which `createUrl`
- * rejects today and a planned change will read as omitted where the destination declares that
- * field.
+ * An own `fragment: undefined` or `search: undefined` where the primary destination declares that
+ * field is no misuse: it reads as omitted, which `create-url-read-back` and `create-url-spelling`
+ * judge.
  */
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
 import {
@@ -122,6 +125,18 @@ function observedRejection(
 }
 
 const missingOptions = ["explicit undefined options", "omitted options"] as const;
+
+// An own undefined for an option the destination doesn't declare, each misuse's odd variant.
+const forbiddenUndefined = [
+  "undefined fragment without declarations",
+  "undefined search without declarations",
+  "undefined params without declarations",
+] as const;
+const forbiddenUndefinedMisuses: readonly Misuse[] = [
+  "undeclared fragment",
+  "search without declarations",
+  "params without declarations",
+];
 const recordCases = malformedRecords.flatMap(([label, value], variant) => [
   { name: `${label} as options without path params`, value, variant, pick: 0 },
   { name: `${label} as search`, value, variant, pick: 2 },
@@ -194,17 +209,18 @@ const variantStates = [
   ...missingOptions,
   ...recordCases.map(({ name }) => name),
   "callable params with every path value",
+  ...forbiddenUndefined,
 ];
 
 oracleProperty({
   id: "createUrl rejections",
   law: {
     statement:
-      "For every call that breaks one of createUrl's documented rules (a nongenuine target: a spread copy, null or a string; a missing, malformed or inherited options, params or search record, or one with a non-enumerable or symbol key; a params record for a route with no params, a missing or unknown param key, an unknown search key or a search record for a route with no search declarations, a non-array for a catchall or arrayParam key, empty, . or .. path text in a param or catchall element, nonstring codec output, an undeclared or nonstring fragment, search or fragment on a named-outlet destination, an empty outlet group, an unknown option), createUrl throws a TypeError, and for ill-formed Unicode it has to write, in a param, a catchall element, a search key or value or the fragment, a URIError: exactly that built-in class, by its prototype, not a subclass or an error renamed to match; the target, record, key, fragment and array-shape checks throw before any application stringifier runs, path or search; and an application codec's stringify failure, at any path or search position, reaches the caller as the very value it threw, an Error or not.",
+      "For every call that breaks one of createUrl's documented rules (a nongenuine target: a spread copy, null or a string; a missing, malformed or inherited options, params or search record, or one with a non-enumerable or symbol key; a params option for a route with no params, a missing or unknown param key, an unknown search key or a search option for a route with no search declarations, either one an own undefined included, a non-array for a catchall or arrayParam key, empty, . or .. path text in a param or catchall element, nonstring codec output, an undeclared or nonstring fragment, an own undefined fragment where the declaration names none, search or fragment on a named-outlet destination, an empty outlet group, an unknown option), createUrl throws a TypeError, and for ill-formed Unicode it has to write, in a param, a catchall element, a search key or value or the fragment, a URIError: exactly that built-in class, by its prototype, not a subclass or an error renamed to match; the target, record, key, fragment and array-shape checks throw before any application stringifier runs, path or search; and an application codec's stringify failure, at any path or search position, reaches the caller as the very value it threw, an Error or not.",
     authority:
-      'SPEC §5 "Input typing and runtime boundary" and "Serialization"; SPEC "Stability" (failure timing and the specified error classes are public); createUrl JSDoc @throws (_core/src/url.ts): "Application stringifier failures propagate unchanged."',
+      'SPEC §5 "Input typing and runtime boundary" and "Serialization"; SPEC "Stability" (failure timing and the specified error classes are public); createUrl JSDoc @throws (_core/src/url.ts): "Application stringifier failures propagate unchanged."; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an explicitly undefined search object or fragment counts as omitted only where that slot is declared and optional; forbidden fields still throw.',
     limits:
-      "One misuse per history, on an otherwise legal plan; which error a call with two misuses throws is open. Output checks (nonstring output, empty or dot path text), ill-formed Unicode and an empty outlet group are found while writing, when some stringifiers may already have run, so their call counts aren't judged. The error's message, beyond what the diagnostic facts law judges. An own fragment: undefined or search: undefined on a primary destination isn't drawn: createUrl rejects them today, as an undeclared fragment and as a search record that isn't one, and a planned change will read both as omitted where the destination declares that field.",
+      "One misuse per history, on an otherwise legal plan; which error a call with two misuses throws is open. Output checks (nonstring output, empty or dot path text), ill-formed Unicode and an empty outlet group are found while writing, when some stringifiers may already have run, so their call counts aren't judged. The error's message, beyond what the diagnostic facts law judges. An own fragment: undefined or search: undefined where the primary destination declares that field is no misuse: the read back and spelling laws judge it as omitted.",
   },
   owns: ["_core/src/url.ts#createUrl"],
   histories: {
@@ -321,6 +337,15 @@ oracleProperty({
           site: 2,
           pick,
           variant,
+        }),
+      })),
+      ...forbiddenUndefined.map((name, index) => ({
+        name: `an own ${name}`,
+        enters: [forbiddenUndefinedMisuses[index], name],
+        build: (h: MisuseHistory): MisuseHistory => ({
+          ...h,
+          misuse: forbiddenUndefinedMisuses[index],
+          variant: 1,
         }),
       })),
       {

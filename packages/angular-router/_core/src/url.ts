@@ -92,7 +92,9 @@ function urlOf(target: unknown): { url: Omit<UrlMetadata, "parent">; name: strin
  * @remarks
  * Includes inherited path/search declarations, but only this route's fragment
  * names. Every effective path value must be supplied; any search key may be
- * omitted. Searchless/paramless routes forbid those records. Catchalls and
+ * omitted. Searchless/paramless routes forbid those records. A search record or
+ * fragment given `undefined` is omitted where the route declares search keys or
+ * fragments, and forbidden like any value where it doesn't. Catchalls and
  * `arrayParam` search keys require readonly arrays, including a valid empty array.
  * Values are never taken from a current navigation.
  *
@@ -165,12 +167,35 @@ export function withSearch(
   const rest = hash === -1 ? url : url.slice(0, hash);
   const mark = rest.indexOf("?");
   const path = mark === -1 ? rest : rest.slice(0, mark);
-  const parts = mark === -1 ? [] : rest.slice(mark + 1).split("&");
-  const keys = Object.keys(extra).sort();
-  const query: string[] = [];
-  let next = 0;
+  // The URL's pairs by key, in value order. An encoded name holds no `=`, and decodes, since
+  // createUrl encoded it; `extra`'s keys are absent from `url`.
+  const groups = new Map<string, string[]>();
 
-  function add(key: string): void {
+  if (mark !== -1) {
+    for (const part of rest.slice(mark + 1).split("&")) {
+      const key = decodeURIComponent(part.slice(0, part.indexOf("=")));
+      const group = groups.get(key);
+
+      if (group) {
+        group.push(part);
+      } else {
+        groups.set(key, [part]);
+      }
+    }
+  }
+
+  const query: string[] = [];
+
+  // createUrl's order, keys by UTF-16 code units as the default sort compares them, for the
+  // pairs and for the stringifier calls the additions make.
+  for (const key of [...groups.keys(), ...Object.keys(extra)].sort()) {
+    const group = groups.get(key);
+
+    if (group) {
+      query.push(...group);
+      continue;
+    }
+
     const codec = metadata.search[key];
     const value = extra[key];
 
@@ -179,29 +204,7 @@ export function withSearch(
     }
   }
 
-  // `url`'s pairs are in createUrl's key order, and `extra`'s keys are absent from them: merge.
-  // An encoded name holds no `=`, and decodes, since createUrl encoded it.
-  for (const part of parts) {
-    const key = decodeURIComponent(part.slice(0, part.indexOf("=")));
-
-    while (next < keys.length && keys[next] < key) {
-      add(keys[next++]);
-    }
-
-    query.push(part);
-  }
-
-  while (next < keys.length) {
-    add(keys[next++]);
-  }
-
-  let result = path;
-
-  if (query.length > 0) {
-    result = `${result}?${query.join("&")}`;
-  }
-
-  return `${result}${fragment}` as `/${string}`;
+  return `${query.length > 0 ? `${path}?${query.join("&")}` : path}${fragment}` as `/${string}`;
 }
 
 /**
@@ -253,17 +256,25 @@ export function serializeUrl(
       throw new TypeError("Route has no search declarations");
     }
   } else {
-    if (has(options, "search")) {
-      search = ownRecord(options.search, "Search values");
+    // A declared search option given `undefined` is omitted.
+    const values = has(options, "search") ? options.search : undefined;
+
+    if (values !== undefined) {
+      search = ownRecord(values, "Search values");
     }
 
     checkKeys(search, new Set(searchKeys), "search values");
   }
 
-  if (has(options, "fragment")) {
-    if (typeof options.fragment !== "string" || !metadata.fragments.includes(options.fragment)) {
-      throw new TypeError("Fragment must belong to this declaration");
-    }
+  const fragment = has(options, "fragment") ? options.fragment : undefined;
+
+  // A declared fragment option given `undefined` is omitted; without declarations it's forbidden.
+  if (
+    fragment === undefined
+      ? has(options, "fragment") && metadata.fragments.length === 0
+      : typeof fragment !== "string" || !metadata.fragments.includes(fragment)
+  ) {
+    throw new TypeError("Fragment must belong to this declaration");
   }
 
   // Check all cardinalities before invoking application stringifiers. An anchor holds no catchall.
@@ -329,8 +340,8 @@ export function serializeUrl(
     url = `${url}?${query.join("&")}`;
   }
 
-  if (has(options, "fragment")) {
-    url = `${url}#${encode(options.fragment as string)}`;
+  if (fragment !== undefined) {
+    url = `${url}#${encode(fragment as string)}`;
   }
 
   return url;

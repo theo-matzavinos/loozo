@@ -2659,25 +2659,63 @@ reject(
 
 // ---------------------------------------------------------------- Rule 3: operations
 // SPEC §5, §6 and §9: each call accepts its supported values; changing one fact to an
-// unsupported value is refused at that fact. Explicitly undefined optional top-level fields
-// aren't drawn: their rule changes with the optional URL values work.
+// unsupported value is refused at that fact. A declared search record or fragment takes an
+// explicit undefined in both optional property modes; where the field is forbidden, undefined
+// is refused too, but only with exact optional property types (an optional `never` field takes
+// undefined otherwise).
 const full = '{ params: { id: 1 }, search: { tag: ["a"], q: "x" }, fragment: "summary" }';
 /** @type {[string, (values: string) => string][]} */
 const calls = [
   ["createUrl", (values) => `createUrl(notes, ${values});`],
+  [
+    "createUrl of a route copy",
+    (values) => `createUrl(routeOf(defineRoute, notesDestination), ${values});`,
+  ],
   ["localeUrls", (values) => `localeUrls(notesDestination, ${values});`],
   ["link", (values) => `notesPage.link(${values});`],
   ["navigate", (values) => `void notesPage.navigate(${values});`],
   ["narrowed link", (values) => `if (active.is(notesDestination)) {\n  active.link(${values});\n}`],
   [
+    "narrowed navigation",
+    (values) => `if (active.is(notesDestination)) {\n  void active.navigate(${values});\n}`,
+  ],
+  [
     "destination link",
     (values) => `homePage.link(${values.replace("{", "{ to: notesDestination,")});`,
+  ],
+  [
+    "destination navigation",
+    (values) => `void homePage.navigate(${values.replace("{", "{ to: notesDestination,")});`,
+  ],
+  ["parent link", (values) => `editPage.link(${values.replace("{", '{ to: "..",')});`],
+  [
+    "parent navigation",
+    (values) => `void editPage.navigate(${values.replace("{", '{ to: "..",')});`,
   ],
 ];
 
 for (const [operation, call] of calls) {
   accept(`${operation} with every value`, 3, call(full));
   accept(`${operation} with required values only`, 3, call("{ params: { id: 1 } }"));
+  accept(
+    `${operation} with an undefined search record and fragment`,
+    3,
+    call("{ params: { id: 1 }, search: undefined, fragment: undefined }"),
+  );
+  accept(
+    `${operation} with a conditional search record and fragment`,
+    3,
+    call(
+      '{ params: { id: 1 }, search: coin ? { q: "x" } : undefined, fragment: coin ? "top" : undefined }',
+    ),
+  );
+  reject(
+    `${operation} with undefined params`,
+    3,
+    call("{ ⟦params: undefined⟧, fragment: undefined }"),
+    "params: { id: 1 }",
+    "assign",
+  );
 
   for (const [label, from, to] of [
     ["a wrong param value", "id: 1", 'id: "1"'],
@@ -2760,14 +2798,54 @@ swap(
   "assign",
 );
 swap("params on a pathless route", 3, "createUrl(home, { § });", "", "params: {}", "assign");
-cases.push({
-  id: "explicitly undefined params on a pathless route",
-  rule: 3,
-  text: "createUrl(home, { ⟦params: undefined⟧ });",
-  fix: "",
-  // An optional `never` field takes undefined unless optional property types are exact.
-  expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
-});
+// An optional `never` field takes undefined unless optional property types are exact, a
+// documented compiler limit; `fix` removes the field.
+for (const [label, text] of [
+  ["explicitly undefined params on a pathless route", "createUrl(home, { ⟦params: undefined⟧ });"],
+  ["an undefined search record on a searchless route", "createUrl(home, { ⟦search: undefined⟧ });"],
+  [
+    "an undefined fragment on a route without fragments",
+    "createUrl(home, { ⟦fragment: undefined⟧ });",
+  ],
+  [
+    "an undefined search record in localeUrls on a searchless route",
+    "localeUrls(homeDestination, { ⟦search: undefined⟧ });",
+  ],
+  ["an undefined search record in a searchless link", "homePage.link({ ⟦search: undefined⟧ });"],
+  [
+    "an undefined fragment in a navigation without fragments",
+    "void homePage.navigate({ ⟦fragment: undefined⟧ });",
+  ],
+  [
+    "an undefined fragment in a destination link without fragments",
+    "notesPage.link({ to: homeDestination, ⟦fragment: undefined⟧ });",
+  ],
+  [
+    "an undefined fragment on a branch",
+    'createUrl(chat, { params: { room: "a" }, ⟦fragment: undefined⟧ });',
+  ],
+  [
+    "an undefined search record in a branch link",
+    'chatPage.link({ params: { room: "a" }, ⟦search: undefined⟧ });',
+  ],
+  [
+    "an undefined search record in a branch destination navigation",
+    'void homePage.navigate({ to: chatDestination, params: { room: "a" }, ⟦search: undefined⟧ });',
+  ],
+  ["an undefined fragment on a close", "chatPage.link({ close: true, ⟦fragment: undefined⟧ });"],
+  [
+    "an undefined search record on a destination close",
+    "void homePage.navigate({ to: chatDestination, close: true, ⟦search: undefined⟧ });",
+  ],
+]) {
+  cases.push({
+    id: label,
+    rule: 3,
+    text,
+    fix: "",
+    expect: (exactOptional) => (exactOptional ? "assign" : "accept"),
+  });
+}
 reject(
   "search before narrowing",
   3,

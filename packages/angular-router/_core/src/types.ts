@@ -436,27 +436,31 @@ export type SearchFieldOf<Target extends AnyRoute, SearchKeys> =
     : keyof SearchInputOf<Target> extends never
       ? never
       : SearchInput<SearchInputOf<Target>, SearchKeys & keyof SearchInputOf<Target>>;
+// A declared optional field takes `undefined` too, under exactOptionalPropertyTypes as
+// well; a forbidden one stays `never`.
+type OptionalField<Value> = [Value] extends [never] ? never : Value | undefined;
 /** URL values for a destination without effective path params. */
 export type PathlessUrlValues<Search, Fragment> = {
   /** Forbidden: the destination has no effective path params. */
   params?: never;
-  /** Any declared search values; absent or undefined values are omitted. `never` when the destination declares no search. */
-  search?: Search;
-  /** An optional logical name declared by this exact destination, without `#`. `never` when it declares none. */
-  fragment?: Fragment;
+  /** Any declared search values; absent or undefined values are omitted, the whole record too. `never` when the destination declares no search. */
+  search?: OptionalField<Search>;
+  /** An optional logical name declared by this exact destination, without `#`; undefined omits it. `never` when it declares none. */
+  fragment?: OptionalField<Fragment>;
 };
 /** URL values for a destination with effective path params. */
 export type PathUrlValues<Params, Search, Fragment> = {
   /** All effective path values; catchalls are readonly element-value arrays. */
   params: Params;
-  /** Any declared search values; absent or undefined values are omitted. `never` when the destination declares no search. */
-  search?: Search;
-  /** An optional logical name declared by this exact destination, without `#`. `never` when it declares none. */
-  fragment?: Fragment;
+  /** Any declared search values; absent or undefined values are omitted, the whole record too. `never` when the destination declares no search. */
+  search?: OptionalField<Search>;
+  /** An optional logical name declared by this exact destination, without `#`; undefined omits it. `never` when it declares none. */
+  fragment?: OptionalField<Fragment>;
 };
 /**
  * Explicit values for URL creation and generated link/navigation calls.
- * Effective path keys must be present; every search key may be omitted.
+ * Effective path keys must be present; every search key may be omitted, and a
+ * declared search record or fragment may be `undefined`, which omits it.
  * Paramless/searchless routes forbid those fields. Fragment names come only
  * from the destination's own declaration. A destination in a named outlet takes
  * params only.

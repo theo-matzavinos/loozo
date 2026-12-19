@@ -103,6 +103,7 @@ export const misuses = [
   "search undefined without search",
   "search undefined on a branch",
   "fragment undefined on a branch",
+  "fragment undefined without fragments",
 ] as const;
 
 export const targets = ["destination", "route", "spread", "null", "text"] as const;
@@ -112,6 +113,11 @@ export const targets = ["destination", "route", "spread", "null", "text"] as con
 const misuseDraw = fc.oneof(
   { arbitrary: fc.constant("none" as const), weight: 2 },
   { arbitrary: fc.constantFrom(...misuses), weight: 1 },
+);
+const slotDraw = fc.oneof(
+  { arbitrary: fc.constant("given" as const), weight: 3 },
+  { arbitrary: fc.constant("omitted" as const), weight: 1 },
+  { arbitrary: fc.constant("undefined" as const), weight: 1 },
 );
 const targetDraw = fc.oneof(
   { arbitrary: fc.constant("destination" as const), weight: 3 },
@@ -133,6 +139,10 @@ export const historyDraw = fc.record({
   target: targetDraw,
   // The application codec's n-th call over every pass: 0 scripts nothing.
   script: fc.record({ call: fc.nat(30), kind: fc.constantFrom("throws", "returns a number") }),
+  // A search record or fragment the primary destination declares, as the plan gives it, left
+  // out or an own undefined, which reads as omitted there (decision by Theophilos Matzavinos,
+  // 2026-12-16).
+  slots: fc.record({ search: slotDraw, fragment: slotDraw }),
 });
 
 export type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
@@ -176,8 +186,8 @@ export interface Plan {
   readonly branch: number | undefined;
   readonly values: {
     params?: Record<string, Value>;
-    search?: Record<string, Value>;
-    fragment?: string;
+    search?: Record<string, Value> | undefined;
+    fragment?: string | undefined;
     [misused: string]: unknown;
   };
   readonly misuse: (typeof misuses)[number];
@@ -319,6 +329,23 @@ export function resolve(history: History): Plan {
     plan.fragment = child.fragments[history.child.fragment % child.fragments.length];
   }
 
+  const declared = {
+    search: Object.hasOwn(plan, "search"),
+    fragment: branch === -1 && child.fragments.length > 0,
+  };
+
+  for (const option of ["search", "fragment"] as const) {
+    if (!declared[option] || history.slots[option] === "given") {
+      continue;
+    }
+
+    if (history.slots[option] === "omitted") {
+      delete plan[option];
+    } else {
+      plan[option] = undefined;
+    }
+  }
+
   return {
     chain,
     branch: branch === -1 ? undefined : branch,
@@ -375,6 +402,10 @@ function misused(
       return isBranch ? { ...values, search: undefined } : values;
     case "fragment undefined on a branch":
       return isBranch ? { ...values, fragment: undefined } : values;
+    case "fragment undefined without fragments":
+      return !isBranch && chain.at(-1)!.fragments.length === 0
+        ? { ...values, fragment: undefined }
+        : values;
     case "none":
       return values;
   }
@@ -401,6 +432,8 @@ export function isMisused(plan: Plan): boolean {
     case "search undefined on a branch":
     case "fragment undefined on a branch":
       return plan.branch !== undefined;
+    case "fragment undefined without fragments":
+      return plan.branch === undefined && plan.chain.at(-1)!.fragments.length === 0;
     case "catchall not an array":
       return plan.chain.at(-1)!.segments.some((segment) => segment.kind === "catchall");
     case "search array not an array":
@@ -857,6 +890,7 @@ const undefinedOptions = new Set<string>([
   "search undefined without search",
   "search undefined on a branch",
   "fragment undefined on a branch",
+  "fragment undefined without fragments",
 ]);
 
 function hasRepeatedPlaceholder(decl: DeclPlan): boolean {
@@ -972,6 +1006,12 @@ export function reachedStates(plan: Plan, table: Table | undefined): string[] {
     states.push("fragment");
   }
 
+  for (const option of ["search", "fragment"] as const) {
+    if (Object.hasOwn(plan.values, option) && plan.values[option] === undefined) {
+      states.push(`own undefined ${option}`);
+    }
+  }
+
   if (segments.length === 0) {
     states.push("root destination");
   }
@@ -1025,6 +1065,7 @@ export function history(h: History, fields: Partial<History>): History {
     misuse: "none",
     target: "destination",
     script: { call: 0, kind: "throws" },
+    slots: { search: "given", fragment: "given" },
     ...fields,
   };
 }

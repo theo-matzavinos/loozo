@@ -227,9 +227,10 @@ export interface DestinationNavigation {
  * `params`, `search` and `fragment` are the destination's complete explicit
  * values, except that a retained search key the `search` record leaves out keeps
  * its current value while the current URL is inside the key's owner; an explicit
- * `undefined` drops it. A destination in a named outlet takes params only, and its
- * query and fragment stay the page's. `close: true`, with no values, closes the named-outlet
- * branch of this declaration or of the `to` destination.
+ * `undefined` drops it. A `search` or `fragment` given `undefined` is omitted, so an
+ * undefined `search` keeps retained keys too. A destination in a named outlet takes
+ * params only, and its query and fragment stay the page's. `close: true`, with no
+ * values, closes the named-outlet branch of this declaration or of the `to` destination.
  *
  * The URL is composed with the current one: navigating the primary path keeps each
  * open named-outlet branch whose anchor is still on the new path, and opening or
@@ -541,28 +542,32 @@ export function createDestinationHandle<
     return compose(state.tree, input);
   }
 
+  function link(...args: unknown[]): UrlTree {
+    const { target, options } = resolve(args);
+    const behavior = Object.keys(options);
+
+    if (behavior.length > 0) {
+      throw new TypeError(
+        `link takes no navigation behavior options (${behavior.join(", ")}); set them on RouterLink`,
+      );
+    }
+
+    return composed(target);
+  }
+
+  function navigate(...args: unknown[]): Promise<boolean> {
+    const { target, options } = resolve(args);
+
+    // No same-URL check: Angular's onSameUrlNavigation decides an unchanged URL.
+    return router.navigateByUrl(composed(target), options);
+  }
+
   return {
     params: view.params as Signal<Readonly<ParamsOf<Target>>>,
     search: view.search as Signal<Readonly<SearchOf<Target>>>,
     data: view.data as Signal<DataOf<Target>>,
     title: view.title as Signal<TitleOf<Target>>,
-    link: ((...args: unknown[]) => {
-      const { target, options } = resolve(args);
-      const behavior = Object.keys(options);
-
-      if (behavior.length > 0) {
-        throw new TypeError(
-          `link takes no navigation behavior options (${behavior.join(", ")}); set them on RouterLink`,
-        );
-      }
-
-      return composed(target);
-    }) as Handle<Target, Parent>["link"],
-    navigate: ((...args: unknown[]) => {
-      const { target, options } = resolve(args);
-
-      // No same-URL check: Angular's onSameUrlNavigation decides an unchanged URL.
-      return router.navigateByUrl(composed(target), options);
-    }) as Handle<Target, Parent>["navigate"],
+    link: link as Handle<Target, Parent>["link"],
+    navigate: navigate as Handle<Target, Parent>["navigate"],
   };
 }
