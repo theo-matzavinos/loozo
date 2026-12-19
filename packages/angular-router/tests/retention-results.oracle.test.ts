@@ -120,9 +120,13 @@ oracleProperty({
           return failed;
         }
 
-        let difference = "link named a different set of rejected options";
-        if (observed.named === null) {
-          difference = "link's TypeError does not match the refusal sentence in rejectedNames";
+        let difference =
+          "No nonempty list matched link's refusal sentence in rejectedNames. " +
+          "Check for an empty list or changed wording.";
+        if (observed.named !== null) {
+          difference =
+            `Expected rejected options ${JSON.stringify(owed.rejected)}. ` +
+            `Read the set ${JSON.stringify(observed.named)} after splitting link's list on ", ".`;
         }
 
         return differs(at, "retention results", observed.named, owed.rejected, difference);
