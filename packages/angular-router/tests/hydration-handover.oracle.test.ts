@@ -20,6 +20,9 @@
  * only when that commit activated a record of the same declaration at depth k and kept every
  * seeded handle above it, so that an identity a page holds never changes what it stands for.
  *
+ * A navigation may start before the initializer, during a table load or after publication.
+ * When the start crosses publication, step one finishes that same navigation.
+ *
  * Three parts decide. The seed's outcome: a redirect or a superseding navigation keeps it, the
  * first success it sees hands it over to that success's navigation, even when another
  * navigation's skip arrives before the success's `NavigationEnd`, and any other terminal outcome,
@@ -163,6 +166,11 @@ const historyDraw = fc.record({
   query: queryDraw,
   quiet: fc.constantFrom("start" as const, "never" as const, "activation" as const),
   side: fc.boolean(),
+  start: fc.constantFrom(
+    "before initialization" as const,
+    "during loading" as const,
+    "after publication" as const,
+  ),
   // Mostly with provideActiveRouteHydration(); without it there is no seed at all.
   provider: fc.oneof({ weight: 5, arbitrary: fc.constant(true) }, fc.constant(false)),
   steps: fc.array(stepDraw, { minLength: 1, maxLength: 5 }),
@@ -218,6 +226,7 @@ interface Plan {
   readonly query: readonly QueryEntry[];
   readonly quiet: "start" | "never" | "activation";
   readonly side: boolean;
+  readonly start: History["start"];
   readonly provider: boolean;
   readonly steps: readonly Step[];
   readonly main: readonly DestInfo[];
@@ -360,6 +369,15 @@ function resolve(history: History): Plan {
   });
   const levels = history.levels.map(asLevel);
   const url = spellUrl(chainSegments(levels, 0), history.query, undefined);
+  // A start can cross publication only on a seeded route. A single level has no load.
+  let start = history.start;
+  const first = steps[0];
+  const skipped = first.kind === "outcome" && first.event === "skip";
+  if (!history.provider || first.kind === "destroy" || skipped) {
+    start = "after publication";
+  } else if (start === "during loading" && count < 2) {
+    start = "before initialization";
+  }
   const spans = ranges(levels);
   const seed: Seed = {
     url,
@@ -381,6 +399,7 @@ function resolve(history: History): Plan {
     query: history.query,
     quiet: history.quiet,
     side: history.side,
+    start,
     provider: history.provider,
     steps,
     main,
@@ -884,6 +903,18 @@ function model(plan: Plan): Expected {
     observations.push(["start reader Q", read(reader("Q"))]);
   }
 
+  if (plan.start !== "after publication") {
+    observations.push(["initial seed", seedView()]);
+    observations.push(["initial subscriptions", subscriptions()]);
+    reached.add(`started ${plan.start}`);
+    const first = plan.steps[0];
+    if (first.kind === "outcome") {
+      reached.add(`pending through publication until ${first.event}`);
+    } else {
+      reached.add(`pending through publication until ${first.kind}`);
+    }
+  }
+
   plan.steps.forEach((step, index) => {
     const name = `step ${index + 1}`;
 
@@ -1133,11 +1164,26 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       : { path: wrapper === "segment" ? `w${depth}` : "", children: [config] };
   };
 
+  const router = controlledRouter();
+  const first = plan.steps[0];
+  const startFirst = () => {
+    let url = plan.url;
+    if (first.kind === "commit" || first.kind === "fail") {
+      url = first.target.url;
+    }
+
+    router.currentNavigation.set({ id: 1 });
+    router.events.next(navigationEvent("start", 1, url));
+  };
+
   // Each main record's generated loader returns the table holding the next.
   for (let depth = 0; depth < count - 1; depth += 1) {
-    (configs.get(`main${depth}`) as { loadChildren?: unknown }).loadChildren = async () => [
-      placed(depth + 1),
-    ];
+    (configs.get(`main${depth}`) as { loadChildren?: unknown }).loadChildren = async () => {
+      if (depth === 0 && plan.start === "during loading") {
+        startFirst();
+      }
+      return [placed(depth + 1)];
+    };
   }
 
   const destinations = new Map<object, string>();
@@ -1153,7 +1199,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     destinations.set(declared, dest.name);
   });
 
-  const router = controlledRouter();
   const location = controlledLocation(plan.url);
   const transfer = new TransferState();
 
@@ -1183,6 +1228,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
     try {
       app = application("browser", router, location, transfer, plan.provider);
+      if (plan.start === "before initialization") {
+        startFirst();
+      }
       await app.start();
       create("A");
       create("Q");
@@ -1313,15 +1361,23 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       observe("start reader Q", view("Q"));
     }
 
+    if (plan.start !== "after publication") {
+      observe("initial seed", seedView());
+      observe("initial subscriptions", subscriptions());
+    }
+
     for (const [index, step] of plan.steps.entries()) {
+      const alreadyStarted = index === 0 && plan.start !== "after publication";
       const name = `step ${index + 1}`;
 
       if (step.kind === "outcome") {
         const id = nextNavigation;
 
         nextNavigation += 1;
-        router.events.next(navigationEvent("start", id, plan.url));
-        router.currentNavigation.set({ id });
+        if (!alreadyStarted) {
+          router.events.next(navigationEvent("start", id, plan.url));
+          router.currentNavigation.set({ id });
+        }
         router.events.next(navigationEvent(step.event, id, plan.url));
         router.currentNavigation.set(null);
       } else if (step.kind === "commit" || step.kind === "fail") {
@@ -1330,7 +1386,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         const tag = `c${index + 1}`;
 
         nextNavigation += 1;
-        router.events.next(navigationEvent("start", id, target.url));
+        if (!alreadyStarted) {
+          router.events.next(navigationEvent("start", id, target.url));
+        }
 
         const navigation = { id, finalUrl: router.parseUrl(target.url) };
 
@@ -1548,6 +1606,7 @@ const base =
     extended: true,
     quiet: "start",
     side: true,
+    start: "after publication",
     provider: true,
     steps,
     ...overrides,
@@ -1576,6 +1635,16 @@ oracleProperty({
     runs: 60,
     fixedSeeds: [1],
     states: [
+      "started before initialization",
+      "started during loading",
+      "pending through publication until commit",
+      "pending through publication until fail",
+      "pending through publication until reject",
+      "pending through publication until error",
+      "pending through publication until redirect",
+      "pending through publication until supersede",
+      "pending through publication until abort",
+      "pending through publication until noData",
       "handed over at the first commit",
       "handed over by a skip before the success's end",
       "kept through a redirect",
@@ -1623,6 +1692,33 @@ oracleProperty({
     ],
     measured: ["retired by noData", "retired by abort"],
     constructed: [
+      ...(["before initialization", "during loading"] as const).flatMap((start) => [
+        {
+          name: `a navigation started ${start} commits after publication`,
+          enters: [
+            `started ${start}`,
+            "pending through publication until commit",
+            "handed over at the first commit",
+          ],
+          build: base([commit()], { start }),
+        },
+        {
+          name: `a navigation started ${start} fails activation after publication`,
+          enters: [
+            `started ${start}`,
+            "pending through publication until fail",
+            "the first navigation failed its activation",
+          ],
+          build: base([fail()], { start }),
+        },
+        ...(["reject", "error", "redirect", "supersede", "abort", "noData"] as const).map(
+          (event) => ({
+            name: `a navigation started ${start} reaches ${event} after publication`,
+            enters: [`started ${start}`, `pending through publication until ${event}`],
+            build: base([{ kind: "outcome", event }, commit()], { start }),
+          }),
+        ),
+      ]),
       {
         name: "a redirect, then a commit that keeps the chain",
         enters: [
@@ -1794,6 +1890,21 @@ oracleProperty({
   check,
   calibrations: [
     {
+      name: "a rejection leaves the pending seed published",
+      law,
+      history: {
+        constructed: "a navigation started before initialization reaches reject after publication",
+      },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint === "step 1 seed") {
+            return { ...o, value: { kind: "published" } };
+          }
+
+          return o;
+        }),
+    },
+    {
       name: "a redirect retires the seed",
       law,
       history: { constructed: "a redirect, then a commit that keeps the chain" },
@@ -1864,9 +1975,13 @@ oracleProperty({
       law,
       history: { constructed: "a skip before the success's end" },
       corrupt: (trace) =>
-        trace.map((o) =>
-          o.checkpoint === "step 1 seed" ? { ...o, value: { kind: "published" } } : o,
-        ),
+        trace.map((o) => {
+          if (o.checkpoint === "step 1 seed") {
+            return { ...o, value: { kind: "published" } };
+          }
+
+          return o;
+        }),
     },
   ],
 });

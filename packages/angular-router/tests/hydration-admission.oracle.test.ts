@@ -48,15 +48,14 @@
  * app initializers, and delivers each disturbance from inside the loader it belongs to.
  *
  * The URLs vary what the provider compares but doesn't own: native segments after the last record
- * (a valid trailing gap no range covers), a root named-outlet group the same in both URLs or
- * another in the browser's, and a matrix param named after an ancestor's path param, which
- * doesn't replace it. Ranges count primary segments only.
+ * (a valid trailing gap no range covers), a named outlet at the root or beside a deeper
+ * primary child, and a matrix param named after the same level's path param. The matrix value
+ * doesn't replace the path value. Ranges count primary segments across groups, ignoring siblings.
  *
  * Limits: one disturbance or one fault per history, plus an optional failure of the load after a
- * disturbance, so other combinations aren't drawn. Loads are compared as a prefix: the loads made
- * must be the start of the required tables in order, at least through the table a disturbance or
- * failure arrived in, so a missing, extra or reordered load fails while stopping right after an
- * outcome drops the seed and finishing the remaining loads are both allowed. So a later failure's
+ * disturbance. Loads must follow the required order through the last table or a failure.
+ * Only an outcome that retires the seed during a load allows a shorter prefix ending at or
+ * after that table. A URL change or a silent success still requires all loads. A later failure's
  * warning is required only when its load ran. A pending navigation is one `NavigationStart` with
  * `currentNavigation` set, before the app initializer or in the first load. Parse calls are
  * compared per record; their order inside one record isn't promised. Warnings are judged by count
@@ -177,8 +176,10 @@ const historyDraw = fc.record({
   levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
   // Native segments after the last generated record, in both URLs; no range covers them.
   tail: fc.nat(2),
-  // A root named-outlet group: none, the same in both URLs, or another one in the browser's.
+  // A named-outlet group: none, the same in both URLs, or another one in the browser's.
   group: fc.constantFrom("none" as const, "same" as const, "changed" as const),
+  // Zero puts the outlet at the root. Otherwise it follows this many levels.
+  groupDepth: fc.nat(2),
   // A navigation started without an outcome yet: before the app initializer, or while the
   // first children table loads.
   pending: fc.constantFrom("none" as const, "before start" as const, "during load" as const),
@@ -211,6 +212,7 @@ interface Plan {
   /** The seed's and the browser's named-outlet group, or undefined for none. */
   readonly serverGroup: string | undefined;
   readonly browserGroup: string | undefined;
+  readonly split: number;
   readonly pending: "none" | "before start" | "during load";
   readonly query: readonly QueryEntry[];
   readonly serverUrl: string;
@@ -279,11 +281,19 @@ function resolve(history: History): Plan {
   const segments = chainSegments(levels, history.tail);
   const serverGroup = history.group === "none" ? undefined : sideGroup;
   const browserGroup = history.group === "changed" ? otherGroup : serverGroup;
+  // Nest only at a record boundary with primary segments on both sides.
+  const boundary = ranges(levels)[history.groupDepth - 1]?.to;
+  let split = 0;
+  if (serverGroup !== undefined && boundary > 0 && boundary < segments.length) {
+    split = boundary;
+  }
+
   const serverUrl = spellUrl(
     segments,
     query,
     history.serverFragment ? "top" : undefined,
     serverGroup,
+    split,
   );
   const moved: QueryEntry[] =
     trouble.kind === "browser URL differs" ? [...query, ["zz", "moved"]] : [...query];
@@ -292,13 +302,14 @@ function resolve(history: History): Plan {
     other: "other",
     none: undefined,
   }[history.browserFragment];
-  const browserUrl = spellUrl(segments, moved, fragment, browserGroup);
+  const browserUrl = spellUrl(segments, moved, fragment, browserGroup, split);
 
   return {
     levels,
     tail: history.tail,
     serverGroup,
     browserGroup,
+    split,
     // A pending navigation during a load needs a load; otherwise it starts before the initializer.
     pending: history.pending === "during load" && loads === 0 ? "before start" : history.pending,
     query,
@@ -306,7 +317,7 @@ function resolve(history: History): Plan {
     browserUrl,
     trouble,
     production: history.production,
-    seed: seedOf(levels, history.tail, serverGroup, query, trouble),
+    seed: seedOf(levels, segments.length, fragmentFree(serverUrl), trouble),
   };
 }
 
@@ -317,9 +328,8 @@ const otherGroup = "aside/2";
 /** The seed a server sends for the chain (hydration-transfer's law), then the plan's corruption. */
 function seedOf(
   levels: readonly LevelDraw[],
-  tail: number,
-  group: string | undefined,
-  query: readonly QueryEntry[],
+  total: number,
+  url: string,
   trouble: Trouble,
 ): Seed | undefined {
   const fault = trouble.kind === "fault" ? trouble : undefined;
@@ -335,9 +345,7 @@ function seedOf(
     ...(level.data.length > 0 ? { data: Object.fromEntries(serverData(level, index)) } : {}),
     ...(level.title !== "none" ? { title: serverTitle(index) } : {}),
   }));
-  const url = spellUrl(chainSegments(levels, tail), query, undefined, group);
   const last = routes.length - 1;
-  const total = chainSegments(levels, tail).length;
   const change = (index: number, patch: Partial<SeedRoute>) => {
     routes[index] = { ...routes[index], ...patch };
   };
@@ -706,6 +714,9 @@ function reached(plan: Plan): string[] {
 
     if (plan.serverGroup !== undefined) {
       states.add("a named-outlet group in both URLs");
+      if (plan.split > 0) {
+        states.add("published across nested primary groups");
+      }
     }
 
     if (plan.pending !== "none") {
@@ -715,6 +726,9 @@ function reached(plan: Plan): string[] {
 
   if (plan.seed !== undefined && plan.serverGroup !== plan.browserGroup) {
     states.add("the browser's named-outlet group differs");
+    if (plan.split > 0) {
+      states.add("the nested outlet differs");
+    }
   }
 
   // The pending navigation starts before the disturbance: before the app initializer, or in the
@@ -886,6 +900,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           [...plan.query, ["zz", "moved"]],
           undefined,
           plan.browserGroup,
+          plan.split,
         );
         break;
       case "fragment change":
@@ -1308,6 +1323,8 @@ oracleProperty({
       ...["reject", "skip", "error", "success"].map((event) => `dropped by ${event} before start`),
       "native segments after the last record",
       "a named-outlet group in both URLs",
+      "published across nested primary groups",
+      "the nested outlet differs",
       "the browser's named-outlet group differs",
       "published while a navigation is pending before start",
       "published while a navigation is pending during load",
@@ -1439,7 +1456,18 @@ oracleProperty({
           ...threeLevels(h),
           tail: 1 + (h.tail % 2),
           group: "same",
+          groupDepth: 0,
         }),
+      },
+      {
+        name: "a named outlet beside the deeper primary child",
+        enters: ["published across nested primary groups"],
+        build: (h: History): History => ({ ...threeLevels(h), group: "same", groupDepth: 1 }),
+      },
+      {
+        name: "only the deeper named outlet changes",
+        enters: ["the nested outlet differs"],
+        build: (h: History): History => ({ ...threeLevels(h), group: "changed", groupDepth: 1 }),
       },
       {
         name: "a range past a URL with native tail segments",
@@ -1452,7 +1480,7 @@ oracleProperty({
       {
         name: "the browser shows another named-outlet group",
         enters: ["the browser's named-outlet group differs"],
-        build: (h: History): History => ({ ...threeLevels(h), group: "changed" }),
+        build: (h: History): History => ({ ...threeLevels(h), group: "changed", groupDepth: 0 }),
       },
       ...(["before start", "during load"] as const).map((pending) => ({
         name: `a navigation pending ${pending}`,
@@ -1487,13 +1515,14 @@ oracleProperty({
     ],
     fixed: [
       {
-        // The CI counterexample at seed 961380920: a redirect during the first load, then the first
-        // record's codec throws. Its other values are this file's defaults.
+        // Reproduces the redirect and first-record codec failure from CI seed 961380920.
+        // The second record uses v8 here and 7 in CI. The first codec throws before it runs.
         name: "a redirect during a load, then a codec throws in the first record",
         history: {
           levels: [level({ raw: "t9" }), level({ raw: "v8" })],
           tail: 0,
           group: "none",
+          groupDepth: 0,
           pending: "none",
           query: [],
           serverFragment: false,

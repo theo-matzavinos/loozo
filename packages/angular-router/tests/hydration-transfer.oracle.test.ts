@@ -54,7 +54,8 @@
  * both modes and, in dev mode, by the route id and key text they contain (§1 "Diagnostics": wording
  * is illustrative); with several offending results any one may be named. Values nest at most three
  * containers deep, three entries each, from a fixed key vocabulary. URL texts are plain ASCII, so
- * encoding isn't exercised here (the URL oracles own it); the one named outlet sits at the root.
+ * encoding isn't exercised here (the URL oracles own it); a root sibling consumes one native or
+ * two generated segments in its own group. Neither contributes to a primary range.
  * Angular's own serialization, the HTML escaping and the real HTTP response are the SSR suite's
  * (`tests/ssr.mjs`), and real named branches with seeds are `tests/outlets.mjs`'.
  */
@@ -303,7 +304,7 @@ const levelDraw = fc.record({
 const historyDraw = fc.record({
   levels: fc.array(levelDraw, { maxLength: 3 }),
   tail: fc.integer({ min: 0, max: 1 }),
-  side: fc.boolean(),
+  side: fc.constantFrom("none" as const, "native" as const, "generated" as const),
   query: fc.boolean(),
   fragment: fc.boolean(),
   state: fc.constantFrom(...treeStates),
@@ -318,7 +319,16 @@ type KeyDraw = LevelDraw["keys"][number];
 const query = (history: History): QueryEntry[] => (history.query ? [["q", "1"]] : []);
 /** The named outlet's URL group: its record's path with its param's raw text. */
 const sideGroup = "l0/1";
-const group = (history: History): string | undefined => (history.side ? sideGroup : undefined);
+function group(history: History): string | undefined {
+  switch (history.side) {
+    case "native":
+      return "aside";
+    case "generated":
+      return sideGroup;
+    case "none":
+      return undefined;
+  }
+}
 const keyText = (name: (typeof keyNames)[number]): string =>
   name === "symbol" ? "Symbol(private)" : name;
 
@@ -473,7 +483,8 @@ function reached(history: History): string[] {
     states.add("the fragment left out");
   }
 
-  if (history.side) {
+  if (history.side !== "none") {
+    states.add(`a ${history.side} sibling consumes its own segments`);
     states.add("a named outlet's group sent, its record left out");
   } else {
     states.add("sent with only the primary outlet");
@@ -708,10 +719,17 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
   }
 
   let sibling: StateNode | undefined;
-  if (history.side) {
+  if (history.side === "native") {
+    sibling = {
+      config: { path: "aside", outlet: "side" },
+      segments: 1,
+      data: {},
+      title: undefined,
+    };
+  } else if (history.side === "generated") {
     sibling = {
       config: side.configs[0],
-      segments: 0,
+      segments: 2,
       data: { value: new Date(1) },
       title: undefined,
     };
@@ -887,6 +905,8 @@ oracleProperty({
       "the fragment left out",
       "a named outlet's group sent, its record left out",
       "sent with only the primary outlet",
+      "a generated sibling consumes its own segments",
+      "a native sibling consumes its own segments",
       "a shared value sent",
       "a null-prototype object sent",
       "an own __proto__ key sent",
@@ -909,6 +929,7 @@ oracleProperty({
           "a resolved title",
           "the fragment left out",
           "a named outlet's group sent, its record left out",
+          "a generated sibling consumes its own segments",
           "a shared value sent",
           "a null-prototype object sent",
           "an own __proto__ key sent",
@@ -916,7 +937,7 @@ oracleProperty({
         build: (h: History): History => ({
           ...committedBase(h),
           tail: 1,
-          side: true,
+          side: "generated",
           fragment: true,
           levels: [
             segmentLevel({
@@ -956,11 +977,20 @@ oracleProperty({
         }),
       },
       {
+        name: "a primary record beside a one-segment native sibling",
+        enters: ["seed sent", "a native sibling consumes its own segments"],
+        build: (h: History): History => ({
+          ...committedBase(h),
+          side: "native",
+          levels: [segmentLevel({ keys: [plain(leaf(1))] })],
+        }),
+      },
+      {
         name: "the primary outlet alone",
         enters: ["seed sent", "sent with only the primary outlet"],
         build: (h: History): History => ({
           ...committedBase(h),
-          side: false,
+          side: "none",
           levels: [segmentLevel({ keys: [plain(leaf(1))] })],
         }),
       },

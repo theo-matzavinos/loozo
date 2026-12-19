@@ -74,8 +74,8 @@ export function ownSegments(level: Level, index: number): string[] {
 
 /**
  * A URL as Angular's default serializer spells it for these plain ASCII texts, which no
- * encoding changes: `/` and the primary segments, then the named-outlet group `(side:<group>)`
- * when there is one, then `?` and the entries with each key's values together at its first
+ * encoding changes. A named outlet sits at the root as /a/b(side:c) or after the first
+ * `split` primary segments as /a/(b//side:c). Query entries group each key's values at its first
  * appearance, then `#` and the fragment. The texts are chosen so that this spelling needs no
  * escaping, and no key looks like an array index (SPEC §5).
  */
@@ -84,10 +84,15 @@ export function spellUrl(
   query: readonly QueryEntry[],
   fragment: string | undefined,
   group?: string,
+  split = 0,
 ): string {
   let url = `/${segments.join("/")}`;
 
-  if (group !== undefined) {
+  if (group !== undefined && split > 0) {
+    const parent = segments.slice(0, split).join("/");
+    const child = segments.slice(split).join("/");
+    url = `/${parent}/(${child}//side:${group})`;
+  } else if (group !== undefined) {
     url += `(side:${group})`;
   }
 

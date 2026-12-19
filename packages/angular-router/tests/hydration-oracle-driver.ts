@@ -407,7 +407,8 @@ export function installState(
   if (side) {
     const snapshot: Snapshot = {
       routeConfig: side.config,
-      url: [],
+      // Transfer gives the root sibling its own group. Handover also installs pathless siblings.
+      url: tree.root.children.side?.segments ?? [],
       params: {},
       queryParamMap: tree.queryParamMap,
       data: side.data,
