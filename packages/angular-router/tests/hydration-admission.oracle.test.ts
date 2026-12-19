@@ -1,0 +1,1096 @@
+/**
+ * This oracle owns whether a hydrated browser page shows the server's chain before its first
+ * navigation: what `provideActiveRouteHydration()` takes from TransferState, which children tables
+ * it loads, what it parses, and the chain it publishes or drops, checked after Angular's app
+ * initializers settle and through an active reader created then. It owns
+ * `_generated/src/hydration.ts#provideActiveRouteHydration` and its call tree.
+ *
+ * ```ts
+ * // Server seed for /w0/l0/7/l1/8;m=1?s1=v2#top, browser at the same URL with #other
+ * await appInitializers   // → loads l0's children table only, parses each record once, publishes
+ * injectActiveRoute()()   // → level1's handle: { p0: "p0:7", p1: "p1:8" }, { s1: "s1:v2", f: "f:home" }, the server's data and title
+ * // The browser URL moved, a table failed to load, a range is invalid, a codec throws, or any
+ * // navigation outcome other than a redirect or a supersession arrived while waiting
+ * injectActiveRoute()()   // → undefined, as without the provider; a dev-mode warning for a failure
+ * ```
+ *
+ * Why does a navigation that succeeds while a table is still loading stop the seed even though
+ * every check that ran before the load passed? Because publication is a promise about the
+ * browser's first commit: the seed stands in only while nothing has committed and the URL is
+ * still the one it was checked against, and both can change while the provider awaits a
+ * children table. A redirect or a superseding navigation leaves the seed waiting; it is display
+ * state for the navigation that follows.
+ *
+ * Three parts decide. The path: each seeded record is found by id from `Router.config` down,
+ * through native eager children only, never through a native lazy branch or another generated
+ * record, and every record but the last has its children table loaded through its generated
+ * loader, in order. The ranges: ordered, integral, non-overlapping and within the browser URL's
+ * primary segments, with gaps where native wrappers consumed segments and empty ranges for
+ * pathless records. The window: the URL is checked before the loads and after them, and a
+ * terminal outcome or a success in between drops the seed.
+ *
+ * The law. Admission: for every browser seed, URL history and route configuration, the provider
+ * takes the transfer entry once and publishes only a complete, usable chain, while still waiting,
+ * with no successful navigation and a fragment-free browser URL equal to the seed's at both checks;
+ * it loads exactly the required parent tables in order, parses each seeded record once, and every
+ * failure leaves readers as without the provider, with one dev-mode warning naming the cause and
+ * none in production.
+ * (SPEC §7 "Hydrated pages" steps 2 and 3, the outcome table and its failure paragraph; decision by
+ * Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule B of the hydration design.)
+ *
+ * How the oracle knows: the model walks the plan's fixture description (the levels, their
+ * wrappers, the decoys in every table, the seed after its corruption and the one disturbance)
+ * and predicts the loads, the parse calls by record, whether a chain is published, every
+ * handle's params, search, data and title, the warning's facts and the router-event subscriptions
+ * left. The driver builds real declarations and records, a controlled router and Location,
+ * Angular's TransferState and event classes and the existing provider, runs its environment and
+ * app initializers, and delivers each disturbance from inside the loader it belongs to.
+ *
+ * Limits: one disturbance or one fault per history, so their combinations aren't drawn. After an
+ * outcome drops the seed during a load, stopping or continuing the remaining loads are both
+ * allowed. Parse calls are compared per record; their order inside one record isn't promised.
+ * Warnings are judged by count in both modes and, in dev mode, by the id, table or param they
+ * name (§1: wording is illustrative). URL texts are plain ASCII. Real asset loading, bootstrap order, hydration and
+ * Angular's own navigation are the SSR suite's (`tests/ssr.mjs`).
+ */
+import "@angular/compiler";
+import { TransferState, runInInjectionContext, createEnvironmentInjector } from "@angular/core";
+import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
+import fc from "fast-check";
+import { injectGeneratedActiveRoute } from "../_generated/src/active.js";
+import { SEED } from "../_generated/src/hydration.js";
+import {
+  application,
+  controlledLocation,
+  controlledRouter,
+  declareChain,
+  installState,
+  navigationEvent,
+  seedKey,
+  segmentText,
+  warningsDuring,
+  type Application,
+  type ControlledRouter,
+  type EventKind,
+  type ExtensionLog,
+  type LevelFacts,
+} from "./hydration-oracle-driver.js";
+import {
+  chainSegments,
+  expectedParams,
+  expectedParses,
+  expectedSearch,
+  fallbackValue,
+  firstThrowingLevel,
+  namesWord,
+  levelId,
+  levelSegments,
+  mergedData,
+  nearestTitle,
+  ownSegments,
+  ranges,
+  spellUrl,
+  type Level,
+  type QueryEntry,
+} from "./hydration-oracle.js";
+import { at, errorClass } from "./native-oracle.js";
+
+const law = "admission";
+
+// ---------------------------------------------------------------------------------------------
+// Histories.
+
+const dataKeys = ["a", "b", "shared"] as const;
+const levelDraw = fc.record({
+  wrapper: fc.constantFrom("none" as const, "segment" as const, "pathless" as const),
+  pathless: fc.boolean(),
+  // A raw text starting with "t" makes the scripted codec throw.
+  raw: fc.constantFrom("7", "v8", "ab", "t9"),
+  matrix: fc.boolean(),
+  data: fc.uniqueArray(fc.constantFrom(...dataKeys), { maxLength: 3 }),
+  title: fc.constantFrom("none" as const, "static" as const, "dynamic" as const),
+});
+const queryDraw = fc.array(
+  fc.tuple(fc.constantFrom("s0", "s1", "s2", "f", "zz"), fc.constantFrom("v1", "v2", "t3")),
+  { maxLength: 4 },
+);
+const outcomes = ["redirect", "supersede", "reject", "noData", "abort", "skip", "error"] as const;
+type Outcome = (typeof outcomes)[number];
+const loadEvents = [...outcomes, "success", "silent success", "url change", "fragment change"] as const;
+type LoadEvent = (typeof loadEvents)[number];
+const faults = [
+  "missing seed",
+  "empty routes",
+  "negative range",
+  "fractional range",
+  "fractional range start",
+  "overlapping ranges",
+  "backward range",
+  "range past the URL",
+  "unknown id",
+  "only in a native lazy branch",
+  "only under another generated record",
+  "no loader",
+  "load throws",
+  "load is not an array",
+] as const;
+type Fault = (typeof faults)[number];
+const troubleDraw = fc.oneof(
+  { weight: 3, arbitrary: fc.record({ kind: fc.constant("none" as const) }) },
+  fc.record({ kind: fc.constant("browser URL differs" as const) }),
+  fc.record({ kind: fc.constant("before" as const), event: fc.constantFrom(...outcomes, "success" as const) }),
+  fc.record({ kind: fc.constant("during load" as const), event: fc.constantFrom(...loadEvents), at: fc.nat(1) }),
+  fc.record({ kind: fc.constant("fault" as const), fault: fc.constantFrom(...faults), at: fc.nat(2) }),
+);
+const historyDraw = fc.record({
+  levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
+  query: queryDraw,
+  serverFragment: fc.boolean(),
+  browserFragment: fc.constantFrom("same" as const, "other" as const, "none" as const),
+  trouble: troubleDraw,
+  production: fc.boolean(),
+});
+type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
+type LevelDraw = History["levels"][number];
+
+/** One history's concrete plan: troubles that the chain can't carry are dropped here. */
+type Trouble =
+  | { readonly kind: "none" }
+  | { readonly kind: "browser URL differs" }
+  | { readonly kind: "before"; readonly event: Outcome | "success" }
+  | { readonly kind: "during load"; readonly event: LoadEvent; readonly at: number }
+  | { readonly kind: "fault"; readonly fault: Fault; readonly at: number };
+
+interface Plan {
+  readonly levels: readonly LevelDraw[];
+  readonly query: readonly QueryEntry[];
+  readonly serverUrl: string;
+  readonly browserUrl: string;
+  readonly trouble: Trouble;
+  /** A production build: Angular's isDevMode() is false. */
+  readonly production: boolean;
+  /** The seed placed in TransferState, or undefined for none. */
+  readonly seed: Seed | undefined;
+}
+
+interface SeedRoute {
+  readonly id: string;
+  readonly from: number;
+  readonly to: number;
+  readonly data?: Record<string, string>;
+  readonly title?: string;
+}
+
+interface Seed {
+  readonly url: string;
+  readonly routes: readonly SeedRoute[];
+}
+
+/** The server's resolver results for a level: one string per declared key. */
+const serverData = (level: LevelDraw, index: number): (readonly [string, string])[] =>
+  level.data.map((key) => [key, `server ${index} ${key}`]);
+const serverTitle = (index: number): string => `server title ${index}`;
+
+/**
+ * Which troubles the chain can carry: a load happens only above the last level, a level-indexed
+ * fault needs its level, `no loader` a level below it, and overlapping ranges a second record.
+ */
+function resolve(history: History): Plan {
+  const levels = history.levels;
+  const loads = levels.length - 1;
+  let trouble: Trouble = history.trouble;
+
+  if (trouble.kind === "during load") {
+    trouble = loads === 0 ? { kind: "none" } : { ...trouble, at: Math.min(trouble.at, loads - 1) };
+  } else if (trouble.kind === "fault") {
+    const loadFault = ["no loader", "load throws", "load is not an array"].includes(trouble.fault);
+    const last = loadFault ? loads - 1 : levels.length - 1;
+
+    // A fractional start passes every other range check only on a level with segments.
+    const segmented = levels.some((level) => !level.pathless);
+
+    if (
+      last < 0 ||
+      (trouble.fault === "overlapping ranges" && levels.length < 2) ||
+      (trouble.fault === "fractional range start" && !segmented)
+    ) {
+      trouble = { kind: "none" };
+    } else {
+      trouble = { ...trouble, at: Math.min(trouble.at, last) };
+    }
+  }
+
+  const query = history.query;
+  const segments = chainSegments(levels, 0);
+  const serverUrl = spellUrl(segments, query, history.serverFragment ? "top" : undefined);
+  const moved: QueryEntry[] = trouble.kind === "browser URL differs" ? [...query, ["zz", "moved"]] : [...query];
+  const fragment = { same: history.serverFragment ? "top" : undefined, other: "other", none: undefined }[
+    history.browserFragment
+  ];
+  const browserUrl = spellUrl(segments, moved, fragment);
+
+  return {
+    levels,
+    query,
+    serverUrl,
+    browserUrl,
+    trouble,
+    production: history.production,
+    seed: seedOf(levels, query, trouble),
+  };
+}
+
+/** The seed a server sends for the chain (hydration-transfer's law), then the plan's corruption. */
+function seedOf(levels: readonly LevelDraw[], query: readonly QueryEntry[], trouble: Trouble): Seed | undefined {
+  const fault = trouble.kind === "fault" ? trouble : undefined;
+
+  if (fault?.fault === "missing seed") {
+    return undefined;
+  }
+
+  const spans = ranges(levels);
+  const routes: SeedRoute[] = levels.map((level, index) => ({
+    id: levelId(index),
+    ...spans[index],
+    ...(level.data.length > 0 ? { data: Object.fromEntries(serverData(level, index)) } : {}),
+    ...(level.title !== "none" ? { title: serverTitle(index) } : {}),
+  }));
+  const url = spellUrl(chainSegments(levels, 0), query, undefined);
+  const last = routes.length - 1;
+  const total = chainSegments(levels, 0).length;
+  const change = (index: number, patch: Partial<SeedRoute>) => {
+    routes[index] = { ...routes[index], ...patch };
+  };
+
+  switch (fault?.fault) {
+    case "empty routes":
+      return { url, routes: [] };
+    case "negative range":
+      change(0, { from: -1 });
+      break;
+    case "fractional range":
+      change(0, { to: routes[0].to + 0.5 });
+      break;
+    case "fractional range start": {
+      const index = levels.findIndex((level) => !level.pathless);
+
+      change(index, { from: routes[index].from + 0.5 });
+      break;
+    }
+    case "overlapping ranges":
+      change(1, { from: routes[0].to - 1 });
+      break;
+    case "backward range":
+      change(last, { to: routes[last].from - 1 });
+      break;
+    case "range past the URL":
+      change(last, { to: total + 1 });
+      break;
+    case "unknown id":
+      change(fault.at, { id: `unknown${fault.at}` });
+      break;
+    default:
+      break;
+  }
+
+  return { url, routes };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The model.
+
+/** One handle of a published chain, as a reader reads it. */
+interface HandleView {
+  readonly params: Record<string, string>;
+  readonly search: Record<string, string>;
+  readonly data: Record<string, unknown>;
+  readonly title: string | undefined;
+  readonly is: boolean[];
+  readonly contains: boolean[];
+}
+
+interface Expected {
+  /** Children loads in order: every allowed trace is `required.slice(0, n)` with n ≥ `atLeast`. */
+  readonly required: readonly string[];
+  readonly atLeast: number;
+  /** Codec calls by record, in record order; `failing` is the record whose parse throws. */
+  readonly parses: readonly (readonly string[])[];
+  readonly failing: { readonly record: number; readonly call: string } | undefined;
+  /** The published chain: each record's level, segment texts, data and title; or null. */
+  readonly published: readonly {
+    readonly record: string;
+    readonly segments: readonly string[];
+    readonly data: Record<string, string>;
+    readonly title: string | undefined;
+  }[] | null;
+  /** The reader's chain, top-level first, or null for undefined. */
+  readonly reader: readonly HandleView[] | null;
+  /** How many dev-mode warnings, and texts each must name. */
+  readonly warnings: number;
+  readonly names: readonly string[];
+  /** The provider's router-event subscriptions after its environment initializer and after start. */
+  readonly observingAfterInit: number;
+  readonly observingAfterStart: number;
+  /** The fragment-free browser URL a published seed records, or null. */
+  readonly publishedUrl: string | null;
+}
+
+/** SPEC §7 step 3's ranges: ordered, integral, non-overlapping and within the URL. */
+function validRanges(routes: readonly SeedRoute[], length: number): boolean {
+  if (routes.length === 0) {
+    return false;
+  }
+
+  let previous = 0;
+
+  for (const { from, to } of routes) {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < previous || to < from || to > length) {
+      return false;
+    }
+
+    previous = to;
+  }
+
+  return true;
+}
+
+const fragmentFree = (url: string): string => url.split("#")[0];
+
+/** Whether an outcome drops a waiting or published seed (SPEC §7 outcome table). */
+const terminal = (event: Outcome | "success"): boolean => event !== "redirect" && event !== "supersede";
+
+function model(plan: Plan): Expected {
+  const levels = plan.levels;
+  const none = (observingAfterInit: number, extra: Partial<Expected> = {}): Expected => ({
+    required: [],
+    atLeast: 0,
+    parses: [],
+    failing: undefined,
+    published: null,
+    reader: null,
+    warnings: 0,
+    names: [],
+    observingAfterInit,
+    observingAfterStart: 0,
+    publishedUrl: null,
+    ...extra,
+  });
+  const seed = plan.seed;
+
+  if (seed === undefined) {
+    return none(0);
+  }
+
+  const trouble = plan.trouble;
+
+  // An outcome between the environment initializer and the app initializer.
+  if (trouble.kind === "before" && terminal(trouble.event)) {
+    return none(1);
+  }
+
+  // A failure warns once in dev mode and never in production.
+  const fail = (names: string[], extra: Partial<Expected> = {}): Expected =>
+    none(1, plan.production ? extra : { warnings: 1, names, ...extra });
+
+  if (fragmentFree(plan.browserUrl) !== seed.url) {
+    return fail([]);
+  }
+
+  if (!validRanges(seed.routes, chainSegments(levels, 0).length)) {
+    return fail([]);
+  }
+
+  // The path: find each record, loading the table of every record but the last.
+  const fault = trouble.kind === "fault" ? trouble : undefined;
+  const loads: string[] = [];
+
+  for (let index = 0; index < levels.length; index += 1) {
+    const hidden =
+      fault !== undefined &&
+      fault.at === index &&
+      ["unknown id", "only in a native lazy branch", "only under another generated record"].includes(fault.fault);
+
+    if (hidden) {
+      return fail([seed.routes[index].id], { required: loads, atLeast: loads.length });
+    }
+
+    if (index === levels.length - 1) {
+      break;
+    }
+
+    if (fault?.fault === "no loader" && fault.at === index) {
+      return fail([levelId(index + 1)], { required: loads, atLeast: loads.length });
+    }
+
+    loads.push(`load ${index}`);
+
+    if (fault?.at === index && fault.fault === "load throws") {
+      return fail([loadFailure(index)], { required: loads, atLeast: loads.length });
+    }
+
+    if (fault?.at === index && fault.fault === "load is not an array") {
+      return fail([], { required: loads, atLeast: loads.length });
+    }
+  }
+
+  // The window: a disturbance during load `at`. A terminal outcome drops the seed at once, so the
+  // loads after it are no longer required; a recorded success or a moved URL is seen once the loads
+  // are done, by the checks after them. A redirect, a supersession or a new fragment changes nothing.
+  if (trouble.kind === "during load") {
+    const loaded = { required: loads, atLeast: loads.length };
+
+    switch (trouble.event) {
+      case "redirect":
+      case "supersede":
+      case "fragment change":
+        break;
+      case "silent success":
+        return none(1, loaded);
+      case "url change":
+        return fail([], loaded);
+      default:
+        return none(1, { required: loads, atLeast: trouble.at + 1 });
+    }
+  }
+
+  // Parsing: each record once, in order; the first record whose params include a throwing raw fails.
+  const throwing = firstThrowingLevel(levels);
+  const parses = levels.map((_level, index) => expectedParses(levels, index, plan.query));
+
+  if (throwing !== undefined) {
+    return fail([`p${throwing}`], {
+      required: loads,
+      atLeast: loads.length,
+      parses: parses.slice(0, throwing + 1),
+      failing: { record: throwing, call: `p${throwing}=${levels[throwing].raw}` },
+    });
+  }
+
+  const data = levels.map((level, index) => serverData(level, index));
+  const titles = levels.map((level, index) => (level.title === "none" ? undefined : serverTitle(index)));
+  const declared = levels.map((level) => level.title);
+  const segments = chainSegments(levels, 0);
+  const spans = ranges(levels);
+
+  return {
+    required: loads,
+    atLeast: loads.length,
+    parses,
+    failing: undefined,
+    published: levels.map((_level, index) => ({
+      record: levelId(index),
+      segments: segments.slice(spans[index].from, spans[index].to),
+      data: Object.fromEntries(data[index]),
+      title: titles[index],
+    })),
+    reader: levels.map((_level, index) => ({
+      params: expectedParams(levels, index),
+      search: expectedSearch(levels, index, plan.query),
+      data: mergedData(data, index),
+      title: nearestTitle(titles, declared, index),
+      is: levels.map((_other, other) => other === index),
+      contains: levels.map((_other, other) => other <= index),
+    })),
+    warnings: 0,
+    names: [],
+    observingAfterInit: 1,
+    observingAfterStart: 1,
+    publishedUrl: fragmentFree(plan.browserUrl),
+  };
+}
+
+const loadFailure = (index: number): string => `table${index}-unavailable`;
+
+// ---------------------------------------------------------------------------------------------
+// Reach, from the plan alone.
+
+function reached(plan: Plan): string[] {
+  const states = new Set<string>();
+  const expected = model(plan);
+  const trouble = plan.trouble;
+
+  if (plan.seed === undefined) {
+    states.add("no seed");
+  }
+
+  if (expected.published) {
+    states.add("published");
+
+    if (plan.levels.some((level) => level.wrapper === "segment")) {
+      states.add("a range gap from a native wrapper");
+    }
+
+    if (plan.levels.some((level) => level.pathless)) {
+      states.add("an empty pathless range");
+    }
+
+    if (plan.levels.some((level) => level.wrapper === "pathless")) {
+      states.add("a record below a pathless native wrapper");
+    }
+
+    if (plan.levels.length > 1) {
+      states.add("a parent table loaded");
+    }
+
+    if (plan.levels.some((level) => level.matrix)) {
+      states.add("matrix params beside a seeded record");
+    }
+
+    if (fragmentFree(plan.browserUrl) === fragmentFree(plan.serverUrl) && plan.browserUrl !== plan.serverUrl) {
+      states.add("only the fragment differs");
+    }
+
+    if (plan.levels.some((level) => level.title === "none") && plan.levels.some((level) => level.title !== "none")) {
+      states.add("a title from an ancestor");
+    }
+
+    if (expectedSearch(plan.levels, plan.levels.length - 1, plan.query).f === fallbackValue) {
+      states.add("search read with a fallback key");
+    }
+
+    if (trouble.kind === "during load" && (trouble.event === "redirect" || trouble.event === "supersede")) {
+      states.add(`published after a ${trouble.event} during a load`);
+    }
+
+    if (trouble.kind === "during load" && trouble.event === "fragment change") {
+      states.add("published after a fragment change during a load");
+    }
+
+    if (trouble.kind === "before" && !terminal(trouble.event)) {
+      states.add("published after a redirect or supersession before start");
+    }
+  }
+
+  if (trouble.kind === "fault" && plan.seed !== undefined) {
+    states.add(`fault: ${trouble.fault}`);
+  }
+
+  if (trouble.kind === "during load" && !expected.published) {
+    states.add(`dropped by ${trouble.event} during a load`);
+  }
+
+  if (trouble.kind === "before" && terminal(trouble.event)) {
+    states.add(`dropped by ${trouble.event} before start`);
+  }
+
+  if (trouble.kind === "browser URL differs") {
+    states.add("browser URL differs before the loads");
+  }
+
+  if (expected.failing) {
+    states.add("a codec throws while the chain is parsed");
+  }
+
+  if (plan.production && plan.seed !== undefined && !expected.published && expected.observingAfterStart === 0) {
+    const failed = trouble.kind === "fault" || trouble.kind === "browser URL differs" || expected.failing;
+
+    if (failed) {
+      states.add("failed without a warning in production");
+    }
+  }
+
+  return [...states];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The driver.
+
+async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
+  const parses: string[] = [];
+  const loads: string[] = [];
+  const extensionLog: ExtensionLog = { builds: 0, injectors: [] };
+  const levels: readonly Level[] = plan.levels;
+  const facts: LevelFacts[] = plan.levels.map((level) => ({ keys: level.data, title: level.title }));
+  const chain = declareChain(levels, facts, parses, extensionLog);
+  const decoy = declareChain([levels[0]], [{ keys: [], title: "none" }], parses, extensionLog, "decoy-");
+  const trouble = plan.trouble;
+  const fault = trouble.kind === "fault" ? trouble : undefined;
+  let lazyLoads = 0;
+  const router = controlledRouter();
+  const location = controlledLocation(plan.browserUrl);
+  const configs = chain.configs.map((config) => ({ ...config }) as Record<string, unknown>);
+
+  // The table holding level `index`: a native lazy branch and another generated record that each
+  // hold a copy of the level's record, a native eager branch without it, then the level itself
+  // inside its native wrapper.
+  const table = (index: number): unknown[] => {
+    const genuine = configs[index];
+    const placed =
+      levels[index].wrapper === "none"
+        ? genuine
+        : { path: levels[index].wrapper === "segment" ? `w${index}` : "", children: [genuine] };
+    const lazy = {
+      path: "lazy",
+      loadChildren: () => {
+        lazyLoads += 1;
+
+        return [placed];
+      },
+    };
+    const other = { ...decoy.configs[0], children: [{ ...genuine }] };
+
+    if (fault?.at === index && fault.fault === "only in a native lazy branch") {
+      return [lazy];
+    }
+
+    if (fault?.at === index && fault.fault === "only under another generated record") {
+      return [{ ...decoy.configs[0], children: [placed] }];
+    }
+
+    const elsewhere = { path: "elsewhere", children: [{ path: "inside" }] };
+
+    return [lazy, other, elsewhere, placed];
+  };
+
+  // Each record's generated loader, which delivers this history's disturbance while it loads.
+  configs.forEach((config, index) => {
+    if (fault?.fault === "no loader" && fault.at === index) {
+      return;
+    }
+
+    config.loadChildren = async () => {
+      loads.push(`load ${index}`);
+      await Promise.resolve();
+
+      if (trouble.kind === "during load" && trouble.at === index) {
+        disturb(trouble.event);
+      }
+
+      if (fault?.at === index && fault.fault === "load throws") {
+        throw new Error(loadFailure(index));
+      }
+
+      if (fault?.at === index && fault.fault === "load is not an array") {
+        // Iterable, so only the array check refuses it.
+        return new Set(table(index + 1));
+      }
+
+      return table(index + 1);
+    };
+  });
+
+  const disturb = (event: LoadEvent | Outcome | "success") => {
+    switch (event) {
+      case "url change":
+        location.value = spellUrl(chainSegments(levels, 0), [...plan.query, ["zz", "moved"]], undefined);
+        break;
+      case "fragment change":
+        location.value = `${fragmentFree(location.value)}#moved`;
+        break;
+      case "silent success":
+        // Angular records a success before it emits that navigation's NavigationEnd.
+        succeed(router);
+        break;
+      case "success":
+        succeed(router);
+        router.events.next(navigationEvent("end", 1, "/native"));
+        break;
+      default:
+        router.events.next(navigationEvent(event as EventKind, 1, plan.browserUrl));
+    }
+  };
+
+  router.config = table(0) as never;
+
+  // What the server rendered, as the browser parses it from the page: a copy of the plan's seed.
+  const transfer = new TransferState();
+
+  if (plan.seed !== undefined) {
+    transfer.set(seedKey, structuredClone(plan.seed));
+  }
+
+  let app: Application;
+
+  // The environment initializer runs while the injector is made.
+  try {
+    app = application("browser", router, location, transfer);
+  } catch (error) {
+    observe("completed", `threw ${errorClass(error)} while creating the injector`);
+
+    return;
+  }
+
+  let threw: string | undefined;
+  const scope = globalThis as { ngDevMode?: unknown };
+  const devMode = scope.ngDevMode;
+  let observingAfterInit = 0;
+  let secondApp = 0;
+  const { warnings } = await warningsDuring(async () => {
+    // The environment initializer already ran when `application` created the injector.
+    observingAfterInit = router.events.observers.length;
+    observe("taken", !app.transfer.hasKey(seedKey));
+
+    // A second application on the same TransferState finds nothing left to take.
+    const otherRouter = controlledRouter();
+    const other = application("browser", otherRouter, controlledLocation(plan.browserUrl), app.transfer);
+
+    secondApp = otherRouter.events.observers.length;
+    other.injector.destroy();
+
+    if (trouble.kind === "before") {
+      disturb(trouble.event);
+    }
+
+    // Angular's isDevMode() reads this global: false is a production build.
+    if (plan.production) {
+      scope.ngDevMode = false;
+    }
+
+    try {
+      await app.start();
+    } catch (error) {
+      threw = errorClass(error);
+    } finally {
+      scope.ngDevMode = devMode;
+    }
+  });
+
+  observe("completed", threw === undefined ? true : `threw ${threw}`);
+  observe("observing after init", observingAfterInit);
+  observe("second application observing", secondApp);
+  observe("observing after start", router.events.observers.length);
+  observe("loads", loads);
+  observe("native lazy loads", lazyLoads);
+  observe("parses", parses.splice(0));
+  observe("warnings", warnings);
+
+  // The context readers inject: without it they read as without the provider.
+  const state = app.injector.get(SEED, null)?.state() ?? { kind: "no seed context" as const };
+
+  try {
+    observe(
+      "published",
+      state.kind === "published"
+        ? state.chain.map(({ record, snapshot }) => ({
+            record: describeRecord(record, configs, chain.configs),
+            segments: snapshot.url.map(segmentText),
+            data: { ...snapshot.data },
+            title: snapshot.title,
+            frozen: Object.isFrozen(state.chain),
+          }))
+        : null,
+    );
+  } catch (error) {
+    observe("published", `threw ${errorClass(error)}`);
+  }
+
+  observe("published url", state.kind === "published" ? state.url : null);
+
+  const readerInjector = createEnvironmentInjector([], app.injector);
+
+  try {
+    const reader = runInInjectionContext(readerInjector, () => injectGeneratedActiveRoute());
+    const handle = reader();
+
+    observe(
+      "reader",
+      handle === undefined
+        ? null
+        : handle.chain.map((entry) => ({
+            params: { ...entry.params() },
+            search: { ...entry.search() },
+            data: { ...entry.data() },
+            title: entry.title(),
+            is: chain.destinations.map((destination) => entry.is(destination as never)),
+            contains: chain.destinations.map((destination) => entry.contains(destination as never)),
+          })),
+    );
+  } catch (error) {
+    observe("reader", `threw ${errorClass(error)}`);
+  }
+
+  observe("parses on read", parses.splice(0));
+  readerInjector.destroy();
+  app.injector.destroy();
+  observe("observing after destroy", router.events.observers.length);
+}
+
+/** Which record a published entry holds: a level's genuine record by identity, else "another record". */
+function describeRecord(record: unknown, placed: readonly unknown[], genuine: readonly unknown[]): string {
+  const index = placed.indexOf(record);
+
+  if (index !== -1) {
+    return levelId(index);
+  }
+
+  return genuine.includes(record) ? "an unplaced record" : "another record";
+}
+
+function succeed(router: ControlledRouter): void {
+  // A success to a native page: the live chain has no generated record.
+  installState(router, "/native", [{ config: { path: "native" }, segments: 1, data: {}, title: undefined }]);
+  router.lastSuccessfulNavigation.set({ id: 1, finalUrl: router.parseUrl("/native") });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The check.
+
+function check(_plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected) {
+  const loads = (at(trace, "loads") ?? []) as readonly string[];
+  const loadsAllowed =
+    loads.length >= expected.atLeast &&
+    loads.length <= expected.required.length &&
+    loads.every((load, index) => load === expected.required[index]);
+  const warnings = (at(trace, "warnings") ?? []) as readonly string[];
+  const published = at(trace, "published") as unknown;
+
+  return (
+    differs("completed", law, at(trace, "completed"), true, "the app initializers rejected") ??
+    differs("taken", law, at(trace, "taken"), true, "the seed is still in TransferState") ??
+    differs("second application observing", law, at(trace, "second application observing"), 0, "a second application found a seed") ??
+    differs("observing after init", law, at(trace, "observing after init"), expected.observingAfterInit) ??
+    differs("loads", law, loadsAllowed ? expected.required.slice(0, loads.length) : loads, expected.required, "the children loads differ from the required tables") ??
+    differs("native lazy loads", law, at(trace, "native lazy loads"), 0, "a native lazy branch was loaded") ??
+    checkParses(trace, expected) ??
+    differs(
+      "published",
+      law,
+      Array.isArray(published) ? published.map(({ frozen: _frozen, ...entry }: Record<string, unknown>) => entry) : published,
+      expected.published,
+    ) ??
+    differs(
+      "published",
+      law,
+      Array.isArray(published) ? published.every((entry: Record<string, unknown>) => entry.frozen === true) : true,
+      true,
+      "the published chain isn't frozen",
+    ) ??
+    differs("published url", law, at(trace, "published url"), expected.publishedUrl, "the published seed records another URL") ??
+    differs("reader", law, at(trace, "reader"), expected.reader) ??
+    differs("parses on read", law, at(trace, "parses on read"), [], "reading a seeded handle parsed again") ??
+    differs("warnings", law, warnings.length, expected.warnings, "the number of dev-mode warnings differs") ??
+    differs(
+      "warnings",
+      law,
+      warnings.every((warning) => expected.names.every((name) => namesWord(warning, name))),
+      true,
+      "a warning doesn't name its cause",
+    ) ??
+    differs("observing after start", law, at(trace, "observing after start"), expected.observingAfterStart) ??
+    differs("observing after destroy", law, at(trace, "observing after destroy"), 0, "a subscription outlived the injector") ??
+    pass
+  );
+}
+
+/** Parse calls by record: whole sets for the records before a failing one, a subset holding the throwing call for it. */
+function checkParses(trace: ReadonlyArray<Observation>, expected: Expected) {
+  const calls = [...((at(trace, "parses") ?? []) as readonly string[])];
+  const groups: string[][] = [];
+
+  expected.parses.forEach((group, index) => {
+    const isFailing = expected.failing?.record === index;
+    const size = isFailing ? calls.length : group.length;
+
+    groups.push(calls.splice(0, size).sort());
+  });
+
+  const failing = expected.failing;
+
+  if (failing) {
+    const last = groups.at(-1) ?? [];
+    const ok = last.includes(failing.call) && last.every((call) => expected.parses[failing.record].includes(call));
+
+    return (
+      differs("parses", law, groups.slice(0, -1), expected.parses.slice(0, -1), "the parses before the failing record differ") ??
+      differs("parses", law, ok, true, "the failing record's parse calls differ") ??
+      undefined
+    );
+  }
+
+  return differs("parses", law, [...groups, ...(calls.length > 0 ? [calls] : [])], expected.parses, "the parse calls differ by record");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Constructed histories.
+
+const level = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
+  wrapper: "none",
+  pathless: false,
+  raw: "7",
+  matrix: false,
+  data: [],
+  title: "none",
+  ...overrides,
+});
+const healthy = (h: History): History => ({
+  ...h,
+  production: false,
+  levels: h.levels.map((l) => ({ ...l, raw: l.raw.startsWith("t") ? "7" : l.raw })),
+  trouble: { kind: "none" },
+});
+const threeLevels = (h: History): History => ({
+  ...healthy(h),
+  levels: [
+    level({ wrapper: "segment", title: "static", data: ["a", "shared"] }),
+    level({ wrapper: "pathless", pathless: true, data: ["b"] }),
+    level({ matrix: true, data: ["shared"], raw: "v8" }),
+  ],
+  query: [["s2", "v1"], ["zz", "v2"], ["s0", "t3"]],
+});
+const withTrouble = (trouble: History["trouble"]) => (h: History): History => ({ ...threeLevels(h), trouble });
+
+oracleProperty({
+  id: "hydration admission",
+  law: {
+    statement:
+      "For every browser seed, URL history and route configuration, the provider takes the transfer entry once and publishes only a complete, usable chain while still waiting, with no successful navigation and a fragment-free browser URL equal to the seed's at both checks; it finds each record from Router.config down through native eager children only, loads exactly the children tables of the records above the last in order, parses each record once, and otherwise leaves readers as without the provider, with one dev-mode warning naming the cause of a failure.",
+    authority:
+      'SPEC §7 "Hydrated pages" steps 2 and 3, its outcome table and failure paragraph; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule B of the hydration design.',
+    limits:
+      "One disturbance or fault per history. After an outcome drops the seed during a load, the remaining loads may stop or continue. Parse calls compared per record, not their order inside it. Warnings judged by count in both modes and, in dev mode, by the id, table or param they name. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
+  },
+  owns: ["_generated/src/hydration.ts#provideActiveRouteHydration"],
+  resolve,
+  histories: {
+    arbitrary: historyDraw,
+    runs: 40,
+    fixedSeeds: [1],
+    states: [
+      "published",
+      "no seed",
+      "a range gap from a native wrapper",
+      "an empty pathless range",
+      "a record below a pathless native wrapper",
+      "a parent table loaded",
+      "matrix params beside a seeded record",
+      "only the fragment differs",
+      "a title from an ancestor",
+      "search read with a fallback key",
+      "published after a redirect during a load",
+      "published after a supersede during a load",
+      "published after a fragment change during a load",
+      "published after a redirect or supersession before start",
+      "browser URL differs before the loads",
+      "a codec throws while the chain is parsed",
+      "failed without a warning in production",
+      ...faults.filter((fault) => fault !== "missing seed").map((fault) => `fault: ${fault}`),
+      ...["reject", "noData", "abort", "skip", "error", "success", "silent success", "url change"].map(
+        (event) => `dropped by ${event} during a load`,
+      ),
+      ...["reject", "skip", "error", "success"].map((event) => `dropped by ${event} before start`),
+    ],
+    measured: ["dropped by noData before start", "dropped by abort before start"],
+    constructed: [
+      {
+        name: "three levels with wrappers, a pathless level and matrix params",
+        enters: [
+          "published",
+          "a range gap from a native wrapper",
+          "an empty pathless range",
+          "a record below a pathless native wrapper",
+          "a parent table loaded",
+          "matrix params beside a seeded record",
+          "a title from an ancestor",
+        ],
+        build: threeLevels,
+      },
+      {
+        name: "the fragment alone differs",
+        enters: ["published", "only the fragment differs", "search read with a fallback key"],
+        build: (h: History): History => ({ ...threeLevels(h), query: [["s2", "v1"]], serverFragment: true, browserFragment: "other" }),
+      },
+      {
+        name: "a failed load in production",
+        enters: ["failed without a warning in production", "fault: load throws"],
+        build: (h: History): History => ({ ...withTrouble({ kind: "fault", fault: "load throws", at: 0 })(h), production: true }),
+      },
+      {
+        name: "no seed",
+        enters: ["no seed"],
+        build: withTrouble({ kind: "fault", fault: "missing seed", at: 0 }),
+      },
+      {
+        name: "the browser URL differs",
+        enters: ["browser URL differs before the loads"],
+        build: withTrouble({ kind: "browser URL differs" }),
+      },
+      {
+        name: "a codec throws",
+        enters: ["a codec throws while the chain is parsed"],
+        build: (h: History): History => {
+          const base = threeLevels(h);
+
+          return { ...base, levels: base.levels.map((l, i) => (i === 2 ? { ...l, raw: "t9" } : l)) };
+        },
+      },
+      ...faults
+        .filter((fault) => fault !== "missing seed")
+        .map((fault) => ({
+          name: `fault: ${fault}`,
+          enters: [`fault: ${fault}`],
+          build: withTrouble({ kind: "fault", fault, at: 1 }),
+        })),
+      ...(["redirect", "supersede"] as const).map((event) => ({
+        name: `a ${event} during a load`,
+        enters: ["published", `published after a ${event} during a load`],
+        build: withTrouble({ kind: "during load", event, at: 1 }),
+      })),
+      {
+        name: "a fragment change during a load",
+        enters: ["published", "published after a fragment change during a load"],
+        build: withTrouble({ kind: "during load", event: "fragment change", at: 0 }),
+      },
+      ...(["reject", "noData", "abort", "skip", "error", "success", "silent success", "url change"] as const).map(
+        (event) => ({
+          name: `${event} during a load`,
+          enters: [`dropped by ${event} during a load`],
+          build: withTrouble({ kind: "during load", event, at: 0 }),
+        }),
+      ),
+      ...(["reject", "skip", "error", "success"] as const).map((event) => ({
+        name: `${event} before start`,
+        enters: [`dropped by ${event} before start`],
+        build: withTrouble({ kind: "before", event }),
+      })),
+      {
+        name: "a supersession before start",
+        enters: ["published", "published after a redirect or supersession before start"],
+        build: withTrouble({ kind: "before", event: "supersede" }),
+      },
+    ],
+  },
+  model,
+  reached,
+  driver,
+  check,
+  calibrations: [
+    {
+      name: "the leaf's children table loads too",
+      law,
+      history: { constructed: "three levels with wrappers, a pathless level and matrix params" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "loads" ? { ...o, value: ["load 0", "load 1", "load 2"] } : o)),
+    },
+    {
+      name: "a redirect drops the seed",
+      law,
+      history: { constructed: "a redirect during a load" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "published" || o.checkpoint === "reader" ? { ...o, value: null } : o)),
+    },
+    {
+      name: "the seed stays in TransferState",
+      law,
+      history: { constructed: "three levels with wrappers, a pathless level and matrix params" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "second application observing" ? { ...o, value: 1 } : o)),
+    },
+    {
+      name: "a stale chain after a success during a load",
+      law,
+      history: { constructed: "success during a load" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "published" ? { ...o, value: [{ record: "level0", segments: [], data: {}, title: undefined }] } : o)),
+    },
+    {
+      name: "a failure without a warning",
+      law,
+      history: { constructed: "fault: load throws" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "warnings" ? { ...o, value: [] } : o)),
+    },
+    {
+      name: "a subscription kept after a retirement",
+      law,
+      history: { constructed: "reject during a load" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "observing after start" ? { ...o, value: 1 } : o)),
+    },
+  ],
+});

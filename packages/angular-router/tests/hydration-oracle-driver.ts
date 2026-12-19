@@ -1,0 +1,540 @@
+/**
+ * The drivers' side of the hydration oracles: real declarations, route copies and generated
+ * records for a chain of `hydration-oracle.ts` levels, a controlled router whose state, events
+ * and navigation signals the driver sets, Angular's own injector, TransferState and event
+ * classes, and the existing provider. It registers no test, and nothing here predicts a result:
+ * models never import it.
+ *
+ * The controlled router has only what the provider and the active reader read: `events`, `config`,
+ * `currentNavigation`, `lastSuccessfulNavigation`, `routerState`, and Angular's own default URL
+ * serializer for `parseUrl` and `serializeUrl`. Its route records are plain objects with
+ * Angular's field names whose observables are subjects the driver emits on and counts.
+ */
+import "@angular/compiler";
+import { Location } from "@angular/common";
+import {
+  APP_INITIALIZER,
+  EnvironmentInjector,
+  Injector,
+  PLATFORM_ID,
+  TransferState,
+  createEnvironmentInjector,
+  makeStateKey,
+  runInInjectionContext,
+  signal,
+  ɵINJECTOR_SCOPE as INJECTOR_SCOPE,
+  type WritableSignal,
+} from "@angular/core";
+import {
+  DefaultUrlSerializer,
+  NavigationCancel,
+  NavigationCancellationCode,
+  NavigationEnd,
+  NavigationError,
+  NavigationSkipped,
+  NavigationSkippedCode,
+  NavigationStart,
+  Router,
+  UrlSegment,
+  type Event,
+  type Route,
+  type UrlTree,
+} from "@angular/router";
+import { Subject } from "rxjs";
+import {
+  createRouteFactory,
+  defineDestination,
+  defineRoute,
+  routeOf,
+  withFallback,
+} from "../_core/src/index.js";
+import { callbacks } from "../_generated/src/callbacks.js";
+import { provideActiveRouteHydration } from "../_generated/src/hydration.js";
+import { nativePath } from "../_generated/src/native-path.js";
+import { extension, record } from "../_generated/src/record.js";
+import { restoreAngularDevMode } from "./native-oracle.js";
+import { fallbackValue, levelId, scripted, type Level, type TitleKind } from "./hydration-oracle.js";
+
+restoreAngularDevMode();
+
+/** The TransferState key the provider uses (SPEC §7 "Hydrated pages" step 1; private, same build). */
+export const seedKey = makeStateKey<unknown>("@loozo/angular-router:active-route");
+
+export const serializer = new DefaultUrlSerializer();
+
+/** A resolver key a level declares, by name or as a fresh symbol. */
+export type KeyName = string | { readonly symbol: string };
+
+/** What the driver declares for one level beyond its URL shape. */
+export interface LevelFacts {
+  readonly keys: readonly KeyName[];
+  readonly title: TitleKind;
+  /** Built by an extension factory, so its record carries the extension stamp. */
+  readonly extended?: boolean;
+  /** Declares no search keys, not even level 0's `f`. */
+  readonly searchless?: boolean;
+}
+
+/** The declarations and generated records of one chain. */
+export interface Chain {
+  readonly destinations: readonly object[];
+  readonly routes: readonly object[];
+  /** Each level's genuine record, without `loadChildren`; the driver adds tables. */
+  readonly configs: readonly Route[];
+  /** Each level's resolver keys as the record holds them: strings, or the symbols made. */
+  readonly keys: readonly (readonly PropertyKey[])[];
+}
+
+interface Stage {
+  readonly [step: string]: (...args: unknown[]) => Stage;
+}
+
+const looseDestination = defineDestination as unknown as (
+  path: string,
+  facts: object,
+  id: string,
+) => object;
+const looseRouteOf = routeOf as unknown as (factory: unknown, destination: unknown, parent?: unknown) => Stage;
+const looseCallbacks = callbacks as unknown as (route: unknown) => Record<PropertyKey, unknown>;
+const looseRecord = record as unknown as (destination: unknown) => Record<PropertyKey, unknown>;
+const looseExtension = extension as unknown as (route: unknown) => Record<PropertyKey, unknown>;
+const looseNativePath = nativePath as unknown as (destination: unknown) => string;
+
+/** A scripted codec for `key` that logs each parse into `log`. */
+export function codec(key: string, log: string[]): { parse(raw: string): string; stringify(value: string): string } {
+  return {
+    parse(raw: string): string {
+      log.push(`${key}=${raw}`);
+
+      if (scripted(raw) === "throws") {
+        throw new Error(`scripted ${key} failure ${raw}`);
+      }
+
+      return `${key}:${raw}`;
+    },
+    stringify(value: string): string {
+      return value.slice(key.length + 1);
+    },
+  };
+}
+
+/** Members an extension gives a handle, and how many times each was built. */
+export interface ExtensionLog {
+  builds: number;
+  readonly injectors: unknown[];
+}
+
+/**
+ * Declares the chain's destinations and route copies, each below the level before it, and builds
+ * each level's genuine record the way generated code does: `nativePath`, `record`, the extension
+ * stamp for an extended level, and `callbacks`. With `above`, the first level is declared below
+ * that destination and route, and the levels are numbered from its `index`.
+ */
+export function declareChain(
+  levels: readonly Level[],
+  facts: readonly LevelFacts[],
+  log: string[],
+  extensionLog: ExtensionLog,
+  prefix = "",
+  above?: { readonly destination: object; readonly route: object; readonly index: number },
+): Chain {
+  const destinations: object[] = [];
+  const routes: object[] = [];
+  const configs: Route[] = [];
+  const keys: PropertyKey[][] = [];
+  const factory = createRouteFactory({
+    steps: [],
+    input: () => ({}),
+    handle: (_chain: unknown, injector: unknown) => {
+      extensionLog.builds += 1;
+      extensionLog.injectors.push(injector);
+
+      return { member: extensionLog.builds };
+    },
+  } as never);
+
+  levels.forEach((level, position) => {
+    const index = (above?.index ?? 0) + position;
+    const parent = destinations.at(-1) ?? above?.destination;
+    const own: Record<string, unknown> = {};
+    const search: Record<string, unknown> = {};
+
+    if (parent) {
+      own.parent = parent;
+    }
+
+    if (!level.pathless) {
+      own.params = { [`p${index}`]: codec(`p${index}`, log) };
+    }
+
+    if (!level.pathless && !facts[position].searchless) {
+      search[`s${index}`] = codec(`s${index}`, log);
+    }
+
+    if (index === 0 && !facts[position].searchless) {
+      search.f = withFallback(codec("f", log) as never, fallbackValue as never);
+    }
+
+    if (Object.keys(search).length > 0) {
+      own.search = search;
+    }
+
+    const destination = looseDestination(
+      level.pathless ? "" : `l${index}/$p${index}`,
+      own,
+      `${prefix}${levelId(index)}`,
+    );
+    const resolvers: Record<PropertyKey, unknown> = {};
+    const made: PropertyKey[] = [];
+
+    for (const name of facts[position].keys) {
+      const key = typeof name === "string" ? name : Symbol(name.symbol);
+
+      resolvers[key] = () => undefined;
+      made.push(key);
+    }
+
+    let stage = looseRouteOf(facts[position].extended ? factory : defineRoute, destination, routes.at(-1) ?? above?.route);
+
+    if (made.length > 0) {
+      stage = stage.resolve(resolvers);
+    }
+
+    if (facts[position].title === "static") {
+      stage = stage.title(`static title ${index}`);
+    } else if (facts[position].title === "dynamic") {
+      stage = stage.title(() => `dynamic title ${index}`);
+    }
+
+    const config: Record<PropertyKey, unknown> = {
+      path: looseNativePath(destination),
+      ...looseRecord(destination),
+      ...(facts[position].extended ? looseExtension(stage) : {}),
+      ...looseCallbacks(stage),
+    };
+
+    destinations.push(destination);
+    routes.push(stage);
+    configs.push(config as Route);
+    keys.push(made);
+  });
+
+  return { destinations, routes, configs, keys };
+}
+
+/** A plain stand-in for an ActivatedRouteSnapshot, with the fields the readers use. */
+export interface Snapshot {
+  readonly routeConfig: Route | null;
+  readonly url: UrlSegment[];
+  readonly params: Record<string, string>;
+  readonly queryParamMap: UrlTree["queryParamMap"];
+  readonly data: Record<PropertyKey, unknown>;
+  readonly title: string | undefined;
+  readonly outlet: string;
+  readonly children: Snapshot[];
+  readonly pathFromRoot: Snapshot[];
+}
+
+/** A plain stand-in for an ActivatedRoute whose observables are subjects the driver counts. */
+export interface Activated {
+  readonly routeConfig: Route | null;
+  snapshot: Snapshot;
+  readonly outlet: string;
+  readonly children: Activated[];
+  readonly queryParams: Subject<unknown>;
+  readonly fragment: Subject<unknown>;
+  readonly params: Subject<unknown>;
+  readonly url: Subject<unknown>;
+  readonly data: Subject<unknown>;
+  pathFromRoot: Activated[];
+}
+
+/** One node of a router state the driver installs: its record, segments, data and title. */
+export interface StateNode {
+  readonly config: Route | null;
+  readonly segments: number;
+  readonly data: Record<PropertyKey, unknown>;
+  readonly title: string | undefined;
+  /** Reuse this ActivatedRoute instead of a new one (a kept record). */
+  readonly reuse?: Activated;
+}
+
+export function newActivated(config: Route | null, snapshot: Snapshot): Activated {
+  return {
+    routeConfig: config,
+    snapshot,
+    outlet: "primary",
+    children: [],
+    queryParams: new Subject(),
+    fragment: new Subject(),
+    params: new Subject(),
+    url: new Subject(),
+    data: new Subject(),
+    pathFromRoot: [],
+  };
+}
+
+/** The observers subscribed to a record's five observables. */
+export function recordObservers(activated: Activated): number {
+  return [activated.queryParams, activated.fragment, activated.params, activated.url, activated.data]
+    .map((subject) => subject.observers.length)
+    .reduce((sum, count) => sum + count, 0);
+}
+
+/** The controlled router. */
+export interface ControlledRouter {
+  readonly events: Subject<Event>;
+  config: Route[];
+  readonly currentNavigation: WritableSignal<{ readonly id: number } | null>;
+  readonly lastSuccessfulNavigation: WritableSignal<{ readonly id: number; readonly finalUrl?: UrlTree } | null>;
+  routerState: { root: Activated; snapshot: { url: string; root: Snapshot } };
+  parseUrl(url: string): UrlTree;
+  serializeUrl(tree: UrlTree): string;
+}
+
+export function controlledRouter(): ControlledRouter {
+  const snapshot: Snapshot = {
+    routeConfig: null,
+    url: [],
+    params: {},
+    queryParamMap: serializer.parse("/").queryParamMap,
+    data: {},
+    title: undefined,
+    outlet: "primary",
+    children: [],
+    pathFromRoot: [],
+  };
+
+  snapshot.pathFromRoot.push(snapshot);
+
+  return {
+    events: new Subject<Event>(),
+    config: [],
+    currentNavigation: signal(null),
+    lastSuccessfulNavigation: signal(null),
+    // Angular's initial state: one root record, the URL "".
+    routerState: { root: newActivated(null, snapshot), snapshot: { url: "", root: snapshot } },
+    parseUrl: (url) => serializer.parse(url),
+    serializeUrl: (tree) => serializer.serialize(tree),
+  };
+}
+
+/**
+ * Installs a router state for `url`: an Angular root record, then `nodes` down the primary
+ * outlet, each taking its segments from the URL's primary segments in order, and a named-outlet
+ * child of the root when `side` is given. Returns the primary records, root first. A reused
+ * record gets the new snapshot, as Angular advances a kept ActivatedRoute.
+ */
+export function installState(
+  router: ControlledRouter,
+  url: string,
+  nodes: readonly StateNode[],
+  side?: StateNode,
+): Activated[] {
+  const tree = serializer.parse(url);
+  const segments = primarySegments(tree);
+  const records: Activated[] = [];
+  const snapshots: Snapshot[] = [];
+  let consumed = 0;
+
+  for (const node of [{ config: null, segments: 0, data: {}, title: undefined } as StateNode, ...nodes]) {
+    const snapshot: Snapshot = {
+      routeConfig: node.config,
+      url: segments.slice(consumed, consumed + node.segments),
+      params: {},
+      queryParamMap: tree.queryParamMap,
+      data: node.data,
+      title: node.title,
+      outlet: "primary",
+      children: [],
+      pathFromRoot: [...snapshots],
+    };
+
+    consumed += node.segments;
+    snapshot.pathFromRoot.push(snapshot);
+
+    let activated = node.reuse;
+
+    if (activated) {
+      activated.snapshot = snapshot;
+      activated.children.length = 0;
+    } else {
+      activated = newActivated(node.config, snapshot);
+    }
+
+    activated.pathFromRoot = [...records, activated];
+
+    const parent = records.at(-1);
+
+    if (parent) {
+      parent.children.push(activated);
+      parent.snapshot.children.push(snapshot);
+    }
+
+    records.push(activated);
+    snapshots.push(snapshot);
+  }
+
+  if (side) {
+    const snapshot: Snapshot = {
+      routeConfig: side.config,
+      url: [],
+      params: {},
+      queryParamMap: tree.queryParamMap,
+      data: side.data,
+      title: side.title,
+      outlet: "side",
+      children: [],
+      pathFromRoot: [snapshots[0]],
+    };
+
+    snapshot.pathFromRoot.push(snapshot);
+
+    const branch = { ...newActivated(side.config, snapshot), outlet: "side" };
+
+    // A named outlet listed first: a reader must still walk the primary child.
+    records[0].children.unshift(branch);
+    snapshots[0].children.unshift(snapshot);
+  }
+
+  router.routerState = { root: records[0], snapshot: { url, root: snapshots[0] } };
+
+  return records;
+}
+
+/** The URL tree's primary segments, every level of primary groups in order. */
+export function primarySegments(tree: UrlTree): UrlSegment[] {
+  const segments: UrlSegment[] = [];
+
+  for (let group = tree.root.children.primary; group; group = group.children.primary) {
+    segments.push(...group.segments);
+  }
+
+  return segments;
+}
+
+/** A segment as the path text it was spelled from, its matrix params included. */
+export function segmentText(segment: UrlSegment): string {
+  return serializer.serialize(serializer.parse(`/${segment.toString()}`)).slice(1);
+}
+
+/** The navigation outcomes and other events a history can deliver, as Angular's own classes. */
+export type EventKind =
+  | "start"
+  | "redirect"
+  | "supersede"
+  | "reject"
+  | "noData"
+  | "abort"
+  | "skip"
+  | "error"
+  | "end";
+
+/** Angular's event of that kind for navigation `id`. */
+export function navigationEvent(kind: EventKind, id: number, url: string): Event {
+  switch (kind) {
+    case "start":
+      return new NavigationStart(id, url);
+    case "redirect":
+      return new NavigationCancel(id, url, "redirect", NavigationCancellationCode.Redirect);
+    case "supersede":
+      return new NavigationCancel(
+        id,
+        url,
+        "superseded",
+        NavigationCancellationCode.SupersededByNewNavigation,
+      );
+    case "reject":
+      return new NavigationCancel(id, url, "guard", NavigationCancellationCode.GuardRejected);
+    case "noData":
+      return new NavigationCancel(id, url, "no data", NavigationCancellationCode.NoDataFromResolver);
+    case "abort":
+      return new NavigationCancel(id, url, "aborted", NavigationCancellationCode.Aborted);
+    case "skip":
+      return new NavigationSkipped(id, url, "same URL", NavigationSkippedCode.IgnoredSameUrlNavigation);
+    case "error":
+      return new NavigationError(id, url, new Error("navigation failed"));
+    case "end":
+      return new NavigationEnd(id, url, url);
+  }
+}
+
+/** A controlled Location: the browser URL the driver sets, and no URL change events. */
+export interface ControlledLocation {
+  value: string;
+  path(includeHash: boolean): string;
+  onUrlChange(listener: () => void): () => void;
+}
+
+export function controlledLocation(value: string): ControlledLocation {
+  return {
+    value,
+    path(includeHash) {
+      if (!includeHash) {
+        throw new Error("The provider reads the browser URL with its fragment");
+      }
+
+      return this.value;
+    },
+    onUrlChange: () => () => undefined,
+  };
+}
+
+/** One application: its environment injector over the provider, its TransferState and initializers. */
+export interface Application {
+  readonly injector: EnvironmentInjector;
+  readonly transfer: TransferState;
+  /** Runs every app initializer in the injector's context and waits for all of them. */
+  start(): Promise<void>;
+}
+
+/**
+ * Creates the application's environment injector with the existing provider, which runs its
+ * environment initializer, as Angular's bootstrap does, before any app initializer. Without
+ * `provider`, the application doesn't install it.
+ */
+export function application(
+  platform: "server" | "browser",
+  router: ControlledRouter,
+  location: ControlledLocation,
+  transfer: TransferState,
+  provider = true,
+): Application {
+  const injector = createEnvironmentInjector(
+    [
+      { provide: PLATFORM_ID, useValue: platform },
+      { provide: Router, useValue: router },
+      { provide: TransferState, useValue: transfer },
+      { provide: Location, useValue: location },
+      { provide: INJECTOR_SCOPE, useValue: "root" },
+      ...(provider ? [provideActiveRouteHydration()] : []),
+    ],
+    Injector.NULL as EnvironmentInjector,
+  );
+
+  return {
+    injector,
+    transfer,
+    async start() {
+      const jobs = injector.get(APP_INITIALIZER, []) as readonly (() => unknown)[];
+
+      await Promise.all(jobs.map((job) => runInInjectionContext(injector, job)));
+    },
+  };
+}
+
+/** Collects `console.warn` calls while `run` runs, as single strings; restores it afterwards. */
+export async function warningsDuring<T>(run: () => Promise<T> | T): Promise<{ value: T; warnings: string[] }> {
+  const warnings: string[] = [];
+  const original = console.warn;
+
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+
+  try {
+    return { value: await run(), warnings };
+  } finally {
+    console.warn = original;
+  }
+}
