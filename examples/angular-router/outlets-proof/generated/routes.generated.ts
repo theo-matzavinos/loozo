@@ -6,6 +6,7 @@ import { route as route_$segments___route } from "../src/routes/$segments[]/rout
 import { route as route__home_route } from "../src/routes/+home/route.generated.js";
 import { route as route_chat_$id_route } from "../src/routes/chat/$id/route.generated.js";
 import { route as route_chat_$rest___route } from "../src/routes/chat/$rest[]/route.generated.js";
+import { route as route_notice_$id_route } from "../src/routes/notice/$id/route.generated.js";
 import { route as route_old_chat_kept_$id_route } from "../src/routes/old-chat-kept/$id/route.generated.js";
 import { route as route_old_chat_$id_route } from "../src/routes/old-chat/$id/route.generated.js";
 import { route as route_old_item_$id_route } from "../src/routes/old-item/$id/route.generated.js";
@@ -29,6 +30,7 @@ import { destination as destination_chat_$rest___route } from "../src/routes/cha
 import { destination as destination_files_route } from "../src/routes/files/destination.generated.js";
 import { destination as destination_literal_route } from "../src/routes/literal/destination.generated.js";
 import { destination as destination_login_route } from "../src/routes/login/destination.generated.js";
+import { destination as destination_notice_$id_route } from "../src/routes/notice/$id/destination.generated.js";
 import { destination as destination_old_chat_kept_$id_route } from "../src/routes/old-chat-kept/$id/destination.generated.js";
 import { destination as destination_old_chat_$id_route } from "../src/routes/old-chat/$id/destination.generated.js";
 import { destination as destination_old_item_$id_route } from "../src/routes/old-item/$id/destination.generated.js";
@@ -68,6 +70,11 @@ outlet: "chat",
 ...record(destination_files_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/files/page"),
 loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/files/children.generated.js").then((m) => m.routes) },
+{ path: "notice/:id",
+outlet: "detail",
+...record(destination_notice_$id_route),
+...callbacks(route_notice_$id_route),
+loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/notice/$id/page") },
 { path: "account",
 ...record(destination_account_route, destination__home_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/account/page"),

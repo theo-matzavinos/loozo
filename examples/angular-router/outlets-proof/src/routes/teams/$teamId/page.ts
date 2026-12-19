@@ -12,6 +12,7 @@ import { injectRoute } from "./route.generated.js";
       <div class="panes">
         <section><router-outlet /></section>
         <aside><router-outlet name="detail" /></aside>
+        <aside><router-outlet name="aside" /></aside>
       </div>
     </article>
   `,

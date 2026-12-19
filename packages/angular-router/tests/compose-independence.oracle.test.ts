@@ -1,0 +1,159 @@
+/**
+ * The independence law: `compose` changes neither the current URL's tree nor the destination's,
+ * and returns a tree of its own, so editing a link's tree edits nothing else. It owns
+ * `_generated/src/compose.ts#compose`. `compose-oracle.ts` holds the account of what composition
+ * promises, its grammar, model and driver; `compose-oracle-histories.ts` the histories every
+ * composition law runs. This file holds the law, the states it needs entered, its check and its
+ * calibrations.
+ */
+import "@angular/compiler";
+import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
+import {
+  callsOf,
+  driver,
+  eachCall,
+  model,
+  resolve,
+  targetOf,
+  type CallObservation,
+} from "./compose-oracle.js";
+import { authority, histories, limits, reached, type State } from "./compose-oracle-histories.js";
+
+const law = "independence";
+
+// Where an implementation would most easily hand back an input's object: a kept subtree, a
+// repeated query value, a matrix map, a tree with nothing to change, a second call.
+const independenceStates: State[] = [
+  "native subtree kept",
+  "repeated query values kept",
+  "repeated target query values",
+  "base matrix kept by an open",
+  "target matrix",
+  "base matrix with a primary target",
+  "close of an absent outlet",
+  "close before a later sibling",
+  "identical reopen of an earlier root sibling",
+  "replacement beside the same outlet at another position",
+  "open off the current path",
+  "repeated call",
+];
+
+const intact = { content: true, objects: true, parents: true };
+
+// The call at `checkpoint`, changed by `change`.
+function changeCall(
+  trace: ReadonlyArray<Observation>,
+  checkpoint: string,
+  change: (call: CallObservation) => CallObservation,
+): Observation[] {
+  return trace.map((observation) =>
+    observation.checkpoint === checkpoint
+      ? { ...observation, value: change(callsOf([observation])[0]) }
+      : observation,
+  );
+}
+
+oracleProperty({
+  id: "independence",
+  law: {
+    statement:
+      "For every admitted current URL and action, a call to compose leaves both input trees as they were, in content, in the objects they hold and in each group's parent; the result shares no tree, group, child map, segment list, segment, matrix map, query map or repeated query array with either input or with an earlier call's result, every group in it has the group that holds it as its parent, and editing any of its parts leaves both inputs as they were.",
+    authority,
+    limits,
+  },
+  owns: ["_generated/src/compose.ts#compose"],
+  histories: histories(independenceStates),
+  resolve,
+  model: (plan) => model(plan),
+  reached,
+  driver,
+  check: (plan, trace, expected) => {
+    const inputs = targetOf(plan.action) === undefined ? 1 : 2;
+    const untouched = Array.from({ length: inputs }, () => intact);
+
+    return (
+      eachCall(trace, expected, law, (observed, at) => {
+        const afterCall = differs(
+          at,
+          law,
+          observed.afterCall,
+          untouched,
+          "the call changed an input",
+        );
+
+        if (afterCall !== undefined || "threw" in observed.outcome) {
+          return afterCall;
+        }
+
+        return (
+          differs(
+            at,
+            law,
+            observed.shared,
+            Array.from({ length: inputs }, () => []),
+            "the result shares objects with an input",
+          ) ??
+          (observed.parents === true
+            ? undefined
+            : violation(at, "a group in the result has another parent", law)) ??
+          differs(at, law, observed.afterEdit, untouched, "editing the result changed an input") ??
+          differs(
+            at,
+            law,
+            observed.sharedWithEarlier,
+            [],
+            "the result shares objects with an earlier result",
+          )
+        );
+      }) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: "a repeated query value shared with the current URL",
+      law,
+      history: { constructed: "repeated query values kept by a close" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({ ...call, shared: [["query array"]] })),
+    },
+    {
+      name: "a kept subtree reparented under the result",
+      law,
+      history: {
+        constructed: "a hand-written nested subtree kept by a primary target, called twice",
+      },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterCall: call.afterCall.map((each, index) =>
+            index === 0 ? { ...each, parents: false } : each,
+          ),
+        })),
+    },
+    {
+      name: "an edit to the result's matrix reaches the destination's tree",
+      law,
+      history: { constructed: "a primary target with matrix params replacing the current ones" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterEdit: call.afterEdit.map((each, index) =>
+            index === 1 ? { ...each, content: false } : each,
+          ),
+        })),
+    },
+    {
+      name: "an unchanged close returns the same tree twice",
+      law,
+      history: { constructed: "a repeated close of an outlet that isn't open" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 1", (call) => ({ ...call, sharedWithEarlier: ["tree"] })),
+    },
+    {
+      name: "a copied group keeps the input's group as its parent",
+      law,
+      history: { constructed: "an identical reopen of the earlier of two root siblings" },
+      corrupt: (trace) => changeCall(trace, "call 0", (call) => ({ ...call, parents: false })),
+    },
+  ],
+});

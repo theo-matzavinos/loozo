@@ -12,16 +12,16 @@ export type Composition =
       readonly close: Branch;
     };
 
-/** A named outlet group hanging below the first `position` primary segments. */
-interface NamedGroup {
-  readonly position: number;
-  readonly outlet: string;
-  readonly group: UrlSegmentGroup;
-}
+/**
+ * The named outlet groups hanging below the first `position` primary segments, by position,
+ * each position's by outlet in sibling order. A Map keeps a replaced key where it was and
+ * appends a new one, which is the sibling order composition promises.
+ */
+type Named = Map<number, Map<string, UrlSegmentGroup>>;
 
 interface Flat {
   readonly primary: readonly UrlSegment[];
-  readonly named: readonly NamedGroup[];
+  readonly named: Named;
 }
 
 /**
@@ -34,12 +34,16 @@ interface Flat {
  * - A URL without named groups replaces the primary path, query and fragment, and keeps
  *   each of the base's named groups whose concrete anchor is a prefix of the new path.
  * - A URL with a named group whose anchor is the base's current prefix replaces that
- *   outlet there and keeps everything else, the base's matrix params, query and fragment
- *   included. Off the base's path, its anchor becomes the primary path, with the base's
- *   groups that survive against it and no query or fragment.
+ *   outlet there, in its place among its siblings, or adds it after them when it's new, and
+ *   keeps everything else, the base's matrix params, query and fragment included. Off the
+ *   base's path, its anchor becomes the primary path, with the base's groups that survive
+ *   against it, the new group after them, and no query or fragment.
  * - A close removes the outlet at the position its anchor pattern matches: a static entry
  *   equals the segment, a scalar takes any one. It reads no value and doesn't compare what
  *   the outlet shows; without a match the result equals the base.
+ *
+ * Every other surviving group keeps its order among its siblings, so reopening an outlet with
+ * the content it shows gives the base's URL.
  *
  * Pure: the result shares no group, segment or parameter map with either input.
  */
@@ -48,53 +52,45 @@ export function compose(base: UrlTree, input: Composition): UrlTree {
 
   if ("close" in input) {
     const { outlet, anchor } = input.close;
-    let named = current.named;
 
     if (matches(anchor, current.primary)) {
-      named = named.filter(
-        (group) => !(group.outlet === outlet && group.position === anchor.length),
-      );
+      current.named.get(anchor.length)?.delete(outlet);
     }
 
-    return build(current.primary, named, base.queryParams, base.fragment);
+    return build(current.primary, current.named, base.queryParams, base.fragment);
   }
 
   const target = flatten(input.open);
 
-  if (target.named.length === 0) {
+  if (target.named.size === 0) {
     return build(
       target.primary,
-      surviving(current.named, current.primary, target.primary),
+      surviving(current, target.primary),
       input.open.queryParams,
       input.open.fragment,
     );
   }
 
-  let primary = current.primary;
-  let named = current.named;
-  let queryParams = base.queryParams;
-  let fragment = base.fragment;
-
-  if (!prefix(target.primary, current.primary)) {
-    primary = target.primary;
-    named = surviving(current.named, current.primary, target.primary);
-    queryParams = input.open.queryParams;
-    fragment = input.open.fragment;
+  if (prefix(target.primary, current.primary)) {
+    return build(
+      current.primary,
+      opened(current.named, target.named),
+      base.queryParams,
+      base.fragment,
+    );
   }
 
-  const replaced = named.filter(
-    (group) =>
-      !target.named.some(
-        (opened) => opened.outlet === group.outlet && opened.position === group.position,
-      ),
+  return build(
+    target.primary,
+    opened(surviving(current, target.primary), target.named),
+    input.open.queryParams,
+    input.open.fragment,
   );
-
-  return build(primary, [...replaced, ...target.named], queryParams, fragment);
 }
 
 function flatten(tree: UrlTree): Flat {
   const primary: UrlSegment[] = [];
-  const named: NamedGroup[] = [];
+  const named: Named = new Map();
 
   for (
     let group: UrlSegmentGroup | undefined = tree.root;
@@ -105,7 +101,10 @@ function flatten(tree: UrlTree): Flat {
 
     for (const [outlet, child] of Object.entries(group.children)) {
       if (outlet !== PRIMARY_OUTLET) {
-        named.push({ position: primary.length, outlet, group: child });
+        const siblings = named.get(primary.length) ?? new Map<string, UrlSegmentGroup>();
+
+        siblings.set(outlet, child);
+        named.set(primary.length, siblings);
       }
     }
   }
@@ -115,50 +114,46 @@ function flatten(tree: UrlTree): Flat {
 
 // Whether `anchor`'s concrete segments start `path`.
 function prefix(anchor: readonly UrlSegment[], path: readonly UrlSegment[]): boolean {
-  if (anchor.length > path.length) {
-    return false;
-  }
-
-  for (let index = 0; index < anchor.length; index += 1) {
-    if (anchor[index].path !== path[index].path) {
-      return false;
-    }
-  }
-
-  return true;
+  return (
+    anchor.length <= path.length &&
+    anchor.every((segment, index) => segment.path === path[index].path)
+  );
 }
 
 // The base's groups whose concrete anchor in the base is also the new path's prefix.
-function surviving(
-  named: readonly NamedGroup[],
-  from: readonly UrlSegment[],
-  to: readonly UrlSegment[],
-): NamedGroup[] {
-  const kept: NamedGroup[] = [];
+function surviving({ primary, named }: Flat, to: readonly UrlSegment[]): Named {
+  const kept: Named = new Map();
 
-  for (const group of named) {
-    if (prefix(from.slice(0, group.position), to)) {
-      kept.push(group);
+  for (const [position, siblings] of named) {
+    if (prefix(primary.slice(0, position), to)) {
+      kept.set(position, siblings);
     }
   }
 
   return kept;
 }
 
-function matches(pattern: readonly Segment[], path: readonly UrlSegment[]): boolean {
-  if (pattern.length > path.length) {
-    return false;
-  }
+// Each opened group takes its outlet's place among the siblings at its position, or follows
+// them when the outlet is new there.
+function opened(named: Named, groups: Named): Named {
+  for (const [position, outlets] of groups) {
+    const siblings = named.get(position) ?? new Map<string, UrlSegmentGroup>();
 
-  for (let index = 0; index < pattern.length; index += 1) {
-    const entry = pattern[index];
-
-    if (entry.kind === "static" && entry.text !== path[index].path) {
-      return false;
+    for (const [outlet, group] of outlets) {
+      siblings.set(outlet, group);
     }
+
+    named.set(position, siblings);
   }
 
-  return true;
+  return named;
+}
+
+function matches(pattern: readonly Segment[], path: readonly UrlSegment[]): boolean {
+  return (
+    pattern.length <= path.length &&
+    pattern.every((entry, index) => entry.kind !== "static" || entry.text === path[index].path)
+  );
 }
 
 function copySegment(segment: UrlSegment): UrlSegment {
@@ -192,27 +187,29 @@ function copyParams(params: Params): Params {
 // Splits the primary path into groups at each position that holds a named group.
 function build(
   primary: readonly UrlSegment[],
-  named: readonly NamedGroup[],
+  named: Named,
   queryParams: Params,
   fragment: string | null,
 ): UrlTree {
+  const splits: number[] = [];
+
+  for (const [position, siblings] of named) {
+    if (siblings.size > 0) {
+      splits.push(position);
+    }
+  }
+
+  splits.sort((a, b) => a - b);
+
   function childrenAt(position: number): Record<string, UrlSegmentGroup> {
     const children: Record<string, UrlSegmentGroup> = {};
 
-    for (const group of named) {
-      if (group.position === position) {
-        children[group.outlet] = copyGroup(group.group);
-      }
+    for (const [outlet, group] of named.get(position) ?? []) {
+      children[outlet] = copyGroup(group);
     }
 
     if (position < primary.length) {
-      let end = primary.length;
-
-      for (const group of named) {
-        if (group.position > position && group.position < end) {
-          end = group.position;
-        }
-      }
+      const end = splits.find((split) => split > position) ?? primary.length;
 
       children[PRIMARY_OUTLET] = new UrlSegmentGroup(
         primary.slice(position, end).map(copySegment),

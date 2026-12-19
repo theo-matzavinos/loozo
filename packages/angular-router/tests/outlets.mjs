@@ -156,6 +156,10 @@ const views = [
   "team-list",
   "team-item",
   "team-item-id",
+  "team-notes",
+  "team-notes-id",
+  "notice",
+  "notice-id",
   "account-layout",
   "profile",
   "help",
@@ -829,6 +833,254 @@ try {
       clean(forward);
       assert.equal(forward.routerUrl, visited[index]);
       assert.deepEqual(forward.shown, entries[index].shown);
+    }
+
+    assert.equal(view.journal.documents, 1);
+    await page.waitForTimeout(500);
+    await view.close();
+  }
+
+  // Sibling order: two branches at the root (chat, then detail) and two at the team (aside, then
+  // detail), with root and team detail at independent positions. Replacing a branch keeps its
+  // place, a new one goes after its siblings, and an identical reopen of any of them keeps the
+  // URL, so Angular skips it and pushes no history entry.
+  {
+    const view = await session("sibling-order", { video: true });
+    const page = view.page;
+    const tail = "?tag=a&tag=b#top";
+    const url = (team, root) => `/teams/4/(${team})(${root})${tail}`;
+    const start = url("list//aside:notes/1//detail:item/3", "chat:chat/8//detail:notice/1");
+    const destinations = {
+      chat: "chat",
+      notice: "notice",
+      teamItem: "teamItem",
+      teamNotes: "teamNotes",
+      item: "item",
+    };
+    const entries = [];
+
+    await view.open(start);
+    await page.evaluate(() => {
+      window.proofEvents = [];
+      // Angular's EventType values for the navigation outcomes.
+      const names = {
+        0: "NavigationStart",
+        1: "NavigationEnd",
+        2: "NavigationCancel",
+        3: "NavigationError",
+        16: "NavigationSkipped",
+      };
+
+      window.proofApp.router.events.subscribe((event) => {
+        if (event.type in names) {
+          window.proofEvents.push(names[event.type]);
+        }
+      });
+    });
+
+    // Marks the views each step should leave in place, to tell a kept component from a new one.
+    const mark = () =>
+      page.evaluate(() => {
+        window.proofNodes = ["chat", "notice", "team", "team-list", "team-item", "team-notes"].map(
+          (id) => document.getElementById(id),
+        );
+      });
+    const kept = () =>
+      page.evaluate(() => {
+        const result = {};
+
+        for (const [index, id] of [
+          "chat",
+          "notice",
+          "team",
+          "team-list",
+          "team-item",
+          "team-notes",
+        ].entries()) {
+          const node = document.getElementById(id);
+
+          // Only views shown both before and after: a view a step opens or closes is new or gone.
+          if (node !== null && window.proofNodes[index] !== null) {
+            result[id] = window.proofNodes[index] === node;
+          }
+        }
+
+        return result;
+      });
+    const step = async (label, act) => {
+      await mark();
+
+      const before = await page.evaluate(() => {
+        window.proofEvents.splice(0);
+
+        return { url: window.proofApp.router.url, history: history.length };
+      });
+      const value = await act();
+      const observation = await view.observe(label, {
+        before,
+        value,
+        history: await page.evaluate(() => history.length),
+        events: await page.evaluate(() => [...window.proofEvents]),
+        kept: await kept(),
+      });
+
+      clean(observation);
+      assert.equal(observation.href, observation.routerUrl, label);
+
+      if (observation.history > before.history) {
+        entries.push(observation);
+      }
+
+      return observation;
+    };
+    const navigate = (to, record) =>
+      page.evaluate(
+        ([to, record]) =>
+          window.proofApp.active().navigate({ to: window.proofDestinations[to], ...record }),
+        [destinations[to], record],
+      );
+    const link = (to, record) =>
+      page.evaluate(
+        ([to, record]) =>
+          window.proofApp.router.serializeUrl(
+            window.proofApp.active().link({ to: window.proofDestinations[to], ...record }),
+          ),
+        [destinations[to], record],
+      );
+    const click = async (id) => {
+      await page.click("#" + id);
+
+      return null;
+    };
+    // An identical reopen: nothing navigates, every view stays.
+    const unchanged = (state, current) => {
+      assert.equal(state.value, false, state.label);
+      assert.equal(state.routerUrl, current, state.label);
+      assert.equal(state.history, state.before.history, state.label);
+      assert.deepEqual(state.events, ["NavigationSkipped"], state.label);
+      assert.ok(Object.values(state.kept).every(Boolean), state.label);
+    };
+    // A navigation that replaces, adds or closes one branch: one new entry, every view that
+    // stays shown kept.
+    const moved = (state, expected) => {
+      assert.equal(state.routerUrl, expected, state.label);
+      assert.equal(state.history, state.before.history + 1, state.label);
+      assert.deepEqual(state.events, ["NavigationStart", "NavigationEnd"], state.label);
+
+      for (const [id, same] of Object.entries(state.kept)) {
+        assert.ok(same, `${state.label}: #${id}`);
+      }
+    };
+
+    entries.push(await view.observe("start"));
+    await page.screenshot({ path: join(media, "sibling-order-start.png") });
+
+    let current = start;
+    let state = await step("reopen the earlier root sibling", () =>
+      navigate("chat", { params: { id: 8 } }),
+    );
+
+    unchanged(state, current);
+    assert.equal(await link("chat", { params: { id: 8 } }), current);
+    assert.equal(await href(page, "shell-open"), current);
+    assert.equal(await href(page, "shell-open-computed"), current);
+
+    state = await step("click the earlier root sibling's RouterLink", () => click("shell-open"));
+    assert.equal(state.routerUrl, current);
+    assert.equal(state.history, state.before.history);
+    assert.deepEqual(state.events, ["NavigationSkipped"]);
+    assert.ok(Object.values(state.kept).every(Boolean));
+
+    state = await step("reopen the last root sibling", () =>
+      navigate("notice", { params: { id: 1 } }),
+    );
+    unchanged(state, current);
+    state = await step("reopen the earlier team sibling", () =>
+      navigate("teamNotes", { params: { teamId: 4, id: 1 } }),
+    );
+    unchanged(state, current);
+    assert.equal(await link("teamNotes", { params: { teamId: 4, id: 1 } }), current);
+    state = await step("reopen the last team sibling", () =>
+      navigate("teamItem", { params: { teamId: 4, id: 3 } }),
+    );
+    unchanged(state, current);
+
+    current = url("list//aside:notes/1//detail:item/3", "chat:chat/9//detail:notice/1");
+    assert.equal(await href(page, "chat-next"), current);
+    state = await step("the earlier root sibling shows other content", () => click("chat-next"));
+    moved(state, current);
+    assert.equal(state.shown["chat-id"], "9");
+
+    current = url("list//aside:notes/2//detail:item/3", "chat:chat/9//detail:notice/1");
+    assert.equal(await link("teamNotes", { params: { teamId: 4, id: 2 } }), current);
+    state = await step("the earlier team sibling shows other content", () =>
+      navigate("teamNotes", { params: { teamId: 4, id: 2 } }),
+    );
+    assert.equal(state.value, true);
+    moved(state, current);
+    assert.equal(state.shown["team-notes-id"], "2");
+    await page.screenshot({ path: join(media, "sibling-order-replaced.png") });
+
+    state = await step("close with nothing to close", () => navigate("item", { close: true }));
+    unchanged(state, current);
+    state = await step("reload the earlier root sibling", () =>
+      navigate("chat", { params: { id: 9 }, onSameUrlNavigation: "reload" }),
+    );
+    assert.equal(state.value, true);
+    assert.equal(state.routerUrl, current);
+    assert.deepEqual(state.events, ["NavigationStart", "NavigationEnd"]);
+    assert.ok(Object.values(state.kept).every(Boolean));
+
+    current = url("list//aside:notes/2//detail:item/3", "detail:notice/1");
+    state = await step("close the earlier root sibling", () => click("chat-close"));
+    moved(state, current);
+    assert.ok(!("chat" in state.shown));
+
+    // A new branch goes after its siblings in the composed URL; Angular's committed URL lists
+    // the named outlets of a group in name order.
+    assert.equal(
+      await href(page, "shell-open"),
+      url("list//aside:notes/2//detail:item/3", "detail:notice/1//chat:chat/8"),
+    );
+    current = url("list//aside:notes/2//detail:item/3", "chat:chat/8//detail:notice/1");
+    state = await step("a new root branch", () => click("shell-open"));
+    moved(state, current);
+    state = await step("reopen the new root branch", () => navigate("chat", { params: { id: 8 } }));
+    unchanged(state, current);
+
+    current = url("list//detail:item/3", "chat:chat/8//detail:notice/1");
+    state = await step("close the earlier team sibling", () =>
+      navigate("teamNotes", { close: true }),
+    );
+    assert.equal(state.value, true);
+    moved(state, current);
+    assert.ok(!("team-notes" in state.shown));
+
+    assert.equal(
+      await link("teamNotes", { params: { teamId: 4, id: 1 } }),
+      url("list//detail:item/3//aside:notes/1", "chat:chat/8//detail:notice/1"),
+    );
+    current = url("list//aside:notes/1//detail:item/3", "chat:chat/8//detail:notice/1");
+    state = await step("a new team branch", () =>
+      navigate("teamNotes", { params: { teamId: 4, id: 1 } }),
+    );
+    assert.equal(state.value, true);
+    moved(state, current);
+    state = await step("reopen the new team branch", () =>
+      navigate("teamNotes", { params: { teamId: 4, id: 1 } }),
+    );
+    unchanged(state, current);
+    await page.screenshot({ path: join(media, "sibling-order-appended.png") });
+
+    // Each entry restores its URL and views; no identical reopen left one behind.
+    for (let index = entries.length - 2; index >= 0; index -= 1) {
+      await page.goBack();
+
+      const back = await view.observe("sibling back " + index);
+
+      clean(back);
+      assert.equal(back.routerUrl, entries[index].routerUrl);
+      assert.deepEqual(back.shown, entries[index].shown);
     }
 
     assert.equal(view.journal.documents, 1);

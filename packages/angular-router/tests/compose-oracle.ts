@@ -1,0 +1,1144 @@
+/**
+ * The grammar, plans, model, driver, reach and histories the three composition oracles share:
+ * `compose-results`, `compose-independence` and `compose-read-back`, one law each. Together they
+ * own `_generated/src/compose.ts#compose`: the tree a handle's `link` and `navigate` build from
+ * the current URL and a destination's own URL, or from a close's outlet and anchor pattern.
+ * Importing this module registers no tests.
+ *
+ * ```ts
+ * // On /teams/4/(list//detail:item/3)(chat:room//detail:home)?tag=a&tag=b#top
+ * route.link({ to: chat })               // → (chat:room//detail:home): chat keeps its place
+ * route.link({ to: chat, params: other }) // → (chat:other//detail:home): replaced where it was
+ * route.link({ to: aside })              // → (chat:room//detail:home//aside:…): a new outlet goes last
+ * route.link({ to: item, close: true })  // → /teams/4/list(chat:room//detail:home)?tag=a&tag=b#top
+ * route.link({ to: list, params: { teamId: 5 } }) // → /teams/5/list(chat:room//detail:home)
+ * ```
+ *
+ * Why does reopening chat, which is already open with the same content, matter? Angular compares
+ * serialized URLs before it recognizes anything, so a tree that names the same outlets in
+ * another order is a different URL: Angular starts a navigation, recognition sorts the outlets
+ * back, and the browser gets a history entry that Back then skips with nothing changing on
+ * screen. Moving the replaced outlet to the end reorders exactly when another sibling follows it
+ * at the same anchor; the last sibling, or a lone outlet, hides the defect.
+ *
+ * Three parts decide the result. The anchor is the primary path a named outlet hangs from,
+ * counted in decoded primary segments, matrix params ignored. The siblings are the named outlets
+ * at one anchor, in the order the current URL gives them. The row is SPEC §6's composition row
+ * that the action selects: a primary destination, a branch whose concrete anchor is on the
+ * current path, a branch whose anchor isn't, or a close.
+ *
+ * The laws. Composition: for every admitted current URL and action, `compose` returns a tree
+ * whose primary segments, matrix params, named outlets in order at every anchor, subtrees, query
+ * and fragment follow the row, where a replaced outlet keeps its place among its siblings, only a
+ * new outlet is appended after them, and every surviving sibling keeps its relative order
+ * (SPEC §6 "Composition with the current URL"; decision by Theophilos Matzavinos, 16 December
+ * 2026). Independence: neither input changes, and the result shares no tree, group, child map,
+ * segment list, segment, matrix map, query map or repeated query array with either input or with
+ * an earlier result, so editing the result changes nothing else (SPEC §6: "It never mutates B or
+ * shares a group, segment or parameter map with it"; `compose`'s contract: "either input").
+ * Reading the tree: Angular's default serializer writes the result, and parsing that URL gives
+ * back the same decoded tree, which serializes to the same URL again. A broken composition opens
+ * a duplicate history entry, drops or misplaces a panel, or loses the page's query. A broken
+ * independence edits the router's current URL through a link. A broken read-back hands Angular
+ * a tree that no URL describes.
+ *
+ * How the oracle knows: a history is a set of choices over small pools of words, outlets, query
+ * pairs and matrix params. `resolve` turns it into a plan: the current URL and the action, both
+ * as decoded data (primary segments with matrix params, named outlets with their position and
+ * subtree, query pairs, fragment). The model reads that plan alone and applies the row to it; it
+ * never calls Angular's parser or serializer, or any router function. The driver spells the plan
+ * as URL text with an independent percent-encoder, has Angular's default parser build the input
+ * trees, checks that they hold exactly the planned data, calls `compose` once or twice, and
+ * records the result as decoded data, the result's serialization and its read-back, which
+ * objects it shares with the inputs, the inputs' state after the call and after it edits the
+ * result. The check of each law compares those observations with the model, or, for read-back,
+ * with each other. Every history is a parser output with nonempty segments, so the default
+ * serializer can write every result the model expects: read-back is owed on every history.
+ *
+ * Limits: an outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
+ * plain object, which lists such names first in numeric order whatever order the URL gives. The
+ * order of query keys and of a segment's matrix params isn't judged: both are compared by key.
+ * The typed target, retained keys and Angular's navigation are other oracles' and the outlets
+ * suite's; a branch target is always one named outlet at the end of its anchor, with no query or
+ * fragment, as `createUrl` writes it. Generated catchall anchors, custom serializers, two opened
+ * outlets at once, zero-segment named groups and subtrees deeper than one inner level aren't
+ * drawn.
+ */
+import { isDeepStrictEqual } from "node:util";
+import {
+  DefaultUrlSerializer,
+  PRIMARY_OUTLET,
+  UrlSegment,
+  UrlSegmentGroup,
+  UrlTree,
+} from "@angular/router";
+import type { Observation } from "@tanstack/oracles";
+import { violation } from "@tanstack/oracles";
+import fc from "fast-check";
+import { compose, type Composition } from "../_generated/src/compose.js";
+
+const serializer = new DefaultUrlSerializer();
+
+// ---------------------------------------------------------------- pools
+// Small pools, so prefixes and outlet names collide often. "user:1" carries a colon, "a b" a
+// space, "é" a multibyte letter and "(x)" the outlet syntax; the driver percent-encodes them.
+
+export const words = [
+  "teams",
+  "4",
+  "5",
+  "list",
+  "products",
+  "item",
+  "3",
+  "1",
+  "chat",
+  "7",
+  "8",
+  "plain",
+  "settings",
+  "account",
+  "profile",
+  "help",
+  "a",
+  "b",
+  "unknown",
+  "path",
+  "user:1",
+  "a b",
+  "é",
+  "(x)",
+  "y",
+] as const;
+export const outlets = ["chat", "detail", "aside", "extra"] as const;
+export const innerOutlets = ["x", "side"] as const;
+export const matrixKeys = ["view", "tab"] as const;
+export const matrixValues = ["grid", "specs", "list", ""] as const;
+export const queryKeys = ["sort", "page", "x", "old", "new", "q", "tag", "a b"] as const;
+export const queryValues = ["price", "2", "1", "4", "a", "b", "", "x&y"] as const;
+export const fragments = [null, "", "top", "end", "old", "new", "keep", "f", "a b"] as const;
+
+type Word = (typeof words)[number];
+type Outlet = (typeof outlets)[number];
+type InnerOutlet = (typeof innerOutlets)[number];
+type MatrixKey = (typeof matrixKeys)[number];
+type MatrixValue = (typeof matrixValues)[number];
+type QueryKey = (typeof queryKeys)[number];
+type QueryValue = (typeof queryValues)[number];
+type Fragment = (typeof fragments)[number];
+
+// ---------------------------------------------------------------- histories
+// A history is choices only. Positions and prefix lengths are drawn as small numbers that
+// `resolve` reduces modulo the current path's length plus one, so every draw is legal.
+
+/** A matrix param on the segment at `index` (modulo the path's length). */
+export type MatrixSpec = readonly [index: number, key: MatrixKey, value: MatrixValue];
+
+/** A named outlet's subtree: segments, and optionally one inner named outlet beside a primary child. */
+export interface SubtreeSpec {
+  readonly segments: readonly Word[];
+  readonly matrix: readonly MatrixSpec[];
+  readonly primary: readonly Word[];
+  readonly inner: readonly (readonly [InnerOutlet, readonly Word[]])[];
+}
+
+export interface NamedSpec {
+  readonly at: number;
+  readonly outlet: Outlet;
+  readonly subtree: SubtreeSpec;
+}
+
+export interface ActionSpec {
+  readonly kind: "primary" | "branch" | "close";
+  /** How many of the current path's segments the target's path starts with. */
+  readonly keep: number;
+  /** The target's segments after those. */
+  readonly tail: readonly Word[];
+  /** Whether the driver spells the target with every byte percent-encoded. */
+  readonly escaped: boolean;
+  readonly matrix: readonly MatrixSpec[];
+  readonly outlet: Outlet;
+  readonly subtree: SubtreeSpec;
+  /** For a close: which entries of its anchor pattern are scalars, by position. */
+  readonly scalars: readonly boolean[];
+  readonly query: readonly (readonly [QueryKey, QueryValue])[];
+  readonly fragment: Fragment;
+}
+
+export interface History {
+  readonly primary: readonly Word[];
+  readonly matrix: readonly MatrixSpec[];
+  readonly named: readonly NamedSpec[];
+  readonly query: readonly (readonly [QueryKey, QueryValue])[];
+  readonly fragment: Fragment;
+  readonly action: ActionSpec;
+  readonly calls: 1 | 2;
+}
+
+const word = fc.constantFrom(...words);
+const matrixSpec = fc.tuple(
+  fc.nat({ max: 3 }),
+  fc.constantFrom(...matrixKeys),
+  fc.constantFrom(...matrixValues),
+);
+const subtreeSpec = fc.record({
+  segments: fc.array(word, { minLength: 1, maxLength: 3 }),
+  matrix: fc.array(matrixSpec, { maxLength: 1 }),
+  primary: fc.array(word, { maxLength: 2 }),
+  inner: fc.array(
+    fc.tuple(fc.constantFrom(...innerOutlets), fc.array(word, { minLength: 1, maxLength: 2 })),
+    { maxLength: 1 },
+  ),
+});
+const queryPairs = (maxLength: number) =>
+  fc.array(fc.tuple(fc.constantFrom(...queryKeys), fc.constantFrom(...queryValues)), {
+    maxLength,
+  });
+
+export const historyArbitrary: fc.Arbitrary<History> = fc.record({
+  primary: fc.array(word, { maxLength: 3 }),
+  matrix: fc.array(matrixSpec, { maxLength: 2 }),
+  named: fc.array(
+    fc.record({
+      at: fc.nat({ max: 3 }),
+      outlet: fc.constantFrom(...outlets),
+      subtree: subtreeSpec,
+    }),
+    { maxLength: 4 },
+  ),
+  query: queryPairs(4),
+  fragment: fc.constantFrom(...fragments),
+  action: fc.record({
+    kind: fc.constantFrom("primary" as const, "branch" as const, "close" as const),
+    keep: fc.nat({ max: 3 }),
+    tail: fc.array(word, { maxLength: 2 }),
+    escaped: fc.boolean(),
+    matrix: fc.array(matrixSpec, { maxLength: 1 }),
+    outlet: fc.constantFrom(...outlets),
+    subtree: subtreeSpec,
+    scalars: fc.array(fc.boolean(), { maxLength: 5 }),
+    query: queryPairs(3),
+    fragment: fc.constantFrom(...fragments),
+  }),
+  calls: fc.constantFrom(1 as const, 2 as const),
+});
+
+// ---------------------------------------------------------------- plans
+// Decoded URL data: what a URL means, independent of its spelling or of Angular's classes.
+
+export interface Seg {
+  readonly path: string;
+  readonly matrix: readonly (readonly [string, string])[];
+}
+
+export interface Subtree {
+  readonly segments: readonly Seg[];
+  readonly primary: Subtree | null;
+  readonly named: readonly (readonly [string, Subtree])[];
+}
+
+/** A named outlet below the first `position` primary segments; list order is sibling order. */
+export interface Branch {
+  readonly position: number;
+  readonly outlet: string;
+  readonly subtree: Subtree;
+}
+
+export type QueryEntry = readonly [string, string | readonly string[]];
+
+export interface Url {
+  readonly primary: readonly Seg[];
+  readonly named: readonly Branch[];
+  readonly query: readonly QueryEntry[];
+  readonly fragment: string | null;
+}
+
+export type Pattern = readonly (
+  | { readonly kind: "static"; readonly text: string }
+  | { readonly kind: "scalar"; readonly name: string }
+)[];
+
+export type Action =
+  | { readonly kind: "primary"; readonly target: Url }
+  | {
+      readonly kind: "branch";
+      readonly anchor: readonly Seg[];
+      readonly outlet: string;
+      readonly subtree: Subtree;
+    }
+  | { readonly kind: "close"; readonly outlet: string; readonly pattern: Pattern };
+
+export interface Plan {
+  readonly base: Url;
+  readonly action: Action;
+  readonly escaped: boolean;
+  readonly calls: 1 | 2;
+}
+
+/** The position a named spec takes on a path of `length` segments. */
+export function positionOf(at: number, length: number): number {
+  return at % (length + 1);
+}
+
+function segments(texts: readonly string[], matrix: readonly MatrixSpec[]): Seg[] {
+  const result: { path: string; matrix: [string, string][] }[] = [];
+
+  for (const path of texts) {
+    result.push({ path, matrix: [] });
+  }
+
+  // A key a segment already has keeps its first value, as one spelling of the URL can only
+  // carry one.
+  for (const [index, key, value] of matrix) {
+    if (result.length === 0) {
+      break;
+    }
+
+    const segment = result[index % result.length];
+    const isNewKey = !segment.matrix.some(([existing]) => existing === key);
+
+    if (isNewKey) {
+      segment.matrix.push([key, value]);
+    }
+  }
+
+  return result;
+}
+
+// One inner outlet beside a primary child, or the primary words joined to the segments: a group
+// with a primary child alone is the same URL as one group with more segments.
+function subtreeOf(spec: SubtreeSpec): Subtree {
+  if (spec.inner.length === 0) {
+    return {
+      segments: segments([...spec.segments, ...spec.primary], spec.matrix),
+      primary: null,
+      named: [],
+    };
+  }
+
+  let primary: Subtree | null = null;
+
+  if (spec.primary.length > 0) {
+    primary = { segments: segments(spec.primary, []), primary: null, named: [] };
+  }
+
+  return {
+    segments: segments(spec.segments, spec.matrix),
+    primary,
+    named: spec.inner.map(([outlet, texts]) => [
+      outlet,
+      { segments: segments(texts, []), primary: null, named: [] },
+    ]),
+  };
+}
+
+// Repeated keys make one entry with every value, in order; the first appearance sets its place.
+function queryOf(pairs: readonly (readonly [string, string])[]): QueryEntry[] {
+  const entries: [string, string | string[]][] = [];
+
+  for (const [key, value] of pairs) {
+    const entry = entries.find(([existing]) => existing === key);
+
+    if (entry === undefined) {
+      entries.push([key, value]);
+    } else if (typeof entry[1] === "string") {
+      entry[1] = [entry[1], value];
+    } else {
+      entry[1].push(value);
+    }
+  }
+
+  return entries;
+}
+
+export function resolve(history: History): Plan {
+  const primary = segments(history.primary, history.matrix);
+  const named: Branch[] = [];
+
+  // One outlet name per anchor: a URL can't name an outlet twice in one group.
+  for (const spec of history.named) {
+    const position = positionOf(spec.at, primary.length);
+    const isTaken = named.some(
+      (branch) => branch.position === position && branch.outlet === spec.outlet,
+    );
+
+    if (!isTaken) {
+      named.push({ position, outlet: spec.outlet, subtree: subtreeOf(spec.subtree) });
+    }
+  }
+
+  const base: Url = {
+    primary,
+    named,
+    query: queryOf(history.query),
+    fragment: history.fragment,
+  };
+  const spec = history.action;
+  const keep = positionOf(spec.keep, primary.length);
+  const texts = [...primary.slice(0, keep).map((segment) => segment.path), ...spec.tail];
+  let action: Action;
+
+  switch (spec.kind) {
+    case "primary":
+      action = {
+        kind: "primary",
+        target: {
+          primary: segments(texts, spec.matrix),
+          named: [],
+          query: queryOf(spec.query),
+          fragment: spec.fragment,
+        },
+      };
+      break;
+    case "branch":
+      action = {
+        kind: "branch",
+        anchor: segments(texts, spec.matrix),
+        outlet: spec.outlet,
+        subtree: subtreeOf(spec.subtree),
+      };
+      break;
+    case "close":
+      action = {
+        kind: "close",
+        outlet: spec.outlet,
+        pattern: texts.map((text, index) => {
+          if (spec.scalars[index] === true) {
+            return { kind: "scalar", name: `p${index}` };
+          }
+
+          return { kind: "static", text };
+        }),
+      };
+      break;
+  }
+
+  return { base, action, escaped: spec.escaped, calls: history.calls };
+}
+
+// ---------------------------------------------------------------- model
+// SPEC §6's rows over decoded data, with sibling order from the 16 December 2026 decision.
+
+/** What a decoded segment looks like to a check: its path and its matrix params by key. */
+export type SegmentView = readonly [path: unknown, matrix: readonly (readonly [string, unknown])[]];
+
+export interface GroupView {
+  readonly segments: readonly SegmentView[];
+  readonly primary: GroupView | null;
+  readonly named: readonly (readonly [string, GroupView])[];
+}
+
+/** A tree as primary segments, named outlets by anchor in sibling order, query and fragment. */
+export interface FlatView {
+  readonly primary: readonly SegmentView[];
+  readonly named: readonly (readonly [number, readonly (readonly [string, GroupView])[]])[];
+  readonly query: readonly (readonly [string, unknown])[];
+  readonly fragment: unknown;
+}
+
+export interface Expected {
+  readonly calls: number;
+  readonly tree: FlatView;
+}
+
+function byKey<T extends readonly [string, unknown]>(entries: readonly T[]): T[] {
+  return [...entries].sort(([a], [b]) => {
+    if (a < b) {
+      return -1;
+    }
+
+    if (a > b) {
+      return 1;
+    }
+
+    return 0;
+  });
+}
+
+function segmentView(segment: Seg): SegmentView {
+  return [segment.path, byKey(segment.matrix)];
+}
+
+function subtreeView(subtree: Subtree): GroupView {
+  let primary: GroupView | null = null;
+
+  if (subtree.primary !== null) {
+    primary = subtreeView(subtree.primary);
+  }
+
+  return {
+    segments: subtree.segments.map(segmentView),
+    primary,
+    named: subtree.named.map(([outlet, child]) => [outlet, subtreeView(child)]),
+  };
+}
+
+/** The decoded view of a planned URL, as the driver's reading of a tree gives it. */
+export function flatOf(url: Url): FlatView {
+  const positions = [...new Set(url.named.map((branch) => branch.position))].sort((a, b) => a - b);
+  const named: [number, [string, GroupView][]][] = [];
+
+  for (const position of positions) {
+    const siblings: [string, GroupView][] = [];
+
+    for (const branch of url.named) {
+      if (branch.position === position) {
+        siblings.push([branch.outlet, subtreeView(branch.subtree)]);
+      }
+    }
+
+    named.push([position, siblings]);
+  }
+
+  return {
+    primary: url.primary.map(segmentView),
+    named,
+    query: byKey(url.query),
+    fragment: url.fragment,
+  };
+}
+
+/** Whether two primary paths have the same decoded segments, matrix params aside. */
+export function samePaths(a: readonly Seg[], b: readonly Seg[]): boolean {
+  return a.length === b.length && a.every((segment, index) => segment.path === b[index].path);
+}
+
+// SPEC §6: "each of B's branches at position n kept when B's first n primary segments equal T's".
+function kept(base: Url, path: readonly Seg[]): Branch[] {
+  return base.named.filter(
+    (branch) =>
+      branch.position <= path.length &&
+      samePaths(base.primary.slice(0, branch.position), path.slice(0, branch.position)),
+  );
+}
+
+// The decision: an open outlet is replaced where it is among its siblings; a new one goes after
+// them. List order within one position is sibling order, so appending to the list appends there.
+function placed(named: readonly Branch[], opened: Branch): Branch[] {
+  const index = named.findIndex(
+    (branch) => branch.position === opened.position && branch.outlet === opened.outlet,
+  );
+
+  if (index === -1) {
+    return [...named, opened];
+  }
+
+  const result = [...named];
+
+  result[index] = opened;
+
+  return result;
+}
+
+/** The URL SPEC §6's row gives for the plan. */
+export function composed(plan: Plan): Url {
+  const { base, action } = plan;
+
+  switch (action.kind) {
+    case "primary":
+      return { ...action.target, named: kept(base, action.target.primary) };
+    case "branch": {
+      const position = action.anchor.length;
+      const opened = { position, outlet: action.outlet, subtree: action.subtree };
+      const isOnPath =
+        position <= base.primary.length &&
+        samePaths(base.primary.slice(0, position), action.anchor);
+
+      if (isOnPath) {
+        return { ...base, named: placed(base.named, opened) };
+      }
+
+      return {
+        primary: action.anchor,
+        named: placed(kept(base, action.anchor), opened),
+        query: [],
+        fragment: null,
+      };
+    }
+    case "close": {
+      const position = action.pattern.length;
+      const matches =
+        position <= base.primary.length &&
+        action.pattern.every(
+          (entry, index) => entry.kind === "scalar" || entry.text === base.primary[index].path,
+        );
+
+      if (!matches) {
+        return base;
+      }
+
+      return {
+        ...base,
+        named: base.named.filter(
+          (branch) => !(branch.position === position && branch.outlet === action.outlet),
+        ),
+      };
+    }
+  }
+}
+
+export function model(plan: Plan): Expected {
+  return { calls: plan.calls, tree: flatOf(composed(plan)) };
+}
+
+// ---------------------------------------------------------------- driver
+// Input text from an independent percent-encoder; Angular's default parser builds the trees.
+
+const unreserved = /^[A-Za-z0-9_.~-]$/;
+
+// Every byte but an unreserved ASCII character as %HH, or every byte when `escaped`.
+function percent(text: string, escaped: boolean): string {
+  let spelled = "";
+
+  for (const byte of new TextEncoder().encode(text)) {
+    const character = String.fromCharCode(byte);
+
+    if (!escaped && unreserved.test(character)) {
+      spelled += character;
+    } else {
+      spelled += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+    }
+  }
+
+  return spelled;
+}
+
+function spellSegment(segment: Seg, escaped: boolean): string {
+  let text = percent(segment.path, escaped);
+
+  for (const [key, value] of segment.matrix) {
+    text += `;${percent(key, escaped)}=${percent(value, escaped)}`;
+  }
+
+  return text;
+}
+
+function spellSubtree(subtree: Subtree, escaped: boolean): string {
+  const head = subtree.segments.map((segment) => spellSegment(segment, escaped)).join("/");
+
+  if (subtree.named.length === 0) {
+    return head;
+  }
+
+  const parts: string[] = [];
+
+  if (subtree.primary !== null) {
+    parts.push(spellSubtree(subtree.primary, escaped));
+  }
+
+  for (const [outlet, child] of subtree.named) {
+    parts.push(`${outlet}:${spellSubtree(child, escaped)}`);
+  }
+
+  return `${head}/(${parts.join("//")})`;
+}
+
+function spellOutlets(url: Url, position: number, escaped: boolean): string[] {
+  const parts: string[] = [];
+
+  for (const branch of url.named) {
+    if (branch.position === position) {
+      parts.push(`${branch.outlet}:${spellSubtree(branch.subtree, escaped)}`);
+    }
+  }
+
+  return parts;
+}
+
+// The primary path from `from` on, with the outlets of every deeper anchor in parentheses.
+function spellPrimary(url: Url, from: number, escaped: boolean): string {
+  const length = url.primary.length;
+  let next = length + 1;
+
+  for (const branch of url.named) {
+    if (branch.position > from && branch.position < next) {
+      next = branch.position;
+    }
+  }
+
+  if (next > length) {
+    return url.primary
+      .slice(from)
+      .map((segment) => spellSegment(segment, escaped))
+      .join("/");
+  }
+
+  const head = url.primary
+    .slice(from, next)
+    .map((segment) => spellSegment(segment, escaped))
+    .join("/");
+  const parts: string[] = [];
+
+  if (next < length) {
+    parts.push(spellPrimary(url, next, escaped));
+  }
+
+  parts.push(...spellOutlets(url, next, escaped));
+
+  return `${head}/(${parts.join("//")})`;
+}
+
+/** URL text Angular's default parser reads as `url`. */
+export function spellUrl(url: Url, escaped: boolean): string {
+  let text = "/";
+
+  if (url.primary.length > 0) {
+    text += spellPrimary(url, 0, escaped);
+  }
+
+  const root = spellOutlets(url, 0, escaped);
+
+  if (root.length > 0) {
+    text += `(${root.join("//")})`;
+  }
+
+  const pairs: string[] = [];
+
+  for (const [key, value] of url.query) {
+    const values = typeof value === "string" ? [value] : value;
+
+    for (const each of values) {
+      pairs.push(`${percent(key, escaped)}=${percent(each, escaped)}`);
+    }
+  }
+
+  if (pairs.length > 0) {
+    text += `?${pairs.join("&")}`;
+  }
+
+  if (url.fragment !== null) {
+    text += `#${percent(url.fragment, escaped)}`;
+  }
+
+  return text;
+}
+
+/** The destination URL a plan's open action hands `compose`, as decoded data. */
+export function targetOf(action: Action): Url | undefined {
+  switch (action.kind) {
+    case "primary":
+      return action.target;
+    case "branch":
+      return {
+        primary: action.anchor,
+        named: [{ position: action.anchor.length, outlet: action.outlet, subtree: action.subtree }],
+        query: [],
+        fragment: null,
+      };
+    case "close":
+      return undefined;
+  }
+}
+
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    return `${error.name}: ${error.message}`;
+  }
+
+  return String(error);
+}
+
+function data(value: unknown): unknown {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+    return value;
+  }
+
+  if (value === undefined) {
+    return { undefined: true };
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(data);
+  }
+
+  return { other: Object.prototype.toString.call(value) };
+}
+
+function readSegment(segment: UrlSegment): SegmentView {
+  return [
+    data(segment.path),
+    byKey(Object.entries(segment.parameters).map(([k, v]) => [k, data(v)])),
+  ];
+}
+
+function readGroup(group: UrlSegmentGroup): GroupView {
+  const named: [string, GroupView][] = [];
+  let primary: GroupView | null = null;
+
+  for (const [outlet, child] of Object.entries(group.children)) {
+    if (outlet === PRIMARY_OUTLET) {
+      primary = readGroup(child);
+    } else {
+      named.push([outlet, readGroup(child)]);
+    }
+  }
+
+  return { segments: group.segments.map(readSegment), primary, named };
+}
+
+function readQuery(tree: UrlTree): (readonly [string, unknown])[] {
+  return byKey(Object.entries(tree.queryParams).map(([key, value]) => [key, data(value)]));
+}
+
+/**
+ * A tree as decoded data: the primary segments along the primary children, and the named
+ * children of each group under the number of primary segments above them. Two groups at one
+ * position stay two entries, so a split the URL can't show still differs.
+ */
+export function readFlat(tree: UrlTree): FlatView {
+  const primary: SegmentView[] = [];
+  const named: [number, [string, GroupView][]][] = [];
+
+  for (
+    let group: UrlSegmentGroup | undefined = tree.root;
+    group !== undefined;
+    group = group.children[PRIMARY_OUTLET]
+  ) {
+    primary.push(...group.segments.map(readSegment));
+
+    const siblings: [string, GroupView][] = [];
+
+    for (const [outlet, child] of Object.entries(group.children)) {
+      if (outlet !== PRIMARY_OUTLET) {
+        siblings.push([outlet, readGroup(child)]);
+      }
+    }
+
+    if (siblings.length > 0) {
+      named.push([primary.length, siblings]);
+    }
+  }
+
+  return { primary, named, query: readQuery(tree), fragment: data(tree.fragment) };
+}
+
+/** A whole tree as nested decoded data: what read-back compares. */
+export interface TreeView {
+  readonly root: GroupView;
+  readonly query: readonly (readonly [string, unknown])[];
+  readonly fragment: unknown;
+}
+
+function readTree(tree: UrlTree): TreeView {
+  return { root: readGroup(tree.root), query: readQuery(tree), fragment: data(tree.fragment) };
+}
+
+type Kind =
+  | "tree"
+  | "group"
+  | "children"
+  | "segments"
+  | "segment"
+  | "matrix"
+  | "query"
+  | "query array";
+
+// Every object a caller could edit through the tree, with what it is.
+function mutables(tree: UrlTree): Map<object, Kind> {
+  const found = new Map<object, Kind>([[tree, "tree"]]);
+
+  function walk(group: UrlSegmentGroup) {
+    found.set(group, "group");
+    found.set(group.children, "children");
+    found.set(group.segments, "segments");
+
+    for (const segment of group.segments) {
+      found.set(segment, "segment");
+      found.set(segment.parameters, "matrix");
+    }
+
+    for (const child of Object.values(group.children)) {
+      walk(child);
+    }
+  }
+
+  walk(tree.root);
+  found.set(tree.queryParams, "query");
+
+  for (const value of Object.values(tree.queryParams)) {
+    if (Array.isArray(value)) {
+      found.set(value, "query array");
+    }
+  }
+
+  return found;
+}
+
+function groupsOf(tree: UrlTree): UrlSegmentGroup[] {
+  const groups: UrlSegmentGroup[] = [];
+
+  for (const [object, kind] of mutables(tree)) {
+    if (kind === "group") {
+      groups.push(object as UrlSegmentGroup);
+    }
+  }
+
+  return groups;
+}
+
+// Whether every group's parent is the group whose children hold it, and the root's is none.
+function parentsHold(tree: UrlTree): boolean {
+  if (tree.root.parent !== null) {
+    return false;
+  }
+
+  return groupsOf(tree).every((group) =>
+    Object.values(group.children).every((child) => child.parent === group),
+  );
+}
+
+interface Snapshot {
+  readonly content: TreeView;
+  readonly objects: readonly object[];
+  readonly parents: readonly (UrlSegmentGroup | null)[];
+}
+
+function snapshot(tree: UrlTree): Snapshot {
+  return {
+    content: readTree(tree),
+    objects: [...mutables(tree).keys()],
+    parents: groupsOf(tree).map((group) => group.parent),
+  };
+}
+
+/** What changed in an input since its snapshot: its content, the objects it holds, its parents. */
+export interface Unchanged {
+  readonly content: boolean;
+  readonly objects: boolean;
+  readonly parents: boolean;
+}
+
+function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
+  let after: Snapshot;
+
+  // An input a call broke so far that it can't be walked has changed in every respect.
+  try {
+    after = snapshot(tree);
+  } catch {
+    return { content: false, objects: false, parents: false };
+  }
+
+  return {
+    content: isDeepStrictEqual(after.content, before.content),
+    objects:
+      after.objects.length === before.objects.length &&
+      after.objects.every((object, index) => object === before.objects[index]),
+    parents:
+      after.parents.length === before.parents.length &&
+      after.parents.every((parent, index) => parent === before.parents[index]),
+  };
+}
+
+function sharedKinds(result: UrlTree, others: readonly UrlTree[]): Kind[][] {
+  const owned = mutables(result);
+
+  return others.map((other) => {
+    const kinds = new Set<Kind>();
+
+    for (const object of mutables(other).keys()) {
+      const kind = owned.get(object);
+
+      if (kind !== undefined) {
+        kinds.add(kind);
+      }
+    }
+
+    return [...kinds].sort();
+  });
+}
+
+// An edit to every mutable part of the result; one an implementation refuses is skipped.
+function edit(tree: UrlTree) {
+  for (const [object, kind] of mutables(tree)) {
+    try {
+      switch (kind) {
+        case "children":
+          (object as Record<string, UrlSegmentGroup>)["edited"] = new UrlSegmentGroup([], {});
+          break;
+        case "segments":
+          (object as UrlSegment[]).push(new UrlSegment("edited", {}));
+          break;
+        case "matrix":
+        case "query":
+          (object as Record<string, string>)["edited"] = "yes";
+          break;
+        case "query array":
+          (object as string[]).push("edited");
+          break;
+        case "segment":
+          (object as UrlSegment).path += "-edited";
+          break;
+        case "tree":
+          (object as UrlTree).fragment = "edited";
+          break;
+        case "group":
+          break;
+      }
+    } catch {
+      // A frozen result keeps its part; the law doesn't promise an editable tree.
+    }
+  }
+}
+
+/** One call's observation. */
+export interface CallObservation {
+  readonly outcome:
+    | { readonly threw: string }
+    | { readonly returned: { readonly isTree: boolean; readonly flat: FlatView | string } };
+  readonly readBack:
+    | {
+        readonly first: string;
+        readonly second: string;
+        readonly tree: TreeView;
+        readonly reread: TreeView;
+      }
+    | { readonly failed: string }
+    | null;
+  readonly shared: readonly (readonly Kind[])[] | Unreadable;
+  readonly parents: boolean | Unreadable | null;
+  readonly afterCall: readonly Unchanged[];
+  readonly afterEdit: readonly Unchanged[];
+  readonly sharedWithEarlier: readonly Kind[] | Unreadable;
+}
+
+/** A result the driver couldn't walk: a missing list or map where a tree has one. */
+export interface Unreadable {
+  readonly unreadable: string;
+}
+
+function attempt<T>(read: () => T): T | Unreadable {
+  try {
+    return read();
+  } catch (error) {
+    return { unreadable: describe(error) };
+  }
+}
+
+/** The planned trees as Angular's default parser builds them, checked against the plan. */
+export function inputsOf(plan: Plan): { base: UrlTree; input: Composition; trees: UrlTree[] } {
+  const base = serializer.parse(spellUrl(plan.base, false));
+  const target = targetOf(plan.action);
+
+  // The premise: the parsed trees hold exactly the planned data. A mismatch is the harness's.
+  if (!isDeepStrictEqual(readFlat(base), flatOf(plan.base))) {
+    throw new Error(`premise: ${spellUrl(plan.base, false)} doesn't parse to the planned URL`);
+  }
+
+  if (target === undefined) {
+    const action = plan.action as Extract<Action, { kind: "close" }>;
+
+    return {
+      base,
+      input: { close: { outlet: action.outlet, anchor: action.pattern } },
+      trees: [base],
+    };
+  }
+
+  const open = serializer.parse(spellUrl(target, plan.escaped));
+
+  if (!isDeepStrictEqual(readFlat(open), flatOf(target))) {
+    throw new Error(`premise: ${spellUrl(target, plan.escaped)} doesn't parse to the planned URL`);
+  }
+
+  return { base, input: { open }, trees: [base, open] };
+}
+
+export function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
+  const { base, input, trees } = inputsOf(plan);
+  const before = trees.map(snapshot);
+  const earlier: UrlTree[] = [];
+
+  for (let call = 0; call < plan.calls; call += 1) {
+    let result: UrlTree;
+
+    try {
+      result = compose(base, input);
+    } catch (error) {
+      observe(`call ${call}`, {
+        outcome: { threw: describe(error) },
+        readBack: null,
+        shared: [],
+        parents: null,
+        afterCall: trees.map((tree, index) => unchanged(before[index], tree)),
+        afterEdit: [],
+        sharedWithEarlier: [],
+      } satisfies CallObservation);
+      continue;
+    }
+
+    let flat: FlatView | string;
+    let readBack: CallObservation["readBack"];
+
+    try {
+      flat = readFlat(result);
+    } catch (error) {
+      flat = `unreadable: ${describe(error)}`;
+    }
+
+    try {
+      const first = serializer.serialize(result);
+      const reparsed = serializer.parse(first);
+
+      readBack = {
+        first,
+        second: serializer.serialize(reparsed),
+        tree: readTree(result),
+        reread: readTree(reparsed),
+      };
+    } catch (error) {
+      readBack = { failed: describe(error) };
+    }
+
+    const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
+    const shared = attempt(() => sharedKinds(result, trees));
+    const sharedWithEarlier = attempt(() =>
+      [...new Set(sharedKinds(result, earlier).flat())].sort(),
+    );
+    const parents = attempt(() => parentsHold(result));
+    const afterCall = trees.map((tree, index) => unchanged(before[index], tree));
+
+    attempt(() => edit(result));
+    earlier.push(result);
+
+    observe(`call ${call}`, {
+      outcome: { returned: { isTree, flat } },
+      readBack,
+      shared,
+      parents,
+      afterCall,
+      afterEdit: trees.map((tree, index) => unchanged(before[index], tree)),
+      sharedWithEarlier,
+    } satisfies CallObservation);
+  }
+}
+
+/** The calls a trace recorded, in order. */
+export function callsOf(trace: ReadonlyArray<Observation>): CallObservation[] {
+  return trace
+    .filter((observation) => observation.checkpoint.startsWith("call "))
+    .map((observation) => observation.value as CallObservation);
+}
+
+/** The first call whose observation `judge` rejects under `law`, or none. */
+export function eachCall(
+  trace: ReadonlyArray<Observation>,
+  expected: Expected,
+  law: string,
+  judge: (observed: CallObservation, at: string) => ReturnType<typeof violation> | undefined,
+) {
+  const calls = callsOf(trace);
+
+  if (calls.length !== expected.calls) {
+    return violation("calls", `${calls.length} of ${expected.calls} calls observed`, law);
+  }
+
+  for (const [index, observed] of calls.entries()) {
+    const found = judge(observed, `call ${index}`);
+
+    if (found !== undefined) {
+      return found;
+    }
+  }
+
+  return undefined;
+}

@@ -1,0 +1,1076 @@
+// The states, reach, constructed and fixed histories, authority and limits the three composition
+// oracles share. `compose-oracle.ts` opens with the account of what they promise and how they
+// know it. Importing this module registers no tests.
+import { isDeepStrictEqual } from "node:util";
+import {
+  historyArbitrary,
+  outlets,
+  positionOf,
+  samePaths,
+  words,
+  type ActionSpec,
+  type History,
+  type MatrixSpec,
+  type NamedSpec,
+  type Plan,
+  type SubtreeSpec,
+  type Url,
+} from "./compose-oracle.js";
+
+export const authority =
+  'SPEC §6 "Composition with the current URL"; _generated/src/compose.ts#compose ("Pure: the result shares no group, segment or parameter map with either input"). Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three composition laws, with the existing examples kept as fixed inputs and each assertion retired only once a wrong result it rejects fails an oracle; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an existing named outlet is replaced in its place among its siblings at its anchor, only a new outlet is appended after them, and every surviving sibling keeps its relative order.';
+
+export const limits =
+  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. Query keys and matrix params are compared by key, not in order. A branch target is one named outlet at the end of its anchor with no query or fragment, as createUrl writes it; generated catchall anchors, custom serializers, two outlets opened at once, zero-segment named groups and subtrees deeper than one inner level aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
+
+// ---------------------------------------------------------------- reach
+
+export const allStates = [
+  "identical reopen of an earlier root sibling",
+  "identical reopen of an earlier deeper sibling",
+  "identical reopen of the last sibling",
+  "replacement of an earlier sibling with other content",
+  "a new outlet beside siblings",
+  "open at a new position above a deeper branch",
+  "replacement beside the same outlet at another position",
+  "close before a later sibling",
+  "close of an absent outlet",
+  "close with a mismatched static",
+  "close longer than the path",
+  "open at the empty root",
+  "open off the current path",
+  "anchor longer than the path",
+  "target spelled with escapes",
+  "primary target shorter than the path",
+  "primary target leaves an anchor",
+  "base matrix kept by an open",
+  "target matrix",
+  "base matrix with a primary target",
+  "repeated query values kept",
+  "repeated target query values",
+  "empty fragment kept",
+  "colon after an outlet split",
+  "native subtree kept",
+  "repeated call",
+] as const;
+
+export type State = (typeof allStates)[number];
+
+const hasRepeated = (url: Url) => url.query.some(([, value]) => typeof value !== "string");
+
+/** The states a plan enters, from the plan alone. */
+export function reachOf(plan: Plan): State[] {
+  const { base, action } = plan;
+  const states: State[] = [];
+  const length = base.primary.length;
+  let keepsBase = action.kind === "close";
+
+  switch (action.kind) {
+    case "branch": {
+      const position = action.anchor.length;
+      const isOnPath =
+        position <= length && samePaths(base.primary.slice(0, position), action.anchor);
+
+      if (!isOnPath) {
+        states.push("open off the current path");
+
+        if (
+          length > 0 &&
+          position > length &&
+          samePaths(base.primary, action.anchor.slice(0, length))
+        ) {
+          states.push("anchor longer than the path");
+        }
+
+        break;
+      }
+
+      keepsBase = true;
+
+      const siblings = base.named.filter((branch) => branch.position === position);
+      const index = siblings.findIndex((branch) => branch.outlet === action.outlet);
+      const isLast = index === siblings.length - 1;
+
+      if (index === -1 && siblings.length > 0) {
+        states.push("a new outlet beside siblings");
+      }
+
+      if (siblings.length === 0 && base.named.some((branch) => branch.position > position)) {
+        states.push("open at a new position above a deeper branch");
+      }
+
+      if (index !== -1) {
+        const isIdentical = isDeepStrictEqual(siblings[index].subtree, action.subtree);
+
+        if (isIdentical && !isLast && position === 0) {
+          states.push("identical reopen of an earlier root sibling");
+        }
+
+        if (isIdentical && !isLast && position > 0) {
+          states.push("identical reopen of an earlier deeper sibling");
+        }
+
+        if (isIdentical && isLast && siblings.length > 1) {
+          states.push("identical reopen of the last sibling");
+        }
+
+        if (!isIdentical && !isLast) {
+          states.push("replacement of an earlier sibling with other content");
+        }
+
+        if (
+          base.named.some(
+            (branch) => branch.outlet === action.outlet && branch.position !== position,
+          )
+        ) {
+          states.push("replacement beside the same outlet at another position");
+        }
+      }
+
+      if (length === 0) {
+        states.push("open at the empty root");
+      }
+
+      if (base.primary.some((segment) => segment.matrix.length > 0)) {
+        states.push("base matrix kept by an open");
+      }
+
+      break;
+    }
+    case "close": {
+      const position = action.pattern.length;
+
+      if (position > length) {
+        states.push("close longer than the path");
+        break;
+      }
+
+      const matches = action.pattern.every(
+        (entry, index) => entry.kind === "scalar" || entry.text === base.primary[index].path,
+      );
+
+      if (!matches) {
+        states.push("close with a mismatched static");
+        break;
+      }
+
+      const siblings = base.named.filter((branch) => branch.position === position);
+      const index = siblings.findIndex((branch) => branch.outlet === action.outlet);
+
+      if (index === -1) {
+        states.push("close of an absent outlet");
+      } else if (index < siblings.length - 1) {
+        states.push("close before a later sibling");
+      }
+
+      break;
+    }
+    case "primary": {
+      const target = action.target.primary;
+
+      if (plan.escaped && target.length > 0) {
+        states.push("target spelled with escapes");
+      }
+
+      if (target.length < length && samePaths(base.primary.slice(0, target.length), target)) {
+        states.push("primary target shorter than the path");
+      }
+
+      const leaves = base.named.some(
+        (branch) =>
+          branch.position <= target.length &&
+          !samePaths(base.primary.slice(0, branch.position), target.slice(0, branch.position)),
+      );
+
+      if (leaves) {
+        states.push("primary target leaves an anchor");
+      }
+
+      if (target.some((segment) => segment.matrix.length > 0)) {
+        states.push("target matrix");
+      }
+
+      if (base.primary.some((segment) => segment.matrix.length > 0)) {
+        states.push("base matrix with a primary target");
+      }
+
+      if (hasRepeated(action.target)) {
+        states.push("repeated target query values");
+      }
+
+      const keepsNative = base.named.some(
+        (branch) =>
+          branch.subtree.named.length > 0 &&
+          branch.position <= target.length &&
+          samePaths(base.primary.slice(0, branch.position), target.slice(0, branch.position)),
+      );
+
+      if (keepsNative) {
+        states.push("native subtree kept");
+      }
+
+      break;
+    }
+  }
+
+  if (keepsBase && hasRepeated(base)) {
+    states.push("repeated query values kept");
+  }
+
+  if (keepsBase && base.fragment === "") {
+    states.push("empty fragment kept");
+  }
+
+  const splitsAtColon = base.named.some(
+    (branch) =>
+      branch.position > 0 &&
+      branch.position < length &&
+      base.primary[branch.position].path.includes(":"),
+  );
+
+  if (splitsAtColon) {
+    states.push("colon after an outlet split");
+  }
+
+  if (plan.calls === 2) {
+    states.push("repeated call");
+  }
+
+  return states;
+}
+
+// ---------------------------------------------------------------- constructed histories
+// Each one rebuilds a generated history so that it enters its states on every base: it keeps
+// the base's query, fragment, matrix, subtrees, scalars and other outlets wherever the state
+// leaves them free, and derives the outlets, words and positions it sets from the base.
+
+function nextOutlet(outlet: NamedSpec["outlet"], steps: number): NamedSpec["outlet"] {
+  return outlets[(outlets.indexOf(outlet) + steps) % outlets.length];
+}
+
+/** Three distinct outlet names, starting from the base's action outlet. */
+function trio(base: History): [NamedSpec["outlet"], NamedSpec["outlet"], NamedSpec["outlet"]] {
+  const first = base.action.outlet;
+
+  return [first, nextOutlet(first, 1), nextOutlet(first, 2)];
+}
+
+function otherWord(text: string): (typeof words)[number] {
+  return words[(words.indexOf(text as (typeof words)[number]) + 1) % words.length];
+}
+
+/** The base's subtree with its last segment changed: the same outlet, other content. */
+function changed(subtree: SubtreeSpec): SubtreeSpec {
+  const segments = [...subtree.segments];
+
+  segments[segments.length - 1] = otherWord(segments[segments.length - 1]);
+
+  return { ...subtree, segments };
+}
+
+/** The base's path, extended from the word pool to at least `min` segments. */
+function pathOf(base: History, min: number): History["primary"] {
+  const path = [...base.primary];
+
+  while (path.length < min) {
+    path.push(otherWord(path.at(-1) ?? base.action.subtree.segments[0]));
+  }
+
+  return path;
+}
+
+/** `siblings` at `position`, in order, then the base's outlets at other positions. */
+function withSiblings(
+  base: History,
+  path: History["primary"],
+  position: number,
+  siblings: readonly (readonly [NamedSpec["outlet"], SubtreeSpec])[],
+): NamedSpec[] {
+  const named: NamedSpec[] = siblings.map(([outlet, subtree]) => ({
+    at: position,
+    outlet,
+    subtree,
+  }));
+
+  for (const spec of base.named) {
+    if (positionOf(spec.at, path.length) !== position) {
+      named.push(spec);
+    }
+  }
+
+  return named.slice(0, 4);
+}
+
+function branch(
+  base: History,
+  keep: number,
+  outlet: NamedSpec["outlet"],
+  subtree: SubtreeSpec,
+): ActionSpec {
+  return { ...base.action, kind: "branch", keep, tail: [], outlet, subtree };
+}
+
+function close(
+  base: History,
+  keep: number,
+  tail: ActionSpec["tail"],
+  outlet: NamedSpec["outlet"],
+): ActionSpec {
+  return { ...base.action, kind: "close", keep, tail, outlet };
+}
+
+function primary(base: History, keep: number, tail: ActionSpec["tail"]): ActionSpec {
+  return { ...base.action, kind: "primary", keep, tail };
+}
+
+/** A position on `path` the base chooses, 0 to its length. */
+function anyPosition(base: History, path: History["primary"]): number {
+  return positionOf(base.action.keep, path.length);
+}
+
+/** A position on `path` the base chooses, 1 to its length; `path` has a segment. */
+function deeperPosition(base: History, path: History["primary"]): number {
+  return 1 + (base.action.keep % path.length);
+}
+
+const second = (base: History) => base.named[0]?.subtree ?? changed(base.action.subtree);
+
+export const constructed: readonly {
+  name: string;
+  enters: readonly State[];
+  build: (base: History) => History;
+}[] = [
+  {
+    name: "an identical reopen of the earlier of two root siblings",
+    enters: ["identical reopen of an earlier root sibling"],
+    build: (base) => {
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, 0, [
+          [first, own],
+          [next, second(base)],
+        ]),
+        action: branch(base, 0, first, own),
+      };
+    },
+  },
+  {
+    name: "an identical reopen of the earlier of two deeper siblings",
+    enters: ["identical reopen of an earlier deeper sibling"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const position = deeperPosition(base, path);
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+
+      return {
+        ...base,
+        primary: path,
+        named: withSiblings(base, path, position, [
+          [first, own],
+          [next, second(base)],
+        ]),
+        action: branch(base, position, first, own),
+      };
+    },
+  },
+  {
+    name: "an identical reopen of the last sibling",
+    enters: ["identical reopen of the last sibling"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [next, second(base)],
+          [first, own],
+        ]),
+        action: branch(base, position, first, own),
+      };
+    },
+  },
+  {
+    name: "other content in the earlier sibling's place",
+    enters: ["replacement of an earlier sibling with other content"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, own],
+          [next, second(base)],
+        ]),
+        action: branch(base, position, first, changed(own)),
+      };
+    },
+  },
+  {
+    name: "a new outlet after its siblings",
+    enters: ["a new outlet beside siblings"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next, opened] = trio(base);
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, base.action.subtree],
+          [next, second(base)],
+        ]),
+        action: branch(base, position, opened, base.action.subtree),
+      };
+    },
+  },
+  {
+    name: "a replacement beside the same outlet at another position",
+    enters: ["replacement beside the same outlet at another position"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const position = deeperPosition(base, path);
+      const [first, next] = trio(base);
+      const own = base.action.subtree;
+      const named = withSiblings(base, path, position, [
+        [first, own],
+        [next, second(base)],
+      ]).filter((spec) => !(spec.outlet === first && positionOf(spec.at, path.length) === 0));
+
+      return {
+        ...base,
+        primary: path,
+        named: [{ at: 0, outlet: first, subtree: second(base) }, ...named].slice(0, 4),
+        action: branch(base, position, first, changed(own)),
+      };
+    },
+  },
+  {
+    name: "a close between siblings",
+    enters: ["close before a later sibling"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next, last] = trio(base);
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, base.action.subtree],
+          [next, second(base)],
+          [last, changed(base.action.subtree)],
+        ]),
+        action: close(base, position, [], next),
+      };
+    },
+  },
+  {
+    name: "a repeated close of an outlet that isn't open",
+    enters: ["close of an absent outlet", "repeated call"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const [first, next, absent] = trio(base);
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, base.action.subtree],
+          [next, second(base)],
+        ]),
+        action: close(base, position, [], absent),
+        calls: 2,
+      };
+    },
+  },
+  {
+    name: "a close whose static entry differs at the siblings' anchor",
+    enters: ["close with a mismatched static"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const position = path.length;
+      const [first, next] = trio(base);
+      // The changed entry stays static, so it compares; the others keep the base's choice.
+      const scalars: boolean[] = [];
+
+      for (let index = 0; index < position; index += 1) {
+        scalars.push(index !== position - 1 && base.action.scalars[index] === true);
+      }
+
+      return {
+        ...base,
+        primary: path,
+        named: withSiblings(base, path, position, [
+          [first, base.action.subtree],
+          [next, second(base)],
+        ]),
+        action: { ...close(base, position - 1, [otherWord(path[position - 1])], first), scalars },
+      };
+    },
+  },
+  {
+    name: "an open at a new position above a deeper branch",
+    enters: ["open at a new position above a deeper branch"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const deeper = deeperPosition(base, path);
+      const position = base.action.keep % deeper;
+      const [first, next] = trio(base);
+      const named = withSiblings(base, path, deeper, [[next, second(base)]]).filter(
+        (spec) => positionOf(spec.at, path.length) !== position,
+      );
+
+      return {
+        ...base,
+        primary: path,
+        named,
+        action: branch(base, position, first, base.action.subtree),
+      };
+    },
+  },
+  {
+    name: "a close longer than the path",
+    enters: ["close longer than the path"],
+    build: (base) => {
+      const position = base.primary.length;
+      const [first, next] = trio(base);
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [
+          [first, base.action.subtree],
+          [next, second(base)],
+        ]),
+        // The entry past the path is static, so a close that read it would fail, not match.
+        action: {
+          ...close(base, position, [base.action.tail[0] ?? base.action.subtree.segments[0]], first),
+          scalars: base.action.scalars.slice(0, position),
+        },
+      };
+    },
+  },
+  {
+    name: "an open at the empty root",
+    enters: ["open at the empty root"],
+    build: (base) => ({
+      ...base,
+      primary: [],
+      action: branch(base, 0, base.action.outlet, base.action.subtree),
+    }),
+  },
+  {
+    name: "an open off the current path drops the query and fragment",
+    enters: ["open off the current path"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const keep = base.action.keep % path.length;
+
+      return {
+        ...base,
+        primary: path,
+        query:
+          base.query.length > 0
+            ? base.query
+            : [
+                ["tag", "a"],
+                ["tag", "b"],
+              ],
+        fragment: base.fragment ?? "top",
+        action: {
+          ...branch(base, keep, base.action.outlet, base.action.subtree),
+          tail: [otherWord(path[keep])],
+        },
+      };
+    },
+  },
+  {
+    name: "an anchor longer than the whole path",
+    enters: ["anchor longer than the path"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+
+      return {
+        ...base,
+        primary: path,
+        action: {
+          ...branch(base, path.length, base.action.outlet, base.action.subtree),
+          tail: base.action.tail.length > 0 ? base.action.tail : [base.action.subtree.segments[0]],
+        },
+      };
+    },
+  },
+  {
+    name: "the same path spelled with escapes",
+    enters: ["target spelled with escapes"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const [first] = trio(base);
+
+      return {
+        ...base,
+        primary: path,
+        named: withSiblings(base, path, path.length, [[first, base.action.subtree]]),
+        action: { ...primary(base, path.length, []), escaped: true },
+      };
+    },
+  },
+  {
+    name: "a primary target shorter than the path",
+    enters: ["primary target shorter than the path"],
+    build: (base) => {
+      const path = pathOf(base, 2);
+      const keep = 1 + (base.action.keep % (path.length - 1));
+      const [first, next] = trio(base);
+
+      return {
+        ...base,
+        primary: path,
+        named: [
+          { at: path.length, outlet: first, subtree: base.action.subtree },
+          { at: 0, outlet: next, subtree: second(base) },
+          ...base.named,
+        ].slice(0, 4),
+        action: primary(base, keep, []),
+      };
+    },
+  },
+  {
+    name: "a primary target that leaves an anchor",
+    enters: ["primary target leaves an anchor"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const keep = base.action.keep % path.length;
+      const [first, next] = trio(base);
+
+      return {
+        ...base,
+        primary: path,
+        named: [
+          { at: keep + 1, outlet: first, subtree: base.action.subtree },
+          { at: 0, outlet: next, subtree: second(base) },
+          ...base.named,
+        ].slice(0, 4),
+        action: primary(base, keep, [otherWord(path[keep])]),
+      };
+    },
+  },
+  {
+    name: "an open beside the current path's matrix params",
+    enters: ["base matrix kept by an open"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const matrix: MatrixSpec[] =
+        base.matrix.length > 0 ? [...base.matrix] : [[0, "view", "grid"]];
+
+      return {
+        ...base,
+        primary: path,
+        matrix,
+        action: branch(base, anyPosition(base, path), base.action.outlet, base.action.subtree),
+      };
+    },
+  },
+  {
+    name: "a primary target with matrix params replacing the current ones",
+    enters: ["target matrix", "base matrix with a primary target"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const matrix: MatrixSpec[] =
+        base.matrix.length > 0 ? [...base.matrix] : [[0, "view", "grid"]];
+      const own: MatrixSpec[] =
+        base.action.matrix.length > 0
+          ? [...base.action.matrix]
+          : [[base.action.keep, "tab", "specs"]];
+
+      return {
+        ...base,
+        primary: path,
+        matrix,
+        action: { ...primary(base, path.length, base.action.tail), matrix: own },
+      };
+    },
+  },
+  {
+    name: "repeated query values kept by a close",
+    enters: ["repeated query values kept"],
+    build: (base) => ({
+      ...base,
+      query: [...base.query.slice(0, 2), ["tag", "a"], ["tag", "b"]],
+      action: { ...base.action, kind: "close" },
+    }),
+  },
+  {
+    name: "repeated values in a primary target's query",
+    enters: ["repeated target query values"],
+    build: (base) => ({
+      ...base,
+      action: {
+        ...base.action,
+        kind: "primary",
+        query: [...base.action.query.slice(0, 1), ["tag", "b"], ["tag", "a"]],
+      },
+    }),
+  },
+  {
+    name: "an empty fragment kept by an open",
+    enters: ["empty fragment kept"],
+    build: (base) => ({
+      ...base,
+      fragment: "",
+      action: branch(
+        base,
+        anyPosition(base, base.primary),
+        base.action.outlet,
+        base.action.subtree,
+      ),
+    }),
+  },
+  {
+    name: "a colon in the segment after an outlet split",
+    enters: ["colon after an outlet split"],
+    build: (base) => {
+      const path: History["primary"] = [pathOf(base, 1)[0], "user:1", ...base.primary.slice(2, 3)];
+
+      return {
+        ...base,
+        primary: path,
+        named: withSiblings(base, path, 1, [[base.action.outlet, base.action.subtree]]),
+        action: primary(base, path.length, []),
+      };
+    },
+  },
+  {
+    name: "a hand-written nested subtree kept by a primary target, called twice",
+    enters: ["native subtree kept", "repeated call"],
+    build: (base) => {
+      const position = anyPosition(base, base.primary);
+      const nested: SubtreeSpec = { ...base.action.subtree, inner: [["x", ["y"]]] };
+
+      return {
+        ...base,
+        named: withSiblings(base, base.primary, position, [[base.action.outlet, nested]]),
+        action: primary(base, base.primary.length, []),
+        calls: 2,
+      };
+    },
+  },
+];
+
+// ---------------------------------------------------------------- fixed histories
+// The 29 distinct inputs of the seven example tests these laws replaced, as decoded data. Their
+// spelling may differ (an escaped target escapes every byte), their trees don't. Each runs
+// through the same model, driver and check as every other history.
+
+const leaf = (segments: SubtreeSpec["segments"], matrix: MatrixSpec[] = []): SubtreeSpec => ({
+  segments,
+  matrix,
+  primary: [],
+  inner: [],
+});
+
+function history(
+  parts: Omit<Partial<History>, "action"> & { readonly action?: Partial<ActionSpec> },
+): History {
+  return {
+    primary: [],
+    matrix: [],
+    named: [],
+    query: [],
+    fragment: null,
+    calls: 1,
+    ...parts,
+    action: {
+      kind: "primary",
+      keep: 0,
+      tail: [],
+      escaped: false,
+      matrix: [],
+      outlet: "chat",
+      subtree: leaf(["a"]),
+      scalars: [],
+      query: [],
+      fragment: null,
+      ...parts.action,
+    },
+  };
+}
+
+// /products/(list//detail:item/3)(chat:chat/7)?sort=price
+const start = {
+  primary: ["products", "list"],
+  named: [
+    { at: 1, outlet: "detail", subtree: leaf(["item", "3"]) },
+    { at: 0, outlet: "chat", subtree: leaf(["chat", "7"]) },
+  ],
+  query: [["sort", "price"]],
+} as const satisfies Partial<History>;
+
+// /teams/4/(list//detail:item/3)(chat:chat/7)?old=1#old
+const teams = {
+  primary: ["teams", "4", "list"],
+  named: [
+    { at: 2, outlet: "detail", subtree: leaf(["item", "3"]) },
+    { at: 0, outlet: "chat", subtree: leaf(["chat", "7"]) },
+  ],
+  query: [["old", "1"]],
+  fragment: "old",
+} as const satisfies Partial<History>;
+
+// /products/(list//detail:item/3)
+const productsDetail = {
+  primary: ["products", "list"],
+  named: [{ at: 1, outlet: "detail", subtree: leaf(["item", "3"]) }],
+} as const satisfies Partial<History>;
+
+// /products;view=grid/(list//detail:item/3;tab=specs)
+const matrix = {
+  primary: ["products", "list"],
+  matrix: [[0, "view", "grid"]],
+  named: [{ at: 1, outlet: "detail", subtree: leaf(["item", "3"], [[1, "tab", "specs"]]) }],
+} as const satisfies Partial<History>;
+
+// /account/(profile//aside:help/(x:y))
+const nested = {
+  primary: ["account", "profile"],
+  named: [
+    {
+      at: 1,
+      outlet: "aside",
+      subtree: { segments: ["help"], matrix: [], primary: [], inner: [["x", ["y"]]] },
+    },
+  ],
+} as const satisfies Partial<History>;
+
+export const fixed: readonly { name: string; history: History }[] = [
+  // a primary URL keeps each named branch whose concrete anchor stays on the new path
+  {
+    name: "primary 1: /products/list?page=2",
+    history: history({ ...start, action: { keep: 2, query: [["page", "2"]] } }),
+  },
+  { name: "primary 2: /plain", history: history({ ...start, action: { tail: ["plain"] } }) },
+  { name: "primary 3: /products", history: history({ ...start, action: { keep: 1 } }) },
+  {
+    name: "primary 4: /plain?x=1#end from /products/list#top",
+    history: history({
+      primary: ["products", "list"],
+      fragment: "top",
+      action: { tail: ["plain"], query: [["x", "1"]], fragment: "end" },
+    }),
+  },
+  {
+    name: "primary 5: /teams/5/list",
+    history: history({ ...teams, action: { keep: 1, tail: ["5", "list"] } }),
+  },
+  {
+    name: "primary 6: /teams/%34/list?new=2#new",
+    history: history({
+      ...teams,
+      action: { keep: 3, escaped: true, query: [["new", "2"]], fragment: "new" },
+    }),
+  },
+  // a branch URL on the current path opens or replaces its outlet and keeps the rest
+  {
+    name: "open on path 1: detail beside /products/list",
+    history: history({
+      primary: ["products", "list"],
+      action: { kind: "branch", keep: 1, outlet: "detail", subtree: leaf(["item", "3"]) },
+    }),
+  },
+  {
+    name: "open on path 2: detail item/4",
+    history: history({
+      ...start,
+      action: { kind: "branch", keep: 1, outlet: "detail", subtree: leaf(["item", "4"]) },
+    }),
+  },
+  {
+    name: "open on path 3: chat chat/8",
+    history: history({
+      ...start,
+      action: { kind: "branch", outlet: "chat", subtree: leaf(["chat", "8"]) },
+    }),
+  },
+  {
+    name: "open on path 4: chat beside /products/list?page=4#keep",
+    history: history({
+      primary: ["products", "list"],
+      query: [["page", "4"]],
+      fragment: "keep",
+      action: { kind: "branch", outlet: "chat", subtree: leaf(["chat", "7"]) },
+    }),
+  },
+  {
+    name: "open on path 5: chat a/b at /",
+    history: history({ action: { kind: "branch", outlet: "chat", subtree: leaf(["a", "b"]) } }),
+  },
+  // a branch URL off the current path takes its anchor as the primary path
+  {
+    name: "open off path 1: products detail from /plain(chat:chat/7)?old=1#old",
+    history: history({
+      primary: ["plain"],
+      named: [{ at: 0, outlet: "chat", subtree: leaf(["chat", "7"]) }],
+      query: [["old", "1"]],
+      fragment: "old",
+      action: {
+        kind: "branch",
+        tail: ["products"],
+        outlet: "detail",
+        subtree: leaf(["item", "3"]),
+      },
+    }),
+  },
+  {
+    name: "open off path 2: team 5 detail",
+    history: history({
+      ...teams,
+      query: [],
+      fragment: null,
+      action: {
+        kind: "branch",
+        keep: 1,
+        tail: ["5"],
+        outlet: "detail",
+        subtree: leaf(["item", "1"]),
+      },
+    }),
+  },
+  // close removes the outlet its anchor pattern matches, whatever it shows
+  {
+    name: "close 1: chat",
+    history: history({ ...start, action: { kind: "close", outlet: "chat" } }),
+  },
+  {
+    name: "close 2: detail at products",
+    history: history({ ...start, action: { kind: "close", keep: 1, outlet: "detail" } }),
+  },
+  {
+    name: "close 3: detail at teams/$teamId",
+    history: history({
+      primary: ["teams", "4"],
+      named: [{ at: 2, outlet: "detail", subtree: leaf(["item", "3"]) }],
+      query: [["q", "1"]],
+      fragment: "f",
+      action: { kind: "close", keep: 2, outlet: "detail", scalars: [false, true] },
+    }),
+  },
+  {
+    name: "close 4: chat showing unknown/path",
+    history: history({
+      primary: ["plain"],
+      named: [{ at: 0, outlet: "chat", subtree: leaf(["unknown", "path"]) }],
+      query: [["q", "1"]],
+      fragment: "f",
+      action: { kind: "close", outlet: "chat" },
+    }),
+  },
+  {
+    name: "close 5: chat showing chat/7/settings",
+    history: history({
+      primary: ["products", "list"],
+      named: [{ at: 0, outlet: "chat", subtree: leaf(["chat", "7", "settings"]) }],
+      query: [["page", "4"]],
+      fragment: "keep",
+      action: { kind: "close", outlet: "chat" },
+    }),
+  },
+  // a close with nothing to close returns a tree equal to the base (each called twice)
+  {
+    name: "unchanged close 1: no chat open",
+    history: history({
+      primary: ["products", "list"],
+      query: [["page", "4"]],
+      fragment: "keep",
+      action: { kind: "close", outlet: "chat" },
+      calls: 2,
+    }),
+  },
+  {
+    name: "unchanged close 2: detail at teams/$id off the path",
+    history: history({
+      primary: ["products", "list"],
+      named: start.named,
+      action: { kind: "close", tail: ["teams", "1"], outlet: "detail", scalars: [false, true] },
+      calls: 2,
+    }),
+  },
+  {
+    name: "unchanged close 3: detail at products from /(chat:chat/7)",
+    history: history({
+      named: [{ at: 0, outlet: "chat", subtree: leaf(["chat", "7"]) }],
+      action: { kind: "close", tail: ["products"], outlet: "detail" },
+      calls: 2,
+    }),
+  },
+  {
+    name: "unchanged close 4: detail at plain",
+    history: history({
+      ...productsDetail,
+      action: { kind: "close", tail: ["plain"], outlet: "detail" },
+      calls: 2,
+    }),
+  },
+  {
+    name: "unchanged close 5: chat at products",
+    history: history({
+      ...productsDetail,
+      action: { kind: "close", keep: 1, outlet: "chat" },
+      calls: 2,
+    }),
+  },
+  // matrix params stay with the segments they were written on
+  {
+    name: "matrix 1: detail item/4 opens beside view=grid",
+    history: history({
+      ...matrix,
+      action: { kind: "branch", keep: 1, outlet: "detail", subtree: leaf(["item", "4"]) },
+    }),
+  },
+  {
+    name: "matrix 2: detail closes beside view=grid",
+    history: history({ ...matrix, action: { kind: "close", keep: 1, outlet: "detail" } }),
+  },
+  {
+    name: "matrix 3: /products/list keeps tab=specs",
+    history: history({ ...matrix, action: { keep: 2 } }),
+  },
+  {
+    name: "matrix 4: /products;view=list/list",
+    history: history({ ...productsDetail, action: { keep: 2, matrix: [[0, "view", "list"]] } }),
+  },
+  // hand-written named groups follow the same rules and keep their subtrees
+  {
+    name: "native 1: /account/settings keeps aside help/(x:y), called twice",
+    history: history({ ...nested, action: { keep: 1, tail: ["settings"] }, calls: 2 }),
+  },
+  {
+    name: "native 2: aside closes",
+    history: history({ ...nested, action: { kind: "close", keep: 1, outlet: "aside" } }),
+  },
+];
+
+// ---------------------------------------------------------------- wiring
+
+/** The generated source every composition law runs, requiring `required` by construction. */
+export function histories(required: readonly State[]) {
+  return {
+    arbitrary: historyArbitrary,
+    runs: 100,
+    fixedSeeds: [1],
+    states: required,
+    measured: allStates.filter((state) => !required.includes(state)),
+    fixed,
+    constructed: constructed.map(({ name, enters, build }) => ({
+      name,
+      enters: enters.filter((state) => required.includes(state)),
+      build,
+    })),
+  };
+}
+
+export function reached(plan: Plan): State[] {
+  return reachOf(plan);
+}

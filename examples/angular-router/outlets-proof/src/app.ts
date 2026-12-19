@@ -26,6 +26,8 @@ import { destination as filesRest } from "./routes/files/$rest[]/destination.gen
 import { destination as plain } from "./routes/plain/destination.generated.js";
 import { destination as teamList } from "./routes/teams/$teamId/list/destination.generated.js";
 import { destination as teamItem } from "./routes/teams/$teamId/item/$id/destination.generated.js";
+import { destination as teamNotes } from "./routes/teams/$teamId/notes/$id/destination.generated.js";
+import { destination as notice } from "./routes/notice/$id/destination.generated.js";
 import { destination as profile } from "./routes/account/+layout/profile/destination.generated.js";
 import { destination as literal } from "./routes/literal/destination.generated.js";
 import { destination as missing } from "./routes/$segments[]/destination.generated.js";
@@ -57,6 +59,7 @@ const named = { home, products, overview, list, plain, teamList, profile, litera
       <div class="panes">
         <section id="primary"><router-outlet /></section>
         <aside id="chat-outlet"><router-outlet name="chat" /></aside>
+        <aside id="detail-outlet"><router-outlet name="detail" /></aside>
       </div>
     </main>
   `,
@@ -82,7 +85,16 @@ export default class App {
       const loads: string[] = [];
 
       proof["proofApp"] = this;
-      proof["proofDestinations"] = { ...named, item, chat, chatRest, filesRest, teamItem };
+      proof["proofDestinations"] = {
+        ...named,
+        item,
+        chat,
+        chatRest,
+        filesRest,
+        teamItem,
+        teamNotes,
+        notice,
+      };
       proof["proofLoads"] = loads;
       // Which records' children tables the browser loaded, in order.
       this.router.events.subscribe((event) => {
