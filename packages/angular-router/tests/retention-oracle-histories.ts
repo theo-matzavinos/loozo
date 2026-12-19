@@ -42,7 +42,8 @@
  * returns the composed tree without navigating; a navigation sends that tree once with exactly
  * the caller's behavior options and returns Angular's own promise; an invalid caller throws
  * before the current URL is read (a link given behavior options with a message that names
- * exactly those, in any order and wording), a thenable parse throws a TypeError after it, and a
+ * exactly those in any order inside the current sentence), a thenable parse throws a
+ * TypeError after it, and a
  * copy's stringifier failure reaches the caller as createUrl's would, with nothing sent (SPEC §6
  * and §4). A broken selection loses a workspace or leaks one into an unrelated page; a broken
  * merge writes a URL Angular reorders or decodes differently; a broken result loses a
@@ -82,9 +83,9 @@ import {
 } from "./retention-oracle.js";
 
 export const authority =
-  'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: a link refused for its behavior options names exactly the rejected option keys, in any wording and order.';
+  'SPEC §6 "Retained search keys"; SPEC §4 "Codecs"; SPEC §5 "Serialization"; _core/src/url.ts#withSearch. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three retention laws; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a search record or fragment given undefined is omitted where the destination declares it, and an own undefined entry still clears its key; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-19: the link refusal test uses the current sentence and checks exactly the rejected option keys in any order.';
 export const limits =
-  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The option histories draw enumerable own string keys. They leave symbol keys and hidden properties untested. The diagnostic check draws identifier keys, excluding conjunctions. It reads whole names in lists and clauses that explicitly reject options. Dotted and hyphenated names stay together. An initial URL field followed by a colon and space is a label. It recognizes the eight Angular options, the URL fields, the supplied keys and other camelCase names such as replaceURL. Without a marked list or recognized refusal it looks for clauses containing supplied keys. It treats a bare to in prose as a preposition. Other phrasings can be ambiguous, especially when advice uses an option name as an ordinary word.";
+  "Composition beyond a URL with no open outlet, a branch's tree beyond its query and fragment, redirects, remembered keys, storage, hydration and Angular's state timing are other oracles' and suites'. Which of two failures in one call comes first, a thenable after an invalid value of the same key, and a thenable for a key nothing needs to parse aren't drawn. Internal validation reads and a getter on an array entry aren't judged. The option histories draw enumerable own string keys. They leave symbol keys and hidden properties untested. The diagnostic fixture uses identifier keys and a comma and space between names. Update the fixture when link’s message changes.";
 
 export const keysOfOrders = [
   { name: "workspace", wrap: "scalar", kind: "text" },

@@ -813,27 +813,12 @@ export const optionNames: Readonly<Record<OptionKind, readonly string[]>> = {
   ],
 };
 
-/** The option names and the URL fields that can be confused with them. */
-const nameable: readonly string[] = [
-  ...singleOptions,
-  "replaceURL",
-  "__proto__",
-  "to",
-  "params",
-  "search",
-  "fragment",
-  "close",
-];
-
 export type Expected =
   | {
       readonly throws: "TypeError" | "URIError" | "thrown";
       /** Whether the current URL was read before the failure. */
       readonly afterRead: boolean;
-      /**
-       * For a link refused for its behavior options: the names its message must name, sorted,
-       * in any order and wording.
-       */
+      /** The rejected option names in sorted order. */
       readonly rejected?: readonly string[];
     }
   | {
@@ -1236,74 +1221,22 @@ function optionsOf(kind: Call["options"]): Record<string, unknown> {
   }
 }
 
-/**
- * A clause made up of keys is a list. A rejection can also name keys in prose,
- * even separately from the list. Keep ordinary words in other advice out of it.
- * In an unlabelled message the supplied keys locate the list.
- */
-function namedIn(error: unknown, options: Record<string, unknown>): string[] | null {
-  if (!(error instanceof Error) || typeof error.message !== "string") {
+/** Keep this fixture in sync with link's diagnostic. The keys can appear in any order. */
+function rejectedNames(error: unknown): string[] | null {
+  if (!(error instanceof TypeError) || typeof error.message !== "string") {
     return null;
   }
 
-  const found = new Set<string>();
-  const unlabelled = new Set<string>();
-  // Keep qualified and hyphenated names together. A final period is punctuation.
-  // A leading field label describes the subject, not a rejection.
-  const text = error.message.replace(/^\s*(?:to|params|search|fragment|close):\s+/u, "");
-  const parts = text.split(/[()[\]{}:;!?\n]|\.(?![$\p{ID_Continue}])/u);
-
-  for (const part of parts) {
-    const words = part.match(/[$\p{ID_Continue}]+(?:[.-][$\p{ID_Continue}]+)*/gu) ?? [];
-    const names: string[] = [];
-    let onlyKeys = true;
-
-    const refusal =
-      /\b(?:reject(?:ed|s)?|refuse[ds]?|invalid|unsupported|forbidden|not allowed)\b/iu.test(part);
-    // A list can be followed by another clause, as in "replaceUrl and search stays here".
-    let beforeConjunction = 0;
-    for (const word of words) {
-      if (word === "and" || word === "or" || word === "also") {
-        beforeConjunction = names.length;
-        continue;
-      }
-
-      const optionSpelling = /^[a-z].*[A-Z]/u.test(word);
-      if (Object.hasOwn(options, word) || optionSpelling || nameable.includes(word)) {
-        names.push(word);
-      } else if (onlyKeys && beforeConjunction > 0 && !refusal && !names.includes("to")) {
-        names.length = beforeConjunction;
-        break;
-      } else {
-        onlyKeys = false;
-      }
-    }
-
-    let target = found;
-    if (!onlyKeys && !refusal) {
-      if (!names.some((name) => Object.hasOwn(options, name))) {
-        continue;
-      }
-
-      target = unlabelled;
-    }
-
-    const hasPreposition = !onlyKeys && /\sto\s+[$\p{ID_Continue}]/u.test(part);
-    for (const name of names) {
-      if (name === "to" && hasPreposition) {
-        continue;
-      }
-      target.add(name);
-    }
+  const match =
+    /^link takes no navigation behavior options \(([^()]+)\); set them on RouterLink$/u.exec(
+      error.message,
+    );
+  if (!match) {
+    return null;
   }
 
-  // Advice cannot supply a missing name when the message gives an empty list.
-  const emptyList = /\(\s*\)|\[\s*\]|\{\s*\}/u.test(error.message);
-  if (found.size > 0 || emptyList) {
-    return [...found].sort();
-  }
-
-  return [...unlabelled].sort();
+  const names = new Set(match[1].split(", "));
+  return [...names].sort();
 }
 
 /** The record a call passes, and what a check needs to judge it. */
@@ -1503,7 +1436,7 @@ export function driver(
     } catch (error) {
       outcome = { error: classify(error) };
       if (call.misuse === "link with a behavior option") {
-        named = namedIn(error, argument.options);
+        named = rejectedNames(error);
       }
     }
 
