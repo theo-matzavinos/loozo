@@ -61,9 +61,10 @@
  * the order keys are parsed in isn't promised. Whether a thenable's rejection is handled is seen
  * only through Vitest's unhandled-rejection report, not by a law. Records have at most three local
  * segments and a catchall, three own search keys and one inherited one, three authored callbacks.
- * A wrong record is drawn as another declaration's facts or none on the candidate's own config; an
- * identity at the root of the snapshot never happens under Angular, which always roots it at its
- * own root route, so it isn't drawn.
+ * A wrong record is drawn as another declaration's facts or none on the candidate's own config.
+ * Matching guards run only on snapshots Angular delivers, which start with its own root route, so
+ * no generated record at index 0 is drawn here (hydration's seed chain, which has one, is the
+ * records oracle's).
  */
 import "@angular/compiler";
 import { InjectionToken, Injector, runInInjectionContext } from "@angular/core";
@@ -87,6 +88,7 @@ import {
   angularDevMode,
   at,
   behaviourOf,
+  contributionView,
   errorClass,
   fieldsOf,
   groupOwns,
@@ -1181,13 +1183,11 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
 
   let inputs = 0;
   let members = 0;
-  const input = subject.fixture((chain: readonly Record<string, unknown>[]) => {
+  const input = subject.fixture((chain: unknown) => {
     inputs += 1;
     log.push({
       e: "input",
-      chain: chain.flatMap((entry) =>
-        Object.entries(entry).map(([step, value]) => `${step}:${labels.of(value)}`),
-      ),
+      chain: contributionView(chain, labels),
       injected: injectedLabel(labels, token),
     });
 
@@ -1633,7 +1633,7 @@ oracleProperty({
     authority:
       'SPEC §8 "Guard adaptation" (signatures, results unchanged, synchronous call in Angular\'s injection context) and "Matching" (generated guard, onInvalidParams, shared parse per candidate, sibling pathless groups, and checking the exact record before parsing or callback invocation); §7 "Input ownership and errors", "Sharing" and the wiring identity error; §11 onlyAtEnd; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the native records design and the approved search-reading rules.',
     limits:
-      "Angular's scheduling and winner selection are the application proofs'. Activation callbacks, resolver keys and titles are the records oracle's. A thenable search value is the only search value parsed in its snapshot (key order isn't promised). A thenable's handled rejection is seen only through Vitest's unhandled-rejection report. At most three local segments plus a catchall, three own search keys and one inherited, three authored callbacks, three rounds. A local scalar always gets at most one raw value from Angular's segments, so the `repeated` input error cannot arise here. A wrong record is drawn as another declaration's facts or none on the candidate's own config; an identity at the snapshot's root never happens under Angular, so it isn't drawn.",
+      "Angular's scheduling and winner selection are the application proofs'. Activation callbacks, resolver keys and titles are the records oracle's. A thenable search value is the only search value parsed in its snapshot (key order isn't promised). A thenable's handled rejection is seen only through Vitest's unhandled-rejection report. At most three local segments plus a catchall, three own search keys and one inherited, three authored callbacks, three rounds. A local scalar always gets at most one raw value from Angular's segments, so the `repeated` input error cannot arise here. A wrong record is drawn as another declaration's facts or none on the candidate's own config. Matching guards run only on snapshots Angular delivers, which start with its own root route, so no generated record at index 0 is drawn here; hydration's seed chain is the records oracle's.",
   },
   owns: [
     "_generated/src/callbacks.ts#callbacks",

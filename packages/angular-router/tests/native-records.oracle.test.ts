@@ -35,16 +35,22 @@
  * selected `..` target, declared extension (runtime and contribution chain), authored resolver
  * keys, local and hoisted paths and forwarded native options agree exactly with the declaration
  * and generation's choices, by reference; missing, inherited and lookalike metadata contributes
- * nothing. Added native entries never become authored keys. A page handle reads the owner's
- * own results under authored keys, including an explicit undefined, even after the map changes. Each
+ * nothing. Added native entries never become authored keys. A page handle reads each owner's
+ * committed results under its own authored keys. The nearest result wins, even when it is
+ * undefined. A missing result leaves the previous owner's value visible. Each
  * authored activation callback gets its own adapter, which calls it once with the activation
  * inputs and Angular's arguments and returns its result unchanged. A primary record with
  * remembered search keys also gets a private symbol entry. Primary resolvers and dynamic titles
  * run the restore gate first, even when only a descendant remembers a key. A static title is
- * forwarded as authored. An adapter that reads inputs from a snapshot of another record, or whose
- * generated parent is missing, throws the wiring error naming that record (or the parent) before
- * any callback. (SPEC §8 "Guard adaptation", "Authored data" and "Check the exact record before
- * parsing/callback invocation", §7's wiring errors, §11 "Generated product" and the native record contract; ADR
+ * forwarded as authored. An adapter that reads inputs from a snapshot of another record throws the
+ * wiring error naming its own destination before any callback; one whose generated parent is
+ * missing throws the ancestor error naming the parent. A page handle whose ActivatedRoute a reuse
+ * strategy hands another record's snapshot throws the wiring error from data and title alike, and
+ * reads its own values again once its snapshot is back. Hydration's seed chain, which starts with
+ * the generated parent's record and no Angular root, gives both owners' params and the merged data.
+ * A copy no extension's factory made is refused with §2's exact message. (SPEC §8 "Guard
+ * adaptation", "Authored data" and "Check the exact record before parsing/callback invocation",
+ * §7's wiring errors and "Handle values", §2 "Record stamp", §11 "Generated product" and the native record contract; ADR
  * 0001; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule A of the
  * native records design and the resolver-name decision.)
  *
@@ -64,9 +70,13 @@
  * authored callback, and with a controlled store and router whose gate already decided the
  * navigation (a redirect, or a pass): that premise is the real restore's, which ADR 0001's
  * navigation proof supplies. Key order within a stamp is not judged: stamps are compared as sets.
- * Chains have at most three destinations of two segments, five resolver keys. A wrong snapshot is
- * drawn as another declaration's facts, no facts, or a native record in place of the generated
- * parent; an identity at the snapshot's root never happens under Angular, so it isn't drawn.
+ * Chains have at most three destinations of two segments, up to five resolver keys per owner. A
+ * page's chain has one generated parent at most, with an optional native wrapper. A wrong snapshot
+ * is drawn as another declaration's facts, no facts, or a native record in place of the generated
+ * parent. A generated record at index 0 is drawn only as hydration's seed chain: snapshots Angular
+ * delivers to adapters start with its own root route. How hydration builds and times its seed is
+ * the hydration proofs'; only the chain's shape is drawn here. Only the extension stamp's refusal
+ * has a promised message; the other refusals are judged by class.
  */
 import "@angular/compiler";
 import { Location } from "@angular/common";
@@ -81,7 +91,7 @@ import {
 } from "@angular/router";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
-import { NEVER } from "rxjs";
+import { NEVER, Subject as Emitter } from "rxjs";
 import {
   createRouteFactory,
   defineDestination,
@@ -92,6 +102,7 @@ import {
   stringParam,
 } from "../_core/src/index.js";
 import { callbacks } from "../_generated/src/callbacks.js";
+import { seededView } from "../_generated/src/handle.js";
 import { injectGeneratedRoute, nativeOptions } from "../_generated/src/index.js";
 import { SEARCH_STORE } from "../_generated/src/search-store.js";
 import { effectivePath, nativePath } from "../_generated/src/native-path.js";
@@ -106,11 +117,13 @@ import {
   Labels,
   angularDevMode,
   at,
+  contributionView,
   errorClass,
   fieldsOf,
   injectedLabel,
   isRecord,
   judged,
+  messageOf,
   restoreAngularDevMode,
   staticWords,
   type Observe,
@@ -159,15 +172,13 @@ function makeFactory(
   subject: Subject,
 ): unknown {
   let members = 0;
-  const input = subject.fixture((chain: readonly Record<string, unknown>[]) => {
+  const input = subject.fixture((chain: unknown) => {
     members += 1;
 
     const member = { member: members };
 
     labels.name(member, `member#${members}`);
-    log.push(
-      `input ${chain.flatMap((entry) => Object.entries(entry).map(([step, value]) => `${step}:${labels.of(value)}`)).join(",")} ${injectedLabel(labels, round)}`,
-    );
+    log.push(`input ${contributionView(chain, labels).join(",")} ${injectedLabel(labels, round)}`);
 
     return { member };
   });
@@ -208,6 +219,12 @@ const refusals = [
   "route over an extension",
   "callbacks without a copy",
 ] as const;
+// The refusals that ask `extension` to stamp a copy no extension's factory made.
+const extensionRefusals: readonly string[] = [
+  "ordinary copy",
+  "copy below an extension",
+  "route over an extension",
+];
 const factsDraw = fc.record({
   levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
   up: fc.constantFrom(...ups),
@@ -380,11 +397,20 @@ function factsModel(plan: FactsPlan): FactsExpected {
     paths.push([text, effective.join("/")]);
   }
 
+  // §2 "Record stamp" spells the refusal of a copy no extension's factory made, ordinary or
+  // forwarded below one; the other refusals promise only their class.
+  const unstamped = "threw TypeError: Route extension stamp needs an extension route copy";
+
   return {
-    stamp: declared ? "accepted" : "threw TypeError",
+    stamp: declared ? "accepted" : unstamped,
     stages,
     paths,
-    refusal: plan.refusal === "none" ? "none" : "threw TypeError",
+    refusal:
+      plan.refusal === "none"
+        ? "none"
+        : extensionRefusals.includes(plan.refusal)
+          ? unstamped
+          : "threw TypeError",
     states: factsStates(plan),
   };
 }
@@ -436,6 +462,11 @@ function factsStates(plan: FactsPlan): readonly string[] {
   }
 
   return [...states];
+}
+
+/** A thrown value as its class and message. */
+function described(thrown: unknown): string {
+  return `threw ${errorClass(thrown)}: ${messageOf(thrown)}`;
 }
 
 async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): Promise<void> {
@@ -527,7 +558,7 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
     stamp = stamped.value;
     observe("stamp", "accepted");
   } else {
-    observe("stamp", `threw ${errorClass(stamped.threw)}`);
+    observe("stamp", described(stamped.threw));
   }
 
   const up =
@@ -558,13 +589,7 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
           : {
               runtime: labels.of(slot.runtime),
               chain: labels.of(slot.chain),
-              entries: Array.isArray(slot.chain)
-                ? slot.chain.flatMap((entry) =>
-                    Object.entries(fieldsOf(entry)).map(
-                      ([step, value]) => `${step}:${labels.of(value)}`,
-                    ),
-                  )
-                : [`not a list: ${labels.of(slot.chain)}`],
+              entries: contributionView(slot.chain, labels),
               frozen: Object.isFrozen(slot),
             },
     };
@@ -643,7 +668,15 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
   } else {
     const refused = subject.attempt(refuse);
 
-    observe("refusal", "threw" in refused ? `threw ${errorClass(refused.threw)}` : "accepted");
+    // Only `extension`'s refusal has a promised message (§2); the others are judged by class.
+    observe(
+      "refusal",
+      "threw" in refused
+        ? extensionRefusals.includes(plan.refusal)
+          ? described(refused.threw)
+          : `threw ${errorClass(refused.threw)}`
+        : "accepted",
+    );
   }
 }
 
@@ -670,11 +703,11 @@ oracleProperty({
   id: "native record facts and paths",
   law: {
     statement:
-      "For every generated record and its shallow copies, the record facts name the declaration's destination and generation's `..` target (no up when there is none), frozen, the same object through any number of spreads; the extension stamp names the factory's runtime and the copy's own contribution chain, and only an extension factory's copy can be stamped; a prototype, a copy of string keys alone, a lookalike nested in another value, or a record realigned over an inherited one contributes nothing of the original. The local path spells the destination's local segments and the hoisted path its effective segments, in this build's text. Cloned, non-genuine or ordinary-route inputs are refused with a TypeError, and so is a route that isn't a route copy given to callbacks.",
+      "For every generated record and its shallow copies, the record facts name the declaration's destination and generation's `..` target (no up when there is none), frozen, the same object through any number of spreads; the extension stamp names the factory's runtime and the copy's own contribution chain, and only an extension factory's copy can be stamped; a prototype, a copy of string keys alone, a lookalike nested in another value, or a record realigned over an inherited one contributes nothing of the original. The local path spells the destination's local segments and the hoisted path its effective segments, in this build's text. Cloned, non-genuine or ordinary-route inputs are refused with a TypeError, and so is a route that isn't a route copy given to callbacks; a copy no extension's factory made, ordinary or forwarded below one, is refused with the TypeError \"Route extension stamp needs an extension route copy\".",
     authority:
       'SPEC §11 "Generated product" and the native record contract, §2 "Record stamp", §6 destinations; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule A of the native records design ("Missing, inherited and lookalike metadata contributes nothing"; "No public symbol name or representation is promised").',
     limits:
-      "Which `..` target generation selects and which records it stamps are the generation checks'. At most three destinations of two segments and a catchall on the last; translated text covers static segments only.",
+      "Which `..` target generation selects and which records it stamps are the generation checks'. At most three destinations of two segments and a catchall on the last; translated text covers static segments only. Only the extension stamp's refusal has a promised message (§2); the other refusals are judged by class.",
   },
   owns: [
     "_generated/src/record.ts#record",
@@ -825,6 +858,12 @@ oracleProperty({
       history: { constructed: "inherited and nested records contribute nothing" },
       corrupt: (trace) =>
         replaceAt(trace, "stages", (stages: unknown[]) => stages.map(() => stages[0])),
+    },
+    {
+      name: "the extension stamp's refusal keeps its class but changes its message",
+      law,
+      history: { constructed: "refused: ordinary copy" },
+      corrupt: (trace) => replaceAt(trace, "refusal", () => "threw TypeError: Cannot stamp"),
     },
     {
       name: "a hoisted path without its ancestors",
@@ -1108,8 +1147,11 @@ const additions = [
   "unrelated symbol",
   "authored removed",
 ] as const;
+// Parent and local declarations choose their maps independently. The same key can be
+// committed by both owners, with distinct results, even across a native wrapper.
+const resolverNames = fc.uniqueArray(fc.constantFrom(...keyNames), { maxLength: 5 });
 const slotsDraw = fc.record({
-  keys: fc.option(fc.uniqueArray(fc.constantFrom(...keyNames), { maxLength: 5 }), { nil: null }),
+  keys: fc.option(resolverNames, { nil: null }),
   title: fc.constantFrom("none", "static", "dynamic"),
   guards: fc.uniqueArray(fc.constantFrom("canActivate", "canActivateChild", "canMatch"), {
     maxLength: 3,
@@ -1131,6 +1173,7 @@ const slotsDraw = fc.record({
   param: fc.constantFrom("none", "with static", "only"),
   // The restore gate's decision for this navigation, when storage is installed.
   storage: fc.constantFrom("none", "redirect", "pass"),
+  parentKeys: resolverNames,
 });
 type SlotsHistory = typeof slotsDraw extends fc.Arbitrary<infer H> ? H : never;
 
@@ -1150,11 +1193,34 @@ interface MismatchView extends CallView {
   readonly message: string | null;
 }
 
+/** A page handle's data and title, or what reading each threw. */
+interface HandleRead {
+  readonly data: readonly string[] | string;
+  readonly title: string;
+}
+
+/** One page handle on a reused ActivatedRoute: its own snapshot, another record's, its own again. */
+interface ReuseView {
+  readonly before: HandleRead;
+  readonly swapped: HandleRead;
+  readonly restored: HandleRead;
+}
+
+/** What hydration's seed view reads from a chain of generated records alone, or what it threw. */
+type SeedView =
+  | {
+      readonly params: readonly (readonly [string, unknown])[] | string;
+      readonly data: readonly string[] | string;
+    }
+  | { readonly threw: string };
+
 interface SlotsExpected {
   readonly slots: readonly (readonly [string, number | string])[];
   readonly map: readonly string[] | "absent";
   readonly stamps: readonly StampView[];
   readonly data: readonly string[];
+  readonly reuse: ReuseView;
+  readonly seeded: SeedView | "no parent";
   readonly title: string;
   readonly calls: Readonly<Record<string, CallView>>;
   readonly mismatched: Readonly<Record<string, Readonly<Record<string, MismatchView>>>>;
@@ -1213,16 +1279,18 @@ function slotsModel(plan: SlotsHistory): SlotsExpected {
   // Only an authored key with its own result contributes to a handle (§8). The stamp
   // is unchanged in all three cases. A missing result and an own undefined differ.
   const removed = plan.added.includes("authored removed") ? plan.keys?.[0] : undefined;
+  // Ask for the closest committed result of each declared name, without walking snapshots.
+  const parents = plan.ancestry === "top" ? [] : plan.parentKeys;
   const data: string[] = [];
 
-  for (const key of plan.keys ?? []) {
-    if (key === removed && plan.removedResult === "missing") {
-      continue;
+  for (const key of new Set([...parents, ...(plan.keys ?? [])])) {
+    if (plan.keys?.includes(key) && !(key === removed && plan.removedResult === "missing")) {
+      const value =
+        key === removed && plan.removedResult === "undefined" ? "undefined" : `key ${key}`;
+      data.push(`key ${key} = ${value}`);
+    } else if (parents.includes(key)) {
+      data.push(`key ${key} = parent ${key}`);
     }
-
-    const value =
-      key === removed && plan.removedResult === "undefined" ? "undefined" : `key ${key}`;
-    data.push(`key ${key} = ${value}`);
   }
 
   // Invocations: authored callbacks run unless the restore gate decides first: without storage
@@ -1316,11 +1384,31 @@ function slotsModel(plan: SlotsHistory): SlotsExpected {
     mismatched[variant] = views;
   }
 
+  // §7 "Handle values": a page handle reads its own record's snapshot, the nearest declared title
+  // included, and throws the wiring error naming its own destination while a reuse strategy has
+  // handed that ActivatedRoute another record's snapshot; restored, it reads the same again.
+  const page: HandleRead = {
+    data: data.sort(),
+    title: plan.title === "none" ? "undefined" : "own title",
+  };
+  const refusal = "threw Error: Generated route wiring identity mismatch: <destination>";
+  // Hydration's seed chain holds the generated records alone, the parent first, at index 0. Its
+  // view reads both owners' params and the same merged data.
+  const seeded: SeedView | "no parent" =
+    plan.ancestry === "top"
+      ? "no parent"
+      : {
+          params: [...(plan.param !== "none" ? [["id", "i1"] as const] : []), ["s", "s1"]],
+          data: page.data,
+        };
+
   return {
     slots,
     map,
     stamps,
-    data: data.sort(),
+    data: page.data as string[],
+    reuse: { before: page, swapped: { data: refusal, title: refusal }, restored: page },
+    seeded,
     mismatched,
     title: plan.title === "none" ? "absent" : plan.title === "static" ? "authored" : "adapter",
     calls,
@@ -1349,6 +1437,24 @@ function slotsStates(plan: SlotsHistory): readonly string[] {
     `ancestry ${plan.ancestry}`,
   ]);
   const keys = plan.keys ?? [];
+
+  if (plan.ancestry !== "top") {
+    states.add("seeded parent at index 0");
+  }
+
+  if (plan.ancestry !== "top") {
+    const removed = plan.added.includes("authored removed") ? keys[0] : undefined;
+
+    for (const key of plan.parentKeys) {
+      if (!keys.includes(key)) {
+        states.add("parent-only result");
+      } else if (key === removed && plan.removedResult !== "value") {
+        states.add(`shared key, local ${plan.removedResult}`);
+      } else {
+        states.add("nearer result wins");
+      }
+    }
+  }
 
   if (plan.param !== "none") {
     states.add(plan.param === "only" ? "param-only path" : "local param");
@@ -1518,9 +1624,23 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
     return value;
   };
   const make = plan.extension ? factory : defineRoute;
-  const parentCopy = parentDestination
-    ? subject.call(() => looseRouteOf(make, parentDestination))
-    : undefined;
+  let parentCopy: Stage | undefined;
+
+  if (parentDestination) {
+    const parent = subject.call(() => looseRouteOf(make, parentDestination));
+    parentCopy = parent;
+
+    if (plan.parentKeys.length) {
+      const resolvers: Record<PropertyKey, unknown> = {};
+
+      for (const key of plan.parentKeys) {
+        resolvers[keyOf[key]] = () => token(`parent ${key}`);
+      }
+
+      parentCopy = subject.call(() => parent.resolve!(resolvers));
+    }
+  }
+
   let stage = subject.call(() => looseRouteOf(make, destination, parentCopy));
 
   for (const guard of plan.guards) {
@@ -1667,10 +1787,25 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
   const root = node(null, []);
   const path: Record<string, unknown>[] = [root];
 
-  if (parentDestination) {
-    const parentRecord = subject.call(() => record(parentDestination as never));
+  if (parentDestination && parentCopy) {
+    // Stamp the actual parent callbacks before adding an unrelated native entry. The
+    // parent's committed data lives on that snapshot alone, separate from the leaf.
+    const parentRecord: Config = {
+      path: "shop/:s",
+      ...subject.call(() => record(parentDestination as never)),
+      ...subject.call(() => callbacks(parentCopy as never)),
+    };
+    const parentNode = node(parentRecord, ["shop", "s1"]);
+    const results: Config = { unrelated: token("parent native") };
+    const native = (parentRecord.resolve ??= {}) as Config;
 
-    path.push(node({ path: "shop/:s", ...parentRecord }, ["shop", "s1"]));
+    native.unrelated = () => "unrelated";
+    for (const key of plan.parentKeys) {
+      results[keyOf[key]] = token(`parent ${key}`);
+    }
+
+    parentNode.data = results;
+    path.push(parentNode);
   }
 
   if (plan.ancestry === "native between") {
@@ -1822,6 +1957,15 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
   }
 
   snapshot.data = committed;
+  snapshot.title = token("own title");
+
+  // What a page reads as data: each own key and its value's label, or the wrong value itself.
+  const dataView = (data: unknown): string[] =>
+    isRecord(data)
+      ? Reflect.ownKeys(data)
+          .map((key) => `${keyLabel(key)} = ${labels.of(data[key])}`)
+          .sort()
+      : [`not a record: ${labels.of(data)}`];
   const activated = {
     snapshot,
     queryParams: NEVER,
@@ -1844,14 +1988,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
       runInInjectionContext(page, () => injectGeneratedRoute(stage as never)).data(),
     );
 
-    observe(
-      "data",
-      isRecord(data)
-        ? Reflect.ownKeys(data)
-            .map((key) => `${keyLabel(key)} = ${labels.of(data[key])}`)
-            .sort()
-        : [`not a record: ${labels.of(data)}`],
-    );
+    observe("data", dataView(data));
   } finally {
     page.destroy();
   }
@@ -1888,6 +2025,118 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
       .replaceAll(`${id}-unrelated`, "<unrelated>")
       .replaceAll(`${id}-shop`, "<parent>")
       .replaceAll(id, "<destination>");
+  const failure = (thrown: unknown): string =>
+    `threw ${errorClass(thrown)}: ${thrown instanceof Error ? named(thrown.message) : labels.of(thrown)}`;
+  const read = (handle: unknown): HandleRead => {
+    const fields = fieldsOf(handle) as { data?: () => unknown; title?: () => unknown };
+    const data = subject.attempt(() => fields.data!());
+    const title = subject.attempt(() => fields.title!());
+
+    return {
+      data: "threw" in data ? failure(data.threw) : dataView(data.value),
+      title: "threw" in title ? failure(title.threw) : labels.of(title.value),
+    };
+  };
+
+  // §7 "Handle values": a page handle follows its ActivatedRoute, and a reuse strategy can hand
+  // that same ActivatedRoute another generated record's snapshot. Angular replaces the snapshot,
+  // then emits; the handle is read on its own snapshot, on the other one, and on its own again.
+  const other = node({ ...config, ...unrelatedRecord }, ownUrl, outlet);
+  const otherData: Record<PropertyKey, unknown> = {};
+
+  for (const key of Reflect.ownKeys(committed)) {
+    otherData[key] = token("other result");
+  }
+
+  other.data = otherData;
+  other.title = token("other title");
+  other.pathFromRoot = [...path, other];
+
+  const emissions = new Emitter<void>();
+  const reused: Record<string, unknown> = {
+    snapshot,
+    queryParams: NEVER,
+    fragment: NEVER,
+    params: NEVER,
+    url: NEVER,
+    data: emissions,
+  };
+  const reusedPage = Injector.create({
+    providers: [
+      { provide: ActivatedRoute, useValue: reused },
+      { provide: Router, useValue: { events: NEVER } },
+      { provide: Location, useValue: {} },
+      { provide: PLATFORM_ID, useValue: "server" },
+    ],
+  });
+
+  try {
+    const handle: unknown = subject.call(() =>
+      runInInjectionContext(reusedPage, () => injectGeneratedRoute(stage as never)),
+    );
+    const before = read(handle);
+
+    reused.snapshot = other;
+    emissions.next();
+
+    const swapped = read(handle);
+
+    reused.snapshot = snapshot;
+    emissions.next();
+    observe("reuse", { before, swapped, restored: read(handle) });
+  } finally {
+    reusedPage.destroy();
+  }
+
+  // Hydration's seed chain: plain snapshots of the generated records alone, so the parent's record
+  // comes first, at index 0, with no Angular root above it. Its view parses and merges as a page.
+  let seeded: SeedView | "no parent" = "no parent";
+
+  if (parentDestination) {
+    const parentNode = path[1]!;
+    const seedParent: Record<string, unknown> = {
+      routeConfig: parentNode.routeConfig,
+      url: parentNode.url,
+      queryParamMap: query,
+      data: parentNode.data,
+      title: undefined,
+    };
+    const seedLeaf: Record<string, unknown> = {
+      routeConfig: config,
+      url: snapshot.url,
+      queryParamMap: query,
+      data: snapshot.data,
+      title: snapshot.title,
+    };
+
+    seedParent.pathFromRoot = [seedParent];
+    seedLeaf.pathFromRoot = [seedParent, seedLeaf];
+
+    const view = subject.attempt(() => seededView(destination as never, seedLeaf as never));
+
+    if ("threw" in view) {
+      seeded = { threw: failure(view.threw) };
+    } else {
+      const fields = fieldsOf(view.value) as { params?: () => unknown; data?: () => unknown };
+      const params = subject.attempt(() => fields.params!());
+      const data = subject.attempt(() => fields.data!());
+
+      seeded = {
+        params:
+          "threw" in params
+            ? failure(params.threw)
+            : isRecord(params.value)
+              ? Object.keys(params.value)
+                  .sort()
+                  .map((key) => [key, (params.value as Record<string, unknown>)[key]] as const)
+              : `not a record: ${labels.of(params.value)}`,
+        data: "threw" in data ? failure(data.threw) : dataView(data.value),
+      };
+    }
+  }
+
+  observe("seeded", seeded);
+
   const passing = Injector.create({
     providers: [
       { provide: round, useValue: injected },
@@ -1944,6 +2193,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
 const slotsHistory = (h: SlotsHistory, overrides: Partial<SlotsHistory>): SlotsHistory => ({
   ...h,
   keys: ["name", "2", "constructor", "one", "one again"],
+  parentKeys: [],
   title: "dynamic",
   guards: ["canActivate"],
   counts: { canActivate: 1, canActivateChild: 1 },
@@ -1963,11 +2213,11 @@ oracleProperty({
   id: "resolver keys, activation slots and title",
   law: {
     statement:
-      "For every route copy, the record's resolver stamp lists exactly the authored resolver keys (numeric-looking and inherited-looking names and distinct symbols with one description included), frozen and the same list through spreads; an inherited record has none; entries Angular adds to or removes from the native map never change it or the authored keys from which a page handle reads the snapshot's own results, including undefined. The native map holds one adapter per authored key. A primary record with remembered keys also gets one private symbol entry for restore. No other record gets that entry. The activation arrays preserve length and order. Each authored activation callback is called once by its own adapter with the activation inputs and Angular's arguments, in Angular's injection context, and its result comes back unchanged; the activation inputs hold the record's and its ancestors' path params and its effective search, skipping native records between; canActivateChild finds its declaring ancestor, however deep, or throws; the private entry, primary resolvers and dynamic titles run the restore gate first, even when only a descendant remembers a key. When the gate redirects or throws for missing storage, no authored resolver or title runs; a named-outlet record is never gated; a static title is forwarded as authored. Every input-reading adapter given a snapshot of another record, or one without its generated parent, throws the wiring error naming that record or parent before its callback.",
+      "For every route copy, the record's resolver stamp lists exactly the authored resolver keys (numeric-looking and inherited-looking names and distinct symbols with one description included), frozen and the same list through spreads; an inherited record has none; entries Angular adds to or removes from the native map never change it or which authored results a page handle reads. For each key the nearest owner with its own committed result supplies the value, including undefined, across native wrappers. The native map holds one adapter per authored key. A primary record with remembered keys also gets one private symbol entry for restore. No other record gets that entry. The activation arrays preserve length and order. Each authored activation callback is called once by its own adapter with the activation inputs and Angular's arguments, in Angular's injection context, and its result comes back unchanged; the activation inputs hold the record's and its ancestors' path params and its effective search, skipping native records between; canActivateChild finds its declaring ancestor, however deep, or throws; the private entry, primary resolvers and dynamic titles run the restore gate first, even when only a descendant remembers a key. When the gate redirects or throws for missing storage, no authored resolver or title runs; a named-outlet record is never gated; a static title is forwarded as authored. Every input-reading adapter given a snapshot of another record throws the wiring error naming its own destination before its callback, and one without its generated parent throws the ancestor error naming the parent. A page handle whose reused ActivatedRoute holds another record's snapshot throws the wiring error from data and from title, and reads its own values again once restored. Hydration's seed chain, its generated parent at index 0 with no Angular root, reads both owners' params and the merged data.",
     authority:
-      'SPEC §8 "Guard adaptation" and "Authored data" (handles read the authored keys; Angular\'s title entry is not data), §7 remembered search and provideSearchStorage, §7 wiring identity and ancestor errors, §8 checking the exact record before parsing or callback invocation, ADR 0001 (restore in the resolve phase); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule A and the resolver-name decision (the own key `__proto__` is refused upstream).',
+      'SPEC §8 "Guard adaptation" and "Authored data" (handles read the authored keys; Angular\'s title entry is not data), §7 remembered search and provideSearchStorage, §7 wiring identity and ancestor errors and "Handle values", §8 checking the exact record before parsing or callback invocation, ADR 0001 (restore in the resolve phase); decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule A and the resolver-name decision (the own key `__proto__` is refused upstream).',
     limits:
-      "How restoring decides is the lifecycle and navigation proofs'; here a controlled store and router supply a gate that already decided. Key order in a stamp is not judged. The matching slot's adapters are the matching-guard oracle's; here only its presence and length are. A wrong snapshot is drawn as another declaration's facts, none, or a native record in place of the generated parent; an identity at the snapshot's root never happens under Angular, so it isn't drawn. At most five authored resolver keys, three guards per activation slot, two ancestors and one primary descendant.",
+      "How restoring decides is the lifecycle and navigation proofs'; here a controlled store and router supply a gate that already decided. Key order in a stamp is not judged. The matching slot's adapters are the matching-guard oracle's; here only its presence and length are. A wrong snapshot is drawn as another declaration's facts, none, or a native record in place of the generated parent. A generated record at index 0 is drawn only as hydration's seed chain, since snapshots Angular delivers start with its own root route; hydration's seed protocol and timing are the hydration proofs'. The reused handle's notification is one emission after the snapshot is replaced, as Angular activates. At most five authored resolver keys per owner, one generated parent and an optional native wrapper, three guards per activation slot and one primary descendant.",
   },
   owns: [
     "_generated/src/callbacks.ts#callbacks",
@@ -2008,6 +2258,10 @@ oracleProperty({
       "spread copy",
       "adapters refuse another record's snapshot",
       "adapters refuse a missing generated parent",
+      "parent-only result",
+      "nearer result wins",
+      "shared key, local missing",
+      "shared key, local undefined",
       "ancestry top",
       "ancestry parent",
       "ancestry native between",
@@ -2016,6 +2270,7 @@ oracleProperty({
       "gated with storage none",
       "gated with storage redirect",
       "gated with storage pass",
+      "seeded parent at index 0",
     ],
     constructed: [
       {
@@ -2037,6 +2292,41 @@ oracleProperty({
         build: (h: SlotsHistory): SlotsHistory =>
           slotsHistory(h, { added: [...additions], copies: ["spread", "spread"] }),
       },
+      {
+        name: "a parent-only symbol and a nearer result across a native wrapper",
+        enters: ["parent-only result", "nearer result wins", "ancestry native between"],
+        build: (h: SlotsHistory): SlotsHistory =>
+          slotsHistory(h, {
+            ancestry: "native between",
+            parentKeys: ["one", "constructor", "name"],
+            keys: ["one again", "name"],
+            param: h.param,
+            extension: h.extension,
+          }),
+      },
+      {
+        name: "a page without local resolvers still reads its parent",
+        enters: ["parent-only result", "no resolve step"],
+        build: (h: SlotsHistory): SlotsHistory =>
+          slotsHistory(h, {
+            ancestry: "parent",
+            parentKeys: ["2", "one"],
+            keys: null,
+            param: h.param,
+          }),
+      },
+      ...(["missing", "undefined"] as const).map((removedResult) => ({
+        name: `a local ${removedResult} result beside the parent's result`,
+        enters: [`shared key, local ${removedResult}`],
+        build: (h: SlotsHistory): SlotsHistory =>
+          slotsHistory(h, {
+            ancestry: h.ancestry === "top" ? "parent" : h.ancestry,
+            parentKeys: ["constructor", "one"],
+            keys: ["constructor", "one"],
+            added: ["authored removed"],
+            removedResult,
+          }),
+      })),
       {
         name: "an inherited constructor is not a committed result",
         enters: ["removed result missing"],
@@ -2152,6 +2442,7 @@ oracleProperty({
           "ancestry parent",
           "extension inputs",
           "param-only path",
+          "seeded parent at index 0",
         ],
         build: (h: SlotsHistory): SlotsHistory =>
           slotsHistory(h, {
@@ -2239,6 +2530,20 @@ oracleProperty({
     differs("stamps", law, at(trace, "stamps"), expected.stamps, "a stamp lists other keys") ??
     differs("data", law, at(trace, "data"), expected.data, "a page read other resolver data") ??
     differs(
+      "reuse",
+      law,
+      at(trace, "reuse"),
+      expected.reuse,
+      "a page handle on a reused record read another record's snapshot, or didn't recover",
+    ) ??
+    differs(
+      "seeded",
+      law,
+      at(trace, "seeded"),
+      expected.seeded,
+      "a seed chain with its generated parent first read other params or data",
+    ) ??
+    differs(
       "calls",
       law,
       at(trace, "calls"),
@@ -2268,6 +2573,21 @@ oracleProperty({
     ) ??
     pass,
   calibrations: [
+    {
+      name: "the parent-only resolver result disappears",
+      law,
+      history: { constructed: "a page without local resolvers still reads its parent" },
+      corrupt: (trace) => replaceAt(trace, "data", (data: string[]) => data.slice(1)),
+    },
+    {
+      name: "a parent result replaces a nearer result",
+      law,
+      history: { constructed: "a parent-only symbol and a nearer result across a native wrapper" },
+      corrupt: (trace) =>
+        replaceAt(trace, "data", (data: string[]) =>
+          data.map((item) => (item === "key name = key name" ? "key name = parent name" : item)),
+        ),
+    },
     {
       name: "a page handle includes an unrelated result despite a correct stamp",
       law,
@@ -2354,6 +2674,22 @@ oracleProperty({
             },
           }),
         ),
+    },
+    {
+      name: "a page handle reads a reused record's other snapshot",
+      law,
+      history: { constructed: "a remembered primary below its parent, its gate decided to pass" },
+      corrupt: (trace) =>
+        replaceAt(trace, "reuse", (reuse: ReuseView) => ({ ...reuse, swapped: reuse.before })),
+    },
+    {
+      name: "a seed chain's generated parent at index 0 reads as missing",
+      law,
+      history: { constructed: "a remembered primary below its parent, its gate decided to pass" },
+      corrupt: (trace) =>
+        replaceAt(trace, "seeded", () => ({
+          threw: "threw Error: Generated route ancestor missing: <parent>",
+        })),
     },
     {
       name: "a static title replaced by an adapter",

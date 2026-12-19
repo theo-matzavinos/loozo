@@ -288,6 +288,29 @@ export function isRecord(value: unknown): value is Readonly<Record<PropertyKey, 
   return typeof value === "object" && value !== null;
 }
 
+/**
+ * Each contribution in these drivers has one step, extra. Observe each position, including
+ * holes and malformed records, so a wrong argument reaches the law even for an empty chain.
+ */
+export function contributionView(chain: unknown, labels: Labels): string[] {
+  if (!Array.isArray(chain)) {
+    return ["not a chain"];
+  }
+
+  return Array.from(chain, (entry: unknown) => {
+    if (
+      !isRecord(entry) ||
+      Array.isArray(entry) ||
+      Reflect.ownKeys(entry).length !== 1 ||
+      !Object.hasOwn(entry, "extra")
+    ) {
+      return "invalid contribution";
+    }
+
+    return `extra:${labels.of(entry.extra)}`;
+  });
+}
+
 /** How a driver records an observation. */
 export type Observe = (checkpoint: string, value: unknown) => void;
 
@@ -343,7 +366,9 @@ export function judged<Plan>(
     const faults: unknown[] = [];
     const scripted = new Set<unknown>();
 
-    // Throws the harness faults so far, with every missing prerequisite, as one crash.
+    // Throws the harness faults so far, with every missing prerequisite, as one crash. The
+    // message names each cause, so the runner's one-line summary says what went wrong; the
+    // causes themselves stay in `errors`.
     const ensureSound = (when: string): void => {
       const missing: unknown[] = [];
 
@@ -354,7 +379,12 @@ export function judged<Plan>(
       }
 
       if (faults.length > 0 || missing.length > 0) {
-        throw new AggregateError([...faults, ...missing], `Harness fault ${when}`);
+        const causes = [...faults, ...missing];
+
+        throw new AggregateError(
+          causes,
+          `Harness fault ${when}: ${causes.map(messageOf).join("; ")}`,
+        );
       }
     };
 
@@ -428,10 +458,25 @@ export function judged<Plan>(
   };
 }
 
-function messageOf(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
+/**
+ * A thrown value's message for a report: an Error's message, a primitive's text, or what kind of
+ * value it is. Formatting never throws, whatever was thrown (a null-prototype object, a throwing
+ * getter), so a report can't turn into another fault.
+ */
+export function messageOf(value: unknown): string {
+  try {
+    if (isError(value)) {
+      return String(value.message);
+    }
 
-  return String(error);
+    if (typeof value === "function") {
+      return "a thrown function";
+    }
+
+    return typeof value === "object" && value !== null
+      ? "a thrown non-Error object"
+      : String(value);
+  } catch {
+    return "a thrown value that can't be printed";
+  }
 }
