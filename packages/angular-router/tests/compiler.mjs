@@ -1383,76 +1383,81 @@ for (const file of new Set(calibrations.map((calibration) => calibration.file)))
   }
 }
 
-for (const calibration of calibrations) {
-  const path = join(types, calibration.file);
-  const original = readFileSync(path, "utf8");
-  const at = original.indexOf(calibration.find);
+// The platform jobs still check every consumer case and the built declarations above.
+if (process.env.ROUTER_COMPILER_SCOPE !== "consumers") {
+  for (const calibration of calibrations) {
+    const path = join(types, calibration.file);
+    const original = readFileSync(path, "utf8");
+    const at = original.indexOf(calibration.find);
 
-  if (at < 0 || original.indexOf(calibration.find, at + 1) >= 0) {
-    failed = true;
-    console.log(`compiler: calibration "${calibration.id}" doesn't apply once`);
+    if (at < 0 || original.indexOf(calibration.find, at + 1) >= 0) {
+      failed = true;
+      console.log(`compiler: calibration "${calibration.id}" doesn't apply once`);
 
-    continue;
+      continue;
+    }
+
+    const changed = original.replace(calibration.find, () => calibration.replace);
+    const exactOptional = calibration.exactOptional ?? false;
+    const errors = declarationErrors(path, changed);
+
+    if (errors.length > 0) {
+      failed = true;
+      console.log(`compiler: calibration "${calibration.id}" is ill-typed: ${errors.join(", ")}`);
+
+      continue;
+    }
+
+    const { wrong } = judge(
+      compile("nodenext", exactOptional, text, new Map([[path, changed]])),
+      blocks,
+      exactOptional,
+    );
+    const noticed = new Set(wrong.map((item) => item.id));
+    const missed = calibration.catches.filter((id) => !noticed.has(id));
+
+    console.log(`compiler: calibration "${calibration.id}": ${wrong.length} cases notice it`);
+
+    if (missed.length > 0) {
+      failed = true;
+      console.log(`  not noticed by ${missed.join("; ")}`);
+    }
   }
 
-  const changed = original.replace(calibration.find, () => calibration.replace);
-  const exactOptional = calibration.exactOptional ?? false;
-  const errors = declarationErrors(path, changed);
+  for (const forgery of forgeries) {
+    const index = cases.findIndex((entry) => entry.id === forgery.case);
 
-  if (errors.length > 0) {
-    failed = true;
-    console.log(`compiler: calibration "${calibration.id}" is ill-typed: ${errors.join(", ")}`);
+    if (index < 0) {
+      failed = true;
+      console.log(`compiler: forgery "${forgery.id}" names no case`);
 
-    continue;
-  }
+      continue;
+    }
 
-  const { wrong } = judge(
-    compile("nodenext", exactOptional, text, new Map([[path, changed]])),
-    blocks,
-    exactOptional,
-  );
-  const noticed = new Set(wrong.map((item) => item.id));
-  const missed = calibration.catches.filter((id) => !noticed.has(id));
+    const forged = cases.map((entry, at) =>
+      at === index ? { ...entry, text: forgery.text, fix: forgery.fix ?? entry.fix } : entry,
+    );
+    const swapped = layout(expand(forged));
+    const exactOptional = forgery.exactOptional ?? false;
+    const { wrong } = judge(
+      compile("nodenext", exactOptional, swapped.text),
+      swapped.blocks,
+      exactOptional,
+      swapped.text,
+    );
+    const pair = { case: forgery.case, neighbour: `${forgery.case} (neighbour)` };
+    const flagged = Object.keys(pair).filter((name) =>
+      wrong.some((item) => item.id === pair[name]),
+    );
+    const refused = flagged.join() === forgery.flags.join();
 
-  console.log(`compiler: calibration "${calibration.id}": ${wrong.length} cases notice it`);
+    console.log(
+      `compiler: forgery "${forgery.id}": ${refused ? "refused" : `flagged by [${flagged.join(", ")}], not [${forgery.flags.join(", ")}]`}`,
+    );
 
-  if (missed.length > 0) {
-    failed = true;
-    console.log(`  not noticed by ${missed.join("; ")}`);
-  }
-}
-
-for (const forgery of forgeries) {
-  const index = cases.findIndex((entry) => entry.id === forgery.case);
-
-  if (index < 0) {
-    failed = true;
-    console.log(`compiler: forgery "${forgery.id}" names no case`);
-
-    continue;
-  }
-
-  const forged = cases.map((entry, at) =>
-    at === index ? { ...entry, text: forgery.text, fix: forgery.fix ?? entry.fix } : entry,
-  );
-  const swapped = layout(expand(forged));
-  const exactOptional = forgery.exactOptional ?? false;
-  const { wrong } = judge(
-    compile("nodenext", exactOptional, swapped.text),
-    swapped.blocks,
-    exactOptional,
-    swapped.text,
-  );
-  const pair = { case: forgery.case, neighbour: `${forgery.case} (neighbour)` };
-  const flagged = Object.keys(pair).filter((name) => wrong.some((item) => item.id === pair[name]));
-  const refused = flagged.join() === forgery.flags.join();
-
-  console.log(
-    `compiler: forgery "${forgery.id}": ${refused ? "refused" : `flagged by [${flagged.join(", ")}], not [${forgery.flags.join(", ")}]`}`,
-  );
-
-  if (!refused) {
-    failed = true;
+    if (!refused) {
+      failed = true;
+    }
   }
 }
 

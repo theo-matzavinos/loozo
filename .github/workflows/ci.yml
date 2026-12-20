@@ -226,6 +226,10 @@ jobs:
         run: pnpm run build
       - if: env.REACHED == 'true'
         run: pnpm test
+        # The Linux job runs the compiler harness controls once per PR. Keep all four
+        # consumer configurations here to exercise platform-specific resolution.
+        env:
+          ROUTER_COMPILER_SCOPE: ${{ github.event_name == 'pull_request' && 'consumers' || 'full' }}
       # The filesystem proof runs and reports even when a Node test failed.
       - if: ${{ !cancelled() && env.REACHED == 'true' }}
         run: pnpm exec playwright install chromium
