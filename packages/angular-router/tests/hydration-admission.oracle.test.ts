@@ -153,6 +153,7 @@ const faults = [
 ] as const;
 type Fault = (typeof faults)[number];
 const troubleDraw = fc.oneof(
+  { withCrossShrink: true },
   { weight: 3, arbitrary: fc.record({ kind: fc.constant("none" as const) }) },
   fc.record({ kind: fc.constant("browser URL differs" as const) }),
   fc.record({
@@ -1284,7 +1285,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" steps 2 and 3, its outcome table, failure paragraph and "never starts, awaits or alters a navigation"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule B of the hydration design.',
     limits:
-      "One disturbance or fault per history, plus an optional failure of the load after a disturbance. After an outcome drops the seed during a load, the remaining loads may stop or continue, so that failure's warning is required only when its load ran. A pending navigation is one NavigationStart with currentNavigation set, before the app initializer or in the first load. The log has no record boundaries. We group calls by the expected count for each completed record and ignore their order within it. A retry of an earlier record can look like calls the failing record could have made but did not reach. Warnings judged by count in both modes and, in dev mode, by naming their cause as a whole word (URL, range, array, a record id, table<i>-unavailable or p<i>); the rest of the text isn't compared. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
+      "One disturbance or fault per history, plus an optional failure of the load after a disturbance. After an outcome drops the seed during a load, the remaining loads may stop or continue, so that failure's warning is required only when its load ran. A pending navigation is one NavigationStart with currentNavigation set, before the app initializer or in the first load. The codec log has no record boundaries: each completed record takes the next run of parse calls its expected count names, compared in any order within that run, and the failing record takes the rest, so a retry of an earlier record can look like calls the failing record could have made but did not reach. Warnings judged by count in both modes and, in dev mode, by naming their cause as a whole word (URL, range, array, a record id, table<i>-unavailable or p<i>); the rest of the text isn't compared. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
   },
   owns: ["_generated/src/hydration.ts#provideActiveRouteHydration"],
   resolve,
