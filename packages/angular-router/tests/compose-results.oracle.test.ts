@@ -182,6 +182,18 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: "the primary child misses an added key",
+      law,
+      history: { constructed: "add a second primary child matrix key" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
+      name: "the primary child keeps a removed key",
+      law,
+      history: { constructed: "remove the last primary child matrix key" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
       name: "a middle replacement swaps the two surviving neighbors",
       law,
       history: { constructed: "replace between two unsorted root siblings" },

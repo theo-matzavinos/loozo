@@ -122,6 +122,26 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: "the base query map changes prototype without losing its entries",
+      law,
+      history: { fixed: "both teams query maps keep their prototypes" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterCall: [{ ...call.afterCall[0], integrity: false }, call.afterCall[1]],
+        })),
+    },
+    {
+      name: "editing the result changes the target's prototype",
+      law,
+      history: { fixed: "both teams query maps keep their prototypes" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterEdit: [call.afterEdit[0], { ...call.afterEdit[1], integrity: false }],
+        })),
+    },
+    {
       name: "the target loses write access without changing its URL",
       law,
       history: { fixed: "independent query maps from /a?tag=b to /a?page=2" },

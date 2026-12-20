@@ -977,11 +977,13 @@ function integrity(object: object) {
 }
 
 // Capture the spelling too. Decoded content compares parameters by key and misses
-// deleting and reinserting the same values in another order.
+// deleting and reinserting the same values in another order. Keep prototype references
+// separate from the descriptor data: a replacement can have the same inherited methods.
 interface Snapshot {
   readonly url: string | Unreadable;
   readonly content: TreeView;
   readonly objects: readonly object[];
+  readonly prototypes: readonly unknown[];
   readonly integrity: readonly ReturnType<typeof integrity>[];
   readonly parents: readonly (UrlSegmentGroup | null)[];
 }
@@ -993,6 +995,7 @@ function snapshot(tree: UrlTree): Snapshot {
     url: attempt(() => serializer.serialize(tree)),
     content: readTree(tree),
     objects,
+    prototypes: objects.map((object) => Object.getPrototypeOf(object)),
     integrity: objects.map(integrity),
     parents: groupsOf(tree).map((group) => group.parent),
   };
@@ -1020,7 +1023,9 @@ function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
   return {
     url: typeof before.url === "string" && after.url === before.url,
     content: isDeepStrictEqual(after.content, before.content),
-    integrity: isDeepStrictEqual(after.integrity, before.integrity),
+    integrity:
+      isDeepStrictEqual(after.integrity, before.integrity) &&
+      after.prototypes.every((prototype, index) => prototype === before.prototypes[index]),
     objects:
       after.objects.length === before.objects.length &&
       after.objects.every((object, index) => object === before.objects[index]),

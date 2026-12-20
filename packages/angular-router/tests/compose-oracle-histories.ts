@@ -32,6 +32,18 @@ export const limits =
 
 // ---------------------------------------------------------------- reach
 
+// Comparing only the keys already present misses additions. Comparing only the new
+// keys misses removals. Exercise both ends of the two-key range on the same segment.
+const primaryKeyChanges = [
+  [0, 1, "add the first primary child matrix key"],
+  [1, 2, "add a second primary child matrix key"],
+  [1, 0, "remove the last primary child matrix key"],
+  [2, 1, "remove one of two primary child matrix keys"],
+  [0, 2, "add both primary child matrix keys"],
+  [2, 0, "remove both primary child matrix keys"],
+  [1, 1, "replace the sole primary child matrix key"],
+] as const;
+
 export const allStates = [
   "identical reopen of an earlier root sibling",
   "identical reopen of an earlier deeper sibling",
@@ -83,6 +95,7 @@ export const allStates = [
   "remove the primary child",
   "change the primary child path",
   "change a primary child matrix value",
+  ...primaryKeyChanges.map(([, , state]) => state),
 ] as const;
 
 export type State = (typeof allStates)[number];
@@ -142,6 +155,8 @@ function childChanges(shown: Subtree, incoming: Subtree, states: State[]) {
         states.push("change the primary child path");
       } else if (matrixValueChanged(before.segments, after.segments)) {
         states.push("change a primary child matrix value");
+      } else {
+        primaryKeysChanged(before.segments, after.segments, states);
       }
     }
 
@@ -168,6 +183,46 @@ function childChanges(shown: Subtree, incoming: Subtree, states: State[]) {
 
     if (next.matrix.length < segment.matrix.length) {
       states.push("remove an inner matrix key");
+    }
+  }
+}
+
+// Only one segment may differ. The common entries must survive intact, so a change
+// in value or order alone cannot earn reach for a change in keys.
+function primaryKeysChanged(before: readonly Seg[], after: readonly Seg[], states: State[]) {
+  let changed = -1;
+
+  for (const [index, segment] of before.entries()) {
+    if (!isDeepStrictEqual(segment, after[index])) {
+      if (changed !== -1) {
+        return;
+      }
+
+      changed = index;
+    }
+  }
+
+  if (changed === -1) {
+    return;
+  }
+
+  const old = before[changed].matrix;
+  const next = after[changed].matrix;
+  const common = old.filter(([key, value]) =>
+    next.some(([other, incoming]) => key === other && value === incoming),
+  );
+
+  if (old.length === 1 && next.length === 1) {
+    if (old[0][0] === next[0][0] || old[0][1] !== next[0][1]) {
+      return;
+    }
+  } else if (common.length !== Math.min(old.length, next.length)) {
+    return;
+  }
+
+  for (const [from, to, state] of primaryKeyChanges) {
+    if (old.length === from && next.length === to) {
+      states.push(state);
     }
   }
 }
@@ -1387,6 +1442,28 @@ export const constructed: readonly {
       });
     },
   },
+  ...primaryKeyChanges.map(([from, to, name]) => ({
+    name,
+    enters: [name],
+    build(base: History) {
+      const group = nativeGroup(base);
+      const keys = [...group.primaryMatrix];
+
+      if (base.action.keep % 2 === 1) {
+        keys.reverse();
+      }
+
+      const shown = { ...group, primaryMatrix: keys.slice(0, from) };
+      const primaryMatrix = keys.slice(0, to);
+
+      if (from === to) {
+        const [index, , value] = keys[0];
+        primaryMatrix[0] = [index, keys[1][1], value];
+      }
+
+      return replaceAtSamePath(base, shown, { ...group, primaryMatrix });
+    },
+  })),
 ];
 
 // ---------------------------------------------------------------- fixed histories
@@ -1514,6 +1591,24 @@ const helpWithChildren: SubtreeSpec = {
   innerMatrix: keys.matrix,
 };
 const helpWithoutPrimary: SubtreeSpec = { ...helpWithChildren, primary: [] };
+
+function reopenWithPrimaryKeys(
+  before: readonly MatrixSpec[],
+  after: readonly MatrixSpec[],
+): History {
+  const group: SubtreeSpec = { ...leaf(["help"]), primary: ["a"], inner: [["x", ["y"]]] };
+
+  return {
+    ...reopenHelp({ ...group, primaryMatrix: before }, { ...group, primaryMatrix: after }),
+    query: [
+      ["tag", "a"],
+      ["page", "2"],
+    ],
+    fragment: "top",
+  };
+}
+
+const view = keys.matrix.slice(0, 1);
 
 export const fixed: readonly { name: string; history: History }[] = [
   // a primary URL keeps each named branch whose concrete anchor stays on the new path
@@ -1870,6 +1965,35 @@ export const fixed: readonly { name: string; history: History }[] = [
       query: [["sort", "price"]],
       named: [{ at: 0, outlet: "aside", subtree: leaf(["help"]) }],
       action: { kind: "branch", outlet: "aside", subtree: leaf(["help"]) },
+    }),
+  },
+  { name: "a gains view beside x:y", history: reopenWithPrimaryKeys([], view) },
+  { name: "a gains tab beside x:y", history: reopenWithPrimaryKeys(view, keys.matrix) },
+  { name: "a loses view beside x:y", history: reopenWithPrimaryKeys(view, []) },
+  { name: "a loses tab beside x:y", history: reopenWithPrimaryKeys(keys.matrix, view) },
+  {
+    name: "a keeps view and tab beside x:y",
+    history: reopenWithPrimaryKeys(keys.matrix, keys.matrix),
+  },
+  {
+    name: "a changes view beside x:y",
+    history: reopenWithPrimaryKeys(view, [[0, "view", "list"]]),
+  },
+  {
+    name: "both teams query maps keep their prototypes",
+    history: history({
+      primary: ["teams"],
+      query: [
+        ["tag", "a"],
+        ["page", "2"],
+      ],
+      action: {
+        keep: 1,
+        query: [
+          ["tag", "b"],
+          ["page", "2"],
+        ],
+      },
     }),
   },
 ];
