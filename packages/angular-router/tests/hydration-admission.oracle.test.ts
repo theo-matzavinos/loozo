@@ -57,8 +57,10 @@
  * Only an outcome that retires the seed during a load allows a shorter prefix ending at or
  * after that table. A URL change or a silent success still requires all loads. A later failure's
  * warning is required only when its load ran. A pending navigation is one `NavigationStart` with
- * `currentNavigation` set, before the app initializer or in the first load. Parse calls are
- * compared per record; their order inside one record isn't promised. Warnings are judged by count
+ * `currentNavigation` set, before the app initializer or in the first load. A strategy skip has
+ * no start. The codec log has no record boundaries. Expected call counts partition it up to the
+ * failing record, which takes the rest. Order within a group is free, so a retry can look like
+ * unused calls of the failing record, even across a path-bearing parent. Warnings are judged by count
  * in both modes and, in dev mode, by whether each one names its cause as a whole word: `URL`,
  * `range`, `array`, a record id, `table<i>-unavailable` or `p<i>` (§1: wording is illustrative, so
  * the rest of the text, its prefix included, isn't compared). URL texts are plain ASCII. Real asset
@@ -83,7 +85,6 @@ import {
   warningsDuring,
   type Application,
   type ControlledRouter,
-  type EventKind,
   type ExtensionLog,
   type LevelFacts,
 } from "./hydration-oracle-driver.js";
@@ -305,14 +306,22 @@ function resolve(history: History): Plan {
   }[history.browserFragment];
   const browserUrl = spellUrl(segments, moved, fragment, browserGroup, split);
 
+  // Angular skips instead of starting that navigation. Even a skip inside a later loader
+  // rules out a start for its id in the first loader or before initialization.
+  let pending = history.pending;
+  if ((trouble.kind === "before" || trouble.kind === "during load") && trouble.event === "skip") {
+    pending = "none";
+  } else if (pending === "during load" && loads === 0) {
+    pending = "before start";
+  }
+
   return {
     levels,
     tail: history.tail,
     serverGroup,
     browserGroup,
     split,
-    // A pending navigation during a load needs a load; otherwise it starts before the initializer.
-    pending: history.pending === "during load" && loads === 0 ? "before start" : history.pending,
+    pending,
     query,
     serverUrl,
     browserUrl,
@@ -672,7 +681,7 @@ function reached(plan: Plan): string[] {
       states.add("a parent table loaded");
     }
 
-    if (plan.levels.some((level) => level.matrix)) {
+    if (plan.levels.some((level) => !level.pathless && level.matrix)) {
       states.add("matrix params beside a seeded record");
     }
 
@@ -683,10 +692,11 @@ function reached(plan: Plan): string[] {
       states.add("only the fragment differs");
     }
 
-    if (
-      plan.levels.some((level) => level.title === "none") &&
-      plan.levels.some((level) => level.title !== "none")
-    ) {
+    const firstTitle = plan.levels.findIndex((level) => level.title !== "none");
+    const inheritsTitle = plan.levels.some(
+      (level, index) => index > firstTitle && level.title === "none",
+    );
+    if (firstTitle >= 0 && inheritsTitle) {
       states.add("a title from an ancestor");
     }
 
@@ -922,7 +932,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         router.events.next(navigationEvent(event, 1, plan.browserUrl));
         break;
       default:
-        router.events.next(navigationEvent(event as EventKind, 1, plan.browserUrl));
+        router.events.next(navigationEvent(event, 1, plan.browserUrl));
         router.currentNavigation.set(null);
     }
   };
@@ -1192,7 +1202,8 @@ function check(_plan: Plan, trace: ReadonlyArray<Observation>, expected: Expecte
   );
 }
 
-/** Parse calls by record: whole sets for the records before a failing one, a subset holding the throwing call for it. */
+// Infer groups from expected counts. The remaining calls must fit the failing record,
+// but the log cannot distinguish an earlier retry from one of its unused calls.
 function checkParses(trace: ReadonlyArray<Observation>, expected: Expected) {
   const calls = [...((at(trace, "parses") ?? []) as readonly string[])];
   const groups: string[][] = [];
@@ -1285,7 +1296,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" steps 2 and 3, its outcome table, failure paragraph and "never starts, awaits or alters a navigation"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule B of the hydration design.',
     limits:
-      "One disturbance or fault per history, plus an optional failure of the load after a disturbance. After an outcome drops the seed during a load, the remaining loads may stop or continue, so that failure's warning is required only when its load ran. A pending navigation is one NavigationStart with currentNavigation set, before the app initializer or in the first load. The codec log has no record boundaries: each completed record takes the next run of parse calls its expected count names, compared in any order within that run, and the failing record takes the rest, so a retry of an earlier record can look like calls the failing record could have made but did not reach. Warnings judged by count in both modes and, in dev mode, by naming their cause as a whole word (URL, range, array, a record id, table<i>-unavailable or p<i>); the rest of the text isn't compared. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
+      "One disturbance or fault per history, plus an optional failure of the load after a disturbance. After an outcome drops the seed during a load, the remaining loads may stop or continue, so that failure's warning is required only when its load ran. A pending navigation is one NavigationStart with currentNavigation set, before the app initializer or in the first load. A skip from the URL handling strategy has no start. The codec log has no record boundaries: each completed record takes the next run of parse calls its expected count names, compared in any order within that run, and the failing record takes the rest, so a retry of an earlier record can look like calls the failing record could have made but did not reach. Warnings judged by count in both modes and, in dev mode, by naming their cause as a whole word (URL, range, array, a record id, table<i>-unavailable or p<i>); the rest of the text isn't compared. A controlled router and Location stand in for Angular's; real imports, bootstrap and hydration are the SSR suite's.",
   },
   owns: ["_generated/src/hydration.ts#provideActiveRouteHydration"],
   resolve,

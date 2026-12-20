@@ -457,6 +457,7 @@ export type EventKind =
   | "noData"
   | "abort"
   | "skip"
+  | "sameUrlSkip"
   | "error"
   | "end";
 
@@ -486,6 +487,13 @@ export function navigationEvent(kind: EventKind, id: number, url: string): Event
     case "abort":
       return new NavigationCancel(id, url, "aborted", NavigationCancellationCode.Aborted);
     case "skip":
+      return new NavigationSkipped(
+        id,
+        url,
+        "URL handling strategy",
+        NavigationSkippedCode.IgnoredByUrlHandlingStrategy,
+      );
+    case "sameUrlSkip":
       return new NavigationSkipped(
         id,
         url,

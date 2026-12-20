@@ -21,11 +21,15 @@
  * seeded handle above it, so that an identity a page holds never changes what it stands for.
  *
  * A navigation may start before the initializer, during a table load or after publication.
+ * A skip has no start of its own. Before success the URL handling strategy skips the URL.
+ * After success a navigation to the committed URL can skip even before the end event.
  * When a navigation crosses publication, either reader can be destroyed before its outcome.
  * The first navigation step finishes that same navigation. During activation, a reader can
  * leave before route notifications or the outcome. The driver installs all target snapshots
  * before checking cleanup. Angular deactivates outgoing pages before advancing snapshots.
  * Check subscriptions while the other readers still follow the navigation.
+ * When a skip arrives before the successful navigation's end, check the seed and subscriptions
+ * after the skip and again after the end. Waiting until the end would hide a late handover.
  *
  * Three parts decide. The seed's outcome: a redirect or a superseding navigation keeps it, the
  * first success it sees hands it over to that success's navigation, even when another
@@ -962,8 +966,10 @@ function model(plan: Plan): Expected {
 
     if (step.kind === "outcome") {
       nextNavigation += 1;
-      seedHears("start");
-      notify();
+      if (step.event !== "skip") {
+        seedHears("start");
+        notify();
+      }
       seedHears(step.event);
       notify();
     } else if (step.kind === "commit" || step.kind === "fail") {
@@ -1061,6 +1067,8 @@ function model(plan: Plan): Expected {
           nextNavigation += 1;
           seedHears("skip");
           notify();
+          observations.push([`${name} early skip seed`, seedView()]);
+          observations.push([`${name} early skip subscriptions`, subscriptions()]);
         }
 
         if (step.shape === "native") {
@@ -1258,6 +1266,29 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   router.config = [placed(0)];
   transfer.set(seedKey, structuredClone(plan.seed));
 
+  let root: EnvironmentInjector | undefined;
+  const tracked = new Set<Activated>();
+  const injectors = new Map<string, EnvironmentInjector>();
+  const subscriptions = () => ({
+    events: router.events.observers.length,
+    records: Array.from(tracked, recordObservers),
+  });
+
+  const destroyErrors: string[] = [];
+  const destroy = (injector: EnvironmentInjector): void => {
+    try {
+      injector.destroy();
+    } catch (error) {
+      destroyErrors.push(errorClass(error));
+    }
+  };
+  const destroyed = new Set<string>();
+  const destroyReader = (name: string): void => {
+    if (!destroyed.has(name)) {
+      destroyed.add(name);
+      destroy(injectors.get(name)!);
+    }
+  };
   const listenerErrors: string[] = [];
   const onUnhandled = rxjsConfig.onUnhandledError;
 
@@ -1267,7 +1298,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
   try {
     let app: Application;
-    const injectors = new Map<string, EnvironmentInjector>();
     const readers = new Map<string, Signal<unknown>>();
     const create = (name: string): void => {
       const injector = createEnvironmentInjector([], app.injector);
@@ -1281,6 +1311,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
     try {
       app = application("browser", router, location, transfer, plan.provider);
+      root = app.injector;
       if (plan.start === "before initialization") {
         startFirst();
       }
@@ -1295,21 +1326,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
     observe("readers", "created");
 
-    const destroyErrors: string[] = [];
-    const destroy = (injector: EnvironmentInjector): void => {
-      try {
-        injector.destroy();
-      } catch (error) {
-        destroyErrors.push(errorClass(error));
-      }
-    };
-    const destroyed = new Set<string>();
-    const destroyReader = (name: string): void => {
-      if (!destroyed.has(name)) {
-        destroyed.add(name);
-        destroy(injectors.get(name)!);
-      }
-    };
     const labels = new Map<object, string>();
     const counters = new Map<string, number>();
 
@@ -1394,7 +1410,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
     // The last record of each declaration at each depth, which a reuse strategy may hand back.
     const latest = new Map<string, Activated>();
-    const tracked = new Set<Activated>();
     let nextNavigation = 1;
     let firstCommit = true;
 
@@ -1409,11 +1424,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         ? { kind: state.kind, navigation: state.navigation }
         : { kind: state.kind };
     };
-    const subscriptions = () => ({
-      events: router.events.observers.length,
-      records: Array.from(tracked, recordObservers),
-    });
-
     observe("start reader A", view("A"));
 
     if (plan.quiet === "start") {
@@ -1433,11 +1443,15 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         const id = nextNavigation;
 
         nextNavigation += 1;
-        if (!alreadyStarted) {
+        if (!alreadyStarted && step.event !== "skip") {
           router.events.next(navigationEvent("start", id, plan.url));
           router.currentNavigation.set({ id });
         }
-        router.events.next(navigationEvent(step.event, id, plan.url));
+        if (step.event === "skip" && !firstCommit) {
+          router.events.next(navigationEvent("sameUrlSkip", id, router.routerState.snapshot.url));
+        } else {
+          router.events.next(navigationEvent(step.event, id, plan.url));
+        }
         router.currentNavigation.set(null);
       } else if (step.kind === "commit" || step.kind === "fail") {
         const id = nextNavigation;
@@ -1543,7 +1557,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           router.lastSuccessfulNavigation.set(navigation);
 
           if (step.early) {
-            router.events.next(navigationEvent("skip", nextNavigation, target.url));
+            router.events.next(navigationEvent("sameUrlSkip", nextNavigation, target.url));
+            observe(`${name} early skip seed`, seedView());
+            observe(`${name} early skip subscriptions`, subscriptions());
             nextNavigation += 1;
           }
 
@@ -1583,16 +1599,23 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           [...injectors].find(([, owner]) => owner === injector)?.[0] ?? "another injector",
       ),
     );
+  } finally {
+    try {
+      for (const reader of injectors.keys()) {
+        destroyReader(reader);
+      }
+      if (root) {
+        destroy(root);
+      }
 
-    for (const reader of injectors.keys()) {
-      destroyReader(reader);
+      // RxJS reads onUnhandledError inside a zero-delay timer. Queue behind reports from
+      // this history, including teardown, before restoring the handler for the next one.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    } finally {
+      rxjsConfig.onUnhandledError = onUnhandled;
     }
-
-    destroy(app.injector);
     observe("after destroy", subscriptions());
     observe("destroy errors", destroyErrors);
-  } finally {
-    rxjsConfig.onUnhandledError = onUnhandled;
     observe("listener errors", listenerErrors);
   }
 }
@@ -1683,7 +1706,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" (outcome table, seeded handles) and "Active route values"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the hydration design.',
     limits:
-      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. The driver has already assigned all target snapshots when the reader leaves. Angular destroys outgoing pages before advancing route snapshots. Only live readers count toward activation reads. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
+      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Skips have no start and use the URL handling strategy before success and the same URL after success. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. The driver has already assigned all target snapshots when the reader leaves. Angular destroys outgoing pages before advancing route snapshots. Only live readers count toward activation reads. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
   },
   owns: [
     "_generated/src/hydration.ts#SeedControl.settle",
@@ -2080,6 +2103,41 @@ oracleProperty({
             ? { ...o, value: { kind: "handedOver", navigation: 1 } }
             : o,
         ),
+    },
+    {
+      name: "a listener throws after handing over on the early skip",
+      law,
+      history: { constructed: "a skip before the success's end" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "listener errors" ? { ...o, value: ["Error"] } : o)),
+    },
+    {
+      name: "the seed waits for the end after a skip already handed it over",
+      law,
+      history: { constructed: "a skip before the success's end" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint === "step 1 early skip seed") {
+            return { ...o, value: { kind: "published" } };
+          }
+
+          return o;
+        }),
+    },
+    {
+      name: "the provider keeps listening after the skip hands over the seed",
+      law,
+      history: { constructed: "a skip before the success's end" },
+      corrupt: (trace) =>
+        trace.map((o) => {
+          if (o.checkpoint === "step 1 early skip subscriptions") {
+            const counts = o.value as { events: number; records: number[] };
+
+            return { ...o, value: { ...counts, events: counts.events + 1 } };
+          }
+
+          return o;
+        }),
     },
     {
       name: "the seed stays published after its success",
