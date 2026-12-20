@@ -1,3 +1,5 @@
+/// <reference lib="esnext.disposable" />
+
 /**
  * This oracle owns what a server-rendered page sends for active-route hydration: the
  * TransferState entry `provideActiveRouteHydration()` records when Angular serializes
@@ -399,17 +401,14 @@ const resolvedTitle = (index: number): string => `resolved title ${index}`;
 // ---------------------------------------------------------------------------------------------
 // Reach, from the plan alone.
 
-function sent(history: History): boolean {
-  return Object.keys(model(history).transfer).length > 0;
-}
-
 function reached(history: History): string[] {
   const states = new Set<string>();
   const values = history.levels.flatMap((level) =>
     level.keys.filter((key) => key.present && key.name !== "symbol").map((key) => key.value),
   );
   const symbol = history.levels.some((level) => level.keys.some((key) => key.name === "symbol"));
-  const isSent = sent(history);
+  const expected = model(history);
+  const isSent = Object.keys(expected.transfer).length > 0;
 
   if (!committed(history.state)) {
     states.add(`omitted: ${history.state}`);
@@ -430,13 +429,13 @@ function reached(history: History): string[] {
       }
     }
 
-    if (found.length > 0 && model(history).named.length > 1) {
+    if (found.length > 0 && expected.named.length > 1) {
       states.add("two offending results");
     }
+  }
 
-    if ((found.length > 0 || symbol) && history.production) {
-      states.add("omitted without a warning in production");
-    }
+  if (history.production && expected.named.length > 0) {
+    states.add("omitted without a warning in production");
   }
 
   if (!isSent) {
@@ -666,11 +665,13 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
   }));
   const router = controlledRouter();
   const location = controlledLocation("/");
+  using cleanup = new DisposableStack();
   let app: Application;
 
   // The provider's server half registers the serialization callback while the injector is made.
   try {
     app = application("server", router, location, new TransferState());
+    cleanup.defer(() => app.injector.destroy());
     await app.start();
   } catch (error) {
     observe("completed", `threw ${errorClass(error)} while starting`);
@@ -791,7 +792,6 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
   observe("getters", getters.count);
   observe("server subscriptions", router.events.observers.length);
   observe("loads", loads);
-  app.injector.destroy();
 }
 
 // ---------------------------------------------------------------------------------------------

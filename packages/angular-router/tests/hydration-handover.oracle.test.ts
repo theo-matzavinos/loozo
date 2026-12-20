@@ -21,7 +21,7 @@
  * seeded handle above it, so that an identity a page holds never changes what it stands for.
  *
  * A navigation may start before the initializer, during a table load or after publication.
- * A skip has no start of its own. Before success the URL handling strategy skips the URL.
+ * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
  * When a navigation crosses publication, either reader can be destroyed before its outcome.
  * The first navigation step finishes that same navigation. During activation, a reader can
@@ -1443,9 +1443,11 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         const id = nextNavigation;
 
         nextNavigation += 1;
-        if (!alreadyStarted && step.event !== "skip") {
-          router.events.next(navigationEvent("start", id, plan.url));
+        if (!alreadyStarted) {
           router.currentNavigation.set({ id });
+          if (step.event !== "skip") {
+            router.events.next(navigationEvent("start", id, plan.url));
+          }
         }
         if (step.event === "skip" && !firstCommit) {
           router.events.next(navigationEvent("sameUrlSkip", id, router.routerState.snapshot.url));
@@ -1460,6 +1462,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
         nextNavigation += 1;
         if (!alreadyStarted) {
+          router.currentNavigation.set({ id });
           router.events.next(navigationEvent("start", id, target.url));
         }
 
@@ -1557,7 +1560,11 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           router.lastSuccessfulNavigation.set(navigation);
 
           if (step.early) {
+            // An earlier end listener navigates again. The skip owns current until it
+            // returns, while the outer navigation remains the last successful one.
+            router.currentNavigation.set({ id: nextNavigation });
             router.events.next(navigationEvent("sameUrlSkip", nextNavigation, target.url));
+            router.currentNavigation.set(null);
             observe(`${name} early skip seed`, seedView());
             observe(`${name} early skip subscriptions`, subscriptions());
             nextNavigation += 1;
