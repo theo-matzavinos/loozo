@@ -350,3 +350,69 @@ export function recognitionCases() {
     })),
   );
 }
+
+/** A request need not be for the page whose seed is being loaded. A redirectTo
+ * changes recognition within this request, without a cancellation or a second id. */
+export const requestPaths = ["direct", "elsewhere", "alias"] as const;
+export const guardFailures = ["Error", "object", "zero"] as const;
+export type GuardFailure = (typeof guardFailures)[number];
+export type RequestPath = (typeof requestPaths)[number];
+
+export function attempt(
+  directUrl: string,
+  path: RequestPath,
+  event: string | undefined,
+  early: boolean,
+  failure: GuardFailure,
+) {
+  const success = event === "success" || event === "silent success";
+  const alias = path === "alias" && !early && event !== "skip";
+  let targetUrl = directUrl;
+
+  if (!success && path !== "direct") {
+    targetUrl = alias ? "/attempt" : "/attempt?other=2";
+  }
+
+  return {
+    initialUrl: alias ? "/alias" : targetUrl,
+    targetUrl,
+    failure: event === "error" && !early ? failure : ("Error" as const),
+  };
+}
+
+export type Attempt = ReturnType<typeof attempt>;
+
+/** The same request examples run while a table loads and with a published seed. */
+function requestCase<E extends "reject" | "skip" | "error" | "success">(
+  name: string,
+  event: E,
+  path: RequestPath,
+  failure: GuardFailure = "Error",
+  early = false,
+) {
+  return { name, event, path, failure, early };
+}
+
+export const requestCases = [
+  requestCase("guard rejects another URL", "reject", "elsewhere"),
+  requestCase("strategy skips another URL", "skip", "elsewhere"),
+  requestCase("matching another URL throws", "error", "elsewhere", "Error", true),
+  requestCase("guard rejects after redirectTo", "reject", "alias"),
+  requestCase("native commit after redirectTo", "success", "alias"),
+  requestCase("guard throws an Error", "error", "elsewhere"),
+  requestCase("guard throws an object", "error", "elsewhere", "object"),
+  requestCase("guard throws zero", "error", "elsewhere", "zero"),
+  requestCase("guard throws after redirectTo", "error", "alias", "object"),
+] as const;
+
+export function requestState(event: string, early: boolean, request: Attempt, page: string) {
+  const rewritten = request.initialUrl !== request.targetUrl;
+  const elsewhere = request.initialUrl !== page;
+  return requestCases.find(
+    (example) =>
+      example.event === event &&
+      example.early === early &&
+      example.failure === request.failure &&
+      (example.path === "alias" ? rewritten : elsewhere && !rewritten),
+  )?.name;
+}

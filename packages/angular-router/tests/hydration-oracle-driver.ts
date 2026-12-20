@@ -59,6 +59,8 @@ import {
   fallbackValue,
   levelId,
   scripted,
+  type Attempt,
+  type GuardFailure,
   type Level,
   type TitleKind,
 } from "./hydration-oracle.js";
@@ -479,12 +481,12 @@ export type EventKind =
   | "abort"
   | "skip"
   | "sameUrlSkip"
-  | "error"
-  | "end";
+  | "error";
 
 /** Recognition builds the attempted primary branch without activating it on the live router. */
 export function guardTarget(
   url: string,
+  page: string,
   levels: readonly Pick<Level, "wrapper" | "pathless">[],
   config: (depth: number) => Route,
   tail = 0,
@@ -494,6 +496,13 @@ export function guardTarget(
   const add = (route: Route, segments: number) => {
     nodes.push({ config: route, segments, data: {}, title: undefined });
   };
+
+  if (url !== page) {
+    add({ path: "attempt" }, 1);
+    installState(target, url, nodes);
+
+    return target.routerState.snapshot;
+  }
 
   levels.forEach((level, depth) => {
     if (level.wrapper !== "none") {
@@ -542,20 +551,38 @@ export function recognizeNavigation(router: ControlledRouter, url: string) {
  * canLoad or an interrupted load) precedes both the final URL and the target snapshot. */
 export function deliverOutcome(
   router: ControlledRouter,
-  kind: Exclude<EventKind, "start" | "end">,
+  kind: Exclude<EventKind, "start" | "sameUrlSkip">,
   id: number,
-  url: string,
+  attempt: Attempt,
   beforeRecognition = false,
   target?: () => ControlledRouter["routerState"]["snapshot"],
 ): void {
-  if (kind === "skip" || kind === "sameUrlSkip") {
+  const url = attempt.initialUrl;
+  if (kind === "skip") {
     request(router, id, url);
   } else if (kind !== "canLoad" && !beforeRecognition) {
-    recognizeNavigation(router, url);
+    recognizeNavigation(router, attempt.targetUrl);
   }
 
   const attempted = kind === "error" && !beforeRecognition ? target?.() : undefined;
-  router.events.next(navigationEvent(kind, id, url, attempted));
+  router.events.next(navigationEvent(kind, id, url, attempted, attempt.failure));
+  router.currentNavigation.set(null);
+}
+
+export function skipCommittedUrl(router: ControlledRouter, id: number) {
+  const url = router.routerState.snapshot.url;
+  request(router, id, url);
+  router.events.next(navigationEvent("sameUrlSkip", id, url));
+  router.currentNavigation.set(null);
+}
+
+export function endNavigation(
+  router: ControlledRouter,
+  id: number,
+  initialUrl: string,
+  finalUrl: string,
+) {
+  router.events.next(new NavigationEnd(id, initialUrl, finalUrl));
   router.currentNavigation.set(null);
 }
 
@@ -565,6 +592,7 @@ export function navigationEvent(
   id: number,
   url: string,
   target?: ControlledRouter["routerState"]["snapshot"],
+  failure: GuardFailure = "Error",
 ): Event {
   // Preserve empty versus populated reasons only. The outcome model never reads the prose.
   switch (kind) {
@@ -606,15 +634,15 @@ export function navigationEvent(
         isDevMode() ? "same URL" : "",
         NavigationSkippedCode.IgnoredSameUrlNavigation,
       );
-    case "error":
-      return new NavigationError(
-        id,
-        url,
-        new Error("navigation failed"),
-        target as RouterStateSnapshot | undefined,
-      );
-    case "end":
-      return new NavigationEnd(id, url, url);
+    case "error": {
+      let cause: unknown = new Error("navigation failed");
+      if (failure === "object") {
+        cause = { kind: "unavailable" };
+      } else if (failure === "zero") {
+        cause = 0;
+      }
+      return new NavigationError(id, url, cause, target as RouterStateSnapshot | undefined);
+    }
   }
 }
 

@@ -64,6 +64,9 @@
  * Ordinary outcomes follow one start on the same navigation object. A canLoad rejection
  * precedes recognition, whereas a canActivate rejection and empty resolver follow it.
  * Redirect, supersession, error and abort occur on either side of recognition.
+ * An initializer can request a different URL from the matching browser and seed.
+ * A redirectTo changes the recognized URL within one request. A terminal event retires
+ * the seed immediately, even when the later success check could hide a missed End.
  * The selected Angular mode and warning capture cover both applications through teardown.
  * Cleanup includes direct subscriber errors reported by RxJS for these events.
  * The codec log has no record boundaries. Expected call counts partition it up to the
@@ -89,11 +92,11 @@ import {
   declareChain,
   guardTarget,
   installState,
-  navigationEvent,
   seedKey,
   segmentText,
   captureWarnings,
   deliverOutcome,
+  endNavigation,
   recognizeNavigation,
   startNavigation,
   type Application,
@@ -103,6 +106,12 @@ import {
 } from "./hydration-oracle-driver.js";
 import {
   chainSegments,
+  attempt,
+  guardFailures,
+  requestPaths,
+  requestCases,
+  requestState,
+  type Attempt,
   beforeRecognition,
   recognitionCases,
   expectedParams,
@@ -215,6 +224,8 @@ const historyDraw = fc.record({
   trouble: troubleDraw,
   production: fc.boolean(),
   early: fc.boolean(),
+  path: fc.constantFrom(...requestPaths),
+  failure: fc.constantFrom(...guardFailures),
 });
 type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
 type LevelDraw = History["levels"][number];
@@ -248,6 +259,7 @@ interface Plan {
   /** A production build: Angular's isDevMode() is false. */
   readonly production: boolean;
   readonly beforeRecognition: boolean;
+  readonly request: Attempt;
   /** The seed placed in TransferState, or undefined for none. */
   readonly seed: Seed | undefined;
 }
@@ -341,6 +353,12 @@ function resolve(history: History): Plan {
     pending = "before start";
   }
 
+  const event =
+    trouble.kind === "before" || trouble.kind === "during load" ? trouble.event : undefined;
+  const early = event !== undefined && beforeRecognition(event, history.early);
+  const native = event === "success" || event === "silent success";
+  const navigates = event !== undefined && event !== "url change" && event !== "fragment change";
+
   return {
     levels,
     tail: history.tail,
@@ -353,9 +371,14 @@ function resolve(history: History): Plan {
     browserUrl,
     trouble,
     production: history.production,
-    beforeRecognition:
-      (trouble.kind === "before" || trouble.kind === "during load") &&
-      beforeRecognition(trouble.event, history.early),
+    beforeRecognition: early,
+    request: attempt(
+      native ? "/native" : browserUrl,
+      navigates ? history.path : "direct",
+      event,
+      early,
+      history.failure,
+    ),
     seed: seedOf(levels, segments.length, fragmentFree(serverUrl), trouble),
   };
 }
@@ -790,6 +813,15 @@ function reached(plan: Plan): string[] {
   }
 
   if (trouble.kind === "during load" && checked && expected.atLeast > trouble.at) {
+    const state = requestState(
+      trouble.event,
+      plan.beforeRecognition,
+      plan.request,
+      plan.browserUrl,
+    );
+    if (state) {
+      states.add(`${state} during a load`);
+    }
     for (const timing of recognitionCases()) {
       if (timing.event === trouble.event && timing.early === plan.beforeRecognition) {
         states.add(`${timing.name} during a load`);
@@ -939,14 +971,12 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     };
   });
 
-  const native =
-    (trouble.kind === "before" || trouble.kind === "during load") &&
-    (trouble.event === "success" || trouble.event === "silent success");
-  const target = native ? "/native" : plan.browserUrl;
+  const request = plan.request;
+  let atOutcome: { state: string; observers: number } | undefined;
   let requests = 0;
   const startPending = () => {
     requests += 1;
-    startNavigation(router, requests, target);
+    startNavigation(router, requests, request.initialUrl);
   };
   const disturb = (event: LoadEvent | Outcome | "success") => {
     switch (event) {
@@ -975,13 +1005,23 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     if (event === "success" || event === "silent success") {
       succeed(router);
       if (event === "success") {
-        router.events.next(navigationEvent("end", requests, target));
-        router.currentNavigation.set(null);
+        endNavigation(router, requests, request.initialUrl, request.targetUrl);
       }
     } else {
-      deliverOutcome(router, event, requests, target, plan.beforeRecognition, () =>
-        guardTarget(target, levels, (depth) => configs[depth], plan.tail),
+      deliverOutcome(router, event, requests, request, plan.beforeRecognition, () =>
+        guardTarget(
+          request.targetUrl,
+          plan.browserUrl,
+          levels,
+          (depth) => configs[depth],
+          plan.tail,
+        ),
       );
+    }
+    if (event !== "silent success") {
+      // Snapshot before another load or the final URL and success checks can settle the seed.
+      const state = app.injector.get(SEED)!.state();
+      atOutcome = { state: state.kind, observers: router.events.observers.length };
     }
   };
 
@@ -1064,6 +1104,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   observe("observing after init", observingAfterInit);
   observe("second application observing", secondApp);
   observe("observing after start", router.events.observers.length);
+  observe("at outcome", atOutcome);
   observe("loads", loads);
   observe("native lazy loads", lazyLoads);
   observe("parses", parses.splice(0));
@@ -1154,8 +1195,23 @@ function succeed(router: ControlledRouter): void {
 // ---------------------------------------------------------------------------------------------
 // The check.
 
-function check(_plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected) {
+function check(plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected) {
   const loads = (at(trace, "loads") ?? []) as readonly string[];
+  const trouble = plan.trouble;
+  let outcome;
+  if (
+    trouble.kind === "before" ||
+    (trouble.kind === "during load" &&
+      expected.atLeast > trouble.at &&
+      trouble.event !== "url change" &&
+      trouble.event !== "fragment change" &&
+      trouble.event !== "silent success")
+  ) {
+    const retired =
+      trouble.kind === "before" ? terminal(trouble.event) : terminalLoad(trouble.event);
+    outcome = retired ? { state: "retired", observers: 0 } : { state: "waiting", observers: 1 };
+  }
+
   const loadsAllowed =
     loads.length >= expected.atLeast &&
     loads.length <= expected.required.length &&
@@ -1176,6 +1232,7 @@ function check(_plan: Plan, trace: ReadonlyArray<Observation>, expected: Expecte
       [],
       "the provider started a navigation",
     ) ??
+    differs("at outcome", law, at(trace, "at outcome"), outcome) ??
     differs("taken", law, at(trace, "taken"), true, "the seed is still in TransferState") ??
     differs(
       "second application observing",
@@ -1314,6 +1371,8 @@ const healthy = (h: History): History => ({
   ...h,
   production: false,
   early: false,
+  path: "direct",
+  failure: "Error",
   levels: h.levels.map((l) => ({ ...l, raw: l.raw.startsWith("t") ? "7" : l.raw })),
   group: h.group === "changed" ? "same" : h.group,
   trouble: { kind: "none" },
@@ -1356,6 +1415,7 @@ oracleProperty({
     runs: 40,
     fixedSeeds: [1],
     states: [
+      ...requestCases.map(({ name }) => `${name} during a load`),
       ...recognitionCases().map(({ name }) => `${name} during a load`),
       "empty resolver in production during a load",
       "published",
@@ -1640,6 +1700,20 @@ oracleProperty({
         ],
         build: withTrouble({ kind: "during load", event, at: 0, later: true }),
       })),
+      ...requestCases.flatMap(({ name, event, path, failure, early }) =>
+        [false, true].map((production) => ({
+          name: `${name} during a ${production ? "production" : "development"} load`,
+          enters: [`${name} during a load`],
+          build: (h: History): History => ({
+            ...threeLevels(h),
+            production,
+            path,
+            failure,
+            early,
+            trouble: { kind: "during load", event, at: 0, later: false },
+          }),
+        })),
+      ),
     ],
     fixed: [
       {
@@ -1658,6 +1732,8 @@ oracleProperty({
           trouble: { kind: "during load", event: "redirect", at: 0, later: false },
           production: false,
           early: false,
+          path: "direct",
+          failure: "Error",
         },
         enters: [
           "a codec throws while the chain is parsed",
@@ -1671,6 +1747,15 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "the successful navigation check hides a missed End",
+      law,
+      history: { constructed: "native commit after redirectTo during a production load" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "at outcome" ? { ...o, value: { state: "waiting", observers: 1 } } : o,
+        ),
+    },
     {
       name: "a listener throws after retiring the waiting seed",
       law,

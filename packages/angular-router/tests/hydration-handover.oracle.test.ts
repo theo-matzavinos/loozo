@@ -24,6 +24,9 @@
  * The start object gains its final URL at recognition. A canLoad rejection precedes that
  * point, a canActivate rejection follows it, and both have the same cancellation code.
  * Redirect, supersession, abort and error can arrive on either side of recognition.
+ * The attempted request can differ from the displayed page. A redirectTo keeps the
+ * request id and raw URL through End or refusal. Neither a changed URL nor the value
+ * thrown by a guard changes the outcome table.
  * Each history runs in its selected Angular mode from setup through disposal.
  * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
@@ -91,8 +94,10 @@ import {
   installState,
   navigationEvent,
   deliverOutcome,
+  endNavigation,
   recognizeNavigation,
   startNavigation,
+  skipCommittedUrl,
   recordObservers,
   seedKey,
   type Activated,
@@ -102,6 +107,12 @@ import {
 } from "./hydration-oracle-driver.js";
 import {
   chainSegments,
+  attempt,
+  guardFailures,
+  requestPaths,
+  requestCases,
+  requestState,
+  type Attempt,
   beforeRecognition,
   recognitionCases,
   expectedLocaleUrls,
@@ -172,6 +183,8 @@ const stepDraw = fc.oneof(
   fc.record({
     kind: fc.constant("outcome" as const),
     event: fc.constantFrom(...outcomeEvents),
+    path: fc.constantFrom(...requestPaths),
+    failure: fc.constantFrom(...guardFailures),
     early: fc.boolean(),
   }),
   {
@@ -179,6 +192,7 @@ const stepDraw = fc.oneof(
     arbitrary: fc.record({
       kind: fc.constant("commit" as const),
       ...activationDraw,
+      rewrite: fc.boolean(),
       // Another navigation's skip reaches listeners after the success is recorded, before its end.
       early: fc.boolean(),
     }),
@@ -239,11 +253,17 @@ interface Target {
 }
 
 type Step =
-  | { readonly kind: "outcome"; readonly event: OutcomeEvent; readonly beforeRecognition: boolean }
+  | {
+      readonly kind: "outcome";
+      readonly event: OutcomeEvent;
+      readonly beforeRecognition: boolean;
+      readonly request: Attempt;
+    }
   | {
       readonly kind: "commit" | "fail";
       readonly shape: Shape;
       readonly target: Target;
+      readonly initialUrl: string;
       readonly notify: boolean;
       readonly early: boolean;
       readonly activationRead: boolean;
@@ -356,13 +376,17 @@ function resolve(history: History): Plan {
     searchless: true,
   };
 
+  const levels = history.levels.map(asLevel);
+  const url = spellUrl(chainSegments(levels, 0), history.query, undefined);
   let latestReader: string | undefined;
   const steps: Step[] = history.steps.map((step: StepDraw, index): Step => {
     if (step.kind === "outcome") {
+      const early = beforeRecognition(step.event, step.early);
       return {
         kind: step.kind,
         event: step.event,
-        beforeRecognition: beforeRecognition(step.event, step.early),
+        beforeRecognition: early,
+        request: attempt(url, step.path, step.event, early, step.failure),
       };
     }
     if (step.kind === "destroy") {
@@ -410,6 +434,7 @@ function resolve(history: History): Plan {
       kind: step.kind,
       shape,
       target,
+      initialUrl: step.kind === "commit" && step.rewrite ? "/alias" : target.url,
       notify: step.notify,
       early: step.kind === "commit" && step.early,
       activationRead: step.activationRead,
@@ -417,8 +442,6 @@ function resolve(history: History): Plan {
       leave,
     };
   });
-  const levels = history.levels.map(asLevel);
-  const url = spellUrl(chainSegments(levels, 0), history.query, undefined);
   // A reader can leave while the navigation is pending. A skip cannot finish a started
   // navigation, and a single level has no table load.
   let start = history.start;
@@ -996,6 +1019,10 @@ function model(plan: Plan): Expected {
     if (step.kind === "outcome") {
       nextNavigation += 1;
       if (seed.kind === "published") {
+        const state = requestState(step.event, step.beforeRecognition, step.request, plan.url);
+        if (state) {
+          reached.add(`${state} while seeded`);
+        }
         for (const timing of recognitionCases()) {
           if (step.event === timing.event && step.beforeRecognition === timing.early) {
             reached.add(`${timing.name} while seeded`);
@@ -1105,6 +1132,14 @@ function model(plan: Plan): Expected {
           reached.add("a commit after a mismatched failure");
         }
 
+        if (
+          seed.kind === "published" &&
+          step.shape === "native" &&
+          step.initialUrl !== target.url &&
+          !step.early
+        ) {
+          reached.add("native commit after redirectTo while seeded");
+        }
         success = { id, url: target.url, recs };
 
         if (step.early) {
@@ -1276,11 +1311,10 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   const firstNavigation = plan.steps.findIndex((step) => step.kind !== "destroy");
   const startFirst = () => {
     const first = plan.steps[firstNavigation];
-    let url = plan.url;
-    if (first.kind === "commit" || first.kind === "fail") {
-      url = first.target.url;
+    if (first.kind === "destroy") {
+      return;
     }
-
+    const url = first.kind === "outcome" ? first.request.initialUrl : first.initialUrl;
     startNavigation(router, 1, url);
   };
 
@@ -1491,13 +1525,15 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
         nextNavigation += 1;
         if (!alreadyStarted && step.event !== "skip") {
-          startNavigation(router, id, plan.url);
+          startNavigation(router, id, step.request.initialUrl);
         }
         if (step.event === "skip" && !firstCommit) {
-          deliverOutcome(router, "sameUrlSkip", id, router.routerState.snapshot.url);
+          skipCommittedUrl(router, id);
         } else {
-          deliverOutcome(router, step.event, id, plan.url, step.beforeRecognition, () =>
-            guardTarget(plan.url, plan.levels, (depth) => configs.get(`main${depth}`)!),
+          deliverOutcome(router, step.event, id, step.request, step.beforeRecognition, () =>
+            guardTarget(step.request.targetUrl, plan.url, plan.levels, (depth) =>
+              configs.get(`main${depth}`)!,
+            ),
           );
         }
       } else if (step.kind === "commit" || step.kind === "fail") {
@@ -1507,7 +1543,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
         nextNavigation += 1;
         if (!alreadyStarted) {
-          startNavigation(router, id, target.url);
+          startNavigation(router, id, step.initialUrl);
         }
 
         const navigation = recognizeNavigation(router, target.url);
@@ -1604,14 +1640,13 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           if (step.early) {
             // An earlier end listener navigates again. The skip owns current until it
             // returns, while the outer navigation remains the last successful one.
-            deliverOutcome(router, "sameUrlSkip", nextNavigation, target.url);
+            skipCommittedUrl(router, nextNavigation);
             observe(`${name} early skip seed`, seedView());
             observe(`${name} early skip subscriptions`, subscriptions());
             nextNavigation += 1;
           }
 
-          router.events.next(navigationEvent("end", id, target.url));
-          router.currentNavigation.set(null);
+          endNavigation(router, id, step.initialUrl, target.url);
           firstCommit = false;
         }
 
@@ -1706,12 +1741,15 @@ const level = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
   ...overrides,
 });
 const outcome = (event: OutcomeEvent, early = false): StepDraw => ({
+  path: "direct",
+  failure: "Error",
   kind: "outcome",
   event,
   early,
 });
 const commit = (overrides: Partial<CommitDraw> = {}): CommitDraw => ({
   kind: "commit",
+  rewrite: false,
   shape: "same",
   keep: [true, true, true],
   raws: ["7", "v8", "ab"],
@@ -1777,6 +1815,7 @@ oracleProperty({
     runs: 60,
     fixedSeeds: [1],
     states: [
+      ...requestCases.map(({ name }) => `${name} while seeded`),
       ...recognitionCases().map(({ name }) => `${name} while seeded`),
       "production commit pending through publication",
       "production skip before the first end",
@@ -2113,6 +2152,21 @@ oracleProperty({
           commit({ shape: "altRoot" }),
         ]),
       },
+      ...requestCases.flatMap(({ name, event, path, failure, early }) =>
+        [false, true].map((production) => ({
+          name: `${name} with a published ${production ? "production" : "development"} seed`,
+          enters: [`${name} while seeded`],
+          build: base(
+            [
+              event === "success"
+                ? commit({ shape: "native", rewrite: true })
+                : { kind: "outcome", event, path, failure, early },
+              commit(),
+            ],
+            { production },
+          ),
+        })),
+      ),
     ],
   },
   model,
