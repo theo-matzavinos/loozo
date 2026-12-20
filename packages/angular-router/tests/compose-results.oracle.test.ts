@@ -182,6 +182,40 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: "a middle replacement swaps the two surviving neighbors",
+      law,
+      history: { constructed: "replace between two unsorted root siblings" },
+      corrupt: (trace) =>
+        changeTree(trace, (tree) => ({
+          ...tree,
+          named: tree.named.map(([position, siblings]) => {
+            if (position === 0) {
+              return [position, [...siblings].reverse()];
+            }
+
+            return [position, siblings];
+          }),
+        })),
+    },
+    {
+      name: "the selected group loses its own matrix order",
+      law,
+      history: { fixed: "aside help reopens with view before tab" },
+      corrupt: (trace) => respell(trace, (entries) => [...entries].reverse()),
+    },
+    {
+      name: "a replacement reuses the inner outlet's old matrix value",
+      law,
+      history: { constructed: "replace a value on the inner outlet alone" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
+      name: "a replacement drops the new primary child",
+      law,
+      history: { constructed: "add a primary child beside the same named child" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
       name: "an identical reopen reverses a retained sibling's matrix keys",
       law,
       history: { fixed: "keys 3: chat reopens beside aside help;view=grid;tab=specs" },

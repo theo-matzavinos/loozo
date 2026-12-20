@@ -19,6 +19,7 @@ import {
   type NamedSpec,
   type Plan,
   type Seg,
+  type Subtree,
   type SubtreeSpec,
   type Url,
 } from "./compose-oracle.js";
@@ -70,6 +71,18 @@ export const allStates = [
   "same-path reopen adding matrix params",
   "same-path reopen adding an inner outlet",
   "same-path reopen changing content under the same inner name",
+  "identical interior root reopen",
+  "identical interior deeper reopen",
+  "changed interior root replacement",
+  "changed interior deeper replacement",
+  "identical reopen with unsorted keys on the selected group and children",
+  "add an inner matrix key",
+  "remove an inner matrix key",
+  "change an inner matrix value",
+  "add the primary child",
+  "remove the primary child",
+  "change the primary child path",
+  "change a primary child matrix value",
 ] as const;
 
 export type State = (typeof allStates)[number];
@@ -104,6 +117,72 @@ function hasUnsortedKeys(url: Url): boolean {
   return (
     isUnsorted(url.query.map(([key]) => key)) && hasRepeated(url) && hasUnsortedMatrix(url.primary)
   );
+}
+
+// A stale child can hide behind a correct head and a correct sibling. Count only
+// changes confined to one child, including a value change with all paths and keys intact.
+function childChanges(shown: Subtree, incoming: Subtree, states: State[]) {
+  const [oldChild] = shown.named;
+  const [newChild] = incoming.named;
+
+  if (!oldChild || !newChild || oldChild[0] !== newChild[0]) {
+    return;
+  }
+
+  if (isDeepStrictEqual(shown.named, incoming.named)) {
+    const before = shown.primary;
+    const after = incoming.primary;
+
+    if (before === null && after !== null) {
+      states.push("add the primary child");
+    } else if (before !== null && after === null) {
+      states.push("remove the primary child");
+    } else if (before !== null && after !== null) {
+      if (!samePaths(before.segments, after.segments)) {
+        states.push("change the primary child path");
+      } else if (matrixValueChanged(before.segments, after.segments)) {
+        states.push("change a primary child matrix value");
+      }
+    }
+
+    return;
+  }
+
+  const before = oldChild[1].segments;
+  const after = newChild[1].segments;
+
+  if (!isDeepStrictEqual(shown.primary, incoming.primary) || !samePaths(before, after)) {
+    return;
+  }
+
+  if (matrixValueChanged(before, after)) {
+    states.push("change an inner matrix value");
+  }
+
+  for (const [index, segment] of before.entries()) {
+    const next = after[index];
+
+    if (next.matrix.length > segment.matrix.length) {
+      states.push("add an inner matrix key");
+    }
+
+    if (next.matrix.length < segment.matrix.length) {
+      states.push("remove an inner matrix key");
+    }
+  }
+}
+
+function matrixValueChanged(before: readonly Seg[], after: readonly Seg[]): boolean {
+  const sameKeys = before.every((segment, index) => {
+    const next = after[index].matrix;
+
+    return (
+      segment.matrix.length === next.length &&
+      segment.matrix.every(([key], at) => key === next[at][0])
+    );
+  });
+
+  return sameKeys && !isDeepStrictEqual(before, after);
 }
 
 /** The states a plan enters, from the plan alone. */
@@ -179,6 +258,37 @@ export function reachOf(plan: Plan): State[] {
         }
 
         const shown = siblings[index].subtree;
+        const interior = index > 0 && !isLast;
+        const peers = siblings.filter((branch) => branch.outlet !== action.outlet);
+
+        if (interior && isUnsorted(peers.map((peer) => peer.outlet))) {
+          if (isIdentical) {
+            if (position === 0) {
+              states.push("identical interior root reopen");
+            } else {
+              states.push("identical interior deeper reopen");
+            }
+          } else if (position === 0) {
+            states.push("changed interior root replacement");
+          } else {
+            states.push("changed interior deeper replacement");
+          }
+        }
+
+        if (
+          isIdentical &&
+          hasUnsortedMatrix(shown.segments) &&
+          shown.primary !== null &&
+          hasUnsortedMatrix(shown.primary.segments) &&
+          shown.named.some(([, child]) => hasUnsortedMatrix(child.segments))
+        ) {
+          states.push("identical reopen with unsorted keys on the selected group and children");
+        }
+
+        if (isDeepStrictEqual(shown.segments, action.subtree.segments)) {
+          childChanges(shown, action.subtree, states);
+        }
+
         const isSamePath = !isIdentical && samePaths(shown.segments, action.subtree.segments);
         const showsMatrix = shown.segments.some((segment) => segment.matrix.length > 0);
 
@@ -568,6 +678,60 @@ function replaceAtSamePath(base: History, shown: SubtreeSpec, incoming: SubtreeS
     ]),
     action: branch(base, position, first, incoming),
   };
+}
+
+// Place the selected outlet between peers whose relative order a sort would change.
+// Both their order and the selected slot matter, even when the new content differs.
+function interior(base: History, depth: "root" | "deeper", content: "same" | "changed"): History {
+  const path = pathOf(base, 1);
+  let position = 0;
+
+  if (depth === "deeper") {
+    position = deeperPosition(base, path);
+  }
+
+  const [selected, left, right] = trio(base);
+  const [earlier, later] = [left, right].sort();
+  const peer = second(base);
+  const shown = base.action.subtree;
+  let incoming = shown;
+
+  if (content === "changed") {
+    incoming = changed(shown);
+  }
+
+  return {
+    ...base,
+    primary: path,
+    named: withSiblings(base, path, position, [
+      [later, peer],
+      [selected, shown],
+      [earlier, changed(peer)],
+    ]),
+    action: branch(base, position, selected, incoming),
+  };
+}
+
+// A named child keeps Angular from folding a lone primary child into the head.
+// Keep the head and the other child fixed while varying one part of this group.
+function nativeGroup(base: History) {
+  const own = base.action.subtree;
+  const matrix = unsortedMatrix(base);
+
+  return {
+    ...own,
+    matrix,
+    primary: pathOf(base, 1).slice(0, 2),
+    primaryMatrix: matrix,
+    inner: [own.inner[0] ?? ["x", [otherWord(own.segments[0])]]] as const,
+    innerMatrix: matrix,
+  };
+}
+
+function changedValue(matrix: readonly MatrixSpec[]): MatrixSpec[] {
+  const [[index, key, value], ...rest] = matrix;
+
+  return [[index, key, otherValue(matrixValues, value)], ...rest];
 }
 
 export const constructed: readonly {
@@ -1120,6 +1284,109 @@ export const constructed: readonly {
       });
     },
   },
+  {
+    name: "reopen between two unsorted root siblings",
+    enters: ["identical interior root reopen"],
+    build: (base) => interior(base, "root", "same"),
+  },
+  {
+    name: "reopen between two unsorted deeper siblings",
+    enters: ["identical interior deeper reopen"],
+    build: (base) => interior(base, "deeper", "same"),
+  },
+  {
+    name: "replace between two unsorted root siblings",
+    enters: ["changed interior root replacement"],
+    build: (base) => interior(base, "root", "changed"),
+  },
+  {
+    name: "replace between two unsorted deeper siblings",
+    enters: ["changed interior deeper replacement"],
+    build: (base) => interior(base, "deeper", "changed"),
+  },
+  {
+    name: "reopen a native group with its own unsorted keys",
+    enters: ["identical reopen with unsorted keys on the selected group and children"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+
+      return replaceAtSamePath(base, shown, shown);
+    },
+  },
+  {
+    name: "add a key on the inner outlet alone",
+    enters: ["add an inner matrix key"],
+    build: (base) => {
+      const incoming = nativeGroup(base);
+
+      return replaceAtSamePath(
+        base,
+        { ...incoming, innerMatrix: incoming.innerMatrix.slice(1) },
+        incoming,
+      );
+    },
+  },
+  {
+    name: "drop a key on the inner outlet alone",
+    enters: ["remove an inner matrix key"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+
+      return replaceAtSamePath(base, shown, { ...shown, innerMatrix: shown.innerMatrix.slice(1) });
+    },
+  },
+  {
+    name: "replace a value on the inner outlet alone",
+    enters: ["change an inner matrix value"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+
+      return replaceAtSamePath(base, shown, {
+        ...shown,
+        innerMatrix: changedValue(shown.innerMatrix),
+      });
+    },
+  },
+  {
+    name: "add a primary child beside the same named child",
+    enters: ["add the primary child"],
+    build: (base) => {
+      const incoming = nativeGroup(base);
+
+      return replaceAtSamePath(base, { ...incoming, primary: [] }, incoming);
+    },
+  },
+  {
+    name: "remove a primary child beside the same named child",
+    enters: ["remove the primary child"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+
+      return replaceAtSamePath(base, shown, { ...shown, primary: [] });
+    },
+  },
+  {
+    name: "replace the primary path beside the same named child",
+    enters: ["change the primary child path"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+      const [first, ...rest] = shown.primary;
+
+      return replaceAtSamePath(base, shown, { ...shown, primary: [otherWord(first), ...rest] });
+    },
+  },
+  {
+    name: "replace a value on the primary child alone",
+    enters: ["change a primary child matrix value"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+
+      return replaceAtSamePath(base, shown, {
+        ...shown,
+        primaryMatrix: changedValue(shown.primaryMatrix),
+      });
+    },
+  },
 ];
 
 // ---------------------------------------------------------------- fixed histories
@@ -1238,6 +1505,15 @@ function reopenHelp(shown: SubtreeSpec, incoming: SubtreeSpec): History {
     calls: 2,
   });
 }
+
+const helpWithKeys = leaf(["help"], keys.matrix);
+const helpWithChildren: SubtreeSpec = {
+  ...leaf(["help"]),
+  primary: ["a"],
+  inner: [["x", ["y"]]],
+  innerMatrix: keys.matrix,
+};
+const helpWithoutPrimary: SubtreeSpec = { ...helpWithChildren, primary: [] };
 
 export const fixed: readonly { name: string; history: History }[] = [
   // a primary URL keeps each named branch whose concrete anchor stays on the new path
@@ -1538,6 +1814,62 @@ export const fixed: readonly { name: string; history: History }[] = [
           ["page", "2"],
         ],
       },
+    }),
+  },
+  {
+    name: "aside help reopens between extra and chat",
+    history: history({
+      primary: ["teams"],
+      named: [
+        { at: 0, outlet: "extra", subtree: leaf(["a"]) },
+        { at: 0, outlet: "aside", subtree: leaf(["help"]) },
+        { at: 0, outlet: "chat", subtree: leaf(["b"]) },
+      ],
+      action: { kind: "branch", outlet: "aside", subtree: leaf(["help"]) },
+      calls: 2,
+    }),
+  },
+  {
+    name: "aside help reopens with view before tab",
+    history: reopenHelp(helpWithKeys, helpWithKeys),
+  },
+  {
+    name: "aside help changes only x:y from grid to list",
+    history: reopenHelp(helpWithChildren, {
+      ...helpWithChildren,
+      innerMatrix: [
+        [0, "view", "list"],
+        [0, "tab", "specs"],
+      ],
+    }),
+  },
+  {
+    name: "aside help changes a to b beside x:y",
+    history: reopenHelp(helpWithChildren, { ...helpWithChildren, primary: ["b"] }),
+  },
+  {
+    name: "aside help drops a beside x:y",
+    history: reopenHelp(helpWithChildren, helpWithoutPrimary),
+  },
+  {
+    name: "aside help adds a beside x:y",
+    history: reopenHelp(helpWithoutPrimary, helpWithChildren),
+  },
+  {
+    name: "independent query maps from /a?tag=b to /a?page=2",
+    history: history({
+      primary: ["a"],
+      query: [["tag", "b"]],
+      action: { keep: 1, query: [["page", "2"]] },
+    }),
+  },
+  {
+    name: "independent maps when reopening help from /b(aside:help)?sort=price",
+    history: history({
+      primary: ["b"],
+      query: [["sort", "price"]],
+      named: [{ at: 0, outlet: "aside", subtree: leaf(["help"]) }],
+      action: { kind: "branch", outlet: "aside", subtree: leaf(["help"]) },
     }),
   },
 ];

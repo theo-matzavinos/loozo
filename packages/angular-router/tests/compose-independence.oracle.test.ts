@@ -50,7 +50,7 @@ const independenceStates: State[] = [
 ];
 
 // Input order is observable even when the result may write its keys in either order.
-const intact = { url: true, content: true, objects: true, parents: true };
+const intact = { url: true, content: true, objects: true, integrity: true, parents: true };
 
 // The call at `checkpoint`, changed by `change`.
 function changeCall(
@@ -121,6 +121,26 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "the target loses write access without changing its URL",
+      law,
+      history: { fixed: "independent query maps from /a?tag=b to /a?page=2" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterCall: [call.afterCall[0], { ...call.afterCall[1], integrity: false }],
+        })),
+    },
+    {
+      name: "editing the second result leaves the base sealed",
+      law,
+      history: { constructed: "a primary target and an unrelated base with unsorted keys" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 1", (call) => ({
+          ...call,
+          afterEdit: [{ ...call.afterEdit[0], integrity: false }, call.afterEdit[1]],
+        })),
+    },
     {
       name: "the call reorders the base's keys but returns the right target",
       law,

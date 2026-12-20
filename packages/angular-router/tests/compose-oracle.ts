@@ -14,12 +14,12 @@
  * route.link({ to: list, params: { teamId: 5 } }) // → /teams/5/list(chat:room//detail:home)
  * ```
  *
- * Why does reopening chat, which is already open with the same content, matter? Angular compares
- * serialized URLs before it recognizes anything, so a tree that names the same outlets in
- * another order is a different URL: Angular starts a navigation, commits the outlets in its own
- * order, and the browser gets a history entry that Back then skips with nothing changing on
- * screen. The same holds for query keys and matrix params written in another order. Moving the replaced outlet to the end reorders exactly when another sibling follows it
- * at the same anchor; the last sibling, or a lone outlet, hides the defect.
+ * Why does reopening chat with the same content matter? After a commit with the browser and
+ * router URLs aligned, Angular skips the identical URL by default. Moving chat to the end can
+ * start a navigation instead. Recognition can restore the original outlet order, leaving a
+ * duplicate history entry. Changing query or matrix key order can also trigger a navigation.
+ * A last or lone outlet hides the move. With three siblings, even keeping the selected slot
+ * can hide a swap of its neighbors.
  *
  * Three parts decide the result. The anchor is the primary path a named outlet hangs from,
  * counted in decoded primary segments, matrix params ignored. The siblings are the named outlets
@@ -34,7 +34,8 @@
  * (SPEC §6 "Composition with the current URL"; decision by Theophilos Matzavinos, 16 December
  * 2026). Where the row gives B's own URL, an identical reopen or a close with nothing to close,
  * every call's tree also serializes exactly as B does, query keys and matrix params in B's
- * order, since Angular decides a same-URL navigation by comparing those strings. Independence: neither input changes, and the result shares no tree, group, child map,
+ * order. Independence: neither input changes, even in which parts a caller can still edit.
+ * The result shares no tree, group, child map,
  * segment list, segment, matrix map, query map or repeated query array with either input or with
  * an earlier result, so editing the result changes nothing else (SPEC §6: "It never mutates B or
  * shares a group, segment or parameter map with it"; `compose`'s contract: "either input").
@@ -955,29 +956,54 @@ function parentsHold(tree: UrlTree): boolean {
   );
 }
 
-// Decoded content compares parameters by key. Capture the spelling too so deleting and
-// reinserting the same values in another order is visible on either input.
+// A frozen input still has the same URL and identities. Observe the caller's ability to
+// extend objects and change or delete existing properties without writing to either tree.
+function integrity(object: object) {
+  const restricted = [];
+
+  for (const key of Object.getOwnPropertyNames(object)) {
+    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+
+    if (descriptor && (!descriptor.configurable || !descriptor.writable)) {
+      restricted.push({
+        key,
+        configurable: descriptor.configurable,
+        writable: descriptor.writable,
+      });
+    }
+  }
+
+  return { extensible: Object.isExtensible(object), restricted };
+}
+
+// Capture the spelling too. Decoded content compares parameters by key and misses
+// deleting and reinserting the same values in another order.
 interface Snapshot {
   readonly url: string | Unreadable;
   readonly content: TreeView;
   readonly objects: readonly object[];
+  readonly integrity: readonly ReturnType<typeof integrity>[];
   readonly parents: readonly (UrlSegmentGroup | null)[];
 }
 
 function snapshot(tree: UrlTree): Snapshot {
+  const objects = [...mutables(tree).keys()];
+
   return {
     url: attempt(() => serializer.serialize(tree)),
     content: readTree(tree),
-    objects: [...mutables(tree).keys()],
+    objects,
+    integrity: objects.map(integrity),
     parents: groupsOf(tree).map((group) => group.parent),
   };
 }
 
-/** What changed in an input since its snapshot: its URL, content, objects and parents. */
+/** What changed in an input since its snapshot: its URL, content, objects, integrity and parents. */
 export interface Unchanged {
   readonly url: boolean;
   readonly content: boolean;
   readonly objects: boolean;
+  readonly integrity: boolean;
   readonly parents: boolean;
 }
 
@@ -988,12 +1014,13 @@ function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
   try {
     after = snapshot(tree);
   } catch {
-    return { url: false, content: false, objects: false, parents: false };
+    return { url: false, content: false, objects: false, integrity: false, parents: false };
   }
 
   return {
     url: typeof before.url === "string" && after.url === before.url,
     content: isDeepStrictEqual(after.content, before.content),
+    integrity: isDeepStrictEqual(after.integrity, before.integrity),
     objects:
       after.objects.length === before.objects.length &&
       after.objects.every((object, index) => object === before.objects[index]),
