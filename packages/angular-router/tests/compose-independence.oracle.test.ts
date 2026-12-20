@@ -26,6 +26,14 @@ const law = "independence";
 // to change, a second call.
 const independenceStates: State[] = [
   "native subtree kept",
+  "primary action with unsorted keys on both inputs",
+  "root reopen beside unsorted named matrices",
+  "deeper reopen beside unsorted named matrices",
+  "absent root close beside unsorted named matrices",
+  "absent deeper close beside unsorted named matrices",
+  "same-path reopen adding matrix params",
+  "same-path reopen adding an inner outlet",
+  "same-path reopen changing content under the same inner name",
   "same-path reopen changing the matrix params shown",
   "same-path reopen changing the inner outlet shown",
   "repeated query values kept",
@@ -41,7 +49,8 @@ const independenceStates: State[] = [
   "repeated call",
 ];
 
-const intact = { content: true, objects: true, parents: true };
+// Input order is observable even when the result may write its keys in either order.
+const intact = { url: true, content: true, objects: true, parents: true };
 
 // The call at `checkpoint`, changed by `change`.
 function changeCall(
@@ -112,6 +121,26 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "the call reorders the base's keys but returns the right target",
+      law,
+      history: { constructed: "a primary target and an unrelated base with unsorted keys" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterCall: [{ ...call.afterCall[0], url: false }, call.afterCall[1]],
+        })),
+    },
+    {
+      name: "editing the second result reorders the target's keys",
+      law,
+      history: { constructed: "a primary target and an unrelated base with unsorted keys" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 1", (call) => ({
+          ...call,
+          afterEdit: [call.afterEdit[0], { ...call.afterEdit[1], url: false }],
+        })),
+    },
     {
       name: "a repeated query value shared with the current URL",
       law,

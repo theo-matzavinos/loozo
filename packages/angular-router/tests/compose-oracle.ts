@@ -50,7 +50,7 @@
  * subtree, query pairs, fragment). The model reads that plan alone and applies the row to it; it
  * never calls Angular's parser or serializer, or any router function. The driver spells the plan
  * as URL text with an independent percent-encoder, has Angular's default parser build the input
- * trees, checks that they hold exactly the planned data, records B's serialization before the
+ * trees, checks that they hold exactly the planned data, records each input's URL before the
  * first call, calls `compose` once or twice, and records the result as decoded data, the
  * result's serialization and its read-back, which
  * objects it shares with the inputs, the inputs' state after the call and after it edits the
@@ -61,14 +61,14 @@
  *
  * Limits: an outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
  * plain object, which lists such names first in numeric order whatever order the URL gives. The
- * decoded tree compares query keys and a segment's matrix params by key, so a URL that changes
- * may write them in any order; only a row that gives B's own URL holds them to B's order,
- * through the serialization.
+ * result may write query keys and matrix params in any order except on an identical on-path
+ * reopen or a close that removes nothing. Even a primary target equal to B has that freedom.
+ * Both inputs must retain their own order regardless of the result.
  * The typed target, retained keys and Angular's navigation are other oracles' and the outlets
  * suite's; a branch target is always one named outlet at the end of its anchor, with no query or
  * fragment, as `createUrl` writes it. Generated catchall anchors, custom serializers, two opened
  * outlets at once, zero-segment named groups and subtrees deeper than one inner level aren't
- * drawn.
+ * drawn. Matrix params and nested groups in a branch target exercise the helper directly.
  */
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -145,6 +145,8 @@ export interface SubtreeSpec {
   readonly segments: readonly Word[];
   readonly matrix: readonly MatrixSpec[];
   readonly primary: readonly Word[];
+  readonly primaryMatrix?: readonly MatrixSpec[];
+  readonly innerMatrix?: readonly MatrixSpec[];
   readonly inner: readonly (readonly [InnerOutlet, readonly Word[]])[];
 }
 
@@ -187,15 +189,21 @@ const matrixSpec = fc.tuple(
   fc.constantFrom(...matrixKeys),
   fc.constantFrom(...matrixValues),
 );
-const subtreeSpec = fc.record({
-  segments: fc.array(word, { minLength: 1, maxLength: 3 }),
-  matrix: fc.array(matrixSpec, { maxLength: 1 }),
-  primary: fc.array(word, { maxLength: 2 }),
-  inner: fc.array(
-    fc.tuple(fc.constantFrom(...innerOutlets), fc.array(word, { minLength: 1, maxLength: 2 })),
-    { maxLength: 1 },
-  ),
-});
+const matrixSpecs = fc.array(matrixSpec, { maxLength: 2 });
+const subtreeSpec = fc.record(
+  {
+    segments: fc.array(word, { minLength: 1, maxLength: 3 }),
+    matrix: matrixSpecs,
+    primary: fc.array(word, { maxLength: 2 }),
+    primaryMatrix: matrixSpecs,
+    innerMatrix: matrixSpecs,
+    inner: fc.array(
+      fc.tuple(fc.constantFrom(...innerOutlets), fc.array(word, { minLength: 1, maxLength: 2 })),
+      { maxLength: 1 },
+    ),
+  },
+  { requiredKeys: ["segments", "matrix", "primary", "inner"] },
+);
 const queryPairs = (maxLength: number) =>
   fc.array(fc.tuple(fc.constantFrom(...queryKeys), fc.constantFrom(...queryValues)), {
     maxLength,
@@ -203,7 +211,7 @@ const queryPairs = (maxLength: number) =>
 
 export const historyArbitrary: fc.Arbitrary<History> = fc.record({
   primary: fc.array(word, { maxLength: 3 }),
-  matrix: fc.array(matrixSpec, { maxLength: 2 }),
+  matrix: matrixSpecs,
   named: fc.array(
     fc.record({
       at: fc.nat({ max: 3 }),
@@ -219,7 +227,7 @@ export const historyArbitrary: fc.Arbitrary<History> = fc.record({
     keep: fc.nat({ max: 3 }),
     tail: fc.array(word, { maxLength: 2 }),
     escaped: fc.boolean(),
-    matrix: fc.array(matrixSpec, { maxLength: 1 }),
+    matrix: matrixSpecs,
     outlet: fc.constantFrom(...outlets),
     subtree: subtreeSpec,
     scalars: fc.array(fc.boolean(), { maxLength: 5 }),
@@ -325,7 +333,11 @@ function subtreeOf(spec: SubtreeSpec): Subtree {
   let primary: Subtree | null = null;
 
   if (spec.primary.length > 0) {
-    primary = { segments: segments(spec.primary, []), primary: null, named: [] };
+    primary = {
+      segments: segments(spec.primary, spec.primaryMatrix ?? []),
+      primary: null,
+      named: [],
+    };
   }
 
   return {
@@ -333,7 +345,7 @@ function subtreeOf(spec: SubtreeSpec): Subtree {
     primary,
     named: spec.inner.map(([outlet, texts]) => [
       outlet,
-      { segments: segments(texts, []), primary: null, named: [] },
+      { segments: segments(texts, spec.innerMatrix ?? []), primary: null, named: [] },
     ]),
   };
 }
@@ -592,8 +604,8 @@ export function closes(base: Url, pattern: Pattern): boolean {
 
 /**
  * Whether SPEC §6 gives B's own URL: a branch on the current path that reopens its outlet with
- * the subtree it shows, or a close with nothing to close. Every other row may write a URL that
- * changes in its own order of query keys and matrix params.
+ * the subtree it shows, or a close with nothing to close. Every other row leaves the order of
+ * query keys and matrix params free, even when a primary target coincides with B.
  */
 export function keepsBaseUrl(plan: Plan): boolean {
   const { base, action } = plan;
@@ -943,7 +955,10 @@ function parentsHold(tree: UrlTree): boolean {
   );
 }
 
+// Decoded content compares parameters by key. Capture the spelling too so deleting and
+// reinserting the same values in another order is visible on either input.
 interface Snapshot {
+  readonly url: string | Unreadable;
   readonly content: TreeView;
   readonly objects: readonly object[];
   readonly parents: readonly (UrlSegmentGroup | null)[];
@@ -951,14 +966,16 @@ interface Snapshot {
 
 function snapshot(tree: UrlTree): Snapshot {
   return {
+    url: attempt(() => serializer.serialize(tree)),
     content: readTree(tree),
     objects: [...mutables(tree).keys()],
     parents: groupsOf(tree).map((group) => group.parent),
   };
 }
 
-/** What changed in an input since its snapshot: its content, the objects it holds, its parents. */
+/** What changed in an input since its snapshot: its URL, content, objects and parents. */
 export interface Unchanged {
+  readonly url: boolean;
   readonly content: boolean;
   readonly objects: boolean;
   readonly parents: boolean;
@@ -971,10 +988,11 @@ function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
   try {
     after = snapshot(tree);
   } catch {
-    return { content: false, objects: false, parents: false };
+    return { url: false, content: false, objects: false, parents: false };
   }
 
   return {
+    url: typeof before.url === "string" && after.url === before.url,
     content: isDeepStrictEqual(after.content, before.content),
     objects:
       after.objects.length === before.objects.length &&
@@ -1112,7 +1130,7 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
   const earlier: UrlTree[] = [];
 
   // B's URL as Angular's default serializer writes it, taken before any call can touch B.
-  observe("base", { url: attempt(() => serializer.serialize(base)) } satisfies BaseObservation);
+  observe("base", { url: before[0].url } satisfies BaseObservation);
 
   for (let call = 0; call < plan.calls; call += 1) {
     let result: UrlTree;

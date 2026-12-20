@@ -843,7 +843,7 @@ try {
   // Sibling order: two branches at the root (chat, then detail) and two at the team (aside, then
   // detail), with root and team detail at independent positions. Replacing a branch keeps its
   // place, a new one goes after its siblings, and an identical reopen of any of them keeps the
-  // URL, so Angular skips it and pushes no history entry.
+  // URL, so Angular skips it by default. An explicit reload exercises the other policy.
   {
     const view = await session("sibling-order", { video: true });
     const page = view.page;
@@ -878,37 +878,37 @@ try {
       });
     });
 
-    // Marks the views each step should leave in place, to tell a kept component from a new one.
-    const mark = () =>
-      page.evaluate(() => {
-        window.proofNodes = ["chat", "notice", "team", "team-list", "team-item", "team-notes"].map(
-          (id) => document.getElementById(id),
-        );
-      });
-    const kept = () =>
-      page.evaluate(() => {
-        const result = {};
+    // Follow the actions independently of the DOM. A missing view must fail even when it
+    // never rendered, and a view opened after a close can be a new instance.
+    const panels = (chat, notes) => ({
+      chat,
+      notice: "1",
+      "team-item": "3",
+      "team-notes": notes,
+    });
+    let expected = panels("8", "1");
+    const checkViews = ({ shown, label }, wanted) => {
+      assert.match(shown.team, /^Team 4Team list/, label);
+      assert.equal(shown["team-list"], "Team list", label);
+      assert.equal(shown["active-route"], "teamList", label);
 
-        for (const [index, id] of [
-          "chat",
-          "notice",
-          "team",
-          "team-list",
-          "team-item",
-          "team-notes",
-        ].entries()) {
-          const node = document.getElementById(id);
+      for (const [id, value] of Object.entries(wanted)) {
+        assert.equal(id in shown, value !== undefined, `${label}: #${id}`);
+        assert.equal(shown[id + "-id"], value, `${label}: #${id}-id`);
+      }
+    };
+    const step = async (label, act, next = expected) => {
+      const staying = ["team", "team-list"];
 
-          // Only views shown both before and after: a view a step opens or closes is new or gone.
-          if (node !== null && window.proofNodes[index] !== null) {
-            result[id] = window.proofNodes[index] === node;
-          }
+      for (const [id, value] of Object.entries(expected)) {
+        if (value !== undefined && next[id] !== undefined) {
+          staying.push(id);
         }
+      }
 
-        return result;
-      });
-    const step = async (label, act) => {
-      await mark();
+      await page.evaluate((ids) => {
+        window.proofNodes = ids.map((id) => document.getElementById(id));
+      }, staying);
 
       const before = await page.evaluate(() => {
         window.proofEvents.splice(0);
@@ -916,19 +916,38 @@ try {
         return { url: window.proofApp.router.url, history: history.length };
       });
       const value = await act();
+      const kept = await page.evaluate((ids) => {
+        const result = {};
+
+        for (const [index, id] of ids.entries()) {
+          const node = document.getElementById(id);
+
+          result[id] = node !== null && window.proofNodes[index] === node;
+        }
+
+        return result;
+      }, staying);
       const observation = await view.observe(label, {
         before,
         value,
         history: await page.evaluate(() => history.length),
         events: await page.evaluate(() => [...window.proofEvents]),
-        kept: await kept(),
+        kept,
       });
 
       clean(observation);
       assert.equal(observation.href, observation.routerUrl, label);
 
+      checkViews(observation, next);
+
+      for (const id of staying) {
+        assert.ok(kept[id], `${label}: #${id} was replaced`);
+      }
+
+      expected = next;
+
       if (observation.history > before.history) {
-        entries.push(observation);
+        entries.push({ observation, expected });
       }
 
       return observation;
@@ -958,7 +977,6 @@ try {
       assert.equal(state.routerUrl, current, state.label);
       assert.equal(state.history, state.before.history, state.label);
       assert.deepEqual(state.events, ["NavigationSkipped"], state.label);
-      assert.ok(Object.values(state.kept).every(Boolean), state.label);
     };
     // A navigation that replaces, adds or closes one branch: one new entry, every view that
     // stays shown kept.
@@ -966,13 +984,15 @@ try {
       assert.equal(state.routerUrl, expected, state.label);
       assert.equal(state.history, state.before.history + 1, state.label);
       assert.deepEqual(state.events, ["NavigationStart", "NavigationEnd"], state.label);
-
-      for (const [id, same] of Object.entries(state.kept)) {
-        assert.ok(same, `${state.label}: #${id}`);
-      }
     };
 
-    entries.push(await view.observe("start"));
+    const initial = await view.observe("start");
+
+    clean(initial);
+    assert.equal(initial.routerUrl, start);
+    assert.equal(initial.href, start);
+    checkViews(initial, expected);
+    entries.push({ observation: initial, expected });
     await page.screenshot({ path: join(media, "sibling-order-start.png") });
 
     let current = start;
@@ -989,7 +1009,6 @@ try {
     assert.equal(state.routerUrl, current);
     assert.equal(state.history, state.before.history);
     assert.deepEqual(state.events, ["NavigationSkipped"]);
-    assert.ok(Object.values(state.kept).every(Boolean));
 
     state = await step("reopen the last root sibling", () =>
       navigate("notice", { params: { id: 1 } }),
@@ -1007,14 +1026,20 @@ try {
 
     current = url("list//aside:notes/1//detail:item/3", "chat:chat/9//detail:notice/1");
     assert.equal(await href(page, "chat-next"), current);
-    state = await step("the earlier root sibling shows other content", () => click("chat-next"));
+    state = await step(
+      "the earlier root sibling shows other content",
+      () => click("chat-next"),
+      panels("9", "1"),
+    );
     moved(state, current);
     assert.equal(state.shown["chat-id"], "9");
 
     current = url("list//aside:notes/2//detail:item/3", "chat:chat/9//detail:notice/1");
     assert.equal(await link("teamNotes", { params: { teamId: 4, id: 2 } }), current);
-    state = await step("the earlier team sibling shows other content", () =>
-      navigate("teamNotes", { params: { teamId: 4, id: 2 } }),
+    state = await step(
+      "the earlier team sibling shows other content",
+      () => navigate("teamNotes", { params: { teamId: 4, id: 2 } }),
+      panels("9", "2"),
     );
     assert.equal(state.value, true);
     moved(state, current);
@@ -1027,12 +1052,14 @@ try {
       navigate("chat", { params: { id: 9 }, onSameUrlNavigation: "reload" }),
     );
     assert.equal(state.value, true);
-    assert.equal(state.routerUrl, current);
-    assert.deepEqual(state.events, ["NavigationStart", "NavigationEnd"]);
-    assert.ok(Object.values(state.kept).every(Boolean));
+    moved(state, current);
 
     current = url("list//aside:notes/2//detail:item/3", "detail:notice/1");
-    state = await step("close the earlier root sibling", () => click("chat-close"));
+    state = await step(
+      "close the earlier root sibling",
+      () => click("chat-close"),
+      panels(undefined, "2"),
+    );
     moved(state, current);
     assert.ok(!("chat" in state.shown));
 
@@ -1043,14 +1070,16 @@ try {
       url("list//aside:notes/2//detail:item/3", "detail:notice/1//chat:chat/8"),
     );
     current = url("list//aside:notes/2//detail:item/3", "chat:chat/8//detail:notice/1");
-    state = await step("a new root branch", () => click("shell-open"));
+    state = await step("a new root branch", () => click("shell-open"), panels("8", "2"));
     moved(state, current);
     state = await step("reopen the new root branch", () => navigate("chat", { params: { id: 8 } }));
     unchanged(state, current);
 
     current = url("list//detail:item/3", "chat:chat/8//detail:notice/1");
-    state = await step("close the earlier team sibling", () =>
-      navigate("teamNotes", { close: true }),
+    state = await step(
+      "close the earlier team sibling",
+      () => navigate("teamNotes", { close: true }),
+      panels("8", undefined),
     );
     assert.equal(state.value, true);
     moved(state, current);
@@ -1061,8 +1090,10 @@ try {
       url("list//detail:item/3//aside:notes/1", "chat:chat/8//detail:notice/1"),
     );
     current = url("list//aside:notes/1//detail:item/3", "chat:chat/8//detail:notice/1");
-    state = await step("a new team branch", () =>
-      navigate("teamNotes", { params: { teamId: 4, id: 1 } }),
+    state = await step(
+      "a new team branch",
+      () => navigate("teamNotes", { params: { teamId: 4, id: 1 } }),
+      panels("8", "1"),
     );
     assert.equal(state.value, true);
     moved(state, current);
@@ -1072,15 +1103,20 @@ try {
     unchanged(state, current);
     await page.screenshot({ path: join(media, "sibling-order-appended.png") });
 
-    // Each entry restores its URL and views; no identical reopen left one behind.
+    // The initial entry, two replacements, one reload and two close/open pairs.
+    assert.equal(entries.length, 8);
     for (let index = entries.length - 2; index >= 0; index -= 1) {
       await page.goBack();
 
       const back = await view.observe("sibling back " + index);
 
       clean(back);
-      assert.equal(back.routerUrl, entries[index].routerUrl);
-      assert.deepEqual(back.shown, entries[index].shown);
+      const entry = entries[index];
+
+      assert.equal(back.routerUrl, entry.observation.routerUrl);
+      assert.equal(back.href, back.routerUrl);
+      checkViews(back, entry.expected);
+      assert.deepEqual(back.shown, entry.observation.shown);
     }
 
     assert.equal(view.journal.documents, 1);

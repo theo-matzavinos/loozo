@@ -18,6 +18,7 @@ import {
   type MatrixSpec,
   type NamedSpec,
   type Plan,
+  type Seg,
   type SubtreeSpec,
   type Url,
 } from "./compose-oracle.js";
@@ -26,7 +27,7 @@ export const authority =
   'SPEC §6 "Composition with the current URL"; _generated/src/compose.ts#compose ("Pure: the result shares no group, segment or parameter map with either input"). Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three composition laws, with the existing examples kept as fixed inputs and each assertion retired only once a wrong result it rejects fails an oracle; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an existing named outlet is replaced in its place among its siblings at its anchor, only a new outlet is appended after them, and every surviving sibling keeps its relative order.';
 
 export const limits =
-  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. The decoded tree compares query keys and matrix params by key, so a URL that changes may write them in any order; only an identical reopen or a close with nothing to close holds them to B's order, through Angular's default serialization of B. A branch target is one named outlet at the end of its anchor with no query or fragment, as createUrl writes it; generated catchall anchors, custom serializers, two outlets opened at once, zero-segment named groups and subtrees deeper than one inner level aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
+  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. Only an identical on-path reopen or a close that removes nothing must serialize exactly as B. Other results may write query keys and matrix params in any order, even when a primary target equals B. Both inputs keep their own order. A branch target is one named outlet at the end of its anchor with no query or fragment. Matrix params and nested groups in that outlet exercise the helper directly. Named subtrees have at most one inner named child and a primary child beside it, with up to two matrix entries per segment group. Generated catchall anchors, custom serializers, two outlets opened at once and zero-segment named groups aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
 
 // ---------------------------------------------------------------- reach
 
@@ -61,6 +62,14 @@ export const allStates = [
   "colon after an outlet split",
   "native subtree kept",
   "repeated call",
+  "root reopen beside unsorted named matrices",
+  "deeper reopen beside unsorted named matrices",
+  "absent root close beside unsorted named matrices",
+  "absent deeper close beside unsorted named matrices",
+  "primary action with unsorted keys on both inputs",
+  "same-path reopen adding matrix params",
+  "same-path reopen adding an inner outlet",
+  "same-path reopen changing content under the same inner name",
 ] as const;
 
 export type State = (typeof allStates)[number];
@@ -72,13 +81,28 @@ function isUnsorted(keys: readonly string[]): boolean {
   return keys.some((key, index) => index > 0 && keys[index - 1] > key);
 }
 
+function hasUnsortedMatrix(segments: readonly Seg[]): boolean {
+  return segments.some((segment) => isUnsorted(segment.matrix.map(([key]) => key)));
+}
+
+// A different outlet at this anchor keeps its own segments and both kinds of child.
+function keepsNamedMatrices(base: Url, position: number, outlet: string): boolean {
+  return base.named.some(
+    ({ position: at, outlet: name, subtree }) =>
+      at === position &&
+      name !== outlet &&
+      hasUnsortedMatrix(subtree.segments) &&
+      subtree.primary !== null &&
+      hasUnsortedMatrix(subtree.primary.segments) &&
+      subtree.named.some(([, child]) => hasUnsortedMatrix(child.segments)),
+  );
+}
+
 // Keys whose order a respelling would change: unsorted query keys with a repeated value, and
 // unsorted matrix params on one primary segment.
 function hasUnsortedKeys(url: Url): boolean {
   return (
-    isUnsorted(url.query.map(([key]) => key)) &&
-    hasRepeated(url) &&
-    url.primary.some((segment) => isUnsorted(segment.matrix.map(([key]) => key)))
+    isUnsorted(url.query.map(([key]) => key)) && hasRepeated(url) && hasUnsortedMatrix(url.primary)
   );
 }
 
@@ -146,9 +170,40 @@ export function reachOf(plan: Plan): State[] {
           states.push("identical reopen beside unsorted query and matrix keys");
         }
 
+        if (isIdentical && keepsNamedMatrices(base, position, action.outlet)) {
+          if (position === 0) {
+            states.push("root reopen beside unsorted named matrices");
+          } else {
+            states.push("deeper reopen beside unsorted named matrices");
+          }
+        }
+
         const shown = siblings[index].subtree;
         const isSamePath = !isIdentical && samePaths(shown.segments, action.subtree.segments);
         const showsMatrix = shown.segments.some((segment) => segment.matrix.length > 0);
+
+        if (
+          isSamePath &&
+          !showsMatrix &&
+          action.subtree.segments.some((segment) => segment.matrix.length > 0)
+        ) {
+          states.push("same-path reopen adding matrix params");
+        }
+
+        if (isSamePath && shown.named.length === 0 && action.subtree.named.length > 0) {
+          states.push("same-path reopen adding an inner outlet");
+        }
+
+        if (
+          isSamePath &&
+          shown.named.some(([name, child]) =>
+            action.subtree.named.some(
+              ([next, incoming]) => next === name && !isDeepStrictEqual(child, incoming),
+            ),
+          )
+        ) {
+          states.push("same-path reopen changing content under the same inner name");
+        }
 
         if (
           isSamePath &&
@@ -207,6 +262,14 @@ export function reachOf(plan: Plan): State[] {
 
       if (index === -1) {
         states.push("close of an absent outlet");
+
+        if (keepsNamedMatrices(base, position, action.outlet)) {
+          if (position === 0) {
+            states.push("absent root close beside unsorted named matrices");
+          } else {
+            states.push("absent deeper close beside unsorted named matrices");
+          }
+        }
       } else if (index < siblings.length - 1) {
         states.push("close before a later sibling");
       }
@@ -215,6 +278,10 @@ export function reachOf(plan: Plan): State[] {
     }
     case "primary": {
       const target = action.target.primary;
+
+      if (hasUnsortedKeys(base) && hasUnsortedKeys(action.target)) {
+        states.push("primary action with unsorted keys on both inputs");
+      }
 
       if (plan.escaped && target.length > 0) {
         states.push("target spelled with escapes");
@@ -391,7 +458,7 @@ function otherValue<T>(pool: readonly T[], value: T): T {
   return pool[(pool.indexOf(value) + 1) % pool.length];
 }
 
-/** `view` before `tab`, on one primary segment and with values the base chooses. */
+/** `view` before `tab`, on one segment and with values the base chooses. */
 function unsortedMatrix(base: History): MatrixSpec[] {
   const index = base.matrix[0]?.[0] ?? base.action.keep;
   const value = base.matrix[0]?.[2] ?? "grid";
@@ -448,6 +515,60 @@ const unchangedCloses = [
   "a close whose static entry differs at the siblings' anchor",
   "a close longer than the path",
 ];
+
+// Keep the opened branch simple. The unsorted parameters belong to a native sibling
+// that the action never targets, including the children copied recursively.
+function besideNative(base: History, depth: "root" | "deeper", kind: "reopen" | "close"): History {
+  const path = pathOf(base, 1);
+  let position = 0;
+
+  if (depth === "deeper") {
+    position = deeperPosition(base, path);
+  }
+
+  const [first, next, absent] = trio(base);
+  const own = leaf(base.action.subtree.segments);
+  const sibling = second(base);
+  const matrix = unsortedMatrix(base);
+  const native: SubtreeSpec = {
+    ...sibling,
+    matrix,
+    primary: path.slice(0, 2),
+    primaryMatrix: matrix,
+    inner: [sibling.inner[0] ?? ["x", [otherWord(path[0])]]],
+    innerMatrix: matrix,
+  };
+  let action = branch(base, position, first, own);
+
+  if (kind === "close") {
+    action = close(base, position, [], absent);
+  }
+
+  return {
+    ...base,
+    primary: path,
+    named: withSiblings(base, path, position, [
+      [first, own],
+      [next, native],
+    ]),
+    action,
+  };
+}
+
+// A same-path replacement changes just the selected part of the old subtree.
+function replaceAtSamePath(base: History, shown: SubtreeSpec, incoming: SubtreeSpec): History {
+  const position = anyPosition(base, base.primary);
+  const [first, next] = trio(base);
+
+  return {
+    ...base,
+    named: withSiblings(base, base.primary, position, [
+      [first, shown],
+      [next, second(base)],
+    ]),
+    action: branch(base, position, first, incoming),
+  };
+}
 
 export const constructed: readonly {
   name: string;
@@ -537,8 +658,6 @@ export const constructed: readonly {
     name: "a reopen at the same paths with other matrix params",
     enters: ["same-path reopen changing the matrix params shown"],
     build: (base) => {
-      const position = anyPosition(base, base.primary);
-      const [first, next] = trio(base);
       const own = base.action.subtree;
       const index = own.matrix[0]?.[0] ?? base.action.keep;
       const value = own.matrix[0]?.[2] ?? "specs";
@@ -550,22 +669,13 @@ export const constructed: readonly {
         matrix = [];
       }
 
-      return {
-        ...base,
-        named: withSiblings(base, base.primary, position, [
-          [first, shown],
-          [next, second(base)],
-        ]),
-        action: branch(base, position, first, { ...own, matrix }),
-      };
+      return replaceAtSamePath(base, shown, { ...own, matrix });
     },
   },
   {
     name: "a reopen at the same paths with another inner outlet",
     enters: ["same-path reopen changing the inner outlet shown"],
     build: (base) => {
-      const position = anyPosition(base, base.primary);
-      const [first, next] = trio(base);
       const own = base.action.subtree;
       const inner = own.inner[0] ?? ["x", [otherWord(own.segments[0])]];
       const shown: SubtreeSpec = { ...own, inner: [inner] };
@@ -580,14 +690,7 @@ export const constructed: readonly {
         opened = { ...shown, primary: [], inner: [] };
       }
 
-      return {
-        ...base,
-        named: withSiblings(base, base.primary, position, [
-          [first, shown],
-          [next, second(base)],
-        ]),
-        action: branch(base, position, first, opened),
-      };
+      return replaceAtSamePath(base, shown, opened);
     },
   },
   {
@@ -941,6 +1044,82 @@ export const constructed: readonly {
       };
     },
   },
+  {
+    name: "an identical root reopen beside a native subtree",
+    enters: ["root reopen beside unsorted named matrices"],
+    build: (base) => besideNative(base, "root", "reopen"),
+  },
+  {
+    name: "an identical deeper reopen beside a native subtree",
+    enters: ["deeper reopen beside unsorted named matrices"],
+    build: (base) => besideNative(base, "deeper", "reopen"),
+  },
+  {
+    name: "a missing root outlet beside a native subtree",
+    enters: ["absent root close beside unsorted named matrices"],
+    build: (base) => besideNative(base, "root", "close"),
+  },
+  {
+    name: "a missing deeper outlet beside a native subtree",
+    enters: ["absent deeper close beside unsorted named matrices"],
+    build: (base) => besideNative(base, "deeper", "close"),
+  },
+  {
+    name: "a primary target and an unrelated base with unsorted keys",
+    enters: ["primary action with unsorted keys on both inputs", "repeated call"],
+    build: (base) => {
+      const path = pathOf(base, 1);
+      const target = { ...base, matrix: base.action.matrix, query: base.action.query };
+
+      return {
+        ...base,
+        primary: path,
+        matrix: unsortedMatrix(base),
+        query: unsortedQuery(base),
+        calls: 2,
+        action: {
+          ...primary(base, 0, [otherWord(path[0])]),
+          matrix: unsortedMatrix(target),
+          query: unsortedQuery(target).slice(0, 3),
+        },
+      };
+    },
+  },
+  {
+    name: "add matrix params at the same paths",
+    enters: ["same-path reopen adding matrix params"],
+    build: (base) => {
+      const shown = { ...base.action.subtree, matrix: [] };
+      const matrix = unsortedMatrix(base).slice(0, base.calls);
+
+      return replaceAtSamePath(base, shown, { ...shown, matrix });
+    },
+  },
+  {
+    name: "add a child at the same paths",
+    enters: ["same-path reopen adding an inner outlet"],
+    build: (base) => {
+      const own = base.action.subtree;
+      const shown = leaf(own.segments, own.matrix);
+      const inner = own.inner[0] ?? ["side", [otherWord(own.segments[0])]];
+
+      return replaceAtSamePath(base, shown, { ...shown, inner: [inner] });
+    },
+  },
+  {
+    name: "replace a child under the same name at the same paths",
+    enters: ["same-path reopen changing content under the same inner name"],
+    build: (base) => {
+      const own = base.action.subtree;
+      const [name, path] = own.inner[0] ?? ["x", [own.segments[0]]];
+      const shown: SubtreeSpec = { ...own, inner: [[name, path]] };
+
+      return replaceAtSamePath(base, shown, {
+        ...shown,
+        inner: [[name, [otherWord(path[0]), ...path.slice(1)]]],
+      });
+    },
+  },
 ];
 
 // ---------------------------------------------------------------- fixed histories
@@ -949,7 +1128,10 @@ export const constructed: readonly {
 // byte), their trees don't. Each runs through the same model, driver and check as every other
 // history.
 
-const leaf = (segments: SubtreeSpec["segments"], matrix: MatrixSpec[] = []): SubtreeSpec => ({
+const leaf = (
+  segments: SubtreeSpec["segments"],
+  matrix: readonly MatrixSpec[] = [],
+): SubtreeSpec => ({
   segments,
   matrix,
   primary: [],
@@ -1047,6 +1229,15 @@ const keys = {
   ],
   fragment: "top",
 } as const satisfies Partial<History>;
+
+function reopenHelp(shown: SubtreeSpec, incoming: SubtreeSpec): History {
+  return history({
+    primary: ["teams"],
+    named: [{ at: 0, outlet: "aside", subtree: shown }],
+    action: { kind: "branch", outlet: "aside", subtree: incoming },
+    calls: 2,
+  });
+}
 
 export const fixed: readonly { name: string; history: History }[] = [
   // a primary URL keeps each named branch whose concrete anchor stays on the new path
@@ -1299,6 +1490,55 @@ export const fixed: readonly { name: string; history: History }[] = [
   {
     name: "keys 2: aside closes with nothing to close",
     history: history({ ...keys, action: { kind: "close", outlet: "aside" }, calls: 2 }),
+  },
+  {
+    name: "same paths 5: aside help gains view=grid",
+    history: reopenHelp(leaf(["help"]), leaf(["help"], [[0, "view", "grid"]])),
+  },
+  {
+    name: "same paths 6: aside help gains (x:y)",
+    history: reopenHelp(leaf(["help"]), nested.named[0].subtree),
+  },
+  {
+    name: "same paths 7: aside help/(x:y) reopens with (x:b)",
+    history: reopenHelp(nested.named[0].subtree, { ...leaf(["help"]), inner: [["x", ["b"]]] }),
+  },
+  {
+    name: "keys 3: chat reopens beside aside help;view=grid;tab=specs",
+    history: history({
+      primary: ["teams"],
+      named: [
+        { at: 0, outlet: "chat", subtree: leaf(["help"]) },
+        { at: 0, outlet: "aside", subtree: leaf(["help"], keys.matrix) },
+      ],
+      action: { kind: "branch", outlet: "chat", subtree: leaf(["help"]) },
+      calls: 2,
+    }),
+  },
+  {
+    name: "keys 4: /a;view=grid;tab=specs?tag=1&page=2 to /b",
+    history: history({
+      primary: ["a"],
+      matrix: keys.matrix,
+      query: [
+        ["tag", "1"],
+        ["page", "2"],
+      ],
+      action: { tail: ["b"] },
+    }),
+  },
+  {
+    name: "keys 5: /a to /b?tag=1&page=2",
+    history: history({
+      primary: ["a"],
+      action: {
+        tail: ["b"],
+        query: [
+          ["tag", "1"],
+          ["page", "2"],
+        ],
+      },
+    }),
   },
 ];
 

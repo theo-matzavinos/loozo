@@ -182,6 +182,18 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: "an identical reopen reverses a retained sibling's matrix keys",
+      law,
+      history: { fixed: "keys 3: chat reopens beside aside help;view=grid;tab=specs" },
+      corrupt: (trace) => respell(trace, (entries) => [...entries].reverse()),
+    },
+    {
+      name: "a replacement keeps stale content under the same child name",
+      law,
+      history: { constructed: "replace a child under the same name at the same paths" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
       name: "an identical reopen writes B's query keys in another order",
       law,
       history: { constructed: "an identical reopen of an earlier sibling beside unsorted keys" },
