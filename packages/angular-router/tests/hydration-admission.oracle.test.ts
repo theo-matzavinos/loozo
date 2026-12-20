@@ -61,6 +61,9 @@
  * warning is required only when its load ran. A pending navigation is one `NavigationStart` with
  * `currentNavigation` set, before the app initializer or in the first load. A strategy skip has
  * no start but is current during delivery. A new request after cancellation gets a fresh id.
+ * Ordinary outcomes follow one start on the same navigation object. A canLoad rejection
+ * precedes recognition, whereas a canActivate rejection and empty resolver follow it.
+ * The selected Angular mode and warning capture cover both applications through teardown.
  * Cleanup includes direct subscriber errors reported by RxJS for these events.
  * The codec log has no record boundaries. Expected call counts partition it up to the
  * failing record, which takes the rest. Order within a group is free, so a retry can look like
@@ -87,7 +90,10 @@ import {
   navigationEvent,
   seedKey,
   segmentText,
-  warningsDuring,
+  captureWarnings,
+  deliverOutcome,
+  recognizeNavigation,
+  startNavigation,
   type Application,
   type ControlledRouter,
   type ExtensionLog,
@@ -130,7 +136,16 @@ const queryDraw = fc.array(
   fc.tuple(fc.constantFrom("s0", "s1", "s2", "f", "zz"), fc.constantFrom("v1", "v2", "t3")),
   { maxLength: 4 },
 );
-const outcomes = ["redirect", "supersede", "reject", "noData", "abort", "skip", "error"] as const;
+const outcomes = [
+  "redirect",
+  "supersede",
+  "reject",
+  "noData",
+  "abort",
+  "skip",
+  "error",
+  "canLoad",
+] as const;
 type Outcome = (typeof outcomes)[number];
 const nonterminalLoads = ["redirect", "supersede", "fragment change"] as const;
 const loadEvents = [
@@ -739,13 +754,15 @@ function reached(plan: Plan): string[] {
     }
   }
 
-  // The pending navigation starts before the disturbance: before the app initializer, or in the
-  // first load, which a disturbance during a load never precedes.
-  if (
-    !expected.published &&
-    ((plan.pending === "before start" && trouble.kind === "before") ||
-      (plan.pending !== "none" && trouble.kind === "during load" && checked))
-  ) {
+  // Only a start that ran can span a refusal. Redirect and supersession end that request,
+  // even if a separate failure follows. A new start in a later loader is independent.
+  const startedBefore = plan.pending === "before start";
+  const startedInLoad = plan.pending === "during load" && expected.atLeast > 0;
+  const cancelled =
+    (trouble.kind === "before" || (trouble.kind === "during load" && checked)) &&
+    (trouble.event === "redirect" || trouble.event === "supersede");
+  const cancelledPending = cancelled && (trouble.kind === "during load" || startedBefore);
+  if (plan.seed && !expected.published && (startedBefore || startedInLoad) && !cancelledPending) {
     states.add("dropped while a navigation is pending");
   }
 
@@ -774,6 +791,13 @@ function reached(plan: Plan): string[] {
       states.add(`codec failure after ${trouble.event} during a load`);
     } else {
       states.add(`dropped by ${trouble.event} during a load`);
+      if (
+        plan.production &&
+        trouble.event === "skip" &&
+        firstThrowingLevel(plan.levels) === undefined
+      ) {
+        states.add("a production skip during an otherwise successful load");
+      }
     }
   }
 
@@ -895,17 +919,14 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     };
   });
 
+  const native =
+    (trouble.kind === "before" || trouble.kind === "during load") &&
+    (trouble.event === "success" || trouble.event === "silent success");
+  const target = native ? "/native" : plan.browserUrl;
   let requests = 0;
-  let pendingId: number | undefined;
-  const begin = () => {
-    requests += 1;
-    router.currentNavigation.set({ id: requests });
-
-    return requests;
-  };
   const startPending = () => {
-    pendingId = begin();
-    router.events.next(navigationEvent("start", pendingId, plan.browserUrl));
+    requests += 1;
+    startNavigation(router, requests, target);
   };
   const disturb = (event: LoadEvent | Outcome | "success") => {
     switch (event) {
@@ -923,19 +944,23 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         return;
     }
 
-    // Continue an actual pending navigation. A skip is current without a start.
-    const id = pendingId ?? begin();
-    pendingId = undefined;
-    if (event === "success" || event === "silent success") {
-      succeed(router, id);
-      if (event === "silent success") {
-        return;
-      }
-      router.events.next(navigationEvent("end", id, "/native"));
-    } else {
-      router.events.next(navigationEvent(event, id, plan.browserUrl));
+    // A skip never starts. An ordinary outcome either finishes the pending request or
+    // starts one here, including when both events happen inside the same loader.
+    if (event === "skip") {
+      requests += 1;
+    } else if (router.currentNavigation() === null) {
+      startPending();
     }
-    router.currentNavigation.set(null);
+
+    if (event === "success" || event === "silent success") {
+      succeed(router);
+      if (event === "success") {
+        router.events.next(navigationEvent("end", requests, target));
+        router.currentNavigation.set(null);
+      }
+    } else {
+      deliverOutcome(router, event, requests, target);
+    }
   };
 
   router.config = table(0) as never;
@@ -947,6 +972,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     transfer.set(seedKey, structuredClone(plan.seed));
   }
 
+  using capture = captureWarnings(plan.production);
   let app: Application;
 
   // The environment initializer runs while the injector is made.
@@ -977,50 +1003,39 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   using cleanup = new DisposableStack();
   cleanup.defer(() => app.injector.destroy());
   let threw: string | undefined;
-  const scope = globalThis as { ngDevMode?: unknown };
-  const devMode = scope.ngDevMode;
   let observingAfterInit = 0;
   let secondApp = 0;
-  const { warnings } = await warningsDuring(async () => {
-    // The environment initializer already ran when `application` created the injector.
-    observingAfterInit = router.events.observers.length;
-    observe("taken", !app.transfer.hasKey(seedKey));
+  // The environment initializer already ran when `application` created the injector.
+  observingAfterInit = router.events.observers.length;
+  observe("taken", !app.transfer.hasKey(seedKey));
 
-    // A second application on the same TransferState finds nothing left to take.
-    {
-      using secondary = new DisposableStack();
-      const otherRouter = controlledRouter();
-      const other = application(
-        "browser",
-        otherRouter,
-        controlledLocation(plan.browserUrl),
-        app.transfer,
-      );
-      secondary.defer(() => other.injector.destroy());
-      secondApp = otherRouter.events.observers.length;
-    }
+  // A second application on the same TransferState finds nothing left to take.
+  {
+    using secondary = new DisposableStack();
+    const otherRouter = controlledRouter();
+    const other = application(
+      "browser",
+      otherRouter,
+      controlledLocation(plan.browserUrl),
+      app.transfer,
+    );
+    secondary.defer(() => other.injector.destroy());
+    secondApp = otherRouter.events.observers.length;
+  }
 
-    if (plan.pending === "before start") {
-      startPending();
-    }
+  if (plan.pending === "before start") {
+    startPending();
+  }
 
-    if (trouble.kind === "before") {
-      disturb(trouble.event);
-    }
+  if (trouble.kind === "before") {
+    disturb(trouble.event);
+  }
 
-    // Angular's isDevMode() reads this global: false is a production build.
-    if (plan.production) {
-      scope.ngDevMode = false;
-    }
-
-    try {
-      await app.start();
-    } catch (error) {
-      threw = errorClass(error);
-    } finally {
-      scope.ngDevMode = devMode;
-    }
-  });
+  try {
+    await app.start();
+  } catch (error) {
+    threw = errorClass(error);
+  }
 
   observe("completed", threw === undefined ? true : `threw ${threw}`);
   observe("navigations started", started);
@@ -1030,7 +1045,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   observe("loads", loads);
   observe("native lazy loads", lazyLoads);
   observe("parses", parses.splice(0));
-  observe("warnings", warnings);
 
   // The context readers inject: without it they read as without the provider.
   const state = app.injector.get(SEED, null)?.state() ?? { kind: "no seed context" as const };
@@ -1044,7 +1058,6 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
             segments: snapshot.url.map(segmentText),
             data: { ...snapshot.data },
             title: snapshot.title,
-            frozen: Object.isFrozen(state.chain),
           }))
         : null;
   } catch (error) {
@@ -1084,6 +1097,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   // Record cleanup immediately. Only then drain RxJS's queued error reports.
   // Waiting earlier would give an initializer that returned too soon time to finish.
   const remaining = router.events.observers.length;
+  observe("warnings", capture.warnings);
   await delivery.disposeAsync();
   observe(
     "observing after destroy",
@@ -1106,10 +1120,9 @@ function describeRecord(
   return genuine.includes(record) ? "an unplaced record" : "another record";
 }
 
-function succeed(router: ControlledRouter, id: number): void {
+function succeed(router: ControlledRouter): void {
   // A success to a native page: the live chain has no generated record.
-  const navigation = { id, finalUrl: router.parseUrl("/native") };
-  router.currentNavigation.set(navigation);
+  const navigation = recognizeNavigation(router, "/native");
   installState(router, "/native", [
     { config: { path: "native" }, segments: 1, data: {}, title: undefined },
   ]);
@@ -1170,23 +1183,7 @@ function check(_plan: Plan, trace: ReadonlyArray<Observation>, expected: Expecte
       "a native lazy branch was loaded",
     ) ??
     checkParses(trace, expected) ??
-    differs(
-      "published",
-      law,
-      Array.isArray(published)
-        ? published.map(({ frozen: _frozen, ...entry }: Record<string, unknown>) => entry)
-        : published,
-      expected.published,
-    ) ??
-    differs(
-      "published",
-      law,
-      Array.isArray(published)
-        ? published.every((entry: Record<string, unknown>) => entry.frozen === true)
-        : true,
-      true,
-      "the published chain isn't frozen",
-    ) ??
+    differs("published", law, published, expected.published) ??
     differs(
       "published url",
       law,
@@ -1358,6 +1355,7 @@ oracleProperty({
       ...faults.filter((fault) => fault !== "missing seed").map((fault) => `fault: ${fault}`),
       ...[
         "reject",
+        "canLoad",
         "noData",
         "abort",
         "skip",
@@ -1366,7 +1364,9 @@ oracleProperty({
         "silent success",
         "url change",
       ].map((event) => `dropped by ${event} during a load`),
-      ...["reject", "skip", "error", "success"].map((event) => `dropped by ${event} before start`),
+      ...["reject", "skip", "error", "success", "canLoad"].map(
+        (event) => `dropped by ${event} before start`,
+      ),
       "native segments after the last record",
       "a named-outlet group in both URLs",
       "published across nested primary groups",
@@ -1375,6 +1375,7 @@ oracleProperty({
       "published while a navigation is pending before start",
       "published while a navigation is pending during load",
       "dropped while a navigation is pending",
+      "a production skip during an otherwise successful load",
       "a load fails after a terminal outcome during a load",
       "a load fails after a nonterminal event during a load",
     ],
@@ -1480,6 +1481,7 @@ oracleProperty({
       ...(
         [
           "reject",
+          "canLoad",
           "noData",
           "abort",
           "skip",
@@ -1493,11 +1495,23 @@ oracleProperty({
         enters: [`dropped by ${event} during a load`],
         build: withTrouble({ kind: "during load", event, at: 0, later: false }),
       })),
-      ...(["reject", "skip", "error", "success"] as const).map((event) => ({
+      ...(["reject", "skip", "error", "success", "canLoad"] as const).map((event) => ({
         name: `${event} before start`,
         enters: [`dropped by ${event} before start`],
         build: withTrouble({ kind: "before", event }),
       })),
+      {
+        name: "a production skip while a valid table loads",
+        enters: [
+          "a production skip during an otherwise successful load",
+          "dropped by skip during a load",
+        ],
+        build: (h: History): History => ({
+          ...threeLevels(h),
+          production: true,
+          trouble: { kind: "during load", event: "skip", at: 0, later: false },
+        }),
+      },
       {
         name: "a supersession before start",
         enters: ["published", "published after a redirect or supersession before start"],

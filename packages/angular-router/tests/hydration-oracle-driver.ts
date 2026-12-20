@@ -308,7 +308,7 @@ export function recordObservers(activated: Activated): number {
 export interface ControlledRouter {
   readonly events: Subject<Event>;
   config: Route[];
-  readonly currentNavigation: WritableSignal<{ readonly id: number } | null>;
+  readonly currentNavigation: WritableSignal<{ readonly id: number; finalUrl?: UrlTree } | null>;
   readonly lastSuccessfulNavigation: WritableSignal<{
     readonly id: number;
     readonly finalUrl?: UrlTree;
@@ -453,6 +453,7 @@ export type EventKind =
   | "start"
   | "redirect"
   | "supersede"
+  | "canLoad"
   | "reject"
   | "noData"
   | "abort"
@@ -460,6 +461,37 @@ export type EventKind =
   | "sameUrlSkip"
   | "error"
   | "end";
+
+/** Angular exposes the same object at start, recognition and success. */
+export function startNavigation(router: ControlledRouter, id: number, url: string): void {
+  router.currentNavigation.set({ id });
+  router.events.next(navigationEvent("start", id, url));
+}
+
+export function recognizeNavigation(router: ControlledRouter, url: string) {
+  const navigation = router.currentNavigation()!;
+  navigation.finalUrl = router.parseUrl(url);
+
+  return navigation;
+}
+
+/** A skip has its own current navigation but no start. canLoad rejects during recognition.
+ * The other cancellations and the pre-activation error here occur in guards or resolvers. */
+export function deliverOutcome(
+  router: ControlledRouter,
+  kind: Exclude<EventKind, "start" | "end">,
+  id: number,
+  url: string,
+): void {
+  if (kind === "skip" || kind === "sameUrlSkip") {
+    router.currentNavigation.set({ id });
+  } else if (kind !== "canLoad") {
+    recognizeNavigation(router, url);
+  }
+
+  router.events.next(navigationEvent(kind, id, url));
+  router.currentNavigation.set(null);
+}
 
 /** Angular's event of that kind for navigation `id`. */
 export function navigationEvent(kind: EventKind, id: number, url: string): Event {
@@ -475,6 +507,7 @@ export function navigationEvent(kind: EventKind, id: number, url: string): Event
         "superseded",
         NavigationCancellationCode.SupersededByNewNavigation,
       );
+    case "canLoad":
     case "reject":
       return new NavigationCancel(id, url, "guard", NavigationCancellationCode.GuardRejected);
     case "noData":
@@ -571,20 +604,32 @@ export function application(
   };
 }
 
-/** Collects `console.warn` calls while `run` runs, as single strings; restores it afterwards. */
-export async function warningsDuring<T>(
-  run: () => Promise<T> | T,
-): Promise<{ value: T; warnings: string[] }> {
-  const warnings: string[] = [];
+/** Scope Angular's mode and all warnings to one history, including provider creation and teardown. */
+export function captureWarnings(production: boolean) {
+  const scope = globalThis as { ngDevMode?: unknown };
+  const mode = Object.getOwnPropertyDescriptor(scope, "ngDevMode");
   const original = console.warn;
+  const warnings: string[] = [];
 
+  // Angular's injector reads ngDevMode directly, even when the caller had no global.
+  if (production) {
+    scope.ngDevMode = false;
+  } else if (!scope.ngDevMode) {
+    scope.ngDevMode = {};
+  }
   console.warn = (...args: unknown[]) => {
     warnings.push(args.map(String).join(" "));
   };
 
-  try {
-    return { value: await run(), warnings };
-  } finally {
-    console.warn = original;
-  }
+  return {
+    warnings,
+    [Symbol.dispose]() {
+      console.warn = original;
+      if (mode) {
+        Object.defineProperty(scope, "ngDevMode", mode);
+      } else {
+        delete scope.ngDevMode;
+      }
+    },
+  };
 }

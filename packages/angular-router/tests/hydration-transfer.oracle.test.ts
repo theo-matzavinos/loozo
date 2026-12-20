@@ -40,7 +40,8 @@
  * other than `-0`, arrays with `Array.prototype`, no holes and no other own keys, and objects with
  * `Object.prototype` or a null prototype and only enumerable string-keyed data properties, all
  * transferable, with no cycle. No getter runs. In dev mode an omission for a value or a symbol key
- * warns once, naming the route and the key; a production build doesn't warn. (SPEC §7 "Hydrated pages" step 1 and its
+ * warns once, naming the route and the key. Production mode suppresses the warning.
+ * The driver sets the mode and captures warnings from registration through destruction. (SPEC §7 "Hydrated pages" step 1 and its
  * transferable-values paragraph; decision by Theophilos Matzavinos (GitHub theo-matzavinos),
  * 2026-12-17: rule A of the hydration design.)
  *
@@ -71,7 +72,7 @@ import {
   declareChain,
   installState,
   seedKey,
-  warningsDuring,
+  captureWarnings,
   type Application,
   type ExtensionLog,
   type KeyName,
@@ -665,6 +666,7 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
   }));
   const router = controlledRouter();
   const location = controlledLocation("/");
+  using capture = captureWarnings(history.production);
   using cleanup = new DisposableStack();
   let app: Application;
 
@@ -769,29 +771,19 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
 
   let json: string | undefined;
   let threw: string | undefined;
-  const scope = globalThis as { ngDevMode?: unknown };
-  const devMode = scope.ngDevMode;
-  const { warnings } = await warningsDuring(() => {
-    // Angular's isDevMode() reads this global: false is a production build.
-    if (history.production) {
-      scope.ngDevMode = false;
-    }
-
-    try {
-      json = app.transfer.toJson();
-    } catch (error) {
-      threw = errorClass(error);
-    } finally {
-      scope.ngDevMode = devMode;
-    }
-  });
+  try {
+    json = app.transfer.toJson();
+  } catch (error) {
+    threw = errorClass(error);
+  }
 
   observe("completed", threw === undefined ? true : `threw ${threw}`);
   observe("transfer", json === undefined ? null : (JSON.parse(json) as unknown));
-  observe("warnings", warnings);
   observe("getters", getters.count);
   observe("server subscriptions", router.events.observers.length);
   observe("loads", loads);
+  cleanup.dispose();
+  observe("warnings", capture.warnings);
 }
 
 // ---------------------------------------------------------------------------------------------

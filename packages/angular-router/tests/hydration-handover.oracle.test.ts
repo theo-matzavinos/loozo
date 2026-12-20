@@ -21,6 +21,8 @@
  * seeded handle above it, so that an identity a page holds never changes what it stands for.
  *
  * A navigation may start before the initializer, during a table load or after publication.
+ * The start object gains its final URL at recognition. A canLoad rejection precedes that
+ * point, a canActivate rejection follows it, and both have the same cancellation code.
  * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
  * When a navigation crosses publication, either reader can be destroyed before its outcome.
@@ -84,6 +86,9 @@ import {
   declareChain,
   installState,
   navigationEvent,
+  deliverOutcome,
+  recognizeNavigation,
+  startNavigation,
   recordObservers,
   seedKey,
   type Activated,
@@ -130,6 +135,7 @@ const outcomeEvents = [
   "redirect",
   "supersede",
   "reject",
+  "canLoad",
   "noData",
   "abort",
   "skip",
@@ -1233,8 +1239,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       url = first.target.url;
     }
 
-    router.currentNavigation.set({ id: 1 });
-    router.events.next(navigationEvent("start", 1, url));
+    startNavigation(router, 1, url);
   };
 
   // Each main record's generated loader returns the table holding the next.
@@ -1443,18 +1448,14 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         const id = nextNavigation;
 
         nextNavigation += 1;
-        if (!alreadyStarted) {
-          router.currentNavigation.set({ id });
-          if (step.event !== "skip") {
-            router.events.next(navigationEvent("start", id, plan.url));
-          }
+        if (!alreadyStarted && step.event !== "skip") {
+          startNavigation(router, id, plan.url);
         }
         if (step.event === "skip" && !firstCommit) {
-          router.events.next(navigationEvent("sameUrlSkip", id, router.routerState.snapshot.url));
+          deliverOutcome(router, "sameUrlSkip", id, router.routerState.snapshot.url);
         } else {
-          router.events.next(navigationEvent(step.event, id, plan.url));
+          deliverOutcome(router, step.event, id, plan.url);
         }
-        router.currentNavigation.set(null);
       } else if (step.kind === "commit" || step.kind === "fail") {
         const id = nextNavigation;
         const target = step.target;
@@ -1462,14 +1463,10 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
         nextNavigation += 1;
         if (!alreadyStarted) {
-          router.currentNavigation.set({ id });
-          router.events.next(navigationEvent("start", id, target.url));
+          startNavigation(router, id, target.url);
         }
 
-        const navigation = { id, finalUrl: router.parseUrl(target.url) };
-
-        router.currentNavigation.set(navigation);
-
+        const navigation = recognizeNavigation(router, target.url);
         const nodes: StateNode[] = [];
         const depthOf: number[] = [];
         if (step.shape === "native") {
@@ -1562,9 +1559,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           if (step.early) {
             // An earlier end listener navigates again. The skip owns current until it
             // returns, while the outer navigation remains the last successful one.
-            router.currentNavigation.set({ id: nextNavigation });
-            router.events.next(navigationEvent("sameUrlSkip", nextNavigation, target.url));
-            router.currentNavigation.set(null);
+            deliverOutcome(router, "sameUrlSkip", nextNavigation, target.url);
             observe(`${name} early skip seed`, seedView());
             observe(`${name} early skip subscriptions`, subscriptions());
             nextNavigation += 1;
@@ -1615,13 +1610,16 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         destroy(root);
       }
 
-      // RxJS reads onUnhandledError inside a zero-delay timer. Queue behind reports from
-      // this history, including teardown, before restoring the handler for the next one.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // A microtask that unsubscribes later must not mask a leak at destruction.
+      observe("after destroy", subscriptions());
     } finally {
-      rxjsConfig.onUnhandledError = onUnhandled;
+      try {
+        // Drain RxJS reports from this history even if cleanup or its observation failed.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      } finally {
+        rxjsConfig.onUnhandledError = onUnhandled;
+      }
     }
-    observe("after destroy", subscriptions());
     observe("destroy errors", destroyErrors);
     observe("listener errors", listenerErrors);
   }
@@ -1734,6 +1732,7 @@ oracleProperty({
       "pending through publication until commit",
       "pending through publication until fail",
       "pending through publication until reject",
+      "pending through publication until canLoad",
       "pending through publication until error",
       "pending through publication until redirect",
       "pending through publication until supersede",
@@ -1743,7 +1742,9 @@ oracleProperty({
       "handed over by a skip before the success's end",
       "kept through a redirect",
       "kept through a supersession",
-      ...["reject", "noData", "abort", "skip", "error"].map((event) => `retired by ${event}`),
+      ...["reject", "noData", "abort", "skip", "error", "canLoad"].map(
+        (event) => `retired by ${event}`,
+      ),
       "a later success after retirement",
       "adopted the whole chain",
       "quiet reader adopted the whole chain",
@@ -1807,13 +1808,13 @@ oracleProperty({
           ],
           build: base([fail()], { start }),
         },
-        ...(["reject", "error", "redirect", "supersede", "abort", "noData"] as const).map(
-          (event) => ({
-            name: `a navigation started ${start} reaches ${event} after publication`,
-            enters: [`started ${start}`, `pending through publication until ${event}`],
-            build: base([{ kind: "outcome", event }, commit()], { start }),
-          }),
-        ),
+        ...(
+          ["reject", "error", "redirect", "supersede", "abort", "noData", "canLoad"] as const
+        ).map((event) => ({
+          name: `a navigation started ${start} reaches ${event} after publication`,
+          enters: [`started ${start}`, `pending through publication until ${event}`],
+          build: base([{ kind: "outcome", event }, commit()], { start }),
+        })),
       ]),
       {
         name: "a redirect, then a commit that keeps the chain",
@@ -1883,7 +1884,7 @@ oracleProperty({
         enters: ["handed over by a skip before the success's end"],
         build: base([commit({ early: true })]),
       },
-      ...(["reject", "noData", "abort", "skip", "error"] as const).map((event) => ({
+      ...(["reject", "noData", "abort", "skip", "error", "canLoad"] as const).map((event) => ({
         name: `retired by ${event}, then a commit`,
         enters: [`retired by ${event}`, "a later success after retirement"],
         build: base([{ kind: "outcome", event }, commit()]),
