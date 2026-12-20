@@ -12,12 +12,12 @@ export type Composition =
       readonly close: Branch;
     };
 
-/**
- * The named outlet groups hanging below the first `position` primary segments, by position,
- * each position's by outlet in sibling order. A Map keeps a replaced key where it was and
- * appends a new one, which is the sibling order composition promises.
- */
-type Named = Map<number, Map<string, UrlSegmentGroup>>;
+// A Map preserves the slot of a replaced name and appends a new one.
+type Siblings = Map<string, UrlSegmentGroup>;
+
+// A pathless primary child and its parent share a segment count, but have
+// separate outlets. Keep their sibling lists in order from parent to child.
+type Named = Map<number, Siblings[]>;
 
 interface Flat {
   readonly primary: readonly UrlSegment[];
@@ -54,7 +54,7 @@ export function compose(base: UrlTree, input: Composition): UrlTree {
     const { outlet, anchor } = input.close;
 
     if (matches(anchor, current.primary)) {
-      current.named.get(anchor.length)?.delete(outlet);
+      remove(current.named, anchor.length, outlet);
     }
 
     return build(current.primary, current.named, base.queryParams, base.fragment);
@@ -99,13 +99,19 @@ function flatten(tree: UrlTree): Flat {
   ) {
     primary.push(...group.segments);
 
+    const siblings: Siblings = new Map();
+
     for (const [outlet, child] of Object.entries(group.children)) {
       if (outlet !== PRIMARY_OUTLET) {
-        const siblings = named.get(primary.length) ?? new Map<string, UrlSegmentGroup>();
-
         siblings.set(outlet, child);
-        named.set(primary.length, siblings);
       }
+    }
+
+    if (siblings.size > 0 || group.children[PRIMARY_OUTLET]?.segments.length === 0) {
+      const parents = named.get(primary.length) ?? [];
+
+      parents.push(siblings);
+      named.set(primary.length, parents);
     }
   }
 
@@ -124,26 +130,59 @@ function prefix(anchor: readonly UrlSegment[], path: readonly UrlSegment[]): boo
 function surviving({ primary, named }: Flat, to: readonly UrlSegment[]): Named {
   const kept: Named = new Map();
 
-  for (const [position, siblings] of named) {
+  for (const [position, parents] of named) {
     if (prefix(primary.slice(0, position), to)) {
-      kept.set(position, siblings);
+      kept.set(position, parents);
     }
   }
 
   return kept;
 }
 
-// Each opened group takes its outlet's place among the siblings at its position, or follows
-// them when the outlet is new there.
+// Only drop a parent boundary if this close took its last outlet.
+function remove(named: Named, position: number, outlet: string) {
+  const parents = named.get(position);
+
+  if (parents) {
+    named.set(
+      position,
+      parents.filter((siblings) => !siblings.delete(outlet) || siblings.size > 0),
+    );
+  }
+}
+
+// A typed target has one outlet at the end of its anchor.
 function opened(named: Named, groups: Named): Named {
-  for (const [position, outlets] of groups) {
-    const siblings = named.get(position) ?? new Map<string, UrlSegmentGroup>();
+  for (const [position, [outlets]] of groups) {
+    let parents = named.get(position) ?? [];
 
     for (const [outlet, group] of outlets) {
+      const existing = parents.filter((parent) => parent.has(outlet));
+      let siblings: Siblings;
+
+      if (existing.length === 0) {
+        // A lone wrapped group needs a readable URL when adding a peer.
+        // An empty parent would write a double slash that ends Angular's parse.
+        parents = parents.filter((parent) => parent.size > 0);
+        if (parents.length === 0) {
+          parents.push(new Map());
+        }
+
+        siblings = parents[parents.length - 1];
+      } else {
+        // A direct edit still combines all occurrences of its name at this
+        // position. Leave every other parent and its outlets in place.
+        const index = parents.indexOf(existing[0]);
+
+        siblings = new Map(existing.flatMap((parent) => [...parent]));
+        parents = parents.filter((parent) => !parent.has(outlet));
+        parents.splice(index, 0, siblings);
+      }
+
       siblings.set(outlet, group);
     }
 
-    named.set(position, siblings);
+    named.set(position, parents);
   }
 
   return named;
@@ -193,22 +232,25 @@ function build(
 ): UrlTree {
   const splits: number[] = [];
 
-  for (const [position, siblings] of named) {
-    if (siblings.size > 0) {
+  for (const [position, parents] of named) {
+    if (parents.some((siblings) => siblings.size > 0)) {
       splits.push(position);
     }
   }
 
   splits.sort((a, b) => a - b);
 
-  function childrenAt(position: number): Record<string, UrlSegmentGroup> {
+  function childrenAt(position: number, index = 0): Record<string, UrlSegmentGroup> {
+    const parents = named.get(position) ?? [];
     const children: Record<string, UrlSegmentGroup> = {};
 
-    for (const [outlet, group] of named.get(position) ?? []) {
+    for (const [outlet, group] of parents[index] ?? []) {
       children[outlet] = copyGroup(group);
     }
 
-    if (position < primary.length) {
+    if (index + 1 < parents.length) {
+      children[PRIMARY_OUTLET] = new UrlSegmentGroup([], childrenAt(position, index + 1));
+    } else if (position < primary.length) {
       const end = splits.find((split) => split > position) ?? primary.length;
 
       children[PRIMARY_OUTLET] = new UrlSegmentGroup(

@@ -18,6 +18,7 @@ import {
   flatOf,
   model,
   resolve,
+  type CallObservation,
   type FlatView,
   type GroupView,
 } from "./compose-oracle.js";
@@ -30,10 +31,12 @@ const resultStates = [...allStates];
 
 const serializer = new DefaultUrlSerializer();
 
+type Returned = Extract<CallObservation["outcome"], { returned: unknown }>["returned"];
+
 // The first call's returned tree and URL, changed by `change`.
 function changeReturned(
   trace: ReadonlyArray<Observation>,
-  change: (returned: { flat: FlatView; url: string }) => { flat: FlatView; url: string },
+  change: (returned: Returned & { flat: FlatView; url: string }) => Partial<Returned>,
 ): Observation[] {
   return trace.map((observation) => {
     if (observation.checkpoint !== "call 0") {
@@ -56,7 +59,12 @@ function changeReturned(
       ...observation,
       value: {
         ...call,
-        outcome: { returned: { ...call.outcome.returned, ...change({ flat, url }) } },
+        outcome: {
+          returned: {
+            ...call.outcome.returned,
+            ...change({ ...call.outcome.returned, flat, url }),
+          },
+        },
       },
     };
   });
@@ -156,10 +164,25 @@ oracleProperty({
           return violation(at, `compose threw ${observed.outcome.threw}`, law);
         }
 
-        const { isTree, flat, url } = observed.outcome.returned;
+        const { isTree, segments, flat, url } = observed.outcome.returned;
 
         if (!isTree) {
           return violation(at, "compose returned something other than a UrlTree", law);
+        }
+
+        if ("unreadable" in segments) {
+          return violation(at, `unreadable result segment: ${segments.unreadable}`, law);
+        }
+
+        const reads = differs(
+          at,
+          law,
+          segments.actual,
+          segments.reference,
+          "incorrect segment text or parameterMap",
+        );
+        if (reads !== undefined) {
+          return reads;
         }
 
         const tree = differs(at, law, flat, expected.tree);
@@ -181,6 +204,58 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "the second detail displaces the first parent",
+      law,
+      history: { fixed: "absent chat beside two detail parents" },
+      corrupt: (trace) => changeTree(trace, (tree) => ({ ...tree, named: tree.named.slice(1) })),
+    },
+    {
+      name: "the URL loses the pathless parent",
+      law,
+      history: { fixed: "reopen the wrapped aside" },
+      corrupt: (trace) =>
+        changeReturned(trace, ({ flat, url }) => ({
+          flat,
+          url: url.replace("/(/(b//aside:c)//detail:d)", "/(b//aside:c//detail:d)"),
+        })),
+    },
+    {
+      name: "the longer path stops at its prefix",
+      law,
+      history: { fixed: "chat 7 opens settings" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
+      name: "a value stays on the old inner key",
+      law,
+      history: { constructed: "rename an inner matrix key" },
+      corrupt: (trace, plan) => changeTree(trace, (tree) => keepOld(tree, plan)),
+    },
+    {
+      name: "a serialized segment has no public parameter map",
+      law,
+      history: { fixed: "chat 7 opens settings" },
+      corrupt: (trace) =>
+        changeReturned(trace, () => ({ segments: { unreadable: "missing parameterMap" } })),
+    },
+    {
+      name: "a segment prints the object label",
+      law,
+      history: { fixed: "chat 7 opens settings" },
+      corrupt: (trace) =>
+        changeReturned(trace, ({ segments }) => {
+          if ("unreadable" in segments) {
+            return { segments };
+          }
+          return {
+            segments: {
+              ...segments,
+              actual: segments.actual.map((entry) => ({ ...entry, text: "[object Object]" })),
+            },
+          };
+        }),
+    },
     {
       name: "the primary child misses an added key",
       law,

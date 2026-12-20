@@ -23,7 +23,7 @@
  *
  * Three parts decide the result. The anchor is the primary path a named outlet hangs from,
  * counted in decoded primary segments, matrix params ignored. The siblings are the named outlets
- * at one anchor, in the order the current URL gives them. The row is SPEC §6's composition row
+ * under one parent at an anchor, in the order the current URL gives them. The row is SPEC §6's composition row
  * that the action selects: a primary destination, a branch whose concrete anchor is on the
  * current path, a branch whose anchor isn't, or a close.
  *
@@ -48,12 +48,12 @@
  * How the oracle knows: a history is a set of choices over small pools of words, outlets, query
  * pairs and matrix params. `resolve` turns it into a plan: the current URL and the action, both
  * as decoded data (primary segments with matrix params, named outlets with their position and
- * subtree, query pairs, fragment). The model reads that plan alone and applies the row to it; it
+ * parent and subtree, query pairs, fragment). The model reads that plan alone and applies the row to it; it
  * never calls Angular's parser or serializer, or any router function. The driver spells the plan
  * as URL text with an independent percent-encoder, has Angular's default parser build the input
  * trees, checks that they hold exactly the planned data, records each input's URL before the
  * first call, calls `compose` once or twice, and records the result as decoded data, the
- * result's serialization and its read-back, which
+ * public segment reads, serialization and read-back, which
  * objects it shares with the inputs, the inputs' state after the call and after it edits the
  * result. The check of each law compares those observations with the model, or, for read-back,
  * with each other. Whether the row gives B's own URL comes from the plan alone, never from what
@@ -116,13 +116,17 @@ export const words = [
   "é",
   "(x)",
   "y",
+  "c",
+  "d",
+  "room",
+  "home",
 ] as const;
 export const outlets = ["chat", "detail", "aside", "extra"] as const;
 export const innerOutlets = ["x", "side"] as const;
 export const matrixKeys = ["view", "tab"] as const;
 export const matrixValues = ["grid", "specs", "list", ""] as const;
-export const queryKeys = ["sort", "page", "x", "old", "new", "q", "tag", "a b"] as const;
-export const queryValues = ["price", "2", "1", "4", "a", "b", "", "x&y"] as const;
+export const queryKeys = ["sort", "page", "x", "old", "new", "q", "tag", "a b", "z", "a"] as const;
+export const queryValues = ["price", "2", "1", "4", "a", "b", "", "x&y", "3"] as const;
 export const fragments = [null, "", "top", "end", "old", "new", "keep", "f", "a b"] as const;
 
 type Word = (typeof words)[number];
@@ -178,6 +182,8 @@ export interface History {
   readonly primary: readonly Word[];
   readonly matrix: readonly MatrixSpec[];
   readonly named: readonly NamedSpec[];
+  /** A separate parent reached through a pathless primary child. */
+  readonly wrapped?: NamedSpec;
   readonly query: readonly (readonly [QueryKey, QueryValue])[];
   readonly fragment: Fragment;
   readonly action: ActionSpec;
@@ -210,33 +216,36 @@ const queryPairs = (maxLength: number) =>
     maxLength,
   });
 
-export const historyArbitrary: fc.Arbitrary<History> = fc.record({
-  primary: fc.array(word, { maxLength: 3 }),
-  matrix: matrixSpecs,
-  named: fc.array(
-    fc.record({
-      at: fc.nat({ max: 3 }),
+const namedSpec = fc.record({
+  at: fc.nat({ max: 3 }),
+  outlet: fc.constantFrom(...outlets),
+  subtree: subtreeSpec,
+});
+
+export const historyArbitrary: fc.Arbitrary<History> = fc.record(
+  {
+    primary: fc.array(word, { maxLength: 3 }),
+    matrix: matrixSpecs,
+    named: fc.array(namedSpec, { maxLength: 4 }),
+    wrapped: namedSpec,
+    query: queryPairs(4),
+    fragment: fc.constantFrom(...fragments),
+    action: fc.record({
+      kind: fc.constantFrom("primary" as const, "branch" as const, "close" as const),
+      keep: fc.nat({ max: 3 }),
+      tail: fc.array(word, { maxLength: 2 }),
+      escaped: fc.boolean(),
+      matrix: matrixSpecs,
       outlet: fc.constantFrom(...outlets),
       subtree: subtreeSpec,
+      scalars: fc.array(fc.boolean(), { maxLength: 5 }),
+      query: queryPairs(3),
+      fragment: fc.constantFrom(...fragments),
     }),
-    { maxLength: 4 },
-  ),
-  query: queryPairs(4),
-  fragment: fc.constantFrom(...fragments),
-  action: fc.record({
-    kind: fc.constantFrom("primary" as const, "branch" as const, "close" as const),
-    keep: fc.nat({ max: 3 }),
-    tail: fc.array(word, { maxLength: 2 }),
-    escaped: fc.boolean(),
-    matrix: matrixSpecs,
-    outlet: fc.constantFrom(...outlets),
-    subtree: subtreeSpec,
-    scalars: fc.array(fc.boolean(), { maxLength: 5 }),
-    query: queryPairs(3),
-    fragment: fc.constantFrom(...fragments),
-  }),
-  calls: fc.constantFrom(1 as const, 2 as const),
-});
+    calls: fc.constantFrom(1 as const, 2 as const),
+  },
+  { requiredKeys: ["primary", "matrix", "named", "query", "fragment", "action", "calls"] },
+);
 
 // ---------------------------------------------------------------- plans
 // Decoded URL data: what a URL means, independent of its spelling or of Angular's classes.
@@ -254,6 +263,7 @@ export interface Subtree {
 
 /** A named outlet below the first `position` primary segments; list order is sibling order. */
 export interface Branch {
+  readonly wrapped?: true;
   readonly position: number;
   readonly outlet: string;
   readonly subtree: Subtree;
@@ -374,7 +384,7 @@ export function resolve(history: History): Plan {
   const primary = segments(history.primary, history.matrix);
   const named: Branch[] = [];
 
-  // One outlet name per anchor: a URL can't name an outlet twice in one group.
+  // One outlet name per parent. A pathless primary child has a separate set of siblings.
   for (const spec of history.named) {
     const position = positionOf(spec.at, primary.length);
     const isTaken = named.some(
@@ -430,6 +440,40 @@ export function resolve(history: History): Plan {
         }),
       };
       break;
+  }
+
+  // A lone wrapper serializes with a double slash. Draw it only when
+  // adding a peer or closing its outlet, where the result can read back.
+  // An unrelated action can preserve two same-name outlets without deciding which one
+  // a direct edit of that name would mean.
+  const wrapped = history.wrapped;
+
+  if (wrapped && primary.length > 0) {
+    const position = 1 + (wrapped.at % primary.length);
+    const peers = named.filter((branch) => branch.position === position);
+    const collision = peers.some((branch) => branch.outlet === wrapped.outlet);
+    const selectsName =
+      action.kind !== "primary" && action.outlet === wrapped.outlet && texts.length === position;
+
+    const addsPeer =
+      action.kind === "branch" &&
+      action.anchor.length === position &&
+      action.outlet !== wrapped.outlet &&
+      isOnPath(base, action.anchor);
+
+    const removesOutlet =
+      action.kind === "close" &&
+      selectsName &&
+      action.pattern.every((entry, i) => entry.kind === "scalar" || entry.text === primary[i].path);
+
+    if ((peers.length > 0 || addsPeer || removesOutlet) && !(collision && selectsName)) {
+      named.push({
+        position,
+        outlet: wrapped.outlet,
+        wrapped: true,
+        subtree: subtreeOf(wrapped.subtree),
+      });
+    }
   }
 
   return { base, action, escaped: spec.escaped, calls: history.calls };
@@ -500,15 +544,19 @@ export function flatOf(url: Url): FlatView {
   const named: [number, [string, GroupView][]][] = [];
 
   for (const position of positions) {
-    const siblings: [string, GroupView][] = [];
+    for (const wrapped of [false, true]) {
+      const siblings: [string, GroupView][] = [];
 
-    for (const branch of url.named) {
-      if (branch.position === position) {
-        siblings.push([branch.outlet, subtreeView(branch.subtree)]);
+      for (const branch of url.named) {
+        if (branch.position === position && Boolean(branch.wrapped) === wrapped) {
+          siblings.push([branch.outlet, subtreeView(branch.subtree)]);
+        }
+      }
+
+      if (siblings.length > 0) {
+        named.push([position, siblings]);
       }
     }
-
-    named.push([position, siblings]);
   }
 
   return {
@@ -541,12 +589,16 @@ function placed(named: readonly Branch[], opened: Branch): Branch[] {
   );
 
   if (index === -1) {
+    if (named.some((branch) => branch.position === opened.position && branch.wrapped)) {
+      return [...named, { ...opened, wrapped: true }];
+    }
+
     return [...named, opened];
   }
 
   const result = [...named];
 
-  result[index] = opened;
+  result[index] = { ...named[index], subtree: opened.subtree };
 
   return result;
 }
@@ -702,11 +754,11 @@ function spellSubtree(subtree: Subtree, escaped: boolean): string {
   return `${head}/(${parts.join("//")})`;
 }
 
-function spellOutlets(url: Url, position: number, escaped: boolean): string[] {
+function spellOutlets(url: Url, position: number, escaped: boolean, wrapped = false): string[] {
   const parts: string[] = [];
 
   for (const branch of url.named) {
-    if (branch.position === position) {
+    if (branch.position === position && Boolean(branch.wrapped) === wrapped) {
       parts.push(`${branch.outlet}:${spellSubtree(branch.subtree, escaped)}`);
     }
   }
@@ -742,7 +794,15 @@ function spellPrimary(url: Url, from: number, escaped: boolean): string {
     parts.push(spellPrimary(url, next, escaped));
   }
 
-  parts.push(...spellOutlets(url, next, escaped));
+  const inner = spellOutlets(url, next, escaped, true);
+  const outer = spellOutlets(url, next, escaped);
+  parts.push(...inner);
+
+  if (inner.length > 0) {
+    return `${head}/(${[`/(${parts.join("//")})`, ...outer].join("//")})`;
+  }
+
+  parts.push(...outer);
 
   return `${head}/(${parts.join("//")})`;
 }
@@ -1093,6 +1153,7 @@ export interface CallObservation {
     | {
         readonly returned: {
           readonly isTree: boolean;
+          readonly segments: ReturnType<typeof segmentReads> | Unreadable;
           readonly flat: FlatView | string;
           /** Angular's default serialization of the result. */
           readonly url: string | Unreadable;
@@ -1156,9 +1217,42 @@ export function inputsOf(plan: Plan): { base: UrlTree; input: Composition; trees
   return { base, input: { open }, trees: [base, open] };
 }
 
+// Read through the public Angular API, even when plain fields serialize correctly.
+// A fresh segment gives the text in the result's own matrix order. The model separately
+// compares all paths and entries. Never populate a lazy cache on a borrowed input segment.
+function publicValues(segment: UrlSegment, keys: string[]) {
+  const map = segment.parameterMap;
+  const values = [];
+
+  for (const key of keys) {
+    values.push([map.has(key), data(map.get(key)), data(map.getAll(key))]);
+  }
+
+  return { text: data(segment.toString()), keys: [...map.keys].sort().map(data), values };
+}
+
+function segmentReads(tree: UrlTree, inputs: ReadonlySet<object>) {
+  const actual = [];
+  const reference = [];
+
+  for (const group of groupsOf(tree)) {
+    for (const segment of group.segments) {
+      if (!inputs.has(segment)) {
+        const keys = [...Object.keys(segment.parameters), "absent"];
+        const copy = new UrlSegment(segment.path, { ...segment.parameters });
+        reference.push(publicValues(copy, keys));
+        actual.push(publicValues(segment, keys));
+      }
+    }
+  }
+
+  return { actual, reference };
+}
+
 export function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const { base, input, trees } = inputsOf(plan);
   const before = trees.map(snapshot);
+  const inputs = new Set(before.flatMap((each) => each.objects));
   const earlier: UrlTree[] = [];
 
   // B's URL as Angular's default serializer writes it, taken before any call can touch B.
@@ -1210,6 +1304,7 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       readBack = { failed: url.unreadable };
     }
 
+    const reads = attempt(() => segmentReads(result, inputs));
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
     const shared = attempt(() => sharedKinds(result, trees));
     const sharedWithEarlier = attempt(() =>
@@ -1222,7 +1317,7 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
     earlier.push(result);
 
     observe(`call ${call}`, {
-      outcome: { returned: { isTree, flat, url } },
+      outcome: { returned: { isTree, segments: reads, flat, url } },
       readBack,
       shared,
       parents,

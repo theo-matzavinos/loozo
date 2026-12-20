@@ -4,6 +4,8 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   historyArbitrary,
+  isOnPath,
+  matrixKeys,
   innerOutlets,
   keepsBaseUrl,
   matrixValues,
@@ -28,7 +30,7 @@ export const authority =
   'SPEC §6 "Composition with the current URL"; _generated/src/compose.ts#compose ("Pure: the result shares no group, segment or parameter map with either input"). Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three composition laws, with the existing examples kept as fixed inputs and each assertion retired only once a wrong result it rejects fails an oracle; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an existing named outlet is replaced in its place among its siblings at its anchor, only a new outlet is appended after them, and every surviving sibling keeps its relative order.';
 
 export const limits =
-  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. Only an identical on-path reopen or a close that removes nothing must serialize exactly as B. Other results may write query keys and matrix params in any order, even when a primary target equals B. Both inputs keep their own order. A branch target is one named outlet at the end of its anchor with no query or fragment. Matrix params and nested groups in that outlet exercise the helper directly. Named subtrees have at most one inner named child and a primary child beside it, with up to two matrix entries per segment group. Generated catchall anchors, custom serializers, two outlets opened at once and zero-segment named groups aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
+  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. Only an identical on-path reopen or a close that removes nothing must serialize exactly as B. Other results may write query keys and matrix params in any order, even when a primary target equals B. Both inputs keep their own order. A branch target is one named outlet at the end of its anchor with no query or fragment. Matrix params and nested groups in that outlet exercise the helper directly. A pathless primary child may have a named outlet at the same position as its parent's outlets. A wrapper without outer outlets is drawn only when adding a peer at its position or closing its outlet, where the output reads back. Direct edits of a name held by both parents aren't drawn. Named subtrees have at most one inner named child and a primary child beside it, with up to two matrix entries per segment group. Generated catchall anchors, custom serializers, two outlets opened at once and zero-segment named groups aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
 
 // ---------------------------------------------------------------- reach
 
@@ -44,7 +46,38 @@ const primaryKeyChanges = [
   [1, 1, "replace the sole primary child matrix key"],
 ] as const;
 
+const paths = [
+  ["leaf", "extend a branch", "shorten a branch"],
+  ["head", "extend a head above children", "shorten a head above children"],
+  ["primary", "extend a primary child", "shorten a primary child"],
+  ["inner", "extend an inner outlet", "shorten an inner outlet"],
+] as const;
+
+const wrappedActions = [
+  "reopen beside a pathless parent",
+  "reopen under a pathless parent",
+  "replace under a pathless parent",
+  "close under a pathless parent",
+  "close a lone wrapped outlet",
+  "close beside a pathless parent",
+  "close an absent outlet beside two parents",
+  "reopen a root outlet above two parents",
+  "keep same-name outlets on primary navigation",
+  "drop same-name outlets on primary navigation",
+  "open above same-name outlets",
+  "open off path below same-name outlets",
+  "close a peer beside same-name outlets",
+  "append after two parents",
+  "append beside a lone wrapped outlet",
+  "close an absent outlet above same-name outlets",
+] as const;
+
 export const allStates = [
+  ...paths.flatMap(([, extend, shorten]) => [extend, shorten]),
+  "rename a head matrix key",
+  "change a head matrix value",
+  "rename an inner matrix key",
+  ...wrappedActions,
   "identical reopen of an earlier root sibling",
   "identical reopen of an earlier deeper sibling",
   "identical reopen of the last sibling",
@@ -132,6 +165,142 @@ function hasUnsortedKeys(url: Url): boolean {
   );
 }
 
+// Look for a proper prefix of whole segments. A different matrix on a shared
+// segment, or a change elsewhere in the subtree, would hide a one-sided comparison.
+function comparePaths(
+  part: (typeof paths)[number][0],
+  before: readonly Seg[],
+  after: readonly Seg[],
+  states: State[],
+) {
+  for (const [where, extend, shorten] of paths) {
+    if (part !== where) {
+      continue;
+    }
+
+    if (before.length < after.length && isDeepStrictEqual(before, after.slice(0, before.length))) {
+      states.push(extend);
+    }
+
+    if (after.length < before.length && isDeepStrictEqual(after, before.slice(0, after.length))) {
+      states.push(shorten);
+    }
+  }
+}
+
+function renamed(before: readonly Seg[], after: readonly Seg[]): boolean {
+  if (!samePaths(before, after)) {
+    return false;
+  }
+
+  let changed = false;
+  for (const [index, segment] of before.entries()) {
+    const old = segment.matrix;
+    const next = after[index].matrix;
+    if (isDeepStrictEqual(old, next)) {
+      continue;
+    }
+
+    if (
+      changed ||
+      old.length !== 1 ||
+      next.length !== 1 ||
+      old[0][0] === next[0][0] ||
+      old[0][1] !== next[0][1]
+    ) {
+      return false;
+    }
+
+    changed = true;
+  }
+  return changed;
+}
+
+function parentChanges(plan: Plan, states: State[]) {
+  const { base, action } = plan;
+  const inner = base.named.find((branch) => branch.wrapped);
+  if (!inner) {
+    return;
+  }
+
+  const peers = base.named.filter(
+    (branch) => branch.position === inner.position && !branch.wrapped,
+  );
+  const collision = peers.some((branch) => branch.outlet === inner.outlet);
+  const unchanged = keepsBaseUrl(plan);
+
+  if (action.kind === "primary") {
+    if (collision) {
+      if (isOnPath(action.target, base.primary.slice(0, inner.position))) {
+        states.push("keep same-name outlets on primary navigation");
+      } else {
+        states.push("drop same-name outlets on primary navigation");
+      }
+    }
+    return;
+  }
+
+  if (action.kind === "close") {
+    if (!unchanged && action.pattern.length === inner.position) {
+      if (collision) {
+        states.push("close a peer beside same-name outlets");
+      } else if (action.outlet === inner.outlet) {
+        states.push(
+          peers.length === 0 ? "close a lone wrapped outlet" : "close under a pathless parent",
+        );
+      } else {
+        states.push("close beside a pathless parent");
+      }
+    }
+
+    if (unchanged && action.pattern.length === 0) {
+      if (collision) {
+        states.push("close an absent outlet above same-name outlets");
+      } else {
+        states.push("close an absent outlet beside two parents");
+      }
+    }
+    return;
+  }
+
+  if (
+    collision &&
+    !isOnPath(base, action.anchor) &&
+    samePaths(base.primary.slice(0, inner.position), action.anchor.slice(0, inner.position))
+  ) {
+    states.push("open off path below same-name outlets");
+  }
+
+  if (action.anchor.length === 0) {
+    if (unchanged) {
+      states.push("reopen a root outlet above two parents");
+    }
+
+    if (
+      collision &&
+      !base.named.some((branch) => branch.position === 0 && branch.outlet === action.outlet)
+    ) {
+      states.push("open above same-name outlets");
+    }
+  }
+
+  if (isOnPath(base, action.anchor) && action.anchor.length === inner.position) {
+    if (action.outlet === inner.outlet) {
+      if (unchanged) {
+        states.push("reopen under a pathless parent");
+      } else {
+        states.push("replace under a pathless parent");
+      }
+    } else if (unchanged) {
+      states.push("reopen beside a pathless parent");
+    } else if (!peers.some((branch) => branch.outlet === action.outlet)) {
+      states.push(
+        peers.length === 0 ? "append beside a lone wrapped outlet" : "append after two parents",
+      );
+    }
+  }
+}
+
 // A stale child can hide behind a correct head and a correct sibling. Count only
 // changes confined to one child, including a value change with all paths and keys intact.
 function childChanges(shown: Subtree, incoming: Subtree, states: State[]) {
@@ -152,6 +321,7 @@ function childChanges(shown: Subtree, incoming: Subtree, states: State[]) {
       states.push("remove the primary child");
     } else if (before !== null && after !== null) {
       if (!samePaths(before.segments, after.segments)) {
+        comparePaths("primary", before.segments, after.segments, states);
         states.push("change the primary child path");
       } else if (matrixValueChanged(before.segments, after.segments)) {
         states.push("change a primary child matrix value");
@@ -166,7 +336,16 @@ function childChanges(shown: Subtree, incoming: Subtree, states: State[]) {
   const before = oldChild[1].segments;
   const after = newChild[1].segments;
 
-  if (!isDeepStrictEqual(shown.primary, incoming.primary) || !samePaths(before, after)) {
+  if (!isDeepStrictEqual(shown.primary, incoming.primary)) {
+    return;
+  }
+
+  if (renamed(before, after)) {
+    states.push("rename an inner matrix key");
+  }
+
+  if (!samePaths(before, after)) {
+    comparePaths("inner", before, after, states);
     return;
   }
 
@@ -213,7 +392,7 @@ function primaryKeysChanged(before: readonly Seg[], after: readonly Seg[], state
   );
 
   if (old.length === 1 && next.length === 1) {
-    if (old[0][0] === next[0][0] || old[0][1] !== next[0][1]) {
+    if (!renamed(before, after)) {
       return;
     }
   } else if (common.length !== Math.min(old.length, next.length)) {
@@ -240,12 +419,21 @@ function matrixValueChanged(before: readonly Seg[], after: readonly Seg[]): bool
   return sameKeys && !isDeepStrictEqual(before, after);
 }
 
+// Sharing a position doesn't make two outlets siblings. Count order only within
+// the parent that holds the selected outlet, or the last parent for a new name.
+function siblingsAt(base: Url, position: number, outlet: string) {
+  const here = base.named.filter((branch) => branch.position === position);
+  const selected = here.find((branch) => branch.outlet === outlet) ?? here.at(-1);
+  return here.filter((branch) => branch.wrapped === selected?.wrapped);
+}
+
 /** The states a plan enters, from the plan alone. */
 export function reachOf(plan: Plan): State[] {
   const { base, action } = plan;
   const states: State[] = [];
   const length = base.primary.length;
   let keepsBase = action.kind === "close";
+  parentChanges(plan, states);
 
   switch (action.kind) {
     case "branch": {
@@ -269,7 +457,7 @@ export function reachOf(plan: Plan): State[] {
 
       keepsBase = true;
 
-      const siblings = base.named.filter((branch) => branch.position === position);
+      const siblings = siblingsAt(base, position, action.outlet);
       const index = siblings.findIndex((branch) => branch.outlet === action.outlet);
       const isLast = index === siblings.length - 1;
 
@@ -338,6 +526,26 @@ export function reachOf(plan: Plan): State[] {
           shown.named.some(([, child]) => hasUnsortedMatrix(child.segments))
         ) {
           states.push("identical reopen with unsorted keys on the selected group and children");
+        }
+
+        if (
+          isDeepStrictEqual(shown.primary, action.subtree.primary) &&
+          isDeepStrictEqual(shown.named, action.subtree.named)
+        ) {
+          if (shown.named.length === 0) {
+            comparePaths("leaf", shown.segments, action.subtree.segments, states);
+          } else {
+            comparePaths("head", shown.segments, action.subtree.segments, states);
+          }
+
+          if (renamed(shown.segments, action.subtree.segments)) {
+            states.push("rename a head matrix key");
+          } else if (
+            samePaths(shown.segments, action.subtree.segments) &&
+            matrixValueChanged(shown.segments, action.subtree.segments)
+          ) {
+            states.push("change a head matrix value");
+          }
         }
 
         if (isDeepStrictEqual(shown.segments, action.subtree.segments)) {
@@ -422,7 +630,7 @@ export function reachOf(plan: Plan): State[] {
         break;
       }
 
-      const siblings = base.named.filter((branch) => branch.position === position);
+      const siblings = siblingsAt(base, position, action.outlet);
       const index = siblings.findIndex((branch) => branch.outlet === action.outlet);
 
       if (index === -1) {
@@ -720,8 +928,8 @@ function besideNative(base: History, depth: "root" | "deeper", kind: "reopen" | 
   };
 }
 
-// A same-path replacement changes just the selected part of the old subtree.
-function replaceAtSamePath(base: History, shown: SubtreeSpec, incoming: SubtreeSpec): History {
+// Replace one branch with its peers and the rest of the base held fixed.
+function replaceBranch(base: History, shown: SubtreeSpec, incoming: SubtreeSpec): History {
   const position = anyPosition(base, base.primary);
   const [first, next] = trio(base);
 
@@ -789,7 +997,134 @@ function changedValue(matrix: readonly MatrixSpec[]): MatrixSpec[] {
   return [[index, key, otherValue(matrixValues, value)], ...rest];
 }
 
-export const constructed: readonly {
+function longer(base: History, part: (typeof paths)[number][0]): [SubtreeSpec, SubtreeSpec] {
+  const group = nativeGroup(base);
+  const value = group.segments[0];
+  const extra = otherWord(value);
+  const matrix = [[0, "view", group.matrix[0][2]]] as const;
+
+  if (part === "primary") {
+    const shown = { ...group, primary: [value], primaryMatrix: matrix };
+    return [shown, { ...shown, primary: [value, extra] }];
+  }
+
+  if (part === "inner") {
+    const name = group.inner[0][0];
+    const shown = { ...group, inner: [[name, [value]]] as const, innerMatrix: matrix };
+    return [shown, { ...shown, inner: [[name, [value, extra]]] }];
+  }
+
+  const segments = group.segments.slice(0, 2);
+  let shown: SubtreeSpec = { ...group, segments, matrix };
+
+  if (part === "leaf") {
+    shown = { segments, matrix, primary: [], inner: [] };
+  }
+
+  return [shown, { ...shown, segments: [...segments, extra] }];
+}
+
+function renameKey(base: History, part: "head" | "inner"): History {
+  const group = nativeGroup(base);
+  const [index, , value] = group.matrix[0];
+  const key = base.action.matrix[0]?.[1] ?? "view";
+  const next = otherValue(matrixKeys, key);
+  const before = [[index, key, value]] as const;
+  const after = [[index, next, value]] as const;
+
+  if (part === "inner") {
+    return replaceBranch(base, { ...group, innerMatrix: before }, { ...group, innerMatrix: after });
+  }
+
+  return replaceBranch(base, { ...group, matrix: before }, { ...group, matrix: after });
+}
+
+// The wrapper adds no path word. Its child and the outer child share an anchor,
+// even when they also share a name. Only unrelated actions use that collision.
+function withParents(base: History, name: (typeof wrappedActions)[number]): History {
+  const path = pathOf(base, 1);
+  const at = deeperPosition(base, path);
+  const [outer, other, root] = trio(base);
+  let inner = other;
+  const shown = base.action.subtree;
+  const peer = changed(shown);
+  const named: NamedSpec[] = [{ at, outlet: outer, subtree: peer }];
+  let action: ActionSpec;
+
+  switch (name) {
+    case "reopen beside a pathless parent":
+      action = branch(base, at, outer, peer);
+      break;
+    case "reopen under a pathless parent":
+      action = branch(base, at, inner, shown);
+      break;
+    case "replace under a pathless parent":
+      action = branch(base, at, inner, changed(shown));
+      break;
+    case "close a lone wrapped outlet":
+      named.length = 0;
+      action = close(base, at, [], inner);
+      break;
+    case "close under a pathless parent":
+      action = close(base, at, [], inner);
+      break;
+    case "close beside a pathless parent":
+      action = close(base, at, [], outer);
+      break;
+    case "reopen a root outlet above two parents":
+      named.push({ at: 0, outlet: root, subtree: second(base) });
+      action = branch(base, 0, root, second(base));
+      break;
+    case "keep same-name outlets on primary navigation":
+      inner = outer;
+      action = primary(base, at, base.action.tail);
+      break;
+    case "drop same-name outlets on primary navigation":
+      inner = outer;
+      action = primary(base, at - 1, []);
+      break;
+    case "open off path below same-name outlets":
+      inner = outer;
+      action = {
+        ...branch(base, at, root, second(base)),
+        tail: [otherWord(path[at] ?? path[0])],
+      };
+      break;
+    case "close a peer beside same-name outlets":
+      inner = outer;
+      named.push({ at, outlet: root, subtree: second(base) });
+      action = close(base, at, [], root);
+      break;
+    case "append beside a lone wrapped outlet":
+      named.length = 0;
+      action = branch(base, at, outer, peer);
+      break;
+    case "append after two parents":
+      action = branch(base, at, root, second(base));
+      break;
+    case "open above same-name outlets":
+      inner = outer;
+      action = branch(base, 0, root, second(base));
+      break;
+    case "close an absent outlet above same-name outlets":
+      inner = outer;
+      action = close(base, 0, [], root);
+      break;
+    case "close an absent outlet beside two parents":
+      action = close(base, 0, [], root);
+      break;
+  }
+
+  return {
+    ...base,
+    primary: path,
+    named,
+    wrapped: { at: at - 1, outlet: inner, subtree: shown },
+    action,
+  };
+}
+
+const constructions: readonly {
   name: string;
   enters: readonly State[];
   build: (base: History) => History;
@@ -888,7 +1223,7 @@ export const constructed: readonly {
         matrix = [];
       }
 
-      return replaceAtSamePath(base, shown, { ...own, matrix });
+      return replaceBranch(base, shown, { ...own, matrix });
     },
   },
   {
@@ -909,7 +1244,7 @@ export const constructed: readonly {
         opened = { ...shown, primary: [], inner: [] };
       }
 
-      return replaceAtSamePath(base, shown, opened);
+      return replaceBranch(base, shown, opened);
     },
   },
   {
@@ -1311,7 +1646,7 @@ export const constructed: readonly {
       const shown = { ...base.action.subtree, matrix: [] };
       const matrix = unsortedMatrix(base).slice(0, base.calls);
 
-      return replaceAtSamePath(base, shown, { ...shown, matrix });
+      return replaceBranch(base, shown, { ...shown, matrix });
     },
   },
   {
@@ -1322,7 +1657,7 @@ export const constructed: readonly {
       const shown = leaf(own.segments, own.matrix);
       const inner = own.inner[0] ?? ["side", [otherWord(own.segments[0])]];
 
-      return replaceAtSamePath(base, shown, { ...shown, inner: [inner] });
+      return replaceBranch(base, shown, { ...shown, inner: [inner] });
     },
   },
   {
@@ -1333,7 +1668,7 @@ export const constructed: readonly {
       const [name, path] = own.inner[0] ?? ["x", [own.segments[0]]];
       const shown: SubtreeSpec = { ...own, inner: [[name, path]] };
 
-      return replaceAtSamePath(base, shown, {
+      return replaceBranch(base, shown, {
         ...shown,
         inner: [[name, [otherWord(path[0]), ...path.slice(1)]]],
       });
@@ -1365,7 +1700,7 @@ export const constructed: readonly {
     build: (base) => {
       const shown = nativeGroup(base);
 
-      return replaceAtSamePath(base, shown, shown);
+      return replaceBranch(base, shown, shown);
     },
   },
   {
@@ -1374,7 +1709,7 @@ export const constructed: readonly {
     build: (base) => {
       const incoming = nativeGroup(base);
 
-      return replaceAtSamePath(
+      return replaceBranch(
         base,
         { ...incoming, innerMatrix: incoming.innerMatrix.slice(1) },
         incoming,
@@ -1387,7 +1722,7 @@ export const constructed: readonly {
     build: (base) => {
       const shown = nativeGroup(base);
 
-      return replaceAtSamePath(base, shown, { ...shown, innerMatrix: shown.innerMatrix.slice(1) });
+      return replaceBranch(base, shown, { ...shown, innerMatrix: shown.innerMatrix.slice(1) });
     },
   },
   {
@@ -1396,7 +1731,7 @@ export const constructed: readonly {
     build: (base) => {
       const shown = nativeGroup(base);
 
-      return replaceAtSamePath(base, shown, {
+      return replaceBranch(base, shown, {
         ...shown,
         innerMatrix: changedValue(shown.innerMatrix),
       });
@@ -1408,7 +1743,7 @@ export const constructed: readonly {
     build: (base) => {
       const incoming = nativeGroup(base);
 
-      return replaceAtSamePath(base, { ...incoming, primary: [] }, incoming);
+      return replaceBranch(base, { ...incoming, primary: [] }, incoming);
     },
   },
   {
@@ -1417,7 +1752,7 @@ export const constructed: readonly {
     build: (base) => {
       const shown = nativeGroup(base);
 
-      return replaceAtSamePath(base, shown, { ...shown, primary: [] });
+      return replaceBranch(base, shown, { ...shown, primary: [] });
     },
   },
   {
@@ -1427,7 +1762,7 @@ export const constructed: readonly {
       const shown = nativeGroup(base);
       const [first, ...rest] = shown.primary;
 
-      return replaceAtSamePath(base, shown, { ...shown, primary: [otherWord(first), ...rest] });
+      return replaceBranch(base, shown, { ...shown, primary: [otherWord(first), ...rest] });
     },
   },
   {
@@ -1436,7 +1771,7 @@ export const constructed: readonly {
     build: (base) => {
       const shown = nativeGroup(base);
 
-      return replaceAtSamePath(base, shown, {
+      return replaceBranch(base, shown, {
         ...shown,
         primaryMatrix: changedValue(shown.primaryMatrix),
       });
@@ -1461,10 +1796,60 @@ export const constructed: readonly {
         primaryMatrix[0] = [index, keys[1][1], value];
       }
 
-      return replaceAtSamePath(base, shown, { ...group, primaryMatrix });
+      return replaceBranch(base, shown, { ...group, primaryMatrix });
     },
   })),
+  ...paths.flatMap(([part, extend, shorten]) => [
+    {
+      name: extend,
+      enters: [extend],
+      build(base: History) {
+        const [short, long] = longer(base, part);
+        return replaceBranch(base, short, long);
+      },
+    },
+    {
+      name: shorten,
+      enters: [shorten],
+      build(base: History) {
+        const [short, long] = longer(base, part);
+        return replaceBranch(base, long, short);
+      },
+    },
+  ]),
+  {
+    name: "rename a head matrix key",
+    enters: ["rename a head matrix key"],
+    build: (base) => renameKey(base, "head"),
+  },
+  {
+    name: "rename an inner matrix key",
+    enters: ["rename an inner matrix key"],
+    build: (base) => renameKey(base, "inner"),
+  },
+  {
+    name: "replace a value on the head alone",
+    enters: ["change a head matrix value"],
+    build: (base) => {
+      const shown = nativeGroup(base);
+
+      return replaceBranch(base, shown, { ...shown, matrix: changedValue(shown.matrix) });
+    },
+  },
+  ...wrappedActions.map((name) => ({
+    name,
+    enters: [name],
+    build: (base: History) => withParents(base, name),
+  })),
 ];
+
+// Every builder chooses all siblings at its anchor. An incidental wrapper could
+// open the very outlet an absent-close construction needs to leave out.
+export const constructed = constructions.map(({ name, enters, build }) => ({
+  name,
+  enters,
+  build: ({ wrapped: _wrapped, ...base }: History) => build(base),
+}));
 
 // ---------------------------------------------------------------- fixed histories
 // The 29 distinct inputs of the seven example tests these laws replaced, as decoded data, then
@@ -1609,6 +1994,74 @@ function reopenWithPrimaryKeys(
 }
 
 const view = keys.matrix.slice(0, 1);
+
+const wrapperBase = {
+  primary: ["a", "b"],
+  named: [{ at: 1, outlet: "detail", subtree: leaf(["d"]) }],
+  wrapped: { at: 0, outlet: "aside", subtree: leaf(["c"]) },
+  query: [
+    ["z", "1"],
+    ["z", "2"],
+    ["a", "3"],
+  ],
+  fragment: "top",
+  calls: 2,
+} as const satisfies Partial<History>;
+
+const coincident = {
+  ...wrapperBase,
+  wrapped: { ...wrapperBase.wrapped, outlet: "detail" },
+} as const;
+const chatBase = {
+  primary: ["teams"],
+  matrix: view,
+  named: [
+    { at: 0, outlet: "chat", subtree: leaf(["chat", "7"]) },
+    { at: 0, outlet: "detail", subtree: leaf(["home"]) },
+  ],
+  query: [
+    ["tag", "a"],
+    ["tag", "b"],
+  ],
+  fragment: "top",
+  calls: 2,
+} as const satisfies Partial<History>;
+const settings = leaf(["chat", "7", "settings"]);
+
+function prefixExamples() {
+  const cases: { name: string; history: History }[] = [];
+  const short = { ...helpWithChildren, innerMatrix: [] };
+  const tab = [[0, "tab", "grid"]] as const;
+  const replacements: [string, SubtreeSpec, SubtreeSpec][] = [
+    ["head", leaf(["help"]), leaf(["help", "b"])],
+    ["primary child", short, { ...short, primary: ["a", "b"] }],
+    ["inner child", short, { ...short, inner: [["x", ["y", "b"]]] }],
+    ["head key", leaf(["help"], view), leaf(["help"], tab)],
+    ["head value", leaf(["help"], view), leaf(["help"], changedValue(view))],
+    ["inner key", { ...short, innerMatrix: view }, { ...short, innerMatrix: tab }],
+  ];
+  for (const [part, from, to] of replacements) {
+    for (const [direction, shown, incoming] of [
+      ["forward", from, to],
+      ["back", to, from],
+      ["same", from, from],
+    ] as const) {
+      cases.push({
+        name: `help ${part} ${direction}`,
+        history: {
+          ...reopenHelp(shown, incoming),
+          query: [
+            ["tag", "a"],
+            ["page", "2"],
+          ],
+          fragment: "top",
+        },
+      });
+    }
+  }
+
+  return cases;
+}
 
 export const fixed: readonly { name: string; history: History }[] = [
   // a primary URL keeps each named branch whose concrete anchor stays on the new path
@@ -1994,6 +2447,73 @@ export const fixed: readonly { name: string; history: History }[] = [
           ["page", "2"],
         ],
       },
+    }),
+  },
+  {
+    name: "chat 7 opens settings",
+    history: history({ ...chatBase, action: { kind: "branch", subtree: settings } }),
+  },
+  {
+    name: "chat 7 closes settings",
+    history: history({
+      ...chatBase,
+      named: [{ at: 0, outlet: "chat", subtree: settings }, chatBase.named[1]],
+      action: { kind: "branch", subtree: chatBase.named[0].subtree },
+    }),
+  },
+  ...prefixExamples(),
+  {
+    name: "absent chat beside two detail parents",
+    history: history({ ...coincident, action: { kind: "close" } }),
+  },
+  {
+    name: "open chat beside two detail parents",
+    history: history({ ...coincident, action: { kind: "branch", subtree: leaf(["room"]) } }),
+  },
+  {
+    name: "primary a/b beside two detail parents",
+    history: history({ ...coincident, action: { keep: 2 } }),
+  },
+  {
+    name: "absent chat above aside and detail",
+    history: history({ ...wrapperBase, action: { kind: "close" } }),
+  },
+  {
+    name: "close a lone wrapped aside above b",
+    history: history({
+      ...wrapperBase,
+      named: [],
+      action: { kind: "close", keep: 1, outlet: "aside" },
+    }),
+  },
+  {
+    name: "open detail beside a lone wrapped aside",
+    history: history({
+      ...wrapperBase,
+      named: [],
+      action: { kind: "branch", keep: 1, outlet: "detail", subtree: leaf(["d"]) },
+    }),
+  },
+  {
+    name: "reopen the outer detail",
+    history: history({
+      ...wrapperBase,
+      action: { kind: "branch", keep: 1, outlet: "detail", subtree: leaf(["d"]) },
+    }),
+  },
+  {
+    name: "reopen the wrapped aside",
+    history: history({
+      ...wrapperBase,
+      action: { kind: "branch", keep: 1, outlet: "aside", subtree: leaf(["c"]) },
+    }),
+  },
+  {
+    name: "reopen chat above aside and detail",
+    history: history({
+      ...wrapperBase,
+      named: [...wrapperBase.named, { at: 0, outlet: "chat", subtree: leaf(["room"]) }],
+      action: { kind: "branch", subtree: leaf(["room"]) },
     }),
   },
 ];
