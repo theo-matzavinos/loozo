@@ -332,3 +332,21 @@ export function namesWord(text: string, word: string): boolean {
 
   return false;
 }
+
+/** Match guards and pending lazy loads can end the same ways as activation guards.
+ * The phase changes the request and event, never the seed's decision. */
+const interruptible = ["redirect", "supersede", "abort", "error"] as const;
+
+export function beforeRecognition(event: string, early: boolean): boolean {
+  return event === "canLoad" || (early && interruptible.some((kind) => kind === event));
+}
+
+export function recognitionCases() {
+  return interruptible.flatMap((event) =>
+    [true, false].map((early) => ({
+      event,
+      early,
+      name: `${event} ${early ? "before" : "after"} recognition`,
+    })),
+  );
+}

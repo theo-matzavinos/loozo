@@ -63,6 +63,7 @@
  * no start but is current during delivery. A new request after cancellation gets a fresh id.
  * Ordinary outcomes follow one start on the same navigation object. A canLoad rejection
  * precedes recognition, whereas a canActivate rejection and empty resolver follow it.
+ * Redirect, supersession, error and abort occur on either side of recognition.
  * The selected Angular mode and warning capture cover both applications through teardown.
  * Cleanup includes direct subscriber errors reported by RxJS for these events.
  * The codec log has no record boundaries. Expected call counts partition it up to the
@@ -86,6 +87,7 @@ import {
   controlledLocation,
   controlledRouter,
   declareChain,
+  guardTarget,
   installState,
   navigationEvent,
   seedKey,
@@ -101,6 +103,8 @@ import {
 } from "./hydration-oracle-driver.js";
 import {
   chainSegments,
+  beforeRecognition,
+  recognitionCases,
   expectedParams,
   expectedParses,
   expectedSearch,
@@ -210,6 +214,7 @@ const historyDraw = fc.record({
   browserFragment: fc.constantFrom("same" as const, "other" as const, "none" as const),
   trouble: troubleDraw,
   production: fc.boolean(),
+  early: fc.boolean(),
 });
 type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
 type LevelDraw = History["levels"][number];
@@ -242,6 +247,7 @@ interface Plan {
   readonly trouble: Trouble;
   /** A production build: Angular's isDevMode() is false. */
   readonly production: boolean;
+  readonly beforeRecognition: boolean;
   /** The seed placed in TransferState, or undefined for none. */
   readonly seed: Seed | undefined;
 }
@@ -347,6 +353,9 @@ function resolve(history: History): Plan {
     browserUrl,
     trouble,
     production: history.production,
+    beforeRecognition:
+      (trouble.kind === "before" || trouble.kind === "during load") &&
+      beforeRecognition(trouble.event, history.early),
     seed: seedOf(levels, segments.length, fragmentFree(serverUrl), trouble),
   };
 }
@@ -780,6 +789,17 @@ function reached(plan: Plan): string[] {
     }
   }
 
+  if (trouble.kind === "during load" && checked && expected.atLeast > trouble.at) {
+    for (const timing of recognitionCases()) {
+      if (timing.event === trouble.event && timing.early === plan.beforeRecognition) {
+        states.add(`${timing.name} during a load`);
+      }
+    }
+    if (plan.production && trouble.event === "noData") {
+      states.add("empty resolver in production during a load");
+    }
+  }
+
   if (trouble.kind === "during load" && checked && !expected.published) {
     if (trouble.later) {
       states.add(
@@ -959,7 +979,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         router.currentNavigation.set(null);
       }
     } else {
-      deliverOutcome(router, event, requests, target);
+      deliverOutcome(router, event, requests, target, plan.beforeRecognition, () =>
+        guardTarget(target, levels, (depth) => configs[depth], plan.tail),
+      );
     }
   };
 
@@ -1291,6 +1313,7 @@ const level = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
 const healthy = (h: History): History => ({
   ...h,
   production: false,
+  early: false,
   levels: h.levels.map((l) => ({ ...l, raw: l.raw.startsWith("t") ? "7" : l.raw })),
   group: h.group === "changed" ? "same" : h.group,
   trouble: { kind: "none" },
@@ -1333,6 +1356,8 @@ oracleProperty({
     runs: 40,
     fixedSeeds: [1],
     states: [
+      ...recognitionCases().map(({ name }) => `${name} during a load`),
+      "empty resolver in production during a load",
       "published",
       "no seed",
       "a range gap from a native wrapper",
@@ -1381,6 +1406,25 @@ oracleProperty({
     ],
     measured: ["dropped by noData before start", "dropped by abort before start"],
     constructed: [
+      ...recognitionCases().map(({ event, early, name }) => ({
+        name: `${name} during a production load`,
+        enters: [`${name} during a load`],
+        build: (h: History): History => ({
+          ...threeLevels(h),
+          production: true,
+          early,
+          trouble: { kind: "during load", event, at: 0, later: false },
+        }),
+      })),
+      {
+        name: "an empty resolver during a production load",
+        enters: ["empty resolver in production during a load"],
+        build: (h: History): History => ({
+          ...threeLevels(h),
+          production: true,
+          trouble: { kind: "during load", event: "noData", at: 0, later: false },
+        }),
+      },
       {
         name: "three levels with wrappers, a pathless level and matrix params",
         enters: [
@@ -1613,6 +1657,7 @@ oracleProperty({
           browserFragment: "same",
           trouble: { kind: "during load", event: "redirect", at: 0, later: false },
           production: false,
+          early: false,
         },
         enters: [
           "a codec throws while the chain is parsed",

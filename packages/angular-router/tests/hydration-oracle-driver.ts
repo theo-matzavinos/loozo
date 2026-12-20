@@ -19,6 +19,7 @@ import {
   PLATFORM_ID,
   TransferState,
   createEnvironmentInjector,
+  isDevMode,
   makeStateKey,
   runInInjectionContext,
   signal,
@@ -38,6 +39,7 @@ import {
   UrlSegment,
   type Event,
   type Route,
+  type RouterStateSnapshot,
   type UrlTree,
 } from "@angular/router";
 import { Subject } from "rxjs";
@@ -244,6 +246,9 @@ export interface Snapshot {
   readonly routeConfig: Route | null;
   readonly url: UrlSegment[];
   readonly params: Record<string, string>;
+  readonly firstChild: Snapshot | null;
+  readonly queryParams: UrlTree["queryParams"];
+  readonly fragment: string | null;
   readonly queryParamMap: UrlTree["queryParamMap"];
   readonly data: Record<PropertyKey, unknown>;
   readonly title: string | undefined;
@@ -323,6 +328,11 @@ export function controlledRouter(): ControlledRouter {
     routeConfig: null,
     url: [],
     params: {},
+    get firstChild() {
+      return this.children[0] ?? null;
+    },
+    queryParams: {},
+    fragment: null,
     queryParamMap: serializer.parse("/").queryParamMap,
     data: {},
     title: undefined,
@@ -371,6 +381,11 @@ export function installState(
       routeConfig: node.config,
       url: segments.slice(consumed, consumed + node.segments),
       params: {},
+      get firstChild() {
+        return this.children[0] ?? null;
+      },
+      queryParams: tree.queryParams,
+      fragment: tree.fragment,
       queryParamMap: tree.queryParamMap,
       data: node.data,
       title: node.title,
@@ -410,6 +425,11 @@ export function installState(
       // Transfer gives the root sibling its own group. Handover also installs pathless siblings.
       url: tree.root.children.side?.segments ?? [],
       params: {},
+      get firstChild() {
+        return this.children[0] ?? null;
+      },
+      queryParams: tree.queryParams,
+      fragment: tree.fragment,
       queryParamMap: tree.queryParamMap,
       data: side.data,
       title: side.title,
@@ -462,9 +482,52 @@ export type EventKind =
   | "error"
   | "end";
 
+/** Recognition builds the attempted primary branch without activating it on the live router. */
+export function guardTarget(
+  url: string,
+  levels: readonly Pick<Level, "wrapper" | "pathless">[],
+  config: (depth: number) => Route,
+  tail = 0,
+) {
+  const target = controlledRouter();
+  const nodes: StateNode[] = [];
+  const add = (route: Route, segments: number) => {
+    nodes.push({ config: route, segments, data: {}, title: undefined });
+  };
+
+  levels.forEach((level, depth) => {
+    if (level.wrapper !== "none") {
+      const path = level.wrapper === "segment" ? `w${depth}` : "";
+      add({ path }, path ? 1 : 0);
+    }
+    add(config(depth), level.pathless ? 0 : 2);
+  });
+  for (let i = 0; i < tail; i += 1) {
+    add({ path: `t${i}` }, 1);
+  }
+  installState(target, url, nodes);
+
+  return target.routerState.snapshot;
+}
+
+/** The URL strategy extracts the whole URL. Angular copies just one level of history,
+ * including for a skip nested inside delivery of the preceding success. */
+function request(router: ControlledRouter, id: number, url: string) {
+  const initialUrl = router.parseUrl(url);
+  const previous = router.lastSuccessfulNavigation();
+  const navigation = {
+    id,
+    initialUrl,
+    extractedUrl: initialUrl,
+    previousNavigation: previous === null ? null : { ...previous, previousNavigation: null },
+  };
+
+  router.currentNavigation.set(navigation);
+}
+
 /** Angular exposes the same object at start, recognition and success. */
 export function startNavigation(router: ControlledRouter, id: number, url: string): void {
-  router.currentNavigation.set({ id });
+  request(router, id, url);
   router.events.next(navigationEvent("start", id, url));
 }
 
@@ -475,26 +538,35 @@ export function recognizeNavigation(router: ControlledRouter, url: string) {
   return navigation;
 }
 
-/** A skip has its own current navigation but no start. canLoad rejects during recognition.
- * The other cancellations and the pre-activation error here occur in guards or resolvers. */
+/** A skip has its own current navigation but no start. An early outcome (canMatch,
+ * canLoad or an interrupted load) precedes both the final URL and the target snapshot. */
 export function deliverOutcome(
   router: ControlledRouter,
   kind: Exclude<EventKind, "start" | "end">,
   id: number,
   url: string,
+  beforeRecognition = false,
+  target?: () => ControlledRouter["routerState"]["snapshot"],
 ): void {
   if (kind === "skip" || kind === "sameUrlSkip") {
-    router.currentNavigation.set({ id });
-  } else if (kind !== "canLoad") {
+    request(router, id, url);
+  } else if (kind !== "canLoad" && !beforeRecognition) {
     recognizeNavigation(router, url);
   }
 
-  router.events.next(navigationEvent(kind, id, url));
+  const attempted = kind === "error" && !beforeRecognition ? target?.() : undefined;
+  router.events.next(navigationEvent(kind, id, url, attempted));
   router.currentNavigation.set(null);
 }
 
 /** Angular's event of that kind for navigation `id`. */
-export function navigationEvent(kind: EventKind, id: number, url: string): Event {
+export function navigationEvent(
+  kind: EventKind,
+  id: number,
+  url: string,
+  target?: ControlledRouter["routerState"]["snapshot"],
+): Event {
+  // Preserve empty versus populated reasons only. The outcome model never reads the prose.
   switch (kind) {
     case "start":
       return new NavigationStart(id, url);
@@ -504,17 +576,18 @@ export function navigationEvent(kind: EventKind, id: number, url: string): Event
       return new NavigationCancel(
         id,
         url,
-        "superseded",
+        isDevMode() ? "superseded" : "",
         NavigationCancellationCode.SupersededByNewNavigation,
       );
     case "canLoad":
+      return new NavigationCancel(id, url, "canLoad", NavigationCancellationCode.GuardRejected);
     case "reject":
-      return new NavigationCancel(id, url, "guard", NavigationCancellationCode.GuardRejected);
+      return new NavigationCancel(id, url, "", NavigationCancellationCode.GuardRejected);
     case "noData":
       return new NavigationCancel(
         id,
         url,
-        "no data",
+        isDevMode() ? "no data" : "",
         NavigationCancellationCode.NoDataFromResolver,
       );
     case "abort":
@@ -523,18 +596,23 @@ export function navigationEvent(kind: EventKind, id: number, url: string): Event
       return new NavigationSkipped(
         id,
         url,
-        "URL handling strategy",
+        isDevMode() ? "URL handling strategy" : "",
         NavigationSkippedCode.IgnoredByUrlHandlingStrategy,
       );
     case "sameUrlSkip":
       return new NavigationSkipped(
         id,
         url,
-        "same URL",
+        isDevMode() ? "same URL" : "",
         NavigationSkippedCode.IgnoredSameUrlNavigation,
       );
     case "error":
-      return new NavigationError(id, url, new Error("navigation failed"));
+      return new NavigationError(
+        id,
+        url,
+        new Error("navigation failed"),
+        target as RouterStateSnapshot | undefined,
+      );
     case "end":
       return new NavigationEnd(id, url, url);
   }

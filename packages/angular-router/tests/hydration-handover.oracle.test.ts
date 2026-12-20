@@ -23,6 +23,8 @@
  * A navigation may start before the initializer, during a table load or after publication.
  * The start object gains its final URL at recognition. A canLoad rejection precedes that
  * point, a canActivate rejection follows it, and both have the same cancellation code.
+ * Redirect, supersession, abort and error can arrive on either side of recognition.
+ * Each history runs in its selected Angular mode from setup through disposal.
  * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
  * When a navigation crosses publication, either reader can be destroyed before its outcome.
@@ -81,9 +83,11 @@ import { injectGeneratedActiveRoute } from "../_generated/src/active.js";
 import { SEED } from "../_generated/src/hydration.js";
 import {
   application,
+  captureWarnings,
   controlledLocation,
   controlledRouter,
   declareChain,
+  guardTarget,
   installState,
   navigationEvent,
   deliverOutcome,
@@ -98,6 +102,8 @@ import {
 } from "./hydration-oracle-driver.js";
 import {
   chainSegments,
+  beforeRecognition,
+  recognitionCases,
   expectedLocaleUrls,
   expectedParams,
   expectedSearch,
@@ -163,7 +169,11 @@ const activationDraw = {
   ),
 };
 const stepDraw = fc.oneof(
-  fc.record({ kind: fc.constant("outcome" as const), event: fc.constantFrom(...outcomeEvents) }),
+  fc.record({
+    kind: fc.constant("outcome" as const),
+    event: fc.constantFrom(...outcomeEvents),
+    early: fc.boolean(),
+  }),
   {
     weight: 3,
     arbitrary: fc.record({
@@ -193,6 +203,7 @@ const historyDraw = fc.record({
   ),
   // Mostly with provideActiveRouteHydration(); without it there is no seed at all.
   provider: fc.oneof({ weight: 5, arbitrary: fc.constant(true) }, fc.constant(false)),
+  production: fc.boolean(),
   steps: fc.array(stepDraw, { minLength: 1, maxLength: 5 }),
 });
 type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
@@ -228,7 +239,7 @@ interface Target {
 }
 
 type Step =
-  | { readonly kind: "outcome"; readonly event: OutcomeEvent }
+  | { readonly kind: "outcome"; readonly event: OutcomeEvent; readonly beforeRecognition: boolean }
   | {
       readonly kind: "commit" | "fail";
       readonly shape: Shape;
@@ -249,6 +260,7 @@ interface Plan {
   readonly side: boolean;
   readonly start: History["start"];
   readonly provider: boolean;
+  readonly production: boolean;
   readonly steps: readonly Step[];
   readonly main: readonly DestInfo[];
   readonly altLeaf: DestInfo | undefined;
@@ -346,7 +358,14 @@ function resolve(history: History): Plan {
 
   let latestReader: string | undefined;
   const steps: Step[] = history.steps.map((step: StepDraw, index): Step => {
-    if (step.kind !== "commit" && step.kind !== "fail") {
+    if (step.kind === "outcome") {
+      return {
+        kind: step.kind,
+        event: step.event,
+        beforeRecognition: beforeRecognition(step.event, step.early),
+      };
+    }
+    if (step.kind === "destroy") {
       return step;
     }
 
@@ -433,6 +452,7 @@ function resolve(history: History): Plan {
     side: history.side,
     start,
     provider: history.provider,
+    production: history.production,
     steps,
     main,
     altLeaf,
@@ -958,6 +978,9 @@ function model(plan: Plan): Expected {
         continue;
       }
 
+      if (step.kind === "commit" && plan.production && seed.kind === "published") {
+        reached.add("production commit pending through publication");
+      }
       if (step.kind === "outcome") {
         reached.add(`pending through publication until ${step.event}`);
       } else {
@@ -972,6 +995,21 @@ function model(plan: Plan): Expected {
 
     if (step.kind === "outcome") {
       nextNavigation += 1;
+      if (seed.kind === "published") {
+        for (const timing of recognitionCases()) {
+          if (step.event === timing.event && step.beforeRecognition === timing.early) {
+            reached.add(`${timing.name} while seeded`);
+          }
+        }
+        if (
+          plan.production &&
+          (step.event === "reject" || step.event === "skip" || step.event === "noData")
+        ) {
+          reached.add(`production ${step.event} while seeded`);
+        }
+      } else if (plan.production && success !== null && step.event === "skip") {
+        reached.add("production skip after success");
+      }
       if (step.event !== "skip") {
         seedHears("start");
         notify();
@@ -1070,6 +1108,9 @@ function model(plan: Plan): Expected {
         success = { id, url: target.url, recs };
 
         if (step.early) {
+          if (plan.production && seed.kind === "published") {
+            reached.add("production skip before the first end");
+          }
           nextNavigation += 1;
           seedHears("skip");
           notify();
@@ -1177,6 +1218,7 @@ function reached(plan: Plan): string[] {
 // The driver.
 
 async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
+  using _capture = captureWarnings(plan.production);
   const log: string[] = [];
   const extensionLog: ExtensionLog = { builds: 0, injectors: [] };
   const count = plan.levels.length;
@@ -1454,7 +1496,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         if (step.event === "skip" && !firstCommit) {
           deliverOutcome(router, "sameUrlSkip", id, router.routerState.snapshot.url);
         } else {
-          deliverOutcome(router, step.event, id, plan.url);
+          deliverOutcome(router, step.event, id, plan.url, step.beforeRecognition, () =>
+            guardTarget(plan.url, plan.levels, (depth) => configs.get(`main${depth}`)!),
+          );
         }
       } else if (step.kind === "commit" || step.kind === "fail") {
         const id = nextNavigation;
@@ -1547,8 +1591,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         if (step.kind === "fail") {
           // Angular's default canceledNavigationResolution ("replace") restores the state it
           // replaced before it emits NavigationError, and records no success.
+          const attempted = router.routerState.snapshot;
           router.routerState = previous;
-          router.events.next(navigationEvent("error", id, target.url));
+          router.events.next(navigationEvent("error", id, target.url, attempted));
           router.currentNavigation.set(null);
         } else {
           generated.forEach((record, depth) => {
@@ -1660,6 +1705,11 @@ const level = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
   title: "none",
   ...overrides,
 });
+const outcome = (event: OutcomeEvent, early = false): StepDraw => ({
+  kind: "outcome",
+  event,
+  early,
+});
 const commit = (overrides: Partial<CommitDraw> = {}): CommitDraw => ({
   kind: "commit",
   shape: "same",
@@ -1699,6 +1749,7 @@ const base =
     side: true,
     start: "after publication",
     provider: true,
+    production: false,
     steps,
     ...overrides,
   });
@@ -1726,6 +1777,13 @@ oracleProperty({
     runs: 60,
     fixedSeeds: [1],
     states: [
+      ...recognitionCases().map(({ name }) => `${name} while seeded`),
+      "production commit pending through publication",
+      "production skip before the first end",
+      "production skip after success",
+      "production reject while seeded",
+      "production noData while seeded",
+      "production skip while seeded",
       "started before initialization",
       "started during loading",
       "a reader destroyed while the initial navigation is pending",
@@ -1789,6 +1847,38 @@ oracleProperty({
     ],
     measured: ["retired by noData", "retired by abort"],
     constructed: [
+      ...recognitionCases().map(({ event, early, name }) => ({
+        name: `${name} with a published production seed`,
+        enters: [`${name} while seeded`, `pending through publication until ${event}`],
+        build: base([outcome(event, early), commit()], {
+          production: true,
+          start: "during loading",
+        }),
+      })),
+      ...(["reject", "noData", "skip"] as const).map((event) => ({
+        name: `${event} with a published production seed`,
+        enters: [`production ${event} while seeded`],
+        build: base([outcome(event), commit()], {
+          production: true,
+          start: "before initialization",
+        }),
+      })),
+      {
+        name: "production readers through a pending commit and both same-URL skips",
+        enters: [
+          "production commit pending through publication",
+          "production skip before the first end",
+          "production skip after success",
+        ],
+        build: base(
+          [
+            commit({ early: true, activationRead: true }),
+            outcome("skip"),
+            commit({ shape: "altRoot" }),
+          ],
+          { production: true, start: "during loading" },
+        ),
+      },
       ...(["before initialization", "during loading"] as const).flatMap((start) => [
         {
           name: `a navigation started ${start} commits after publication`,
@@ -1813,7 +1903,7 @@ oracleProperty({
         ).map((event) => ({
           name: `a navigation started ${start} reaches ${event} after publication`,
           enters: [`started ${start}`, `pending through publication until ${event}`],
-          build: base([{ kind: "outcome", event }, commit()], { start }),
+          build: base([outcome(event), commit()], { start }),
         })),
       ]),
       {
@@ -1826,7 +1916,7 @@ oracleProperty({
           "a named outlet beside the chain",
           "extended handles",
         ],
-        build: base([{ kind: "outcome", event: "redirect" }, commit()]),
+        build: base([outcome("redirect"), commit()]),
       },
       {
         name: "a supersession, then a commit to a sibling leaf",
@@ -1836,7 +1926,7 @@ oracleProperty({
           "a seeded handle departed",
           "committed altLeaf",
         ],
-        build: base([{ kind: "outcome", event: "supersede" }, commit({ shape: "altLeaf" })]),
+        build: base([outcome("supersede"), commit({ shape: "altLeaf" })]),
       },
       {
         name: "a native page at the first success, then a generated page",
@@ -1874,10 +1964,9 @@ oracleProperty({
       {
         name: "without the provider",
         enters: ["without the provider"],
-        build: base(
-          [{ kind: "outcome", event: "reject" }, commit(), commit({ shape: "altRoot" })],
-          { provider: false },
-        ),
+        build: base([outcome("reject"), commit(), commit({ shape: "altRoot" })], {
+          provider: false,
+        }),
       },
       {
         name: "a skip before the success's end",
@@ -1887,7 +1976,7 @@ oracleProperty({
       ...(["reject", "noData", "abort", "skip", "error", "canLoad"] as const).map((event) => ({
         name: `retired by ${event}, then a commit`,
         enters: [`retired by ${event}`, "a later success after retirement"],
-        build: base([{ kind: "outcome", event }, commit()]),
+        build: base([outcome(event), commit()]),
       })),
       {
         name: "a reused child under a new parent, notified during activation",
@@ -1989,10 +2078,10 @@ oracleProperty({
           "pending through publication until reject",
           "retired by reject",
         ],
-        build: base(
-          [{ kind: "destroy", reader: "Q" }, { kind: "outcome", event: "reject" }, commit()],
-          { start: "during loading", quiet: "never" },
-        ),
+        build: base([{ kind: "destroy", reader: "Q" }, outcome("reject"), commit()], {
+          start: "during loading",
+          quiet: "never",
+        }),
       },
       {
         name: "the quiet reader leaves during the initial activation",
