@@ -35,15 +35,19 @@
  * 2026). Where the row gives B's own URL, an identical reopen or a close with nothing to close,
  * every call keeps B's exact serialization if it reads back. A pathless primary child alone
  * under its anchor can produce a double slash that loses its contents. Omit that redundant
- * level in the result. Keep separate parents that carry outlets, and append a new name to
- * the outermost list at its position (Theophilos Matzavinos, 20 December 2026).
+ * level in the result. Append a new name to the outermost list at its position and keep
+ * occupied parents separate (Theophilos Matzavinos, 20 December 2026). At position zero
+ * Angular would write / and lose the path. Return one list, inner siblings first, when
+ * both lists have distinct names. Keep both lists if they share a name (Theophilos
+ * Matzavinos, 21 December 2026).
  * Independence: neither input changes, even in which parts a caller can still edit.
  * The result shares no tree, group, child map,
  * segment list, segment, matrix map, query map or repeated query array with either input or with
  * an earlier result, so editing the result changes nothing else (SPEC §6: "It never mutates B or
  * shares a group, segment or parameter map with it"; `compose`'s contract: "either input").
  * Reading the tree: Angular's default serializer writes the result, and parsing that URL gives
- * back the same decoded tree, which serializes to the same URL again. A broken composition opens
+ * back the same decoded tree where representable and the same query and fragment in every
+ * case. The URL must serialize the same way again. A broken composition opens
  * a duplicate history entry, drops or misplaces a panel, or loses the page's query. A broken
  * independence edits the router's current URL through a link. A broken read-back hands Angular
  * a tree that no URL describes.
@@ -60,10 +64,10 @@
  * objects it shares with the inputs, the inputs' state after the call and after it edits the
  * result. The check of each law compares those observations with the model, or, for read-back,
  * with each other. Whether the row gives B's own URL comes from the plan alone, never from what
- * `compose` returned. Every history is a parser output with nonempty segments, so the default
- * serializer can write every result the model expects: read-back is owed on every history.
+ * `compose` returned. Only a name repeated across two expected root lists puts the path beyond
+ * Angular’s default serializer. The full result and independence checks still apply.
  *
- * Limits: an outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
+ * Limits: a direct edit of a name held by two parents at one position is not drawn. An outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
  * plain object, which lists such names first in numeric order whatever order the URL gives. The
  * result may write query keys and matrix params in any order except on an identical on-path
  * reopen or a close that removes nothing with a readable base. Even a primary target equal to B
@@ -226,22 +230,26 @@ const queryPairs = (maxLength: number) =>
     maxLength,
   });
 
-const namedSpec = fc.record(
-  {
-    at: fc.nat({ max: 3 }),
-    outlet: fc.constantFrom(...outlets),
-    subtree: subtreeSpec,
-    children: fc.constantFrom("wrapped" as const, "twins" as const),
-  },
-  { requiredKeys: ["at", "outlet", "subtree"] },
-);
+// Keep 0 through 3 as the existing choices of a positive wrapped position.
+// One additional draw reaches the root, even with no primary segments.
+export const rootParent = 4;
+const namedSpec = (max: number) =>
+  fc.record(
+    {
+      at: fc.nat({ max }),
+      outlet: fc.constantFrom(...outlets),
+      subtree: subtreeSpec,
+      children: fc.constantFrom("wrapped" as const, "twins" as const),
+    },
+    { requiredKeys: ["at", "outlet", "subtree"] },
+  );
 
 export const historyArbitrary: fc.Arbitrary<History> = fc.record(
   {
     primary: fc.array(word, { maxLength: 3 }),
     matrix: matrixSpecs,
-    named: fc.array(namedSpec, { maxLength: 4 }),
-    wrapped: namedSpec,
+    named: fc.array(namedSpec(3), { maxLength: 4 }),
+    wrapped: namedSpec(rootParent),
     wrappedPeers: fc.array(
       fc.record({ outlet: fc.constantFrom(...outlets), subtree: subtreeSpec }),
       { maxLength: 2 },
@@ -480,8 +488,11 @@ export function resolve(history: History): Plan {
   // a direct edit of that name would mean.
   const wrapped = history.wrapped;
 
-  if (wrapped && primary.length > 0) {
-    const position = 1 + (wrapped.at % primary.length);
+  if (wrapped && (wrapped.at === rootParent || primary.length > 0)) {
+    let position = 0;
+    if (wrapped.at !== rootParent) {
+      position = 1 + (wrapped.at % primary.length);
+    }
     const outer = named.filter((branch) => branch.position === position);
     const inner = new Set<Outlet>();
 
@@ -720,7 +731,9 @@ export function keepsBaseUrl(plan: Plan): boolean {
   const { named } = plan.base;
   const inner = named.find((branch) => branch.wrapped);
   const readable =
-    !inner || named.some((branch) => branch.position === inner.position && !branch.wrapped);
+    !inner ||
+    (inner.position > 0 &&
+      named.some((branch) => branch.position === inner.position && !branch.wrapped));
 
   return isNoOp(plan) && readable && !named.some(redundantChild);
 }
@@ -742,6 +755,13 @@ function reopened(base: Url, action: Extract<Action, { kind: "branch" }>): Branc
   );
 }
 
+// A single child map cannot carry both entries. Decide from the modeled
+// result, before looking at anything Angular writes or reads.
+export function repeatedRoot(tree: FlatView): boolean {
+  const [outer, inner] = tree.named;
+  return inner?.[0] === 0 && outer[1].some(([name]) => inner[1].some(([other]) => name === other));
+}
+
 export function model(plan: Plan): Expected {
   const url = composed(plan);
   const named = url.named.map((branch) => {
@@ -752,7 +772,19 @@ export function model(plan: Plan): Expected {
     return branch;
   });
 
-  return { calls: plan.calls, tree: flatOf({ ...url, named }), keepsUrl: keepsBaseUrl(plan) };
+  // SPEC §6. The row chooses the survivors and their slots first. At the
+  // root the wrapped siblings come first when the lists can share one map.
+  const tree = flatOf({ ...url, named });
+  const [outer, inner, ...rest] = tree.named;
+  if (inner?.[0] === 0 && !repeatedRoot(tree)) {
+    return {
+      calls: plan.calls,
+      tree: { ...tree, named: [[0, [...inner[1], ...outer[1]]], ...rest] },
+      keepsUrl: keepsBaseUrl(plan),
+    };
+  }
+
+  return { calls: plan.calls, tree, keepsUrl: keepsBaseUrl(plan) };
 }
 
 // ---------------------------------------------------------------- driver
@@ -863,12 +895,18 @@ function spellPrimary(url: Url, from: number, escaped: boolean): string {
 /** URL text Angular's default parser reads as `url`. */
 export function spellUrl(url: Url, escaped: boolean): string {
   let text = "/";
-
-  if (url.primary.length > 0) {
-    text += spellPrimary(url, 0, escaped);
-  }
-
+  const primary = spellPrimary(url, 0, escaped);
   const root = spellOutlets(url, 0, escaped);
+  const inner = spellOutlets(url, 0, escaped, true);
+
+  if (inner.length > 0) {
+    if (primary) {
+      inner.unshift(primary);
+    }
+    root.unshift(`/(${inner.join("//")})`);
+  } else {
+    text += primary;
+  }
 
   if (root.length > 0) {
     text += `(${root.join("//")})`;
@@ -1305,6 +1343,14 @@ function segmentReads(tree: UrlTree, inputs: ReadonlySet<object>) {
 export function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const { base, input, trees } = inputsOf(plan);
   const before = trees.map(snapshot);
+
+  // A failure before compose runs is a fixture error, even if the same read fails later.
+  for (const { url } of before) {
+    if (typeof url !== "string") {
+      throw new Error(`premise: Angular couldn't serialize an input: ${url.unreadable}`);
+    }
+  }
+
   const inputs = new Set(before.flatMap((each) => each.objects));
   const earlier: UrlTree[] = [];
 

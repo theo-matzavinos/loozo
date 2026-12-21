@@ -45,6 +45,8 @@ interface Flat {
  * Every surviving group keeps its order among its siblings. Reopening an outlet with the
  * content it shows or closing an absent outlet keeps the base's exact serialization when
  * Angular can read it back. Omit a redundant empty level that would lose content.
+ * If two occupied root lists have distinct names, put the inner siblings first in
+ * one list so Angular can write the path. Keep both groups if a name repeats.
  *
  * Pure: the result shares no group, segment or parameter map with either input.
  */
@@ -233,6 +235,18 @@ function build(
   queryParams: Params,
   fragment: string | null,
 ): UrlTree {
+  // At position zero a pathless primary child with outlets would start
+  // the URL with //, so Angular would discard the path. Join the lists
+  // only after the action, when every name has its own slot.
+  const root = named.get(0);
+  if (root?.length === 2) {
+    const [outer, inner] = root;
+    const overlap = [...inner.keys()].some((outlet) => outer.has(outlet));
+    if (!overlap) {
+      named.set(0, [new Map([...inner, ...outer])]);
+    }
+  }
+
   const splits: number[] = [];
 
   for (const [position, parents] of named) {

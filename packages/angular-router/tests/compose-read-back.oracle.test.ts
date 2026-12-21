@@ -1,6 +1,6 @@
 /**
  * The read-back law: Angular's default serializer writes the tree `compose` returns as a URL that
- * parses back to the same decoded tree and serializes to the same URL again, so a link means
+ * preserves the query, fragment and every representable path and serializes to the same URL again, so a link means
  * what its href says. It owns `_generated/src/compose.ts#compose`. `compose-oracle.ts` holds the
  * account of what composition promises, its grammar, model and driver;
  * `compose-oracle-histories.ts` the histories every composition law runs. This file holds the
@@ -13,6 +13,7 @@ import {
   driver,
   eachCall,
   model,
+  repeatedRoot,
   resolve,
   type CallObservation,
   type GroupView,
@@ -21,10 +22,16 @@ import {
   authority,
   histories,
   laterInnerActions,
+  overlapActions,
+  rootActions,
   limits,
   reached,
   type State,
 } from "./compose-oracle-histories.js";
+import { restoreAngularDevMode } from "./native-oracle.js";
+
+// Angular reads this global when warning about two outlet lists at the root.
+restoreAngularDevMode();
 
 const law = "read-back";
 
@@ -37,6 +44,8 @@ const readBackStates: State[] = [
   "append outside multiple inner siblings",
   "keep multiple inner siblings beside a namesake",
   ...laterInnerActions,
+  ...overlapActions,
+  ...rootActions,
   "colon after an outlet split",
   "repeated query values kept",
   "repeated target query values",
@@ -98,7 +107,7 @@ oracleProperty({
   id: "read-back",
   law: {
     statement:
-      "For every admitted current URL and action, Angular's default serializer writes the returned tree without throwing, parsing that URL gives a tree with the same decoded groups, segments, matrix params, outlets in order, query with each value's shape and fragment, and serializing that tree gives the same URL. Every drawn history's expected tree is a parser output with nonempty segments and outlet names that aren't array indices, which the default serializer always writes, so the law is owed on every history.",
+      "For every admitted current URL and action, Angular's default serializer writes the returned tree without throwing, parsing that URL gives a tree with the same decoded groups, segments, matrix params, outlets in order, query with each value's shape and fragment, and serializing that tree gives the same URL. Only if the expected result retains the same name in two root lists can the path fail to read back. Even then the query, fragment and stable second serialization are required.",
     authority,
     limits: `${limits} Read-back doesn't promise Angular's spelling of a URL, or the router's raw encoding; it compares Angular's own two serializations with each other.`,
   },
@@ -121,11 +130,42 @@ oracleProperty({
       }
 
       return (
-        differs(at, law, readBack.reread, readBack.tree, "the URL parses to another tree") ??
+        (repeatedRoot(expected.tree)
+          ? (differs(at, law, readBack.reread.query, readBack.tree.query, "the query changed") ??
+            differs(
+              at,
+              law,
+              readBack.reread.fragment,
+              readBack.tree.fragment,
+              "the fragment changed",
+            ))
+          : differs(at, law, readBack.reread, readBack.tree, "the URL parses to another tree")) ??
         differs(at, law, readBack.second, readBack.first, "the reparsed tree writes another URL")
       );
     }) ?? pass,
   calibrations: [
+    {
+      name: "the query disappears along with the repeated root outlets",
+      law,
+      history: {
+        fixed: "absent chat close beside two root detail outlets with a query and fragment",
+      },
+      corrupt: (trace) =>
+        changeReadBack(trace, (readBack) => ({
+          ...readBack,
+          reread: { ...readBack.reread, query: [] },
+        })),
+    },
+    {
+      name: "the root href loses the primary path and both outlet lists",
+      law,
+      history: { fixed: "absent chat close beside aside and detail at the root" },
+      corrupt: (trace) =>
+        changeReadBack(trace, (readBack) => ({
+          ...readBack,
+          reread: { ...readBack.tree, root: { segments: [], primary: null, named: [] } },
+        })),
+    },
     {
       name: "a double slash loses the primary child and wrapped outlet",
       law,

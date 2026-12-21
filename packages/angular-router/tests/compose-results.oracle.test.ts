@@ -23,6 +23,10 @@ import {
   type GroupView,
 } from "./compose-oracle.js";
 import { allStates, authority, histories, limits, reached } from "./compose-oracle-histories.js";
+import { restoreAngularDevMode } from "./native-oracle.js";
+
+// Angular reads this global when warning about two outlet lists at the root.
+restoreAngularDevMode();
 
 const law = "composition";
 
@@ -145,7 +149,7 @@ oracleProperty({
   id: "composition",
   law: {
     statement:
-      "For every admitted current URL and action, compose returns a UrlTree, without throwing, whose primary segments with their matrix params, named outlets at each anchor in order with their whole subtrees, query with each value's shape, and fragment follow SPEC §6's row for the action: a primary destination takes the target's path, query and fragment and keeps each outlet whose anchor's decoded segments start the target's path; a branch whose anchor is on the current path keeps the current path, matrix params, query and fragment, and replaces that outlet in its place among the siblings at its anchor or appends it after them when it's new; a branch off the current path takes its anchor as the path, keeps the outlets that survive against it, adds the branch and drops the query and fragment; a close whose pattern matches the current path removes that outlet at that anchor and nothing else. Every surviving sibling keeps its relative order, and every call with the same inputs returns that tree. New names follow the outermost list of outlets at the anchor, preserving separate parents that carry outlets. An identical on-path reopen or a close that removes nothing preserves the exact pre-call default serialization of B, including query and matrix key order, when it reads back. Omit a redundant empty level if it would make Angular lose content on read-back. Other rows may write query keys and matrix params in any order.",
+      "For every admitted current URL and action, compose returns a UrlTree, without throwing, whose primary segments with their matrix params, named outlets at each anchor in order with their whole subtrees, query with each value's shape, and fragment follow SPEC §6's row for the action: a primary destination takes the target's path, query and fragment and keeps each outlet whose anchor's decoded segments start the target's path; a branch whose anchor is on the current path keeps the current path, matrix params, query and fragment, and replaces that outlet in its place among the siblings at its anchor or appends it after them when it's new; a branch off the current path takes its anchor as the path, keeps the outlets that survive against it, adds the branch and drops the query and fragment; a close whose pattern matches the current path removes that outlet at that anchor and nothing else. Every surviving sibling keeps its relative order, and every call with the same inputs returns that tree. New names follow the outermost list of outlets at the anchor, preserving separate parents that carry outlets except at position zero, where two lists with distinct names form one list with the inner siblings first. If a name remains in both root lists, keep both lists intact. An identical on-path reopen or a close that removes nothing preserves the exact pre-call default serialization of B, including query and matrix key order, when it reads back. Omit a redundant empty level if it would make Angular lose content on read-back. Other rows may write query keys and matrix params in any order.",
     authority,
     limits,
   },
@@ -204,6 +208,28 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "changing aside drops the outer detail while the inner detail survives",
+      law,
+      history: { fixed: "change aside from c to x while both detail outlets stay open" },
+      corrupt: (trace) => changeTree(trace, (tree) => ({ ...tree, named: tree.named.slice(1) })),
+    },
+    {
+      name: "the outer detail displaces its root namesake",
+      law,
+      history: { fixed: "absent chat close beside two root detail outlets" },
+      corrupt: (trace) => changeTree(trace, (tree) => ({ ...tree, named: tree.named.slice(0, 1) })),
+    },
+    {
+      name: "outer siblings precede the inner ones at the root",
+      law,
+      history: { fixed: "absent chat close beside aside and detail at the root" },
+      corrupt: (trace) =>
+        changeTree(trace, (tree) => ({
+          ...tree,
+          named: [[0, [...tree.named[0][1]].reverse()]],
+        })),
+    },
     {
       name: "a replacement also appears on the outer parent",
       law,

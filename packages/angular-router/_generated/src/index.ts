@@ -236,9 +236,13 @@ export interface DestinationNavigation {
  * path. Opening or replacing a branch anchored on the current path keeps the
  * primary path, query and fragment. Opening a branch off the current path
  * switches to its anchor, keeps only branches whose anchors still match the
- * new path and clears the query and fragment. Call `link` where it renders (a
- * template or a `computed`), so it follows commits; a link stored once keeps the
- * branches open when it ran. `createUrl` builds the exact URL instead. For
+ * new path and clears the query and fragment. Where two root lists with distinct
+ * outlet names would lose the path on serialization, both calls use one list,
+ * inner siblings first. If a name remains in both lists, both calls keep
+ * both groups. Angular loses the path in the href and can lose an outlet
+ * on reload. Call `link` where it renders (a template or a `computed`), so it
+ * follows commits. A link stored once keeps the branches open when it ran.
+ * `createUrl` builds the exact URL instead. For
  * `navigate`, the record's other keys are Angular's `NavigationBehaviorOptions`,
  * passed to `Router.navigateByUrl` as given; `link` takes none, so set them on
  * RouterLink.

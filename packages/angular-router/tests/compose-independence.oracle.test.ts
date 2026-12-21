@@ -21,10 +21,16 @@ import {
   authority,
   histories,
   laterInnerActions,
+  overlapActions,
+  rootActions,
   limits,
   reached,
   type State,
 } from "./compose-oracle-histories.js";
+import { restoreAngularDevMode } from "./native-oracle.js";
+
+// Angular reads this global when warning about two outlet lists at the root.
+restoreAngularDevMode();
 
 const law = "independence";
 
@@ -38,6 +44,8 @@ const independenceStates: State[] = [
   "append outside multiple inner siblings",
   "keep multiple inner siblings beside a namesake",
   ...laterInnerActions,
+  ...overlapActions,
+  ...rootActions,
   "native subtree kept",
   "primary action with unsorted keys on both inputs",
   "root reopen beside unsorted named matrices",
@@ -134,6 +142,19 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "the second result shares a group with the first beside repeated root names",
+      law,
+      history: { fixed: "absent chat close beside two root detail outlets" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 1", (call) => ({ ...call, sharedWithEarlier: ["group"] })),
+    },
+    {
+      name: "the flat list shares a group with the pathless input",
+      law,
+      history: { fixed: "absent chat close beside aside and detail at the root" },
+      corrupt: (trace) => changeCall(trace, "call 0", (call) => ({ ...call, shared: [["group"]] })),
+    },
     {
       name: "the base query map changes prototype without losing its entries",
       law,
