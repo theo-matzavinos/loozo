@@ -31,8 +31,9 @@
  * A redirect cancellation supplies replacement options for the next request.
  * RoutesRecognized reports the attempted tree while the previous tree is still live.
  * Once dispatch returns, A must still see the same handles while the guard waits.
- * The quiet reader need not read. After a redirect the next outcome decides retirement,
- * even when a reader leaves between the two requests.
+ * Q can stay silent or make its first read then, even if injected before the request.
+ * After a redirect the next outcome decides retirement, even when the new URL differs
+ * from the displayed page or a reader leaves between the two requests.
  * Each history runs in its selected Angular mode from setup through disposal.
  * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
@@ -217,7 +218,12 @@ const historyDraw = fc.record({
   levels: fc.array(levelDraw, { minLength: 1, maxLength: 3 }),
   extended: fc.boolean(),
   query: queryDraw,
-  quiet: fc.constantFrom("start" as const, "never" as const, "activation" as const),
+  quiet: fc.constantFrom(
+    "start" as const,
+    "never" as const,
+    "activation" as const,
+    "recognition" as const,
+  ),
   side: fc.boolean(),
   start: fc.constantFrom(
     "before initialization" as const,
@@ -232,6 +238,7 @@ const historyDraw = fc.record({
 type History = typeof historyDraw extends fc.Arbitrary<infer H> ? H : never;
 type LevelDraw = History["levels"][number];
 type StepDraw = History["steps"][number];
+type OutcomeDraw = Extract<StepDraw, { kind: "outcome" }>;
 type CommitDraw = Extract<StepDraw, { kind: "commit" }>;
 type FailDraw = Extract<StepDraw, { kind: "fail" }>;
 type ReaderName = "A" | "Q";
@@ -285,7 +292,7 @@ interface Plan {
   readonly levels: readonly LevelDraw[];
   readonly extended: boolean;
   readonly query: readonly QueryEntry[];
-  readonly quiet: "start" | "never" | "activation";
+  readonly quiet: History["quiet"];
   readonly side: boolean;
   readonly start: History["start"];
   readonly provider: boolean;
@@ -721,7 +728,7 @@ function model(plan: Plan): Expected {
   }
 
   /** SPEC §7's outcome table, for the provider's listener, which subscribed first. */
-  function seedHears(event: "start" | OutcomeEvent | "end"): void {
+  function seedHears(event: "start" | OutcomeEvent | "end", requestedUrl = plan.url): void {
     if (seed.kind !== "published" || event === "start") {
       return;
     }
@@ -748,6 +755,9 @@ function model(plan: Plan): Expected {
     // leaving changes which cancellation kept this seed published.
     if (redirected) {
       reached.add(`retired by ${event} after a redirect`);
+      if (requestedUrl !== plan.url) {
+        reached.add(`retired by ${event} after a redirect to another URL`);
+      }
     }
     settle({ kind: "retired" });
     reached.add(`retired by ${event}`);
@@ -1029,6 +1039,7 @@ function model(plan: Plan): Expected {
     }
   }
 
+  let firstRecognition = true;
   plan.steps.forEach((step, index) => {
     const name = `step ${index + 1}`;
 
@@ -1046,6 +1057,19 @@ function model(plan: Plan): Expected {
           reached.add("read the published chain at recognition");
         }
       }
+      const quiet = reader("Q");
+      if (plan.quiet === "recognition" && firstRecognition && quiet.alive) {
+        observations.push([`${name} recognition reader Q`, read(quiet)]);
+        // A request spanning publication was already pending when Q was injected.
+        if (seed.kind === "published" && nextNavigation === 1) {
+          if (plan.start === "after publication") {
+            reached.add("quiet reader first read at recognition after injection");
+          } else {
+            reached.add("quiet reader first read at recognition of a pending request");
+          }
+        }
+      }
+      firstRecognition = false;
     }
 
     if (step.kind === "outcome") {
@@ -1073,7 +1097,7 @@ function model(plan: Plan): Expected {
         seedHears("start");
         notify();
       }
-      seedHears(step.event);
+      seedHears(step.event, step.request.initialUrl);
       notify();
     } else if (step.kind === "commit" || step.kind === "fail") {
       const id = nextNavigation;
@@ -1549,6 +1573,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     }
 
     let redirectPending = false;
+    let firstRecognition = true;
     for (const [index, step] of plan.steps.entries()) {
       const alreadyStarted = index === firstNavigation && plan.start !== "after publication";
       const name = `step ${index + 1}`;
@@ -1558,6 +1583,10 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         if (!destroyed.has("A")) {
           observe(`${name} recognition reader A`, view("A"));
         }
+        if (plan.quiet === "recognition" && firstRecognition && !destroyed.has("Q")) {
+          observe(`${name} recognition reader Q`, view("Q"));
+        }
+        firstRecognition = false;
       };
       const afterRedirect = redirectPending;
       if (step.kind !== "destroy") {
@@ -1795,7 +1824,7 @@ const level = (overrides: Partial<LevelDraw> = {}): LevelDraw => ({
   title: "none",
   ...overrides,
 });
-const outcome = (event: OutcomeEvent, early = false): StepDraw => ({
+const outcome = (event: OutcomeEvent, early = false): OutcomeDraw => ({
   path: "direct",
   failure: "Error",
   kind: "outcome",
@@ -1894,7 +1923,10 @@ oracleProperty({
       "handed over by a skip before the success's end",
       "kept through a redirect",
       "read the published chain at recognition",
+      "quiet reader first read at recognition after injection",
+      "quiet reader first read at recognition of a pending request",
       ...terminalOutcomes.map((event) => `retired by ${event} after a redirect`),
+      ...terminalOutcomes.map((event) => `retired by ${event} after a redirect to another URL`),
       "kept through a supersession",
       ...["reject", "noData", "abort", "skip", "error", "canLoad"].map(
         (event) => `retired by ${event}`,
@@ -2237,6 +2269,30 @@ oracleProperty({
           { quiet: "never" },
         ),
       },
+      {
+        name: "an idle reader first reads while the guard waits",
+        enters: ["quiet reader first read at recognition after injection", "retired by reject"],
+        build: base([outcome("reject")], { quiet: "recognition" }),
+      },
+      {
+        name: "a reader injected during navigation first reads while the guard waits",
+        enters: [
+          "quiet reader first read at recognition of a pending request",
+          "retired by reject",
+        ],
+        build: base([outcome("reject")], {
+          quiet: "recognition",
+          start: "during loading",
+          production: true,
+        }),
+      },
+      ...terminalOutcomes.map((event) => ({
+        name: `a redirect to another URL followed by ${event}`,
+        enters: [`retired by ${event} after a redirect to another URL`],
+        build: base([outcome("redirect"), { ...outcome(event), path: "elsewhere" }], {
+          production: true,
+        }),
+      })),
     ],
   },
   model,
@@ -2244,6 +2300,17 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "the first read waits for the guard to finish",
+      law,
+      history: { constructed: "an idle reader first reads while the guard waits" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "step 1 recognition reader Q"
+            ? { ...o, value: { leaf: null, chain: [] } }
+            : o,
+        ),
+    },
     {
       name: "reader A goes blank before the redirected request settles",
       law,
