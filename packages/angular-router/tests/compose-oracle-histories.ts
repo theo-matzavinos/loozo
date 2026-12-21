@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   closes,
+  composed,
   historyArbitrary,
   rootParent,
   isOnPath,
@@ -101,20 +102,38 @@ const overlapEdits = [
     replace: "change a unique inner outlet beside two namesakes",
     reopen: "reopen a unique inner outlet beside two namesakes",
     remove: "close a unique inner outlet beside two namesakes",
+    rootReplace: "replace a unique inner outlet beside repeated root names",
+    rootReopen: "reopen a unique inner outlet beside repeated root names",
   },
   {
     inner: false,
     replace: "change a unique outer outlet beside two namesakes",
     reopen: "reopen a unique outer outlet beside two namesakes",
     remove: "close a unique outer outlet beside two namesakes",
+    rootReplace: "replace a unique outer outlet beside repeated root names",
+    rootReopen: "reopen a unique outer outlet beside repeated root names",
   },
 ] as const;
 
-export const overlapActions = overlapEdits.flatMap(({ replace, reopen, remove }) => [
-  replace,
-  reopen,
-  remove,
-]);
+function ownerEdit(inside: boolean) {
+  const [under, above] = overlapEdits;
+  if (inside) {
+    return under;
+  }
+  return above;
+}
+
+const twoShared = "keep two different names shared by both root lists";
+export const overlapActions = [
+  ...overlapEdits.flatMap(({ replace, reopen, remove, rootReplace, rootReopen }) => [
+    replace,
+    reopen,
+    remove,
+    rootReplace,
+    rootReopen,
+  ]),
+  twoShared,
+] as const;
 
 const wrappedActions = [
   "reopen beside a pathless parent",
@@ -324,7 +343,16 @@ function rootChanges(plan: Plan, states: State[]) {
     states.push("unsorted matrix on an inner outlet beside an outer root list");
   }
 
-  const repeated = inner.some((entry) => outer.some((other) => entry.outlet === other.outlet));
+  // The chosen name can have a single owner while other names still need both lists.
+  const remaining = composed(plan).named.filter((child) => child.position === 0);
+  const shared = remaining.filter(
+    (child) =>
+      child.wrapped && remaining.some((peer) => !peer.wrapped && peer.outlet === child.outlet),
+  );
+  const repeated = shared.length > 0;
+  if (shared.length >= 2) {
+    states.push(twoShared);
+  }
   if (action.kind === "primary") {
     if (!repeated) {
       states.push("keep both root lists on primary replacement");
@@ -342,8 +370,17 @@ function rootChanges(plan: Plan, states: State[]) {
           : "absent close beside repeated root names",
       );
     }
-    if (action.kind === "branch" && action.anchor.length === 0 && !inside && !outside) {
-      states.push("append beside repeated root names");
+    if (action.kind === "branch" && action.anchor.length === 0) {
+      if (!inside && !outside) {
+        states.push("append beside repeated root names");
+      } else if (inside !== outside) {
+        const edit = ownerEdit(inside);
+        if (isNoOp(plan)) {
+          states.push(edit.rootReopen);
+        } else {
+          states.push(edit.rootReplace);
+        }
+      }
     }
     return;
   }
@@ -408,11 +445,7 @@ function parentChanges(plan: Plan, states: State[]) {
     const outside = peers.some((child) => child.outlet === action.outlet);
     const overlap = siblings.some((child) => peers.some((peer) => peer.outlet === child.outlet));
     if (inside !== outside && overlap) {
-      const [under, above] = overlapEdits;
-      let edit: (typeof overlapEdits)[number] = above;
-      if (inside) {
-        edit = under;
-      }
+      const edit = ownerEdit(inside);
       if (action.kind === "close") {
         if (action.pattern.length === inner.position && closes(base, action.pattern)) {
           states.push(edit.remove);
@@ -1519,8 +1552,15 @@ function besideNamesakes(
   edit: (typeof overlapEdits)[number],
   name: (typeof overlapActions)[number],
 ): History {
-  const path = pathOf(base, 1);
-  const at = deeperPosition(base, path);
+  const atRoot = name === edit.rootReplace || name === edit.rootReopen;
+  let path = base.primary;
+  let at = 0;
+  let wrappedAt = rootParent;
+  if (!atRoot) {
+    path = pathOf(base, 1);
+    at = deeperPosition(base, path);
+    wrappedAt = at - 1;
+  }
   const [common, selected, peer] = trio(base);
   const shown = base.action.subtree;
   const other = second(base);
@@ -1548,7 +1588,7 @@ function besideNamesakes(
   }
 
   let action = branch(base, at, selected, shown);
-  if (name === edit.replace) {
+  if (name === edit.replace || name === edit.rootReplace) {
     action = branch(base, at, selected, changed(shown));
   } else if (name === edit.remove) {
     action = close(base, at, [], selected);
@@ -1558,7 +1598,7 @@ function besideNamesakes(
     ...base,
     primary: path,
     named: outer.map((child) => ({ ...child, at })),
-    wrapped: { ...inner[0], at: at - 1 },
+    wrapped: { ...inner[0], at: wrappedAt },
     wrappedPeers: inner.slice(1),
     action,
   };
@@ -2404,6 +2444,48 @@ const constructions: readonly {
       const subtree = { ...base.action.subtree, matrix: unsortedMatrix(base) };
       const action = { ...base.action, subtree };
       return withRootLists({ ...base, action }, "absent close beside two root lists");
+    },
+  },
+  ...overlapEdits.flatMap((edit) =>
+    [edit.rootReplace, edit.rootReopen].map((name) => ({
+      name,
+      enters: [name],
+      build: (base: History) => besideNamesakes(base, edit, name),
+    })),
+  ),
+  {
+    name: twoShared,
+    enters: [twoShared],
+    build: (base) => {
+      const [first, next, absent] = trio(base);
+      const shown = base.action.subtree;
+      const peer = second(base);
+      // Different lengths distinguish the names. Changing each last segment
+      // distinguishes its two occurrences even when the base repeats a payload.
+      const segments = [peer.segments[0]];
+      if (shown.segments.length === 1) {
+        segments.push(shown.segments[0]);
+      }
+      const inner = [
+        { outlet: first, subtree: shown },
+        { outlet: next, subtree: { ...peer, segments } },
+      ];
+      const named = inner.map(({ outlet, subtree }) => ({
+        at: 0,
+        outlet,
+        subtree: changed(subtree),
+      }));
+      if (base.action.escaped) {
+        named.reverse();
+      }
+
+      return {
+        ...base,
+        named,
+        wrapped: { ...inner[0], at: rootParent },
+        wrappedPeers: inner.slice(1),
+        action: close(base, 0, [], absent),
+      };
     },
   },
 ];
@@ -3279,6 +3361,29 @@ export const fixed: readonly { name: string; history: History }[] = [
           ],
         ),
       },
+      action: { kind: "close" },
+    }),
+  },
+  {
+    name: "replace aside while both root detail outlets survive",
+    history: history({
+      primary: ["b"],
+      named: [{ at: 0, outlet: "detail", subtree: leaf(["d"]) }],
+      wrapped: { at: rootParent, outlet: "detail", subtree: leaf(["c"]) },
+      wrappedPeers: [{ outlet: "aside", subtree: leaf(["c"]) }],
+      action: { kind: "branch", outlet: "aside", subtree: leaf(["x"]) },
+    }),
+  },
+  {
+    name: "close absent chat while both root lists keep detail and notes",
+    history: history({
+      primary: ["b"],
+      named: [
+        { at: 0, outlet: "detail", subtree: leaf(["d"]) },
+        { at: 0, outlet: "notes", subtree: leaf(["e"]) },
+      ],
+      wrapped: { at: rootParent, outlet: "detail", subtree: leaf(["c"]) },
+      wrappedPeers: [{ outlet: "notes", subtree: leaf(["n"]) }],
       action: { kind: "close" },
     }),
   },
