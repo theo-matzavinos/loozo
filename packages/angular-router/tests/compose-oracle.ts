@@ -33,8 +33,11 @@
  * new outlet is appended after them, and every surviving sibling keeps its relative order
  * (SPEC §6 "Composition with the current URL"; decision by Theophilos Matzavinos, 16 December
  * 2026). Where the row gives B's own URL, an identical reopen or a close with nothing to close,
- * every call's tree also serializes exactly as B does, query keys and matrix params in B's
- * order. Independence: neither input changes, even in which parts a caller can still edit.
+ * every call keeps B's exact serialization if it reads back. A pathless primary child alone
+ * under its anchor can produce a double slash that loses its contents. Omit that redundant
+ * level in the result. Keep separate parents that carry outlets, and append a new name to
+ * the outermost list at its position (Theophilos Matzavinos, 20 December 2026).
+ * Independence: neither input changes, even in which parts a caller can still edit.
  * The result shares no tree, group, child map,
  * segment list, segment, matrix map, query map or repeated query array with either input or with
  * an earlier result, so editing the result changes nothing else (SPEC §6: "It never mutates B or
@@ -63,12 +66,13 @@
  * Limits: an outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
  * plain object, which lists such names first in numeric order whatever order the URL gives. The
  * result may write query keys and matrix params in any order except on an identical on-path
- * reopen or a close that removes nothing. Even a primary target equal to B has that freedom.
+ * reopen or a close that removes nothing with a readable base. Even a primary target equal to B
+ * has that freedom.
  * Both inputs must retain their own order regardless of the result.
  * The typed target, retained keys and Angular's navigation are other oracles' and the outlets
  * suite's; a branch target is always one named outlet at the end of its anchor, with no query or
  * fragment, as `createUrl` writes it. Generated catchall anchors, custom serializers, two opened
- * outlets at once, zero-segment named groups and subtrees deeper than one inner level aren't
+ * outlets at once, zero-segment named groups and subtrees beyond an inner outlet and its pathless parent aren't
  * drawn. Matrix params and nested groups in a branch target exercise the helper directly.
  */
 import { isDeepStrictEqual } from "node:util";
@@ -120,9 +124,12 @@ export const words = [
   "d",
   "room",
   "home",
+  "e",
+  "x",
+  "n",
 ] as const;
-export const outlets = ["chat", "detail", "aside", "extra"] as const;
-export const innerOutlets = ["x", "side"] as const;
+export const outlets = ["chat", "detail", "aside", "extra", "notes"] as const;
+export const innerOutlets = ["x", "side", "detail"] as const;
 export const matrixKeys = ["view", "tab"] as const;
 export const matrixValues = ["grid", "specs", "list", ""] as const;
 export const queryKeys = ["sort", "page", "x", "old", "new", "q", "tag", "a b", "z", "a"] as const;
@@ -156,6 +163,8 @@ export interface SubtreeSpec {
 }
 
 export interface NamedSpec {
+  /** Put the inner outlet under a pathless child, optionally beside a namesake. */
+  readonly children?: "wrapped" | "twins";
   readonly at: number;
   readonly outlet: Outlet;
   readonly subtree: SubtreeSpec;
@@ -184,6 +193,7 @@ export interface History {
   readonly named: readonly NamedSpec[];
   /** A separate parent reached through a pathless primary child. */
   readonly wrapped?: NamedSpec;
+  readonly wrappedPeers?: readonly Pick<NamedSpec, "outlet" | "subtree">[];
   readonly query: readonly (readonly [QueryKey, QueryValue])[];
   readonly fragment: Fragment;
   readonly action: ActionSpec;
@@ -216,11 +226,15 @@ const queryPairs = (maxLength: number) =>
     maxLength,
   });
 
-const namedSpec = fc.record({
-  at: fc.nat({ max: 3 }),
-  outlet: fc.constantFrom(...outlets),
-  subtree: subtreeSpec,
-});
+const namedSpec = fc.record(
+  {
+    at: fc.nat({ max: 3 }),
+    outlet: fc.constantFrom(...outlets),
+    subtree: subtreeSpec,
+    children: fc.constantFrom("wrapped" as const, "twins" as const),
+  },
+  { requiredKeys: ["at", "outlet", "subtree"] },
+);
 
 export const historyArbitrary: fc.Arbitrary<History> = fc.record(
   {
@@ -228,6 +242,10 @@ export const historyArbitrary: fc.Arbitrary<History> = fc.record(
     matrix: matrixSpecs,
     named: fc.array(namedSpec, { maxLength: 4 }),
     wrapped: namedSpec,
+    wrappedPeers: fc.array(
+      fc.record({ outlet: fc.constantFrom(...outlets), subtree: subtreeSpec }),
+      { maxLength: 2 },
+    ),
     query: queryPairs(4),
     fragment: fc.constantFrom(...fragments),
     action: fc.record({
@@ -361,6 +379,22 @@ function subtreeOf(spec: SubtreeSpec): Subtree {
   };
 }
 
+function nativeSubtree(spec: Omit<NamedSpec, "at">): Subtree {
+  const group = subtreeOf(spec.subtree);
+  if (!spec.children || group.named.length === 0) {
+    return group;
+  }
+
+  const name = group.named[0][0];
+  const peer = { segments: segments(["e"], []), primary: null, named: [] };
+
+  return {
+    segments: group.segments,
+    primary: { ...group, segments: [] },
+    named: spec.children === "twins" ? [[name, peer]] : [],
+  };
+}
+
 // Repeated keys make one entry with every value, in order; the first appearance sets its place.
 function queryOf(pairs: readonly (readonly [string, string])[]): QueryEntry[] {
   const entries: [string, string | string[]][] = [];
@@ -392,7 +426,7 @@ export function resolve(history: History): Plan {
     );
 
     if (!isTaken) {
-      named.push({ position, outlet: spec.outlet, subtree: subtreeOf(spec.subtree) });
+      named.push({ position, outlet: spec.outlet, subtree: nativeSubtree(spec) });
     }
   }
 
@@ -442,36 +476,30 @@ export function resolve(history: History): Plan {
       break;
   }
 
-  // A lone wrapper serializes with a double slash. Draw it only when
-  // adding a peer or closing its outlet, where the result can read back.
   // An unrelated action can preserve two same-name outlets without deciding which one
   // a direct edit of that name would mean.
   const wrapped = history.wrapped;
 
   if (wrapped && primary.length > 0) {
     const position = 1 + (wrapped.at % primary.length);
-    const peers = named.filter((branch) => branch.position === position);
-    const collision = peers.some((branch) => branch.outlet === wrapped.outlet);
-    const selectsName =
-      action.kind !== "primary" && action.outlet === wrapped.outlet && texts.length === position;
+    const outer = named.filter((branch) => branch.position === position);
+    const inner = new Set<Outlet>();
 
-    const addsPeer =
-      action.kind === "branch" &&
-      action.anchor.length === position &&
-      action.outlet !== wrapped.outlet &&
-      isOnPath(base, action.anchor);
+    for (const child of [wrapped, ...(history.wrappedPeers ?? [])]) {
+      const collision = outer.some((branch) => branch.outlet === child.outlet);
+      const selectsName =
+        action.kind !== "primary" && action.outlet === child.outlet && texts.length === position;
 
-    const removesOutlet =
-      action.kind === "close" &&
-      selectsName &&
-      action.pattern.every((entry, i) => entry.kind === "scalar" || entry.text === primary[i].path);
+      if (inner.has(child.outlet) || (collision && selectsName)) {
+        continue;
+      }
 
-    if ((peers.length > 0 || addsPeer || removesOutlet) && !(collision && selectsName)) {
+      inner.add(child.outlet);
       named.push({
         position,
-        outlet: wrapped.outlet,
+        outlet: child.outlet,
         wrapped: true,
-        subtree: subtreeOf(wrapped.subtree),
+        subtree: nativeSubtree(child),
       });
     }
   }
@@ -502,7 +530,7 @@ export interface FlatView {
 export interface Expected {
   readonly calls: number;
   readonly tree: FlatView;
-  /** Whether the row gives B's own URL, so every call's tree serializes as B does. */
+  /** Whether the row preserves B and its default serialization reads back. */
   readonly keepsUrl: boolean;
 }
 
@@ -581,15 +609,16 @@ function kept(base: Url, path: readonly Seg[]): Branch[] {
   );
 }
 
-// The decision: an open outlet is replaced where it is among its siblings; a new one goes after
-// them. List order within one position is sibling order, so appending to the list appends there.
+// SPEC §6. A replacement keeps its parent. A new name follows the outermost list at its position.
+// If the only outlets are wrapped, they share one list with the new name once unwrapped.
 function placed(named: readonly Branch[], opened: Branch): Branch[] {
   const index = named.findIndex(
     (branch) => branch.position === opened.position && branch.outlet === opened.outlet,
   );
 
   if (index === -1) {
-    if (named.some((branch) => branch.position === opened.position && branch.wrapped)) {
+    const first = named.find((branch) => branch.position === opened.position);
+    if (first?.wrapped) {
       return [...named, { ...opened, wrapped: true }];
     }
 
@@ -660,7 +689,7 @@ export function closes(base: Url, pattern: Pattern): boolean {
  * the subtree it shows, or a close with nothing to close. Every other row leaves the order of
  * query keys and matrix params free, even when a primary target coincides with B.
  */
-export function keepsBaseUrl(plan: Plan): boolean {
+export function isNoOp(plan: Plan): boolean {
   const { base, action } = plan;
 
   switch (action.kind) {
@@ -681,6 +710,21 @@ export function keepsBaseUrl(plan: Plan): boolean {
   }
 }
 
+// SPEC §6. Without any peers, a pathless primary child writes a double slash.
+// This can happen on the primary path or inside a named group.
+function redundantChild({ subtree }: Branch) {
+  return subtree.named.length === 0 && subtree.primary?.segments.length === 0;
+}
+
+export function keepsBaseUrl(plan: Plan): boolean {
+  const { named } = plan.base;
+  const inner = named.find((branch) => branch.wrapped);
+  const readable =
+    !inner || named.some((branch) => branch.position === inner.position && !branch.wrapped);
+
+  return isNoOp(plan) && readable && !named.some(redundantChild);
+}
+
 /** Whether a branch's anchor is B's first segments, matrix params aside. */
 export function isOnPath(base: Url, anchor: readonly Seg[]): boolean {
   return (
@@ -699,7 +743,16 @@ function reopened(base: Url, action: Extract<Action, { kind: "branch" }>): Branc
 }
 
 export function model(plan: Plan): Expected {
-  return { calls: plan.calls, tree: flatOf(composed(plan)), keepsUrl: keepsBaseUrl(plan) };
+  const url = composed(plan);
+  const named = url.named.map((branch) => {
+    const { subtree } = branch;
+    if (redundantChild(branch) && subtree.primary) {
+      return { ...branch, subtree: { ...subtree.primary, segments: subtree.segments } };
+    }
+    return branch;
+  });
+
+  return { calls: plan.calls, tree: flatOf({ ...url, named }), keepsUrl: keepsBaseUrl(plan) };
 }
 
 // ---------------------------------------------------------------- driver
@@ -737,7 +790,7 @@ function spellSegment(segment: Seg, escaped: boolean): string {
 function spellSubtree(subtree: Subtree, escaped: boolean): string {
   const head = subtree.segments.map((segment) => spellSegment(segment, escaped)).join("/");
 
-  if (subtree.named.length === 0) {
+  if (subtree.named.length === 0 && subtree.primary === null) {
     return head;
   }
 

@@ -1,8 +1,8 @@
 /**
  * The composition law: the decoded tree `compose` returns for a current URL and a primary
- * destination, a branch or a close, with every named outlet in its place among its siblings, and written as B is wherever the row
- * gives B's own URL. It
- * owns `_generated/src/compose.ts#compose`. `compose-oracle.ts` holds the account of what
+ * destination, a branch or a close, with every named outlet in its place among its siblings, and with B's spelling
+ * on a no-op when B reads back. A redundant empty level must not cost a link its contents.
+ * It owns `_generated/src/compose.ts#compose`. `compose-oracle.ts` holds the account of what
  * composition promises, its grammar, model and driver; `compose-oracle-histories.ts` the
  * histories every composition law runs. This file holds the law, the states it needs entered,
  * its check and its calibrations.
@@ -145,7 +145,7 @@ oracleProperty({
   id: "composition",
   law: {
     statement:
-      "For every admitted current URL and action, compose returns a UrlTree, without throwing, whose primary segments with their matrix params, named outlets at each anchor in order with their whole subtrees, query with each value's shape, and fragment follow SPEC §6's row for the action: a primary destination takes the target's path, query and fragment and keeps each outlet whose anchor's decoded segments start the target's path; a branch whose anchor is on the current path keeps the current path, matrix params, query and fragment, and replaces that outlet in its place among the siblings at its anchor or appends it after them when it's new; a branch off the current path takes its anchor as the path, keeps the outlets that survive against it, adds the branch and drops the query and fragment; a close whose pattern matches the current path removes that outlet at that anchor and nothing else. Every surviving sibling keeps its relative order, and every call with the same inputs returns that tree. Where the row gives B's own URL, a branch on the current path that reopens its outlet with the subtree it shows or a close with nothing to close, every call's tree serializes under Angular's default serializer exactly as B does before the first call, query keys and matrix params in B's order; every other row may write query keys and matrix params in any order.",
+      "For every admitted current URL and action, compose returns a UrlTree, without throwing, whose primary segments with their matrix params, named outlets at each anchor in order with their whole subtrees, query with each value's shape, and fragment follow SPEC §6's row for the action: a primary destination takes the target's path, query and fragment and keeps each outlet whose anchor's decoded segments start the target's path; a branch whose anchor is on the current path keeps the current path, matrix params, query and fragment, and replaces that outlet in its place among the siblings at its anchor or appends it after them when it's new; a branch off the current path takes its anchor as the path, keeps the outlets that survive against it, adds the branch and drops the query and fragment; a close whose pattern matches the current path removes that outlet at that anchor and nothing else. Every surviving sibling keeps its relative order, and every call with the same inputs returns that tree. New names follow the outermost list of outlets at the anchor, preserving separate parents that carry outlets. An identical on-path reopen or a close that removes nothing preserves the exact pre-call default serialization of B, including query and matrix key order, when it reads back. Omit a redundant empty level if it would make Angular lose content on read-back. Other rows may write query keys and matrix params in any order.",
     authority,
     limits,
   },
@@ -204,6 +204,32 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "a readable link loses the second inner sibling",
+      law,
+      history: { fixed: "absent root chat above aside and notes inside detail's sibling" },
+      corrupt: (trace) =>
+        changeTree(trace, (tree) => {
+          const [outer, [at, [aside]]] = tree.named;
+          return { ...tree, named: [outer, [at, [aside]]] };
+        }),
+    },
+    {
+      name: "the new chat moves inside the pathless child",
+      law,
+      history: { fixed: "append chat to the anchor above a wrapped aside" },
+      corrupt: (trace) =>
+        changeTree(trace, (tree) => {
+          const [[at, [detail, chat]], [, inner]] = tree.named;
+          return {
+            ...tree,
+            named: [
+              [at, [detail]],
+              [at, [...inner, chat]],
+            ],
+          };
+        }),
+    },
     {
       name: "the second detail displaces the first parent",
       law,

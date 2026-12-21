@@ -185,7 +185,7 @@ export interface DestinationNavigation {
    *
    * @param target - `to`, a genuine destination in a named outlet, `close: true` and Angular's navigation behavior options; no URL values.
    * @returns Angular's identical Router.navigateByUrl Promise. If the branch is absent at its
-   * anchor, the URL stays the same and Angular decides whether to skip the navigation.
+   * anchor, a readable URL stays the same. Angular decides whether to skip the navigation.
    * @throws Synchronously for fake or primary destinations or URL values.
    */
   navigate<To extends AnyRoute, const Id extends string>(
@@ -333,7 +333,7 @@ export interface RouteHandle<
    *
    * @param target - `close: true`, no URL values, and Angular's navigation behavior options; only in a named outlet.
    * @returns Angular's identical Router.navigateByUrl Promise. If the branch is absent at its
-   * anchor, the URL stays the same and Angular decides whether to skip the navigation.
+   * anchor, a readable URL stays the same. Angular decides whether to skip the navigation.
    * @throws Synchronously for URL values.
    */
   navigate(target: OwnCloseOf<Target, OwnCloseNavigation>): Promise<boolean>;

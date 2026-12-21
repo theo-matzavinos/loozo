@@ -25,6 +25,11 @@ const law = "independence";
 // subtree replaced at the same paths, a repeated query value, a matrix map, a tree with nothing
 // to change, a second call.
 const independenceStates: State[] = [
+  "absent root close above multiple inner siblings",
+  "replace the first of multiple inner siblings",
+  "close the first of multiple inner siblings",
+  "append outside multiple inner siblings",
+  "keep multiple inner siblings beside a namesake",
   "native subtree kept",
   "primary action with unsorted keys on both inputs",
   "root reopen beside unsorted named matrices",

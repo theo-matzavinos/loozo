@@ -24,6 +24,11 @@ const law = "read-back";
 // Where a tree and its URL most easily part: a colon the serializer must escape, repeated
 // values, an empty fragment, a nested subtree, escaped input, outlets in a nonsorted order.
 const readBackStates: State[] = [
+  "absent root close above multiple inner siblings",
+  "replace the first of multiple inner siblings",
+  "close the first of multiple inner siblings",
+  "append outside multiple inner siblings",
+  "keep multiple inner siblings beside a namesake",
   "colon after an outlet split",
   "repeated query values kept",
   "repeated target query values",
@@ -33,6 +38,12 @@ const readBackStates: State[] = [
   "identical reopen of an earlier root sibling",
   "identical reopen of an earlier deeper sibling",
   "open at the empty root",
+  "close above a lone wrapped outlet",
+  "close an absent peer of a lone wrapped outlet",
+  "reopen a lone wrapped outlet",
+  "append beside same-name outlets",
+  "keep a lone pathless child inside a named outlet",
+  "keep both namesakes inside a named outlet",
 ];
 
 type ReadBack = Extract<CallObservation["readBack"], { first: string }>;
@@ -107,6 +118,24 @@ oracleProperty({
       );
     }) ?? pass,
   calibrations: [
+    {
+      name: "a double slash loses the primary child and wrapped outlet",
+      law,
+      history: { fixed: "absent root chat above a lone wrapped aside" },
+      corrupt: (trace) =>
+        changeReadBack(trace, (readBack) => ({
+          ...readBack,
+          reread: {
+            root: {
+              segments: [],
+              primary: { segments: [["a", []]], primary: null, named: [] },
+              named: [],
+            },
+            query: [],
+            fragment: null,
+          },
+        })),
+    },
     {
       name: "a repeated value read back as one",
       law,

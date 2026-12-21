@@ -40,10 +40,11 @@ interface Flat {
  *   against it, the new group after them, and no query or fragment.
  * - A close removes the outlet at the position its anchor pattern matches: a static entry
  *   equals the segment, a scalar takes any one. It reads no value and doesn't compare what
- *   the outlet shows; without a match the result equals the base.
+ *   the outlet shows. Without a match the result keeps the base's contents.
  *
- * Every other surviving group keeps its order among its siblings, so reopening an outlet with
- * the content it shows gives the base's URL.
+ * Every surviving group keeps its order among its siblings. Reopening an outlet with the
+ * content it shows or closing an absent outlet keeps the base's exact serialization when
+ * Angular can read it back. Omit a redundant empty level that would lose content.
  *
  * Pure: the result shares no group, segment or parameter map with either input.
  */
@@ -107,7 +108,9 @@ function flatten(tree: UrlTree): Flat {
       }
     }
 
-    if (siblings.size > 0 || group.children[PRIMARY_OUTLET]?.segments.length === 0) {
+    // Only parents with outlets need a separate list. An empty one above a pathless
+    // child would write a double slash, ending Angular's parse before the child.
+    if (siblings.size > 0) {
       const parents = named.get(primary.length) ?? [];
 
       parents.push(siblings);
@@ -154,22 +157,15 @@ function remove(named: Named, position: number, outlet: string) {
 // A typed target has one outlet at the end of its anchor.
 function opened(named: Named, groups: Named): Named {
   for (const [position, [outlets]] of groups) {
-    let parents = named.get(position) ?? [];
+    let parents = named.get(position) ?? [new Map<string, UrlSegmentGroup>()];
 
     for (const [outlet, group] of outlets) {
+      // Angular can match a new outlet at the anchor or through a pathless
+      // primary child. Putting it inside the child rules out the anchor.
+      let siblings = parents[0];
       const existing = parents.filter((parent) => parent.has(outlet));
-      let siblings: Siblings;
 
-      if (existing.length === 0) {
-        // A lone wrapped group needs a readable URL when adding a peer.
-        // An empty parent would write a double slash that ends Angular's parse.
-        parents = parents.filter((parent) => parent.size > 0);
-        if (parents.length === 0) {
-          parents.push(new Map());
-        }
-
-        siblings = parents[parents.length - 1];
-      } else {
+      if (existing.length > 0) {
         // A direct edit still combines all occurrences of its name at this
         // position. Leave every other parent and its outlets in place.
         const index = parents.indexOf(existing[0]);
@@ -200,9 +196,16 @@ function copySegment(segment: UrlSegment): UrlSegment {
 }
 
 function copyGroup(group: UrlSegmentGroup): UrlSegmentGroup {
+  // A native outlet can contain the same redundant level as the primary path.
+  // Keep the group's own segments and skip only a pathless child with no peers.
+  let source = group.children;
+  while (Object.keys(source).length === 1 && source[PRIMARY_OUTLET]?.segments.length === 0) {
+    source = source[PRIMARY_OUTLET].children;
+  }
+
   const children: Record<string, UrlSegmentGroup> = {};
 
-  for (const [outlet, child] of Object.entries(group.children)) {
+  for (const [outlet, child] of Object.entries(source)) {
     children[outlet] = copyGroup(child);
   }
 
@@ -233,7 +236,7 @@ function build(
   const splits: number[] = [];
 
   for (const [position, parents] of named) {
-    if (parents.some((siblings) => siblings.size > 0)) {
+    if (parents.length > 0) {
       splits.push(position);
     }
   }
