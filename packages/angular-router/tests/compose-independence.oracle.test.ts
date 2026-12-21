@@ -46,6 +46,7 @@ const independenceStates: State[] = [
   ...laterInnerActions,
   ...overlapActions,
   ...rootActions,
+  "unsorted matrix on an inner outlet beside an outer root list",
   "native subtree kept",
   "primary action with unsorted keys on both inputs",
   "root reopen beside unsorted named matrices",
@@ -71,7 +72,14 @@ const independenceStates: State[] = [
 ];
 
 // Input order is observable even when the result may write its keys in either order.
-const intact = { url: true, content: true, objects: true, integrity: true, parents: true };
+const intact = {
+  url: true,
+  content: true,
+  matrixOrder: true,
+  objects: true,
+  integrity: true,
+  parents: true,
+};
 
 // The call at `checkpoint`, changed by `change`.
 function changeCall(
@@ -142,6 +150,28 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "the call reorders the aside's matrix while the base still serializes without a path",
+      law,
+      history: { fixed: "absent chat close keeps view before tab on the pathless root's aside" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterCall: [{ ...call.afterCall[0], matrixOrder: false }],
+        })),
+    },
+    {
+      name: "editing the result reorders the input matrix hidden by the root spelling",
+      law,
+      history: {
+        constructed: "close an absent outlet beside unsorted keys hidden by the root spelling",
+      },
+      corrupt: (trace) =>
+        changeCall(trace, "call 0", (call) => ({
+          ...call,
+          afterEdit: [{ ...call.afterEdit[0], matrixOrder: false }],
+        })),
+    },
     {
       name: "the second result shares a group with the first beside repeated root names",
       law,

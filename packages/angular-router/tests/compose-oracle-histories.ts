@@ -163,6 +163,7 @@ export const rootActions = [
 export const allStates = [
   ...overlapActions,
   ...rootActions,
+  "unsorted matrix on an inner outlet beside an outer root list",
   ...paths.flatMap(([, extend, shorten]) => [extend, shorten]),
   "rename a head matrix key",
   "change a head matrix value",
@@ -317,6 +318,10 @@ function rootChanges(plan: Plan, states: State[]) {
   const outer = base.named.filter((child) => child.position === 0 && !child.wrapped);
   if (!inner.length || !outer.length) {
     return;
+  }
+
+  if (inner.some(({ subtree }) => hasUnsortedMatrix(subtree.segments))) {
+    states.push("unsorted matrix on an inner outlet beside an outer root list");
   }
 
   const repeated = inner.some((entry) => outer.some((other) => entry.outlet === other.outlet));
@@ -2392,6 +2397,15 @@ const constructions: readonly {
     enters: [name],
     build: (base: History) => withRootLists(base, name),
   })),
+  {
+    name: "close an absent outlet beside unsorted keys hidden by the root spelling",
+    enters: ["unsorted matrix on an inner outlet beside an outer root list"],
+    build: (base) => {
+      const subtree = { ...base.action.subtree, matrix: unsortedMatrix(base) };
+      const action = { ...base.action, subtree };
+      return withRootLists({ ...base, action }, "absent close beside two root lists");
+    },
+  },
 ];
 
 // Builders choose their own pathless parents. An incidental one could add the outlet
@@ -3246,6 +3260,26 @@ export const fixed: readonly { name: string; history: History }[] = [
       ...wrapperBase,
       named: [...wrapperBase.named, { at: 0, outlet: "chat", subtree: leaf(["room"]) }],
       action: { kind: "branch", subtree: leaf(["room"]) },
+    }),
+  },
+  {
+    name: "absent chat close keeps view before tab on the pathless root's aside",
+    history: history({
+      ...wrapperBase,
+      primary: ["b"],
+      named: [{ at: 0, outlet: "detail", subtree: leaf(["d"]) }],
+      wrapped: {
+        at: rootParent,
+        outlet: "aside",
+        subtree: leaf(
+          ["c"],
+          [
+            [0, "view", "grid"],
+            [0, "tab", "list"],
+          ],
+        ),
+      },
+      action: { kind: "close" },
     }),
   },
 ];

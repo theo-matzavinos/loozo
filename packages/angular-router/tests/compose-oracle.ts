@@ -1127,12 +1127,13 @@ function integrity(object: object) {
   return { extensible: Object.isExtensible(object), restricted };
 }
 
-// Capture the spelling too. Decoded content compares parameters by key and misses
-// deleting and reinserting the same values in another order. Keep prototype references
-// separate from the descriptor data: a replacement can have the same inherited methods.
+// Angular can write just / for the path while a segment's parameterMap.keys still
+// exposes a reorder. Capture matrix keys on the inputs independently of URL spelling
+// and decoded content. Fresh results may order their own keys differently.
 interface Snapshot {
   readonly url: string | Unreadable;
   readonly content: TreeView;
+  readonly matrixKeys: readonly string[][];
   readonly objects: readonly object[];
   readonly prototypes: readonly unknown[];
   readonly integrity: readonly ReturnType<typeof integrity>[];
@@ -1140,11 +1141,19 @@ interface Snapshot {
 }
 
 function snapshot(tree: UrlTree): Snapshot {
-  const objects = [...mutables(tree).keys()];
+  const parts = mutables(tree);
+  const objects = [...parts.keys()];
+  const matrixKeys = [];
+  for (const [object, kind] of parts) {
+    if (kind === "matrix") {
+      matrixKeys.push(Object.keys(object));
+    }
+  }
 
   return {
     url: attempt(() => serializer.serialize(tree)),
     content: readTree(tree),
+    matrixKeys,
     objects,
     prototypes: objects.map((object) => Object.getPrototypeOf(object)),
     integrity: objects.map(integrity),
@@ -1152,10 +1161,11 @@ function snapshot(tree: UrlTree): Snapshot {
   };
 }
 
-/** What changed in an input since its snapshot: its URL, content, objects, integrity and parents. */
+/** Which properties of an input still match its snapshot. */
 export interface Unchanged {
   readonly url: boolean;
   readonly content: boolean;
+  readonly matrixOrder: boolean;
   readonly objects: boolean;
   readonly integrity: boolean;
   readonly parents: boolean;
@@ -1168,12 +1178,20 @@ function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
   try {
     after = snapshot(tree);
   } catch {
-    return { url: false, content: false, objects: false, integrity: false, parents: false };
+    return {
+      url: false,
+      content: false,
+      matrixOrder: false,
+      objects: false,
+      integrity: false,
+      parents: false,
+    };
   }
 
   return {
     url: typeof before.url === "string" && after.url === before.url,
     content: isDeepStrictEqual(after.content, before.content),
+    matrixOrder: isDeepStrictEqual(after.matrixKeys, before.matrixKeys),
     integrity:
       isDeepStrictEqual(after.integrity, before.integrity) &&
       after.prototypes.every((prototype, index) => prototype === before.prototypes[index]),
