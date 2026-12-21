@@ -31,7 +31,8 @@
  * A redirect cancellation supplies replacement options for the next request.
  * RoutesRecognized reports the attempted tree while the previous tree is still live.
  * Once dispatch returns, A must still see the same handles while the guard waits.
- * Q can stay silent or make its first read then, even if injected before the request.
+ * Q can stay silent or make its first read then. It can be created while the guard waits,
+ * before recognition on this request, on an earlier unresolved request or at rest.
  * After a redirect the next outcome decides retirement, even when the new URL differs
  * from the displayed page or a reader leaves between the two requests.
  * Each history runs in its selected Angular mode from setup through disposal.
@@ -223,6 +224,7 @@ const historyDraw = fc.record({
     "never" as const,
     "activation" as const,
     "recognition" as const,
+    "create at recognition" as const,
   ),
   side: fc.boolean(),
   start: fc.constantFrom(
@@ -356,6 +358,14 @@ function stateUrl(
   return spellUrl(segments, query, undefined);
 }
 
+function recognizes(step: Step): boolean {
+  return (
+    step.kind === "commit" ||
+    step.kind === "fail" ||
+    (step.kind === "outcome" && step.event !== "skip" && !step.beforeRecognition)
+  );
+}
+
 function resolve(history: History): Plan {
   const count = history.levels.length;
   const main: DestInfo[] = history.levels.map((level, depth) => ({
@@ -468,6 +478,16 @@ function resolve(history: History): Plan {
   } else if (start === "during loading" && count < 2) {
     start = "before initialization";
   }
+  // Q must exist by its first departure or the final read, even without recognition.
+  let quiet = history.quiet;
+  if (quiet === "create at recognition") {
+    const firstUse = steps.find(
+      (step) => recognizes(step) || (step.kind === "destroy" && step.reader === "Q"),
+    );
+    if (!firstUse || firstUse.kind === "destroy") {
+      quiet = "never";
+    }
+  }
   const spans = ranges(levels);
   const seed: Seed = {
     url,
@@ -487,7 +507,7 @@ function resolve(history: History): Plan {
     levels: history.levels,
     extended: history.extended,
     query: history.query,
-    quiet: history.quiet,
+    quiet,
     side: history.side,
     start,
     provider: history.provider,
@@ -678,7 +698,10 @@ function model(plan: Plan): Expected {
     shown: undefined,
   });
   // In creation order, which is also the order their listeners hear an event.
-  const readers: ReaderModel[] = [newReader("A"), newReader("Q")];
+  const readers: ReaderModel[] = [newReader("A")];
+  if (plan.quiet !== "create at recognition") {
+    readers.push(newReader("Q"));
+  }
   const reader = (name: string): ReaderModel => readers.find((r) => r.name === name)!;
 
   const seededSnap = (depth: number): Snap => ({
@@ -1009,8 +1032,7 @@ function model(plan: Plan): Expected {
     }
   }
 
-  // The start: the seed is published, then both readers exist; A is read, Q maybe.
-  observations.push(["readers", "created"]);
+  observations.push(["readers", readers.map((r) => r.name)]);
   observations.push(["start reader A", read(reader("A"))]);
 
   if (plan.quiet === "start") {
@@ -1043,11 +1065,7 @@ function model(plan: Plan): Expected {
   plan.steps.forEach((step, index) => {
     const name = `step ${index + 1}`;
 
-    if (
-      step.kind === "commit" ||
-      step.kind === "fail" ||
-      (step.kind === "outcome" && step.event !== "skip" && !step.beforeRecognition)
-    ) {
+    if (recognizes(step)) {
       observations.push([`${name} recognition seed`, seedView()]);
       observations.push([`${name} recognition subscriptions`, subscriptions()]);
       const active = reader("A");
@@ -1057,15 +1075,25 @@ function model(plan: Plan): Expected {
           reached.add("read the published chain at recognition");
         }
       }
+      const creating = firstRecognition && plan.quiet === "create at recognition";
+      if (creating) {
+        readers.push(newReader("Q"));
+        observations.push([`${name} new reader subscriptions`, subscriptions()]);
+      }
       const quiet = reader("Q");
-      if (plan.quiet === "recognition" && firstRecognition && quiet.alive) {
+      if (firstRecognition && quiet.alive && (creating || plan.quiet === "recognition")) {
         observations.push([`${name} recognition reader Q`, read(quiet)]);
-        // A request spanning publication was already pending when Q was injected.
-        if (seed.kind === "published" && nextNavigation === 1) {
-          if (plan.start === "after publication") {
+        if (seed.kind === "published") {
+          if (creating) {
+            reached.add("quiet reader created at recognition while seeded");
+          } else if (nextNavigation === 1 && plan.start === "after publication") {
             reached.add("quiet reader first read at recognition after injection");
-          } else {
+          } else if (nextNavigation === 1) {
             reached.add("quiet reader first read at recognition of a pending request");
+          } else if (nextNavigation === 2 && plan.start === "during loading") {
+            // Only an early redirect or supersession can keep the seed to this first recognition.
+            const replacement = redirected ? "redirect" : "supersession";
+            reached.add(`unread reader crossed an early ${replacement}`);
           }
         }
       }
@@ -1454,14 +1482,16 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       }
       await app.start();
       create("A");
-      create("Q");
+      if (plan.quiet !== "create at recognition") {
+        create("Q");
+      }
     } catch (error) {
       observe("readers", `threw ${errorClass(error)} while starting`);
 
       return;
     }
 
-    observe("readers", "created");
+    observe("readers", [...readers.keys()]);
 
     const labels = new Map<object, string>();
     const counters = new Map<string, number>();
@@ -1583,7 +1613,12 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         if (!destroyed.has("A")) {
           observe(`${name} recognition reader A`, view("A"));
         }
-        if (plan.quiet === "recognition" && firstRecognition && !destroyed.has("Q")) {
+        if (firstRecognition && plan.quiet === "create at recognition") {
+          create("Q");
+          observe(`${name} new reader subscriptions`, subscriptions());
+        }
+        const readsHere = plan.quiet === "recognition" || plan.quiet === "create at recognition";
+        if (readsHere && firstRecognition && !destroyed.has("Q")) {
           observe(`${name} recognition reader Q`, view("Q"));
         }
         firstRecognition = false;
@@ -1884,7 +1919,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Hydrated pages" (outcome table, seeded handles) and "Active route values"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: rule C of the hydration design.',
     limits:
-      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. Two readers from the start, one more per activation that creates one, or none of the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Skips have no start and use the URL handling strategy before success and the same URL after success. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. The driver has already assigned all target snapshots when the reader leaves. Angular destroys outgoing pages before advancing route snapshots. Only live readers count toward activation reads. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
+      "A controlled router delivers Angular's real event classes and success signals in a fixed order: the provider's listener first, then the readers' in creation order, then the handles'. A starts at publication. Q joins then or at the first recognition, before any activation. Each activation can create one more reader. Histories can omit the provider; the seed published through the real provider. A navigation can cross publication only with a provider and a first navigation step other than a skip. Skips have no start and use the URL handling strategy before success and the same URL after success. Readers may leave before that step. During each successful or failed activation, at most one reader can leave before notifications: A, Q or the most recent reader created in an earlier activation. The driver has already assigned all target snapshots when the reader leaves. Angular destroys outgoing pages before advancing route snapshots. Only live readers count toward activation reads. A single level has no load. Reads happen between events and during an activation; a reader isn't read from inside a listener. A failed activation advances every reused route before it throws, then Angular's default replace resolution restores the previous state; partial activation and computed resolution aren't drawn, and a kept route then shows the snapshot it was advanced to. Link, navigate and retained-key owners are other oracles' and the SSR suite's, as are Angular's own event scheduling, reuse strategies and hydration.",
   },
   owns: [
     "_generated/src/hydration.ts#SeedControl.settle",
@@ -1925,6 +1960,9 @@ oracleProperty({
       "read the published chain at recognition",
       "quiet reader first read at recognition after injection",
       "quiet reader first read at recognition of a pending request",
+      "quiet reader created at recognition while seeded",
+      "unread reader crossed an early redirect",
+      "unread reader crossed an early supersession",
       ...terminalOutcomes.map((event) => `retired by ${event} after a redirect`),
       ...terminalOutcomes.map((event) => `retired by ${event} after a redirect to another URL`),
       "kept through a supersession",
@@ -2293,6 +2331,37 @@ oracleProperty({
           production: true,
         }),
       })),
+      {
+        name: "a reader created while the guard waits loses the seed on denial",
+        enters: ["quiet reader created at recognition while seeded", "retired by reject"],
+        build: base([{ ...outcome("reject"), path: "elsewhere" }], {
+          quiet: "create at recognition",
+        }),
+      },
+      {
+        name: "a reader created while the guard waits keeps the chain through a redirect",
+        enters: [
+          "quiet reader created at recognition while seeded",
+          "kept through a redirect",
+          "quiet reader adopted the whole chain",
+        ],
+        build: base([outcome("redirect"), commit()], {
+          quiet: "create at recognition",
+          start: "during loading",
+          production: true,
+        }),
+      },
+      ...(["redirect", "supersede"] as const).map((event) => ({
+        name: `first read on the request following an early ${event}`,
+        enters: [
+          `unread reader crossed an early ${event === "redirect" ? "redirect" : "supersession"}`,
+          "retired by reject",
+        ],
+        build: base([outcome(event, true), { ...outcome("reject"), path: "elsewhere" }], {
+          quiet: "recognition",
+          start: "during loading",
+        }),
+      })),
     ],
   },
   model,
@@ -2300,6 +2369,17 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "the reader created at recognition still shows the seed after denial",
+      law,
+      history: { constructed: "a reader created while the guard waits loses the seed on denial" },
+      corrupt: (trace) => {
+        const held = trace.find((o) => o.checkpoint === "step 1 recognition reader Q")!;
+        return trace.map((o) =>
+          o.checkpoint === "end reader Q" ? { ...o, value: held.value } : o,
+        );
+      },
+    },
     {
       name: "the first read waits for the guard to finish",
       law,
