@@ -36,8 +36,10 @@ import {
   NavigationSkippedCode,
   NavigationStart,
   Router,
+  RoutesRecognized,
   UrlSegment,
   type Event,
+  type Navigation,
   type Route,
   type RouterStateSnapshot,
   type UrlTree,
@@ -311,6 +313,8 @@ export function recordObservers(activated: Activated): number {
     .reduce((sum, count) => sum + count, 0);
 }
 
+type RouterState = ControlledRouter["routerState"]["snapshot"];
+
 /** The controlled router. */
 export interface ControlledRouter {
   readonly events: Subject<Event>;
@@ -368,6 +372,7 @@ export function installState(
   url: string,
   nodes: readonly StateNode[],
   side?: StateNode,
+  beforeActivation?: (target: RouterState) => void,
 ): Activated[] {
   const tree = serializer.parse(url);
   const segments = primarySegments(tree);
@@ -375,10 +380,8 @@ export function installState(
   const snapshots: Snapshot[] = [];
   let consumed = 0;
 
-  for (const node of [
-    { config: null, segments: 0, data: {}, title: undefined } as StateNode,
-    ...nodes,
-  ]) {
+  const path: StateNode[] = [{ config: null, segments: 0, data: {}, title: undefined }, ...nodes];
+  for (const node of path) {
     const snapshot: Snapshot = {
       routeConfig: node.config,
       url: segments.slice(consumed, consumed + node.segments),
@@ -389,8 +392,8 @@ export function installState(
       queryParams: tree.queryParams,
       fragment: tree.fragment,
       queryParamMap: tree.queryParamMap,
-      data: node.data,
-      title: node.title,
+      data: {},
+      title: undefined,
       outlet: "primary",
       children: [],
       pathFromRoot: [...snapshots],
@@ -399,25 +402,7 @@ export function installState(
     consumed += node.segments;
     snapshot.pathFromRoot.push(snapshot);
 
-    let activated = node.reuse;
-
-    if (activated) {
-      activated.snapshot = snapshot;
-      activated.children.length = 0;
-    } else {
-      activated = newActivated(node.config, snapshot);
-    }
-
-    activated.pathFromRoot = [...records, activated];
-
-    const parent = records.at(-1);
-
-    if (parent) {
-      parent.children.push(activated);
-      parent.snapshot.children.push(snapshot);
-    }
-
-    records.push(activated);
+    snapshots.at(-1)?.children.push(snapshot);
     snapshots.push(snapshot);
   }
 
@@ -442,14 +427,42 @@ export function installState(
 
     snapshot.pathFromRoot.push(snapshot);
 
-    const branch = { ...newActivated(side.config, snapshot), outlet: "side" };
-
     // A named outlet listed first: a reader must still walk the primary child.
-    records[0].children.unshift(branch);
     snapshots[0].children.unshift(snapshot);
   }
 
-  router.routerState = { root: records[0], snapshot: { url, root: snapshots[0] } };
+  // Recognition exposes the attempted tree before resolution or advancement of live records.
+  const target = { url, root: snapshots[0] };
+  beforeActivation?.(target);
+
+  for (const [index, node] of path.entries()) {
+    const snapshot = snapshots[index];
+    Object.assign(snapshot, { data: node.data, title: node.title });
+    let activated = node.reuse;
+
+    if (activated) {
+      activated.snapshot = snapshot;
+      activated.children.length = 0;
+    } else {
+      activated = newActivated(node.config, snapshot);
+    }
+
+    activated.pathFromRoot = [...records, activated];
+
+    const parent = records.at(-1);
+
+    if (parent) {
+      parent.children.push(activated);
+    }
+
+    records.push(activated);
+  }
+
+  if (side) {
+    const branch = { ...newActivated(side.config, target.root.children[0]), outlet: "side" };
+    records[0].children.unshift(branch);
+  }
+  router.routerState = { root: records[0], snapshot: target };
 
   return records;
 }
@@ -521,13 +534,30 @@ export function guardTarget(
 
 /** The URL strategy extracts the whole URL. Angular copies just one level of history,
  * including for a skip nested inside delivery of the preceding success. */
-function request(router: ControlledRouter, id: number, url: string) {
+function request(router: ControlledRouter, id: number, url: string, afterRedirect: boolean) {
   const initialUrl = router.parseUrl(url);
   const previous = router.lastSuccessfulNavigation();
-  const navigation = {
+  // A guard returning a UrlTree schedules a continuation with the replacement decision.
+  // A superseding navigateByUrl call starts with its own defaults.
+  const extras: Navigation["extras"] = afterRedirect
+    ? {
+        scroll: undefined,
+        focusReset: undefined,
+        browserUrl: undefined,
+        info: undefined,
+        skipLocationChange: false,
+        replaceUrl: false,
+      }
+    : { skipLocationChange: false };
+  const request: Pick<Navigation, "id" | "trigger" | "extras" | "initialUrl" | "extractedUrl"> = {
     id,
+    trigger: "imperative",
+    extras,
     initialUrl,
     extractedUrl: initialUrl,
+  };
+  const navigation = {
+    ...request,
     previousNavigation: previous === null ? null : { ...previous, previousNavigation: null },
   };
 
@@ -535,16 +565,26 @@ function request(router: ControlledRouter, id: number, url: string) {
 }
 
 /** Angular exposes the same object at start, recognition and success. */
-export function startNavigation(router: ControlledRouter, id: number, url: string): void {
-  request(router, id, url);
+export function startNavigation(
+  router: ControlledRouter,
+  id: number,
+  url: string,
+  afterRedirect = false,
+): void {
+  request(router, id, url, afterRedirect);
   router.events.next(navigationEvent("start", id, url));
 }
 
-export function recognizeNavigation(router: ControlledRouter, url: string) {
+export function recognizeNavigation(
+  router: ControlledRouter,
+  initialUrl: string,
+  target: RouterState,
+) {
   const navigation = router.currentNavigation()!;
-  navigation.finalUrl = router.parseUrl(url);
-
-  return navigation;
+  navigation.finalUrl = router.parseUrl(target.url);
+  router.events.next(
+    new RoutesRecognized(navigation.id, initialUrl, target.url, target as RouterStateSnapshot),
+  );
 }
 
 /** A skip has its own current navigation but no start. An early outcome (canMatch,
@@ -554,24 +594,28 @@ export function deliverOutcome(
   kind: Exclude<EventKind, "start" | "sameUrlSkip">,
   id: number,
   attempt: Attempt,
-  beforeRecognition = false,
-  target?: () => ControlledRouter["routerState"]["snapshot"],
+  beforeRecognition: boolean,
+  target: () => RouterState,
+  recognized: () => void,
+  afterRedirect = false,
 ): void {
   const url = attempt.initialUrl;
+  let attempted: RouterState | undefined;
   if (kind === "skip") {
-    request(router, id, url);
+    request(router, id, url, afterRedirect);
   } else if (kind !== "canLoad" && !beforeRecognition) {
-    recognizeNavigation(router, attempt.targetUrl);
+    attempted = target();
+    recognizeNavigation(router, url, attempted);
+    recognized();
   }
 
-  const attempted = kind === "error" && !beforeRecognition ? target?.() : undefined;
   router.events.next(navigationEvent(kind, id, url, attempted, attempt.failure));
   router.currentNavigation.set(null);
 }
 
-export function skipCommittedUrl(router: ControlledRouter, id: number) {
+export function skipCommittedUrl(router: ControlledRouter, id: number, afterRedirect = false) {
   const url = router.routerState.snapshot.url;
-  request(router, id, url);
+  request(router, id, url, afterRedirect);
   router.events.next(navigationEvent("sameUrlSkip", id, url));
   router.currentNavigation.set(null);
 }

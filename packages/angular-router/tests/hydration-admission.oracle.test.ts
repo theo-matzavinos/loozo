@@ -61,6 +61,8 @@
  * warning is required only when its load ran. A pending navigation is one `NavigationStart` with
  * `currentNavigation` set, before the app initializer or in the first load. A strategy skip has
  * no start but is current during delivery. A new request after cancellation gets a fresh id.
+ * Requests use the imperative navigateByUrl defaults. RoutesRecognized exposes the target
+ * before activation and leaves the seed waiting, even if a terminal event follows at once.
  * Ordinary outcomes follow one start on the same navigation object. A canLoad rejection
  * precedes recognition, whereas a canActivate rejection and empty resolver follow it.
  * Redirect, supersession, error and abort occur on either side of recognition.
@@ -972,11 +974,20 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   });
 
   const request = plan.request;
-  let atOutcome: { state: string; observers: number } | undefined;
+  const seedStatus = () => {
+    const state = app.injector.get(SEED)!.state();
+    return { state: state.kind, observers: router.events.observers.length };
+  };
+  let atRecognition: ReturnType<typeof seedStatus> | undefined;
+  let atOutcome: ReturnType<typeof seedStatus> | undefined;
+  const recognized = () => {
+    atRecognition = seedStatus();
+  };
   let requests = 0;
   const startPending = () => {
     requests += 1;
-    startNavigation(router, requests, request.initialUrl);
+    const afterRedirect = requests > 1 && trouble.kind === "before" && trouble.event === "redirect";
+    startNavigation(router, requests, request.initialUrl, afterRedirect);
   };
   const disturb = (event: LoadEvent | Outcome | "success") => {
     switch (event) {
@@ -1003,25 +1014,31 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     }
 
     if (event === "success" || event === "silent success") {
-      succeed(router);
+      succeed(router, request.initialUrl, recognized);
       if (event === "success") {
         endNavigation(router, requests, request.initialUrl, request.targetUrl);
       }
     } else {
-      deliverOutcome(router, event, requests, request, plan.beforeRecognition, () =>
-        guardTarget(
-          request.targetUrl,
-          plan.browserUrl,
-          levels,
-          (depth) => configs[depth],
-          plan.tail,
-        ),
+      deliverOutcome(
+        router,
+        event,
+        requests,
+        request,
+        plan.beforeRecognition,
+        () =>
+          guardTarget(
+            request.targetUrl,
+            plan.browserUrl,
+            levels,
+            (depth) => configs[depth],
+            plan.tail,
+          ),
+        recognized,
       );
     }
     if (event !== "silent success") {
       // Snapshot before another load or the final URL and success checks can settle the seed.
-      const state = app.injector.get(SEED)!.state();
-      atOutcome = { state: state.kind, observers: router.events.observers.length };
+      atOutcome = seedStatus();
     }
   };
 
@@ -1104,6 +1121,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   observe("observing after init", observingAfterInit);
   observe("second application observing", secondApp);
   observe("observing after start", router.events.observers.length);
+  observe("at recognition", atRecognition);
   observe("at outcome", atOutcome);
   observe("loads", loads);
   observe("native lazy loads", lazyLoads);
@@ -1183,13 +1201,19 @@ function describeRecord(
   return genuine.includes(record) ? "an unplaced record" : "another record";
 }
 
-function succeed(router: ControlledRouter): void {
+function succeed(router: ControlledRouter, initialUrl: string, recognized: () => void): void {
   // A success to a native page: the live chain has no generated record.
-  const navigation = recognizeNavigation(router, "/native");
-  installState(router, "/native", [
-    { config: { path: "native" }, segments: 1, data: {}, title: undefined },
-  ]);
-  router.lastSuccessfulNavigation.set(navigation);
+  installState(
+    router,
+    "/native",
+    [{ config: { path: "native" }, segments: 1, data: {}, title: undefined }],
+    undefined,
+    (target) => {
+      recognizeNavigation(router, initialUrl, target);
+      recognized();
+    },
+  );
+  router.lastSuccessfulNavigation.set(router.currentNavigation());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1198,18 +1222,24 @@ function succeed(router: ControlledRouter): void {
 function check(plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected) {
   const loads = (at(trace, "loads") ?? []) as readonly string[];
   const trouble = plan.trouble;
+  let recognition;
   let outcome;
   if (
     trouble.kind === "before" ||
     (trouble.kind === "during load" &&
       expected.atLeast > trouble.at &&
       trouble.event !== "url change" &&
-      trouble.event !== "fragment change" &&
-      trouble.event !== "silent success")
+      trouble.event !== "fragment change")
   ) {
-    const retired =
-      trouble.kind === "before" ? terminal(trouble.event) : terminalLoad(trouble.event);
-    outcome = retired ? { state: "retired", observers: 0 } : { state: "waiting", observers: 1 };
+    const waiting = { state: "waiting", observers: 1 };
+    if (trouble.event !== "skip" && !plan.beforeRecognition) {
+      recognition = waiting;
+    }
+    if (trouble.event !== "silent success") {
+      const retired =
+        trouble.kind === "before" ? terminal(trouble.event) : terminalLoad(trouble.event);
+      outcome = retired ? { state: "retired", observers: 0 } : waiting;
+    }
   }
 
   const loadsAllowed =
@@ -1232,6 +1262,7 @@ function check(plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected
       [],
       "the provider started a navigation",
     ) ??
+    differs("at recognition", law, at(trace, "at recognition"), recognition) ??
     differs("at outcome", law, at(trace, "at outcome"), outcome) ??
     differs("taken", law, at(trace, "taken"), true, "the seed is still in TransferState") ??
     differs(
@@ -1747,6 +1778,17 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "recognition retires the seed before the guard responds",
+      law,
+      history: { constructed: "reject during a load" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "at recognition"
+            ? { ...o, value: { state: "retired", observers: 0 } }
+            : o,
+        ),
+    },
     {
       name: "the successful navigation check hides a missed End",
       law,

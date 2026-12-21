@@ -27,6 +27,10 @@
  * The attempted request can differ from the displayed page. A redirectTo keeps the
  * request id and raw URL through End or refusal. Neither a changed URL nor the value
  * thrown by a guard changes the outcome table.
+ * A default imperative request carries its trigger and options even without a start.
+ * A redirect cancellation supplies replacement options for the next request.
+ * RoutesRecognized reports the attempted tree while the previous tree is still live.
+ * Recognition alone must leave the seed and subscriptions intact.
  * Each history runs in its selected Angular mode from setup through disposal.
  * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
@@ -1016,6 +1020,15 @@ function model(plan: Plan): Expected {
   plan.steps.forEach((step, index) => {
     const name = `step ${index + 1}`;
 
+    if (
+      step.kind === "commit" ||
+      step.kind === "fail" ||
+      (step.kind === "outcome" && step.event !== "skip" && !step.beforeRecognition)
+    ) {
+      observations.push([`${name} recognition seed`, seedView()]);
+      observations.push([`${name} recognition subscriptions`, subscriptions()]);
+    }
+
     if (step.kind === "outcome") {
       nextNavigation += 1;
       if (seed.kind === "published") {
@@ -1516,24 +1529,41 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       observe("initial subscriptions", subscriptions());
     }
 
+    let redirectPending = false;
     for (const [index, step] of plan.steps.entries()) {
       const alreadyStarted = index === firstNavigation && plan.start !== "after publication";
       const name = `step ${index + 1}`;
+      const recognized = () => {
+        observe(`${name} recognition seed`, seedView());
+        observe(`${name} recognition subscriptions`, subscriptions());
+      };
+      const afterRedirect = redirectPending;
+      if (step.kind !== "destroy") {
+        redirectPending = step.kind === "outcome" && step.event === "redirect";
+      }
 
       if (step.kind === "outcome") {
         const id = nextNavigation;
 
         nextNavigation += 1;
         if (!alreadyStarted && step.event !== "skip") {
-          startNavigation(router, id, step.request.initialUrl);
+          startNavigation(router, id, step.request.initialUrl, afterRedirect);
         }
         if (step.event === "skip" && !firstCommit) {
-          skipCommittedUrl(router, id);
+          skipCommittedUrl(router, id, afterRedirect);
         } else {
-          deliverOutcome(router, step.event, id, step.request, step.beforeRecognition, () =>
-            guardTarget(step.request.targetUrl, plan.url, plan.levels, (depth) =>
-              configs.get(`main${depth}`)!,
-            ),
+          deliverOutcome(
+            router,
+            step.event,
+            id,
+            step.request,
+            step.beforeRecognition,
+            () =>
+              guardTarget(step.request.targetUrl, plan.url, plan.levels, (depth) =>
+                configs.get(`main${depth}`)!,
+              ),
+            recognized,
+            afterRedirect,
           );
         }
       } else if (step.kind === "commit" || step.kind === "fail") {
@@ -1543,10 +1573,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
         nextNavigation += 1;
         if (!alreadyStarted) {
-          startNavigation(router, id, step.initialUrl);
+          startNavigation(router, id, step.initialUrl, afterRedirect);
         }
 
-        const navigation = recognizeNavigation(router, target.url);
         const nodes: StateNode[] = [];
         const depthOf: number[] = [];
         if (step.shape === "native") {
@@ -1593,6 +1622,10 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           plan.side
             ? { config: configs.get("altRoot")!, segments: 0, data: {}, title: undefined }
             : undefined,
+          (snapshot) => {
+            recognizeNavigation(router, step.initialUrl, snapshot);
+            recognized();
+          },
         );
 
         const generated = depthOf.map((at) => records[at + 1]);
@@ -1635,7 +1668,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
           generated.forEach((record, depth) => {
             latest.set(`${depth} ${target.dests[depth].name}`, record);
           });
-          router.lastSuccessfulNavigation.set(navigation);
+          router.lastSuccessfulNavigation.set(router.currentNavigation());
 
           if (step.early) {
             // An earlier end listener navigates again. The skip owns current until it
@@ -2174,6 +2207,17 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "recognition hands over before the redirected commit",
+      law,
+      history: { constructed: "a redirect, then a commit that keeps the chain" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "step 2 recognition seed"
+            ? { ...o, value: { kind: "handedOver", navigation: 2 } }
+            : o,
+        ),
+    },
     {
       name: "a rejection leaves the pending seed published",
       law,
