@@ -30,7 +30,9 @@
  * A default imperative request carries its trigger and options even without a start.
  * A redirect cancellation supplies replacement options for the next request.
  * RoutesRecognized reports the attempted tree while the previous tree is still live.
- * Recognition alone must leave the seed and subscriptions intact.
+ * Once dispatch returns, A must still see the same handles while the guard waits.
+ * The quiet reader need not read. After a redirect the next outcome decides retirement,
+ * even when a reader leaves between the two requests.
  * Each history runs in its selected Angular mode from setup through disposal.
  * A skip is current but has no start of its own. Before success the URL handling strategy skips the URL.
  * After success a navigation to the committed URL can skip even before the end event.
@@ -163,6 +165,9 @@ const outcomeEvents = [
   "error",
 ] as const;
 type OutcomeEvent = (typeof outcomeEvents)[number];
+const terminalOutcomes = outcomeEvents.filter(
+  (event) => event !== "redirect" && event !== "supersede",
+);
 const shapes = ["same", "altLeaf", "altRoot", "shorter", "native"] as const;
 type Shape = (typeof shapes)[number];
 const activationDraw = {
@@ -637,6 +642,7 @@ const freshName = (index: number): string => `R${index + 1}`;
 function model(plan: Plan): Expected {
   const observations: [string, unknown][] = [];
   const reached = new Set<string>();
+  let redirected = false;
   let seed: SeedModel = plan.provider ? { kind: "published" } : { kind: "none" };
   let success: { id: number; url: string; recs: Rec[] } | null = null;
   // The state a navigation installed for its activation, until it ends or fails.
@@ -721,6 +727,7 @@ function model(plan: Plan): Expected {
     }
 
     if (event === "redirect" || event === "supersede") {
+      redirected = event === "redirect";
       reached.add(`kept through a ${event === "redirect" ? "redirect" : "supersession"}`);
 
       return;
@@ -737,6 +744,11 @@ function model(plan: Plan): Expected {
       return;
     }
 
+    // Only the next navigation consumes the redirect. Neither a start nor a reader
+    // leaving changes which cancellation kept this seed published.
+    if (redirected) {
+      reached.add(`retired by ${event} after a redirect`);
+    }
     settle({ kind: "retired" });
     reached.add(`retired by ${event}`);
   }
@@ -1027,6 +1039,13 @@ function model(plan: Plan): Expected {
     ) {
       observations.push([`${name} recognition seed`, seedView()]);
       observations.push([`${name} recognition subscriptions`, subscriptions()]);
+      const active = reader("A");
+      if (active.alive) {
+        observations.push([`${name} recognition reader A`, read(active)]);
+        if (seed.kind === "published") {
+          reached.add("read the published chain at recognition");
+        }
+      }
     }
 
     if (step.kind === "outcome") {
@@ -1536,6 +1555,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       const recognized = () => {
         observe(`${name} recognition seed`, seedView());
         observe(`${name} recognition subscriptions`, subscriptions());
+        if (!destroyed.has("A")) {
+          observe(`${name} recognition reader A`, view("A"));
+        }
       };
       const afterRedirect = redirectPending;
       if (step.kind !== "destroy") {
@@ -1871,6 +1893,8 @@ oracleProperty({
       "handed over at the first commit",
       "handed over by a skip before the success's end",
       "kept through a redirect",
+      "read the published chain at recognition",
+      ...terminalOutcomes.map((event) => `retired by ${event} after a redirect`),
       "kept through a supersession",
       ...["reject", "noData", "abort", "skip", "error", "canLoad"].map(
         (event) => `retired by ${event}`,
@@ -2200,6 +2224,19 @@ oracleProperty({
           ),
         })),
       ),
+      ...terminalOutcomes.map((event) => ({
+        name: `a redirect followed by ${event}`,
+        enters: ["read the published chain at recognition", `retired by ${event} after a redirect`],
+        build: base([outcome("redirect"), outcome(event)], { production: true }),
+      })),
+      {
+        name: "a quiet reader leaves between redirect and refusal",
+        enters: ["retired by reject after a redirect", "a reader destroyed while seeded"],
+        build: base(
+          [outcome("redirect", true), { kind: "destroy", reader: "Q" }, outcome("reject")],
+          { quiet: "never" },
+        ),
+      },
     ],
   },
   model,
@@ -2207,6 +2244,17 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "reader A goes blank before the redirected request settles",
+      law,
+      history: { constructed: "a redirect followed by reject" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "step 2 recognition reader A"
+            ? { ...o, value: { leaf: null, chain: [] } }
+            : o,
+        ),
+    },
     {
       name: "recognition hands over before the redirected commit",
       law,

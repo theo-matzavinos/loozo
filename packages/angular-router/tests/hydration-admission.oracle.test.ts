@@ -62,7 +62,8 @@
  * `currentNavigation` set, before the app initializer or in the first load. A strategy skip has
  * no start but is current during delivery. A new request after cancellation gets a fresh id.
  * Requests use the imperative navigateByUrl defaults. RoutesRecognized exposes the target
- * before activation and leaves the seed waiting, even if a terminal event follows at once.
+ * before activation and leaves the seed waiting. A guard may still be deciding when
+ * the table arrives. Its recognized target cannot displace the browser's seeded page.
  * Ordinary outcomes follow one start on the same navigation object. A canLoad rejection
  * precedes recognition, whereas a canActivate rejection and empty resolver follow it.
  * Redirect, supersession, error and abort occur on either side of recognition.
@@ -254,6 +255,7 @@ interface Plan {
   readonly browserGroup: string | undefined;
   readonly split: number;
   readonly pending: "none" | "before start" | "during load";
+  readonly guardPending: boolean;
   readonly query: readonly QueryEntry[];
   readonly serverUrl: string;
   readonly browserUrl: string;
@@ -358,6 +360,9 @@ function resolve(history: History): Plan {
   const event =
     trouble.kind === "before" || trouble.kind === "during load" ? trouble.event : undefined;
   const early = event !== undefined && beforeRecognition(event, history.early);
+  // With no outcome to deliver, early stops at the start. Otherwise the request can
+  // reach its guard in the first load and stay there through publication.
+  const guardPending = pending === "during load" && trouble.kind === "none" && !history.early;
   const native = event === "success" || event === "silent success";
   const navigates = event !== undefined && event !== "url change" && event !== "fragment change";
 
@@ -368,6 +373,7 @@ function resolve(history: History): Plan {
     browserGroup,
     split,
     pending,
+    guardPending,
     query,
     serverUrl,
     browserUrl,
@@ -376,7 +382,7 @@ function resolve(history: History): Plan {
     beforeRecognition: early,
     request: attempt(
       native ? "/native" : browserUrl,
-      navigates ? history.path : "direct",
+      navigates || guardPending ? history.path : "direct",
       event,
       early,
       history.failure,
@@ -778,6 +784,11 @@ function reached(plan: Plan): string[] {
       trouble.kind === "during load" && trouble.event !== "fragment change";
     if (plan.pending !== "none" && !cancelledBeforeLoad && !cancelledDuringLoad) {
       states.add(`published while a navigation is pending ${plan.pending}`);
+      if (plan.pending === "during load" && trouble.kind === "none") {
+        states.add(
+          plan.guardPending ? "published while a guard waits" : "published before recognition",
+        );
+      }
     }
   }
 
@@ -950,6 +961,10 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 
       if (plan.pending === "during load" && index === 0) {
         startPending();
+        if (plan.guardPending) {
+          recognizeNavigation(router, request.initialUrl, attemptedTarget());
+          recognized();
+        }
       }
 
       if (trouble.kind === "during load" && trouble.at === index) {
@@ -974,6 +989,8 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
   });
 
   const request = plan.request;
+  const attemptedTarget = () =>
+    guardTarget(request.targetUrl, plan.browserUrl, levels, (depth) => configs[depth], plan.tail);
   const seedStatus = () => {
     const state = app.injector.get(SEED)!.state();
     return { state: state.kind, observers: router.events.observers.length };
@@ -1025,14 +1042,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
         requests,
         request,
         plan.beforeRecognition,
-        () =>
-          guardTarget(
-            request.targetUrl,
-            plan.browserUrl,
-            levels,
-            (depth) => configs[depth],
-            plan.tail,
-          ),
+        attemptedTarget,
         recognized,
       );
     }
@@ -1222,8 +1232,12 @@ function succeed(router: ControlledRouter, initialUrl: string, recognized: () =>
 function check(plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected) {
   const loads = (at(trace, "loads") ?? []) as readonly string[];
   const trouble = plan.trouble;
+  const waiting = { state: "waiting", observers: 1 };
   let recognition;
   let outcome;
+  if (plan.guardPending && expected.atLeast > 0) {
+    recognition = waiting;
+  }
   if (
     trouble.kind === "before" ||
     (trouble.kind === "during load" &&
@@ -1231,7 +1245,6 @@ function check(plan: Plan, trace: ReadonlyArray<Observation>, expected: Expected
       trouble.event !== "url change" &&
       trouble.event !== "fragment change")
   ) {
-    const waiting = { state: "waiting", observers: 1 };
     if (trouble.event !== "skip" && !plan.beforeRecognition) {
       recognition = waiting;
     }
@@ -1490,6 +1503,8 @@ oracleProperty({
       "the browser's named-outlet group differs",
       "published while a navigation is pending before start",
       "published while a navigation is pending during load",
+      "published before recognition",
+      "published while a guard waits",
       "dropped while a navigation is pending",
       "a production skip during an otherwise successful load",
       "a load fails after a terminal outcome during a load",
@@ -1703,8 +1718,12 @@ oracleProperty({
       },
       ...(["before start", "during load"] as const).map((pending) => ({
         name: `a navigation pending ${pending}`,
-        enters: ["published", `published while a navigation is pending ${pending}`],
-        build: (h: History): History => ({ ...threeLevels(h), pending }),
+        enters: [
+          "published",
+          `published while a navigation is pending ${pending}`,
+          ...(pending === "during load" ? ["published before recognition"] : []),
+        ],
+        build: (h: History): History => ({ ...threeLevels(h), pending, early: true }),
       })),
       {
         name: "a pending navigation's rejection during a load",
@@ -1745,8 +1764,37 @@ oracleProperty({
           }),
         })),
       ),
+      ...requestPaths.map((path) => ({
+        name: `publication while a guard waits on a ${path} request`,
+        enters: ["published while a guard waits"],
+        build: (h: History): History => ({
+          ...threeLevels(h),
+          production: h.production,
+          pending: "during load",
+          path,
+        }),
+      })),
     ],
     fixed: [
+      {
+        name: "the parent table arrives while another page's guard waits",
+        history: {
+          levels: [level(), level()],
+          tail: 0,
+          group: "none",
+          groupDepth: 0,
+          pending: "during load",
+          query: [],
+          serverFragment: false,
+          browserFragment: "same",
+          trouble: { kind: "none" },
+          production: false,
+          early: false,
+          path: "elsewhere",
+          failure: "Error",
+        },
+        enters: ["published while a guard waits"],
+      },
       {
         // Reproduces the redirect and first-record codec failure from CI seed 961380920.
         // The second record uses v8 here and 7 in CI. The first codec throws before it runs.
@@ -1778,6 +1826,12 @@ oracleProperty({
   driver,
   check,
   calibrations: [
+    {
+      name: "a recognized request hides the published reader",
+      law,
+      history: { constructed: "publication while a guard waits on a direct request" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "reader" ? { ...o, value: null } : o)),
+    },
     {
       name: "recognition retires the seed before the guard responds",
       law,
