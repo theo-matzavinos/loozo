@@ -205,6 +205,17 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: "a replacement also appears on the outer parent",
+      law,
+      history: { fixed: "change aside after notes under a pathless parent" },
+      corrupt: (trace) =>
+        changeTree(trace, (tree) => {
+          const [[at, outer], inner] = tree.named;
+          const [, aside] = inner[1];
+          return { ...tree, named: [[at, [...outer, aside]], inner] };
+        }),
+    },
+    {
       name: "a readable link loses the second inner sibling",
       law,
       history: { fixed: "absent root chat above aside and notes inside detail's sibling" },

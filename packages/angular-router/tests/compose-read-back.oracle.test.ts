@@ -17,7 +17,14 @@ import {
   type CallObservation,
   type GroupView,
 } from "./compose-oracle.js";
-import { authority, histories, limits, reached, type State } from "./compose-oracle-histories.js";
+import {
+  authority,
+  histories,
+  laterInnerActions,
+  limits,
+  reached,
+  type State,
+} from "./compose-oracle-histories.js";
 
 const law = "read-back";
 
@@ -29,6 +36,7 @@ const readBackStates: State[] = [
   "close the first of multiple inner siblings",
   "append outside multiple inner siblings",
   "keep multiple inner siblings beside a namesake",
+  ...laterInnerActions,
   "colon after an outlet split",
   "repeated query values kept",
   "repeated target query values",

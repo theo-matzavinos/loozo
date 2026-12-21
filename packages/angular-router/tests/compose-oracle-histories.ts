@@ -3,6 +3,7 @@
 // know it. Importing this module registers no tests.
 import { isDeepStrictEqual } from "node:util";
 import {
+  closes,
   historyArbitrary,
   isOnPath,
   isNoOp,
@@ -62,6 +63,37 @@ const innerActions = [
   "keep multiple inner siblings beside a namesake",
 ] as const;
 
+// An inner list can be mistaken for a different parent if only its leading name
+// is consulted. Distinguish a trailing slot from one with a surviving peer after it.
+const laterSlots = [
+  {
+    size: 2,
+    index: 1,
+    replace: "replace the second of two inner siblings",
+    reopen: "reopen the second of two inner siblings",
+    remove: "close the second of two inner siblings",
+  },
+  {
+    size: 3,
+    index: 1,
+    replace: "replace the middle inner sibling",
+    reopen: "reopen the middle inner sibling",
+    remove: "close the middle inner sibling",
+  },
+  {
+    size: 3,
+    index: 2,
+    replace: "replace the third inner sibling",
+    reopen: "reopen the third inner sibling",
+    remove: "close the third inner sibling",
+  },
+] as const;
+
+export const laterInnerActions = [
+  ...laterSlots.flatMap(({ replace, reopen, remove }) => [replace, reopen, remove]),
+  "close an absent name at the inner siblings' anchor",
+] as const;
+
 const wrappedActions = [
   "reopen beside a pathless parent",
   "reopen under a pathless parent",
@@ -95,6 +127,7 @@ export const allStates = [
   "rename an inner matrix key",
   ...wrappedActions,
   ...innerActions,
+  ...laterInnerActions,
   "keep a lone pathless child inside a named outlet",
   "keep both namesakes inside a named outlet",
   "identical reopen of an earlier root sibling",
@@ -256,29 +289,42 @@ function parentChanges(plan: Plan, states: State[]) {
       return;
     }
 
+    if (action.kind === "primary") {
+      return;
+    }
+
+    const slot = siblings.findIndex((child) => child.outlet === action.outlet);
+    const later = laterSlots.find(({ size, index }) => siblings.length === size && slot === index);
+    const absent = slot < 0 && !peers.some((peer) => peer.outlet === action.outlet);
+
     if (action.kind === "close") {
       if (unchanged && action.pattern.length === 0) {
         states.push("absent root close above multiple inner siblings");
         if (siblings.some((child) => peers.some((peer) => peer.outlet === child.outlet))) {
           states.push("keep multiple inner siblings beside a namesake");
         }
-      } else if (
-        !unchanged &&
-        action.pattern.length === inner.position &&
-        action.outlet === inner.outlet
-      ) {
-        states.push("close the first of multiple inner siblings");
+      } else if (action.pattern.length === inner.position && closes(base, action.pattern)) {
+        if (slot === 0) {
+          states.push("close the first of multiple inner siblings");
+        } else if (later) {
+          states.push(later.remove);
+        } else if (absent) {
+          states.push("close an absent name at the inner siblings' anchor");
+        }
       }
+      return;
     }
 
-    if (
-      action.kind === "branch" &&
-      action.anchor.length === inner.position &&
-      isOnPath(base, action.anchor)
-    ) {
-      if (action.outlet === inner.outlet && !unchanged) {
+    if (action.anchor.length === inner.position && isOnPath(base, action.anchor)) {
+      if (slot === 0 && !unchanged) {
         states.push("replace the first of multiple inner siblings");
-      } else if (![...peers, ...siblings].some((child) => child.outlet === action.outlet)) {
+      } else if (later) {
+        if (unchanged) {
+          states.push(later.reopen);
+        } else {
+          states.push(later.replace);
+        }
+      } else if (absent) {
         states.push("append outside multiple inner siblings");
       }
     }
@@ -1246,7 +1292,10 @@ function withParents(base: History, name: (typeof wrappedActions)[number]): Hist
   };
 }
 
-function withInnerSiblings(base: History, name: (typeof innerActions)[number]): History {
+function withInnerSiblings(
+  base: History,
+  name: (typeof innerActions)[number] | (typeof laterInnerActions)[number],
+): History {
   const path = pathOf(base, 1);
   const at = deeperPosition(base, path);
   const [outer, first, next] = trio(base);
@@ -1254,8 +1303,15 @@ function withInnerSiblings(base: History, name: (typeof innerActions)[number]): 
   const peer = second(base);
   const wrappedPeers = [{ outlet: next, subtree: peer }];
 
-  if (base.named.length > 1) {
-    wrappedPeers.push({ outlet: nextOutlet(next, 1), subtree: base.named[1].subtree });
+  const later = laterSlots.find(
+    ({ replace, reopen, remove }) => name === replace || name === reopen || name === remove,
+  );
+  const hasThird = later?.size === 3 || (!later && base.named.length > 1);
+  if (hasThird) {
+    wrappedPeers.push({
+      outlet: nextOutlet(next, 1),
+      subtree: base.named[1]?.subtree ?? changed(peer),
+    });
   }
 
   let action: ActionSpec;
@@ -1276,13 +1332,36 @@ function withInnerSiblings(base: History, name: (typeof innerActions)[number]): 
     case "append outside multiple inner siblings":
       action = branch(base, at, nextOutlet(next, 2), peer);
       break;
+    case "close an absent name at the inner siblings' anchor":
+      action = close(base, at, [], nextOutlet(next, 2));
+      break;
+    default: {
+      if (!later) {
+        throw new Error("Missing inner slot");
+      }
+      const { outlet, subtree } = wrappedPeers[later.index - 1];
+      if (name === later.replace) {
+        action = branch(base, at, outlet, changed(subtree));
+      } else if (name === later.reopen) {
+        action = branch(base, at, outlet, subtree);
+      } else {
+        action = close(base, at, [], outlet);
+      }
+    }
+  }
+
+  const wrapped = { at: at - 1, outlet: first, subtree: shown };
+  if (later?.index === 2 && base.action.escaped) {
+    // Change the order of the two earlier names without changing the target.
+    wrapped.outlet = next;
+    wrappedPeers[0].outlet = first;
   }
 
   return {
     ...base,
     primary: path,
     named: [{ at, outlet: outer, subtree: changed(peer) }],
-    wrapped: { at: at - 1, outlet: first, subtree: shown },
+    wrapped,
     wrappedPeers,
     action,
   };
@@ -2029,6 +2108,11 @@ const constructions: readonly {
     enters: [name],
     build: (base: History) => withParents(base, name),
   })),
+  ...laterInnerActions.map((name) => ({
+    name,
+    enters: [name],
+    build: (base: History) => withInnerSiblings(base, name),
+  })),
 ];
 
 // Builders choose their own pathless parents. An incidental one could add the outlet
@@ -2717,6 +2801,15 @@ export const fixed: readonly { name: string; history: History }[] = [
       query: [],
       fragment: null,
       action: { kind: "close" },
+    }),
+  },
+  {
+    name: "change aside after notes under a pathless parent",
+    history: history({
+      ...wrapperBase,
+      wrapped: { at: 0, outlet: "notes", subtree: leaf(["n"]) },
+      wrappedPeers: [{ outlet: "aside", subtree: leaf(["c"]) }],
+      action: { kind: "branch", keep: 1, outlet: "aside", subtree: leaf(["x"]) },
     }),
   },
   {

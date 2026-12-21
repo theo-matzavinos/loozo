@@ -17,7 +17,14 @@ import {
   targetOf,
   type CallObservation,
 } from "./compose-oracle.js";
-import { authority, histories, limits, reached, type State } from "./compose-oracle-histories.js";
+import {
+  authority,
+  histories,
+  laterInnerActions,
+  limits,
+  reached,
+  type State,
+} from "./compose-oracle-histories.js";
 
 const law = "independence";
 
@@ -30,6 +37,7 @@ const independenceStates: State[] = [
   "close the first of multiple inner siblings",
   "append outside multiple inner siblings",
   "keep multiple inner siblings beside a namesake",
+  ...laterInnerActions,
   "native subtree kept",
   "primary action with unsorted keys on both inputs",
   "root reopen beside unsorted named matrices",
