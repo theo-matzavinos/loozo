@@ -81,7 +81,9 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import {
+  convertToParamMap,
   DefaultUrlSerializer,
+  type ParamMap,
   PRIMARY_OUTLET,
   UrlSegment,
   UrlSegmentGroup,
@@ -1288,7 +1290,7 @@ export interface CallObservation {
     | {
         readonly returned: {
           readonly isTree: boolean;
-          readonly segments: ReturnType<typeof segmentReads> | Unreadable;
+          readonly segments: ReturnType<typeof publicReads> | Unreadable;
           readonly flat: FlatView | string;
           /** Angular's default serialization of the result. */
           readonly url: string | Unreadable;
@@ -1354,19 +1356,18 @@ export function inputsOf(plan: Plan): { base: UrlTree; input: Composition; trees
 
 // Read through the public Angular API, even when plain fields serialize correctly.
 // A fresh segment gives the text in the result's own matrix order. The model separately
-// compares all paths and entries. Never populate a lazy cache on a borrowed input segment.
-function publicValues(segment: UrlSegment, keys: string[]) {
-  const map = segment.parameterMap;
+// compares all paths and entries. Never populate a lazy cache on a borrowed input.
+function publicValues(text: string, map: ParamMap, keys: string[]) {
   const values = [];
 
   for (const key of keys) {
     values.push([map.has(key), data(map.get(key)), data(map.getAll(key))]);
   }
 
-  return { text: data(segment.toString()), keys: [...map.keys].sort().map(data), values };
+  return { text: data(text), keys: [...map.keys].sort().map(data), values };
 }
 
-function segmentReads(tree: UrlTree, inputs: ReadonlySet<object>) {
+function publicReads(tree: UrlTree, inputs: ReadonlySet<object>) {
   const actual = [];
   const reference = [];
 
@@ -1375,9 +1376,20 @@ function segmentReads(tree: UrlTree, inputs: ReadonlySet<object>) {
       if (!inputs.has(segment)) {
         const keys = [...Object.keys(segment.parameters), "absent"];
         const copy = new UrlSegment(segment.path, { ...segment.parameters });
-        reference.push(publicValues(copy, keys));
-        actual.push(publicValues(segment, keys));
+        reference.push(publicValues(copy.toString(), copy.parameterMap, keys));
+        actual.push(publicValues(segment.toString(), segment.parameterMap, keys));
       }
+    }
+  }
+
+  // Even an independent cache can describe a discarded query. Compare with a fresh
+  // view of the record the model checks, including the order of each key's values.
+  if (!inputs.has(tree)) {
+    const map = attempt(() => tree.queryParamMap);
+    if (!("unreadable" in map)) {
+      const keys = Object.keys(tree.queryParams).sort();
+      reference.push(publicValues("queryParamMap", convertToParamMap(tree.queryParams), keys));
+      actual.push(publicValues("queryParamMap", map, keys));
     }
   }
 
@@ -1447,7 +1459,7 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       readBack = { failed: url.unreadable };
     }
 
-    const reads = attempt(() => segmentReads(result, inputs));
+    const reads = attempt(() => publicReads(result, inputs));
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
     const shared = attempt(() => sharedKinds(result, trees, mutables));
     const sharedWithEarlier = attempt(() =>

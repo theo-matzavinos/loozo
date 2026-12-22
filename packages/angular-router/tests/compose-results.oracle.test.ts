@@ -175,7 +175,11 @@ oracleProperty({
         }
 
         if ("unreadable" in segments) {
-          return violation(at, `unreadable result segment: ${segments.unreadable}`, law);
+          return violation(
+            at,
+            `unreadable result segment or query map: ${segments.unreadable}`,
+            law,
+          );
         }
 
         const reads = differs(
@@ -183,7 +187,7 @@ oracleProperty({
           law,
           segments.actual,
           segments.reference,
-          "incorrect segment text or parameterMap",
+          "incorrect segment text, parameterMap or queryParamMap",
         );
         if (reads !== undefined) {
           return reads;
@@ -314,7 +318,9 @@ oracleProperty({
           return {
             segments: {
               ...segments,
-              actual: segments.actual.map((entry) => ({ ...entry, text: "[object Object]" })),
+              actual: segments.actual.map((entry, index) =>
+                index === 0 ? { ...entry, text: "[object Object]" } : entry,
+              ),
             },
           };
         }),
@@ -448,6 +454,25 @@ oracleProperty({
             return [position, [...siblings.slice(1), siblings[0]]];
           }),
         })),
+    },
+    {
+      name: "the queryParamMap still lists a key after the query was cleared",
+      law,
+      history: { constructed: "an open off the current path drops the query and fragment" },
+      corrupt: (trace) =>
+        changeReturned(trace, ({ segments }) => {
+          if ("unreadable" in segments) {
+            return { segments };
+          }
+          return {
+            segments: {
+              ...segments,
+              actual: segments.actual.map((entry) =>
+                entry.text === "queryParamMap" ? { ...entry, keys: ["z"] } : entry,
+              ),
+            },
+          };
+        }),
     },
     {
       name: "an open off the current path keeps the current fragment",
