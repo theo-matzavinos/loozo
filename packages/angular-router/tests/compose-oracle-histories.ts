@@ -161,7 +161,7 @@ const wrappedActions = [
   "append after two outer siblings above a wrapped outlet",
 ] as const;
 
-export const rootActions = [
+const rootListActions = [
   "absent close beside repeated root names",
   "append beside repeated root names",
   "remove a sibling beside repeated root names",
@@ -178,6 +178,11 @@ export const rootActions = [
   "keep both root lists on primary replacement",
   "keep both root lists on an off-path open",
 ] as const;
+
+const primaryChange = "change the primary path beside repeated root names";
+const offPathOpen = "open off path beside repeated root names";
+const rootPathChanges = [primaryChange, offPathOpen] as const;
+export const rootActions = [...rootListActions, ...rootPathChanges] as const;
 
 export const allStates = [
   ...overlapActions,
@@ -356,6 +361,8 @@ function rootChanges(plan: Plan, states: State[]) {
   if (action.kind === "primary") {
     if (!repeated) {
       states.push("keep both root lists on primary replacement");
+    } else if (!samePaths(base.primary, action.target.primary)) {
+      states.push(primaryChange);
     }
     return;
   }
@@ -370,7 +377,9 @@ function rootChanges(plan: Plan, states: State[]) {
           : "absent close beside repeated root names",
       );
     }
-    if (action.kind === "branch" && action.anchor.length === 0) {
+    if (action.kind === "branch" && !isOnPath(base, action.anchor)) {
+      states.push(offPathOpen);
+    } else if (action.kind === "branch" && action.anchor.length === 0) {
       if (!inside && !outside) {
         states.push("append beside repeated root names");
       } else if (inside !== outside) {
@@ -1621,6 +1630,25 @@ function withRootLists(base: History, name: (typeof rootActions)[number]): Histo
 
   let action: ActionSpec;
   switch (name) {
+    case primaryChange:
+    case offPathOpen: {
+      // Changing the path keeps both occurrences at zero, even when the new
+      // branch opens farther down. Vary where the repeated name sits.
+      wrappedPeers.push({ outlet: named[1].outlet, subtree: shown });
+      if (base.action.escaped) {
+        named.reverse();
+      }
+      if (base.calls === 2) {
+        wrappedPeers.reverse();
+      }
+      const tail = [otherWord(base.primary[0] ?? "a")];
+      if (name === primaryChange) {
+        action = primary(base, 0, tail);
+      } else {
+        action = { ...branch(base, 0, fresh, shown), tail };
+      }
+      break;
+    }
     case "absent close beside repeated root names":
     case "append beside repeated root names":
     case "remove a sibling beside repeated root names":
@@ -2432,7 +2460,7 @@ const constructions: readonly {
       build: (base: History) => besideNamesakes(base, edit, name),
     })),
   ),
-  ...rootActions.map((name) => ({
+  ...rootListActions.map((name) => ({
     name,
     enters: [name],
     build: (base: History) => withRootLists(base, name),
@@ -2488,6 +2516,11 @@ const constructions: readonly {
       };
     },
   },
+  ...rootPathChanges.map((name) => ({
+    name,
+    enters: [name],
+    build: (base: History) => withRootLists(base, name),
+  })),
 ];
 
 // Builders choose their own pathless parents. An incidental one could add the outlet
@@ -3385,6 +3418,24 @@ export const fixed: readonly { name: string; history: History }[] = [
       wrapped: { at: rootParent, outlet: "detail", subtree: leaf(["c"]) },
       wrappedPeers: [{ outlet: "notes", subtree: leaf(["n"]) }],
       action: { kind: "close" },
+    }),
+  },
+  {
+    name: "change b to x with detail in both root lists",
+    history: history({
+      primary: ["b"],
+      named: [{ at: 0, outlet: "detail", subtree: leaf(["d"]) }],
+      wrapped: { at: rootParent, outlet: "detail", subtree: leaf(["c"]) },
+      action: { kind: "primary", tail: ["x"] },
+    }),
+  },
+  {
+    name: "open chat under x with detail in both root lists",
+    history: history({
+      primary: ["b"],
+      named: [{ at: 0, outlet: "detail", subtree: leaf(["d"]) }],
+      wrapped: { at: rootParent, outlet: "detail", subtree: leaf(["c"]) },
+      action: { kind: "branch", tail: ["x"], outlet: "chat", subtree: leaf(["e"]) },
     }),
   },
 ];
