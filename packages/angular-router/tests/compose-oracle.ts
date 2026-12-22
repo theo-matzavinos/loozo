@@ -1053,7 +1053,7 @@ type Kind =
   | "query"
   | "query array";
 
-// Every object a caller could edit through the tree, with what it is.
+// Walk the stored data without initializing either input's lazy queryParamMap.
 function mutables(tree: UrlTree): Map<object, Kind> {
   const found = new Map<object, Kind>([[tree, "tree"]]);
 
@@ -1204,13 +1204,39 @@ function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
   };
 }
 
-function sharedKinds(result: UrlTree, others: readonly UrlTree[]): Kind[][] {
-  const owned = mutables(result);
+// Angular caches the map over the first query record it sees. Even after a copy
+// replaces that record, getAll can still expose the original repeated values.
+function resultMutables(tree: UrlTree): Map<object, Kind> {
+  const found = mutables(tree);
+  const map = attempt(() => tree.queryParamMap);
+
+  // A frozen tree can refuse to initialize its map.
+  if ("unreadable" in map) {
+    return found;
+  }
+
+  for (const key of map.keys) {
+    const values = map.getAll(key);
+    // Scalars get a new wrapper on every read. Count each stored array once.
+    if (values === map.getAll(key)) {
+      found.set(values, "query array");
+    }
+  }
+
+  return found;
+}
+
+function sharedKinds(
+  result: UrlTree,
+  others: readonly UrlTree[],
+  partsOf: typeof mutables,
+): Kind[][] {
+  const owned = resultMutables(result);
 
   return others.map((other) => {
     const kinds = new Set<Kind>();
 
-    for (const object of mutables(other).keys()) {
+    for (const object of partsOf(other).keys()) {
       const kind = owned.get(object);
 
       if (kind !== undefined) {
@@ -1224,7 +1250,7 @@ function sharedKinds(result: UrlTree, others: readonly UrlTree[]): Kind[][] {
 
 // An edit to every mutable part of the result; one an implementation refuses is skipped.
 function edit(tree: UrlTree) {
-  for (const [object, kind] of mutables(tree)) {
+  for (const [object, kind] of resultMutables(tree)) {
     try {
       switch (kind) {
         case "children":
@@ -1423,9 +1449,9 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
 
     const reads = attempt(() => segmentReads(result, inputs));
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
-    const shared = attempt(() => sharedKinds(result, trees));
+    const shared = attempt(() => sharedKinds(result, trees, mutables));
     const sharedWithEarlier = attempt(() =>
-      [...new Set(sharedKinds(result, earlier).flat())].sort(),
+      [...new Set(sharedKinds(result, earlier, resultMutables).flat())].sort(),
     );
     const parents = attempt(() => parentsHold(result));
     const afterCall = trees.map((tree, index) => unchanged(before[index], tree));
