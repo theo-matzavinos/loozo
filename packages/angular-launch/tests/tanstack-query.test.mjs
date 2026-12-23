@@ -676,18 +676,18 @@ function inWorker(scenario, bound = 10_000) {
     const worker = new Worker(source, { eval: true, workerData: modules });
     // Ends a walk stuck in a loop too: terminate() stops the running script.
     const timer = setTimeout(() => {
-      worker.terminate();
+      void worker.terminate();
       reject(new Error(`the scenario didn't finish within ${bound} ms`));
     }, bound);
 
     worker.once("message", () => {
       clearTimeout(timer);
       // The QueryClient's timers would keep the worker alive.
-      worker.terminate().then(() => resolve());
+      worker.terminate().then(() => resolve(), reject);
     });
     worker.once("error", (error) => {
       clearTimeout(timer);
-      worker.terminate();
+      void worker.terminate();
       reject(error);
     });
   });

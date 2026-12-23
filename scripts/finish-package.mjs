@@ -18,6 +18,10 @@ const packageDirectory = resolve(packageArgument);
 const distDirectory = join(packageDirectory, "dist");
 
 function stripDistPrefix(exportsValue) {
+  if (Array.isArray(exportsValue)) {
+    return exportsValue.map(stripDistPrefix);
+  }
+
   if (typeof exportsValue === "string") {
     if (exportsValue.startsWith("./dist/")) {
       return `./${exportsValue.slice("./dist/".length)}`;
@@ -53,6 +57,11 @@ async function writeManifest() {
   if (manifest.schematics !== undefined) {
     manifest.schematics = stripDistPrefix(manifest.schematics);
   }
+
+  if (Array.isArray(manifest.sideEffects)) {
+    manifest.sideEffects = stripDistPrefix(manifest.sideEffects);
+  }
+
   await writeFile(distManifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 

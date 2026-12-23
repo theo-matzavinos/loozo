@@ -12,9 +12,9 @@
  */
 import "@angular/compiler";
 import { Location } from "@angular/common";
+import type { EnvironmentInjector } from "@angular/core";
 import {
   APP_INITIALIZER,
-  EnvironmentInjector,
   Injector,
   PLATFORM_ID,
   TransferState,
@@ -26,6 +26,7 @@ import {
   ɵINJECTOR_SCOPE as INJECTOR_SCOPE,
   type WritableSignal,
 } from "@angular/core";
+import type { UrlSegment } from "@angular/router";
 import {
   DefaultUrlSerializer,
   NavigationCancel,
@@ -37,7 +38,6 @@ import {
   NavigationStart,
   Router,
   RoutesRecognized,
-  UrlSegment,
   type Event,
   type Navigation,
   type Route,

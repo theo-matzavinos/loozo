@@ -1,8 +1,7 @@
 import { Directive, inject, signal } from "@angular/core";
 import type { WritableSignal } from "@angular/core";
-import type { OrigamiColorChannel } from "@loozo/origami-ui/color";
+import type { OrigamiColorChannel, OrigamiColor } from "@loozo/origami-ui/color";
 import {
-  OrigamiColor,
   OrigamiColorArea,
   OrigamiColorAreaOptions,
   OrigamiColorAreaSlider,

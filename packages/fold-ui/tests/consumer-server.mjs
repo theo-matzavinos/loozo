@@ -23,14 +23,16 @@ async function waitForServer(url, server) {
   while (Date.now() < deadline) {
     assert.equal(server.exitCode, null, "the SSR server exited");
 
-    try {
-      const response = await fetch(url);
+    let response;
 
-      if (response.ok) {
-        return response.text();
-      }
+    try {
+      response = await fetch(url);
     } catch {
       // Not listening yet.
+    }
+
+    if (response?.ok) {
+      return response.text();
     }
 
     await new Promise((done) => setTimeout(done, 200));

@@ -1,5 +1,4 @@
 // Shows the handle's input types; the README embeds the region below.
-/* oxlint-disable no-unused-expressions */
 
 // #region inputs
 import { injectRoute } from "./route.generated.js";

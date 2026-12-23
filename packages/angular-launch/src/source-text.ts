@@ -44,7 +44,7 @@ function stripBlock(cooked: string, raw: string): string {
     return cooked;
   }
 
-  return cooked.substring(endOfBlock(cooked, raw) + 1);
+  return cooked.slice(endOfBlock(cooked, raw) + 1);
 }
 
 // An existing tag, such as Angular's own from an earlier `@angular/localize/init`, is kept.

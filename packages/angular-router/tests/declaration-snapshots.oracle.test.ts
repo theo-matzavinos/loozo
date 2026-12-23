@@ -347,6 +347,8 @@ function mutateList(step: ListStep, list: unknown[], input: ListInput, tokens: T
     case "replace":
       list.splice(0, list.length, ...listValue(step, list.length, tokens, "'"));
       break;
+    case "none":
+      break;
   }
 }
 

@@ -40,7 +40,8 @@
     "check": "vp check && pnpm run lint:oracles",
     "lint:oracles": "eslint -c eslint.oracle.config.mjs tests/*oracle*.ts _core/src _generated/src src/generation/files.ts src/builders/serve.ts src/builders/serve-events.ts src/builders/locale-table.ts schematics/setup.ts schematics/ng-add/index.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.oracles.json --noEmit",
-    "test": "pnpm run test:root && pnpm run test:oracles && pnpm run test:locale-urls && pnpm run test:locale-table && pnpm run test:compose && pnpm run test:docs && pnpm run test:schema && pnpm run test:conditions && pnpm run test:generation && pnpm run test:serve && pnpm run test:serve-echoes && pnpm run test:serve-config && pnpm run test:ng-add && pnpm run snippets:check && pnpm run typecheck:consumers",
+    "test": "pnpm run test:units && pnpm run test:generation && pnpm run typecheck:consumers",
+    "test:units": "pnpm run test:root && pnpm run test:oracles && pnpm run test:locale-urls && pnpm run test:locale-table && pnpm run test:compose && pnpm run test:docs && pnpm run test:schema && pnpm run test:conditions && pnpm run test:serve && pnpm run test:serve-echoes && pnpm run test:serve-config && pnpm run test:ng-add && pnpm run snippets:check",
     "test:root": "node --test tests/root.test.mjs",
     "test:oracles": "vitest run --config vitest.oracle.config.ts",
     "test:locale-urls": "node --test tests/locale-urls.test.mjs",
@@ -49,7 +50,7 @@
     "test:docs": "node --test tests/documentation.test.mjs",
     "test:schema": "node --test tests/schema.test.mjs",
     "test:conditions": "node --test tests/conditions.test.mjs",
-    "test:generation": "node --test tests/generation.test.mjs",
+    "test:generation": "node ../../tools/test-compiler/entries.mjs && node --import ../../tools/test-compiler/register.mjs --test tests/generation-*.test.mjs",
     "test:serve": "node --test --experimental-test-module-mocks tests/serve.test.mjs",
     "test:serve-echoes": "node --test tests/serve-echoes.test.mjs",
     "test:serve-config": "node --test tests/serve-config.test.mjs",
@@ -102,7 +103,7 @@
     "playwright": "1.63.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
     "vite-plus": "1.7.0",
-    "vitest": "4.1.10"
+    "vitest": "5.1.0"
   },
   "peerDependencies": {
     "@angular/build": "~22.3.0",

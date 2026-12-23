@@ -14,10 +14,15 @@
 // nothing else, and must be accepted: a diagnostic a sibling causes survives the repair.
 // Diagnostics outside every block (the imports, the shared declarations) fail the run. A case
 // that only one exact optional mode can judge is skipped in the other, with its neighbour.
+//
+// Each mode, declaration file, calibration and forgery is a job of its own, compiled in a worker
+// thread that loads this file too.
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainThread, parentPort } from "node:worker_threads";
 import ts from "typescript";
+import { runInWorkers, serve } from "../../../tools/test-compiler/pool.mjs";
 import { cases, preamble } from "./compiler-cases.mjs";
 
 const tests = dirname(fileURLToPath(import.meta.url));
@@ -1311,34 +1316,26 @@ const forgeries = [
 ];
 
 const { text, blocks } = layout();
-let failed = false;
 
-console.log(
-  `compiler: TypeScript ${ts.version}, ${cases.length} cases, ${blocks.length} blocks with the derived neighbours`,
-);
+/** One resolution and exact optional mode: every case against its expected verdict. */
+function judgeMode({ resolution, exactOptional }) {
+  const label = `${resolution}, exact optional properties ${exactOptional ? "on" : "off"}`;
+  const { wrong, stray } = judge(compile(resolution, exactOptional, text), blocks, exactOptional);
+  const judged = blocks.filter((block) => block.entry.expect(exactOptional) !== "skip").length;
+  const skipped = blocks.length - judged;
+  const lines = [
+    `compiler: ${label}: ${judged - wrong.length} of ${judged} cases agree${skipped ? `, ${skipped} judged in the other mode only` : ""}`,
+  ];
 
-for (const resolution of ["nodenext", "bundler"]) {
-  for (const exactOptional of [false, true]) {
-    const label = `${resolution}, exact optional properties ${exactOptional ? "on" : "off"}`;
-    const { wrong, stray } = judge(compile(resolution, exactOptional, text), blocks, exactOptional);
-
-    const judged = blocks.filter((block) => block.entry.expect(exactOptional) !== "skip").length;
-    const skipped = blocks.length - judged;
-
-    console.log(
-      `compiler: ${label}: ${judged - wrong.length} of ${judged} cases agree${skipped ? `, ${skipped} judged in the other mode only` : ""}`,
-    );
-
-    for (const item of stray) {
-      failed = true;
-      console.log(`  stray diagnostic ${item}`);
-    }
-
-    for (const item of wrong) {
-      failed = true;
-      console.log(`  ${item.id}: expected ${item.expected}, saw [${item.seen.join("; ")}]`);
-    }
+  for (const item of stray) {
+    lines.push(`  stray diagnostic ${item}`);
   }
+
+  for (const item of wrong) {
+    lines.push(`  ${item.id}: expected ${item.expected}, saw [${item.seen.join("; ")}]`);
+  }
+
+  return { failed: stray.length > 0 || wrong.length > 0, lines };
 }
 
 /**
@@ -1372,95 +1369,129 @@ function declarationErrors(path, source) {
   );
 }
 
-// The built declarations themselves are clean, so a calibration's own diagnostic is its own.
-for (const file of new Set(calibrations.map((calibration) => calibration.file))) {
+/** A built declaration file is clean, so a calibration's own diagnostic is its own. */
+function checkDeclarations({ file }) {
   const path = join(types, file);
   const errors = declarationErrors(path, readFileSync(path, "utf8"));
 
   if (errors.length > 0) {
-    failed = true;
-    console.log(`compiler: ${file} as built reports ${errors.join(", ")}`);
+    return { failed: true, lines: [`compiler: ${file} as built reports ${errors.join(", ")}`] };
   }
+
+  return { failed: false, lines: [] };
 }
 
-// The platform jobs still check every consumer case and the built declarations above.
-if (process.env.ROUTER_COMPILER_SCOPE !== "consumers") {
-  for (const calibration of calibrations) {
-    const path = join(types, calibration.file);
-    const original = readFileSync(path, "utf8");
-    const at = original.indexOf(calibration.find);
+/** One wrong declaration: it must stay well-typed, and the cases it names must notice it. */
+function calibrate({ index }) {
+  const calibration = calibrations[index];
+  const path = join(types, calibration.file);
+  const original = readFileSync(path, "utf8");
+  const at = original.indexOf(calibration.find);
 
-    if (at < 0 || original.indexOf(calibration.find, at + 1) >= 0) {
-      failed = true;
-      console.log(`compiler: calibration "${calibration.id}" doesn't apply once`);
-
-      continue;
-    }
-
-    const changed = original.replace(calibration.find, () => calibration.replace);
-    const exactOptional = calibration.exactOptional ?? false;
-    const errors = declarationErrors(path, changed);
-
-    if (errors.length > 0) {
-      failed = true;
-      console.log(`compiler: calibration "${calibration.id}" is ill-typed: ${errors.join(", ")}`);
-
-      continue;
-    }
-
-    const { wrong } = judge(
-      compile("nodenext", exactOptional, text, new Map([[path, changed]])),
-      blocks,
-      exactOptional,
-    );
-    const noticed = new Set(wrong.map((item) => item.id));
-    const missed = calibration.catches.filter((id) => !noticed.has(id));
-
-    console.log(`compiler: calibration "${calibration.id}": ${wrong.length} cases notice it`);
-
-    if (missed.length > 0) {
-      failed = true;
-      console.log(`  not noticed by ${missed.join("; ")}`);
-    }
+  if (at < 0 || original.indexOf(calibration.find, at + 1) >= 0) {
+    return {
+      failed: true,
+      lines: [`compiler: calibration "${calibration.id}" doesn't apply once`],
+    };
   }
 
-  for (const forgery of forgeries) {
-    const index = cases.findIndex((entry) => entry.id === forgery.case);
+  const changed = original.replace(calibration.find, () => calibration.replace);
+  const exactOptional = calibration.exactOptional ?? false;
+  const errors = declarationErrors(path, changed);
 
-    if (index < 0) {
-      failed = true;
-      console.log(`compiler: forgery "${forgery.id}" names no case`);
+  if (errors.length > 0) {
+    return {
+      failed: true,
+      lines: [`compiler: calibration "${calibration.id}" is ill-typed: ${errors.join(", ")}`],
+    };
+  }
 
-      continue;
-    }
+  const { wrong } = judge(
+    compile("nodenext", exactOptional, text, new Map([[path, changed]])),
+    blocks,
+    exactOptional,
+  );
+  const noticed = new Set(wrong.map((item) => item.id));
+  const missed = calibration.catches.filter((id) => !noticed.has(id));
+  const lines = [`compiler: calibration "${calibration.id}": ${wrong.length} cases notice it`];
 
-    const forged = cases.map((entry, at) =>
-      at === index ? { ...entry, text: forgery.text, fix: forgery.fix ?? entry.fix } : entry,
-    );
-    const swapped = layout(expand(forged));
-    const exactOptional = forgery.exactOptional ?? false;
-    const { wrong } = judge(
-      compile("nodenext", exactOptional, swapped.text),
-      swapped.blocks,
-      exactOptional,
-      swapped.text,
-    );
-    const pair = { case: forgery.case, neighbour: `${forgery.case} (neighbour)` };
-    const flagged = Object.keys(pair).filter((name) =>
-      wrong.some((item) => item.id === pair[name]),
-    );
-    const refused = flagged.join() === forgery.flags.join();
+  if (missed.length > 0) {
+    lines.push(`  not noticed by ${missed.join("; ")}`);
+  }
 
-    console.log(
+  return { failed: missed.length > 0, lines };
+}
+
+/** One forged case: the harness must flag exactly the blocks the forgery names. */
+function forge({ index }) {
+  const forgery = forgeries[index];
+  const forgedCase = cases.findIndex((entry) => entry.id === forgery.case);
+
+  if (forgedCase < 0) {
+    return { failed: true, lines: [`compiler: forgery "${forgery.id}" names no case`] };
+  }
+
+  const forged = cases.map((entry, at) =>
+    at === forgedCase ? { ...entry, text: forgery.text, fix: forgery.fix ?? entry.fix } : entry,
+  );
+  const swapped = layout(expand(forged));
+  const exactOptional = forgery.exactOptional ?? false;
+  const { wrong } = judge(
+    compile("nodenext", exactOptional, swapped.text),
+    swapped.blocks,
+    exactOptional,
+    swapped.text,
+  );
+  const pair = { case: forgery.case, neighbour: `${forgery.case} (neighbour)` };
+  const flagged = Object.keys(pair).filter((name) => wrong.some((item) => item.id === pair[name]));
+  const refused = flagged.join() === forgery.flags.join();
+
+  return {
+    failed: !refused,
+    lines: [
       `compiler: forgery "${forgery.id}": ${refused ? "refused" : `flagged by [${flagged.join(", ")}], not [${forgery.flags.join(", ")}]`}`,
-    );
-
-    if (!refused) {
-      failed = true;
-    }
-  }
+    ],
+  };
 }
 
-if (failed) {
-  process.exitCode = 1;
+const kindsOfJob = { mode: judgeMode, declarations: checkDeclarations, calibrate, forge };
+
+function listJobs() {
+  const jobs = [];
+
+  for (const resolution of ["nodenext", "bundler"]) {
+    for (const exactOptional of [false, true]) {
+      jobs.push({ kind: "mode", resolution, exactOptional });
+    }
+  }
+
+  for (const file of new Set(calibrations.map((calibration) => calibration.file))) {
+    jobs.push({ kind: "declarations", file });
+  }
+
+  // The platform jobs still check every consumer case and the built declarations above.
+  if (process.env.ROUTER_COMPILER_SCOPE !== "consumers") {
+    jobs.push(...calibrations.map((_, index) => ({ kind: "calibrate", index })));
+    jobs.push(...forgeries.map((_, index) => ({ kind: "forge", index })));
+  }
+
+  return jobs;
+}
+
+if (isMainThread) {
+  console.log(
+    `compiler: TypeScript ${ts.version}, ${cases.length} cases, ${blocks.length} blocks with the derived neighbours`,
+  );
+
+  for (const { failed, lines } of await runInWorkers(new URL(import.meta.url), listJobs())) {
+    for (const line of lines) {
+      console.log(line);
+    }
+
+    if (failed) {
+      process.exitCode = 1;
+    }
+  }
+} else {
+  serve(parentPort, (job) => kindsOfJob[job.kind](job));
 }

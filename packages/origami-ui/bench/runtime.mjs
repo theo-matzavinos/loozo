@@ -310,7 +310,9 @@ async function waitFor(page, errors, what, condition, argument) {
       pageErrors = `; page errors: ${errors.join("; ")}`;
     }
 
-    throw new Error(`Waiting for ${what}: ${error.message.split("\n")[0]}${pageErrors}`);
+    throw new Error(`Waiting for ${what}: ${error.message.split("\n")[0]}${pageErrors}`, {
+      cause: error,
+    });
   }
 }
 
@@ -497,6 +499,7 @@ async function listSamples(scenario, run, phase) {
 
       throw new Error(
         `${current.workload} ${phase} sample ${current.pair}${where}: ${error.message}; both lists' samples are in results.scenarios["${scenario}"].${phase}Failure`,
+        { cause: error },
       );
     }
 
@@ -684,6 +687,7 @@ async function open(scenario, run) {
         result.failures.push({ opening: index + 1, message: error.message, errors, ...diagnostic });
         throw new Error(
           `${scenario} opening ${index + 1} didn't reach the revealed and placed state; see results.scenarios["${scenario}"].failures`,
+          { cause: error },
         );
       }
 

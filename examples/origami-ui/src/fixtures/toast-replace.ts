@@ -1,7 +1,7 @@
+import type { ElementRef } from "@angular/core";
 import {
   Component,
   Directive,
-  ElementRef,
   Injector,
   PLATFORM_ID,
   Service,

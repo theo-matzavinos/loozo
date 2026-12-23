@@ -1,7 +1,7 @@
+import type { TemplateRef } from "@angular/core";
 import {
   Component,
   Directive,
-  TemplateRef,
   ViewContainerRef,
   afterNextRender,
   inject,

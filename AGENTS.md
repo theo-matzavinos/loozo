@@ -9,6 +9,20 @@ origami-ui and fold-ui publish `0.0.x` versions and Launch `0.x` versions since 
 - changes don't bump versions; Publish picks the bump. a break in a `0.0.x` package ships in its next `0.0.x`, a break in Launch on `0.x` in its next minor, and a break in the router or Launch from its 1.0.0 in its next major. mark every break with `!`. Publish refuses a bump below what the commit subjects since the last release need: from 1.0, `!` needs a major and `feat` a minor; on `0.x`, `!` needs a minor. a subject counts toward each package it touches, except one whose scope names another package: `fix(angular-launch)!:` doesn't count toward the router, even when it edits the router's docs or bench. scope a change to the package whose behavior it changes, or split it.
 - Launch pins the router exactly, so a pin move sets a floor on Launch's next release: while Launch is on `0.x`, a router minor or major makes it a minor; from Launch 1.0.0, a router minor makes it at least a minor, and a router major or a move of its `@tanstack/angular-query` peer range to a new major makes it a major. Publish enforces these floors.
 
+## checks
+
+fast enough to run after every edit; each exits non-zero on failure:
+
+- `vp check --fix <paths>`: format, lint and type check what you changed. `pnpm run check` covers the packages CI lints.
+- `pnpm run typecheck`: every package's project types, tests included.
+- one suite of what you changed: `pnpm --filter @loozo/angular-router run test:units`, `node --test --experimental-test-module-mocks packages/angular-launch/tests/<name>.test.mjs`, or origami's cases as "origami verification" says. generation cases live in `generation-cases.mjs`, and each `generation-<n>.test.mjs` runs a share of them. from the package's directory, run one with `node --import ../../tools/test-compiler/register.mjs --test --test-name-pattern "<name>" tests/generation-?.test.mjs`, and check that it ran: node passes when no name matches.
+
+before finishing, run the whole `test` script of every package you changed and of the packages that depend on it, or `pnpm test` when unsure.
+
+- after dependencies change, run `pnpm install`.
+- `vp run --dry-run --json --filter <package> build` shows why a cached build misses.
+- fix lint findings by hand or with one rule at a time (`vp lint --fix -A all -D <rule> <paths>`) and read the diff: a whole-repo `vp lint --fix` rewrites code whose behavior differs, such as the `typeof` guard on the router's build-time locale global.
+
 ## origami composition
 
 consumers use an origami directive either directly in their template or through `hostDirectives`. don't design, test or guard for a consumer directive whose selector co-matches a primitive's on the same element, or for the import-order provider precedence that would follow from it.

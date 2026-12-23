@@ -1,5 +1,5 @@
-import { DestroyRef, Directive, Service, computed, inject, signal } from "@angular/core";
-import type { Signal } from "@angular/core";
+import { Directive, Service, computed, inject, signal } from "@angular/core";
+import type { Signal, DestroyRef } from "@angular/core";
 import type { OrigamiCollectionItemOptions } from "./collection-item";
 import { documentOrder } from "./document-order";
 

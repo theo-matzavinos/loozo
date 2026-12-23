@@ -1,4 +1,5 @@
-import { DestroyRef, Injectable, inject } from "@angular/core";
+import type { DestroyRef } from "@angular/core";
+import { Injectable, inject } from "@angular/core";
 import { OrigamiAccordionState } from "@loozo/origami-ui/accordion";
 import type { OrigamiCollapsibleState } from "@loozo/origami-ui/collapsible";
 import { snapDisclosureConceal } from "../disclosure";

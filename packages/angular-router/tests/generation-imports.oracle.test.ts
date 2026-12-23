@@ -55,7 +55,7 @@
  * `src/.routes` and an output directory `generated` or `src/.generated`.
  *
  * Limits: which of the roles' imports generation actually emits, and its lazy page imports'
- * extensionless form, are judged by the real generation histories in `generation.test.mjs`, not
+ * extensionless form, are judged by the real generation histories in `generation-cases.mjs`, not
  * here; names with `$` params, route outlets and redirects, whose imports follow the same roles;
  * Windows paths, which the oracle meets only where the CI job runs it on Windows, so on Linux a
  * change to how `specifier` joins native separators is invisible; case-insensitive spellings.
@@ -392,7 +392,7 @@ oracleProperty({
     authority:
       'SPEC §11 "Generated product": generated TypeScript and emitted relative JavaScript specifiers must typecheck/build under the Angular application consumer environment, and authored .ts imports use emitted .js specifiers; SPEC §12 "Editable filesystem definitions" (records and parents); Launch SPEC "Generation and builders"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: every generated import resolves to its intended file, ./ and ../ are the relative prefixes, and a bare child name gets the leading ./ even when it starts with a dot.',
     limits:
-      "Which role imports generation emits, and its extensionless lazy page imports, are judged by the real generation histories in generation.test.mjs; $ params, outlets and redirects aren't drawn; Windows separators are met only where the oracle runs on Windows; case-insensitive spellings aren't drawn.",
+      "Which role imports generation emits, and its extensionless lazy page imports, are judged by the real generation histories in generation-cases.mjs; $ params, outlets and redirects aren't drawn; Windows separators are met only where the oracle runs on Windows; case-insensitive spellings aren't drawn.",
   },
   owns: ["src/generation/files.ts#specifier"],
   histories: {

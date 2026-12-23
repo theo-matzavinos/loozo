@@ -215,6 +215,7 @@ export async function readBudgets(file, options) {
     if (error.code === "ENOENT") {
       throw new Error(
         `No budgets file at ${file}. Budgets are added once they're agreed; pass --check <file> to use another file.`,
+        { cause: error },
       );
     }
 

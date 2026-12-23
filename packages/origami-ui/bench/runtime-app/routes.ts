@@ -1,4 +1,4 @@
-import { type Routes } from "@angular/router";
+import type { Routes } from "@angular/router";
 import { CheckboxList } from "./checkbox-list";
 import { MenuOpen } from "./menu";
 import { Mount } from "./mount";

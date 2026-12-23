@@ -1,8 +1,8 @@
+import type { ElementRef } from "@angular/core";
 import {
   Component,
   DOCUMENT,
   Directive,
-  ElementRef,
   Injector,
   afterNextRender,
   inject,
