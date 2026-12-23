@@ -1229,8 +1229,8 @@ function resultMutables(tree: UrlTree): Map<object, Kind> {
 }
 
 // A public map can still read the old dictionary after its owner installs a copy.
-// Add one key outside both key pools, even on an empty dictionary. Never read an
-// input's lazy map or overwrite an entry. Restore before the next observation.
+// Try a key outside both key pools first, even on an empty dictionary. Never
+// read an input's lazy map. Restore the dictionary before the next observation.
 function readsFrom(maps: readonly ParamMap[], dictionary: object): boolean {
   const key = "added";
   if (maps.length === 0 || Object.hasOwn(dictionary, key) || maps.some((map) => map.has(key))) {
@@ -1243,6 +1243,37 @@ function readsFrom(maps: readonly ParamMap[], dictionary: object): boolean {
     configurable: true,
   });
   if (!added) {
+    // A sealed dictionary can still have writable entries. Angular's get reads
+    // the first repeated value, so replace the field without editing the array.
+    for (const name of Object.getOwnPropertyNames(dictionary)) {
+      const field = Object.getOwnPropertyDescriptor(dictionary, name);
+      if (!field?.writable) {
+        continue;
+      }
+
+      const original: unknown = field.value;
+      let value: string | string[];
+      if (typeof original === "string") {
+        value = original + "!";
+      } else if (Array.isArray(original)) {
+        value = [`${original[0]}!`, ...original.slice(1)];
+      } else {
+        continue;
+      }
+
+      const before = maps.map((map) => map.get(name));
+      const changed = Reflect.defineProperty(dictionary, name, { value });
+      if (!changed) {
+        continue;
+      }
+
+      try {
+        return maps.some((map, index) => map.get(name) !== before[index]);
+      } finally {
+        Object.defineProperty(dictionary, name, field);
+      }
+    }
+
     return false;
   }
 
