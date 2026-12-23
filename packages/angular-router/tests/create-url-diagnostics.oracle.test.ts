@@ -32,9 +32,9 @@
 import fc from "fast-check";
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
 
+import type { caught } from "./create-url-oracle.js";
 import {
   at,
-  caught,
   type Decl,
   driver,
   historyDraw,

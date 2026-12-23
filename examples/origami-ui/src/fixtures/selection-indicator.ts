@@ -1,9 +1,9 @@
 import { isPlatformBrowser } from "@angular/common";
+import type { ElementRef } from "@angular/core";
 import {
   ApplicationRef,
   Component,
   Directive,
-  ElementRef,
   Injector,
   PLATFORM_ID,
   ViewEncapsulation,

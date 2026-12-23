@@ -658,8 +658,14 @@ function model(plan: Plan): Expected {
       // Codec effects above follow declaration order. A callback sees a map, so compare
       // its entries by key even when the path declares $b before $a.
       params.sort(([left], [right]) => {
-        if (left < right) return -1;
-        if (left > right) return 1;
+        if (left < right) {
+          return -1;
+        }
+
+        if (left > right) {
+          return 1;
+        }
+
         return 0;
       });
       cell ??= { ok: params };

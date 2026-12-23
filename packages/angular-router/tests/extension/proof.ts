@@ -2,9 +2,9 @@
 // built declarations. Every negative is one expression on its own @ts-expect-error line.
 import { defineRoute as router } from "@loozo/angular-router";
 import type { ContributionOf, RouteSchema, RuntimeExtension } from "@loozo/angular-router/_core";
+import type { witness } from "./index.js";
 import {
   defineRoute,
-  witness,
   timing,
   needsUser,
   needsMissing,

@@ -1,5 +1,5 @@
-import { DestroyRef, Service, computed, linkedSignal, signal, untracked } from "@angular/core";
-import type { Signal, WritableSignal } from "@angular/core";
+import { Service, computed, linkedSignal, signal, untracked } from "@angular/core";
+import type { Signal, WritableSignal, DestroyRef } from "@angular/core";
 import type { OrigamiAvatarStatus } from "./avatar-status";
 
 /** What the browser reported for an Image's current source, or null while nothing is observed. */

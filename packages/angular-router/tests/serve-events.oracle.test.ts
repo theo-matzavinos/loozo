@@ -247,7 +247,7 @@ function model(plan: Plan): Expected {
   }
 
   // Whether a pass runs or is owed when an event arrives, and again after `lstat`.
-  let busyOnArrival = plan.before === "running";
+  const busyOnArrival = plan.before === "running";
   let busyAfterInspection = busyOnArrival;
 
   if (plan.race !== "none") {

@@ -22,7 +22,7 @@ app.use((request, response, next) => {
         return;
       }
 
-      writeResponseToNodeResponse(result, response);
+      void writeResponseToNodeResponse(result, response);
     })
     .catch(next);
 });

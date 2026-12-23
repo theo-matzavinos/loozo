@@ -67,6 +67,8 @@ function formatOptions({ units, hourCycle }: LayoutRequest): Intl.DateTimeFormat
       case "second":
         options[unit] = "2-digit";
         break;
+      case "dayPeriod":
+        break;
     }
   }
 

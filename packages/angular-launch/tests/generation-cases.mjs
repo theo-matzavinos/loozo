@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { shardedTest } from "../../../tools/test-compiler/shard.mjs";
 import ts from "typescript";
 import {
   mkdir,
@@ -15,6 +15,7 @@ import {
 import { resolve, dirname, join, relative, sep } from "node:path";
 import { createBuilderSession, runGeneration } from "../dist/generation/run.js";
 
+const test = shardedTest(import.meta.url);
 // The builders call generation internally; this is the cold run they make.
 const generate = (workspace, generationOptions, stopped = () => false) =>
   runGeneration(workspace, generationOptions, stopped, "generation test");

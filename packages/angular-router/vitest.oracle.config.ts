@@ -1,8 +1,7 @@
 import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite-plus";
 
-// A plain object, not vite-plus's defineConfig: that one adds Vite+'s own Vitest setup, which
-// fails to start under the router's Vitest 4.1.
-export default {
+export default defineConfig({
   resolve: {
     alias: {
       "@loozo/angular-router/_core": fileURLToPath(
@@ -11,4 +10,4 @@ export default {
     },
   },
   test: { include: ["tests/**/*.oracle.test.ts"] },
-};
+});

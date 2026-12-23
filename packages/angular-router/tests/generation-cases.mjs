@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { shardedTest } from "../../../tools/test-compiler/shard.mjs";
+import { withStockCompiler } from "../../../tools/test-compiler/stock.mjs";
 import fsp, {
   lstat,
   mkdir,
@@ -32,6 +33,7 @@ import { selections } from "../node/src/generation/validate.js";
 import { emit } from "../node/src/generation/emit.js";
 import { emitPackage, extensionSource, installExtension } from "./extension/emit.mjs";
 
+const test = shardedTest(import.meta.url);
 const run = promisify(execFile);
 const scratch = resolve(import.meta.dirname, "../../../.scratch/router-generation");
 let sequence = 0;
@@ -144,7 +146,9 @@ test("package export swaps reject unchanged imports with both declaration target
   await writeFile(manifest, swapped);
 
   const warm = diagnostics(state, [consumer], options);
-  const cold = ts.getPreEmitDiagnostics(ts.createProgram([consumer], options));
+  const cold = await withStockCompiler(() =>
+    ts.getPreEmitDiagnostics(ts.createProgram([consumer], options)),
+  );
 
   assert.deepEqual(
     warm.map((error) => error.code),
@@ -990,8 +994,8 @@ test("a warm session pass matches a cold pass after each kind of change", async 
       await change(project);
 
       const warm = await reuseOutcome(project.root, pass);
-      const cold = await reuseOutcome(project.root, () =>
-        generate(project.root, options, () => false),
+      const cold = await withStockCompiler(() =>
+        reuseOutcome(project.root, () => generate(project.root, options, () => false)),
       );
 
       if (fails) {

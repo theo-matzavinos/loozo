@@ -16,7 +16,10 @@ import {
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
-import { OrigamiPresenceState, ɵOrigamiPresencePresentation } from "@loozo/origami-ui/presence";
+import type {
+  OrigamiPresenceState,
+  ɵOrigamiPresencePresentation,
+} from "@loozo/origami-ui/presence";
 import {
   injectDeferred,
   ɵOrigamiLayer,

@@ -249,14 +249,14 @@ class Images {
       // zero naturalWidth) without a console message.
       await route
         .fulfill({ status: 200, contentType: "image/svg+xml", body: "not an image", headers })
-        .catch((error: Error) => this.#settle(request, `failed: ${error.message}`));
+        .catch((error: unknown) => this.#settle(request, `failed: ${String(error)}`));
 
       return;
     }
 
     await route
       .fulfill({ status: 200, contentType: "image/svg+xml", body: svg[response.answer], headers })
-      .catch((error: Error) => this.#settle(request, `failed: ${error.message}`));
+      .catch((error: unknown) => this.#settle(request, `failed: ${String(error)}`));
   }
 }
 

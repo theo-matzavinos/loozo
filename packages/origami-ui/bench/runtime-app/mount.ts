@@ -10,7 +10,7 @@ import { ActivatedRoute } from "@angular/router";
 import { markMountStart } from "./bench-probe";
 import { CheckboxList } from "./checkbox-list";
 import { PlainList } from "./plain-list";
-import { type ReadinessMode } from "./readiness";
+import type { ReadinessMode } from "./readiness";
 
 // The mount routes: a server-rendered shell without the list. #bench-mount renders it once, timed;
 // window.__benchCycle mounts and destroys it for the heap phase.
