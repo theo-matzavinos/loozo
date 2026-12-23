@@ -1228,9 +1228,40 @@ function resultMutables(tree: UrlTree): Map<object, Kind> {
   return found;
 }
 
+// A public map can still read the old dictionary after its owner installs a copy.
+// Add one key outside both key pools, even on an empty dictionary. Never read an
+// input's lazy map or overwrite an entry. Restore before the next observation.
+function readsFrom(maps: readonly ParamMap[], dictionary: object): boolean {
+  const key = "added";
+  if (maps.length === 0 || Object.hasOwn(dictionary, key) || maps.some((map) => map.has(key))) {
+    return false;
+  }
+
+  const added = Reflect.defineProperty(dictionary, key, {
+    value: "yes",
+    enumerable: true,
+    configurable: true,
+  });
+  if (!added) {
+    return false;
+  }
+
+  let visible;
+  try {
+    visible = maps.some((map) => map.has(key));
+  } finally {
+    Reflect.deleteProperty(dictionary, key);
+  }
+  if (Object.hasOwn(dictionary, key)) {
+    throw new Error("could not restore the parameter dictionary");
+  }
+  return visible;
+}
+
 function sharedKinds(
   result: UrlTree,
   others: readonly UrlTree[],
+  maps: readonly ParamMap[],
   partsOf: typeof mutables,
 ): Kind[][] {
   const owned = resultMutables(result);
@@ -1238,10 +1269,12 @@ function sharedKinds(
   return others.map((other) => {
     const kinds = new Set<Kind>();
 
-    for (const object of partsOf(other).keys()) {
-      const kind = owned.get(object);
+    for (const [object, kind] of partsOf(other)) {
+      const shared = owned.get(object);
 
-      if (kind !== undefined) {
+      if (shared !== undefined) {
+        kinds.add(shared);
+      } else if ((kind === "matrix" || kind === "query") && readsFrom(maps, object)) {
         kinds.add(kind);
       }
     }
@@ -1367,7 +1400,7 @@ function publicValues(text: string, map: ParamMap, keys: string[]) {
   return { text: data(text), keys: [...map.keys].sort().map(data), values };
 }
 
-function publicReads(tree: UrlTree, inputs: ReadonlySet<object>) {
+function publicReads(tree: UrlTree, inputs: ReadonlySet<object>, maps: ParamMap[]) {
   const actual = [];
   const reference = [];
 
@@ -1377,7 +1410,9 @@ function publicReads(tree: UrlTree, inputs: ReadonlySet<object>) {
         const keys = [...Object.keys(segment.parameters), "absent"];
         const copy = new UrlSegment(segment.path, { ...segment.parameters });
         reference.push(publicValues(copy.toString(), copy.parameterMap, keys));
-        actual.push(publicValues(segment.toString(), segment.parameterMap, keys));
+        const map = segment.parameterMap;
+        actual.push(publicValues(segment.toString(), map, keys));
+        maps.push(map);
       }
     }
   }
@@ -1390,6 +1425,7 @@ function publicReads(tree: UrlTree, inputs: ReadonlySet<object>) {
       const keys = Object.keys(tree.queryParams).sort();
       reference.push(publicValues("queryParamMap", convertToParamMap(tree.queryParams), keys));
       actual.push(publicValues("queryParamMap", map, keys));
+      maps.push(map);
     }
   }
 
@@ -1459,14 +1495,16 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       readBack = { failed: url.unreadable };
     }
 
-    const reads = attempt(() => publicReads(result, inputs));
+    // Keep the live maps local to this call. Only snapshots and sharing kinds enter the trace.
+    const maps: ParamMap[] = [];
+    const reads = attempt(() => publicReads(result, inputs, maps));
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
-    const shared = attempt(() => sharedKinds(result, trees, mutables));
+    const afterCall = trees.map((tree, index) => unchanged(before[index], tree));
+    const shared = attempt(() => sharedKinds(result, trees, maps, mutables));
     const sharedWithEarlier = attempt(() =>
-      [...new Set(sharedKinds(result, earlier, resultMutables).flat())].sort(),
+      [...new Set(sharedKinds(result, earlier, maps, resultMutables).flat())].sort(),
     );
     const parents = attempt(() => parentsHold(result));
-    const afterCall = trees.map((tree, index) => unchanged(before[index], tree));
 
     attempt(() => edit(result));
     earlier.push(result);
