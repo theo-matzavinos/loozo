@@ -40,7 +40,7 @@
 import "@angular/compiler";
 import fc from "fast-check";
 import { DefaultUrlSerializer, PRIMARY_OUTLET, type UrlSegmentGroup } from "@angular/router";
-import { type Observation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import {
   arrayParam,
   booleanParam,

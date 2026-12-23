@@ -7,7 +7,7 @@ import {
 } from "@loozo/angular-router/_core";
 import { defineRoute } from "../route.js";
 import { builder, type ErrorDefinitions, type ProcedureKind, type Schema } from "./definitions.js";
-import { declaredFailures, type DeclaredFailure } from "./errors.js";
+import type { declaredFailures, DeclaredFailure } from "./errors.js";
 import type { Stage } from "./stages.js";
 
 /**

@@ -57,7 +57,7 @@
  * but for the racing seed `generation-writes.oracle.test.ts` judges; the exact result of an
  * accepted write and its rerun, which `generation-writes.oracle.test.ts` judges; real discovery,
  * the explicit mode's authored definitions, two real applications and the serve builder's
- * own-write skip, which `generation.test.mjs` and Launch's generation tests judge; hard links,
+ * own-write skip, which `generation-cases.mjs` and Launch's generation tests judge; hard links,
  * which are unsupported (§11).
  */
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
@@ -342,7 +342,7 @@ oracleProperty({
     authority:
       'SPEC §10 ("Dependency package-manager links remain valid"); SPEC §11 "Ownership and filesystem effects" (exact markers and locations, the retired forms, Launch mode, "Never overwrite an unmarked expected-path collision", "Reject unsafe/symlink output paths", "A failed preflight must leave all previous output bytes unchanged") and "Angular build/serve entry points and CI" ("check is read-only", "changed, then missing, then stale", "Diagnostic wording … not prescribed"); SPEC §12; Launch SPEC "Generation and builders"; ADR 0007.',
     limits:
-      "Which path a refusal names when several qualify; diagnostic wording; whether a check with both reports definitions or outputs first; special files (FIFOs, sockets, devices) and a regular file at the scan or output directory itself, which the grammar doesn't draw; native Windows and real permissions, whose lstat errors are simulated; an entry another process changes between the plan and the write (a racing seed is generation-writes.oracle.test.ts's); the exact result of an accepted write and its rerun (generation-writes.oracle.test.ts); real discovery, explicit-mode definitions, two real applications and serve's own-write skip (generation.test.mjs, Launch's generation tests); hard links, which are unsupported.",
+      "Which path a refusal names when several qualify; diagnostic wording; whether a check with both reports definitions or outputs first; special files (FIFOs, sockets, devices) and a regular file at the scan or output directory itself, which the grammar doesn't draw; native Windows and real permissions, whose lstat errors are simulated; an entry another process changes between the plan and the write (a racing seed is generation-writes.oracle.test.ts's); the exact result of an accepted write and its rerun (generation-writes.oracle.test.ts); real discovery, explicit-mode definitions, two real applications and serve's own-write skip (generation-cases.mjs, Launch's generation tests); hard links, which are unsupported.",
   },
   owns: [
     "src/generation/files.ts#planOutputs",

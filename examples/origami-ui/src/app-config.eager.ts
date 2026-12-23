@@ -1,4 +1,4 @@
-import { type ApplicationConfig } from "@angular/core";
+import type { ApplicationConfig } from "@angular/core";
 import {
   provideClientHydration,
   withEventReplay,

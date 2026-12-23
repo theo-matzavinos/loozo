@@ -20,9 +20,9 @@ function weekdayAttribute(value: string | null): Weekday | null {
       return 6;
     case "7":
       return 7;
+    default:
+      return null;
   }
-
-  return null;
 }
 
 /**

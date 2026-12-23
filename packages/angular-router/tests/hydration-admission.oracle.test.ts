@@ -1020,6 +1020,8 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       case "fragment change":
         location.value = `${fragmentFree(location.value)}#moved`;
         return;
+      default:
+        break;
     }
 
     // A skip never starts. An ordinary outcome either finishes the pending request or

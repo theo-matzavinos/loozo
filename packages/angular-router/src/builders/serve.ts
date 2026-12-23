@@ -166,7 +166,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
             succeeded = true;
             compareTable(words);
           },
-          (error) => {
+          (error: unknown) => {
             succeeded = false;
             context.logger.error(message(error));
           },
@@ -396,7 +396,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
           ready.resolve(true);
         });
         watcher.on("all", (event, path) => {
-          void changed(event, path).catch((error) => context.logger.error(String(error)));
+          void changed(event, path).catch((error: unknown) => context.logger.error(String(error)));
         });
 
         // On Windows, chokidar can drop a directory rename from `all` when a slow rescan of its
@@ -493,7 +493,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
           complete: () => {
             void stop().then(
               () => subscriber.complete(),
-              (error) => subscriber.error(error),
+              (error: unknown) => subscriber.error(error),
             );
           },
         });
@@ -501,7 +501,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         releases.push(async () => forwarding.unsubscribe());
       }
 
-      void start().catch((error) => {
+      void start().catch((error: unknown) => {
         void stop().then(
           () => subscriber.error(error),
           () => subscriber.error(error),
@@ -509,7 +509,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
       });
 
       return () => {
-        void stop().catch((error) => context.logger.error(String(error)));
+        void stop().catch((error: unknown) => context.logger.error(String(error)));
       };
     }),
 );

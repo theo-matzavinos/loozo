@@ -15,6 +15,9 @@
     "README.md"
   ],
   "type": "module",
+  "sideEffects": [
+    "./dist/source-text.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -62,7 +65,7 @@
     "build": "rm -rf dist && node scripts/builder-schemas.mjs && tsc -p tsconfig.json && node ../../scripts/finish-package.mjs . && cp tanstack-query/README.md dist/tanstack-query/README.md && cp -r schemas dist/schemas && sed 's#\"\\./dist/#\"./#' builders.json > dist/builders.json && cp src/schematics/collection.json dist/schematics/ && cp src/schematics/ng-add/schema.json dist/schematics/ng-add/",
     "prepublishOnly": "echo \"Publish from dist/: pnpm build, then pnpm --dir dist publish\" >&2 && exit 1",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test --experimental-test-module-mocks tests/*.test.mjs",
+    "test": "node ../../tools/test-compiler/entries.mjs && node --import ../../tools/test-compiler/register.mjs --test --experimental-test-module-mocks tests/*.test.mjs",
     "test:localize": "sh ../origami-ui/tests/acceptance/gate-lock.sh node tests/localize.mjs",
     "test:remembered": "sh ../origami-ui/tests/acceptance/gate-lock.sh node tests/remembered.mjs"
   },
@@ -90,7 +93,7 @@
     "@types/ws": "8.18.1",
     "happy-dom": "20.13.2",
     "playwright": "1.63.0",
-    "vitest": "4.1.10"
+    "vitest": "5.1.0"
   },
   "peerDependencies": {
     "@angular/build": "~22.3.0",

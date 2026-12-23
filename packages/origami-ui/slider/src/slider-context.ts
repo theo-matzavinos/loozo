@@ -164,6 +164,9 @@ function keyTarget(
       return gridValue(grid, 0);
     case "last":
       return lastValue(grid);
+    case "pageUp":
+    case "pageDown":
+      break;
   }
 
   if (action === "pageUp") {

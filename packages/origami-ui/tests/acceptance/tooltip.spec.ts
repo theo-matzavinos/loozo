@@ -2879,7 +2879,7 @@ test("N13: destroying the current Tooltip starts the warm window and writes noth
   await page.mouse.move(point.x, point.y);
   await expect(groupIntent(page, "b")).toHaveText("true");
 
-  let entries = await groupJournal(page, mark);
+  const entries = await groupJournal(page, mark);
 
   expectOpenedAtOnce(entries, "b");
   // Nothing was written to the destroyed A. The consumer's enter listener may run after the Trigger's.

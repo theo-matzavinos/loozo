@@ -40,10 +40,10 @@
  * judge.
  */
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
+import type { caught } from "./create-url-oracle.js";
 import {
   applicationSites,
   at,
-  caught,
   checkedBeforeStringify,
   driver,
   fragmentKinds,

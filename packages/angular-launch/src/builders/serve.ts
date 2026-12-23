@@ -266,7 +266,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
             lastRefusal = undefined;
             compareTable(words);
           },
-          (error) => {
+          (error: unknown) => {
             succeeded = false;
 
             if (error instanceof GenerationLockedError) {
@@ -453,7 +453,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
           ready.resolve(true);
         });
         watcher.on("all", (event, path) => {
-          void changed(event, path).catch((error) => context.logger.error(String(error)));
+          void changed(event, path).catch((error: unknown) => context.logger.error(String(error)));
         });
 
         // On Windows, chokidar can drop a directory rename from `all` when a slow rescan of its
@@ -581,7 +581,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
           // Ending the iteration releases the dev server's generator if it's waiting at a yield.
           // It isn't awaited: a pending step settles only once the teardowns above closed the
           // dev server.
-          void serving.return?.().catch((error) => context.logger.error(String(error)));
+          void serving.return?.().catch((error: unknown) => context.logger.error(String(error)));
 
           return Promise.all(closing);
         });
@@ -610,7 +610,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         subscriber.complete();
       }
 
-      void start().catch((error) => {
+      void start().catch((error: unknown) => {
         void stop().then(
           () => subscriber.error(error),
           () => subscriber.error(error),
@@ -618,7 +618,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
       });
 
       return () => {
-        void stop().catch((error) => context.logger.error(String(error)));
+        void stop().catch((error: unknown) => context.logger.error(String(error)));
       };
     }),
 );
