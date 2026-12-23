@@ -1445,6 +1445,8 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
 
   const inputs = new Set(before.flatMap((each) => each.objects));
   const earlier: UrlTree[] = [];
+  // Keep live maps local to this history. Only snapshots and sharing kinds enter the trace.
+  const earlierMaps: ParamMap[] = [];
 
   // B's URL as Angular's default serializer writes it, taken before any call can touch B.
   observe("base", { url: before[0].url } satisfies BaseObservation);
@@ -1495,19 +1497,30 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       readBack = { failed: url.unreadable };
     }
 
-    // Keep the live maps local to this call. Only snapshots and sharing kinds enter the trace.
     const maps: ParamMap[] = [];
     const reads = attempt(() => publicReads(result, inputs, maps));
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
     const afterCall = trees.map((tree, index) => unchanged(before[index], tree));
     const shared = attempt(() => sharedKinds(result, trees, maps, mutables));
-    const sharedWithEarlier = attempt(() =>
-      [...new Set(sharedKinds(result, earlier, maps, resultMutables).flat())].sort(),
-    );
+    const sharedWithEarlier = attempt(() => {
+      const kinds = new Set(sharedKinds(result, earlier, maps, resultMutables).flat());
+
+      // An earlier map can still read a dictionary now exposed by this result.
+      if (earlierMaps.length > 0) {
+        for (const [object, kind] of mutables(result)) {
+          if ((kind === "matrix" || kind === "query") && readsFrom(earlierMaps, object)) {
+            kinds.add(kind);
+          }
+        }
+      }
+
+      return [...kinds].sort();
+    });
     const parents = attempt(() => parentsHold(result));
 
     attempt(() => edit(result));
     earlier.push(result);
+    earlierMaps.push(...maps);
 
     observe(`call ${call}`, {
       outcome: { returned: { isTree, segments: reads, flat, url } },
