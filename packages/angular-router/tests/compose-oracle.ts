@@ -1243,11 +1243,13 @@ function readsFrom(maps: readonly ParamMap[], dictionary: object): boolean {
     configurable: true,
   });
   if (!added) {
-    // A sealed dictionary can still have writable entries. Angular's get reads
-    // the first repeated value, so replace the field without editing the array.
+    // Even when insertion fails, writable or configurable data fields can change.
+    // Replace the value in place. A deleted key couldn't be added back here.
+    // Angular's get reads the first repeated value, so leave the array intact.
     for (const name of Object.getOwnPropertyNames(dictionary)) {
       const field = Object.getOwnPropertyDescriptor(dictionary, name);
-      if (!field?.writable) {
+      const replaceable = field && "value" in field && (field.writable || field.configurable);
+      if (!replaceable) {
         continue;
       }
 
