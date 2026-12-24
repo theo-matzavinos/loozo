@@ -30,7 +30,7 @@ import {
 } from "./compose-oracle-histories.js";
 import { restoreAngularDevMode } from "./native-oracle.js";
 
-// Angular reads this global when warning about two outlet lists at the root.
+// Angular reads this global when warning about multiple outlet lists at the root.
 restoreAngularDevMode();
 
 const law = "independence";

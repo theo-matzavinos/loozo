@@ -32,10 +32,10 @@ import {
 } from "./compose-oracle.js";
 
 export const authority =
-  'SPEC §6 "Composition with the current URL"; _generated/src/compose.ts#compose ("Pure: the result shares no group, segment or parameter map with either input"). Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three composition laws, with the existing examples kept as fixed inputs and each assertion retired only once a wrong result it rejects fails an oracle; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an existing named outlet is replaced in its place among its siblings at its anchor, only a new outlet is appended after them, and every surviving sibling keeps its relative order. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-20: preserve the contents and keep the exact spelling of readable no-op URLs. Omit a redundant empty level that would lose content on read-back. On the same date he chose the outermost parent with outlets at the anchor for a brand-new name. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-21: combine two occupied lists at position zero with distinct names into one list, inner siblings first, so Angular can write the path.';
+  'SPEC §6 "Composition with the current URL"; _generated/src/compose.ts#compose ("Pure: the result shares no group, segment or parameter map with either input"). Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three composition laws, with the existing examples kept as fixed inputs and each assertion retired only once a wrong result it rejects fails an oracle; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: an existing named outlet is replaced in its place among its siblings at its anchor, only a new outlet is appended after them, and every surviving sibling keeps its relative order. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-20: preserve the contents and keep the exact spelling of readable no-op URLs. Omit a redundant empty level that would lose content on read-back. On the same date he chose the outermost parent with outlets at the anchor for a brand-new name. Decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-21: combine two occupied lists at position zero with distinct names into one list, inner siblings first, so Angular can write the path. On 2026-12-24 he extended this to any number of occupied root lists. If any name repeats in the result, preserve all lists separately.';
 
 export const limits =
-  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. When B reads back, an identical on-path reopen or a close that removes nothing must serialize exactly as B. Other results may write query keys and matrix params in any order, even when a primary target equals B. Both inputs keep their own order. A branch target is one named outlet at the end of its anchor with no query or fragment. Matrix params and nested groups in that outlet exercise the helper directly. A pathless primary child may have up to three named outlets at the same position as its parent's outlets. At zero, distinct names share one list, inner siblings first. If two root lists still share a name, both lists must survive even though Angular cannot write the path. Direct edits of a name held by both parents aren't drawn. Named subtrees may have one inner named child beside a primary child, under an optional pathless parent with or without a namesake, with up to two matrix entries per segment group. Generated catchall anchors, custom serializers, two outlets opened at once and zero-segment named groups aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
+  "Outlet names like array indices aren't drawn: Angular's child map is a plain object that lists them first in numeric order. When B reads back, an identical on-path reopen or a close that removes nothing must serialize exactly as B. Other results may write query keys and matrix params in any order, even when a primary target equals B. Both inputs keep their own order. A branch target is one named outlet at the end of its anchor with no query or fragment. Matrix params and nested groups in that outlet exercise the helper directly. The grammar draws up to four outlets under a pathless primary child. At position zero these outlets can span up to four successive pathless children, for at most five occupied lists including the outermost. Distinct names share one list, innermost first. If any root name repeats, every list must survive even though Angular cannot write the path. Direct edits of a name held by multiple parents aren't drawn. Named subtrees may have one inner named child beside a primary child, under an optional pathless parent with or without a namesake, with up to two matrix entries per segment group. Generated catchall anchors, custom serializers, two outlets opened at once and zero-segment named groups aren't drawn. The typed target, retained keys and Angular's navigation, history and activation are other oracles' and the outlets suite's.";
 
 // ---------------------------------------------------------------- reach
 
@@ -183,7 +183,18 @@ const rootListActions = [
 const primaryChange = "change the primary path beside repeated root names";
 const offPathOpen = "open off path beside repeated root names";
 const rootPathChanges = [primaryChange, offPathOpen] as const;
-export const rootActions = [...rootListActions, ...rootPathChanges] as const;
+const deepRootActions = [
+  "close an absent name beside three root lists",
+  "join four or more distinct root lists",
+  "replace a middle root sibling",
+  "append outside three root lists",
+  "empty the middle root list",
+  "keep three root lists on a primary change",
+  "keep three root lists on an off-path open",
+  "keep nonadjacent root namesakes after a close",
+  "keep inner root namesakes beside a new outer sibling",
+] as const;
+export const rootActions = [...rootListActions, ...rootPathChanges, ...deepRootActions] as const;
 
 export const repeatActions = [
   "repeat after an edit attempt with matrix params and repeated query values",
@@ -342,11 +353,83 @@ function renamed(before: readonly Seg[], after: readonly Seg[]): boolean {
   return changed;
 }
 
+// Deeper inputs count occupied parents, even if the outermost list is empty.
+function deepRootChanges(plan: Plan, states: State[]) {
+  const { base, action } = plan;
+  const before = base.named.filter((child) => child.position === 0);
+  const levels = [...new Set(before.map((child) => child.wrapped ?? 0))];
+  const after = composed(plan).named.filter((child) => child.position === 0);
+  const remaining = new Set(after.map((child) => child.wrapped ?? 0));
+  const names = new Set(after.map((child) => child.outlet));
+
+  if (names.size < after.length) {
+    if (action.kind === "close" && action.pattern.length === 0 && before.length > after.length) {
+      const separated = after.some((child) =>
+        after.some(
+          (peer) =>
+            peer.outlet === child.outlet &&
+            remaining.size >= 3 &&
+            (peer.wrapped ?? 0) > (child.wrapped ?? 0) + 1,
+        ),
+      );
+      if (separated) {
+        states.push("keep nonadjacent root namesakes after a close");
+      }
+    }
+    if (action.kind === "branch" && !action.anchor.length && after.length > before.length) {
+      const inner = after.filter((child) => child.wrapped);
+      if (
+        inner.some((child) => inner.some((peer) => peer !== child && peer.outlet === child.outlet))
+      ) {
+        states.push("keep inner root namesakes beside a new outer sibling");
+      }
+    }
+    return;
+  }
+
+  if (remaining.size >= 4) {
+    states.push("join four or more distinct root lists");
+  }
+  if (levels.length !== 3) {
+    return;
+  }
+  if (action.kind === "primary") {
+    if (!samePaths(base.primary, action.target.primary)) {
+      states.push("keep three root lists on a primary change");
+    }
+  } else if (action.kind === "close" && action.pattern.length === 0) {
+    if (!remaining.has(levels[1])) {
+      states.push("empty the middle root list");
+    } else if (isNoOp(plan)) {
+      states.push("close an absent name beside three root lists");
+    }
+  } else if (action.kind === "branch") {
+    if (!isOnPath(base, action.anchor)) {
+      states.push("keep three root lists on an off-path open");
+    } else if (!action.anchor.length) {
+      const middle = before.filter((child) => child.wrapped === levels[1]);
+      if (after.length > before.length) {
+        states.push("append outside three root lists");
+      } else if (
+        middle.length > 1 &&
+        middle.some((child) => child.outlet === action.outlet) &&
+        !isNoOp(plan)
+      ) {
+        states.push("replace a middle root sibling");
+      }
+    }
+  }
+}
+
 // Both lists must actually be present after resolving names and positions.
 function rootChanges(plan: Plan, states: State[]) {
   const { base, action } = plan;
   const inner = base.named.filter((child) => child.position === 0 && child.wrapped);
   const outer = base.named.filter((child) => child.position === 0 && !child.wrapped);
+  if (inner.some((child) => (child.wrapped ?? 0) > 1)) {
+    deepRootChanges(plan, states);
+    return;
+  }
   if (!inner.length || !outer.length) {
     return;
   }
@@ -1626,7 +1709,72 @@ function besideNamesakes(
 
 // Exercise both lists in a single result, including earlier siblings on
 // either side of the join. Keep the generated payloads and primary path.
-function withRootLists(base: History, name: (typeof rootActions)[number]): History {
+function withDeepRoots(base: History, name: (typeof deepRootActions)[number]): History {
+  const [outer, middle, inner] = trio(base);
+  const peer = nextOutlet(outer, 3);
+  const fresh = nextOutlet(outer, 4);
+  const shown = base.action.subtree;
+  const other = second(base);
+  const named = [{ at: 0, outlet: outer, subtree: other }];
+  const wrappedPeers = [{ nextList: true, outlet: inner, subtree: changed(other) }];
+  const path = pathOf(base, 1);
+  const tail = [otherWord(path[0])];
+  let action: ActionSpec;
+  switch (name) {
+    case "join four or more distinct root lists":
+      wrappedPeers.push({ nextList: true, outlet: peer, subtree: shown });
+      if (base.action.escaped) {
+        wrappedPeers.push({ nextList: true, outlet: nextOutlet(outer, 5), subtree: other });
+      }
+      action = close(base, 0, [], fresh);
+      break;
+    case "replace a middle root sibling":
+      wrappedPeers.unshift({ nextList: false, outlet: peer, subtree: other });
+      action = branch(base, 0, middle, changed(shown));
+      break;
+    case "append outside three root lists":
+      named.push({ at: 0, outlet: peer, subtree: shown });
+      action = branch(base, 0, fresh, other);
+      break;
+    case "empty the middle root list":
+      action = close(base, 0, [], middle);
+      break;
+    case "keep three root lists on a primary change":
+      action = primary(base, 0, tail);
+      break;
+    case "keep three root lists on an off-path open":
+      action = { ...branch(base, 0, fresh, shown), tail };
+      break;
+    case "keep nonadjacent root namesakes after a close":
+      named.push({ at: 0, outlet: peer, subtree: shown });
+      wrappedPeers.push({ nextList: false, outlet: outer, subtree: changed(other) });
+      action = close(base, 0, [], peer);
+      break;
+    case "keep inner root namesakes beside a new outer sibling":
+      wrappedPeers.push({ nextList: false, outlet: middle, subtree: changed(shown) });
+      action = branch(base, 0, fresh, other);
+      break;
+    case "close an absent name beside three root lists":
+      wrappedPeers.push({ nextList: false, outlet: peer, subtree: shown });
+      action = close(base, 0, [], fresh);
+      break;
+  }
+
+  return {
+    ...base,
+    primary: path,
+    named,
+    wrapped: { at: rootParent, outlet: middle, subtree: shown },
+    wrappedPeers,
+    action,
+    calls: 2,
+  };
+}
+
+function withRootLists(
+  base: History,
+  name: (typeof rootListActions)[number] | (typeof rootPathChanges)[number],
+): History {
   const [outer, inner, fresh] = trio(base);
   const shown = base.action.subtree;
   const peer = second(base);
@@ -2544,6 +2692,11 @@ const constructions: readonly {
       calls: 2,
     }),
   },
+  ...deepRootActions.map((name) => ({
+    name,
+    enters: [name],
+    build: (base: History) => withDeepRoots(base, name),
+  })),
 ];
 
 // Builders choose their own pathless parents. An incidental one could add the outlet
@@ -3241,6 +3394,20 @@ export const fixed: readonly { name: string; history: History }[] = [
       wrapped: { at: 0, outlet: "detail", subtree: leaf(["c"]) },
       wrappedPeers: [{ outlet: "aside", subtree: leaf(["c"]) }],
       action: { kind: "branch", keep: 1, outlet: "aside", subtree: leaf(["x"]) },
+    }),
+  },
+  {
+    name: "close absent chat on /(/(/(b//notes:n//aside:c)//detail:d)//feed:f)",
+    history: history({
+      primary: ["b"],
+      named: [{ at: 0, outlet: "feed", subtree: leaf(["f"]) }],
+      wrapped: { at: rootParent, outlet: "detail", subtree: leaf(["d"]) },
+      wrappedPeers: [
+        { nextList: true, outlet: "notes", subtree: leaf(["n"]) },
+        { outlet: "aside", subtree: leaf(["c"]) },
+      ],
+      calls: 2,
+      action: { kind: "close" },
     }),
   },
   {

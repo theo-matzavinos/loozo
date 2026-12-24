@@ -38,8 +38,8 @@
  * level in the result. Append a new name to the outermost list at its position and keep
  * occupied parents separate (Theophilos Matzavinos, 20 December 2026). At position zero
  * Angular would write / and lose the path. Return one list, inner siblings first, when
- * both lists have distinct names. Keep both lists if they share a name (Theophilos
- * Matzavinos, 21 December 2026).
+ * the remaining names are distinct across all lists. Keep every list separate if any name
+ * repeats (Theophilos Matzavinos, 21 and 24 December 2026).
  * Independence: neither input changes, even in which parts a caller can still edit.
  * The result shares no tree, group, child map,
  * segment list, segment, matrix map, query map or repeated query array with either input or with
@@ -68,10 +68,10 @@
  * objects it shares with the inputs and earlier result, and the inputs' state after the call
  * and any edit. The check of each law compares those observations with the model, or, for read-back,
  * with each other. Whether the row gives B's own URL comes from the plan alone, never from what
- * `compose` returned. Only a name repeated across two expected root lists puts the path beyond
+ * `compose` returned. Only a name repeated across expected root lists puts the path beyond
  * Angular’s default serializer. The full result and independence checks still apply.
  *
- * Limits: a direct edit of a name held by two parents at one position is not drawn. An outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
+ * Limits: a direct edit of a name held by multiple parents at one position is not drawn. An outlet named like an array index (`"1"`) is not drawn; Angular's child map is a
  * plain object, which lists such names first in numeric order whatever order the URL gives. The
  * result may write query keys and matrix params in any order except on an identical on-path
  * reopen or a close that removes nothing with a readable base. Even a primary target equal to B
@@ -137,8 +137,9 @@ export const words = [
   "e",
   "x",
   "n",
+  "f",
 ] as const;
-export const outlets = ["chat", "detail", "aside", "extra", "notes"] as const;
+export const outlets = ["chat", "detail", "aside", "extra", "notes", "feed"] as const;
 export const innerOutlets = ["x", "side", "detail"] as const;
 export const matrixKeys = ["view", "tab"] as const;
 export const matrixValues = ["grid", "specs", "list", ""] as const;
@@ -203,7 +204,10 @@ export interface History {
   readonly named: readonly NamedSpec[];
   /** A separate parent reached through a pathless primary child. */
   readonly wrapped?: NamedSpec;
-  readonly wrappedPeers?: readonly Pick<NamedSpec, "outlet" | "subtree">[];
+  /** At the root a peer can begin the next list down the pathless primary chain. */
+  readonly wrappedPeers?: readonly (Pick<NamedSpec, "outlet" | "subtree"> & {
+    readonly nextList?: boolean;
+  })[];
   readonly query: readonly (readonly [QueryKey, QueryValue])[];
   readonly fragment: Fragment;
   readonly action: ActionSpec;
@@ -257,8 +261,11 @@ export const historyArbitrary: fc.Arbitrary<History> = fc.record(
     named: fc.array(namedSpec(3), { maxLength: 4 }),
     wrapped: namedSpec(rootParent),
     wrappedPeers: fc.array(
-      fc.record({ outlet: fc.constantFrom(...outlets), subtree: subtreeSpec }),
-      { maxLength: 2 },
+      fc.record(
+        { outlet: fc.constantFrom(...outlets), subtree: subtreeSpec, nextList: fc.boolean() },
+        { requiredKeys: ["outlet", "subtree"] },
+      ),
+      { maxLength: 3 },
     ),
     query: queryPairs(4),
     fragment: fc.constantFrom(...fragments),
@@ -295,7 +302,8 @@ export interface Subtree {
 
 /** A named outlet below the first `position` primary segments; list order is sibling order. */
 export interface Branch {
-  readonly wrapped?: true;
+  /** Number of pathless primary children between this list and its anchor. */
+  readonly wrapped?: number;
   readonly position: number;
   readonly outlet: string;
   readonly subtree: Subtree;
@@ -499,25 +507,34 @@ export function resolve(history: History): Plan {
     if (wrapped.at !== rootParent) {
       position = 1 + (wrapped.at % primary.length);
     }
-    const outer = named.filter((branch) => branch.position === position);
-    const inner = new Set<Outlet>();
-
-    for (const child of [wrapped, ...(history.wrappedPeers ?? [])]) {
-      const collision = outer.some((branch) => branch.outlet === child.outlet);
+    let depth = 1;
+    const siblings = new Set<Outlet>();
+    function add(child: Pick<NamedSpec, "outlet" | "subtree">) {
       const selectsName =
         action.kind !== "primary" && action.outlet === child.outlet && texts.length === position;
-
-      if (inner.has(child.outlet) || (collision && selectsName)) {
-        continue;
+      const taken = named.some(
+        (branch) => branch.position === position && branch.outlet === child.outlet,
+      );
+      if (siblings.has(child.outlet) || (selectsName && taken)) {
+        return;
       }
 
-      inner.add(child.outlet);
+      siblings.add(child.outlet);
       named.push({
         position,
         outlet: child.outlet,
-        wrapped: true,
+        wrapped: depth,
         subtree: nativeSubtree(child),
       });
+    }
+
+    add(wrapped);
+    for (const peer of history.wrappedPeers ?? []) {
+      if (position === 0 && peer.nextList && siblings.size > 0) {
+        depth++;
+        siblings.clear();
+      }
+      add(peer);
     }
   }
 
@@ -589,11 +606,18 @@ export function flatOf(url: Url): FlatView {
   const named: [number, [string, GroupView][]][] = [];
 
   for (const position of positions) {
-    for (const wrapped of [false, true]) {
+    const depths = new Set<number>();
+    for (const branch of url.named) {
+      if (branch.position === position) {
+        depths.add(branch.wrapped ?? 0);
+      }
+    }
+
+    for (const depth of [...depths].sort((a, b) => a - b)) {
       const siblings: [string, GroupView][] = [];
 
       for (const branch of url.named) {
-        if (branch.position === position && Boolean(branch.wrapped) === wrapped) {
+        if (branch.position === position && (branch.wrapped ?? 0) === depth) {
           siblings.push([branch.outlet, subtreeView(branch.subtree)]);
         }
       }
@@ -636,7 +660,7 @@ function placed(named: readonly Branch[], opened: Branch): Branch[] {
   if (index === -1) {
     const first = named.find((branch) => branch.position === opened.position);
     if (first?.wrapped) {
-      return [...named, { ...opened, wrapped: true }];
+      return [...named, { ...opened, wrapped: first.wrapped }];
     }
 
     return [...named, opened];
@@ -764,8 +788,19 @@ function reopened(base: Url, action: Extract<Action, { kind: "branch" }>): Branc
 // A single child map cannot carry both entries. Decide from the modeled
 // result, before looking at anything Angular writes or reads.
 export function repeatedRoot(tree: FlatView): boolean {
-  const [outer, inner] = tree.named;
-  return inner?.[0] === 0 && outer[1].some(([name]) => inner[1].some(([other]) => name === other));
+  const seen = new Set<string>();
+  for (const [position, siblings] of tree.named) {
+    if (position !== 0) {
+      break;
+    }
+    for (const [name] of siblings) {
+      if (seen.has(name)) {
+        return true;
+      }
+      seen.add(name);
+    }
+  }
+  return false;
 }
 
 export function model(plan: Plan): Expected {
@@ -781,11 +816,15 @@ export function model(plan: Plan): Expected {
   // SPEC §6. The row chooses the survivors and their slots first. At the
   // root the wrapped siblings come first when the lists can share one map.
   const tree = flatOf({ ...url, named });
-  const [outer, inner, ...rest] = tree.named;
-  if (inner?.[0] === 0 && !repeatedRoot(tree)) {
+  const roots = tree.named.filter(([position]) => position === 0);
+  if (roots.length > 1 && !repeatedRoot(tree)) {
+    const siblings: (readonly [string, GroupView])[] = [];
+    for (const [, list] of roots) {
+      siblings.unshift(...list);
+    }
     return {
       calls: plan.calls,
-      tree: { ...tree, named: [[0, [...inner[1], ...outer[1]]], ...rest] },
+      tree: { ...tree, named: [[0, siblings], ...tree.named.slice(roots.length)] },
       keepsUrl: keepsBaseUrl(plan),
     };
   }
@@ -845,11 +884,11 @@ function spellSubtree(subtree: Subtree, escaped: boolean): string {
   return `${head}/(${parts.join("//")})`;
 }
 
-function spellOutlets(url: Url, position: number, escaped: boolean, wrapped = false): string[] {
+function spellOutlets(url: Url, position: number, escaped: boolean, depth = 0): string[] {
   const parts: string[] = [];
 
   for (const branch of url.named) {
-    if (branch.position === position && Boolean(branch.wrapped) === wrapped) {
+    if (branch.position === position && (branch.wrapped ?? 0) === depth) {
       parts.push(`${branch.outlet}:${spellSubtree(branch.subtree, escaped)}`);
     }
   }
@@ -885,7 +924,7 @@ function spellPrimary(url: Url, from: number, escaped: boolean): string {
     parts.push(spellPrimary(url, next, escaped));
   }
 
-  const inner = spellOutlets(url, next, escaped, true);
+  const inner = spellOutlets(url, next, escaped, 1);
   const outer = spellOutlets(url, next, escaped);
   parts.push(...inner);
 
@@ -901,15 +940,24 @@ function spellPrimary(url: Url, from: number, escaped: boolean): string {
 /** URL text Angular's default parser reads as `url`. */
 export function spellUrl(url: Url, escaped: boolean): string {
   let text = "/";
-  const primary = spellPrimary(url, 0, escaped);
-  const root = spellOutlets(url, 0, escaped);
-  const inner = spellOutlets(url, 0, escaped, true);
-
-  if (inner.length > 0) {
-    if (primary) {
-      inner.unshift(primary);
+  let primary = spellPrimary(url, 0, escaped);
+  let deepest = 0;
+  for (const branch of url.named) {
+    if (branch.position === 0) {
+      deepest = Math.max(deepest, branch.wrapped ?? 0);
     }
-    root.unshift(`/(${inner.join("//")})`);
+  }
+  for (let depth = deepest; depth > 0; depth--) {
+    const siblings = spellOutlets(url, 0, escaped, depth);
+    if (primary) {
+      siblings.unshift(primary);
+    }
+    primary = `/(${siblings.join("//")})`;
+  }
+
+  const root = spellOutlets(url, 0, escaped);
+  if (deepest > 0) {
+    root.unshift(primary);
   } else {
     text += primary;
   }

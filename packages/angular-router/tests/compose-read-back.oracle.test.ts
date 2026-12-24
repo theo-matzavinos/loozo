@@ -30,7 +30,7 @@ import {
 } from "./compose-oracle-histories.js";
 import { restoreAngularDevMode } from "./native-oracle.js";
 
-// Angular reads this global when warning about two outlet lists at the root.
+// Angular reads this global when warning about multiple outlet lists at the root.
 restoreAngularDevMode();
 
 const law = "read-back";
@@ -107,7 +107,7 @@ oracleProperty({
   id: "read-back",
   law: {
     statement:
-      "For every admitted current URL and action, Angular's default serializer writes the returned tree without throwing, parsing that URL gives a tree with the same decoded groups, segments, matrix params, outlets in order, query with each value's shape and fragment, and serializing that tree gives the same URL. Only if the expected result retains the same name in two root lists can the path fail to read back. Even then the query, fragment and stable second serialization are required.",
+      "For every admitted current URL and action, Angular's default serializer writes the returned tree without throwing, parsing that URL gives a tree with the same decoded groups, segments, matrix params, outlets in order, query with each value's shape and fragment, and serializing that tree gives the same URL. Only if the expected result retains the same name in multiple root lists can the path fail to read back. Even then the query, fragment and stable second serialization are required.",
     authority,
     limits: `${limits} Read-back doesn't promise Angular's spelling of a URL, or the router's raw encoding; it compares Angular's own two serializations with each other.`,
   },
