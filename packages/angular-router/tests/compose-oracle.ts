@@ -59,10 +59,13 @@
  * never calls Angular's parser or serializer, or any router function. The driver spells the plan
  * as URL text with an independent percent-encoder, has Angular's default parser build the input
  * trees, checks that they hold exactly the planned data, records each input's URL before the
- * first call, calls `compose` once or twice, and records the result as decoded data, the
- * public segment reads, serialization and read-back, which
- * objects it shares with the inputs, the inputs' state after the call and after it edits the
- * result. The check of each law compares those observations with the model, or, for read-back,
+ * first call and calls `compose`. A repeat runs twice on the same operands, then twice on
+ * fresh ones. The first pair tries to edit the earlier result between calls. The second keeps
+ * it intact so an implementation that reuses only unchanged data must also produce independent
+ * links. Both pairs retain the earlier public maps. Each call records decoded data, the
+ * public segment and query map reads (even for an empty query), serialization and read-back, which
+ * objects it shares with the inputs and earlier result, and the inputs' state after the call
+ * and any edit. The check of each law compares those observations with the model, or, for read-back,
  * with each other. Whether the row gives B's own URL comes from the plan alone, never from what
  * `compose` returned. Only a name repeated across two expected root lists puts the path beyond
  * Angular’s default serializer. The full result and independence checks still apply.
@@ -1212,7 +1215,7 @@ function resultMutables(tree: UrlTree): Map<object, Kind> {
   const found = mutables(tree);
   const map = attempt(() => tree.queryParamMap);
 
-  // A frozen tree can refuse to initialize its map.
+  // Composition reports a failed public read. Still check the underlying objects for sharing.
   if ("unreadable" in map) {
     return found;
   }
@@ -1453,19 +1456,28 @@ function publicReads(tree: UrlTree, inputs: ReadonlySet<object>, maps: ParamMap[
   // Even an independent cache can describe a discarded query. Compare with a fresh
   // view of the record the model checks, including the order of each key's values.
   if (!inputs.has(tree)) {
-    const map = attempt(() => tree.queryParamMap);
-    if (!("unreadable" in map)) {
-      const keys = Object.keys(tree.queryParams).sort();
-      reference.push(publicValues("queryParamMap", convertToParamMap(tree.queryParams), keys));
-      actual.push(publicValues("queryParamMap", map, keys));
-      maps.push(map);
-    }
+    const map = tree.queryParamMap;
+    const keys = Object.keys(tree.queryParams).sort();
+    reference.push(publicValues("queryParamMap", convertToParamMap(tree.queryParams), keys));
+    actual.push(publicValues("queryParamMap", map, keys));
+    maps.push(map);
   }
 
   return { actual, reference };
 }
 
 export function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
+  runCalls(plan, observe, "edit");
+  if (plan.calls === 2) {
+    runCalls(plan, observe, "intact");
+  }
+}
+
+function runCalls(
+  plan: Plan,
+  observe: (checkpoint: string, value: unknown) => void,
+  first: "edit" | "intact",
+) {
   const { base, input, trees } = inputsOf(plan);
   const before = trees.map(snapshot);
 
@@ -1482,15 +1494,18 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
   const earlierMaps: ParamMap[] = [];
 
   // B's URL as Angular's default serializer writes it, taken before any call can touch B.
-  observe("base", { url: before[0].url } satisfies BaseObservation);
+  if (first === "edit") {
+    observe("base", { url: before[0].url } satisfies BaseObservation);
+  }
 
   for (let call = 0; call < plan.calls; call += 1) {
+    const at = first === "edit" ? `call ${call}` : `call ${call} intact`;
     let result: UrlTree;
 
     try {
       result = compose(base, input);
     } catch (error) {
-      observe(`call ${call}`, {
+      observe(at, {
         outcome: { threw: describe(error) },
         readBack: null,
         shared: [],
@@ -1551,11 +1566,13 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
     });
     const parents = attempt(() => parentsHold(result));
 
-    attempt(() => edit(result));
+    if (first === "edit" || call > 0) {
+      attempt(() => edit(result));
+    }
     earlier.push(result);
     earlierMaps.push(...maps);
 
-    observe(`call ${call}`, {
+    observe(at, {
       outcome: { returned: { isTree, segments: reads, flat, url } },
       readBack,
       shared,
@@ -1583,11 +1600,13 @@ export function baseOf(trace: ReadonlyArray<Observation>): BaseObservation | und
   return found.value as BaseObservation;
 }
 
+function callObservations(trace: ReadonlyArray<Observation>) {
+  return trace.filter((observation) => observation.checkpoint.startsWith("call "));
+}
+
 /** The calls a trace recorded, in order. */
 export function callsOf(trace: ReadonlyArray<Observation>): CallObservation[] {
-  return trace
-    .filter((observation) => observation.checkpoint.startsWith("call "))
-    .map((observation) => observation.value as CallObservation);
+  return callObservations(trace).map((observation) => observation.value as CallObservation);
 }
 
 /** The first call whose observation `judge` rejects under `law`, or none. */
@@ -1597,14 +1616,17 @@ export function eachCall(
   law: string,
   judge: (observed: CallObservation, at: string) => ReturnType<typeof violation> | undefined,
 ) {
-  const calls = callsOf(trace);
+  const calls = callObservations(trace);
+  const checkpoints =
+    expected.calls === 1 ? ["call 0"] : ["call 0", "call 1", "call 0 intact", "call 1 intact"];
 
-  if (calls.length !== expected.calls) {
-    return violation("calls", `${calls.length} of ${expected.calls} calls observed`, law);
+  const observed = calls.map((call) => call.checkpoint);
+  if (!isDeepStrictEqual(observed, checkpoints)) {
+    return violation("calls", `expected calls in order: ${checkpoints.join(", ")}`, law);
   }
 
-  for (const [index, observed] of calls.entries()) {
-    const found = judge(observed, `call ${index}`);
+  for (const { checkpoint, value } of calls) {
+    const found = judge(value as CallObservation, checkpoint);
 
     if (found !== undefined) {
       return found;

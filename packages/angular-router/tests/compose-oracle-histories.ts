@@ -2,6 +2,7 @@
 // oracles share. `compose-oracle.ts` opens with the account of what they promise and how they
 // know it. Importing this module registers no tests.
 import { isDeepStrictEqual } from "node:util";
+import type { Observation } from "@tanstack/oracles";
 import {
   closes,
   composed,
@@ -184,7 +185,13 @@ const offPathOpen = "open off path beside repeated root names";
 const rootPathChanges = [primaryChange, offPathOpen] as const;
 export const rootActions = [...rootListActions, ...rootPathChanges] as const;
 
+export const repeatActions = [
+  "repeat after an edit attempt with matrix params and repeated query values",
+  "repeat with the earlier matrix params and repeated query values intact",
+] as const;
+
 export const allStates = [
+  ...repeatActions,
   ...overlapActions,
   ...rootActions,
   "unsorted matrix on an inner outlet beside an outer root list",
@@ -1053,6 +1060,10 @@ export function reachOf(plan: Plan): State[] {
 
   if (plan.calls === 2) {
     states.push("repeated call");
+    const result = composed(plan);
+    if (hasRepeated(result) && result.primary.some((segment) => segment.matrix.length > 0)) {
+      states.push(...repeatActions);
+    }
   }
 
   return states;
@@ -2521,6 +2532,18 @@ const constructions: readonly {
     enters: [name],
     build: (base: History) => withRootLists(base, name),
   })),
+  {
+    name: "repeat a close with a matrix and repeated values, with and without editing the first link",
+    enters: repeatActions,
+    build: (base) => ({
+      ...base,
+      primary: pathOf(base, 1),
+      matrix: unsortedMatrix(base),
+      query: unsortedQuery(base),
+      action: { ...base.action, kind: "close" },
+      calls: 2,
+    }),
+  },
 ];
 
 // Builders choose their own pathless parents. An incidental one could add the outlet
@@ -3438,6 +3461,19 @@ export const fixed: readonly { name: string; history: History }[] = [
       action: { kind: "branch", tail: ["x"], outlet: "chat", subtree: leaf(["e"]) },
     }),
   },
+  {
+    name: "twice close absent chat on /b;tab=list?z=1&z=2",
+    history: history({
+      primary: ["b"],
+      matrix: [[0, "tab", "list"]],
+      query: [
+        ["z", "1"],
+        ["z", "2"],
+      ],
+      action: { kind: "close", outlet: "chat" },
+      calls: 2,
+    }),
+  },
 ];
 
 // ---------------------------------------------------------------- wiring
@@ -3459,6 +3495,15 @@ export function histories(required: readonly State[]) {
   };
 }
 
-export function reached(plan: Plan): State[] {
-  return reachOf(plan);
+// A planned repeat alone can't show which second calls actually ran.
+export function reached(plan: Plan, trace: ReadonlyArray<Observation>): State[] {
+  return reachOf(plan).filter((state) => {
+    if (state === repeatActions[0]) {
+      return trace.some(({ checkpoint }) => checkpoint === "call 1");
+    }
+    if (state === repeatActions[1]) {
+      return trace.some(({ checkpoint }) => checkpoint === "call 1 intact");
+    }
+    return true;
+  });
 }

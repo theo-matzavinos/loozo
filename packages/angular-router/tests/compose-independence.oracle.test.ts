@@ -23,6 +23,7 @@ import {
   laterInnerActions,
   overlapActions,
   rootActions,
+  repeatActions,
   limits,
   reached,
   type State,
@@ -69,6 +70,7 @@ const independenceStates: State[] = [
   "replacement beside the same outlet at another position",
   "open off the current path",
   "repeated call",
+  ...repeatActions,
 ];
 
 // Input order is observable even when the result may write its keys in either order.
@@ -150,6 +152,16 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: "the second link shares the first link's intact query array",
+      law,
+      history: { fixed: "twice close absent chat on /b;tab=list?z=1&z=2" },
+      corrupt: (trace) =>
+        changeCall(trace, "call 1 intact", (call) => ({
+          ...call,
+          sharedWithEarlier: ["query array"],
+        })),
+    },
     {
       name: "the call reorders the aside's matrix while the base still serializes without a path",
       law,
