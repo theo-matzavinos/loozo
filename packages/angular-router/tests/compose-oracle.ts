@@ -60,7 +60,8 @@
  * as URL text with an independent percent-encoder, has Angular's default parser build the input
  * trees, checks that they hold exactly the planned data, records each input's URL before the
  * first call and calls `compose`. A repeat runs twice on the same operands, then twice on
- * fresh ones. The first pair tries to edit the earlier result between calls. The second keeps
+ * fresh ones. The first pair tries to edit the earlier result between calls, leaving any
+ * parts borrowed from an input alone so the next call still sees the plan. The second keeps
  * it intact so an implementation that reuses only unchanged data must also produce independent
  * links. Both pairs retain the earlier public maps. Each call records decoded data, the
  * public segment and query map reads (even for an empty query), serialization and read-back, which
@@ -1211,8 +1212,13 @@ function unchanged(before: Snapshot, tree: UrlTree): Unchanged {
 
 // Angular caches the map over the first query record it sees. Even after a copy
 // replaces that record, getAll can still expose the original repeated values.
-function resultMutables(tree: UrlTree): Map<object, Kind> {
+function resultMutables(tree: UrlTree, inputs: ReadonlySet<object>): Map<object, Kind> {
   const found = mutables(tree);
+  // A result can be an input itself. Record the sharing without warming its lazy map.
+  if (inputs.has(tree)) {
+    return found;
+  }
+
   const map = attempt(() => tree.queryParamMap);
 
   // Composition reports a failed public read. Still check the underlying objects for sharing.
@@ -1298,14 +1304,14 @@ function sharedKinds(
   result: UrlTree,
   others: readonly UrlTree[],
   maps: readonly ParamMap[],
-  partsOf: typeof mutables,
+  inputs: ReadonlySet<object>,
 ): Kind[][] {
-  const owned = resultMutables(result);
+  const owned = resultMutables(result, inputs);
 
   return others.map((other) => {
     const kinds = new Set<Kind>();
 
-    for (const [object, kind] of partsOf(other)) {
+    for (const [object, kind] of resultMutables(other, inputs)) {
       const shared = owned.get(object);
 
       if (shared !== undefined) {
@@ -1319,9 +1325,13 @@ function sharedKinds(
   });
 }
 
-// An edit to every mutable part of the result; one an implementation refuses is skipped.
-function edit(tree: UrlTree) {
-  for (const [object, kind] of resultMutables(tree)) {
+// Sharing is already recorded. Edit the independent parts even on a partially shared result.
+function edit(tree: UrlTree, inputs: ReadonlySet<object>) {
+  for (const [object, kind] of resultMutables(tree, inputs)) {
+    if (inputs.has(object)) {
+      continue;
+    }
+
     try {
       switch (kind) {
         case "children":
@@ -1545,13 +1555,24 @@ function runCalls(
       readBack = { failed: url.unreadable };
     }
 
+    // A faulty compose can attach new objects to an input. Protect those too, without
+    // replacing the original snapshots. The after-call check reports an unreadable input.
+    for (const tree of trees) {
+      const current = attempt(() => mutables(tree));
+      if (!("unreadable" in current)) {
+        for (const object of current.keys()) {
+          inputs.add(object);
+        }
+      }
+    }
+
     const maps: ParamMap[] = [];
     const reads = attempt(() => publicReads(result, inputs, maps));
     const isTree = result instanceof UrlTree && result.root instanceof UrlSegmentGroup;
     const afterCall = trees.map((tree, index) => unchanged(before[index], tree));
-    const shared = attempt(() => sharedKinds(result, trees, maps, mutables));
+    const shared = attempt(() => sharedKinds(result, trees, maps, inputs));
     const sharedWithEarlier = attempt(() => {
-      const kinds = new Set(sharedKinds(result, earlier, maps, resultMutables).flat());
+      const kinds = new Set(sharedKinds(result, earlier, maps, inputs).flat());
 
       // An earlier map can still read a dictionary now exposed by this result.
       if (earlierMaps.length > 0) {
@@ -1567,7 +1588,7 @@ function runCalls(
     const parents = attempt(() => parentsHold(result));
 
     if (first === "edit" || call > 0) {
-      attempt(() => edit(result));
+      attempt(() => edit(result, inputs));
     }
     earlier.push(result);
     earlierMaps.push(...maps);
