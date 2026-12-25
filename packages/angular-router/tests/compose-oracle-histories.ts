@@ -183,6 +183,9 @@ const rootListActions = [
 const primaryChange = "change the primary path beside repeated root names";
 const offPathOpen = "open off path beside repeated root names";
 const rootPathChanges = [primaryChange, offPathOpen] as const;
+const orderedRoots = "join four or more distinct root lists with ordered siblings";
+const repeatedPrimary = "keep four or more lists with separated root namesakes on a primary change";
+const repeatedOffPath = "keep four or more lists with separated root namesakes on an off-path open";
 const deepRootActions = [
   "close an absent name beside three root lists",
   "join four or more distinct root lists",
@@ -193,6 +196,9 @@ const deepRootActions = [
   "keep three root lists on an off-path open",
   "keep nonadjacent root namesakes after a close",
   "keep inner root namesakes beside a new outer sibling",
+  orderedRoots,
+  repeatedPrimary,
+  repeatedOffPath,
 ] as const;
 export const rootActions = [...rootListActions, ...rootPathChanges, ...deepRootActions] as const;
 
@@ -363,18 +369,30 @@ function deepRootChanges(plan: Plan, states: State[]) {
   const names = new Set(after.map((child) => child.outlet));
 
   if (names.size < after.length) {
-    if (action.kind === "close" && action.pattern.length === 0 && before.length > after.length) {
-      const separated = after.some((child) =>
-        after.some(
-          (peer) =>
-            peer.outlet === child.outlet &&
-            remaining.size >= 3 &&
-            (peer.wrapped ?? 0) > (child.wrapped ?? 0) + 1,
-        ),
-      );
-      if (separated) {
-        states.push("keep nonadjacent root namesakes after a close");
+    const depths = [...remaining];
+    const separated = after.some((child) =>
+      after.some(
+        (peer) =>
+          peer.outlet === child.outlet &&
+          depths.indexOf(peer.wrapped ?? 0) > depths.indexOf(child.wrapped ?? 0) + 1,
+      ),
+    );
+    // Exactly one pair leaves at least two other lists with no repeated name.
+    if (separated && remaining.size >= 4 && names.size === after.length - 1) {
+      if (action.kind === "primary" && !samePaths(base.primary, action.target.primary)) {
+        states.push(repeatedPrimary);
       }
+      if (action.kind === "branch" && !isOnPath(base, action.anchor)) {
+        states.push(repeatedOffPath);
+      }
+    }
+    if (
+      separated &&
+      action.kind === "close" &&
+      action.pattern.length === 0 &&
+      before.length > after.length
+    ) {
+      states.push("keep nonadjacent root namesakes after a close");
     }
     if (action.kind === "branch" && !action.anchor.length && after.length > before.length) {
       const inner = after.filter((child) => child.wrapped);
@@ -389,6 +407,9 @@ function deepRootChanges(plan: Plan, states: State[]) {
 
   if (remaining.size >= 4) {
     states.push("join four or more distinct root lists");
+    if (after.length > remaining.size) {
+      states.push(orderedRoots);
+    }
   }
   if (levels.length !== 3) {
     return;
@@ -1721,12 +1742,30 @@ function withDeepRoots(base: History, name: (typeof deepRootActions)[number]): H
   const tail = [otherWord(path[0])];
   let action: ActionSpec;
   switch (name) {
+    case orderedRoots:
     case "join four or more distinct root lists":
       wrappedPeers.push({ nextList: true, outlet: peer, subtree: shown });
       if (base.action.escaped) {
         wrappedPeers.push({ nextList: true, outlet: nextOutlet(outer, 5), subtree: other });
       }
-      action = close(base, 0, [], fresh);
+      if (name === orderedRoots) {
+        named.push({ at: 0, outlet: fresh, subtree: shown });
+        action = branch(base, 0, outer, changed(other));
+      } else {
+        action = close(base, 0, [], fresh);
+      }
+      break;
+    case repeatedPrimary:
+    case repeatedOffPath:
+      wrappedPeers.push({ nextList: true, outlet: outer, subtree: changed(shown) });
+      if (base.action.escaped) {
+        wrappedPeers.push({ nextList: true, outlet: peer, subtree: other });
+      }
+      if (name === repeatedPrimary) {
+        action = primary(base, 0, tail);
+      } else {
+        action = { ...branch(base, 0, fresh, shown), tail };
+      }
       break;
     case "replace a middle root sibling":
       wrappedPeers.unshift({ nextList: false, outlet: peer, subtree: other });
