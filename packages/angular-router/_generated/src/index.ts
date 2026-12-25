@@ -184,8 +184,8 @@ export interface DestinationNavigation {
    * Closes the destination's named outlet at its anchor, whatever it shows.
    *
    * @param target - `to`, a genuine destination in a named outlet, `close: true` and Angular's navigation behavior options; no URL values.
-   * @returns Angular's identical Router.navigateByUrl Promise. With the outlet not open there the
-   * URL is unchanged, and Angular's `onSameUrlNavigation` decides: `false` under its default "ignore".
+   * @returns Angular's identical Router.navigateByUrl Promise. If the branch is absent at its
+   * anchor, a readable URL stays the same. Angular decides whether to skip the navigation.
    * @throws Synchronously for fake or primary destinations or URL values.
    */
   navigate<To extends AnyRoute, const Id extends string>(
@@ -229,14 +229,20 @@ export interface DestinationNavigation {
  * its current value while the current URL is inside the key's owner; an explicit
  * `undefined` drops it. A `search` or `fragment` given `undefined` is omitted, so an
  * undefined `search` keeps retained keys too. A destination in a named outlet takes
- * params only, and its query and fragment stay the page's. `close: true`, with no
- * values, closes the named-outlet branch of this declaration or of the `to` destination.
+ * params only. `close: true`, with no values, closes the named-outlet branch of
+ * this declaration or of the `to` destination.
  *
- * The URL is composed with the current one: navigating the primary path keeps each
- * open named-outlet branch whose anchor is still on the new path, and opening or
- * replacing a branch keeps the rest of the URL. Call `link` where it renders (a
- * template or a `computed`), so it follows commits; a link stored once keeps the
- * branches open when it ran. `createUrl` builds the exact URL instead. For
+ * A primary navigation keeps each open branch whose anchor is still on the new
+ * path. Opening or replacing a branch anchored on the current path keeps the
+ * primary path, query and fragment. Opening a branch off the current path
+ * switches to its anchor, keeps only branches whose anchors still match the
+ * new path and clears the query and fragment. Where multiple root lists would
+ * lose the path on serialization, both calls join them from innermost to
+ * outermost. If a name repeats across lists, both calls keep all the
+ * groups separate. Angular loses the path in the href and can lose an outlet
+ * on reload. Call `link` where it renders (a template or a `computed`), so it
+ * follows commits. A link stored once keeps the branches open when it ran.
+ * `createUrl` builds the exact URL instead. For
  * `navigate`, the record's other keys are Angular's `NavigationBehaviorOptions`,
  * passed to `Router.navigateByUrl` as given; `link` takes none, so set them on
  * RouterLink.
@@ -330,8 +336,8 @@ export interface RouteHandle<
    * Closes the whole named-outlet branch this declaration renders in.
    *
    * @param target - `close: true`, no URL values, and Angular's navigation behavior options; only in a named outlet.
-   * @returns Angular's identical Router.navigateByUrl Promise. With the branch not open the URL is
-   * unchanged, and Angular's `onSameUrlNavigation` decides: `false` under its default "ignore".
+   * @returns Angular's identical Router.navigateByUrl Promise. If the branch is absent at its
+   * anchor, a readable URL stays the same. Angular decides whether to skip the navigation.
    * @throws Synchronously for URL values.
    */
   navigate(target: OwnCloseOf<Target, OwnCloseNavigation>): Promise<boolean>;
