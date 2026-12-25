@@ -7,7 +7,7 @@ import path from "node:path";
 
 // Completeness of ordinary Playwright JSON results, not the shape of the command that produced them:
 // every result file under the product evidence, whether `acceptance:matrix`'s four groups or the
-// Release gate's twelve group × engine shards. `--reset` starts an invocation of the full matrix: it
+// shards CI's gates split them into. `--reset` starts an invocation of the full matrix: it
 // refuses a focused selection and deletes every result this check reads, so only results written
 // after it can be certified.
 const groups = [
@@ -32,7 +32,12 @@ assert.ok(
 );
 
 if (reset) {
-  for (const name of ["ORIGAMI_SUITE", "ORIGAMI_BROWSER", "ORIGAMI_MATRIX_TARGET"]) {
+  for (const name of [
+    "ORIGAMI_SUITE",
+    "ORIGAMI_BROWSER",
+    "ORIGAMI_MATRIX_TARGET",
+    "ORIGAMI_SHARD",
+  ]) {
     assert.equal(
       process.env[name],
       undefined,
@@ -135,7 +140,12 @@ function applicabilitySkip(file, title, hydration) {
 // The complete product inventory, discovered from the same configuration with no selection.
 const environment = { ...process.env, ORIGAMI_SUITE: "product" };
 
-for (const name of ["ORIGAMI_MATRIX_TARGET", "ORIGAMI_BROWSER", "ORIGAMI_FORENSIC"]) {
+for (const name of [
+  "ORIGAMI_MATRIX_TARGET",
+  "ORIGAMI_BROWSER",
+  "ORIGAMI_SHARD",
+  "ORIGAMI_FORENSIC",
+]) {
   delete environment[name];
 }
 
@@ -260,7 +270,7 @@ if (existsSync(readinessFile)) {
   browsers = JSON.parse(await readFile(readinessFile, "utf8"));
 }
 
-// A Release gate shard ran on its own runner: its consumer installation and engine readiness.
+// A CI gate's shard ran on its own runner: its consumer installation and engine readiness.
 const shards = {};
 
 for (const file of files) {
