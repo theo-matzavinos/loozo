@@ -591,9 +591,13 @@ function snapshotOf(
   return { to: "target", params, search, fragment, frozen };
 }
 
-/** What one caller edit did: its outcome, and whether it changed a list's entries. */
+/**
+ * What one caller edit did: its outcome, whether it writes to a list (refused on a frozen one),
+ * and whether it changed a list's entries.
+ */
 interface EditResult {
   readonly outcome: string;
+  readonly writes: boolean;
   readonly changed: boolean;
 }
 
@@ -623,7 +627,11 @@ function applyEdit(
   edit: { readonly op: EditOp; readonly key: SearchKey },
 ): EditResult {
   const list = caller.get(edit.key);
-  const unchanged = (outcome: string): EditResult => ({ outcome, changed: false });
+  const unchanged = (outcome: string, writes = false): EditResult => ({
+    outcome,
+    writes,
+    changed: false,
+  });
 
   switch (edit.op) {
     case "push":
@@ -645,7 +653,7 @@ function applyEdit(
       }
 
       if (plan.callerFrozen) {
-        return unchanged("refused");
+        return unchanged("refused", true);
       }
 
       const before = list.join(",");
@@ -660,7 +668,7 @@ function applyEdit(
         list[0] = edit.key === "entry" ? "fresh" : "plus";
       }
 
-      return { outcome: "applied", changed: list.join(",") !== before };
+      return { outcome: "applied", writes: true, changed: list.join(",") !== before };
     }
     case "reassign":
     case "delete":
@@ -1643,12 +1651,14 @@ oracleProperty({
         states.push("captured list cleared");
       }
 
+      // A list edit that writes nothing by the model's own write rule: unchanged entries after a
+      // write, such as clearing an empty list, don't count.
       if (
         effects.some(
           (effect) =>
             (listOps as readonly string[]).includes(effect.edit.op) &&
             effect.outcome === "applied" &&
-            !effect.changed,
+            !effect.writes,
         )
       ) {
         states.push("edit that writes nothing");

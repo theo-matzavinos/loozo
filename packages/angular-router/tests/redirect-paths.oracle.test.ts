@@ -830,6 +830,31 @@ function check(plan: Plan, trace: readonly Observation[], expected: Expected) {
   );
 }
 
+/**
+ * Whether the catchall takes the list-valued scalar's result. Its codec runs once every mapped
+ * scalar is present and every read parses; a read that fails may stop the adapter before it, in
+ * no promised order, so that history doesn't count. The catchall then takes the result once
+ * every path scalar before it is written: a failing write on a list element, the refusal of a
+ * loose value or a search write failure comes after.
+ */
+function listTaken(plan: Plan, all: readonly Position[], expected: Expected): boolean {
+  if (!("failure" in expected)) {
+    return true;
+  }
+
+  if (expected.failure.reason === "missing" || expected.failure.reason === "invalid") {
+    return false;
+  }
+
+  if (expected.thenable) {
+    return false;
+  }
+
+  return plan.targetPath.every((key) =>
+    validSpellings.includes(plan.spellings[reads(plan, all, plan.map[key])[0].text as Token]),
+  );
+}
+
 function reached(plan: Plan): string[] {
   const states: string[] = [`adapter ${plan.adapter}`];
   const expected = model(plan);
@@ -840,7 +865,7 @@ function reached(plan: Plan): string[] {
     return [...states, "load fails"];
   }
 
-  if (plan.targetTail === "listed" && !plan.short) {
+  if (plan.targetTail === "listed" && listTaken(plan, all, expected)) {
     states.push(
       {
         tokens: "list-valued scalar onto a catchall",
