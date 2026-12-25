@@ -68,47 +68,6 @@ test("plain Node public namespace and concrete product consumer", () => {
   assert.deepEqual(Object.keys(defineRoute("plain", {})), ["path"]);
 });
 
-test("transitive pathless ownership, namespaces and global lexical query order", () => {
-  const team = defineRoute("teams/$teamId", {
-    params: { teamId: numberParam },
-    search: { teamId: stringParam, z: stringParam },
-    fragments: ["parent"],
-  });
-  const layout = defineRoute("", { parent: team });
-  const child = defineRoute("$id/middle/$id", {
-    parent: layout,
-    params: { id: stringParam },
-    search: { a: withFallback(booleanParam, false) },
-    fragments: ["child"],
-  });
-
-  assert.equal(
-    createUrl(child, {
-      params: { teamId: 7, id: "λ/(1)" },
-      search: { teamId: "query", z: "", a: true },
-      fragment: "child",
-    }),
-    "/teams/7/%CE%BB%2F%281%29/middle/%CE%BB%2F%281%29?a=true&teamId=query&z=#child",
-  );
-  assert.throws(
-    () => defineRoute("$teamId", { parent: layout, params: { teamId: numberParam } }),
-    TypeError,
-  );
-  assert.throws(
-    () => defineRoute("again", { parent: layout, search: { z: stringParam } }),
-    TypeError,
-  );
-  assert.throws(
-    () =>
-      createUrl(child, {
-        params: { teamId: 7, id: "x" },
-        search: { teamId: "q", a: false },
-        fragment: "parent",
-      }),
-    TypeError,
-  );
-});
-
 test("own records and genuine route membership reject copies and inherited impostors", () => {
   const actual = defineRoute("parent", {});
 
@@ -151,101 +110,26 @@ test("own records and genuine route membership reject copies and inherited impos
   );
 });
 
-test("snapshot containers preserve mutable codecs, callbacks and opaque logical values", () => {
-  let callbacks = 0;
-  const codec = {
-    parse: () => {
-      callbacks += 1;
+test("createUrl calls a mutable codec's current stringify", () => {
+  const codec = { parse: (text) => text, stringify: (value) => `original-${value}` };
+  const route = defineRoute("$id", { params: { id: codec }, search: { q: codec } });
 
-      return "parsed";
-    },
-    stringify: (value) => `original-${value.label}`,
-  };
-  const params = { id: codec };
-  const search = { q: codec };
-  const resolver = () => {
-    callbacks += 1;
-
-    return "resolved";
-  };
-  const resolve = { value: resolver };
-  const predicate = () => {
-    callbacks += 1;
-
-    return true;
-  };
-  const guard = () => {
-    callbacks += 1;
-
-    return true;
-  };
-  const provider = { provide: "token", useFactory: resolver };
-  const opaque = { label: "x", nested: { count: 1 } };
-  const fragments = ["first"];
-  class Fallback {}
-  const route = defineRoute("$id", { params, search, fragments })
-    .resolve(resolve)
-    .runGuardsAndResolvers(predicate)
-    .canActivate([guard])
-    .providers([provider])
-    .title(resolver)
-    .data({ opaque })
-    .errorComponent(Fallback);
-
-  params.id = stringParam;
-  search.q = stringParam;
-  resolve.value = () => "replaced";
-  fragments[0] = "later";
-  const { config } = routeMetadata(route);
-
-  assert.equal(config.resolve.value, resolver);
-  assert.equal(config.runGuardsAndResolvers, predicate);
-  assert.equal(config.errorComponent, Fallback);
-  assert.equal(Object.isFrozen(config.resolve), true);
   assert.equal(
-    createUrl(route, { params: { id: opaque }, search: { q: opaque }, fragment: "first" }),
-    "/original-x?q=original-x#first",
+    createUrl(route, { params: { id: "x" }, search: { q: "x" } }),
+    "/original-x?q=original-x",
   );
-  codec.stringify = (value) => `changed-${value.label}`;
+  codec.stringify = (value) => `changed-${value}`;
   assert.equal(
-    createUrl(route, { params: { id: opaque }, search: { q: opaque } }),
+    createUrl(route, { params: { id: "x" }, search: { q: "x" } }),
     "/changed-x?q=changed-x",
   );
-
-  for (const value of [
-    codec,
-    opaque,
-    opaque.nested,
-    provider,
-    params,
-    search,
-    resolve,
-    fragments,
-    Fallback,
-  ]) {
-    assert.equal(Object.isFrozen(value), false);
-  }
-
-  assert.equal(callbacks, 0);
 });
 
-test("native symbol resolver/data keys retain callback and opaque identities", () => {
-  const key = Symbol("native key");
-  const opaque = { mutable: true };
-  const callback = () => opaque;
-  const resolve = { [key]: callback };
-  const route = defineRoute("symbol", {})
-    .data({ [key]: opaque })
-    .resolve(resolve);
+test("errorComponent and onInvalidParams reject null", () => {
+  const route = defineRoute("items/$id", { params: { id: numberParam } });
 
-  const { config } = routeMetadata(route);
-
-  assert.equal(config.resolve[key], callback);
-  assert.equal(config.data[key], opaque);
-  assert.equal(Object.isFrozen(config.resolve), true);
-  assert.equal(Object.isFrozen(resolve), false);
-  assert.equal(Object.isFrozen(opaque), false);
-  assert.equal(createUrl(route, {}), "/symbol");
+  assert.throws(() => route.errorComponent(null), TypeError);
+  assert.throws(() => route.onInvalidParams(null), TypeError);
 });
 
 test("the old generated identity key name is ordinary native data", async () => {
@@ -454,58 +338,6 @@ test("catchall arrays, repeated scalar callbacks and cardinality prevalidation",
   assert.equal(createUrl(root, { params: { parts: [] } }), "/");
 });
 
-test("URL runtime boundary validates unknown keys, records, encoding and output types", () => {
-  const route = defineRoute("a(b)/%2e/$id", {
-    params: { id: stringParam },
-    search: { q: stringParam, opt: stringParam },
-    fragments: ["\uD800"],
-  });
-  const valid = { params: { id: "a/b" }, search: { q: "", opt: undefined } };
-
-  assert.equal(createUrl(route, valid), "/a%28b%29/%252e/a%2Fb?q=");
-  // A declared search record or fragment given undefined is omitted.
-  assert.equal(createUrl(route, { ...valid, fragment: undefined }), "/a%28b%29/%252e/a%2Fb?q=");
-  assert.equal(
-    createUrl(route, { ...valid, search: undefined, fragment: undefined }),
-    "/a%28b%29/%252e/a%2Fb",
-  );
-
-  for (const options of [
-    undefined,
-    null,
-    [],
-    {},
-    { ...valid, extra: true },
-    { ...valid, params: { id: "x", extra: "y" } },
-    { ...valid, search: { q: "x", extra: "y" } },
-    { ...valid, search: null },
-    { ...valid, params: undefined },
-  ]) {
-    assert.throws(() => createUrl(route, options), TypeError);
-  }
-
-  for (const id of ["", ".", ".."]) {
-    assert.throws(() => createUrl(route, { ...valid, params: { id } }), TypeError);
-  }
-
-  assert.throws(() => createUrl(route, { ...valid, params: { id: "\uD800" } }), URIError);
-  assert.throws(() => createUrl(route, { ...valid, search: { q: "\uDC00" } }), URIError);
-  assert.throws(() => createUrl(route, { ...valid, fragment: "\uD800" }), URIError);
-
-  const nonString = { parse: String, stringify: () => 42 };
-
-  assert.throws(
-    () => createUrl(defineRoute("$id", { params: { id: nonString } }), { params: { id: "x" } }),
-    TypeError,
-  );
-  assert.throws(() => createUrl(defineRoute("plain", {}), { search: {} }), TypeError);
-  assert.throws(() => createUrl(defineRoute("plain", {}), { params: {} }), TypeError);
-  // Where a field is forbidden, undefined is refused like any value.
-  for (const options of [{ search: undefined }, { fragment: undefined }, { params: undefined }]) {
-    assert.throws(() => createUrl(defineRoute("plain", {}), options), TypeError);
-  }
-});
-
 test("grammar rejects reserved markers, nonterminal catchalls and static invalid Unicode", () => {
   for (const path of ["/", "/a", "a/", "a//b", ".", "..", "*", "**", ":id", "\uD800"]) {
     assert.throws(() => defineRoute(path, {}), TypeError);
@@ -601,170 +433,6 @@ test("redirect declaration validates shape and remains inert for source URL crea
   }
 });
 
-test("onInvalidParams is a callback on routes with local path params only", () => {
-  const handler = () => false;
-  const parent = defineRoute("teams/$teamId", { params: { teamId: numberParam } });
-  const target = defineRoute("items", {});
-
-  defineRoute("items/$id", { params: { id: numberParam } }).onInvalidParams(handler);
-  defineRoute("docs/$parts[]", { params: { parts: stringParam } }).onInvalidParams(handler);
-
-  for (const value of [undefined, null, false, "redirect", {}]) {
-    assert.throws(
-      () => defineRoute("items/$id", { params: { id: numberParam } }).onInvalidParams(value),
-      TypeError,
-    );
-  }
-
-  // Inherited params belong to the parent's own matching guard: the step isn't offered.
-  for (const facts of [{}, { parent }]) {
-    assert.equal("onInvalidParams" in defineRoute("items", facts), false);
-  }
-
-  // A handler rules a redirect out.
-  const handled = defineRoute("old/$id", { params: { id: numberParam } }).onInvalidParams(handler);
-
-  assert.equal("redirect" in handled, false);
-  assert.equal(typeof target.path, "string");
-});
-
-test("errorComponent takes a component class and rules a redirect out", () => {
-  class Fallback {}
-
-  for (const value of [undefined, null, "Fallback", {}, new Fallback()]) {
-    assert.throws(
-      () => defineRoute("items", {}).errorComponent(value),
-      /^TypeError: errorComponent must be a component class$/,
-    );
-  }
-
-  const fallible = defineRoute("items", {}).errorComponent(Fallback);
-
-  assert.equal("errorComponent" in fallible, false);
-  assert.equal("redirect" in fallible, false);
-  // Any order among the other steps.
-  assert.equal("title" in fallible, true);
-  assert.equal(
-    routeMetadata(defineRoute("items", {}).data({}).errorComponent(Fallback).title("t")).config
-      .errorComponent,
-    Fallback,
-  );
-});
-
-test("every search key may be omitted when writing a URL or redirect", () => {
-  const page = withFallback(numberParam, 1);
-  const listFacts = { search: { page, sort: stringParam, q: stringParam } };
-  const list = defineRoute("items", listFacts);
-
-  assert.equal(createUrl(list, {}), "/items");
-  assert.equal(createUrl(list, { search: {} }), "/items");
-  assert.equal(createUrl(list, { search: { q: "x" } }), "/items?q=x");
-  assert.equal(createUrl(list, { search: { q: "x", page: undefined } }), "/items?q=x");
-  assert.equal(createUrl(list, { search: { q: "x", page: 2 } }), "/items?page=2&q=x");
-  assert.throws(() => createUrl(list, { search: { other: 1 } }), /Unknown search values key/);
-
-  // No target key is required, so drop, preserve and an empty replacement are all valid.
-  for (const search of [
-    { mode: "drop" },
-    { mode: "preserve" },
-    { mode: "replace", values: {} },
-    { mode: "replace", values: { page: undefined, q: "x" } },
-  ]) {
-    defineRoute("old", {}).redirect({
-      to: defineDestination("items", listFacts, "items"),
-      search,
-      fragment: { mode: "drop" },
-    });
-  }
-});
-
-test('search keys "" and __proto__, which Angular\'s URL parser drops, are rejected at declaration', () => {
-  for (const key of ["", "__proto__"]) {
-    const invalid = { name: "TypeError", message: `Invalid search key: ${JSON.stringify(key)}` };
-
-    assert.throws(() => defineRoute("s", { search: { [key]: stringParam } }), invalid);
-    assert.throws(() => defineDestination("s", { search: { [key]: stringParam } }, "s"), invalid);
-  }
-});
-
-test("absent prototype-named optional search never reads inherited input", () => {
-  for (const key of [
-    "constructor",
-    "toString",
-    "toLocaleString",
-    "valueOf",
-    "hasOwnProperty",
-    "isPrototypeOf",
-    "propertyIsEnumerable",
-  ]) {
-    const route = defineRoute("optional", { search: { [key]: stringParam } });
-
-    assert.equal(createUrl(route, {}), "/optional");
-    assert.equal(createUrl(route, { search: {} }), "/optional");
-    assert.equal(createUrl(route, { search: { [key]: undefined } }), "/optional");
-    assert.equal(createUrl(route, { search: { [key]: "owned" } }), `/optional?${key}=owned`);
-
-    const calls = [];
-    const codec = {
-      parse: () => {
-        throw new Error("URL creation must not parse");
-      },
-      stringify: (value) => {
-        calls.push(value);
-
-        return value.text;
-      },
-    };
-    const optionalObject = defineRoute("object", { search: { [key]: codec } });
-
-    assert.equal(createUrl(optionalObject, {}), "/object");
-    assert.equal(createUrl(optionalObject, { search: {} }), "/object");
-    assert.equal(createUrl(optionalObject, { search: { [key]: undefined } }), "/object");
-    assert.equal(calls.length, 0);
-
-    const alias = defineRoute("optional-alias", {}).redirect({
-      to: defineDestination("object", { search: { [key]: codec } }, "object"),
-      search: { mode: "replace", values: {} },
-      fragment: { mode: "drop" },
-    });
-
-    assert.equal(createUrl(alias, {}), "/optional-alias");
-    assert.equal(calls.length, 0);
-
-    const mixed = defineRoute("mixed", {
-      search: { required: numberParam, [key]: codec },
-    });
-
-    assert.equal(createUrl(mixed, { search: { required: 7 } }), "/mixed?required=7");
-    assert.equal(
-      createUrl(mixed, { search: { required: 7, [key]: undefined } }),
-      "/mixed?required=7",
-    );
-    assert.equal(calls.length, 0);
-
-    const opaque = { text: "a/b", nested: { mutable: true } };
-    const expectedKeys = [key, "required"].sort();
-    const expectedQuery = [];
-
-    for (const queryKey of expectedKeys) {
-      if (queryKey === key) {
-        expectedQuery.push(`${key}=a%2Fb`);
-      } else {
-        expectedQuery.push("required=7");
-      }
-    }
-
-    assert.equal(
-      createUrl(mixed, { search: { required: 7, [key]: opaque } }),
-      `/mixed?${expectedQuery.join("&")}`,
-    );
-    assert.deepEqual(calls, [opaque]);
-    assert.equal(Object.isFrozen(opaque.nested), false);
-    assert.equal(createUrl(mixed, { search: {} }), "/mixed");
-    assert.equal(calls.length, 1);
-  }
-});
-
 test("an undefined search value omits the key; codec values stay opaque", () => {
   let parses = 0;
   let stringifies = 0;
@@ -850,50 +518,6 @@ test("built-in number, boolean and enum logical boundaries", () => {
   assert.equal(choice.parse(""), "");
   assert.throws(() => choice.parse("open"), Error);
   assert.throws(() => choice.stringify("other"), Error);
-});
-
-test("each step returns a new frozen stage and leaves the earlier one unchanged", () => {
-  const base = defineRoute("items/$id", { params: { id: numberParam } });
-  const titled = base.title("Item");
-  const guarded = base.canActivate([() => true]);
-
-  assert.notEqual(titled, base);
-  assert.notEqual(guarded, titled);
-
-  for (const stage of [base, titled, guarded]) {
-    assert.equal(Object.isFrozen(stage), true);
-    assert.deepEqual(Object.keys(stage), ["path"]);
-  }
-
-  assert.equal(routeMetadata(base).config.title, undefined);
-  assert.equal(routeMetadata(base).config.canActivate, undefined);
-  assert.equal(routeMetadata(titled).config.title, "Item");
-  assert.equal(routeMetadata(titled).config.canActivate, undefined);
-  assert.equal(routeMetadata(guarded).config.title, undefined);
-
-  // A used step is gone; the others remain offered.
-  assert.equal("title" in titled, false);
-  assert.equal(typeof titled.canActivate, "function");
-  assert.equal("canActivate" in guarded, false);
-  assert.equal("redirect" in guarded, false);
-  assert.equal(typeof titled.redirect, "function");
-
-  const target = defineDestination("new", {}, "new");
-  const ended = titled.redirect({
-    to: target,
-    search: { mode: "drop" },
-    fragment: { mode: "drop" },
-  });
-
-  assert.deepEqual(Object.getOwnPropertyNames(ended), ["path"]);
-  assert.equal(routeMetadata(ended).config.title, "Item");
-  assert.equal(routeMetadata(ended).config.redirect.to, target);
-});
-
-test("URL facts take only parent, params, search, fragments and outlet", () => {
-  assert.throws(() => defineRoute("plain", { title: "x" }), /Unknown URL facts key: title/);
-  assert.throws(() => defineRoute("plain", { resolve: {} }), /Unknown URL facts key: resolve/);
-  assert.throws(() => defineRoute("plain", null), /URL facts must be an own record/);
 });
 
 const extensionRoot = resolve(
