@@ -1124,7 +1124,9 @@ try {
 assert.notDeepEqual(loadOrders["item first"], loadOrders["home first"]);
 
 // 3. Native ESM: the generated and authored modules as plain Node modules, one fresh process
-// per entry, each asserting URL bytes and that the copy carries its destination.
+// per entry, each asserting URL bytes and that the copy carries its destination. The route tables
+// name the generated files they import without an extension, which only Angular's bundler
+// resolves (SPEC §11), so a resolve hook gives those specifiers the .js name tsc emitted.
 await writeFile(
   join(cycle, "tsconfig.native.json"),
   JSON.stringify({
@@ -1162,6 +1164,25 @@ assert.equal(routeMetadata(itemCopy.route).parent, layout.route);
 `,
 );
 
+await writeFile(
+  join(cycle, "native/extensionless.mjs"),
+  `import { registerHooks } from "node:module";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const isTableImport =
+      (specifier.startsWith("./") || specifier.startsWith("../")) && specifier.endsWith(".generated");
+
+    if (isTableImport) {
+      return nextResolve(\`\${specifier}.js\`, context);
+    }
+
+    return nextResolve(specifier, context);
+  },
+});
+`,
+);
+
 const entries = [
   "generated/routes.generated.js",
   "src/routes/layout/items/$id/route.generated.js",
@@ -1173,10 +1194,11 @@ function runEntries(directory) {
   const results = {};
 
   for (const entry of entries) {
-    const run = spawnSync(process.execPath, ["--import", "@angular/compiler", "probe.mjs", entry], {
-      cwd: directory,
-      encoding: "utf8",
-    });
+    const run = spawnSync(
+      process.execPath,
+      ["--import", "@angular/compiler", "--import", "./extensionless.mjs", "probe.mjs", entry],
+      { cwd: directory, encoding: "utf8" },
+    );
 
     results[entry] = { status: run.status, stderr: run.stderr };
   }

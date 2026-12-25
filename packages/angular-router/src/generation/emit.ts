@@ -1,6 +1,6 @@
 import { dirname, extname, relative, resolve, sep } from "node:path";
 import ts from "typescript";
-import { markers, specifier } from "./files.js";
+import { markers, specifier, tableSpecifier } from "./files.js";
 import { groupClaims, resolveModule, type Declaration, type Sources } from "./sources.js";
 import { segmentMessage } from "./localization.js";
 import { childTable, rootTable } from "./validate.js";
@@ -332,7 +332,7 @@ export function emit(
 
     if (lazyRedirect(declaration)) {
       parts.push(
-        `redirectTo: lazyRedirect(() => import(${JSON.stringify(specifier(file, routeFile(declaration)))}))`,
+        `redirectTo: lazyRedirect(() => import(${JSON.stringify(tableSpecifier(file, routeFile(declaration)))}))`,
       );
     } else if (declaration.target) {
       parts.push(`redirectTo: redirect(${name})`);
@@ -361,7 +361,7 @@ export function emit(
 
       if (childTable(declaration).length > 0) {
         parts.push(
-          `loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import(${JSON.stringify(specifier(file, childrenFile(declaration)))}).then((m) => m.routes)`,
+          `loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import(${JSON.stringify(tableSpecifier(file, childrenFile(declaration)))}).then((m) => m.routes)`,
         );
       }
     }
@@ -449,7 +449,7 @@ export function emit(
       keyword = "import type";
     }
 
-    return `${keyword} { route as route_${names.get(declaration)} } from ${JSON.stringify(specifier(file, routeFile(declaration)))};`;
+    return `${keyword} { route as route_${names.get(declaration)} } from ${JSON.stringify(tableSpecifier(file, routeFile(declaration)))};`;
   }
 
   function destinationImport(file: string, declaration: Declaration, type: boolean): string {
@@ -459,7 +459,7 @@ export function emit(
       keyword = "import type";
     }
 
-    return `${keyword} { destination as destination_${names.get(declaration)} } from ${JSON.stringify(specifier(file, destinationFile(declaration)))};`;
+    return `${keyword} { destination as destination_${names.get(declaration)} } from ${JSON.stringify(tableSpecifier(file, destinationFile(declaration)))};`;
   }
 
   // Each children table, outermost first; a nested root's record sits in its parent's table.

@@ -1,8 +1,8 @@
 // @loozo/angular-router routegen: owned children.generated.ts
 import type { Routes } from '@angular/router';
 import { record } from '@loozo/angular-router/_generated';
-import { destination as destination__home_route } from "../+home/destination.generated.js";
-import { destination as destination_account__layout_route } from "./+layout/destination.generated.js";
+import { destination as destination__home_route } from "../+home/destination.generated";
+import { destination as destination_account__layout_route } from "./+layout/destination.generated";
 
 /**
  * The generated records of the children of src/routes/account/route.ts, loaded lazily by its record.
@@ -11,4 +11,4 @@ import { destination as destination_account__layout_route } from "./+layout/dest
 export const routes: Routes = [{ path: "",
 ...record(destination_account__layout_route, destination__home_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("./+layout/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("./+layout/children.generated.js").then((m) => m.routes) }];
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("./+layout/children.generated").then((m) => m.routes) }];

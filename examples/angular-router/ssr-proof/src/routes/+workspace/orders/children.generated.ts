@@ -1,9 +1,9 @@
 // @loozo/angular-router routegen: owned children.generated.ts
 import type { Routes } from '@angular/router';
 import { record, callbacks } from '@loozo/angular-router/_generated';
-import { route as route__workspace_orders_$id_route } from "./$id/route.generated.js";
-import { destination as destination__workspace_orders_$id_route } from "./$id/destination.generated.js";
-import { destination as destination__workspace_orders_route } from "./destination.generated.js";
+import { route as route__workspace_orders_$id_route } from "./$id/route.generated";
+import { destination as destination__workspace_orders_$id_route } from "./$id/destination.generated";
+import { destination as destination__workspace_orders_route } from "./destination.generated";
 
 /**
  * The generated records of the children of src/routes/+workspace/orders/route.ts, loaded lazily by its record.
