@@ -54,10 +54,13 @@ function offset(marker) {
 
 const start = offset("const calibrations = [");
 const end = offset("const { text, blocks } = layout();");
+const compiled =
+  '  const { wrong } = judge(\n    compile("nodenext", exactOptional, text, new Map([[path, changed]])),';
+const judged = offset(compiled);
 const verdict = offset("  return { failed: missed.length > 0, lines };");
 const pool = '"../../../tools/test-compiler/pool.mjs"';
 offset(pool);
-if (!(start < end && end < verdict)) {
+if (!(start < end && end < judged && judged < verdict)) {
   throw new Error("Unexpected harness order");
 }
 
@@ -67,7 +70,13 @@ const driver = [
   source.slice(0, start),
   'const calibrations = JSON.parse(readFileSync(new URL("./changes.json", import.meta.url), "utf8"));\n',
   "const forgeries = [];\n",
-  source.slice(end, verdict),
+  source.slice(end, judged),
+  compiled.replace("{ wrong }", "{ wrong, stray }"),
+  source.slice(judged + compiled.length, verdict),
+  // A change that breaks the shared consumer code would make every case look like a witness.
+  "  if (stray.length > 0) {\n",
+  '    return { failed: true, lines: [`compiler: change "${calibration.id}" breaks the shared consumer code: ${stray.join("; ")}`] };\n',
+  "  }\n",
   '  lines.push("mutation " + JSON.stringify({ id: calibration.id, exactOptional, noticed: [...noticed] }));\n',
   source.slice(verdict),
 ]

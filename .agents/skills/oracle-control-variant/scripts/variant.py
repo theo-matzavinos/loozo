@@ -73,7 +73,8 @@ def main():
             "Use a disposable archive outside any checkout")
     out = args.out.resolve()
     require(not out.is_relative_to(package), "Save evidence outside the package")
-    require(args.flags and not any(f.split("=")[0] in ("--package", "--out") for f in args.flags),
+    # oracle-gaps also reads an option without its dashes.
+    require(args.flags and not any(f.lstrip("-").split("=")[0] in ("package", "out") for f in args.flags),
             "Pass oracle-gaps arguments without --package or --out")
     cases = args.cases.split(",")
     original, changed = prepare(package, json.loads(args.edits.read_bytes()), cases)
