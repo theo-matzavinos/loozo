@@ -155,6 +155,14 @@ const definitions = {
   legacyIndex:
     "defineRoute('', { parent: legacy }).redirect({ to: plain, search: { mode: 'drop' }, fragment: { mode: 'drop' } })",
   legacyPage: "defineRoute('page', { parent: legacy })",
+  // Two redirects that send one shared replacement list: tagsOld reads its copy as
+  // routes.generated.ts evaluates, tagsLazy below old on its first redirect.
+  tagged:
+    "defineRoute('tagged/$id', { params: { id: numberParam }, search: { tag: arrayParam(stringParam) } })",
+  tagsOld:
+    "defineRoute('tags-old/$id', { params: { id: numberParam } }).redirect({ to: tagged, search: { mode: 'replace', values: { tag: tags } }, fragment: { mode: 'drop' } })",
+  tagsLazy:
+    "defineRoute('tags/$id', { parent: old, params: { id: numberParam } }).redirect({ to: tagged, search: { mode: 'replace', values: { tag: tags } }, fragment: { mode: 'drop' } })",
 };
 const parents = {
   middle: "scope",
@@ -166,8 +174,70 @@ const parents = {
   alias: "old",
   legacyIndex: "legacy",
   legacyPage: "legacy",
+  tagsLazy: "old",
 };
-const redirectTargets = { alias: "optional", legacyIndex: "plain" };
+/**
+ * Visits both tag redirects from /plain around edits of the list they were declared with, then
+ * restores the list. Each redirect sends the list as it stood when its .redirect() ran: tagsOld
+ * at bootstrap, tagsLazy when its first visit loads its copy, after the push.
+ */
+async function tagVisits(tab) {
+  return tab.evaluate(async () => {
+    const { router } = window.activeProof;
+    const tags = window.redirectTags;
+    const rows = [];
+
+    async function go(label, url) {
+      await router.navigateByUrl("/plain");
+
+      let result;
+
+      try {
+        result = await router.navigateByUrl(url);
+      } catch (error) {
+        result = `rejected: ${error?.message ?? error}`;
+      }
+
+      rows.push({ label, result, url: router.url });
+    }
+
+    await go("eager", "/tags-old/5");
+    tags.push("plus");
+    await go("eager after a push", "/tags-old/5");
+    await go("lazy, first loaded after the push", "/old/tags/0x5");
+    tags.length = 0;
+    await go("eager after clearing", "/tags-old/5");
+    await go("lazy after clearing", "/old/tags/5");
+    tags.push("a", "b", "a");
+
+    return rows;
+  });
+}
+
+const capturedTags = [
+  { label: "eager", result: true, url: "/tagged/5?tag=a&tag=b&tag=a" },
+  { label: "eager after a push", result: true, url: "/tagged/5?tag=a&tag=b&tag=a" },
+  {
+    label: "lazy, first loaded after the push",
+    result: true,
+    url: "/tagged/5?tag=a&tag=b&tag=a&tag=plus",
+  },
+  { label: "eager after clearing", result: true, url: "/tagged/5?tag=a&tag=b&tag=a" },
+  { label: "lazy after clearing", result: true, url: "/tagged/5?tag=a&tag=b&tag=a&tag=plus" },
+];
+const redirectTargets = {
+  alias: "optional",
+  legacyIndex: "plain",
+  tagsOld: "tagged",
+  tagsLazy: "tagged",
+};
+// The list both tag redirects are declared with, which the browser edits between visits.
+const sharedTags = { tagged: false, tagsOld: true, tagsLazy: true };
+
+await write(
+  "src/tags.ts",
+  "export const tags = ['a', 'b', 'a'];\n\n(globalThis as any).redirectTags = tags;\n",
+);
 // A page that exposes its handle, for the ".." cases each origin has to show itself.
 const probe = (name) => `import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
@@ -191,7 +261,11 @@ export default class Probe {
 
 for (const [name, expression] of Object.entries(definitions)) {
   let imports =
-    "import { defineRoute, stringParam, numberParam, enumParam } from '@loozo/angular-router';\n";
+    "import { arrayParam, defineRoute, stringParam, numberParam, enumParam } from '@loozo/angular-router';\n";
+
+  if (sharedTags[name]) {
+    imports += "import { tags } from '../../tags.js';\n";
+  }
 
   if (parents[name]) {
     imports += `import ${parents[name]} from '../${parents[name]}/definition.js';\n`;
@@ -207,7 +281,11 @@ for (const [name, expression] of Object.entries(definitions)) {
 
   if (["docs", "deep", "legacyPage"].includes(name)) {
     await write(`src/routes/${name}/page.ts`, probe(name));
-  } else if (!["middle", "twin", "old", "alias", "legacy", "legacyIndex"].includes(name)) {
+  } else if (
+    !["middle", "twin", "old", "alias", "legacy", "legacyIndex", "tagsOld", "tagsLazy"].includes(
+      name,
+    )
+  ) {
     await write(`src/routes/${name}/page.ts`, page);
   }
 }
@@ -1274,6 +1352,11 @@ try {
   assert.equal(catchall, "/");
   assert.equal(noWinner, "TypeError: Unknown generated selector: ..");
   assert.deepEqual(redirectWinner, { link: "/legacy", success: true, address: "/plain" });
+
+  // A redirect's replacement list is the one its declaration saw, eager and lazy alike.
+  const tags = await tagVisits(tab);
+
+  assert.deepEqual(tags, capturedTags);
   assert.deepEqual(errors, []);
   await writeFile(
     join(evidence, "browser-observations.json"),
@@ -1290,6 +1373,7 @@ try {
         catchall,
         noWinner,
         redirectWinner,
+        tags,
         errors,
       },
       null,
@@ -1962,6 +2046,8 @@ assert.deepEqual(
     "optional",
     "products",
     "scope",
+    "tagged",
+    "tagsOld",
   ]
     .map(copy)
     .sort(byPath),
@@ -2446,6 +2532,15 @@ try {
     unmatched: { result: true, url: "/outside", rendered: ["outside"], navigationErrors: 0 },
   });
   assert.deepEqual(entry.errors, []);
+
+  // The tag redirects in the production build, in a fresh context whose lazy copy hasn't loaded.
+  const tagged = await context("tags");
+  const tags = await tagVisits(tagged.tab);
+
+  assert.deepEqual(tags, capturedTags);
+  assert.deepEqual(tagged.errors, []);
+  groupObservations.tags = tags;
+  await tagged.instance.close();
   groupObservations.entry = {
     timeline,
     entered,

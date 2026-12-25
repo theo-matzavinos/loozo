@@ -202,18 +202,26 @@ function snapshotRedirect(
 
     checkKeys(values, new Set(Object.keys(target.search)), "search values");
 
-    // A structural check only: it runs no codec.
-    for (const key of Object.keys(values)) {
-      if (
-        isArrayCodec(target.search[key]) &&
-        values[key] !== undefined &&
-        !Array.isArray(values[key])
-      ) {
+    // A structural check only: it runs no codec. Each `arrayParam` list is copied as it stands
+    // now, so the caller's later edits to its own array don't change where the redirect sends
+    // people; its elements, and every other value, stay the caller's own.
+    const captured: Record<string, unknown> = { ...values };
+
+    for (const key of Object.keys(captured)) {
+      const value = captured[key];
+
+      if (!isArrayCodec(target.search[key]) || value === undefined) {
+        continue;
+      }
+
+      if (!Array.isArray(value)) {
         throw new TypeError(`Redirect search array requires an array: ${key}`);
       }
+
+      captured[key] = Object.freeze([...value]);
     }
 
-    searchSnapshot = { mode: "replace", values: Object.freeze({ ...values }) };
+    searchSnapshot = { mode: "replace", values: Object.freeze(captured) };
   } else if (search.mode === "preserve" || search.mode === "drop") {
     checkKeys(search, new Set(["mode"]), "redirect search");
     searchSnapshot = { mode: search.mode };
