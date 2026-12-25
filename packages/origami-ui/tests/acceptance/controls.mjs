@@ -17,6 +17,14 @@ import warm from "./warm-servers.mjs";
 const browserNames = ["chromium", "firefox", "webkit"];
 const hydrations = ["eager", "incremental"];
 const fields = ["name", "cases", "edits", "browsers", "hydration"];
+// Set for another run, any of these would select fewer cases here or in the printed commands.
+const selections = [
+  "ORIGAMI_SUITE",
+  "ORIGAMI_TIER",
+  "ORIGAMI_SHARD",
+  "ORIGAMI_BROWSER",
+  "ORIGAMI_MATRIX_TARGET",
+];
 const copies = path.resolve(".scratch/controls");
 const evidence = path.resolve(".acceptance-evidence/controls");
 const consumer = path.resolve(".scratch/consumer");
@@ -104,6 +112,9 @@ async function readControls(filename) {
 
     if (typeof cases !== "string" || cases === "") {
       report("cases must be a pattern for Playwright's -g");
+    } else if (/^\/|\\[1-9]/.test(cases)) {
+      // Patterns are joined into one for the unmodified run and the printed commands.
+      report("cases can't use the /pattern/ form or a backreference");
     } else {
       try {
         new RegExp(cases);
@@ -203,7 +214,7 @@ async function copySources(directory) {
   await writeFile(path.join(directory, "tsconfig.json"), JSON.stringify(application, null, 2));
 }
 
-/** Waits until `check` returns something, and gives up when the server exits or time runs out. */
+/** Waits until `check` returns something, and gives up when the batch stops or time runs out. */
 async function until(server, seconds, purpose, check) {
   const deadline = Date.now() + seconds * 1000;
 
@@ -214,10 +225,6 @@ async function until(server, seconds, purpose, check) {
 
     if (result) {
       return result;
-    }
-
-    if (server.exited) {
-      throw new Error(`${server.origin} exited while ${purpose}; see ${server.log}`);
     }
 
     if (Date.now() > deadline) {
@@ -264,7 +271,7 @@ async function startServer(index, hydration) {
     log,
     child,
     origin: `http://127.0.0.1:${port}`,
-    exited: false,
+    stopping: false,
     // What it printed since the last write, and the outcome of the build after that write.
     output: "",
     build: { error: null },
@@ -274,9 +281,16 @@ async function startServer(index, hydration) {
     passed: new Set(),
   };
 
-  child.once("exit", () => {
-    server.exited = true;
-  });
+  // Without its server a case fails like a red control, so losing one stops the batch.
+  const lost = (reason) => {
+    if (!server.stopping) {
+      stop.abort(new Error(`${server.origin} ${reason}; see ${log}`));
+    }
+  };
+
+  child.once("error", (error) => lost(`didn't start: ${error.message}`));
+  child.once("exit", () => lost("exited"));
+  logFile.once("error", (error) => lost(`can't write its log: ${error.message}`));
 
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding("utf8");
@@ -286,27 +300,30 @@ async function startServer(index, hydration) {
     });
   }
 
-  servers.push(server);
+  if (child.pid) {
+    servers.push(server);
+  }
+
   await until(server, 180, "starting", () => server.output.includes("Local:"));
   await Promise.race([warm({ projects: [{ use: { baseURL: server.origin } }] }), aborted]);
 
   // A rebuild tells connected pages to reload. With none connected, Vite keeps that message for the
-  // next page, which then reloads in the middle of its case. This connection takes it instead, and
-  // closes with the server.
+  // next page, which then reloads in the middle of its case. This connection takes it instead.
   const client = new WebSocket(server.origin.replace("http", "ws"), "vite-hmr");
 
+  client.addEventListener("close", () => lost("closed its reload connection"));
   await Promise.race([once(client, "open"), aborted]);
 
   return server;
 }
 
-/** Stops every server and waits until no process of their groups is left. */
+/** Stops every server and waits for the processes it started. */
 async function stopServers() {
   await Promise.all(
-    servers.splice(0).map(async ({ child }) => {
+    servers.splice(0).map(async (server) => {
       const signalGroup = (signal) => {
         try {
-          return process.kill(-child.pid, signal);
+          return process.kill(-server.child.pid, signal);
         } catch (error) {
           assert.equal(error.code, "ESRCH");
 
@@ -314,11 +331,18 @@ async function stopServers() {
         }
       };
 
+      server.stopping = true;
       signalGroup("SIGTERM");
 
-      while (signalGroup(0)) {
+      const deadline = Date.now() + 10_000;
+
+      while (signalGroup(0) && Date.now() < deadline) {
         await delay(50);
       }
+
+      // Ends whatever ignored the first signal. A container without an init process keeps ended
+      // processes in the group, so this doesn't wait for it to empty.
+      signalGroup("SIGKILL");
     }),
   );
 }
@@ -414,10 +438,6 @@ async function runCases(server, { browsers, cases, hydration, output }) {
     {
       env: {
         ...process.env,
-        ORIGAMI_SUITE: undefined,
-        ORIGAMI_TIER: undefined,
-        ORIGAMI_SHARD: undefined,
-        ORIGAMI_BROWSER: undefined,
         ORIGAMI_MATRIX_TARGET: `development-${hydration}`,
         ORIGAMI_CONTROLS_ORIGIN: server.origin,
         ORIGAMI_CONTROLS_OUTPUT: output,
@@ -436,7 +456,7 @@ async function runCases(server, { browsers, cases, hydration, output }) {
     errors += text;
   });
   stop.signal.addEventListener("abort", interrupt, { once: true });
-  await new Promise((resolve) => child.once("close", resolve));
+  await once(child, "close");
   stop.signal.removeEventListener("abort", interrupt);
   stop.signal.throwIfAborted();
 
@@ -669,6 +689,14 @@ async function run() {
   assert.ok(filename && rest.length === 0, "Usage: pnpm run test:controls <controls.json>");
   assert.equal(process.env.LOOZO_GATE_LOCK_HELD, "1", "Run this through `pnpm run test:controls`");
 
+  for (const name of selections) {
+    assert.equal(
+      process.env[name],
+      undefined,
+      `Unset ${name}: the controls file selects the cases`,
+    );
+  }
+
   const { controls, originals } = await readControls(filename);
   let allRed = true;
 
@@ -697,6 +725,7 @@ async function run() {
     await rm(copies, { recursive: true, force: true });
   }
 
+  stop.signal.throwIfAborted();
   printRestoredCommands(controls);
   console.log(`\nReports and server logs: ${evidence}`);
 

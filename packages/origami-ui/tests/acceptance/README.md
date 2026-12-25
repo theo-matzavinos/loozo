@@ -121,7 +121,13 @@ A red control breaks the code on purpose to prove that a case catches it. This c
   {
     "name": "SW1 offset not written",
     "cases": "\\bSW1\\b",
-    "edits": [["packages/origami-ui/dialog/src/dialog-session.ts", "old text", "new text"]]
+    "edits": [
+      [
+        "packages/origami-ui/dialog/src/dialog-session.ts",
+        "this.#element.style.setProperty(\"--og-dialog-swipe-x\", `${x}px`);",
+        "void x;"
+      ]
+    ]
   }
 ]
 ```
@@ -130,9 +136,9 @@ A red control breaks the code on purpose to prove that a case catches it. This c
 pnpm run test:controls ~/evidence/controls.json
 ```
 
-`cases` is a pattern for Playwright's `-g`. An edit names a file under `packages/origami-ui/<entry point>/src` or `examples/origami-ui/src`, and its old text must occur there exactly once. `browsers` (default `["chromium"]`) and `hydration` (`"eager"`, or `"incremental"`) are optional. The whole file is checked before a server starts.
+`cases` is a pattern for Playwright's `-g`, without the `/pattern/` form or backreferences. An edit is `[file, old text, new text]`: it names a file under `packages/origami-ui/<entry point>/src` or `examples/origami-ui/src`, and its old text must occur there exactly once. `browsers` (default `["chromium"]`) and `hydration` (`"eager"`, or `"incremental"`) are optional. The whole file is checked before a server starts.
 
-After an `acceptance:sync`, the command starts one to three development servers, one per 6 GB of available memory. Each compiles its own copy of the library and example source, so your checkout is only read. The cases run unmodified once per server, then once under each control's edits. Starting takes a few minutes, so use it for several controls at once; for a single one, edit, sync and focus as above.
+After an `acceptance:sync`, the command starts one to three development servers, one per 6 GB of available memory. Each compiles its own copy of the library and example source, so your checkout is only read. The cases run unmodified once per server, then once under each control's edits. Starting takes a few minutes, so use it for several controls at once; for a single one, edit the source, sync, and run `acceptance:test` with that control's own project and cases, as [Focused runs](#focused-runs) shows.
 
 | Verdict       | Meaning                                                                                               |
 | ------------- | ----------------------------------------------------------------------------------------------------- |
