@@ -194,19 +194,24 @@ jobs:
             echo "launch=$(reaches angular-launch-consumer)"
           } | tee -a "$GITHUB_OUTPUT"
 
-  origami-commit-gate:
+  # Origami's commit gate, `test:commit`, split across runners. These three jobs run its steps;
+  # origami-commit-gate below certifies them. test-origami already runs its type, snippet, template
+  # and Node checks on every pull request, so this job runs only the others.
+  origami-gate-checks:
     needs: affected
     if: ${{ !cancelled() && needs.affected.outputs.origami != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 30
     env:
       NG_BUILD_MAX_WORKERS: 2
+      ORIGAMI_TIER: commit
     defaults:
       run:
         working-directory: packages/origami-ui
     steps:
       - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+      - &setup-vp
+        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
           node-version-file: package.json
           cache: true
@@ -216,19 +221,122 @@ jobs:
           pnpm_config_verify_deps_before_run: error
       # The runner is disposable, so the engine's host libraries come from apt. The commit tier
       # runs chromium only.
-      - run: pnpm exec playwright install --with-deps chromium
+      - &install-chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run acceptance:prepare
+      - run: pnpm run acceptance:package
+      - run: pnpm run acceptance:docs
+      - run: pnpm run acceptance:aot
+      - run: pnpm run acceptance:bundles
+      - run: pnpm run acceptance:browser-readiness
+      - run: pnpm run acceptance:observer-calibration
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: origami-commit-checks
+          path: packages/origami-ui/.acceptance-evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+
+  # The commit tier's product matrix. development-eager runs every case, so Playwright splits it by
+  # spec file; the other groups run only the hydration and error cases. A production group builds
+  # and P1-checks its own output, then serves exactly that build.
+  origami-gate-shard:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.origami != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      # Every shard reports, so one run shows every failing spec.
+      fail-fast: false
+      matrix:
+        include:
+          - { target: development-eager, part: 1, shard: 1/5 }
+          - { target: development-eager, part: 2, shard: 2/5 }
+          - { target: development-eager, part: 3, shard: 3/5 }
+          - { target: development-eager, part: 4, shard: 4/5 }
+          - { target: development-eager, part: 5, shard: 5/5 }
+          - { target: development-incremental, part: 1 }
+          - { target: production-eager, part: 1 }
+          - { target: production-incremental, part: 1 }
+    env:
+      NG_BUILD_MAX_WORKERS: 2
+      ORIGAMI_TIER: commit
+      ORIGAMI_MATRIX_TARGET: ${{ matrix.target }}
+      ORIGAMI_SHARD: ${{ matrix.shard }}
+    defaults:
+      run:
+        working-directory: packages/origami-ui
+    steps:
+      - uses: actions/checkout@v7
+      - *setup-vp
+      - *install-chromium
       # Measure the reference host's font; the runner would otherwise pick DejaVu Sans.
       - run: |
           install -D tests/acceptance/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-match system-ui | grep -q LiberationSans
-      - run: pnpm run test:commit
+      - run: pnpm run acceptance:prepare
+      - if: startsWith(matrix.target, 'production-')
+        run: |
+          (cd .scratch/consumer && node ../../node_modules/@angular/cli/bin/ng.js build consumer --configuration "$ORIGAMI_MATRIX_TARGET")
+          node tests/acceptance/bundle-checks.mjs --output "consumer-${ORIGAMI_MATRIX_TARGET#production-}"
+      - run: pnpm run acceptance:test
+        env:
+          ORIGAMI_PREBUILT: ${{ startsWith(matrix.target, 'production-') && '1' || '' }}
+      # Rooted at product/, so the archives merge into one directory per shard.
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: origami-commit-evidence
-          path: packages/origami-ui/.acceptance-evidence/
+          name: origami-commit-shard-${{ matrix.target }}-${{ matrix.part }}
+          path: packages/origami-ui/.acceptance-evidence/product/
           include-hidden-files: true
           if-no-files-found: ignore
+          overwrite: true
+
+  # The check the branch rules require. always(), because a skipped job passes its required check:
+  # it's skipped only when the pull request doesn't reach Origami. matrix-summary.mjs then requires
+  # every case of the commit tier exactly once across the shards.
+  origami-commit-gate:
+    needs: [affected, origami-gate-checks, origami-gate-shard]
+    if: ${{ always() && needs.affected.outputs.origami != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ORIGAMI_TIER: commit
+    defaults:
+      run:
+        working-directory: packages/origami-ui
+    steps:
+      - working-directory: .
+        env:
+          CHECKS: ${{ needs.origami-gate-checks.result }}
+          SHARDS: ${{ needs.origami-gate-shard.result }}
+        run: |
+          echo "origami-gate-checks: $CHECKS, origami-gate-shard: $SHARDS"
+          [ "$CHECKS" = success ] && [ "$SHARDS" = success ]
+      - uses: actions/checkout@v7
+      - *setup-vp
+      # The summary records the versions from this consumer installation.
+      - run: pnpm run acceptance:prepare
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: origami-commit-shard-*
+          merge-multiple: true
+          path: packages/origami-ui/.acceptance-evidence/product/
+      - uses: actions/download-artifact@v8
+        with:
+          name: origami-commit-checks
+          path: ${{ runner.temp }}/checks
+      - run: cp "$RUNNER_TEMP/checks/browser-readiness-chromium.json" .acceptance-evidence/
+      - run: node tests/acceptance/matrix-summary.mjs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: origami-commit-summary
+          path: packages/origami-ui/.acceptance-evidence/product/matrix-summary.json
+          if-no-files-found: ignore
+          overwrite: true
 
   # Matrix jobs skip their steps instead of the job: a job skipped before its matrix expands
   # never reports its entries' checks, which the branch rules require by name.

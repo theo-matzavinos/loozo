@@ -11,6 +11,7 @@ const suite = process.env.ORIGAMI_SUITE ?? "product";
 const target = process.env.ORIGAMI_MATRIX_TARGET;
 const selectedBrowser = process.env.ORIGAMI_BROWSER;
 const tier = process.env.ORIGAMI_TIER ?? "release";
+const selectedShard = process.env.ORIGAMI_SHARD;
 const browserNames: BrowserName[] = ["chromium", "firefox", "webkit"];
 
 assert.ok(
@@ -123,6 +124,17 @@ if (selectedBrowser) {
   browsers = browserNames.filter((name) => name === selectedBrowser);
 }
 
+// One CI runner's share of the selected product rows: Playwright cuts them by spec file and project.
+let shard: PlaywrightTestConfig["shard"] = null;
+
+if (selectedShard) {
+  const parts = /^([1-9]\d*)\/([1-9]\d*)$/.exec(selectedShard);
+
+  assert.ok(parts, 'ORIGAMI_SHARD must be "<current>/<total>"');
+  assert.equal(suite, "product", "ORIGAMI_SHARD splits the product suite only");
+  shard = { current: Number(parts[1]), total: Number(parts[2]) };
+}
+
 /** Only an actually selected WebKit project evaluates the optional private dependency setup. */
 function launchOptions(browserName: BrowserName): LaunchOptions {
   if (browserName === "webkit") {
@@ -208,6 +220,10 @@ if (tier === "commit") {
   scope = `${scope}-commit`;
 } else if (selectedBrowser) {
   scope = `${scope}-${selectedBrowser}`;
+}
+
+if (shard) {
+  scope = `${scope}-${shard.current}-of-${shard.total}`;
 }
 
 const evidenceDirectory = resolve(".acceptance-evidence", suite, scope);
@@ -322,6 +338,7 @@ function product(): PlaywrightTestConfig {
     retries: 0,
     // Test files run in parallel, each file's tests in order; `--workers=1` serializes a diagnostic run.
     workers: "50%",
+    shard,
     use: {
       viewport: { width: 1200, height: 1000 },
       trace: "retain-on-failure",
