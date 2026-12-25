@@ -422,7 +422,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [macos-latest]
     env:
       REACHED: ${{ needs.affected.outputs.router != 'false' }}
     defaults:
@@ -469,6 +469,92 @@ jobs:
             !${{ runner.temp }}/evidence/consumer/
             !${{ runner.temp }}/evidence/workspace-access/
           if-no-files-found: ignore
+
+  # Windows runs the same steps over two jobs. The required check keeps the name the branch rules
+  # require. It uses always(), because a skipped job passes its required check, and is skipped only
+  # when the pull request doesn't reach the router.
+  router-windows-tests:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.router != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/angular-router
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: error
+          pnpm_config_verify_deps_before_run: error
+      - run: pnpm run build
+      - run: pnpm run test:units
+      - if: ${{ !cancelled() }}
+        run: pnpm run test:generation
+
+  router-windows-filesystem:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.router != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/angular-router
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: error
+          pnpm_config_verify_deps_before_run: error
+      - run: pnpm run build
+      # The rest of the router's `test` script.
+      - run: pnpm run typecheck:consumers
+        # The Linux job runs the compiler harness controls once per PR. Keep all four
+        # consumer configurations here to exercise platform-specific resolution.
+        env:
+          ROUTER_COMPILER_SCOPE: ${{ github.event_name == 'pull_request' && 'consumers' || 'full' }}
+      # The filesystem proof runs and reports even when a Node test failed.
+      - if: ${{ !cancelled() }}
+        run: pnpm exec playwright install chromium
+      - if: ${{ !cancelled() }}
+        run: pnpm run test:filesystem "$RUNNER_TEMP/evidence"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: router-windows-latest-evidence
+          path: |
+            ${{ runner.temp }}/evidence/
+            !${{ runner.temp }}/evidence/consumer/
+            !${{ runner.temp }}/evidence/workspace-access/
+          if-no-files-found: ignore
+
+  router-windows:
+    name: router-platforms (windows-latest)
+    needs:
+      - affected
+      - router-windows-tests
+      - router-windows-filesystem
+    if: ${{ always() && needs.affected.outputs.router != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'del(.affected) | length == 2 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   # Launch's Node tests (generation, builders, serve's watcher) on the other hosts; checks covers
   # Linux. The browser proofs stay on Linux.
