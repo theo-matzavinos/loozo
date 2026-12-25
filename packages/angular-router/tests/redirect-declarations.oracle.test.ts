@@ -153,11 +153,18 @@ const editOps = [
   "fragment value",
   "target",
   "mapping",
+  "rename element",
 ] as const;
 type EditOp = (typeof editOps)[number];
 
+// Weighted so that generated histories often declare an accepted redirect with a list and edit
+// it afterwards; every defect, and every root suite refusal example, also has a constructed history.
+const listOps = ["push", "clear", "reverse", "replace first"] as const;
 const suppliedDraw = fc.record({
-  supplied: fc.constantFrom("absent", "undefined", "value"),
+  supplied: fc.oneof(
+    { arbitrary: fc.constant("value" as const), weight: 2 },
+    { arbitrary: fc.constantFrom("absent" as const, "undefined" as const), weight: 1 },
+  ),
   list: fc.array(fc.constantFrom("a", "b", "c"), { maxLength: 4 }),
 });
 const keyFlags = fc.record({ x: fc.boolean(), y: fc.boolean(), z: fc.boolean() });
@@ -176,7 +183,10 @@ const historyDraw = fc.record({
   }),
   targetFragments: fc.boolean(),
   mapping: fc.constantFrom("explicit", "swapped", "forward"),
-  search: fc.constantFrom("preserve", "drop", "replace"),
+  search: fc.oneof(
+    { arbitrary: fc.constant("replace" as const), weight: 2 },
+    { arbitrary: fc.constantFrom("preserve" as const, "drop" as const), weight: 1 },
+  ),
   replacement: fc.record({
     tag: suppliedDraw,
     entry: suppliedDraw,
@@ -184,10 +194,30 @@ const historyDraw = fc.record({
     packed: suppliedDraw,
   }),
   fragment: fc.constantFrom("preserve", "drop", "replace"),
-  callerFrozen: fc.boolean(),
-  defect: fc.constantFrom(...defects),
+  callerFrozen: fc.oneof(
+    { arbitrary: fc.constant(false), weight: 3 },
+    { arbitrary: fc.constant(true), weight: 1 },
+  ),
+  defect: fc.oneof(
+    { arbitrary: fc.constant<Defect>("none"), weight: 1 },
+    { arbitrary: fc.constantFrom(...defects.filter((defect) => defect !== "none")), weight: 2 },
+  ),
   edits: fc.array(
-    fc.record({ op: fc.constantFrom(...editOps), key: fc.constantFrom(...searchKeys) }),
+    fc.record({
+      op: fc.oneof(
+        { arbitrary: fc.constantFrom<EditOp>(...listOps), weight: 1 },
+        {
+          arbitrary: fc.constantFrom(
+            ...editOps.filter((op) => !(listOps as readonly string[]).includes(op)),
+          ),
+          weight: 1,
+        },
+      ),
+      key: fc.oneof(
+        { arbitrary: fc.constantFrom<SearchKey>("tag", "entry"), weight: 2 },
+        { arbitrary: fc.constantFrom<SearchKey>("q", "packed"), weight: 1 },
+      ),
+    }),
     { maxLength: 4 },
   ),
 });
@@ -470,28 +500,15 @@ function model(plan: Plan): Expected {
     return names === undefined ? { error: "TypeError" } : { error: "TypeError", names };
   }
 
-  // The caller's lists, which the edits change; the snapshot's copies, which they don't.
-  const caller = new Map<SearchKey, string[]>();
-
-  for (const [key, value] of plan.values) {
-    if (value.kind === "list") {
-      caller.set(key, [...value.labels]);
-    }
-  }
-
-  const snapshot = snapshotOf(plan, caller);
-  const edits: string[] = [];
-
-  for (const edit of plan.edits) {
-    edits.push(applyEdit(plan, caller, edit));
-  }
+  const snapshot = snapshotOf(plan, callerOf(plan), false);
+  const walked = walk(plan);
 
   return {
     snapshot,
     // Caller lists and records stay as the caller left them: frozen only if it froze them.
     callerFrozen: [...callerLists(plan).map(() => plan.callerFrozen), false, false],
-    edits,
-    after: snapshotOf(plan, caller),
+    edits: walked.results.map((result) => result.outcome),
+    after: snapshotOf(plan, walked.caller, walked.renamed),
     sourceUrl: sourceUrl(plan),
   };
 }
@@ -500,7 +517,28 @@ function callerLists(plan: Plan): SearchKey[] {
   return plan.values.filter(([, value]) => value.kind === "list").map(([key]) => key);
 }
 
-function snapshotOf(plan: Plan, caller: ReadonlyMap<SearchKey, readonly string[]>): Snapshot {
+/** The caller's lists as it supplied them. */
+function callerOf(plan: Plan): Map<SearchKey, string[]> {
+  const caller = new Map<SearchKey, string[]>();
+
+  for (const [key, value] of plan.values) {
+    if (value.kind === "list") {
+      caller.set(key, [...value.labels]);
+    }
+  }
+
+  return caller;
+}
+
+/** An element as a view shows it: its label, and the label property it holds once renamed. */
+const shown = (label: string, renamed: boolean): string =>
+  label === "e1" && renamed ? "e1=e1 renamed" : label;
+
+function snapshotOf(
+  plan: Plan,
+  caller: ReadonlyMap<SearchKey, readonly string[]>,
+  renamed: boolean,
+): Snapshot {
   const params: Array<[string, string]> = [];
   const targetKeys = [...(plan.target.parent ? ["p" as const] : []), ...plan.target.keys];
 
@@ -526,11 +564,20 @@ function snapshotOf(plan: Plan, caller: ReadonlyMap<SearchKey, readonly string[]
         values.push([key, { scalar: "query", same: true }]);
       } else if (arrayKeys.has(key)) {
         // A copy of the list at the call: its own array, frozen, holding the caller's elements.
-        values.push([key, { list: value.labels, same: false }]);
+        values.push([
+          key,
+          { list: value.labels.map((label) => shown(label, renamed)), same: false },
+        ]);
         frozen.push(true);
       } else {
         // An opaque value: the caller's own array, as the caller's edits have left it.
-        values.push([key, { list: [...(caller.get(key) ?? value.labels)], same: true }]);
+        values.push([
+          key,
+          {
+            list: (caller.get(key) ?? value.labels).map((label) => shown(label, renamed)),
+            same: true,
+          },
+        ]);
       }
     }
 
@@ -544,16 +591,39 @@ function snapshotOf(plan: Plan, caller: ReadonlyMap<SearchKey, readonly string[]
   return { to: "target", params, search, fragment, frozen };
 }
 
+/** What one caller edit did: its outcome, and whether it changed a list's entries. */
+interface EditResult {
+  readonly outcome: string;
+  readonly changed: boolean;
+}
+
+/** The caller's edits in order, on the model's own copies of the caller's lists. */
+function walk(plan: Plan): {
+  readonly caller: Map<SearchKey, string[]>;
+  readonly renamed: boolean;
+  readonly results: readonly EditResult[];
+} {
+  const caller = callerOf(plan);
+  const state = { renamed: false };
+  const results = plan.edits.map((edit) => applyEdit(plan, caller, state, edit));
+
+  return { caller, renamed: state.renamed, results };
+}
+
 /**
- * One caller edit after the call. A list the caller froze refuses changes; a record edit always
- * applies, and only the caller's own objects change.
+ * One caller edit after the call. A list the caller froze refuses every write, and only a
+ * write: a reverse of fewer than two entries and a replace-first of none write nothing and
+ * apply, while a clear assigns the length even when it is already zero. A record edit always
+ * applies, and so does renaming an element object, which the caller still owns.
  */
 function applyEdit(
   plan: Plan,
   caller: Map<SearchKey, string[]>,
+  state: { renamed: boolean },
   edit: { readonly op: EditOp; readonly key: SearchKey },
-): string {
+): EditResult {
   const list = caller.get(edit.key);
+  const unchanged = (outcome: string): EditResult => ({ outcome, changed: false });
 
   switch (edit.op) {
     case "push":
@@ -561,12 +631,24 @@ function applyEdit(
     case "reverse":
     case "replace first": {
       if (list === undefined) {
-        return "skipped";
+        return unchanged("skipped");
+      }
+
+      const writes =
+        edit.op === "push" ||
+        edit.op === "clear" ||
+        (edit.op === "reverse" && list.length > 1) ||
+        (edit.op === "replace first" && list.length > 0);
+
+      if (!writes) {
+        return unchanged("applied");
       }
 
       if (plan.callerFrozen) {
-        return "refused";
+        return unchanged("refused");
       }
+
+      const before = list.join(",");
 
       if (edit.op === "push") {
         list.push(edit.key === "entry" ? "fresh" : "plus");
@@ -574,18 +656,22 @@ function applyEdit(
         list.length = 0;
       } else if (edit.op === "reverse") {
         list.reverse();
-      } else if (list.length > 0) {
+      } else {
         list[0] = edit.key === "entry" ? "fresh" : "plus";
       }
 
-      return "applied";
+      return { outcome: "applied", changed: list.join(",") !== before };
     }
     case "reassign":
     case "delete":
       // The caller's record changes; the caller still holds its old list and may edit it.
-      return plan.search === "replace" ? "applied" : "skipped";
+      return unchanged(plan.search === "replace" ? "applied" : "skipped");
+    case "rename element":
+      state.renamed = true;
+
+      return unchanged("applied");
     default:
-      return "applied";
+      return unchanged("applied");
   }
 }
 
@@ -650,6 +736,7 @@ interface Built {
   // What the caller supplied at the call, which later reassignments don't change.
   readonly supplied: Readonly<Record<string, unknown>> | undefined;
   readonly fresh: object;
+  readonly elements: { readonly e1: { label: string }; readonly e2: { label: string } };
   readonly labels: ReadonlyMap<unknown, string>;
 }
 
@@ -775,7 +862,17 @@ function build(plan: Plan, calls: Calls): Built {
     record.params = Object.fromEntries(plan.mapping);
   }
 
-  return { stage, target, record, lists, values, supplied: values && { ...values }, fresh, labels };
+  return {
+    stage,
+    target,
+    record,
+    lists,
+    values,
+    supplied: values && { ...values },
+    fresh,
+    elements: objects,
+    labels,
+  };
 }
 
 /**
@@ -909,7 +1006,16 @@ function view(snapshot: unknown, built: Built): Snapshot | { readonly unreadable
       return "undefined";
     }
 
-    return built.labels.get(value) ?? "another object";
+    const name = built.labels.get(value);
+
+    if (name === undefined) {
+      return "another object";
+    }
+
+    // An element object shows the label property it holds now, when that differs.
+    const held = (value as { label?: unknown }).label;
+
+    return held === name ? name : `${name}=${String(held)}`;
   };
   const values = redirect.search.values;
   const frozen = [
@@ -1005,6 +1111,10 @@ function edit(built: Built, change: { readonly op: EditOp; readonly key: SearchK
         record.to = undefined;
 
         return "applied";
+      case "rename element":
+        built.elements.e1.label = "e1 renamed";
+
+        return "applied";
       case "mapping":
         if (record.params) {
           (record.params as Record<string, unknown>).x = "y";
@@ -1018,6 +1128,175 @@ function edit(built: Built, change: { readonly op: EditOp; readonly key: SearchK
     return errorClass(error) === "TypeError" ? "refused" : `threw ${errorClass(error)}`;
   }
 }
+
+// Defects that a named constructed history already pins.
+const constructedDefects: ReadonlySet<Defect> = new Set([
+  "none",
+  "target is a spread copy",
+  "forwarding misses a target key",
+  "array key given a string",
+  "mapping value is a list naming a source key",
+  "unknown search key",
+  "unknown fragment key",
+  "redirect inherits its fields",
+  "mapping misses a target key",
+  "drop carries values",
+  "search mode is unknown",
+  "unknown replacement key",
+  "fragment names an undeclared fragment",
+  "unknown redirect key",
+]);
+
+/** The reach state a refused history enters. */
+function refusalState(defect: Defect): string {
+  if (targetDefects.has(defect)) {
+    return "refused target";
+  }
+
+  return namedKey[defect] === undefined ? "refused shape" : "refused key";
+}
+
+// Histories a review drew at random seeds, whose edits write nothing on a frozen list.
+const regressions: ReadonlyArray<{ readonly name: string; readonly history: History }> = [
+  {
+    name: "a no-op edit a frozen list allows: reverse of a frozen one-entry tag list (review draw, seed 46)",
+    history: {
+      sourceForm: "route",
+      sourceParent: true,
+      sourceKeys: { x: false, y: false, z: true },
+      targetParent: false,
+      targetKeys: { x: false, y: true, z: true },
+      targetSearch: { tag: true, entry: false, q: false, packed: true },
+      targetFragments: true,
+      mapping: "forward",
+      search: "replace",
+      replacement: {
+        tag: { supplied: "value", list: ["a"] },
+        entry: { supplied: "absent", list: [] },
+        q: { supplied: "undefined", list: ["b", "c", "b"] },
+        packed: { supplied: "absent", list: ["c", "b"] },
+      },
+      fragment: "replace",
+      callerFrozen: true,
+      defect: "none",
+      edits: [
+        { op: "mapping", key: "tag" },
+        { op: "delete", key: "q" },
+        { op: "delete", key: "q" },
+        { op: "reverse", key: "tag" },
+      ],
+    } as History,
+  },
+  {
+    name: "a no-op edit a frozen list allows: replace-first of a frozen empty scalar array (review draw, seed 100)",
+    history: {
+      sourceForm: "route",
+      sourceParent: true,
+      sourceKeys: { x: false, y: true, z: true },
+      targetParent: true,
+      targetKeys: { x: true, y: true, z: true },
+      targetSearch: { tag: false, entry: false, q: false, packed: true },
+      targetFragments: true,
+      mapping: "forward",
+      search: "replace",
+      replacement: {
+        tag: { supplied: "undefined", list: [] },
+        entry: { supplied: "value", list: ["b", "c", "c", "b"] },
+        q: { supplied: "undefined", list: [] },
+        packed: { supplied: "value", list: [] },
+      },
+      fragment: "drop",
+      callerFrozen: true,
+      defect: "none",
+      edits: [
+        { op: "push", key: "entry" },
+        { op: "replace first", key: "packed" },
+      ],
+    } as History,
+  },
+  {
+    name: "a no-op edit a frozen list allows: reverse of a frozen empty entry list (review draw, seed 222)",
+    history: {
+      sourceForm: "copy",
+      sourceParent: false,
+      sourceKeys: { x: false, y: true, z: false },
+      targetParent: false,
+      targetKeys: { x: false, y: true, z: false },
+      targetSearch: { tag: true, entry: true, q: false, packed: true },
+      targetFragments: true,
+      mapping: "swapped",
+      search: "replace",
+      replacement: {
+        tag: { supplied: "absent", list: ["a", "c", "b"] },
+        entry: { supplied: "value", list: [] },
+        q: { supplied: "absent", list: ["a"] },
+        packed: { supplied: "value", list: ["b", "c"] },
+      },
+      fragment: "drop",
+      callerFrozen: true,
+      defect: "none",
+      edits: [
+        { op: "reverse", key: "entry" },
+        { op: "delete", key: "packed" },
+        { op: "push", key: "entry" },
+      ],
+    } as History,
+  },
+  {
+    name: "a no-op edit a frozen list allows: reverse of a frozen one-entry tag list, then a refused push (review draw, seed 314)",
+    history: {
+      sourceForm: "copy",
+      sourceParent: true,
+      sourceKeys: { x: true, y: true, z: false },
+      targetParent: true,
+      targetKeys: { x: false, y: true, z: false },
+      targetSearch: { tag: true, entry: true, q: false, packed: false },
+      targetFragments: false,
+      mapping: "explicit",
+      search: "replace",
+      replacement: {
+        tag: { supplied: "value", list: ["a"] },
+        entry: { supplied: "value", list: ["b", "c"] },
+        q: { supplied: "value", list: ["c", "b"] },
+        packed: { supplied: "value", list: ["b", "c", "a"] },
+      },
+      fragment: "drop",
+      callerFrozen: true,
+      defect: "none",
+      edits: [
+        { op: "reverse", key: "tag" },
+        { op: "push", key: "tag" },
+      ],
+    } as History,
+  },
+  {
+    name: "a no-op edit a frozen list allows: reverse of a frozen short entry list after a target edit (review draw, seed 356)",
+    history: {
+      sourceForm: "route",
+      sourceParent: true,
+      sourceKeys: { x: false, y: false, z: false },
+      targetParent: true,
+      targetKeys: { x: true, y: true, z: true },
+      targetSearch: { tag: false, entry: true, q: false, packed: true },
+      targetFragments: false,
+      mapping: "swapped",
+      search: "replace",
+      replacement: {
+        tag: { supplied: "value", list: ["c", "c", "c", "a"] },
+        entry: { supplied: "value", list: ["c"] },
+        q: { supplied: "undefined", list: ["c"] },
+        packed: { supplied: "undefined", list: [] },
+      },
+      fragment: "preserve",
+      callerFrozen: true,
+      defect: "none",
+      edits: [
+        { op: "target", key: "q" },
+        { op: "reverse", key: "entry" },
+      ],
+    } as History,
+  },
+];
 
 oracleProperty({
   id: "redirect declaration and capture",
@@ -1048,6 +1327,10 @@ oracleProperty({
       "refused target",
       "refused key",
       "refused shape",
+      "edit that writes nothing",
+      "frozen list refuses a write",
+      "element renamed after the call",
+      "list of four",
     ],
     constructed: [
       {
@@ -1185,26 +1468,203 @@ oracleProperty({
         enters: ["refused shape"],
         build: (h: History): History => ({ ...h, defect: "redirect inherits its fields" }),
       },
+      // Appended below, so the histories above keep their bases.
+      {
+        name: "edits that write nothing on short lists, frozen or not",
+        enters: ["edit that writes nothing"],
+        build: (h: History): History => ({
+          ...h,
+          defect: "none",
+          search: "replace",
+          targetSearch: { ...h.targetSearch, tag: true, entry: true, packed: true },
+          replacement: {
+            ...h.replacement,
+            tag: { supplied: "value", list: h.replacement.tag.list.slice(0, 1) },
+            entry: { supplied: "value", list: [] },
+            packed: { supplied: "value", list: h.replacement.packed.list.slice(0, 1) },
+          },
+          edits: [
+            { op: "reverse", key: "tag" },
+            { op: "replace first", key: "entry" },
+            { op: "reverse", key: "entry" },
+            { op: "reverse", key: "packed" },
+          ],
+        }),
+      },
+      {
+        name: "a frozen list refuses every write, even clearing an empty one",
+        enters: ["frozen list refuses a write", "caller froze its list"],
+        build: (h: History): History => ({
+          ...h,
+          defect: "none",
+          search: "replace",
+          targetSearch: { ...h.targetSearch, tag: true, entry: true, packed: true },
+          replacement: {
+            ...h.replacement,
+            tag: { supplied: "value", list: [] },
+            entry: { supplied: "value", list: ["a"] },
+            packed: { supplied: "value", list: ["b", "c"] },
+          },
+          callerFrozen: true,
+          edits: [
+            { op: "clear", key: "tag" },
+            { op: "push", key: "entry" },
+            { op: "replace first", key: "entry" },
+            { op: "reverse", key: "packed" },
+          ],
+        }),
+      },
+      {
+        name: "a list of four with repeats, captured whole and then edited",
+        enters: ["list of four", "duplicates", "captured list edited"],
+        build: (h: History): History => ({
+          ...h,
+          defect: "none",
+          search: "replace",
+          targetSearch: { ...h.targetSearch, tag: true },
+          replacement: { ...h.replacement, tag: { supplied: "value", list: ["c", "a", "c", "b"] } },
+          callerFrozen: false,
+          edits: [
+            { op: "push", key: "tag" },
+            { op: "reverse", key: "tag" },
+          ],
+        }),
+      },
+      {
+        name: "an element renamed after the call, through repeated references",
+        enters: ["element renamed after the call", "object elements", "duplicates"],
+        build: (h: History): History => ({
+          ...h,
+          defect: "none",
+          search: "replace",
+          targetSearch: { ...h.targetSearch, entry: true },
+          replacement: { ...h.replacement, entry: { supplied: "value", list: ["a", "b", "a"] } },
+          edits: [
+            { op: "rename element", key: "entry" },
+            { op: "replace first", key: "entry" },
+          ],
+        }),
+      },
+      {
+        name: "root example: a mapping missing the target's key",
+        enters: ["refused key"],
+        build: (h: History): History => ({ ...h, defect: "mapping misses a target key" }),
+      },
+      {
+        name: "root example: drop carrying values",
+        enters: ["refused key"],
+        build: (h: History): History => ({ ...h, defect: "drop carries values" }),
+      },
+      {
+        name: "root example: an unknown search mode",
+        enters: ["refused shape"],
+        build: (h: History): History => ({ ...h, defect: "search mode is unknown" }),
+      },
+      {
+        name: "root example: an unknown replacement key beside a declared one",
+        enters: ["refused key"],
+        build: (h: History): History => ({
+          ...h,
+          defect: "unknown replacement key",
+          targetSearch: { ...h.targetSearch, q: true },
+          replacement: { ...h.replacement, q: { supplied: "value", list: h.replacement.q.list } },
+        }),
+      },
+      {
+        name: "root example: an undeclared fragment name",
+        enters: ["refused shape"],
+        build: (h: History): History => ({ ...h, defect: "fragment names an undeclared fragment" }),
+      },
+      {
+        name: "root example: an unknown redirect key",
+        enters: ["refused key"],
+        build: (h: History): History => ({ ...h, defect: "unknown redirect key" }),
+      },
+      {
+        name: "root example: an unknown replacement key alone, from a route copy with an explicit mapping",
+        enters: ["refused key"],
+        build: (h: History): History => ({
+          ...h,
+          sourceForm: "copy",
+          sourceParent: false,
+          targetParent: true,
+          mapping: "explicit",
+          defect: "unknown replacement key",
+          targetSearch: { tag: false, entry: false, q: false, packed: false },
+        }),
+      },
+      {
+        name: "an array target key given a string after a scalar replacement",
+        enters: ["refused key"],
+        build: (h: History): History => ({
+          ...h,
+          defect: "array key given a string",
+          targetSearch: { ...h.targetSearch, tag: true, q: true },
+          replacement: {
+            ...h.replacement,
+            tag: { supplied: "absent", list: h.replacement.tag.list },
+            q: { supplied: "value", list: h.replacement.q.list },
+          },
+        }),
+      },
+      // Every other defect, so none depends on what a seed draws.
+      ...defects
+        .filter((defect) => !constructedDefects.has(defect))
+        .map((defect) => ({
+          name: `defect: ${defect}`,
+          enters: [refusalState(defect)],
+          build: (h: History): History => ({ ...h, defect }),
+        })),
     ],
+    fixed: regressions.map((regression) => ({
+      ...regression,
+      enters: ["edit that writes nothing"],
+    })),
   },
   resolve,
   model,
   reached: (plan) => {
     const states: string[] = [];
     const lists = plan.values.filter(([key, value]) => value.kind === "list" && arrayKeys.has(key));
-    const listEdits = plan.edits.filter(
-      (edit) =>
-        lists.some(([key]) => key === edit.key) &&
-        ["push", "clear", "reverse", "replace first"].includes(edit.op),
-    );
+    const captured = (key: SearchKey): boolean => lists.some(([listKey]) => listKey === key);
+    // Only an edit that changes a captured list's entries tests the capture.
+    const effects = walk(plan).results.map((result, index) => ({
+      ...result,
+      edit: plan.edits[index],
+    }));
+    const effective = effects.filter((effect) => effect.changed && captured(effect.edit.key));
 
     if (plan.defect === "none") {
-      if (!plan.callerFrozen && listEdits.length > 0) {
+      if (effective.length > 0) {
         states.push("captured list edited");
       }
 
-      if (!plan.callerFrozen && listEdits.some((edit) => edit.op === "clear")) {
+      if (effective.some((effect) => effect.edit.op === "clear")) {
         states.push("captured list cleared");
+      }
+
+      if (
+        effects.some(
+          (effect) =>
+            (listOps as readonly string[]).includes(effect.edit.op) &&
+            effect.outcome === "applied" &&
+            !effect.changed,
+        )
+      ) {
+        states.push("edit that writes nothing");
+      }
+
+      if (effects.some((effect) => effect.outcome === "refused")) {
+        states.push("frozen list refuses a write");
+      }
+
+      if (
+        effects.some((effect) => effect.edit.op === "rename element") &&
+        plan.values.some(
+          ([key, value]) => key === "entry" && value.kind === "list" && value.labels.includes("e1"),
+        )
+      ) {
+        states.push("element renamed after the call");
       }
 
       for (const [key, value] of plan.values) {
@@ -1214,6 +1674,10 @@ oracleProperty({
 
         if (value.kind === "list" && new Set(value.labels).size < value.labels.length) {
           states.push("duplicates");
+        }
+
+        if (value.kind === "list" && value.labels.length === 4 && arrayKeys.has(key)) {
+          states.push("list of four");
         }
 
         if (key === "entry" && value.kind === "list" && value.labels.length > 0) {
@@ -1240,12 +1704,8 @@ oracleProperty({
       if (plan.source.form === "copy" && plan.source.parent) {
         states.push("route copy below a parent");
       }
-    } else if (targetDefects.has(plan.defect)) {
-      states.push("refused target");
-    } else if (namedKey[plan.defect] !== undefined) {
-      states.push("refused key");
     } else {
-      states.push("refused shape");
+      states.push(refusalState(plan.defect));
     }
 
     return states;
@@ -1412,6 +1872,33 @@ oracleProperty({
             ? {
                 ...observation,
                 value: { error: "TypeError", message: "Invalid redirect search values" },
+              }
+            : observation,
+        ),
+    },
+    {
+      name: "a no-op on a frozen list refused",
+      law,
+      history: { constructed: "edits that write nothing on short lists, frozen or not" },
+      corrupt: (trace) =>
+        trace.map((observation) =>
+          observation.checkpoint === "edits"
+            ? { ...observation, value: (observation.value as string[]).map(() => "refused") }
+            : observation,
+        ),
+    },
+    {
+      name: "an element frozen by the capture",
+      law,
+      history: { constructed: "an element renamed after the call, through repeated references" },
+      corrupt: (trace) =>
+        trace.map((observation) =>
+          observation.checkpoint === "edits"
+            ? {
+                ...observation,
+                value: (observation.value as string[]).map((outcome, index) =>
+                  index === 0 ? "refused" : outcome,
+                ),
               }
             : observation,
         ),

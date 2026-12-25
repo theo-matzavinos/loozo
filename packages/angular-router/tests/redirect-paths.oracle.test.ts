@@ -80,7 +80,9 @@ type Token = "v1" | "v2" | "v3";
 type Local = "a" | "b" | "u";
 type From = "t" | "a" | "b";
 type TargetKey = "p" | "q";
-type Tail = "none" | "catchall" | "packed";
+type Tail = "none" | "catchall" | "packed" | "listed";
+/** What a list-valued source scalar's codec returns: a token list, an empty list, or (loose at runtime) a string or a number. */
+type Listed = "tokens" | "empty" | "string" | "number";
 type Spelling =
   | "a/b"
   | "(p)"
@@ -113,7 +115,10 @@ interface History {
   readonly short: boolean;
   /** The target's scalars after end/, in order; a name may repeat. */
   readonly targetPath: readonly TargetKey[];
+  /** The target's catchall: none, the source catchall, packed into one scalar, or a list-valued source scalar `$l`. */
   readonly targetTail: Tail;
+  readonly listed: Listed;
+  readonly listTokens: readonly Token[];
   readonly map: { readonly p: From; readonly q: From };
   readonly translated: boolean;
   readonly spellings: Readonly<Record<Token, Spelling>>;
@@ -147,7 +152,12 @@ const historyDraw: fc.Arbitrary<History> = fc.record({
   tail: fc.array(textDraw, { maxLength: 3 }),
   short: rarely,
   targetPath: fc.array(fc.constantFrom<TargetKey>("p", "q"), { maxLength: 3 }),
-  targetTail: fc.constantFrom<Tail>("none", "catchall", "packed"),
+  targetTail: fc.constantFrom<Tail>("none", "catchall", "packed", "listed"),
+  listed: fc.oneof(
+    { arbitrary: fc.constantFrom<Listed>("tokens", "empty"), weight: 6 },
+    { arbitrary: fc.constantFrom<Listed>("string", "number"), weight: 1 },
+  ),
+  listTokens: fc.array(fc.constantFrom<Token>("v1", "v2", "v3"), { minLength: 1, maxLength: 3 }),
   map: fc.record({
     p: fc.constantFrom<From>("t", "a", "b"),
     q: fc.constantFrom<From>("t", "a", "b"),
@@ -184,6 +194,10 @@ function positions(plan: Plan): Position[] {
     add("scalar", key, plan.texts[scalar++]);
   }
 
+  if (plan.targetTail === "listed") {
+    add("scalar", "l", "list");
+  }
+
   if (plan.catchall) {
     for (const text of plan.tail) {
       add("tail", "rest", text);
@@ -209,7 +223,9 @@ function jobs(plan: Plan): string[] {
     }
   }
 
-  if (plan.targetTail !== "none") {
+  if (plan.targetTail === "listed") {
+    keys.push("l");
+  } else if (plan.targetTail !== "none") {
     keys.push("rest");
   }
 
@@ -247,7 +263,8 @@ function resolve(history: History): Plan {
     p: present(history.map.p) ? history.map.p : fallback,
     q: present(history.map.q) ? history.map.q : fallback,
   };
-  const targetTail = history.catchall ? history.targetTail : "none";
+  const targetTail =
+    history.targetTail === "listed" ? "listed" : history.catchall ? history.targetTail : "none";
   let plan: Plan = {
     ...history,
     local,
@@ -292,10 +309,13 @@ function resolve(history: History): Plan {
   plan = { ...plan, texts, tail };
 
   // One failing written value: the first failing token keeps its spelling; an empty packed
-  // catchall, itself a failing write, leaves none.
+  // catchall or a list-valued scalar whose codec returned no list, itself a failing write,
+  // leaves none.
   const spellings = { ...plan.spellings };
   const packedEmpty = plan.targetTail === "packed" && plan.tail.length === 0;
-  let kept = packedEmpty;
+  const looseList =
+    plan.targetTail === "listed" && (plan.listed === "string" || plan.listed === "number");
+  let kept = packedEmpty || looseList;
 
   for (const token of tokens) {
     if (!validSpellings.includes(spellings[token])) {
@@ -428,6 +448,11 @@ function model(plan: Plan): Expected {
     written.push(...tailTokens.map((token) => plan.spellings[token]));
   }
 
+  // A list-valued scalar onto the catchall: one segment per element of the list it parsed to.
+  if (plan.targetTail === "listed" && plan.listed === "tokens") {
+    written.push(...plan.listTokens.map((token) => plan.spellings[token]));
+  }
+
   let writes = written.length;
 
   for (const spelling of written) {
@@ -444,6 +469,11 @@ function model(plan: Plan): Expected {
     }
 
     segments.push(spelling);
+  }
+
+  // A catchall takes a list: a loose codec's string or number fails before Angular gets a tree.
+  if (plan.targetTail === "listed" && plan.listed !== "tokens" && plan.listed !== "empty") {
+    return { failure: { class: "TypeError", ...plainFailure }, unread, thenable: false };
   }
 
   if (plan.targetTail === "packed") {
@@ -528,6 +558,19 @@ const driver = judged<Plan>(
       v2: { label: "v2" },
       v3: { label: "v3" },
     };
+    // What the list-valued scalar's codec parses to: its tokens, nothing, or a loose value.
+    const listValue = (): unknown => {
+      switch (plan.listed) {
+        case "tokens":
+          return plan.listTokens.map((token) => values[token]);
+        case "empty":
+          return [];
+        case "string":
+          return "abc";
+        case "number":
+          return 17;
+      }
+    };
     const source = {
       parse: subject.fixture((text: string): unknown => {
         parses.push(text);
@@ -558,6 +601,10 @@ const driver = judged<Plan>(
               };
             },
           });
+        }
+
+        if (head === "list") {
+          return listValue();
         }
 
         return values[head as Token];
@@ -619,7 +666,7 @@ const driver = judged<Plan>(
       }
     }
 
-    if (plan.targetTail === "catchall") {
+    if (plan.targetTail === "catchall" || plan.targetTail === "listed") {
       targetSegments.push("$parts[]");
       targetParams.parts = target;
     } else if (plan.targetTail === "packed") {
@@ -644,7 +691,8 @@ const driver = judged<Plan>(
     const mapping: Record<string, string> = {};
 
     for (const key of Object.keys(targetParams)) {
-      mapping[key] = key === "p" || key === "q" ? plan.map[key] : "rest";
+      mapping[key] =
+        key === "p" || key === "q" ? plan.map[key] : plan.targetTail === "listed" ? "l" : "rest";
     }
 
     const all = positions(plan);
@@ -655,13 +703,28 @@ const driver = judged<Plan>(
       sourceParams[key] = source;
     }
 
+    if (plan.targetTail === "listed") {
+      sourceSegments.push("$l");
+      sourceParams.l = source;
+    }
+
     if (plan.catchall) {
       sourceSegments.push("$rest[]");
       sourceParams.rest = source;
     }
 
+    // The source's own search key, parsed by nobody here: the adapter forwards or drops it.
+    let sourceSearchParses = 0;
+    const sourceSearch = {
+      parse: subject.fixture((): unknown => {
+        sourceSearchParses += 1;
+
+        return "parsed";
+      }),
+      stringify: subject.fixture((value: unknown): string => String(value)),
+    };
     const declare = (): unknown => {
-      const facts: Record<string, unknown> = { params: sourceParams };
+      const facts: Record<string, unknown> = { params: sourceParams, search: { sq: sourceSearch } };
 
       if (plan.parent) {
         facts.parent = defineRoute("team/$t", { params: { t: source } } as never);
@@ -681,7 +744,7 @@ const driver = judged<Plan>(
     const result = await visit(subject, {
       adapter: plan.adapter,
       declare,
-      incoming: { url, query: { incoming: "gone" }, fragment: "gone" },
+      incoming: { url, query: { incoming: "gone", sq: "raw" }, fragment: "gone" },
       config: [],
       loadFailure: plan.loadFails ? loadError : undefined,
     });
@@ -700,6 +763,7 @@ const driver = judged<Plan>(
     observe("natives", result.natives.length);
     observe("parses", [...parses].sort());
     observe("target parses", targetParses);
+    observe("source search parses", sourceSearchParses);
     observe("writes", writes);
     observe("thenables", thenables);
   },
@@ -748,6 +812,7 @@ function check(plan: Plan, trace: readonly Observation[], expected: Expected) {
         expected.thenable,
       ) ??
       differs("target parses", law, at(trace, "target parses"), 0) ??
+      differs("source search parses", law, at(trace, "source search parses"), 0) ??
       pass
     );
   }
@@ -759,6 +824,7 @@ function check(plan: Plan, trace: readonly Observation[], expected: Expected) {
     differs("natives", law, at(trace, "natives"), 1) ??
     differs("parses", law, parses, expected.parses) ??
     differs("target parses", law, at(trace, "target parses"), 0) ??
+    differs("source search parses", law, at(trace, "source search parses"), 0) ??
     differs("writes", law, at(trace, "writes"), expected.writes) ??
     pass
   );
@@ -772,6 +838,17 @@ function reached(plan: Plan): string[] {
 
   if (plan.loadFails) {
     return [...states, "load fails"];
+  }
+
+  if (plan.targetTail === "listed" && !plan.short) {
+    states.push(
+      {
+        tokens: "list-valued scalar onto a catchall",
+        empty: "empty list onto a catchall",
+        string: "loose list codec returns a string",
+        number: "loose list codec returns a number",
+      }[plan.listed],
+    );
   }
 
   if ("failure" in expected) {
@@ -856,6 +933,8 @@ const base: History = {
   short: false,
   targetPath: ["p"],
   targetTail: "none",
+  listed: "tokens",
+  listTokens: ["v1"],
   map: { p: "a", q: "a" },
   translated: false,
   spellings: { v1: "a/b", v2: "(p)", v3: "%2F" },
@@ -871,7 +950,7 @@ oracleProperty({
     authority:
       'SPEC §9 "Redirect execution" and the lazy adapter, §3 path codec restrictions, §7 input errors; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the second law of the redirect oracle design, staged calls and one native conversion being checks on the current adapter; his decision of 2026-12-16 that a diagnostic is checked for the key it identifies, not its wording.',
     limits:
-      "Parse order across keys and which of two failures is reported aren't promised: a history holds at most one failing read value and one failing written value, and parse counts are judged on success, and on failure only for positions never to be read. Search and fragment policies, branches and the root group are the destination-tree oracle's; declaration the declaration oracle's; real navigation the application suites'. Up to three local scalars, a parent's scalar, three catchall elements and three tokens.",
+      "Parse order across keys and which of two failures is reported aren't promised: a history holds at most one failing read value and one failing written value, and parse counts are judged on success, and on failure only for positions never to be read. Search and fragment policies, branches and the root group are the destination-tree oracle's; declaration the declaration oracle's; real navigation the application suites'. Up to three local scalars, a parent's scalar, three catchall elements and three tokens. A list-valued scalar onto the catchall parses to up to three tokens or none, or, from a codec loose at runtime, to a string or a number. The source declares one search key, which the adapter never parses.",
   },
   owns: ["_generated/src/callbacks.ts#redirect", "_generated/src/callbacks.ts#lazyRedirect"],
   resolve,
@@ -901,6 +980,10 @@ oracleProperty({
       "translated path",
       "search keeps a restricted spelling",
       "encoded slash",
+      "list-valued scalar onto a catchall",
+      "empty list onto a catchall",
+      "loose list codec returns a string",
+      "loose list codec returns a number",
     ],
     constructed: [
       {
@@ -1022,6 +1105,51 @@ oracleProperty({
         enters: ["adapter lazy", "load fails"],
         build: (): History => ({ ...base, adapter: "lazy", loadFails: true }),
       },
+      // Appended below, so the histories above keep their bases. Each takes its adapter and
+      // search from the generated base, so eager and lazy, drop and replace all run.
+      {
+        name: "a list-valued scalar written onto a catchall as separate segments",
+        enters: ["list-valued scalar onto a catchall"],
+        build: (h: History): History => ({
+          ...base,
+          adapter: h.adapter,
+          search: h.search === "drop" ? "drop" : "0",
+          targetTail: "listed",
+          listed: "tokens",
+          listTokens: ["v1", "v2", "v1"],
+          spellings: { v1: "a/b", v2: "é ü", v3: "%2F" },
+        }),
+      },
+      {
+        name: "an empty list onto a catchall, beside a scalar",
+        enters: ["empty list onto a catchall"],
+        build: (h: History): History => ({
+          ...base,
+          adapter: h.adapter,
+          targetTail: "listed",
+          listed: "empty",
+        }),
+      },
+      {
+        name: "a loose list codec that returns a string",
+        enters: ["loose list codec returns a string"],
+        build: (h: History): History => ({
+          ...base,
+          adapter: h.adapter,
+          targetTail: "listed",
+          listed: "string",
+        }),
+      },
+      {
+        name: "a loose list codec that returns a number",
+        enters: ["loose list codec returns a number"],
+        build: (h: History): History => ({
+          ...base,
+          adapter: h.adapter,
+          targetTail: "listed",
+          listed: "number",
+        }),
+      },
     ],
   },
   model,
@@ -1107,6 +1235,17 @@ oracleProperty({
         trace.map((observation) =>
           observation.checkpoint === "parses"
             ? { ...observation, value: [...(observation.value as string[]), "v2.1%2F"].sort() }
+            : observation,
+        ),
+    },
+    {
+      name: "a source search value parsed",
+      law,
+      history: { constructed: "a list-valued scalar written onto a catchall as separate segments" },
+      corrupt: (trace) =>
+        trace.map((observation) =>
+          observation.checkpoint === "source search parses"
+            ? { ...observation, value: 1 }
             : observation,
         ),
     },

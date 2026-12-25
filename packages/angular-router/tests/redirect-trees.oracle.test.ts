@@ -496,11 +496,23 @@ const driver = judged<Plan>(
       }
     }
 
+    // The source's own search keys, named like incoming ones; a parse would answer differently
+    // from the raw value, but the adapter never parses them.
+    let sourceSearchParses = 0;
+    const sourceSearchCodec = {
+      parse: subject.fixture((raw: string): unknown => {
+        sourceSearchParses += 1;
+
+        return `parsed ${raw}`;
+      }),
+      stringify: subject.fixture((value: unknown): string => String(value)),
+    };
+    const sourceSearch = { q: sourceSearchCodec, sort: sourceSearchCodec, x: sourceSearchCodec };
     const declare = (): unknown => {
       const rest = plan.shape === "chat rest";
       const route = rest
-        ? defineRoute("gone/$rest[]", { params: { rest: source } } as never)
-        : defineRoute("old/$id", { params: { id: source } } as never);
+        ? defineRoute("gone/$rest[]", { params: { rest: source }, search: sourceSearch } as never)
+        : defineRoute("old/$id", { params: { id: source }, search: sourceSearch } as never);
 
       return route.redirect({
         to: target,
@@ -531,6 +543,7 @@ const driver = judged<Plan>(
 
     observe("natives", result.natives.length);
     observe("search parses", searchParses);
+    observe("source search parses", sourceSearchParses);
     observe("search writes", searchWrites);
   },
   [angularDevMode],
@@ -567,6 +580,7 @@ function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
         message,
       ) ??
       differs("natives", law, at(trace, "natives"), 0) ??
+      differs("source search parses", law, at(trace, "source search parses"), 0) ??
       pass
     );
   }
@@ -577,6 +591,7 @@ function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
     differs("read back", law, at(trace, "read back"), expected.readBack) ??
     differs("natives", law, at(trace, "natives"), 1) ??
     differs("search parses", law, at(trace, "search parses"), 0) ??
+    differs("source search parses", law, at(trace, "source search parses"), 0) ??
     differs("search writes", law, at(trace, "search writes"), expected.writes) ??
     pass
   );
@@ -939,6 +954,23 @@ oracleProperty({
         enters: ["shape chat rest", "empty branch group"],
         build: (): History => ({ ...base, shape: "chat rest", rest: [], config: ["empty"] }),
       },
+      // Appended below, so the histories above keep their bases: the source's own search keys
+      // beside matching incoming values, through the lazy adapter, under each search policy.
+      ...policies.map((search) => ({
+        name: `source search keys left unparsed: lazy, search ${search}`,
+        enters: ["adapter lazy", `policy ${search} and drop`],
+        build: (): History => ({
+          ...base,
+          adapter: "lazy" as const,
+          search,
+          replacement: { ...none, q: { kind: "value" as const, value: "x y" } },
+          incoming: [
+            ["q", ["1"]],
+            ["sort", ["name"]],
+            ["x", ["1"]],
+          ],
+        }),
+      })),
     ],
   },
   model,
@@ -1045,6 +1077,17 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((observation) =>
           observation.checkpoint === "search parses" ? { ...observation, value: 1 } : observation,
+        ),
+    },
+    {
+      name: "a source search value parsed",
+      law,
+      history: { constructed: "source search keys left unparsed: lazy, search preserve" },
+      corrupt: (trace) =>
+        trace.map((observation) =>
+          observation.checkpoint === "source search parses"
+            ? { ...observation, value: 1 }
+            : observation,
         ),
     },
   ],
