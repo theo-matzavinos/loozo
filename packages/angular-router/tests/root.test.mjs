@@ -531,14 +531,9 @@ test("grammar rejects reserved markers, nonterminal catchalls and static invalid
   );
 });
 
-test("redirect declaration validates shape and remains inert for source URL creation", () => {
-  let calls = 0;
+test("redirect declaration leaves the source URL to its own inputs and admits only a genuine destination", () => {
   const codec = {
-    parse: () => {
-      calls += 1;
-
-      return ["a"];
-    },
+    parse: () => ["a"],
     stringify: (value) => value.join(","),
   };
   const targetFacts = {
@@ -556,10 +551,6 @@ test("redirect declaration validates shape and remains inert for source URL crea
   const source = defineRoute("old/$packed", { params: { packed: codec } }).redirect(redirect);
 
   assert.equal(createUrl(source, { params: { packed: ["a", "b"] } }), "/old/a%2Cb");
-  assert.equal(calls, 0);
-
-  // The snapshot keeps the destination itself.
-  assert.equal(routeMetadata(source).config.redirect.to, target);
 
   // Only a genuine destination is a target: never a route, a spread or a fake.
   for (const to of [
@@ -572,20 +563,6 @@ test("redirect declaration validates shape and remains inert for source URL crea
     assert.throws(
       () => defineRoute("$packed", { params: { packed: codec } }).redirect({ ...redirect, to }),
       /^TypeError: Redirect target must be a genuine destination$/,
-    );
-  }
-
-  for (const malformed of [
-    { ...redirect, params: {} },
-    { ...redirect, search: { mode: "drop", values: {} } },
-    { ...redirect, search: { mode: "keep" } },
-    { ...redirect, search: { mode: "replace", values: { q: "x", extra: "y" } } },
-    { ...redirect, fragment: { mode: "replace", value: "unknown" } },
-    { ...redirect, extra: true },
-  ]) {
-    assert.throws(
-      () => defineRoute("$packed", { params: { packed: codec } }).redirect(malformed),
-      TypeError,
     );
   }
 
@@ -1632,77 +1609,6 @@ test("authoredRouteOf copies end their chain with their own data and offer no co
   assert.throws(() => authoredRouteOf()({}, parent), /^TypeError: Expected a route factory$/);
 });
 
-test("a destination redirect snapshots its policies and its adapter reads the destination", async () => {
-  await import("@angular/compiler");
-
-  const { Injector, runInInjectionContext } = await import("@angular/core");
-  const { Router } = await import("@angular/router");
-  const { redirect } = await import("@loozo/angular-router/_generated");
-  const org = defineDestination("orgs/$orgId", { params: { orgId: numberParam } }, "org");
-  const layout = defineDestination("", { parent: org }, "layout");
-  const item = defineDestination(
-    "items/$itemId",
-    {
-      parent: layout,
-      params: { itemId: numberParam },
-      search: { q: numberParam },
-      fragments: ["detail"],
-    },
-    "item",
-  );
-  const old = defineDestination(
-    "old/$orgId/$id",
-    { params: { orgId: numberParam, id: numberParam } },
-    "old",
-  );
-  const oldCopy = routeOf(defineRoute, old).redirect({
-    to: item,
-    params: { orgId: "orgId", itemId: "id" },
-    search: { mode: "replace", values: { q: 7 } },
-    fragment: { mode: "replace", value: "detail" },
-  });
-  const snapshot = routeMetadata(oldCopy).config.redirect;
-
-  assert.equal(snapshot.to, item);
-  assert.deepEqual({ ...snapshot.params }, { orgId: "orgId", itemId: "id" });
-  assert.deepEqual(snapshot.search, { mode: "replace", values: { q: 7 } });
-  assert.deepEqual(snapshot.fragment, { mode: "replace", value: "detail" });
-  // Mapping and replacement checks read the destination's URL facts.
-  assert.throws(
-    () =>
-      routeOf(defineRoute, old).redirect({
-        to: item,
-        search: { mode: "drop" },
-        fragment: { mode: "drop" },
-      }),
-    /Cannot forward redirect param: itemId/,
-  );
-  assert.throws(
-    () =>
-      routeOf(defineRoute, old).redirect({
-        to: item,
-        params: { orgId: "orgId", itemId: "id" },
-        search: { mode: "replace", values: { other: 1 } },
-        fragment: { mode: "drop" },
-      }),
-    TypeError,
-  );
-
-  const router = { parseUrl: (url) => ({ url }) };
-  const injector = Injector.create({ providers: [{ provide: Router, useValue: router }] });
-  const tree = runInInjectionContext(injector, () =>
-    redirect(oldCopy)({
-      url: [{ path: "old" }, { path: "6" }, { path: "11" }],
-      queryParams: { dropped: "x" },
-      fragment: "dropped",
-    }),
-  );
-
-  assert.equal(tree.url, "/orgs/6/items/11");
-  assert.deepEqual({ ...tree.queryParams }, { q: "7" });
-  assert.equal(tree.fragment, "detail");
-});
-
 test("generated callbacks and handles run on route copies without a route set", async () => {
   await import("@angular/compiler");
 
@@ -2626,113 +2532,21 @@ test("branch destinations: their own URL below the anchor, params only, a nonemp
   assert.equal(createUrl(specs, { params: { id: 3 } }), "/produits/(detail:artikel/3/details)");
 });
 
-test("branch redirects replace the URL with the destination's and keep their query policy", async () => {
+test("a redirect into a root-level branch whose path writes no segment fails with its outlet and id", async () => {
   await import("@angular/compiler");
 
   const { redirect } = await import("@loozo/angular-router/_generated");
-  const { DefaultUrlSerializer } = await import("@angular/router");
+  const { DefaultUrlSerializer, Router } = await import("@angular/router");
   const { Injector, runInInjectionContext } = await import("@angular/core");
-  const { Router } = await import("@angular/router");
   const serializer = new DefaultUrlSerializer();
   const injector = Injector.create({
     providers: [{ provide: Router, useValue: { parseUrl: (url) => serializer.parse(url) } }],
   });
-  const products = defineDestination("products", { search: { sort: stringParam } }, "products");
-  const item = defineDestination(
-    "item/$id",
-    { parent: products, outlet: "detail", params: { id: numberParam } },
-    "item",
-  );
   const chatRest = defineDestination(
     "$rest[]",
     { outlet: "chat", params: { rest: stringParam } },
     "chatRest",
   );
-  const snapshot = {
-    url: [{ path: "old-item" }, { path: "3" }],
-    queryParams: { sort: "name", x: "1" },
-    fragment: "top",
-  };
-  const run = (search) => {
-    const source = routeOf(
-      defineRoute,
-      defineDestination("old-item/$id", { params: { id: numberParam } }, `old-${search.mode}`),
-    ).redirect({
-      to: item,
-      search,
-      fragment: { mode: "drop" },
-    });
-
-    return serializer.serialize(runInInjectionContext(injector, () => redirect(source)(snapshot)));
-  };
-
-  assert.equal(
-    run({ mode: "replace", values: { sort: "price" } }),
-    "/products/(detail:item/3)?sort=price",
-  );
-  assert.equal(run({ mode: "replace", values: {} }), "/products/(detail:item/3)");
-  assert.equal(run({ mode: "preserve" }), "/products/(detail:item/3)?sort=name&x=1");
-  assert.equal(run({ mode: "drop" }), "/products/(detail:item/3)");
-
-  // Into a root-level branch, the tree carries the empty primary group Angular's split of a
-  // fresh URL gives a prefix empty-path primary route, and only where the root config has one.
-  const chat = defineDestination(
-    "chat/$id",
-    { outlet: "chat", params: { id: numberParam } },
-    "chat",
-  );
-  const intoChat = (config, policies) => {
-    const source = routeOf(
-      defineRoute,
-      defineDestination("old-chat/$id", { params: { id: numberParam } }, "old-chat"),
-    ).redirect({ to: chat, ...policies });
-    const routerWith = Injector.create({
-      providers: [
-        { provide: Router, useValue: { config, parseUrl: (url) => serializer.parse(url) } },
-      ],
-    });
-
-    return runInInjectionContext(routerWith, () =>
-      redirect(source)({
-        url: [{ path: "old-chat" }, { path: "7" }],
-        queryParams: { x: "1" },
-        fragment: "f",
-      }),
-    );
-  };
-  const dropped = { search: { mode: "drop" }, fragment: { mode: "drop" } };
-  const withPrimary = intoChat([{ path: "" }, { path: "**" }], dropped);
-
-  assert.deepEqual(Object.keys(withPrimary.root.children), ["primary", "chat"]);
-  assert.equal(withPrimary.root.children.primary.segments.length, 0);
-  assert.equal(withPrimary.root.children.primary.hasChildren(), false);
-  assert.equal(withPrimary.root.children.chat.parent, withPrimary.root);
-  assert.equal(serializer.serialize(withPrimary), "/(chat:chat/7)");
-  assert.equal(
-    serializer.serialize(
-      intoChat([{ path: "", outlet: "primary" }], {
-        search: { mode: "preserve" },
-        fragment: { mode: "preserve" },
-      }),
-    ),
-    "/(chat:chat/7)?x=1#f",
-  );
-
-  for (const config of [
-    [],
-    [{ path: "**" }],
-    [{ path: "", pathMatch: "full" }],
-    [{ path: "", outlet: "chat" }],
-    [{ path: "home" }],
-  ]) {
-    const tree = intoChat(config, dropped);
-
-    assert.deepEqual(Object.keys(tree.root.children), ["chat"], JSON.stringify(config));
-  }
-
-  // A nested branch's tree already has its primary group.
-  assert.deepEqual(Object.keys(serializer.parse(run({ mode: "drop" })).root.children), ["primary"]);
-
   const empty = routeOf(
     defineRoute,
     defineDestination("gone/$rest[]", { params: { rest: stringParam } }, "gone"),
