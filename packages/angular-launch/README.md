@@ -413,6 +413,55 @@ The handler receives `{ context, input, errors, request, signal, response }` and
 
 Availability isn't authorization: anyone who can reach your server can call any procedure, so protect every route and procedure that needs it with a stage or middleware. Route params aren't passed to procedures automatically; pass what you need as input and validate it.
 
+#### Running Effect 4 programs
+
+When someone leaves the approvals page, you can stop loading the list and still let an approval already in progress finish. Return the promise from your application's runtime. Returning an Effect directly leaves it unexecuted. A context stage then passes the program on as context, and a query or mutation tries to serialize it as the result.
+
+In `approvals.server.ts`, create one runtime for the application's service layer (`services`). Share it across requests and `await runtime.dispose()` at server shutdown after in-flight calls finish.
+
+```ts
+import { ManagedRuntime } from "effect";
+import { services } from "./services.server.js";
+
+export const runtime = ManagedRuntime.make(services);
+```
+
+Here the same module exports three programs. `session(request)` provides `{ userId }`, `pending(userId)` reads the list and `approve(userId, id)` checks permission and records the approval. Its only typed failure is a refusal. The input schema validates `{ id: string }`.
+
+```ts
+import { defineRoute } from "@loozo/angular-launch";
+import { forbidden } from "@loozo/angular-launch/server";
+import { Effect, Result } from "effect";
+import { approve, pending, runtime, session } from "./approvals.server.js";
+import { idSchema } from "./approval-input.js";
+
+export default defineRoute("", {})
+  .context(({ request, signal }) => runtime.runPromise(session(request), { signal }))
+  .remote(({ query, mutation }) => ({
+    approvals: {
+      pending: query({
+        handler: ({ context, signal }) => runtime.runPromise(pending(context.userId), { signal }),
+      }),
+      approve: mutation({
+        input: idSchema,
+        handler: async ({ context, input }) => {
+          const program = approve(context.userId, input.id);
+          const result = await runtime.runPromise(Effect.result(program));
+
+          if (Result.isFailure(result)) {
+            throw forbidden();
+          }
+
+          return result.success;
+        },
+      }),
+    },
+  }));
+```
+
+- **Cancellation.** Pass the [request signal](#aborted-requests) to the session lookup and the read. A disconnect during the lookup can prevent the write from starting. Once the write starts, omitting the signal lets it finish while the host keeps the request alive (on [Cloudflare Workers](#cloudflare-workers), use `waitUntil`).
+- **Errors.** `Effect.result` exposes typed failures to the handler, which chooses `forbidden()` here. For several failure types, inspect `result.failure` and map each one to its own outcome or [declared error](#declared-errors). Defects reject the promise and follow Launch's usual error handling. For example, an unexpected database error gets logged and returns `INTERNAL`. An interrupted read can also produce that log after the client has gone.
+
 #### File inputs
 
 A mutation takes files the way it takes any other input: put standard `File` values in it. The schema checks them, and procedure middleware and the handler receive them as the runtime's own `File`, with their bytes in memory:
