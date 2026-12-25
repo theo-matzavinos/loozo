@@ -146,6 +146,10 @@ export function callFile(
       }
     }
 
+    function abortError(): DOMException {
+      return new DOMException("RPC call aborted", "AbortError");
+    }
+
     function settle(outcome: { readonly file: Blob } | { readonly error: unknown }): void {
       if (settled) {
         return;
@@ -154,7 +158,11 @@ export function callFile(
       settled = true;
       signal?.removeEventListener("abort", abort);
 
-      if ("file" in outcome) {
+      // An abort wins until here, also when one of the caller's own abort listeners, run before
+      // Launch's, ends the request with an outcome, as an interceptor's `takeUntil` can.
+      if (signal?.aborted) {
+        reject(abortError());
+      } else if ("file" in outcome) {
         resolve(outcome.file);
       } else {
         reject(outcome.error);
@@ -164,7 +172,7 @@ export function callFile(
     }
 
     function abort(): void {
-      settle({ error: new DOMException("RPC call aborted", "AbortError") });
+      settle({ error: abortError() });
     }
 
     if (signal?.aborted) {
@@ -180,11 +188,7 @@ export function callFile(
     try {
       url = fileUrl(call.group, call.name, input);
     } catch (error) {
-      if (signal?.aborted) {
-        abort();
-      } else {
-        settle({ error });
-      }
+      settle({ error });
 
       return;
     }

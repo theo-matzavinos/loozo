@@ -1,9 +1,9 @@
 name: Screen reader
 
 # Optional evidence, not a required check: runs Origami's Toast, Menu, Calendar and date field
-# scenarios and the Calendar markup probes under NVDA and VoiceOver through Guidepup and saves
-# what each reader was asked to say. It never asserts speech; a job fails only when the reader or
-# the fixture misbehaves. Pull requests run it when they change it.
+# scenarios under NVDA and VoiceOver through Guidepup and saves what each reader was asked to say.
+# It never asserts speech; a job fails only when the reader or the fixture misbehaves. Pull
+# requests run it when they change it.
 on:
   pull_request:
     paths:
@@ -13,7 +13,6 @@ on:
       - examples/origami-ui/src/fixtures/menu-speech.ts
       - examples/origami-ui/src/fixtures/calendar-speech.ts
       - examples/origami-ui/src/fixtures/date-field-speech.ts
-      - examples/origami-ui/src/fixtures/calendar-probe-speech.ts
   workflow_dispatch:
 
 permissions:
@@ -63,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [nvda-chromium, nvda-firefox, voiceover-webkit]
-        group: [toast-menu, calendar-date-field, markup-probe]
+        group: [toast-menu, calendar-date-field]
         include:
           - { target: nvda-chromium, os: windows-2025, reader: nvda, browser: chromium }
           - { target: nvda-firefox, os: windows-2025, reader: nvda, browser: firefox }
@@ -71,7 +70,6 @@ jobs:
           # Playwright file filters: the specs each group runs.
           - { group: toast-menu, specs: toast menu }
           - { group: calendar-date-field, specs: calendar date-field }
-          - { group: markup-probe, specs: markup-probe }
     env:
       ORIGAMI_SR: ${{ matrix.reader }}
     defaults:
