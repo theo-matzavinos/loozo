@@ -284,6 +284,17 @@ jobs:
       - run: pnpm run acceptance:test
         env:
           ORIGAMI_PREBUILT: ${{ startsWith(matrix.target, 'production-') && '1' || '' }}
+      # This runner's own consumer installation and served build's P1 check, beside its results: the
+      # only directory under product/ here.
+      - if: always()
+        run: |
+          shopt -s nullglob
+          for results in .acceptance-evidence/product/*/; do
+            mkdir -p "$results/receipts"
+            for file in consumer-installation.json runtime-core-bundles.json; do
+              if [ -f ".acceptance-evidence/$file" ]; then cp ".acceptance-evidence/$file" "$results/receipts/"; fi
+            done
+          done
       # Rooted at product/, so the archives merge into one directory per shard.
       - if: always()
         uses: actions/upload-artifact@v7
