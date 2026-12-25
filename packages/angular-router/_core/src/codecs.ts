@@ -285,8 +285,9 @@ export function enumParam<const Values extends readonly string[]>(
  * Every search key is optional: a plain codec's key reads as absent when its
  * value is missing, repeated or invalid. With a fallback, the key always reads a
  * value of the codec's type, while URL creation, links, navigation and redirect
- * replacements may still omit it. The fallback is returned as is: it is neither
- * parsed nor copied. Present values delegate to the wrapped codec unchanged.
+ * replacements may still omit it. A successful parse is read as is, `undefined`
+ * included: the fallback replaces only a missing, repeated or invalid value. The
+ * fallback is returned as is: it is neither parsed nor copied. Present values delegate to the wrapped codec unchanged.
  * Fallback codecs are search-only: a path param can't use one, and neither
  * `withFallback` nor `arrayParam` can wrap one. Wrap the result in `retained` or
  * `remembered` to retain or remember the key, never the other way around.
