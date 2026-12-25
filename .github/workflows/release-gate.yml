@@ -1,7 +1,7 @@
 name: Release gate
 
 # Runs Origami's release gate on every push to main: test:full's steps, split so the product matrix
-# runs as one job per build target × engine. Publish refuses an Origami release unless this passed
+# runs as three jobs per build target × engine. Publish refuses an Origami release unless this passed
 # on the commit it releases.
 on:
   push:
@@ -58,23 +58,27 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # One runtime-hydration group's server and one engine's projects. A production group builds and
-  # P1-checks its own output, then serves exactly that build.
+  # One runtime-hydration group's server and a third of one engine's cases, cut by spec file. A
+  # production group builds and P1-checks its own output, then serves exactly that build.
   shard:
     if: "!startsWith(github.event.head_commit.message, 'chore(release): ')"
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       # Every shard reports, so one run shows every failing group and engine.
       fail-fast: false
+      # The account runs 20 jobs at once; the rest stay free for pull requests.
+      max-parallel: 16
       matrix:
         target:
           [development-eager, development-incremental, production-eager, production-incremental]
         browser: [chromium, firefox, webkit]
+        part: [1, 2, 3]
     env:
       NG_BUILD_MAX_WORKERS: 2
       ORIGAMI_MATRIX_TARGET: ${{ matrix.target }}
       ORIGAMI_BROWSER: ${{ matrix.browser }}
+      ORIGAMI_SHARD: ${{ matrix.part }}/3
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -102,22 +106,22 @@ jobs:
       # This runner's own consumer installation, engine and served build's P1 check, beside its results.
       - if: always()
         run: |
-          receipts=".acceptance-evidence/product/$ORIGAMI_MATRIX_TARGET-$ORIGAMI_BROWSER/receipts"
+          receipts=".acceptance-evidence/product/$ORIGAMI_MATRIX_TARGET-$ORIGAMI_BROWSER-${ORIGAMI_SHARD/\//-of-}/receipts"
           mkdir -p "$receipts"
           for file in consumer-installation.json "browser-readiness-$ORIGAMI_BROWSER.json" runtime-core-bundles.json; do
             if [ -f ".acceptance-evidence/$file" ]; then cp ".acceptance-evidence/$file" "$receipts/"; fi
           done
-      # Rooted at product/, so the twelve archives merge into one directory per shard.
+      # Rooted at product/, so the archives merge into one directory per shard.
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: origami-release-shard-${{ matrix.target }}-${{ matrix.browser }}
+          name: origami-release-shard-${{ matrix.target }}-${{ matrix.browser }}-${{ matrix.part }}
           path: packages/origami-ui/.acceptance-evidence/product/
           include-hidden-files: true
           if-no-files-found: ignore
           overwrite: true
 
-  # Certifies the twelve shards' results against the inventory, as test:full's last step does.
+  # Certifies the shards' results against the inventory, as test:full's last step does.
   summary:
     needs: [checks, shard]
     runs-on: ubuntu-latest
