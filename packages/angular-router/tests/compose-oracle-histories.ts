@@ -186,6 +186,10 @@ const rootPathChanges = [primaryChange, offPathOpen] as const;
 const orderedRoots = "join four or more distinct root lists with ordered siblings";
 const repeatedPrimary = "keep four or more lists with separated root namesakes on a primary change";
 const repeatedOffPath = "keep four or more lists with separated root namesakes on an off-path open";
+const threePrimary = "keep three root lists with namesakes on a primary change";
+const threeOffPath = "keep three root lists with namesakes on an off-path open";
+const repeatedClose = "keep four or more root lists with namesakes on a close";
+const repeatedOpen = "keep four or more root lists with namesakes on an on-path open";
 const deepRootActions = [
   "close an absent name beside three root lists",
   "join four or more distinct root lists",
@@ -199,6 +203,10 @@ const deepRootActions = [
   orderedRoots,
   repeatedPrimary,
   repeatedOffPath,
+  threePrimary,
+  threeOffPath,
+  repeatedClose,
+  repeatedOpen,
 ] as const;
 export const rootActions = [...rootListActions, ...rootPathChanges, ...deepRootActions] as const;
 
@@ -377,13 +385,25 @@ function deepRootChanges(plan: Plan, states: State[]) {
           depths.indexOf(peer.wrapped ?? 0) > depths.indexOf(child.wrapped ?? 0) + 1,
       ),
     );
-    // Exactly one pair leaves at least two other lists with no repeated name.
-    if (separated && remaining.size >= 4 && names.size === after.length - 1) {
-      if (action.kind === "primary" && !samePaths(base.primary, action.target.primary)) {
+    // At four or more lists, one separated pair leaves at least two clean lists.
+    const isolatedPair = separated && remaining.size >= 4 && names.size === after.length - 1;
+    if (action.kind === "primary" && !samePaths(base.primary, action.target.primary)) {
+      if (remaining.size === 3) {
+        states.push(threePrimary);
+      } else if (isolatedPair) {
         states.push(repeatedPrimary);
       }
-      if (action.kind === "branch" && !isOnPath(base, action.anchor)) {
+    } else if (action.kind === "branch" && !isOnPath(base, action.anchor)) {
+      if (remaining.size === 3) {
+        states.push(threeOffPath);
+      } else if (isolatedPair) {
         states.push(repeatedOffPath);
+      }
+    } else if (remaining.size >= 4) {
+      if (action.kind === "close" && action.pattern.length === 0) {
+        states.push(repeatedClose);
+      } else if (action.kind === "branch" && !action.anchor.length) {
+        states.push(repeatedOpen);
       }
     }
     if (
@@ -1728,8 +1748,7 @@ function besideNamesakes(
   };
 }
 
-// Exercise both lists in a single result, including earlier siblings on
-// either side of the join. Keep the generated payloads and primary path.
+// Count occupied lists after the action. A repeated name keeps every list separate.
 function withDeepRoots(base: History, name: (typeof deepRootActions)[number]): History {
   const [outer, middle, inner] = trio(base);
   const peer = nextOutlet(outer, 3);
@@ -1750,23 +1769,58 @@ function withDeepRoots(base: History, name: (typeof deepRootActions)[number]): H
       }
       if (name === orderedRoots) {
         named.push({ at: 0, outlet: fresh, subtree: shown });
+        // Four lists leave one wrapped peer slot for a sibling in any inner list.
+        if (wrappedPeers.length === 2) {
+          const slot = positionOf(base.primary.length, wrappedPeers.length);
+          wrappedPeers.splice(slot, 0, {
+            nextList: false,
+            outlet: nextOutlet(outer, 5),
+            subtree: other,
+          });
+        }
         action = branch(base, 0, outer, changed(other));
       } else {
         action = close(base, 0, [], fresh);
       }
       break;
+    case threePrimary:
+    case threeOffPath:
     case repeatedPrimary:
     case repeatedOffPath:
-      wrappedPeers.push({ nextList: true, outlet: outer, subtree: changed(shown) });
-      if (base.action.escaped) {
-        wrappedPeers.push({ nextList: true, outlet: peer, subtree: other });
+    case repeatedClose:
+    case repeatedOpen: {
+      const editsRoot = name === repeatedClose || name === repeatedOpen;
+      if (name === threePrimary || name === threeOffPath) {
+        wrappedPeers[0].outlet = outer;
+        if (base.action.escaped) {
+          wrappedPeers[0].outlet = middle;
+        }
+      } else {
+        let repeated = outer;
+        if (editsRoot) {
+          repeated = [outer, middle, inner][positionOf(base.action.keep, 2)];
+        }
+        wrappedPeers.push({ nextList: true, outlet: repeated, subtree: changed(shown) });
+        if (base.action.escaped) {
+          wrappedPeers.push({ nextList: true, outlet: peer, subtree: other });
+        }
       }
-      if (name === repeatedPrimary) {
+
+      // Exercise absent and present targets without selecting either namesake.
+      if (editsRoot && base.calls === 2) {
+        named.push({ at: 0, outlet: fresh, subtree: other });
+      }
+      if (name === repeatedClose) {
+        action = close(base, 0, [], fresh);
+      } else if (name === repeatedOpen) {
+        action = branch(base, 0, fresh, changed(other));
+      } else if (name === repeatedPrimary || name === threePrimary) {
         action = primary(base, 0, tail);
       } else {
         action = { ...branch(base, 0, fresh, shown), tail };
       }
       break;
+    }
     case "replace a middle root sibling":
       wrappedPeers.unshift({ nextList: false, outlet: peer, subtree: other });
       action = branch(base, 0, middle, changed(shown));
