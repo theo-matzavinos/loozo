@@ -279,8 +279,14 @@ jobs:
             !${{ runner.temp }}/evidence/workspace-access/
           if-no-files-found: ignore
 
-  # The router's Node tests and filesystem proof on the other hosts; checks and router-browser
-  # cover Linux. Their filesystems are case-insensitive and Windows separates paths with "\".
+  # The router's Node tests and filesystem proof on the other hosts; checks and
+  # router-browser cover Linux. Their filesystems are case-insensitive and Windows separates paths
+  # with "\".
+  #
+  # macOS runs on the Intel pool: jobs for macos-latest (arm64) often wait 15 minutes and are then
+  # cancelled without a runner. The required checks keep the names the branch rules require. They
+  # use always(), because a skipped job passes its required check, and are skipped only when the
+  # pull request doesn't reach the package.
   router-platforms:
     needs: affected
     if: ${{ !cancelled() }}
@@ -289,7 +295,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     env:
       REACHED: ${{ needs.affected.outputs.router != 'false' }}
     defaults:
@@ -337,7 +343,90 @@ jobs:
             !${{ runner.temp }}/evidence/workspace-access/
           if-no-files-found: ignore
 
-  # Launch's Node tests (generation, builders, serve's watcher) on the other hosts; checks covers
+  router-macos-tests:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.router != 'false' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/angular-router
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: error
+          pnpm_config_verify_deps_before_run: error
+      - run: pnpm run build
+      - run: pnpm run test:units
+      - if: ${{ !cancelled() }}
+        run: pnpm run test:generation
+
+  router-macos-filesystem:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.router != 'false' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/angular-router
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: error
+          pnpm_config_verify_deps_before_run: error
+      - run: pnpm run build
+      # The rest of the router's `test` script.
+      - run: pnpm run typecheck:consumers
+        # The Linux job runs the compiler harness controls once per PR. Keep all four
+        # consumer configurations here to exercise platform-specific resolution.
+        env:
+          ROUTER_COMPILER_SCOPE: ${{ github.event_name == 'pull_request' && 'consumers' || 'full' }}
+      # The filesystem proof runs and reports even when a Node test failed.
+      - if: ${{ !cancelled() }}
+        run: pnpm exec playwright install chromium
+      - if: ${{ !cancelled() }}
+        run: pnpm run test:filesystem "$RUNNER_TEMP/evidence"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: router-${{ runner.os }}-evidence
+          path: |
+            ${{ runner.temp }}/evidence/
+            !${{ runner.temp }}/evidence/consumer/
+            !${{ runner.temp }}/evidence/workspace-access/
+          if-no-files-found: ignore
+
+  router-macos:
+    name: router-platforms (macos-latest)
+    needs:
+      - affected
+      - router-macos-tests
+      - router-macos-filesystem
+    if: ${{ always() && needs.affected.outputs.router != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'del(.affected) | length == 2 and all(.[]; .result == "success")' <<< "$NEEDS"
+
+  # Launch's Node tests (generation, builders, serve's watcher) on Windows and macOS; checks covers
   # Linux. The browser proofs stay on Linux.
   launch-platforms:
     needs: affected
@@ -347,7 +436,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     env:
       REACHED: ${{ needs.affected.outputs.launch != 'false' }}
     defaults:
@@ -376,6 +465,64 @@ jobs:
         run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
       - if: env.REACHED == 'true'
         run: pnpm test
+
+  # Launch's Node tests on macOS, on the Intel pool as the router's are.
+  launch-macos-1:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.launch != 'false' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      TEST_SHARD: 1/2
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/angular-launch
+    steps: &launch-macos-steps
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: error
+          pnpm_config_verify_deps_before_run: error
+      - run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
+      # Launch's `test` script, over half of its test files.
+      - run: |
+          node ../../tools/test-compiler/entries.mjs
+          node --import ../../tools/test-compiler/register.mjs --test --experimental-test-module-mocks --test-shard="$TEST_SHARD" tests/*.test.mjs
+
+  launch-macos-2:
+    needs: affected
+    if: ${{ !cancelled() && needs.affected.outputs.launch != 'false' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      TEST_SHARD: 2/2
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/angular-launch
+    steps: *launch-macos-steps
+
+  launch-macos:
+    name: launch-platforms (macos-latest)
+    needs:
+      - affected
+      - launch-macos-1
+      - launch-macos-2
+    if: ${{ always() && needs.affected.outputs.launch != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'del(.affected) | length == 2 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   # Launch's example, built and served, proven in Chromium: SSR, hydration without a second RPC,
   # outcomes, streams and channels, then its prerender builds. verify.mjs starts and stops the
