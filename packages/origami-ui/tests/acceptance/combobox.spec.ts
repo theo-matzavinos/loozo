@@ -1057,6 +1057,30 @@ test("CB13: an IME composition suspends the keys and choosing, and holds the inp
   );
   await page.keyboard.press("ArrowUp");
   await expectActive(input, option("cl"), content);
+
+  // WebKit sends the Enter that confirms a candidate after `compositionend`, with keyCode 229.
+  const prevented = await input.evaluate((node) => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: false,
+    });
+
+    Object.defineProperty(enter, "keyCode", { value: 229 });
+    node.dispatchEvent(enter);
+
+    return enter.defaultPrevented;
+  });
+
+  expect(prevented).toBe(false);
+  await frames(page);
+  await expectOpen(input, content);
+  await expectActive(input, option("cl"), content);
+  await expect(value).toHaveText("string:gr");
   await page.keyboard.press("Escape");
   await expectClosed(input, content);
 

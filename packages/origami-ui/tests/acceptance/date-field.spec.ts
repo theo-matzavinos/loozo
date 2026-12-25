@@ -937,6 +937,45 @@ test("DF13 replay: the first digit typed into a server-rendered segment, before 
   await expect.poll(() => focused(page)).toBe("year");
 });
 
+// Tab puts the caret at the start, where Backspace has nothing to erase natively: Chromium and
+// Firefox still send its `beforeinput`, WebKit doesn't. Delete at the end is the same.
+for (const { key, caret, text, value, parse } of [
+  { key: "Backspace", caret: "end", text: "02", value: "2026-10-02", parse: "" },
+  { key: "Backspace", caret: "start", text: "02", value: "2026-10-02", parse: "" },
+  { key: "Delete", caret: "end", text: "––", value: "2026-10-27", parse: "dateIncomplete" },
+] as const) {
+  test(`DF13 replay: one ${key} with the caret at the ${caret} of a server-rendered segment, before its block hydrates, erases once`, async ({
+    page,
+  }, info) => {
+    const release = await bootstrapHeld(page, "/date-field", info);
+
+    release();
+    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+
+    const day = segment(page, "plain", "day");
+
+    await day.evaluate((element: HTMLElement, isEnd) => {
+      element.focus();
+
+      const selection = getSelection();
+
+      selection?.selectAllChildren(element);
+
+      if (isEnd) {
+        selection?.collapseToEnd();
+      } else {
+        selection?.collapseToStart();
+      }
+    }, caret === "end");
+    await page.keyboard.press(key);
+    await expect(day).toHaveText(text);
+    await expect(page.getByTestId("plain-value")).toHaveText(value);
+    await expect(page.getByTestId("plain-parse")).toHaveText(parse);
+    await expectClean(page, "plain");
+    await expect.poll(() => focused(page)).toBe("day");
+  });
+}
+
 test("DF14 external writes replace the draft; a non-canonical value shows empty segments and is kept; a locale change re-lays out and keeps the draft by unit", async ({
   page,
 }, info) => {

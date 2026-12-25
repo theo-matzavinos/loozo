@@ -476,12 +476,17 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
     }
   }
 
-  /** @internal The query field's keys; handled keys prevent their default. */
+  /**
+   * @internal The query field's keys; handled keys prevent their default. A key whose `keyCode` is
+   * 229 is the composition's: WebKit sends the Enter that confirms a candidate after
+   * `compositionend`, with `isComposing` false.
+   */
   protected keydown(event: KeyboardEvent): void {
     if (
       !this.#live(event) ||
       event.defaultPrevented ||
       event.isComposing ||
+      event.keyCode === 229 ||
       this.#context.composing() ||
       event.ctrlKey ||
       event.metaKey ||

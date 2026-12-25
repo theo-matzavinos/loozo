@@ -256,7 +256,9 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
 
   /**
    * @internal The Combobox's keys; handled keys prevent their default. Ignored before `ngOnInit`,
-   * like an edit: the root's inputs aren't set yet.
+   * like an edit: the root's inputs aren't set yet. A key whose `keyCode` is 229 is the
+   * composition's: WebKit sends the Enter that confirms a candidate after `compositionend`, with
+   * `isComposing` false.
    */
   protected keydown(event: KeyboardEvent): void {
     if (
@@ -264,6 +266,7 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
       this.#destroyed ||
       event.defaultPrevented ||
       event.isComposing ||
+      event.keyCode === 229 ||
       this.#composing() ||
       event.ctrlKey ||
       event.metaKey ||
