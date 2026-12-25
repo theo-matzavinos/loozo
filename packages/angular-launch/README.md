@@ -417,7 +417,7 @@ Availability isn't authorization: anyone who can reach your server can call any 
 
 When someone leaves the approvals page, you can stop loading the list and still let an approval already in progress finish. Return the promise from your application's runtime. Returning an Effect directly leaves it unexecuted. A context stage then passes the program on as context, and a query or mutation tries to serialize it as the result.
 
-In `approvals.server.ts`, create one runtime for the application's service layer (`services`). Share it across requests and `await runtime.dispose()` at server shutdown after in-flight calls finish.
+In `approvals.server.ts`, create one runtime for the application's service layer (`services`). Share it across requests and `await runtime.dispose()` at server shutdown after in-flight calls finish. On Cloudflare Workers, the shared layer can provide a database client factory. Open a [TCP socket](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#considerations) inside each request that needs one and keep it out of the shared layer.
 
 ```ts
 import { ManagedRuntime } from "effect";
@@ -459,7 +459,7 @@ export default defineRoute("", {})
   }));
 ```
 
-- **Cancellation.** Pass the [request signal](#aborted-requests) to the session lookup and the read. A disconnect during the lookup can prevent the write from starting. Once the write starts, omitting the signal lets it finish while the host keeps the request alive (on [Cloudflare Workers](#cloudflare-workers), use `waitUntil`).
+- **Cancellation.** Pass the [request signal](#aborted-requests) to the session lookup and the read. This interrupts the Effect fiber on disconnect. To stop the underlying I/O too, forward the signal supplied by `Effect.promise` or `Effect.tryPromise` to a client that supports cancellation. A disconnect during the lookup can prevent the write from starting. Once the write starts, omitting the signal lets it finish while the host keeps the request alive (on [Cloudflare Workers](#cloudflare-workers), use `waitUntil`).
 - **Errors.** `Effect.result` exposes typed failures to the handler, which chooses `forbidden()` here. For several failure types, inspect `result.failure` and map each one to its own outcome or [declared error](#declared-errors). Defects reject the promise and follow Launch's usual error handling. For example, an unexpected database error gets logged and returns `INTERNAL`. An interrupted read can also produce that log after the client has gone.
 
 #### File inputs
