@@ -24,12 +24,9 @@ import {
 } from "@angular/common/http";
 import { firstValueFrom, Observable } from "rxjs";
 import { QueryClient } from "@tanstack/angular-query";
-import { finishLaunchRendering, middleware, notFound, redirect } from "../dist/server/index.js";
-import {
-  createRequestScope,
-  handleRpc,
-  provideRenderingBackend,
-} from "../dist/server/generated.js";
+import { middleware, notFound, redirect } from "../dist/server/index.js";
+import { createRequestScope, handleRpc } from "../dist/server/generated.js";
+import { finishLaunchRendering, provideRenderingBackend } from "../dist/server/backend.js";
 import { bound, application as bind } from "./fixtures/application.mjs";
 import { defineRoute } from "../dist/index.js";
 import { createUrl } from "@loozo/angular-router/_core";
@@ -48,7 +45,8 @@ import {
   todos,
 } from "./fixtures/destinations.mjs";
 import { injectClient } from "../dist/remote-client.js";
-import { RpcNotFound, RpcRedirect, rpcNavigationErrors } from "../dist/index.js";
+import { rpcNavigationErrors } from "../dist/angular.js";
+import { RpcNotFound, RpcRedirect } from "../dist/index.js";
 import { createQueries } from "../dist/tanstack-query/create-queries.js";
 import { provideLaunchQueries } from "../dist/tanstack-query/index.js";
 

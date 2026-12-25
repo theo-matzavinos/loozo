@@ -10,12 +10,8 @@ import {
 } from "@angular/core";
 import { FetchBackend, HttpBackend, HttpRequest } from "@angular/common/http";
 import { forbidden, middleware } from "../dist/server/index.js";
-import {
-  createRequestScope,
-  handleChannelUpgrade,
-  handleRpc,
-  provideRenderingBackend,
-} from "../dist/server/generated.js";
+import { createRequestScope, handleChannelUpgrade, handleRpc } from "../dist/server/generated.js";
+import { provideRenderingBackend } from "../dist/server/backend.js";
 import { application as bind, bound } from "./fixtures/application.mjs";
 
 const application = {

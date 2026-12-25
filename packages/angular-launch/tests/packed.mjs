@@ -54,6 +54,8 @@ await writeFile(
         "@angular/common": "22.3.0",
         "@angular/compiler": "22.3.0",
         "@angular/router": "22.3.0",
+        hono: "5.0.5",
+        tsx: "4.23.16",
         rxjs: "7.8.2",
         typescript: "6.0.3",
         "@types/node": "24.13.3",
@@ -93,7 +95,7 @@ await writeFile(
 await writeFile(
   join(consumer, "src/routes/route.ts"),
   `import { defineRoute } from '@loozo/angular-launch';
-import { middleware } from '@loozo/angular-launch/server';
+import { forbidden, middleware } from '@loozo/angular-launch/server';
 import type { Schema } from '@loozo/angular-launch/server';
 import { stage } from '../stage.js';
 const schema: Schema<string, { id: string }> = {
@@ -105,6 +107,7 @@ const schema: Schema<string, { id: string }> = {
 const timed = middleware(async ({ next }) => next());
 export default defineRoute('', {}).context(stage).use(timed).remote(({ query, mutation }) => ({ packed: {
   read: query({ handler: ({ context }) => context.value }),
+  denied: query({ handler: () => { throw forbidden(); } }),
   label: query({ handler: ({ context, signal }) => ({ label: context.label, aborted: signal.aborted }) }),
   write: mutation({
     errors: { NOT_FOUND: { status: 404, message: 'Missing packed todo', data: schema } },
@@ -162,6 +165,7 @@ import {pathToFileURL} from 'node:url';
 import { forbidden, middleware } from '@loozo/angular-launch/server';
 import {RpcError, defineRoute} from '@loozo/angular-launch';
 import * as client from '@loozo/angular-launch';
+import * as angular from '@loozo/angular-launch/angular';
 import * as server from '@loozo/angular-launch/server';
 import * as generatedServer from '@loozo/angular-launch/_server';
 import * as routeSpec from '@loozo/angular-launch/_route';
@@ -196,13 +200,14 @@ const router=JSON.parse(await readFile(require.resolve('@loozo/angular-router/pa
 const entry=new URL(router.exports['./_generation'].types,'file://'+require.resolve('@loozo/angular-router/package.json'));
 assert.ok((await readFile(entry,'utf8')).includes('discoverLaunchRoutes'));
 assert.equal(typeof discoverLaunchRoutes,'function');assert.equal(typeof createValidationProgram,'function');assert.equal(new RpcError('FORBIDDEN',403).code,'FORBIDDEN');
-assert.deepEqual(Object.keys(client).sort(),['RpcError','RpcNotFound','RpcRedirect','defineRoute','frameworkFailures','rpcNavigationErrors','searchCookies']);
+assert.deepEqual(Object.keys(client).sort(),['RpcError','RpcNotFound','RpcRedirect','defineRoute','frameworkFailures']);
+assert.deepEqual(Object.keys(angular).sort(),['rpcNavigationErrors','searchCookies']);
 // The optional peer isn't installed here: the root and server entries must not need it.
 assert.throws(()=>require.resolve('@tanstack/angular-query'),/Cannot find module/);
-assert.deepEqual(Object.keys(server).sort(),['finishLaunchRendering','forbidden','middleware','notFound','readCookies','redirect']);
+assert.deepEqual(Object.keys(server).sort(),['forbidden','middleware','notFound','readCookies','redirect']);
 // /_route only names route types for declaration emit: nothing at runtime.
 assert.deepEqual(Object.keys(routeSpec),[]);
-assert.deepEqual(Object.keys(generatedServer).sort(),['bindApplication','createRequestScope','handleChannelUpgrade','handleRpc','provideRenderingBackend','runProcedure']);
+assert.deepEqual(Object.keys(generatedServer).sort(),['bindApplication','createRequestScope','handleChannelUpgrade','handleRpc','runProcedure']);
 const id = 'packed';
 const schema = { '~standard': { version: 1, vendor: 'packed', async validate(value) {
   if (typeof value !== 'string') { return { issues: [{ message: 'private string detail' }] }; }
@@ -328,7 +333,7 @@ await assert.rejects(disposing.generate(),/disposed/);
 await generate(import.meta.dirname,options);
 assert.notEqual((await snapshot())['generated/server.generated.ts'].bytes,beforeDispose['generated/server.generated.ts'].bytes);
 const generated=await readFile(import.meta.dirname+'/generated/server.generated.ts','utf8');
-assert.ok(generated.includes("from '@loozo/angular-launch/_server';"));assert.ok(generated.includes('scopeFor(application, request)'));assert.ok(generated.includes('provideRenderingBackend(application)'));
+assert.ok(generated.includes("from '@loozo/angular-launch/_server';"));assert.ok(generated.includes('scopeFor(application, request)'));assert.ok(!generated.includes('provideRenderingBackend'));
 const copy=await readFile(import.meta.dirname+'/src/routes/route.generated.ts','utf8');
 assert.ok(copy.includes('from "@loozo/angular-launch";'));assert.ok(!copy.includes('angular-launch/_generated'));assert.ok(!copy.includes('angular-launch/server'));
 console.log('Packed exports, generation, mutation/error payloads and lazy request scope: PASS');`,
@@ -359,6 +364,52 @@ for (const entry of ["@loozo/angular-router/_generation"]) {
 }
 
 await run("pnpm", ["exec", "tsc", "-p", "tsconfig.json"], consumer, "types-bundler");
+
+// Start the host in a fresh process. The generation check imports the Angular compiler
+// and would mask a JIT dependency when tsx loads the generated TypeScript handler.
+await mkdir(join(consumer, "public"));
+await writeFile(join(consumer, "public/main.js"), "console.log('static app');");
+await writeFile(
+  join(consumer, "headless.mjs"),
+  `import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { Hono } from "hono";
+
+registerHooks({
+  resolve(specifier, context, next) {
+    assert.notEqual(specifier, "@angular/compiler");
+    return next(specifier, context);
+  },
+});
+const { handleRequest } = await import("./generated/server.generated.ts");
+const app = new Hono();
+app.post("/_rpc/*", async c => {
+  const response = await handleRequest(c.req.raw, { allowedHosts: ["test"] });
+  return response ?? c.notFound();
+});
+app.get("/main.js", async c => {
+  const script = await readFile("./public/main.js", "utf8");
+  return c.body(script, 200, { "content-type": "text/javascript" });
+});
+
+const asset = await app.request("http://test/main.js");
+assert.equal(asset.status, 200);
+assert.equal(await asset.text(), "console.log('static app');");
+
+for (const [procedure, status] of [["read", 200], ["denied", 403]]) {
+  const response = await app.request("http://test/_rpc/packed/" + procedure, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://test" },
+    body: JSON.stringify({ input: null }),
+  });
+  assert.equal(response.status, status);
+  const body = await response.json();
+  if (status === 200) assert.equal(body, 7);
+  else assert.equal(body.error.code, "FORBIDDEN");
+}`,
+);
+await run("node", ["--import", "tsx", "headless.mjs"], consumer, "headless");
 // Native route lazy imports use Angular's Bundler contract. Also check every
 // packed export and the generated Launch client in a separate strict NodeNext
 // consumer, without pretending native route generation is a Node app builder.
@@ -588,6 +639,7 @@ await writeFile(
         "real tarballs",
         "normal private pnpm installation",
         "packed Node runtime exports and actual browser resolver rejection",
+        "Hono and tsx serve a static asset and execute a generated query and refusal without Angular JIT",
         "packed seam declarations",
         "declaration emit names LaunchSpec and the step types through /_route for full and partial chains",
         "request is a request scope's only enumerable string key",

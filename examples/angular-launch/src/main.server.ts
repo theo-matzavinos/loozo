@@ -1,6 +1,6 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import type { BootstrapContext } from "@angular/platform-browser";
-import { finishLaunchRendering } from "@loozo/angular-launch/server";
+import { finishLaunchRendering } from "../generated/ssr.generated";
 import { App } from "./app";
 import { serverConfig } from "./config.server";
 

@@ -22,12 +22,8 @@ import {
 import { Observable, firstValueFrom } from "rxjs";
 import { middleware } from "../dist/server/index.js";
 import { builder } from "../dist/server/definitions.js";
-import {
-  createRequestScope,
-  handleRpc,
-  provideRenderingBackend,
-  runProcedure,
-} from "../dist/server/generated.js";
+import { createRequestScope, handleRpc, runProcedure } from "../dist/server/generated.js";
+import { provideRenderingBackend } from "../dist/server/backend.js";
 import { injectClient } from "../dist/remote-client.js";
 import { RpcError, frameworkFailures } from "../dist/client.js";
 import { application } from "./fixtures/application.mjs";

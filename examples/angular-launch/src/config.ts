@@ -2,7 +2,7 @@ import { provideHttpClient } from "@angular/common/http";
 import { provideClientHydration } from "@angular/platform-browser";
 import { provideRouter, withNavigationErrorHandler } from "@angular/router";
 import type { ApplicationConfig } from "@angular/core";
-import { rpcNavigationErrors, searchCookies } from "@loozo/angular-launch";
+import { rpcNavigationErrors, searchCookies } from "@loozo/angular-launch/angular";
 import { createUrl } from "@loozo/angular-router";
 import { provideLaunchQueries } from "@loozo/angular-launch/tanstack-query";
 import { MutationCache, provideTanStackQuery, QueryClient } from "@tanstack/angular-query";
