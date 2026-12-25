@@ -462,7 +462,7 @@ function emitServer(
 
   lines.push(
     `import type { HandleOptions } from '@loozo/angular-launch/server';`,
-    `import { bindApplication, createRequestScope as scopeFor, handleChannelUpgrade, handleRpc, provideRenderingBackend } from '@loozo/angular-launch/_server';`,
+    `import { bindApplication, createRequestScope as scopeFor, handleChannelUpgrade, handleRpc } from '@loozo/angular-launch/_server';`,
   );
   const routes: string[] = [];
   // By code unit, so the order doesn't depend on the machine's locale.
@@ -502,10 +502,23 @@ function emitServer(
     `export const createRequestScope = (request: Request) => scopeFor(application, request);`,
     `export const handleRequest = (request: Request, options: HandleOptions) => handleRpc(application, request, options);`,
     `export const handleUpgrade = (request: Request, options: HandleOptions) => handleChannelUpgrade(application, request, options);`,
-    `export const provideLaunchServer = () => provideRenderingBackend(application);`,
+    `export { application as ɵapplication };`,
     "",
   );
   add(desired, file, lines.join("\n"));
+
+  add(
+    desired,
+    resolve(sources.output, "ssr.generated.ts"),
+    [
+      launchMarkers["ssr.generated.ts"],
+      `import { ɵapplication } from './server.generated.js';`,
+      `import { provideRenderingBackend } from '@loozo/angular-launch/_ssr';`,
+      `export { finishLaunchRendering } from '@loozo/angular-launch/_ssr';`,
+      `export const provideLaunchServer = () => provideRenderingBackend(ɵapplication);`,
+      "",
+    ].join("\n"),
+  );
 
   return payloads;
 }
@@ -758,7 +771,8 @@ function requireInside(application: string, file: string): void {
  * running them. It writes the router's files, with each route copy carrying its route's
  * `.remote()` metadata and the `Remote`, `Context` and, with `tanstackQuery`, `Queries` types,
  * and `server.generated.ts` in the output directory, which binds every route with a server
- * step. With `translateSegments`, every locale's translated route tree is validated first,
+ * step. `ssr.generated.ts` supplies the Angular rendering helpers.
+ * With `translateSegments`, every locale's translated route tree is validated first,
  * static segments become `$localize` messages, `server.generated.ts` first imports Launch's
  * source-text `$localize` for the unlocalized host, and `redirects.generated.ts` holds the word
  * table an application file must import `provideRedirectTranslation()` from. It deletes a
@@ -940,6 +954,7 @@ async function generateLocked(
   const globals = [
     "routes.generated.ts",
     "server.generated.ts",
+    "ssr.generated.ts",
     "redirects.generated.ts",
     "context.generated.d.ts",
   ].map((name) => resolve(sources.output, name));

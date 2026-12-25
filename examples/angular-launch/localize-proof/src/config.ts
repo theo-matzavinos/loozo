@@ -2,7 +2,7 @@ import type { ApplicationConfig } from "@angular/core";
 import { provideHttpClient, withFetch, withInterceptors } from "@angular/common/http";
 import { provideClientHydration } from "@angular/platform-browser";
 import { provideRouter, withNavigationErrorHandler } from "@angular/router";
-import { rpcNavigationErrors } from "@loozo/angular-launch";
+import { rpcNavigationErrors } from "@loozo/angular-launch/angular";
 import { createUrl } from "@loozo/angular-router";
 import { provideRedirectTranslation } from "../generated/redirects.generated";
 import { routes } from "../generated/routes.generated";

@@ -1,7 +1,7 @@
 import { mergeApplicationConfig } from "@angular/core";
 import { provideServerRendering, RenderMode, withRoutes } from "@angular/ssr";
 import { serverRoutePath } from "@loozo/angular-router";
-import { provideLaunchServer } from "../generated/server.generated";
+import { provideLaunchServer } from "../generated/ssr.generated";
 import { config } from "./config";
 import { destination as manualsStart } from "./routes/manuals/start/destination.generated";
 

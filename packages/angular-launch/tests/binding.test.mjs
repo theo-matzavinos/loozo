@@ -14,20 +14,14 @@ import {
   HttpResponse,
 } from "@angular/common/http";
 import { firstValueFrom, of } from "rxjs";
-import {
-  finishLaunchRendering,
-  forbidden,
-  middleware,
-  notFound,
-  redirect,
-} from "../dist/server/index.js";
+import { forbidden, middleware, notFound, redirect } from "../dist/server/index.js";
 import {
   bindApplication,
   createRequestScope,
   handleRpc,
-  provideRenderingBackend,
   runProcedure,
 } from "../dist/server/generated.js";
+import { finishLaunchRendering, provideRenderingBackend } from "../dist/server/backend.js";
 import { RPC_CALL } from "../dist/remote-client.js";
 import { assertBoundScope, isRequestScope } from "../dist/server/dispatch.js";
 import { defineRoute } from "../dist/index.js";

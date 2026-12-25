@@ -23,6 +23,18 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./angular": {
+      "types": "./dist/angular.d.ts",
+      "default": "./dist/angular.js"
+    },
+    "./_client": {
+      "types": "./dist/client-route.d.ts",
+      "default": "./dist/client-route.js"
+    },
+    "./_ssr": {
+      "types": "./dist/server/backend.d.ts",
+      "default": "./dist/server/backend.js"
+    },
     "./server": {
       "types": "./dist/server/index.d.ts",
       "default": "./dist/server/index.js"

@@ -26,7 +26,8 @@ import {
   takeUntil,
   throwError,
 } from "rxjs";
-import { RpcRedirect, defineRoute } from "../dist/index.js";
+import { RpcRedirect } from "../dist/index.js";
+import { clientRoute } from "../dist/client-route.js";
 import { REDIRECT_TRANSLATOR } from "../dist/redirect-translation.js";
 
 const kinds = [
@@ -50,7 +51,7 @@ function client({ interceptors = [], translate } = {}) {
 
   const injector = createEnvironmentInjector(providers);
   const destination = defineDestination("items", {}, "items");
-  const copy = authoredRouteOf()(defineRoute, destination, undefined, {
+  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: {
       items: {
         methods: kinds.map(({ kind, name }) => ({ name, input: true, kind, errors: [] })),

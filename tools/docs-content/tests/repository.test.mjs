@@ -291,7 +291,6 @@ test("launch's ./server entry point extracts, and its root entry has defineRoute
     "middleware",
     "forbidden",
     "MiddlewareArgs",
-    "finishLaunchRendering",
   ]) {
     assert.equal(names.has(name), true, `${name} is extracted`);
   }
@@ -300,6 +299,7 @@ test("launch's ./server entry point extracts, and its root entry has defineRoute
     launch.entryPoints.map((candidate) => candidate.importPath),
     [
       "@loozo/angular-launch",
+      "@loozo/angular-launch/angular",
       "@loozo/angular-launch/server",
       "@loozo/angular-launch/node",
       "@loozo/angular-launch/tanstack-query",

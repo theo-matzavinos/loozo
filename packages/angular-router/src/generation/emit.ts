@@ -123,6 +123,7 @@ export function emit(
 
     if (launch && declaration.extension) {
       extension = {
+        client: sources.launch,
         data: launch.data.get(declaration),
         types: launch.types,
         members: launch.members,

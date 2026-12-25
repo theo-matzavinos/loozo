@@ -47,7 +47,7 @@ const oneYear = 60 * 60 * 24 * 365;
  *
  * @example
  * ```ts
- * import { searchCookies } from "@loozo/angular-launch";
+ * import { searchCookies } from "@loozo/angular-launch/angular";
  * import { provideSearchStorage } from "../generated/routes.generated";
  *
  * providers: [provideSearchStorage(searchCookies())];

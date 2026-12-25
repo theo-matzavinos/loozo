@@ -18,12 +18,8 @@ import {
 } from "@angular/common/http";
 import { Observable, firstValueFrom } from "rxjs";
 import { forbidden, middleware } from "../dist/server/index.js";
-import {
-  createRequestScope,
-  handleRpc,
-  provideRenderingBackend,
-  runProcedure,
-} from "../dist/server/generated.js";
+import { createRequestScope, handleRpc, runProcedure } from "../dist/server/generated.js";
+import { provideRenderingBackend } from "../dist/server/backend.js";
 import { bound } from "./fixtures/application.mjs";
 import { injectClient } from "../dist/remote-client.js";
 import { RpcError, frameworkFailures } from "../dist/client.js";

@@ -13,9 +13,9 @@ import {
   bindApplication,
   createRequestScope,
   handleRpc,
-  provideRenderingBackend,
   runProcedure,
 } from "../dist/server/generated.js";
+import { provideRenderingBackend } from "../dist/server/backend.js";
 
 // P: `.context(sP).use(mP).remote({ session })`; C below it: `.context(sC).use(mC)
 // .remote({ child })`, where sC replaces `user`. `refuse` makes sC throw `forbidden()`, and

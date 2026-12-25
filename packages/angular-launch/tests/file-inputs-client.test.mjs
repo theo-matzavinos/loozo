@@ -10,7 +10,7 @@ import { PLATFORM_ID, PendingTasks, createEnvironmentInjector } from "@angular/c
 import { QueryClient } from "@tanstack/angular-query";
 import { authoredRouteOf, defineDestination, routeMetadata } from "@loozo/angular-router/_core";
 import { RpcError } from "../dist/client.js";
-import { defineRoute } from "../dist/index.js";
+import { clientRoute } from "../dist/client-route.js";
 import { middleware } from "../dist/server/index.js";
 import { handleRpc } from "../dist/server/generated.js";
 import { provideLaunchQueries } from "../dist/tanstack-query/index.js";
@@ -37,7 +37,7 @@ function setup() {
     { provide: QueryClient, useValue: queryClient },
   ]);
   const destination = defineDestination("uploads", {}, "uploads");
-  const copy = authoredRouteOf()(defineRoute, destination, undefined, {
+  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: { uploads: { methods } },
   });
   const { runtime, chain } = routeMetadata(copy).extension;

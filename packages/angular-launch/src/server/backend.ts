@@ -35,8 +35,8 @@ const renderFaults = new InjectionToken<{ fault?: Error }>("Launch render faults
  * request's scope.
  *
  * @remarks
- * Internal: exported only from `@loozo/angular-launch/_server` for the generated
- * `provideLaunchServer` in `server.generated.ts`; add that to your server application config,
+ * Internal: exported only from `@loozo/angular-launch/_ssr` for the generated
+ * `provideLaunchServer` in `ssr.generated.ts`; add that to your server application config,
  * after `provideHttpClient()`, instead of calling this.
  *
  * It replaces Angular's `HttpBackend` on the server. Calls from generated clients, and
