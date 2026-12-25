@@ -155,7 +155,7 @@ It writes `.acceptance-evidence/product/matrix-summary.json`, which records:
 - browser versions from the readiness check: all three engines (`browser-readiness.json`), or chromium in the commit tier (`browser-readiness-chromium.json`);
 - the consumer's Angular, APF and Floating UI versions, Playwright and Node;
 - per-project counts and the skip reasons;
-- in CI, each shard's own receipts (its consumer installation, one-engine readiness and, for a production shard, the P1 check of the build it served), and which job produced each receipt.
+- in CI, each shard's own receipts (its consumer installation, in the Release gate its engine's readiness and, for a production shard, the P1 check of the build it served), and which job produced each receipt. The commit gate has one readiness receipt, chromium's from `origami-gate-checks`.
 
 ## Gates in CI
 
