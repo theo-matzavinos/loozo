@@ -58,7 +58,7 @@ jobs:
       - run: node --test tools/bench/*.test.mjs
 
   # `pnpm test`, one job per slow suite. Together they run every step of the root test script: the
-  # three router ones are the router's own `test` script, and test-rest selects the packages
+  # four router ones are the router's own `test` script, and test-rest selects the packages
   # without a job, so a new package's tests run there. They are separate jobs, not a matrix,
   # because a matrix can report success after a leg is cancelled before it gets a runner.
   test-router-units:
@@ -91,11 +91,21 @@ jobs:
       SUITE: pnpm --filter @loozo/angular-router run test:generation
     steps: *test-steps
 
-  test-router-consumers:
+  # The two halves of the consumer compiler's jobs.
+  test-router-consumers-1:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       SUITE: pnpm --filter @loozo/angular-router run typecheck:consumers
+      ROUTER_COMPILER_SHARD: 1/2
+    steps: *test-steps
+
+  test-router-consumers-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUITE: pnpm --filter @loozo/angular-router run typecheck:consumers
+      ROUTER_COMPILER_SHARD: 2/2
     steps: *test-steps
 
   test-launch:
@@ -128,7 +138,8 @@ jobs:
       - static
       - test-router-units
       - test-router-generation
-      - test-router-consumers
+      - test-router-consumers-1
+      - test-router-consumers-2
       - test-launch
       - test-origami
       - test-rest
@@ -140,7 +151,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'length == 7 and all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e 'length == 8 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   # The packages a pull request changes and every package that depends on them, from pnpm's
   # workspace graph. A change outside every package selects the root project (scripts/,
