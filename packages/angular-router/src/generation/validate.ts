@@ -1016,8 +1016,12 @@ export async function validateRoutes(
 
   const globalTargets = new Set([key(resolve(sources.output, "routes.generated.ts"))]);
 
+  const serverAggregate = key(resolve(sources.output, "server.generated.ts"));
+  const rendering = key(resolve(sources.output, "ssr.generated.ts"));
+
   if (sources.launch) {
-    globalTargets.add(key(resolve(sources.output, "server.generated.ts")));
+    globalTargets.add(serverAggregate);
+    globalTargets.add(rendering);
   }
 
   const declarations = new Map<string, Declaration>();
@@ -1056,8 +1060,6 @@ export async function validateRoutes(
   // Authored files first, so an authored import is reported at the author's line rather
   // than through the copy that repeats it.
   scanned.sort((a, b) => Number(isGenerated(a.fileName)) - Number(isGenerated(b.fileName)));
-
-  const serverAggregate = key(resolve(sources.output, "server.generated.ts"));
 
   // The import rule: a declaration module is imported only by its child, as that child's
   // parent default import; nothing else in the program may reference it in any form, except
@@ -1201,6 +1203,20 @@ export async function validateRoutes(
 
       const { resolved, candidates } = resolution;
       const file = resolved?.resolvedFileName;
+
+      // The SSR entry's only relative import shares the HTTP application's binding.
+      // A module suffix can otherwise select a different, type-compatible application.
+      if (
+        sources.launch &&
+        key(source.fileName) === rendering &&
+        name.startsWith("./") &&
+        (!file || key(file) !== serverAggregate)
+      ) {
+        fail(
+          specifier,
+          "Generated payload import must resolve to the generated server application",
+        );
+      }
 
       if (file && obsolete.has(file)) {
         fail(specifier, `Generated import is not a retained owned target: ${name}`);

@@ -244,7 +244,10 @@ void result; void session; void resolved; void length; void context; void remote
     },
   });
   assert.equal(ownData(first["src/routes/route.generated.ts"].bytes), null);
-  assert.match(left, /routegen\$authoredRouteOf<typeof routegen\$Authored>\(\)\(defineRoute, /);
+  assert.match(
+    left,
+    /routegen\$authoredRouteOf<typeof routegen\$Authored>\(\)\(routegen\$clientRoute, /,
+  );
   assert.match(left, /import type routegen\$Authored from "\.\/route\.js";/);
   assert.match(
     left,
@@ -269,7 +272,7 @@ void result; void session; void resolved; void length; void context; void remote
     [
       "// @loozo/angular-launch: owned server.generated.ts",
       "import type { HandleOptions } from '@loozo/angular-launch/server';",
-      "import { bindApplication, createRequestScope as scopeFor, handleChannelUpgrade, handleRpc, provideRenderingBackend } from '@loozo/angular-launch/_server';",
+      "import { bindApplication, createRequestScope as scopeFor, handleChannelUpgrade, handleRpc } from '@loozo/angular-launch/_server';",
       // Declaration id order, by code unit.
       'import route0 from "../src/routes/+auth/route.js";',
       'import route1 from "../src/routes/left/route.js";',
@@ -284,10 +287,17 @@ void result; void session; void resolved; void length; void context; void remote
       "export const createRequestScope = (request: Request) => scopeFor(application, request);",
       "export const handleRequest = (request: Request, options: HandleOptions) => handleRpc(application, request, options);",
       "export const handleUpgrade = (request: Request, options: HandleOptions) => handleChannelUpgrade(application, request, options);",
-      "export const provideLaunchServer = () => provideRenderingBackend(application);",
+      "export { application as ɵapplication };",
       "",
     ].join("\n"),
   );
+
+  const ssr = first["generated/ssr.generated.ts"].bytes;
+
+  assert.match(ssr, /import \{ ɵapplication \} from '\.\/server\.generated\.js'/);
+  assert.match(ssr, /provideRenderingBackend\(ɵapplication\)/);
+  assert.match(ssr, /export \{ finishLaunchRendering \} from '@loozo\/angular-launch\/_ssr'/);
+  assert.match(left, /from "@loozo\/angular-launch\/_client"/);
 
   // Every non-redirect Launch record carries its copy's extension stamp, in the table that
   // holds it: the global table or a parent's children table.
@@ -890,7 +900,15 @@ export default defineRoute('${name}', {parent}).remote(({query}) => ({${namespac
 });
 
 test("every server payload import rejects native suffix redirection before writes/check", async () => {
-  for (const target of ["src/routes/left/route", "src/routes/right/route"]) {
+  const route = `${launch} export default defineRoute('fake', {}).remote(({query}) => ({fake: {list: query({handler: () => 999})}}));`;
+  const server = `import { bindApplication } from "@loozo/angular-launch/_server";
+export const ɵapplication = bindApplication("different-application", []);`;
+
+  for (const [target, alternate] of [
+    ["generated/server.generated", server],
+    ["src/routes/left/route", route],
+    ["src/routes/right/route", route],
+  ]) {
     const root = await fixture();
 
     await generate(root, options);
@@ -900,12 +918,7 @@ test("every server payload import rejects native suffix redirection before write
     config.compilerOptions.moduleSuffixes = [".fake", ""];
     config.exclude = ["**/*.fake.ts"];
     await put(root, "tsconfig.json", JSON.stringify(config));
-    // A compatible lookalike Launch route under the redirected name.
-    await put(
-      root,
-      `${target}.fake.ts`,
-      `${launch} export default defineRoute('fake', {}).remote(({query}) => ({fake: {list: query({handler: () => 999})}}));`,
-    );
+    await put(root, `${target}.fake.ts`, alternate);
 
     // Independent native consumer compile proves this is a compatible payload,
     // not a rejection caused by an incidental structural type mismatch.
@@ -2937,4 +2950,36 @@ test("a symlinked image in the scan directory fails generation", async () => {
   } finally {
     await session.dispose();
   }
+});
+
+test("a Launch leaf inherits the client through a plain router parent", async () => {
+  const root = await fixture();
+
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    `import { defineRoute } from '@loozo/angular-router';
+import parent from '../+auth/route';
+export default defineRoute('left', {parent});`,
+  );
+  await put(
+    root,
+    "src/routes/left/detail/route.ts",
+    `${launch} import parent from '../route';
+export default defineRoute('detail', {parent}).resolve({value: ({remote}) => remote.session.current()});`,
+  );
+  await put(
+    root,
+    "src/routes/left/detail/page.ts",
+    `import {Component} from '@angular/core'; @Component({template:''}) export default class Page {}`,
+  );
+
+  await generate(root, options);
+  const files = await snapshot(root);
+
+  assert.doesNotMatch(files["src/routes/left/route.generated.ts"].bytes, /angular-launch\/_client/);
+  assert.match(
+    files["src/routes/left/detail/route.generated.ts"].bytes,
+    /routegen\$routeOf\(routegen\$clientRoute,/,
+  );
 });

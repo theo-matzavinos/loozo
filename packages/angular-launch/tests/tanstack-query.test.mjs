@@ -24,7 +24,7 @@ import { createQueries } from "../dist/tanstack-query/create-queries.js";
 import { hydrationWindow } from "../dist/tanstack-query/hydration-window.js";
 import { injectClient } from "../dist/remote-client.js";
 import { RpcError } from "../dist/client.js";
-import { defineRoute } from "../dist/index.js";
+import { clientRoute } from "../dist/client-route.js";
 import { authoredRouteOf, defineDestination, routeMetadata } from "@loozo/angular-router/_core";
 
 const metadata = {
@@ -944,7 +944,7 @@ test("refetchOnMount is false while hydrating, then the client default, else tru
 // data, and Launch's handle hook builds `remote` and `queries` from it on first read.
 function routeHandle(injector) {
   const destination = defineDestination("todos", {}, "todos");
-  const copy = authoredRouteOf()(defineRoute, destination, undefined, {
+  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: {
       todos: {
         methods: [

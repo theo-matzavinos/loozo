@@ -37,10 +37,11 @@ mock.module("@loozo/angular-router/_generated", {
   },
 });
 
-const { RpcNotFound, RpcRedirect, rpcNavigationErrors, searchCookies } =
-  await import("../dist/index.js");
+const { rpcNavigationErrors, searchCookies } = await import("../dist/angular.js");
+const { RpcNotFound, RpcRedirect } = await import("../dist/index.js");
 const { notFound, readCookies } = await import("../dist/server/index.js");
-const { createRequestScope, provideRenderingBackend } = await import("../dist/server/generated.js");
+const { provideRenderingBackend } = await import("../dist/server/backend.js");
+const { createRequestScope } = await import("../dist/server/generated.js");
 const { injectClient } = await import("../dist/remote-client.js");
 // Imported after the mock, as the fixture imports this package's root.
 const { application } = await import("./fixtures/application.mjs");

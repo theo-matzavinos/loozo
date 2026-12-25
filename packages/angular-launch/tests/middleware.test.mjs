@@ -4,12 +4,8 @@ import { test } from "node:test";
 import { DOCUMENT, createEnvironmentInjector, REQUEST, REQUEST_CONTEXT } from "@angular/core";
 import { FetchBackend, HttpBackend, HttpRequest } from "@angular/common/http";
 import { forbidden, middleware } from "../dist/server/index.js";
-import {
-  createRequestScope,
-  handleRpc,
-  provideRenderingBackend,
-  runProcedure,
-} from "../dist/server/generated.js";
+import { createRequestScope, handleRpc, runProcedure } from "../dist/server/generated.js";
+import { provideRenderingBackend } from "../dist/server/backend.js";
 import { application } from "./fixtures/application.mjs";
 
 const id = "todos";

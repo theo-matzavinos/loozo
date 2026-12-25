@@ -9,7 +9,7 @@ import {
   createEnvironmentInjector,
   runInInjectionContext,
 } from "@angular/core";
-import { searchCookies } from "../dist/index.js";
+import { searchCookies } from "../dist/angular.js";
 
 const kept = "Path=/; Max-Age=31536000; Secure; SameSite=Lax";
 const expired = "Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax";

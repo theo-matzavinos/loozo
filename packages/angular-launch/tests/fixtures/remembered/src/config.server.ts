@@ -1,6 +1,6 @@
 import { mergeApplicationConfig } from "@angular/core";
 import { provideServerRendering, RenderMode, withRoutes } from "@angular/ssr";
-import { provideLaunchServer } from "../generated/server.generated";
+import { provideLaunchServer } from "../generated/ssr.generated";
 import { config } from "./config";
 
 export const serverConfig = mergeApplicationConfig(config, {

@@ -68,6 +68,7 @@ await test("public entry points are the documented ones", () => {
 
   assert.deepEqual(names, [
     ".",
+    "./angular",
     "./server",
     "./node",
     "./tanstack-query",
