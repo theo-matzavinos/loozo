@@ -1489,8 +1489,11 @@ function selectShard(jobs) {
 
   const [, current, total] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? []).map(Number);
 
-  if (!(current <= total)) {
-    throw new Error(`compiler: ROUTER_COMPILER_SHARD must be "<current>/<total>", not "${shard}"`);
+  // More shares than jobs would leave some empty, and an empty one would pass.
+  if (!(current <= total && total <= jobs.length)) {
+    throw new Error(
+      `compiler: ROUTER_COMPILER_SHARD must be "<current>/<total>", with at most ${jobs.length} shares, not "${shard}"`,
+    );
   }
 
   return jobs.filter((_, index) => index % total === current - 1);
