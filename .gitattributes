@@ -1,0 +1,2 @@
+# Router generation output: collapsed in pull request diffs and left out of language stats.
+*.generated.ts linguist-generated=true
