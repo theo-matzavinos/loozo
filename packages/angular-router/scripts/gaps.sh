@@ -24,6 +24,10 @@ fi
 # A fixed path: HOME and XDG_RUNTIME_DIR can differ between an account's shells and agents.
 lock="/tmp/oracle-gaps-$(id -u).lock"
 
+# pnpm can exit on a signal and leave the check running, so name the process to signal. It's this
+# one, because the check replaces it.
+echo "gaps: cancel this check with: kill $$" >&2
+
 flock --nonblock "$lock" true || echo "gaps: waiting for another gap check on this machine" >&2
 
 exec flock --no-fork "$lock" oracle-gaps --package . --config vitest.oracle.config.ts --seed 1 "$@"

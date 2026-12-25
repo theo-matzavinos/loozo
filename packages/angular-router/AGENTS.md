@@ -80,7 +80,8 @@ These rules narrow the section above, which `@tanstack/oracles` generates.
 - Start every gap check with `pnpm run gaps --source <files>`, not `pnpm exec oracle-gaps`. It runs
   one gap check at a time per account on the machine; a second one, from any checkout, waits for the
   first. Each uses nearly every core, so two at once only slow both. Never bypass the wait.
-  `--daemon` isn't supported. Cancel a check, running or waiting, with SIGTERM.
+  `--daemon` isn't supported. Cancel a check, running or waiting, with the `kill` command it prints:
+  stopping only `pnpm` can leave it running.
 - While iterating and in fix rounds, run partial checks. `--only <id,id>` judges just those mutants:
   use it for the gaps you are closing. `--diff-base <commit>` judges just the mutants on source lines
   changed since that commit, not their callers or the rest of the function. Don't combine them: only
