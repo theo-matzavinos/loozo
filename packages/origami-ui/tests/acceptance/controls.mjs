@@ -112,7 +112,7 @@ async function readControls(filename) {
 
     if (typeof cases !== "string" || cases === "") {
       report("cases must be a pattern for Playwright's -g");
-    } else if (/^\/|\\[1-9]/.test(cases)) {
+    } else if (/^\/|\\[1-9k]/.test(cases)) {
       // Patterns are joined into one for the unmodified run and the printed commands.
       report("cases can't use the /pattern/ form or a backreference");
     } else {
@@ -448,16 +448,23 @@ async function runCases(server, { browsers, cases, hydration, output }) {
       stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  const closed = once(child, "close");
   let errors = "";
   const interrupt = () => child.kill("SIGINT");
 
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (text) => {
+  // A process that couldn't start may have no pipes; `closed` rejects with the reason.
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (text) => {
     errors += text;
   });
   stop.signal.addEventListener("abort", interrupt, { once: true });
-  await once(child, "close");
-  stop.signal.removeEventListener("abort", interrupt);
+
+  try {
+    await closed;
+  } finally {
+    stop.signal.removeEventListener("abort", interrupt);
+  }
+
   stop.signal.throwIfAborted();
 
   const report = await readFile(path.join(output, "report.json"), "utf8").catch(() => {
