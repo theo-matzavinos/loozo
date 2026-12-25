@@ -15,7 +15,7 @@ import {
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { PLATFORM_ID, PendingTasks, createEnvironmentInjector } from "@angular/core";
 import { authoredRouteOf, defineDestination, routeMetadata } from "@loozo/angular-router/_core";
-import { EMPTY, EmptyError, Observable, concat, of } from "rxjs";
+import { EMPTY, EmptyError, Observable, Subject, concat, of, takeUntil } from "rxjs";
 import { RpcError, RpcNotFound, RpcRedirect, defineRoute } from "../dist/index.js";
 import { RPC_CALL } from "../dist/remote-client.js";
 import { forbidden, middleware, redirect } from "../dist/server/index.js";
@@ -1074,6 +1074,29 @@ test("an abort wins until the call settles: before sending, in flight and while 
   );
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(isAbort(settled.error), String(settled.error));
+  http.verify();
+  destroy();
+});
+
+test("an abort wins over the completion its own earlier listener causes, as an interceptor's takeUntil on the signal does", async () => {
+  const signOut = new Subject();
+  const { files, http, destroy } = client({
+    interceptors: [(request, next) => next(request).pipe(takeUntil(signOut))],
+  });
+  const controller = new AbortController();
+
+  // The caller's listener, added before the call's own.
+  controller.signal.addEventListener("abort", () => signOut.next());
+
+  const called = files.content({ id: "a" }, { signal: controller.signal });
+  const request = http.expectOne(contentUrl);
+
+  controller.abort();
+  await assert.rejects(
+    called,
+    (error) => error instanceof DOMException && error.name === "AbortError",
+  );
+  assert.ok(request.cancelled);
   http.verify();
   destroy();
 });

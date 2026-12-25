@@ -246,6 +246,15 @@ export function callFile(
             return;
           }
 
+          // An abort completes the chain first when one of the caller's own abort listeners, run
+          // before Launch's, ends it, as an interceptor's `takeUntil` on that signal does: the
+          // abort still wins.
+          if (signal?.aborted) {
+            abort();
+
+            return;
+          }
+
           settle({ error: new EmptyError() });
         },
       });
