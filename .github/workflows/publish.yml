@@ -52,7 +52,7 @@ jobs:
           ssh-key: ${{ !inputs.dry_run && secrets.RELEASE_DEPLOY_KEY || '' }}
       # An Origami release needs the Release gate (test:full's steps) green on the commit it releases.
       # Release commits only move versions, so a gate on HEAD, on any release commit below it, or
-      # on the nearest non-release commit counts. A push of a release commit skips the gate.
+      # on the nearest non-release commit counts.
       - if: inputs.package == 'origami-ui'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,15 +64,14 @@ jobs:
             case "$subject" in "chore(release): "*) ;; *) break ;; esac
           done < <(git log --format='%H %s')
           runs=$(for sha in "${shas[@]}"; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-gate.yml/runs?head_sha=$sha" --jq '.workflow_runs'
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/release-gate.yml/runs?head_sha=$sha&per_page=100" --jq '.workflow_runs'
           done | jq -s 'add | map(select(.conclusion != "skipped")) | sort_by(.created_at) | reverse')
-          # Any passing run counts; otherwise the newest one says whether to wait or run the gate.
-          state=$(jq -r '
-            if any(.[]; .conclusion == "success") then "success"
-            elif length == 0 then "missing"
-            elif .[0].status == "completed" then .[0].conclusion
-            else .[0].status end' <<< "$runs")
-          sha=${shas[-1]}
+          # Any passing run counts; otherwise a run under way means wait, and the newest finished one
+          # says how the gate ended.
+          read -r state sha < <(jq -r --arg sha "${shas[-1]}" '
+            map(select(.conclusion == "success")) + map(select(.status != "completed")) + .
+            | .[0] // { status: "missing", head_sha: $sha }
+            | "\(.conclusion // .status) \(.head_sha)"' <<< "$runs")
           case "$state" in
             success) ;;
             queued | in_progress | waiting | pending | requested)

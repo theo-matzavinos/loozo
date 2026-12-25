@@ -72,3 +72,22 @@ optimization project.
   directory: `pnpm exec oracle-gaps --package . --source _core/src/url.ts,_core/src/route.ts --config vitest.oracle.config.ts --seed 1`.
 
 <!-- END @tanstack/oracles -->
+
+## Gap checks in this repository
+
+These rules narrow the section above, which `@tanstack/oracles` generates.
+
+- Start every gap check with `pnpm run gaps --source <files>`, not `pnpm exec oracle-gaps`. It runs
+  one gap check at a time per account on the machine; a second one, from any checkout, waits for the
+  first. Each uses nearly every core, so two at once only slow both. Never bypass the wait.
+  `--daemon` isn't supported. Cancel a check, running or waiting, with SIGTERM.
+- While iterating and in fix rounds, run partial checks. `--only <id,id>` judges just those mutants:
+  use it for the gaps you are closing. `--diff-base <commit>` judges just the mutants on source lines
+  changed since that commit, not their callers or the rest of the function. Don't combine them: only
+  mutants that match both are judged. Read how many mutants the run judged; zero proves nothing.
+- Run the full check once, at sign-off, on the final commit: every owned source the change can
+  affect, without `--only`, `--diff-base` or `--sample`. Once it has completed, run it again only
+  when something it reads changed since: an oracle, its fixtures or config, or the code it owns.
+  Reviewers read that run's report instead of repeating it.
+- Collect evidence about the base commit once and keep it: the red run of a bug's new law, or the
+  before side of a refactor's comparison. Don't repeat it, or earlier rounds' controls, each round.

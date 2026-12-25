@@ -44,6 +44,7 @@
     "test:units": "pnpm run test:root && pnpm run test:oracles && pnpm run test:locale-urls && pnpm run test:locale-table && pnpm run test:compose && pnpm run test:docs && pnpm run test:schema && pnpm run test:conditions && pnpm run test:serve && pnpm run test:serve-echoes && pnpm run test:serve-config && pnpm run test:ng-add && pnpm run snippets:check",
     "test:root": "node --test tests/root.test.mjs",
     "test:oracles": "vitest run --config vitest.oracle.config.ts",
+    "gaps": "sh scripts/gaps.sh",
     "test:locale-urls": "node --test tests/locale-urls.test.mjs",
     "test:locale-table": "node --test tests/locale-table.test.mjs",
     "test:compose": "node --test tests/compose.test.mjs",

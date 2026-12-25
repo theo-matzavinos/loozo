@@ -1,20 +1,20 @@
 name: Release gate
 
-# Runs Origami's release gate on every push to main: test:full's steps, split so the product matrix
-# runs as one job per build target × engine. Publish refuses an Origami release unless this passed
-# on the commit it releases.
+# Runs Origami's release gate on main every night, and on demand before an Origami release:
+# test:full's steps, split so the product matrix runs as one job per build target × engine. Publish
+# refuses an Origami release unless this passed on the commit it releases.
 on:
-  push:
-    branches: [main]
+  schedule:
+    # 01:17 UTC, when few pull requests need the runners.
+    - cron: "17 1 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One run at a time, and a newer push replaces a waiting one. A release commit's push only
-# skips the jobs, so it gets a group of its own and never replaces a waiting gate.
+# One run at a time per branch, and a newer run replaces a waiting one.
 concurrency:
-  group: "${{ startsWith(github.event.head_commit.message, 'chore(release): ') && format('release-gate-{0}', github.sha) || 'release-gate' }}"
+  group: release-gate-${{ github.ref }}
   cancel-in-progress: false
 
 defaults:
@@ -24,8 +24,6 @@ defaults:
 jobs:
   # Every step of test:full but the product matrix.
   checks:
-    # A release commit only moves versions; Publish checks its nearest non-release ancestor.
-    if: "!startsWith(github.event.head_commit.message, 'chore(release): ')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -61,7 +59,6 @@ jobs:
   # One runtime-hydration group's server and one engine's projects. A production group builds and
   # P1-checks its own output, then serves exactly that build.
   shard:
-    if: "!startsWith(github.event.head_commit.message, 'chore(release): ')"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
