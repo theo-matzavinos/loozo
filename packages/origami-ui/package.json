@@ -232,6 +232,7 @@
     "test:fast": "pnpm run test && pnpm run acceptance:browser-readiness:fast && pnpm run acceptance:observer-calibration:fast && pnpm run acceptance:test:fast",
     "test:commit": "ORIGAMI_TIER=commit pnpm run test:full",
     "test:focus": "pnpm run acceptance:sync && pnpm run acceptance:test:fast",
+    "test:controls": "pnpm run acceptance:sync && sh tests/acceptance/gate-lock.sh node tests/acceptance/controls.mjs",
     "test:full": "node tests/acceptance/matrix-summary.mjs --reset && pnpm run acceptance:gate-checks && ORIGAMI_PREBUILT=1 pnpm run acceptance:matrix",
     "snippets:check": "ngc -p snippets/tsconfig.json --noEmit",
     "example:build": "pnpm --dir ../../examples/origami-ui run build",
