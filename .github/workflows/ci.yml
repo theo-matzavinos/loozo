@@ -263,8 +263,11 @@ jobs:
           pnpm_config_verify_deps_before_run: error
       - if: env.REACHED == 'true'
         run: pnpm run build
+      # Without --with-deps: the runner image already has Chromium's libraries, so apt would only add
+      # fonts these tests don't measure, from a mirror that can stall for minutes. Origami's gates
+      # and fold keep it: they measure text or run Firefox and WebKit.
       - if: env.REACHED == 'true'
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
       - if: env.REACHED == 'true'
         run: pnpm run test:${{ matrix.test }} "$RUNNER_TEMP/evidence"
       # The fixture under consumer/ links the workspace's node_modules, so it stays out, also
@@ -397,7 +400,7 @@ jobs:
           pnpm_config_verify_deps_before_run: error
       # The router and Launch, then the example's default build, which generates first.
       - run: pnpm --filter 'angular-launch-consumer...' run build
-      - run: pnpm --dir packages/angular-launch exec playwright install --with-deps chromium
+      - run: pnpm --dir packages/angular-launch exec playwright install chromium
       - run: pnpm --dir examples/angular-launch run verify "$RUNNER_TEMP/evidence"
       # The packed router and Launch in a fresh consumer, as Publish runs it.
       - run: node packages/angular-launch/tests/packed.mjs "$RUNNER_TEMP/packed-launch"
@@ -425,7 +428,7 @@ jobs:
           pnpm_config_pm_on_fail: error
           pnpm_config_verify_deps_before_run: error
       - run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
-      - run: pnpm --dir packages/angular-launch exec playwright install --with-deps chromium
+      - run: pnpm --dir packages/angular-launch exec playwright install chromium
       - run: pnpm --dir packages/angular-launch run test:localize "$RUNNER_TEMP/evidence"
       # The fixture under consumer/ links the workspace's node_modules, so it stays out.
       - if: failure()
@@ -458,7 +461,7 @@ jobs:
         with:
           deno-version: 2.9.6
       - run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
-      - run: pnpm --dir packages/angular-launch exec playwright install --with-deps chromium
+      - run: pnpm --dir packages/angular-launch exec playwright install chromium
       - run: pnpm --dir examples/angular-launch run verify:runtimes "$RUNNER_TEMP/evidence"
       - if: failure()
         uses: actions/upload-artifact@v7
@@ -533,7 +536,7 @@ jobs:
       # The heap phase's count of checkboxes left alive; the rest of the runtime suite is timings.
       - if: env.REACHED == 'true' && matrix.workload == 'origami'
         run: |
-          pnpm --dir packages/origami-ui exec playwright install --with-deps chromium
+          pnpm --dir packages/origami-ui exec playwright install chromium
           pnpm --dir packages/origami-ui run bench:runtime --deterministic --check --out "$RUNNER_TEMP/bench/runtime"
       # Results and logs only, by exact depth: each run's consumer/ links the workspace's node_modules,
       # which a recursive glob would walk. Scenario logs sit in <out>/<scenario>/logs/. The runtime
