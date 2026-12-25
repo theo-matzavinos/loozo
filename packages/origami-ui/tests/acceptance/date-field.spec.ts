@@ -918,7 +918,9 @@ test("DF12 seed: rendered with el on the server, a root keeps day/month/year aft
   await expect(segment(page, "late", "month")).toHaveAttribute("aria-valuetext", "October");
 });
 
-test("DF13 replay: the first digit typed into a server-rendered segment, before its block hydrates, lands in the segment", async ({
+// Under incremental hydration the key hydrates the block and is replayed to it. Under eager
+// hydration the segment is already live, so these cases only check for the same results.
+test("DF13 replay: the first digit typed into a server-rendered segment once the shell attaches lands in the segment", async ({
   page,
 }, info) => {
   const release = await bootstrapHeld(page, "/date-field", info);
@@ -944,7 +946,7 @@ for (const { key, caret, text, value, parse } of [
   { key: "Backspace", caret: "start", text: "02", value: "2026-10-02", parse: "" },
   { key: "Delete", caret: "end", text: "––", value: "2026-10-27", parse: "dateIncomplete" },
 ] as const) {
-  test(`DF13 replay: one ${key} with the caret at the ${caret} of a server-rendered segment, before its block hydrates, erases once`, async ({
+  test(`DF13 replay: one ${key} with the caret at the ${caret} of a server-rendered segment once the shell attaches erases once`, async ({
     page,
   }, info) => {
     const release = await bootstrapHeld(page, "/date-field", info);
