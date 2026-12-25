@@ -16,7 +16,8 @@
 // that only one exact optional mode can judge is skipped in the other, with its neighbour.
 //
 // Each mode, declaration file, calibration and forgery is a job of its own, compiled in a worker
-// thread that loads this file too.
+// thread that loads this file too. ROUTER_COMPILER_SHARD="<current>/<total>" runs one share of
+// them, so CI can spread them over runners.
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1478,12 +1479,32 @@ function listJobs() {
   return jobs;
 }
 
+/** This runner's share of the jobs: every `total`th one, so each share mixes all the kinds. */
+function selectShard(jobs) {
+  const shard = process.env.ROUTER_COMPILER_SHARD;
+
+  if (!shard) {
+    return jobs;
+  }
+
+  const [, current, total] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? []).map(Number);
+
+  if (!(current <= total)) {
+    throw new Error(`compiler: ROUTER_COMPILER_SHARD must be "<current>/<total>", not "${shard}"`);
+  }
+
+  return jobs.filter((_, index) => index % total === current - 1);
+}
+
 if (isMainThread) {
+  const allJobs = listJobs();
+  const jobs = selectShard(allJobs);
+
   console.log(
-    `compiler: TypeScript ${ts.version}, ${cases.length} cases, ${blocks.length} blocks with the derived neighbours`,
+    `compiler: TypeScript ${ts.version}, ${cases.length} cases, ${blocks.length} blocks with the derived neighbours, ${jobs.length} of ${allJobs.length} jobs`,
   );
 
-  for (const { failed, lines } of await runInWorkers(new URL(import.meta.url), listJobs())) {
+  for (const { failed, lines } of await runInWorkers(new URL(import.meta.url), jobs)) {
     for (const line of lines) {
       console.log(line);
     }
