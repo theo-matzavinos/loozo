@@ -250,6 +250,32 @@ describe("ng-add", () => {
     await assertRefuses(runner, translated, "app", /translateSegments must be a boolean\./);
   });
 
+  test("says which option to move when generation's directories collide with other output", async () => {
+    /** @type {[string, unknown, RegExp][]} */
+    const collisions = [
+      [
+        "outputPath",
+        { base: "src" },
+        /Point outputPath or build\.options\.scanDirectories elsewhere/,
+      ],
+      [
+        "outDirectory",
+        "tsconfig.routes.json/out",
+        /tsconfig\.routes\.json or inside it, .*Set build\.options\.outDirectory elsewhere/,
+      ],
+    ];
+
+    for (const [option, value, advice] of collisions) {
+      const { runner } = createRunner();
+      const tree = await createWorkspace(runner);
+
+      editAngularJson(tree, (projects) => {
+        projects.app.architect.build.options[option] = value;
+      });
+      await assertRefuses(runner, tree, "app", advice);
+    }
+  });
+
   test("refuses a configuration overriding the layout or server options", async () => {
     /** @type {[string, unknown][]} */
     const overrides = [

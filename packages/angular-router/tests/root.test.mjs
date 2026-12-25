@@ -125,6 +125,13 @@ test("createUrl calls a mutable codec's current stringify", () => {
   );
 });
 
+test("errorComponent and onInvalidParams reject null", () => {
+  const route = defineRoute("items/$id", { params: { id: numberParam } });
+
+  assert.throws(() => route.errorComponent(null), TypeError);
+  assert.throws(() => route.onInvalidParams(null), TypeError);
+});
+
 test("the old generated identity key name is ordinary native data", async () => {
   await import("@angular/compiler");
 
