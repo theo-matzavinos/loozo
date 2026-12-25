@@ -4,6 +4,10 @@
 // scrolling suite (consumer-scrolling.mjs) and the disclosure check (consumer-disclosure.mjs) in
 // each engine.
 //
+// Usage: node tests/consumer.mjs [smoke | chromium | firefox | webkit]
+// A name runs only the smoke, or only one engine's scrolling and disclosure, against an app built
+// the same way; CI gives each its own runner. Without one, all four run.
+//
 // Browser and AOT build steps take Origami's machine-wide gate lock. Needs network access for the
 // app's npm install.
 import assert from "node:assert/strict";
@@ -17,6 +21,14 @@ const scratch = join(packageDirectory, ".scratch");
 const app = join(scratch, "consumer");
 const gateLock = join(repository, "packages/origami-ui/tests/acceptance/gate-lock.sh");
 const angularVersion = "22.3.0";
+const suites = ["smoke", "chromium", "firefox", "webkit"];
+const [selected, ...unexpected] = process.argv.slice(2);
+
+assert.ok(
+  unexpected.length === 0 && (selected === undefined || suites.includes(selected)),
+  `Usage: node tests/consumer.mjs [${suites.join(" | ")}]`,
+);
+
 const environment = { ...process.env, NG_CLI_ANALYTICS: "false", CI: "1" };
 
 function run(command, args, cwd) {
@@ -245,19 +257,27 @@ run(
   ],
   app,
 );
-run("sh", [gateLock, "node", join(packageDirectory, "tests/consumer-smoke.mjs"), app], app);
 
-for (const engine of ["chromium", "firefox", "webkit"]) {
+for (const suite of suites) {
+  if (selected !== undefined && suite !== selected) {
+    continue;
+  }
+
+  if (suite === "smoke") {
+    run("sh", [gateLock, "node", join(packageDirectory, "tests/consumer-smoke.mjs"), app], app);
+    continue;
+  }
+
   run(
     "sh",
-    [gateLock, "node", join(packageDirectory, "tests/consumer-scrolling.mjs"), app, engine],
+    [gateLock, "node", join(packageDirectory, "tests/consumer-scrolling.mjs"), app, suite],
     app,
   );
   run(
     "sh",
-    [gateLock, "node", join(packageDirectory, "tests/consumer-disclosure.mjs"), app, engine],
+    [gateLock, "node", join(packageDirectory, "tests/consumer-disclosure.mjs"), app, suite],
     app,
   );
 }
 
-console.log("\nfold consumer check passed.");
+console.log(`\nfold consumer check passed: ${selected ?? suites.join(", ")}.`);
