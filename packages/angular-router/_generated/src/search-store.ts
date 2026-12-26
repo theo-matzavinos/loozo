@@ -27,6 +27,12 @@ import { rememberedKeys, storedText } from "./remembered.js";
 export interface RedirectChain {
   /** The id of the chain's current navigation. */
   active: number;
+  /**
+   * The id of the navigation that continues the chain after its `Redirect` cancellation, until it
+   * starts. Angular numbers every navigation it's asked for in turn and asks for the redirect's
+   * right after that cancellation, so it's the next id.
+   */
+  continuation?: number;
   /** Every remembered id restored anywhere in this chain; none is restored twice. */
   readonly ids: Set<string>;
   /** Every remembered id read in this chain: nothing writes during a chain, so none is read twice. */
@@ -51,8 +57,6 @@ export class SearchStore {
   decided: { readonly id: number; readonly result: true | RedirectCommand } | undefined;
   readonly #router = inject(Router);
   readonly #errors = inject(ErrorHandler);
-  // Set by the chain's redirect cancellation; the next NavigationStart continues the chain.
-  #continuing = false;
   #lastProcessed = 0;
 
   constructor(storage: SearchStorage) {
@@ -101,8 +105,17 @@ export class SearchStore {
 
   #observe(event: Event): void {
     if (event.type === EventType.NavigationStart) {
-      if (this.#continuing && this.chain !== undefined) {
+      // A subscriber ahead of this store that navigates during a NavigationStart makes the newer
+      // navigation's events arrive here first: a start whose navigation is no longer current was
+      // superseded already, and the chain a start belongs to follows from its id, not from which
+      // start arrived last.
+      if (event.id !== this.#router.currentNavigation()?.id) {
+        return;
+      }
+
+      if (this.chain?.continuation === event.id) {
         this.chain.active = event.id;
+        this.chain.continuation = undefined;
       } else {
         this.chain = {
           active: event.id,
@@ -112,8 +125,6 @@ export class SearchStore {
           recovered: false,
         };
       }
-
-      this.#continuing = false;
 
       return;
     }
@@ -133,11 +144,11 @@ export class SearchStore {
       return;
     }
 
-    // A redirect continuation Angular ends before its NavigationStart, such as a skip back to
-    // the current URL, ends the chain there; a skip isn't a failure, so its values are kept.
-    if (this.#continuing && this.chain !== undefined && event.id > this.chain.active) {
+    // A continuation that ends before its NavigationStart reaches this store ends the chain
+    // there: Angular skipped it (a redirect back to the current URL), or a navigation started
+    // during its NavigationStart superseded it. Neither is a failure, so the values are kept.
+    if (event.id === this.chain?.continuation) {
       this.chain = undefined;
-      this.#continuing = false;
 
       return;
     }
@@ -149,7 +160,7 @@ export class SearchStore {
 
     if (event.type === EventType.NavigationCancel) {
       if (event.code === NavigationCancellationCode.Redirect) {
-        this.#continuing = true;
+        this.chain.continuation = event.id + 1;
 
         return;
       }
@@ -190,7 +201,6 @@ export class SearchStore {
   #retire(id: number): void {
     if (this.chain?.active === id) {
       this.chain = undefined;
-      this.#continuing = false;
     }
   }
 

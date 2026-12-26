@@ -76,6 +76,7 @@ import {
   type GateResult,
   type History,
   type Key,
+  type Listener,
   type Navigation,
   type Outcome,
   type Page,
@@ -607,6 +608,88 @@ async function runHistory(
 
   let ongoing: Navigation = visitNavigation;
 
+  /**
+   * Angular starts this attempt and a subscriber navigates during its NavigationStart: to
+   * `newerUrl`, or, when Angular skips it, to the URL it is on. A late listener's store received
+   * this attempt's start already. An early listener's store receives the newer navigation's start
+   * or skip first, then this attempt's start, while the newer navigation, or none, is current.
+   * Then this attempt's supersede cancellation, and the newer navigation runs.
+   */
+  const interrupted = (
+    url: string,
+    state: object,
+    listener: Listener,
+    newer: { readonly navigation: Navigation; readonly url: string } | undefined,
+    skippedUrl: string,
+  ): void => {
+    let id: number;
+
+    if (listener === "late") {
+      id = start(url, state);
+    } else {
+      attempts += 1;
+      id = attempts;
+      router.currentNavigation.set({ id, extras: { state } });
+    }
+
+    const newerState = {};
+    let newerId = 0;
+
+    if (newer === undefined) {
+      // Angular skips the newer navigation while it is current, then clears the current one.
+      attempts += 1;
+      router.currentNavigation.set({ id: attempts, extras: { state: {} } });
+      send(
+        new NavigationSkipped(
+          attempts,
+          skippedUrl,
+          "skipped",
+          NavigationSkippedCode.IgnoredSameUrlNavigation,
+        ),
+      );
+      named("skip", attempts);
+      router.currentNavigation.set(null);
+    } else {
+      newerId = start(newer.url, newerState);
+    }
+
+    if (listener === "early") {
+      send(new NavigationStart(id, url));
+      named("start", id);
+    }
+
+    const cancel = new NavigationCancel(
+      id,
+      url,
+      "superseded",
+      NavigationCancellationCode.SupersededByNewNavigation,
+    );
+
+    if (newer === undefined) {
+      // A subscriber ahead of the store reads the view as this cancellation arrives: no
+      // navigation is current.
+      const before = describeView(view());
+
+      send(cancel);
+      named("supersede", id, { before });
+
+      return;
+    }
+
+    send(cancel);
+    named("supersede", id);
+    proceed(
+      newer.navigation,
+      newer.url,
+      newer.navigation.outcome,
+      false,
+      false,
+      newerState,
+      0,
+      newerId,
+    );
+  };
+
   const attempt = (
     target: Navigation,
     url: string,
@@ -615,66 +698,22 @@ async function runHistory(
     own: boolean,
     state: object,
     hops = 0,
+    retrying = false,
   ): void => {
-    const id = start(url, state);
     const interrupt = ongoing.interrupt;
+    const at = retrying ? "retry" : own ? (restoredAttempt ? "restored" : "first") : undefined;
 
-    // Angular skips the newer navigation while it is current, then cancels this attempt with no
-    // navigation current.
-    const skippedAtStart = (newerUrl: string): void => {
-      attempts += 1;
-      router.currentNavigation.set({ id: attempts, extras: { state: {} } });
-      send(
-        new NavigationSkipped(
-          attempts,
-          newerUrl,
-          "skipped",
-          NavigationSkippedCode.IgnoredSameUrlNavigation,
-        ),
-      );
-      named("skip", attempts);
-      router.currentNavigation.set(null);
-
-      // A subscriber ahead of the store reads the view as this cancellation arrives: the chain
-      // still lives, and no navigation is current.
-      const before = describeView(view());
-
-      send(
-        new NavigationCancel(
-          id,
-          url,
-          "superseded",
-          NavigationCancellationCode.SupersededByNewNavigation,
-        ),
-      );
-      named("supersede", id, { before });
-    };
-
-    // A subscriber after the store navigates during the restored attempt's NavigationStart.
-    if (own && restoredAttempt && interrupt.kind === "start") {
+    if (interrupt.kind === "start" && interrupt.attempt === at) {
       const navigation = interruptNavigation(interrupt);
-      const query = queryOf(navigation);
-      const newerUrl = urlOf(navigation, query);
+      const newerUrl = urlOf(navigation, queryOf(navigation));
 
-      if (skips(newerUrl)) {
-        skippedAtStart(newerUrl);
-
-        return;
-      }
-
-      const newerState = {};
-      const newerId = start(newerUrl, newerState);
-
-      send(
-        new NavigationCancel(
-          id,
-          url,
-          "superseded",
-          NavigationCancellationCode.SupersededByNewNavigation,
-        ),
+      interrupted(
+        url,
+        state,
+        interrupt.listener,
+        skips(newerUrl) ? undefined : { navigation, url: newerUrl },
+        newerUrl,
       );
-      named("supersede", id);
-      proceed(navigation, newerUrl, navigation.outcome, false, false, newerState, 0, newerId);
 
       return;
     }
@@ -692,10 +731,12 @@ async function runHistory(
         throw new Error("Angular skips a navigation to the committed URL once it has navigated");
       }
 
-      skippedAtStart(currentUrlTree);
+      interrupted(url, state, interrupt.listener, undefined, currentUrlTree);
 
       return;
     }
+
+    const id = start(url, state);
 
     // Controlled only: Angular never delivers a NavigationSkipped after that id's start.
     if (own && restoredAttempt && interrupt.kind === "own skip") {
@@ -830,7 +871,7 @@ async function runHistory(
     } else if (effective.kind === "redirect") {
       redirectCancel(id, url);
     } else if (effective.kind === "recover") {
-      recover(id, url, effective.then, state);
+      recover(id, url, effective.then, state, own);
     } else if (effective.kind !== "skip") {
       terminal(effective.kind, id, url);
     }
@@ -841,6 +882,7 @@ async function runHistory(
     url: string,
     then: "end" | "recover" | "redirect",
     state: object,
+    own: boolean,
   ): void => {
     const restore = view() as { readonly originalUrl: string; forget(): void } | undefined;
 
@@ -885,6 +927,8 @@ async function runHistory(
       false,
       false,
       state,
+      0,
+      own,
     );
   };
 

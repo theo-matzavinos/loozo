@@ -46,14 +46,16 @@
  * Limits: Angular's own order of activation, reuse and title updates stays with the real-browser
  * proofs; the controlled router delivers events in Angular 22.3's order, including a newer
  * navigation's start, or the skip of a navigation to the URL just committed, before an older
- * `NavigationEnd`. Text rules beyond this
- * world's ASCII tokens are the stored-text oracles'. An `ErrorHandler` that throws is outside the
+ * `NavigationEnd`, and a newer navigation's start before an older attempt's own start, from a
+ * subscriber registered before the store. Text rules beyond this world's ASCII tokens are the
+ * stored-text oracles'. An `ErrorHandler` that throws is outside the
  * contract.
  */
 import { oracleProperty, type Observation } from "@tanstack/oracles";
 import { driver } from "./search-chain-oracle-driver.js";
 import {
   checkSteps,
+  displacedStarts,
   expectHistory,
   historyArbitrary,
   pageKeys,
@@ -160,6 +162,25 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
     }
   }
 
+  // An early listener's navigation during a continuation's start commits its own keys; one to the
+  // committed URL leaves the older start to arrive with no navigation current, which commits
+  // nothing and throws nothing out of the store.
+  for (const displaced of displacedStarts(expected)) {
+    if (displaced.skipped) {
+      states.add("a displaced start with no navigation current");
+    }
+
+    const wrote = displaced.after.some(
+      (later) =>
+        later.kind === "end" &&
+        (later.value as { ops: string[] }).ops.some((op) => op.startsWith("write")),
+    );
+
+    if (displaced.continuation && wrote) {
+      states.add("a commit by the navigation that displaced a continuation's start");
+    }
+  }
+
   if (plan.provider === "two") {
     states.add("two providers");
   }
@@ -179,7 +200,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Commit, Storage and Text; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a failed preparation keeps the previous stored value, reports the original error once through Angular and continues with the other keys; 2026-12-17: navigation-history rule C.',
     limits:
-      "A controlled router delivers Angular 22.3's events, including a newer NavigationStart, or the NavigationSkipped of a navigation to the URL just committed, before an older NavigationEnd; activation, reuse and titles stay with the real-browser proofs. A NavigationEnd with no last successful navigation is controlled only: Angular sets it before every NavigationEnd. Stored text beyond this world's ASCII tokens is the stored-text oracles'. An ErrorHandler that throws is outside the contract: the router relies on handleError returning. Up to six navigations over four pages.",
+      "A controlled router delivers Angular 22.3's events, including a newer NavigationStart, or the NavigationSkipped of a navigation to the URL just committed, before an older NavigationEnd, and a newer NavigationStart before an older attempt's own NavigationStart (a subscriber registered before provideSearchStorage() navigating during it); activation, reuse and titles stay with the real-browser proofs. A NavigationEnd with no last successful navigation is controlled only: Angular sets it before every NavigationEnd. Stored text beyond this world's ASCII tokens is the stored-text oracles'. An ErrorHandler that throws is outside the contract: the router relies on handleError returning. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -206,10 +227,58 @@ oracleProperty({
       "a NavigationEnd delivered after a newer start",
       "a navigation to the URL just committed, skipped during its NavigationEnd",
       "a navigation to the committed URL skipped during an older attempt's start",
+      "a commit by the navigation that displaced a continuation's start",
+      "a displaced start with no navigation current",
       "two providers",
     ],
     measured: ["a page with remembered keys"],
     constructed: [
+      {
+        // Angular 22.3: Skipped(3), then the restored attempt's Start(2) and Cancel(2), both with
+        // no navigation current: nothing written, nothing escapes.
+        name: "an early listener's navigation to the committed URL during a restored attempt's start commits nothing",
+        enters: ["a displaced start with no navigation current"],
+        build: (): History => ({
+          provider: "one",
+          from: "items",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "other",
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // Angular 22.3: Start(3) /else reaches the store before the restored attempt's Start(2);
+        // /else commits extra=next and size stays stored.
+        name: "a navigation an early listener starts during the restored attempt's start commits its own keys",
+        enters: ["a commit by the navigation that displaced a continuation's start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "end",
+                attempt: "restored",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
       {
         name: "a stringify that throws beside a written sibling, then a next visit",
         enters: [
@@ -379,7 +448,13 @@ oracleProperty({
           navigations: [
             navigation({
               page: "other",
-              interrupt: { kind: "start", page: "items", outcome: "end" },
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "late",
+              },
             }),
           ],
         }),

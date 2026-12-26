@@ -3031,6 +3031,48 @@ try {
     }, result);
   }
 
+  // The premise a redirect chain rests on (SPEC §7 "Redirect chains"): Angular 22.3 asks for a
+  // redirect's navigation right after its Redirect cancellation, so it takes the cancelled id plus
+  // one, and the store continues the chain there. Checked first and by name: when either stops
+  // holding, a restore no longer suppresses itself, and the two owners below that redirect to each
+  // other's bare URL would bounce between them forever instead of failing. /recover restores 99,
+  // its resolver refuses it on the restored attempt, and the handler's retry view is the chain's.
+  const premise = await enter("/recover", { memory: { "recover.size": "99" } });
+  const premiseTrace = await tab.evaluate(() => ({
+    events: window.remember.events.map(({ type, id, url, code }) => ({ type, id, url, code })),
+    handled: window.remember.handled.map(({ restore }) => restore),
+  }));
+  // NavigationCancellationCode.Redirect in Angular 22.3.
+  const redirectCode = 0;
+  const redirectAt = premiseTrace.events.findIndex(
+    (event) => event.type === "NavigationCancel" && event.code === redirectCode,
+  );
+
+  remembered.premise = { ...premise, ...premiseTrace };
+
+  assert.notEqual(redirectAt, -1, "the restore of /recover produced no Redirect cancellation");
+
+  const redirected = premiseTrace.events[redirectAt];
+  const continuation = premiseTrace.events
+    .slice(redirectAt + 1)
+    .find((event) => event.type === "NavigationStart");
+
+  assert.equal(
+    continuation?.id,
+    redirected.id + 1,
+    `Angular gave the restore's redirect navigation id ${continuation?.id}, not the cancelled id ` +
+      `${redirected.id} plus one: the store's chain continuation (SPEC §7) relies on the next id`,
+  );
+  assert.deepEqual(
+    premiseTrace.handled,
+    ["/recover"],
+    `the handler of the restored attempt's failure got retry view ${JSON.stringify(premiseTrace.handled)}, ` +
+      `not the chain's "/recover": the store didn't continue the chain at the restore's redirect ` +
+      `navigation (id ${redirected.id + 1})`,
+  );
+  assert.equal(premise.url, "/recover");
+  assert.deepEqual(premise.memory, {});
+
   // The whole-tree guard barrier: each guard, each outcome, valid and invalid storage.
   const guards = {};
 
@@ -3566,6 +3608,111 @@ try {
       duringGuard: false,
     },
   );
+
+  // A listener registered before provideSearchStorage() navigates during a NavigationStart, so
+  // the store receives the newer navigation's start before the start it interrupts: a plain
+  // entry's, or the restored attempt's. The newer navigation restores and commits its own keys,
+  // its retry offers its own URL and forgets only its own value, and the interrupted navigation's
+  // value stays stored.
+  async function startListener(url, at, memory) {
+    await reset(tab, { memory });
+
+    const outcome = await tab.evaluate(
+      async ([target, start]) => {
+        const proof = window.remember;
+
+        proof.startReentrant = start;
+
+        const first = await proof.go(target);
+        const second = await proof.startResult;
+
+        return { first, second };
+      },
+      [url, at],
+    );
+    const after = await tab.evaluate(() => ({
+      url: window.remember.router.url,
+      ops: window.remember.ops,
+      handled: window.remember.handled,
+      reported: window.remember.reported,
+      memory: Object.fromEntries(window.remember.memory),
+    }));
+
+    return {
+      ...outcome,
+      url: after.url,
+      memory: after.memory,
+      ...summary(after.ops),
+      handled: after.handled.map(({ restore, forgot }) => ({
+        restore,
+        forgot: summary(forgot ?? []).ops,
+      })),
+      reported: after.reported,
+    };
+  }
+
+  const startListeners = {
+    plain: await startListener(
+      "/profile",
+      { at: "/profile", target: "/recover" },
+      { "recover.size": "60" },
+    ),
+    continuation: await startListener(
+      "/orders",
+      { at: "/orders?pageSize=50", target: "/recover" },
+      { "orders.pageSize": "50", "recover.size": "60" },
+    ),
+    retried: await startListener(
+      "/orders",
+      { at: "/orders?pageSize=50", target: "/recover" },
+      { "orders.pageSize": "50", "recover.size": "99" },
+    ),
+  };
+
+  remembered.startListeners = startListeners;
+  assert.deepEqual(startListeners.plain, {
+    first: false,
+    second: true,
+    url: "/recover?size=60",
+    memory: { "recover.size": "60" },
+    ops: ["read density", "read recover.size", "forget density", "write recover.size=60"],
+    duringGuard: false,
+    handled: [],
+    reported: [],
+  });
+  assert.deepEqual(startListeners.continuation, {
+    first: false,
+    second: true,
+    url: "/recover?size=60",
+    memory: { "orders.pageSize": "50", "recover.size": "60" },
+    ops: [
+      "read orders.pageSize",
+      "read density",
+      "read recover.size",
+      "forget density",
+      "write recover.size=60",
+    ],
+    duringGuard: false,
+    handled: [],
+    reported: [],
+  });
+  assert.deepEqual(startListeners.retried, {
+    first: false,
+    second: true,
+    url: "/recover",
+    memory: { "orders.pageSize": "50" },
+    ops: [
+      "read orders.pageSize",
+      "read density",
+      "read recover.size",
+      "forget recover.size",
+      "forget density",
+      "forget recover.size",
+    ],
+    duringGuard: false,
+    handled: [{ restore: "/recover", forgot: ["forget recover.size"] }],
+    reported: [],
+  });
 
   // A spelling the codec accepts as an alias is stored as the codec writes it, and comes back
   // that way.
