@@ -116,35 +116,26 @@ export class OrigamiComboboxMultipleState<
 }
 
 /**
- * Multiple-value Combobox root: the Combobox's text input and popup list, sharing
- * `ogComboboxInput`, `ogComboboxTrigger`, `ogComboboxContent` and `ogComboboxOption` with
- * `ogCombobox`, whose value is an array shown as chips. Typing writes `query` and opens the list;
- * you filter the options by `query` and render only the matches. Content is
- * `aria-multiselectable="true"`. Enter or a click toggles the highlighted or clicked option: the
- * list stays open, the query clears to `""` and the option stays highlighted, scrolled into
- * view again in the longer list; a held Enter toggles once. A toggle appends a value at the end
- * of a new array or removes it into a new array, keeping every other value, including values no
- * option has, in order. Typing an option's label never toggles it, and an option's `label` is
- * unused.
+ * A Combobox that holds several values, in an array, usually shown as removable chips. It uses the
+ * same input, Trigger, Content and options as `ogCombobox`. Render one `ogComboboxChip` per value
+ * of `state.value()` inside one `ogComboboxChips`, with the input in it too.
  *
- * Render the chosen values as `ogComboboxChip`s from `state.value()`, keyed by value, inside one
- * `ogComboboxChips`, with the input inside it too. An unmodified Backspace in the empty input or
- * the arrow toward the chips at the input's start focuses the last chip; the arrows walk the
- * chips, and Backspace or Delete on a chip removes its value. `ogComboboxChipRemove` removes its
- * chip's value by pointer. Opening by ArrowDown or ArrowUp highlights the first enabled selected
- * option in DOM order, else the first or last enabled one.
+ * Typing writes `query` and opens the list. You filter: render only the options that match `query`.
+ * Choosing an enabled option toggles its value, clears `query` and keeps the list open. A toggle
+ * writes a new array, with the value added at the end or removed and every other value kept in
+ * order, including values that no option has. Emptying the input doesn't change the value, and an
+ * option's `label` isn't used.
  *
- * `T` is the value type, a string, number or boolean, inferred from the `value` binding; values
- * compare with `===` and are expected to be distinct. The root composes `ogPopover`, as
- * `ogCombobox` does, and the input is its Anchor, so presses on the chips are outside the list.
+ * `T` is a string, number or boolean, inferred from the `value` binding. Values are compared with
+ * `===` and should be distinct.
  *
- * It is an Angular Signal Forms value control for an array field: `[formField]` on the root binds
- * its `value` model, writes its `disabled` input and listens to `touch`, which it emits when focus
- * leaves the input and the chips for another element or for nothing, not when focus moves
- * between them; `focusBoundControl()` calls `focus()`, which focuses the input. `required()`
- * doesn't count an empty array as missing: use `minLength(path, 1)`. While the bound field is
- * readonly the list still opens and the highlight moves, but choosing and removing write nothing.
- * The input is the control of its nearest `ogField`, as under `ogCombobox`.
+ * It is an Angular Signal Forms control for an array field: put `[formField]` on the root.
+ * `required()` doesn't treat an empty array as missing, so use `minLength(path, 1)`. The field is
+ * touched when focus leaves the input and the chips. While it is readonly the list can still open
+ * but nothing is written. Inside an `ogField` the input is the Field's control.
+ *
+ * It writes no attributes. You supply the filtering, the chips' text, names for the input, the
+ * Chips and each Remove button, and styling.
  *
  * @example
  * ```html

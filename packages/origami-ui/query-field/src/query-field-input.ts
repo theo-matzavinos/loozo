@@ -76,40 +76,30 @@ interface Press {
 }
 
 /**
- * The input of an `ogQueryField`: the one native single-line `<input>` that holds the query, owns
- * its caret, selection, scroll and undo history, and keeps focus while the list is open. Static
- * `role="combobox"`, `aria-autocomplete="list"`, `autocomplete="off"`, `spellcheck="false"`,
- * `autocapitalize="off"` and `autocorrect="off"` (a value written in the template wins). It
- * composes the Popover Anchor, so the list is positioned against it. `aria-expanded` is `"true"`
- * while the list shows current suggestions, `aria-controls` names registered Content and
- * `aria-activedescendant` the highlighted suggestion; `aria-invalid="true"` while a current token
- * is invalid, overwriting a template value.
+ * The text input of an `ogQueryField`, which holds the query and keeps focus while the list is
+ * open. It must be an `<input>` of `type="text"` or `type="search"` that belongs to one; without
+ * one, or as its second mounted input, it throws. The list is positioned against it.
  *
- * Text: its `value` attribute is the query until its first render, then never changes, so the
- * server renders the query and nothing else writes the text but the user, a pick, and, after a
- * render, a query written from outside (when it differs from the text, outside a composition).
- * Every edit writes `query`, then reads the caret, in its `input` event. During an IME composition
- * nothing is written or read and no key is handled; at its end, changed text is one edit, which
- * beats a query written from outside meanwhile.
+ * It sets `role="combobox"`, `aria-autocomplete="list"`, `id`, `aria-expanded`, `aria-controls`
+ * while Content is mounted, `aria-activedescendant` while a suggestion is highlighted, native
+ * `disabled`, and `aria-invalid="true"` while a token is invalid, over your own value.
+ * `autocomplete="off"`, `spellcheck="false"`, `autocapitalize="off"` and `autocorrect="off"` give
+ * way to values in your template. Its `value` attribute is only the first query.
  *
- * Keys, with Ctrl and Meta ignored, as are keys already `defaultPrevented`, keys during a
- * composition and keys while disabled; Alt only with the arrows; Shift with an arrow or a page key
- * stays native selection. ArrowDown and ArrowUp open the
- * list with the first or last suggestion highlighted while it has current suggestions, else stay
- * native; Alt+ArrowDown opens it with nothing highlighted. In the open list ArrowDown, ArrowUp,
- * PageDown and PageUp move the highlight without wrapping, Alt+ArrowUp and Tab close it, Escape
- * closes it keeping the text, focus and caret, and Home, End, Left and Right stay native. Escape
- * also withdraws a list that isn't shown: while it waits for suggestions the key keeps its default
- * (an enclosing Dialog closes too), in the moment before it shows the key is consumed. Enter picks
- * the highlighted suggestion; with none it emits the root's `search` and keeps its default, except
- * once right after a highlight the user saw lapsed, when it does nothing, its default prevented.
- * The input needs the native selection APIs: `type="text"` (the default) or `type="search"`.
+ * Every edit writes the root's `query` and then reports the caret. While there are suggestions
+ * ArrowDown and ArrowUp open the list, then move the highlight without wrapping. Enter picks the
+ * highlighted suggestion; with none it emits the root's `search` and keeps its default, except once
+ * right after a highlight disappeared. Escape and Tab close the list and keep the text. Other keys,
+ * and Shift with the arrows, edit and select as usual.
  *
- * Field: inside an `ogField` it is the Field's control (`<label for>` names it), and its
- * `aria-describedby` names the Field's Descriptions, its mounted Errors, then, while a token is
- * invalid, the root's `ogQueryFieldErrors`. Outside a Field, name it with `aria-label` or
- * `aria-labelledby`. Requires a nearest query field root; a second mounted input fails. It has no
- * `state`: read the root's.
+ * Keys with Ctrl or Meta are ignored. During IME composition no key is handled and nothing is
+ * written.
+ *
+ * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it. Its
+ * `aria-describedby` has the Field's Descriptions and Errors and, while a token is invalid,
+ * `ogQueryFieldErrors`. Outside a Field, name it with `aria-label` or `aria-labelledby`.
+ *
+ * It has no `state`: read the root's.
  */
 @Directive({
   selector: "input[ogQueryFieldInput]",

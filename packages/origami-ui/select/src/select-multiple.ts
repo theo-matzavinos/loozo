@@ -117,28 +117,25 @@ export class OrigamiSelectMultipleState<
 }
 
 /**
- * Multiple-selection Select root: a list of toggles that opens from a Trigger button, sharing
- * `ogSelectTrigger`, `ogSelectContent` and `ogSelectOption` with `ogSelect`. Focus stays on the
- * Trigger while the active option moves with the keys, the pointer and typeahead, named by the
- * Trigger's `aria-activedescendant`; Content is `aria-multiselectable="true"`. Enter, Space and a
- * click toggle the active or clicked option and keep the list open; Escape, Tab, an outside click
- * and a Trigger click close it. Opening highlights the first selected option in DOM order, else
- * the first enabled one. A toggle appends a value at the end of a new array or removes it into a
- * new array, keeping every other value, including values no option has, in order. The value is
- * never written otherwise: removing an option doesn't prune it.
+ * A Select that holds several values, in an array. It uses the same `ogSelectTrigger`,
+ * `ogSelectContent` and `ogSelectOption` as `ogSelect`, one mounted Trigger and one mounted
+ * Content.
  *
- * `T` is the value type, a string, number or boolean, inferred from the `value` binding; values
- * compare with `===`, so an option `value="1"` never matches a number `1`. The root composes
- * `ogPopover`, so the list is a Popover: native top layer, Escape and outside dismissal, nesting
- * in a Dialog or Popover. Consumers render the Trigger's text from `state.value()` or
- * `state.selectedOptions()`, name the Trigger, and own markup and styling.
+ * Choosing an enabled option toggles it and keeps the list open; Escape, Tab, a press outside and a
+ * click on the Trigger close it. A toggle writes a new array, with the value added at the end or
+ * removed and every other value kept in order, including values that no option has. Nothing else
+ * writes the value, so removing an option doesn't remove its value.
  *
- * It is an Angular Signal Forms value control for an array field: `[formField]` on the root binds
- * its `value` model, writes its `disabled` input and listens to `touch`, which it emits when focus
- * leaves the Trigger, not when the list opens or closes or an option is toggled;
- * `focusBoundControl()` calls `focus()`, which focuses the Trigger. While the bound field is
- * readonly the list still opens and the active option moves, but toggling writes nothing. The
- * Trigger is the control of its nearest `ogField`, as under `ogSelect`.
+ * `T` is a string, number or boolean, inferred from the `value` binding. Values are compared with
+ * `===`, so an option with `value="1"` never matches the number `1`.
+ *
+ * It is an Angular Signal Forms control for an array field: put `[formField]` on the root.
+ * `required()` doesn't treat an empty array as missing, so use `minLength(path, 1)`. The field is
+ * touched when focus leaves the Trigger. While it is readonly the list still opens but toggling
+ * writes nothing. Inside an `ogField` the Trigger is the Field's control.
+ *
+ * It writes no attributes. You supply the Trigger's text, from `state.selectedOptions()` or
+ * `state.value()`, its accessible name outside a Field, and styling.
  *
  * @example
  * ```html
