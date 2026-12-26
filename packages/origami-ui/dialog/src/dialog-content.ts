@@ -80,15 +80,17 @@ export class OrigamiDialogContentState {
  * `data-entering`, `data-present` and `data-leaving`. Without a Title, your own static
  * `aria-labelledby` is kept. Never author or bind `open`: it makes the dialog non-modal.
  *
- * Escape and the browser's close requests, such as the back gesture, close it, and so does a click
- * on the backdrop, except in an alert dialog. An open Popover inside it closes first. `dismissible`
- * set to false blocks all of them. `<form method="dialog">` and a direct `close()` always close it,
+ * Escape and the browser's close requests, such as the back gesture, close the topmost layer: an
+ * open Popover or Tooltip inside, otherwise the dialog. A click on the backdrop closes an open
+ * Popover inside, otherwise the dialog, unless it's an alert dialog. `dismissible` set to false
+ * keeps the dialog itself open. `<form method="dialog">` and a direct `close()` always close it,
  * without an exit animation.
  *
  * The browser chooses the initial focus: put `autofocus` on the element that should get it. The
  * dialog stays modal during its exit animation, which waits for Content's own animations and not
- * for `::backdrop`'s. Focus then goes to `returnFocus` if it can take it, otherwise back to where
- * it was before the dialog opened or, if that's lost, to the Trigger.
+ * for `::backdrop`'s. When the topmost dialog has closed, focus goes to `returnFocus` if that can
+ * take it, otherwise back to where it was before the dialog opened or, if that's gone, to an
+ * earlier dialog's opener or the Trigger.
  *
  * `<html>` has `overflow: hidden` while any Origami dialog is modal. In server HTML the dialog is
  * hidden; one that starts open is shown after hydration, without its entrance.

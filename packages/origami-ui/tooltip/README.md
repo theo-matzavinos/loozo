@@ -39,7 +39,7 @@ Clicking the `<label>` of an `<input>` Trigger focuses the input without pressin
 
 All Tooltips in an application work as one group, so moving along a row of controls doesn't wait at each one:
 
-- While a Tooltip that hover or focus opened is showing, and for 300 ms after it closes or is destroyed, hovering another Trigger opens its Tooltip at once instead of after `openDelay`.
+- While a Tooltip that hover or focus opened is open, and for 300 ms after it starts closing or is destroyed, hovering another Trigger opens its Tooltip at once instead of after `openDelay`.
 - Only one Tooltip opened by hover or focus shows at a time: opening another closes it, also when keyboard focus moves to the next Trigger.
 - While the pointer crosses toward a Tooltip's Content over another Trigger, that Trigger's Tooltip waits. It opens if the pointer leaves the area while still on that Trigger, and doesn't if the crossing ends any other way, such as reaching the Content or that Tooltip closing.
 - Tooltips you open yourself, by setting `open`, aren't part of the group: they don't close others, and hovering another Trigger doesn't close them.

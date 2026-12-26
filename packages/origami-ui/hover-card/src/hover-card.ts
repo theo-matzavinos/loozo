@@ -216,10 +216,10 @@ export class OrigamiHoverCardState {
  * `ogHoverCardContent` inside it, with Content authored right after the Trigger so that Tab reaches
  * it next. It composes `ogPopover`, so Content is shown and positioned like a Popover's.
  *
- * Hover with a mouse or pen, or keyboard focus (`:focus-visible`) on the Trigger, opens it after
- * `openDelay`. Touch, focus from a press, a disabled root and a Trigger matching `:disabled` don't.
- * Pressing the link cancels a pending open and leaves an open card open. After any close, only a
- * new hover or keyboard focus opens it again.
+ * Hover with a mouse or pen, or keyboard focus (`:focus-visible`) on the Trigger, opens it if it
+ * still lasts after `openDelay`. Touch, focus from a press, a disabled root and a Trigger matching
+ * `:disabled` don't. Pressing the link cancels a pending open and leaves an open card open. After
+ * any close, hover or focus has to start anew to open it again.
  *
  * A card that hover or focus opened stays open while the pointer is over the link or the card or
  * crossing between them, during a press that started in the card, and while the link has keyboard
@@ -228,8 +228,8 @@ export class OrigamiHoverCardState {
  * to the link only when it was inside the card.
  *
  * It writes no attributes, and neither does the Trigger: give Content its role and name. Screen
- * readers aren't told about the card and touch users never see it, so keep its information and
- * actions available elsewhere too.
+ * readers aren't told about the card and touch doesn't open it, so keep its information and actions
+ * available elsewhere too.
  *
  * In server HTML the card is hidden; one that starts open is shown after hydration, without its
  * entrance. A hover before hydration isn't replayed.

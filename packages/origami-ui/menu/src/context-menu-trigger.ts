@@ -158,9 +158,9 @@ function keyboardPoint(element: Element): ɵOrigamiFloatingPoint {
 
 /**
  * An area that opens its nearest `ogMenu` at the pointer instead of the browser's menu, on a
- * right-click, Ctrl+click on macOS, the ContextMenu key, Shift+F10 or a touch held for 500 ms. It
- * takes the place of the Menu's Trigger: a Menu has one or the other, and a second one throws. It
- * throws without an `ogMenu`, or under an `ogMenuSub`.
+ * right-click, Ctrl+click on macOS, the ContextMenu key, Shift+F10 or a touch long-press. It takes
+ * the place of the Menu's Trigger: a Menu has one or the other, and a second one throws. It throws
+ * without an `ogMenu`, or under an `ogMenuSub`.
  *
  * It adds no role, `tabindex`, ID or ARIA. Name Content with `aria-label`, since there is no
  * Trigger to name it, and offer the same actions elsewhere, since nothing tells users that the menu
@@ -168,17 +168,18 @@ function keyboardPoint(element: Element): ɵOrigamiFloatingPoint {
  *
  * Content opens below the pointer toward the inline end by default, and may flip near the
  * viewport's edges; the keys open it at the focused element instead. Its `--og-anchor-width` is
- * `0px`. The first item gets focus. Escape and activating an item return focus to the element that
- * had it before, wherever it was, or to the area if you made it focusable.
+ * `0px`. The first item gets focus. Escape, or activating an item that closes the menu, returns
+ * focus to the element that had it before if it can take it, wherever it is, or to the area if
+ * nothing had focus and you made the area focusable.
  *
  * Setting `open` before the first gesture shows nothing; later it reopens the menu at the last
- * point. A new gesture while the menu is shown closes it and reopens it at the new point after its
- * exit animation.
+ * point. A new gesture while the menu is shown closes it and, unless something cancels it
+ * meanwhile, reopens it at the new point after the exit animation.
  *
  * The innermost enabled area takes the gesture, and a right-click inside an open menu stays that
- * menu's. While the Menu is disabled the browser's menu shows, as it does before hydration. A
- * listener that destroys the menu, replaces its Options or parts, writes its state or moves focus
- * while it is still opening, closing or activating isn't supported.
+ * menu's. When no enabled area takes it, as before hydration, the browser's menu shows. A listener
+ * that destroys the menu, replaces its Options or parts, writes its state or moves focus while it
+ * is still opening, closing or activating isn't supported.
  *
  * @example
  * ```html

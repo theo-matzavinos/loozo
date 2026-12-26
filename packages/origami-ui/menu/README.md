@@ -90,7 +90,7 @@ Keys with Alt, Ctrl or Meta, keys already `defaultPrevented` and keys during IME
 | Trigger, closed  | Enter, Space, ArrowDown  | open and focus the first item                                                                                                   |
 | Trigger, closed  | ArrowUp                  | open and focus the last item                                                                                                    |
 | Trigger, opening | Enter, Space             | nothing: the menu keeps opening on the item it was opened for                                                                   |
-| Trigger, opening | Escape                   | close, before the menu has been shown                                                                                           |
+| Trigger, opening | Escape                   | close it; an enclosing Dialog or Popover doesn't get the key                                                                    |
 | Trigger, open    | ArrowDown / ArrowUp      | focus the first / last item                                                                                                     |
 | Trigger, open    | Enter, Space             | close                                                                                                                           |
 | item             | ArrowDown / ArrowUp      | the next / previous item; it wraps                                                                                              |
@@ -278,6 +278,8 @@ See [How the primitives fit together](../README.md#how-the-primitives-fit-togeth
 | Group, radio group        | `role="group"`, `aria-labelledby` (its labels, once they're mounted)                                                                                                                                                                                                                            |
 | Group label               | `id`                                                                                                                                                                                                                                                                                            |
 | Separator                 | `role="separator"`                                                                                                                                                                                                                                                                              |
+
+The Trigger's `aria-expanded` is true while the menu is shown and false as soon as it starts to close; a menu that is only requested open doesn't count.
 
 ## Accessibility
 

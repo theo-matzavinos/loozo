@@ -68,16 +68,17 @@ export abstract class OrigamiMenuSubTriggerOptions {
 }
 
 /**
- * The item that opens an `ogMenuSub`. It must be a `<button>` inside the `ogMenuSub`, which takes
- * one mounted sub-trigger; the submenu is positioned against it and named by it.
+ * The item that opens an `ogMenuSub`. It must be a `<button>` inside an `ogMenuSub` that is itself
+ * inside a menu's Content; elsewhere, or as a second mounted sub-trigger, it throws. The submenu is
+ * positioned against it and named by it.
  *
  * It sets `type="button"`, `role="menuitem"`, `aria-haspopup="menu"`, `tabindex="-1"`, `id`,
  * `aria-expanded` and, while the submenu's Content is mounted, `aria-controls`.
  *
  * ArrowRight (ArrowLeft in right-to-left text), Enter and Space open the submenu on its first item;
  * your `(click)` listeners don't run for these keys. A click, or the mouse resting on it for 100
- * ms, opens the submenu and leaves focus here. Another click keeps it open; another touch tap
- * closes it. In every other way it is an ordinary item of the menu around it: while a typeahead
+ * ms, opens the submenu without moving focus into it. Another click keeps it open; another touch
+ * tap closes it. In every other way it is an ordinary item of the menu around it: while a typeahead
  * search runs, Space joins the search instead.
  *
  * It has no `(select)`: opening a submenu isn't an activation. While it or the Sub is disabled it

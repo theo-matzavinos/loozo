@@ -81,21 +81,24 @@ function defaultSide(): OrigamiPopoverSide {
 
 /**
  * The menu itself. It composes Popover Content, so it stays where you author it, is shown in the
- * browser's top layer and is positioned next to the Trigger. It belongs to the nearest `ogMenu` or
- * `ogMenuSub`; without one, or as a second mounted Content, it throws.
+ * browser's top layer and is positioned next to the Trigger, or at the point where a context menu
+ * was invoked. It belongs to the nearest `ogMenu` or `ogMenuSub`; without one, or as a second
+ * mounted Content, it throws.
  *
  * It sets `role="menu"`, `tabindex="-1"`, `aria-labelledby` (its mounted Trigger) and everything
- * Popover Content sets: `id`, `popover="manual"`, `inert` while it isn't shown, `data-side`,
- * `--og-anchor-width`, `--og-available-height` and Presence's attributes.
+ * Popover Content sets: `id`, `popover="manual"`, `inert` while it isn't shown and during its exit
+ * animation, `data-side`, `--og-anchor-width`, `--og-available-height` and Presence's attributes.
  *
  * Its items take real focus, so style their `:focus` as the highlight. The arrows wrap, Home and
  * End go to the ends, typing finds an item by its `label` or text, and the mouse focuses the item
- * it moves over; disabled items are included. Escape closes the menu and focuses the Trigger. Tab
- * closes it and moves on from the Trigger's place in the page.
+ * it moves over; disabled items are included. Escape closes the topmost layer, usually this menu,
+ * and a menu it closes returns focus to its Trigger. Tab closes the menu and moves on from the
+ * Trigger's place in the page.
  *
  * Inside an `ogMenuSub` it is the submenu, beside its sub-trigger: `side` defaults to `inline-end`.
- * When an inline `side` fits on neither side, it is placed below or above instead. Escape and the
- * arrow pointing back close only the submenu; Tab closes the whole menu.
+ * When an inline `side` has no room on either side, it is placed on the block axis instead, which
+ * is below or above in horizontal writing. Escape and the arrow pointing back close only the
+ * submenu; Tab closes the whole tree.
  *
  * You supply its size, overflow and styling. Scope a custom `display` to `:popover-open`, use `gap`
  * instead of margins, and render heavy children while `state.open()` is true, which lasts through

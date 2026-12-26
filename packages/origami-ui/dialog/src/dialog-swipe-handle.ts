@@ -92,11 +92,11 @@ type Gesture = {
  * var(--og-dialog-swipe-y, 0px)`, and turns its transition off while `data-swiping` is set. The
  * handle itself gets no attributes.
  *
- * Released past half of Content's size on that axis, or with a flick toward the edge, the swipe
- * dismisses as Escape does: a Popover or Tooltip open inside closes first, and whatever blocks
- * Escape blocks it. Otherwise the variables are removed and the sheet goes back. A Dialog that
- * closes keeps them through its exit animation. A tap on a control inside the handle is still a
- * click.
+ * Released at half of Content's size on that axis or further, or with a flick toward the edge, the
+ * swipe dismisses as Escape does: a Popover or Tooltip open inside closes first, and whatever
+ * blocks Escape blocks it. Otherwise the variables are removed and the sheet goes back. A Dialog
+ * that closes keeps them through its exit animation. A tap on a control inside the handle is still
+ * a click.
  *
  * Set `touch-action: none` on the handle, or touch scrolls instead, and `user-select: none` against
  * text selection. Keep controls with their own drag, such as a range input, outside it. Vertical

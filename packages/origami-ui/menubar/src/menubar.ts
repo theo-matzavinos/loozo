@@ -20,15 +20,16 @@ export const contentFocusValue = "ɵorigami-menubar-content-focus";
  * It sets `role="menubar"`, which your own static `role` overrides. You supply its name, with
  * `aria-label` or `aria-labelledby`, each trigger's text, and styling.
  *
- * The bar is one tab stop. ArrowLeft and ArrowRight, following the reading direction, and Home and
- * End move between the triggers and wrap, skipping disabled ones that aren't focusable. Tab closes
- * every menu of the bar and moves on; give a tabbable element you put in a menu `tabindex="-1"`, or
- * it can take that Tab.
+ * The bar has one tab stop, or none when every trigger is natively disabled. ArrowLeft and
+ * ArrowRight, following the reading direction, and Home and End move between the triggers and wrap,
+ * skipping disabled ones that aren't focusable. Tab closes every menu of the bar and moves on; give
+ * a tabbable element you put in a menu `tabindex="-1"`, or it can take that Tab.
  *
- * Once a menu is open, those keys on a trigger, the sideways arrows in a menu, and the mouse moving
- * over another trigger switch menus; touch and pen switch by tapping. When a user opens a menu, the
- * bar first closes its other open ones, and their animations overlap. The bar doesn't close other
- * menus when your code sets a Menu's `open`.
+ * Once a menu is open, those keys on a trigger, the mouse moving over another enabled trigger, and
+ * the sideways arrows in a menu switch menus, except where such an arrow opens or closes a submenu.
+ * A disabled trigger that is focusable only closes the open menu. Touch and pen switch by tapping.
+ * When a user opens a menu, the bar first closes its other open ones, and their animations overlap.
+ * The bar doesn't close other menus when your code sets a Menu's `open`.
  *
  * A listener that destroys a menu, replaces its Options or parts, writes its state or moves focus
  * while it is still opening, closing or activating isn't supported.

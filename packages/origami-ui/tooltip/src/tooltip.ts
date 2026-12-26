@@ -245,7 +245,7 @@ export class OrigamiTooltipState {
  *
  * Hover with a mouse or pen opens it after `openDelay`, and keyboard focus (`:focus-visible`) at
  * once. Touch, focus from a press, a disabled root and a natively disabled Trigger don't open it.
- * After any close, only a new hover or a new keyboard focus opens it again.
+ * After any close, hover or focus has to start anew to open it again.
  *
  * A Tooltip that hover or focus opened closes when neither holds it any longer; the pointer can
  * cross to Content and rest there. One that your code opened ignores the pointer and focus leaving.
@@ -253,8 +253,9 @@ export class OrigamiTooltipState {
  * timeout.
  *
  * All Tooltips in an application share one delay group: while one that hover or focus opened is
- * open, and for 300 ms after, hovering another Trigger opens its Tooltip at once and closes the
- * first. Tooltips your code opened aren't part of it.
+ * open, and for 300 ms after, hovering another Trigger skips `openDelay`, unless the pointer is
+ * crossing to the first one's Content. Only one of them is open at a time. Tooltips your code
+ * opened aren't part of it.
  *
  * A Tooltip inside Popover or Dialog Content is shown only while that Content is, and keeps its
  * `open`. The server HTML has the description; a Tooltip that starts open is shown after hydration,
