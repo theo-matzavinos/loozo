@@ -201,10 +201,6 @@ export class ToastRegionContext<T> {
    * shows what is waiting. A second region on the same toaster throws.
    */
   register(destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const store = toastStore(this.#options().toaster());
 
     store.register(this.#region, destroyRef);
@@ -291,13 +287,8 @@ export class ToastRegionContext<T> {
     }
   }
 
-  /** Registers a Toast from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Toast from its `ngOnInit`; `destroyRef` removes it. */
   registerToast(part: ToastPart, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#toasts.push(part);
     destroyRef.onDestroy(() => {
       const index = this.#toasts.indexOf(part);
 
@@ -309,6 +300,7 @@ export class ToastRegionContext<T> {
       this.settled(part.id());
       this.partRemoved();
     });
+    this.#toasts.push(part);
   }
 
   /**

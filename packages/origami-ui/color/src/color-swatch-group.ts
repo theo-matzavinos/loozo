@@ -161,10 +161,6 @@ export class OrigamiColorSwatchGroup
 
   /** @internal Joins the nearest picker, or standalone the nearest Field, once inputs are set. */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#context.picker === null) {
       this.#membership.register(this.#destroyRef);
 

@@ -36,11 +36,6 @@ export class DialogDescriptions {
 
   /** Adds a Description's ID after those already registered, from its `ngOnInit`; `destroyRef` removes it. */
   register(part: DescriptionPart, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#parts.update((parts) => [...parts, part]);
     destroyRef.onDestroy(() => {
       const remaining: DescriptionPart[] = [];
 
@@ -52,6 +47,7 @@ export class DialogDescriptions {
 
       this.#parts.set(remaining);
     });
+    this.#parts.update((parts) => [...parts, part]);
   }
 }
 

@@ -25,20 +25,14 @@ export class ɵOrigamiSelectionItems {
   #items: readonly SelectionItem[] = [];
 
   /**
-   * Registers an item until `destroyRef` ends; nothing when its view is already destroyed, as a
-   * hook earlier in the item's view can destroy it before the item's `ngOnInit` runs.
+   * Registers an item until `destroyRef` ends.
    * @param element - The item's host element, which the Indicator measures.
    * @param selected - Whether the group selects the item; read at every measurement.
    * @param destroyRef - The item's lifetime.
    */
   register(element: HTMLElement, selected: Signal<boolean>, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const item: SelectionItem = { element, selected };
 
-    this.#items = [...this.#items, item];
     destroyRef.onDestroy(() => {
       const remaining: SelectionItem[] = [];
 
@@ -50,6 +44,8 @@ export class ɵOrigamiSelectionItems {
 
       this.#items = remaining;
     });
+
+    this.#items = [...this.#items, item];
   }
 
   /** Every registered item's element. */

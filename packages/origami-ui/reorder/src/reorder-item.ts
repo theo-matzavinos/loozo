@@ -127,10 +127,6 @@ export class OrigamiReorderItem<
 
   /** @internal Joins the list once Angular has set its inputs. */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     const record: ReorderItemRecord = {
       element: this.#element,
       value: computed(() => this.#options().value()),

@@ -112,7 +112,7 @@ export class ColorSwatchGroupContext {
    * @param focus - The root's `focus()`.
    */
   register(tabStop: Signal<HTMLElement | null>, focus: (options?: FocusOptions) => void): void {
-    if (this.picker === null || this.#destroyRef.destroyed) {
+    if (this.picker === null) {
       return;
     }
 
@@ -123,15 +123,10 @@ export class ColorSwatchGroupContext {
   }
 
   /**
-   * Registers a swatch from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes exactly this record and ends it as the last activated one.
+   * Registers a swatch from its `ngOnInit`; `destroyRef` removes exactly this record and ends it as
+   * the last activated one.
    */
   registerSwatch(swatch: ColorSwatchRecord, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#swatches.update((swatches) => [...swatches, swatch]);
     destroyRef.onDestroy(() => {
       this.#swatches.update((swatches) => swatches.filter((registered) => registered !== swatch));
 
@@ -139,6 +134,7 @@ export class ColorSwatchGroupContext {
         this.#lastActivated.set(null);
       }
     });
+    this.#swatches.update((swatches) => [...swatches, swatch]);
   }
 
   /** Focus left a standalone group's element. */

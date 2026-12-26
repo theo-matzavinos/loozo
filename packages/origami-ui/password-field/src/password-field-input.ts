@@ -112,10 +112,6 @@ export class OrigamiPasswordFieldInput {
    * inputs; a second Input fails before joining.
    */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     this.#context.registerInput(
       {
         element: this.#element,

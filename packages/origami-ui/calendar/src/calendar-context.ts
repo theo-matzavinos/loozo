@@ -589,13 +589,8 @@ export class CalendarContext {
     return this.#stepped(direction) !== null;
   }
 
-  /** Registers a cell from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a cell from its `ngOnInit`; `destroyRef` removes it. */
   registerCell(cell: CalendarCellRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#cells.update((cells) => [...cells, cell]);
     destroyRef.onDestroy(() => {
       const remaining: CalendarCellRegistration[] = [];
 
@@ -616,6 +611,7 @@ export class CalendarContext {
         this.#cellFocused.set(false);
       }
     });
+    this.#cells.update((cells) => [...cells, cell]);
   }
 
   /**
@@ -623,20 +619,17 @@ export class CalendarContext {
    * mounted Heading fails.
    */
   registerHeading(id: Signal<string>, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#heading() !== null) {
       throw new Error("Calendar supports only one mounted Heading.");
     }
 
-    this.#heading.set(id);
     destroyRef.onDestroy(() => {
       if (this.#heading() === id) {
         this.#heading.set(null);
       }
     });
+
+    this.#heading.set(id);
   }
 
   /**

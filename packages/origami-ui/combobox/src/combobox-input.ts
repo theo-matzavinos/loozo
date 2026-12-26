@@ -166,14 +166,9 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
   /**
    * @internal Adopts text typed before hydration, starts reconciling the input's text with the
    * query, then joins the nearest Field and registers with the Combobox once Angular has set its
-   * inputs, before the first `[value]` write. Does nothing when an earlier hook already destroyed
-   * the input's view: Angular still calls this, and the view takes no after-render effect.
+   * inputs, before the first `[value]` write.
    */
   ngOnInit(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     // Under hydration the element holds what was typed into the server's input, which the first
     // `[value]` write would replace; the server's `value` attribute is what it rendered. Read here,
     // not at construction: a key typed in between left its text in the element, and a construction

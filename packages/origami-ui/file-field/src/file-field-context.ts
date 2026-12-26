@@ -84,22 +84,19 @@ export class FileFieldContext {
     return this.#binding?.state() ?? null;
   }
 
-  /** Registers the Input from its `ngOnInit`, unless its view is already destroyed; a second fails. */
+  /** Registers the Input from its `ngOnInit`; a second fails. */
   registerInput(input: FileFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(this.#input) !== null) {
       throw new Error("File field supports only one mounted Input.");
     }
 
-    this.#input.set(input);
     destroyRef.onDestroy(() => {
       if (untracked(this.#input) === input) {
         this.#input.set(null);
       }
     });
+
+    this.#input.set(input);
   }
 
   /**

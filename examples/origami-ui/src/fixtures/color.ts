@@ -55,8 +55,7 @@ import { ColorLifetimes } from "./color-lifetimes.js";
 // and holds a button calling the picker's `focus()`. `unfocusable` is a picker whose hue part's
 // Thumb is hidden and whose saturation part has no Thumb, each holding such a button. `live` is a
 // picker whose hue part is color-composer.ts's live slider, disabled by script. color-lifetimes.ts
-// mounts a hue Thumb whose view is destroyed before it registers, then a replacement, and reorders
-// a picker's sliders after they register.
+// reorders a picker's sliders after they register.
 // `text` (an RGB `#3366ff`) and `text-null` (null) have a `valueText` function printing the
 // colour's own value of the channel and its space. `server` is a picker on a field readonly only
 // while the server renders; `authored` an unbound picker whose hue Thumb authors `aria-readonly`

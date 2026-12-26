@@ -1379,43 +1379,6 @@ test("CB20: an opening key whose open the consumer cancels a microtask later lea
   await expectClosed(input, content);
 });
 
-test("CB21 C5: an input whose view an earlier consumer hook destroys before its ngOnInit initializes nothing and writes nothing; a replacement under the same root registers and works", async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox", info);
-
-  const content = page.getByTestId("unregistered-input-content");
-  const outputs = page.getByTestId("unregistered-input-outputs");
-
-  await script(page.getByTestId("unregistered-input-mount"));
-  await frames(page);
-  // The view cleared itself during initialization: no input from it is in the document, and the
-  // root wrote and emitted nothing. The contract fixture fails the case on NG0911 or any error.
-  await expect(page.getByTestId("unregistered-input-gone")).toHaveCount(0);
-  await expect(page.getByTestId("unregistered-input-query")).toHaveText("");
-  await expect(outputs).toHaveText("0 0 0");
-  expect(await content.evaluate((node) => node.matches(":popover-open"))).toBe(false);
-
-  await script(page.getByTestId("unregistered-input-remount"));
-
-  // The replacement is the root's input: it controls the list, opens it and chooses.
-  const input = page.getByTestId("unregistered-input-kept");
-  const id = await content.getAttribute("id");
-
-  expect(id).not.toBeNull();
-  await expect(input).toHaveAttribute("aria-controls", id ?? "");
-  await input.focus();
-  await page.keyboard.press("ArrowDown");
-  await expectOpen(input, content);
-  await expectActive(input, page.getByTestId("unregistered-input-a"), content);
-  await page.keyboard.press("Enter");
-  await expectClosed(input, content);
-  await expect(input).toHaveValue("Alpha");
-  await expect(page.getByTestId("unregistered-input-value")).toHaveText("a");
-  await expect(page.getByTestId("unregistered-input-query")).toHaveText("Alpha");
-  await expect(outputs).toHaveText("1 1 2");
-});
-
 test("CB17: focus moving to another element touches and closes without a choice; focus falling to nothing, as a script blur() or another window, touches and keeps the list open with its text", async ({
   page,
 }, info) => {

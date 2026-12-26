@@ -168,14 +168,9 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
    * @internal Adopts text typed before hydration, then, unless that write's `valueChange`
    * destroyed the input's view, starts reconciling the input's text with the value, joins the
    * nearest Field and registers with the Autocomplete, once Angular has set its inputs and before
-   * the first `[value]` write. Does nothing when an earlier hook already destroyed the view:
-   * Angular still calls this, and the view takes no after-render effect.
+   * the first `[value]` write.
    */
   ngOnInit(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     // Under hydration the element holds what was typed into the server's input, which the first
     // `[value]` write would replace; the server's `value` attribute is what it rendered. Read here,
     // not at construction: a key typed in between left its text in the element.

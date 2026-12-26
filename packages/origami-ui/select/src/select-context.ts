@@ -162,37 +162,29 @@ export class SelectContext {
     });
   }
 
-  /** Registers an Option from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers an Option from its `ngOnInit`; `destroyRef` removes it. */
   registerOption(option: SelectOptionRegistration, destroyRef: DestroyRef): void {
     this.#listbox.register(option, destroyRef);
   }
 
   /** Registers Content from its `ngOnInit`; its composed Popover Content rejects a second one first. */
   registerContent(content: SelectContentRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#content.set(content);
     destroyRef.onDestroy(() => {
       if (this.#content() === content) {
         this.#content.set(null);
       }
     });
+    this.#content.set(content);
   }
 
   /** Registers the Trigger from its `ngOnInit`; its composed Popover Trigger rejects a second one first. */
   registerTrigger(trigger: SelectTriggerRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#trigger.set(trigger);
     destroyRef.onDestroy(() => {
       if (this.#trigger() === trigger) {
         this.#trigger.set(null);
       }
     });
+    this.#trigger.set(trigger);
   }
 
   /**

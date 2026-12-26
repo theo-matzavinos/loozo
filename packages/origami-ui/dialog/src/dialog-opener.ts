@@ -170,13 +170,13 @@ export class DialogMount extends OrigamiDialogRef {
       );
     }
 
-    this.#root = root;
     destroyRef.onDestroy(() => {
       if (this.#root === root) {
         this.#root = null;
         this.#rootDestroyed = true;
       }
     });
+    this.#root = root;
   }
 
   override close(): void {

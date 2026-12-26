@@ -27,19 +27,15 @@ export class OrigamiColorSliderThumb {
   protected readonly valueText = this.#context.valueText;
 
   /**
-   * @internal Registers as its slider's Thumb, which a picker's `focus()` checks for focus, unless
-   * its view is already destroyed; removing it never clears a replacement.
+   * @internal Registers as its slider's Thumb, which a picker's `focus()` checks for focus;
+   * removing it never clears a replacement.
    */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
-    this.#context.thumb.set(this.#element);
     this.#destroyRef.onDestroy(() => {
       if (this.#context.thumb() === this.#element) {
         this.#context.thumb.set(null);
       }
     });
+    this.#context.thumb.set(this.#element);
   }
 }

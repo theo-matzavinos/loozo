@@ -111,15 +111,11 @@ export class OrigamiNavigationMenuTrigger implements OrigamiNavigationMenuTrigge
 
   /** @internal Records this Trigger's element on its item once Angular has set its inputs. */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
-    this.#item.trigger = this.#host;
     this.#destroyRef.onDestroy(() => {
       if (this.#item.trigger === this.#host) {
         this.#item.trigger = null;
       }
     });
+    this.#item.trigger = this.#host;
   }
 }

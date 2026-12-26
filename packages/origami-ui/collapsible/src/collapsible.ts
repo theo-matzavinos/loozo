@@ -84,12 +84,12 @@ export class CollapsibleContext {
     });
   }
 
-  /** Registers the Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(options: () => { readonly id: Signal<string> }, destroyRef: DestroyRef): void {
     this.#register(this.#trigger, options, "trigger", destroyRef);
   }
 
-  /** Registers the Panel from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Panel from its `ngOnInit`; `destroyRef` removes it. */
   registerPanel(options: () => { readonly id: Signal<string> }, destroyRef: DestroyRef): void {
     this.#register(this.#panel, options, "panel", destroyRef);
   }
@@ -110,29 +110,25 @@ export class CollapsibleContext {
     this.#options().expanded.set(true);
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register(
     slot: WritableSignal<PartRegistration | null>,
     options: () => { readonly id: Signal<string> },
     role: "trigger" | "panel",
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (slot() !== null) {
       throw new Error(`Collapsible supports only one mounted ${role}.`);
     }
 
     const registration: PartRegistration = { options };
 
-    slot.set(registration);
     destroyRef.onDestroy(() => {
       if (slot() === registration) {
         slot.set(null);
       }
     });
+
+    slot.set(registration);
   }
 }
 

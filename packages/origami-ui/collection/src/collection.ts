@@ -28,25 +28,16 @@ export class CollectionContext {
     return ordered;
   }
 
-  /**
-   * Registers an item host from its `ngOnInit`, unless its view is already destroyed (a hook
-   * earlier in its view can destroy the view before the item's `ngOnInit` runs); `destroyRef`
-   * removes only it.
-   */
+  /** Registers an item host from its `ngOnInit`; `destroyRef` removes only it. */
   register(
     item: { readonly element: Element; readonly options: () => OrigamiCollectionItemOptions },
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const member: Member = {
       element: item.element,
       record: { value: computed(() => item.options().value()) },
     };
 
-    this.#members.update((members) => [...members, member]);
     destroyRef.onDestroy(() => {
       const remaining: Member[] = [];
 
@@ -58,6 +49,8 @@ export class CollectionContext {
 
       this.#members.set(remaining);
     });
+
+    this.#members.update((members) => [...members, member]);
   }
 }
 

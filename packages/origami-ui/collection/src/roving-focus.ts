@@ -170,9 +170,8 @@ export class ɵOrigamiRovingFocusContext {
   readonly tabStop: Signal<HTMLElement | null> = computed(() => this.#tabStop()?.element ?? null);
 
   /**
-   * @internal Adds an item host to the members, unless its view is already destroyed (a hook
-   * earlier in its view can destroy the view before the item's `ngOnInit` runs). Called from the
-   * item's `ngOnInit`, after its inputs are set; its `destroyRef` removes it.
+   * @internal Adds an item host to the members. Called from the item's `ngOnInit`, after its inputs
+   * are set; its `destroyRef` removes it.
    * @param item - `value` matches the root's preferred values and is what `navigations` emits;
    *   `disabled` items are never navigations or preferred, and are targets or tab stops only
    *   while `focusable`. `label`, read when a key is pressed, is the item's typeahead text for
@@ -188,10 +187,6 @@ export class ɵOrigamiRovingFocusContext {
     },
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const member: Member = {
       element: item.element,
       value: item.value,
@@ -200,7 +195,6 @@ export class ɵOrigamiRovingFocusContext {
       label: item.label ?? null,
     };
 
-    this.#members.update((members) => [...members, member]);
     destroyRef.onDestroy(() => {
       const remaining: Member[] = [];
 
@@ -212,6 +206,8 @@ export class ɵOrigamiRovingFocusContext {
 
       this.#members.set(remaining);
     });
+
+    this.#members.update((members) => [...members, member]);
   }
 
   /** @internal An item host's `keydown`; ignored unless `element` is a registered member. */

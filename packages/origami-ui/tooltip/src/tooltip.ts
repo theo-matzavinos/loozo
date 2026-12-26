@@ -164,21 +164,20 @@ export class TooltipContext {
     });
   }
 
-  /** Registers the Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(part: TriggerPart, destroyRef: DestroyRef): void {
     this.#register(this.#trigger, part, "trigger", destroyRef, () =>
       this.interaction.triggerRemoved(),
     );
   }
 
-  /** Registers Content from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers Content from its `ngOnInit`; `destroyRef` removes it. */
   registerContent(part: ContentPart, destroyRef: DestroyRef): void {
     this.#register(this.#content, part, "content", destroyRef, () =>
       this.interaction.contentRemoved(),
     );
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register<T>(
     slot: WritableSignal<T | null>,
     part: T,
@@ -186,15 +185,10 @@ export class TooltipContext {
     destroyRef: DestroyRef,
     removed: () => void,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (slot() !== null) {
       throw new Error(`Tooltip supports only one mounted ${role}.`);
     }
 
-    slot.set(part);
     destroyRef.onDestroy(() => {
       if (slot() === part) {
         this.floating.suppress();
@@ -203,6 +197,8 @@ export class TooltipContext {
         this.floating.schedule();
       }
     });
+
+    slot.set(part);
   }
 
   /** The registered Trigger's element, or null. */

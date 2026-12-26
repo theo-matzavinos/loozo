@@ -99,12 +99,12 @@ export class TabsContext {
     });
   }
 
-  /** Registers a Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(options: () => PartOptions, destroyRef: DestroyRef): void {
     this.#register(this.#triggers, options, destroyRef);
   }
 
-  /** Registers a Panel from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Panel from its `ngOnInit`; `destroyRef` removes it. */
   registerPanel(options: () => PartOptions, destroyRef: DestroyRef): void {
     this.#register(this.#panels, options, destroyRef);
   }
@@ -144,17 +144,11 @@ export class TabsContext {
     return null;
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register(
     slot: WritableSignal<readonly (() => PartOptions)[]>,
     options: () => PartOptions,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    slot.update((parts) => [...parts, options]);
     destroyRef.onDestroy(() => {
       const remaining: (() => PartOptions)[] = [];
 
@@ -166,6 +160,7 @@ export class TabsContext {
 
       slot.set(remaining);
     });
+    slot.update((parts) => [...parts, options]);
   }
 }
 

@@ -47,21 +47,15 @@ export class PasswordFieldContext {
   readonly remasks = this.#remasks.asReadonly();
 
   /**
-   * Registers the Input from its `ngOnInit`, unless its view is already destroyed; a second fails.
-   * In the browser, an accepted registration listens, until the same registration is removed, for
-   * a `submit` or `reset` whose target is the Input's current form (document, capture phase) and
-   * for `pagehide` (window), each of which remasks.
+   * Registers the Input from its `ngOnInit`; a second fails. In the browser, an accepted
+   * registration listens, until the same registration is removed, for a `submit` or `reset` whose
+   * target is the Input's current form (document, capture phase) and for `pagehide` (window), each
+   * of which remasks.
    */
   registerInput(input: PasswordFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(this.#input) !== null) {
       throw new Error("A password field supports only one mounted Input.");
     }
-
-    this.#input.set(input);
 
     const window = this.#document.defaultView;
     const listening = this.#browser && window !== null;
@@ -75,12 +69,6 @@ export class PasswordFieldContext {
     const pageHidden = (): void => {
       this.#remask(input);
     };
-
-    if (listening) {
-      this.#document.addEventListener("submit", formEvent, true);
-      this.#document.addEventListener("reset", formEvent, true);
-      window.addEventListener("pagehide", pageHidden);
-    }
 
     destroyRef.onDestroy(() => {
       if (untracked(this.#input) !== input) {
@@ -99,6 +87,14 @@ export class PasswordFieldContext {
 
       this.#input.set(null);
     });
+
+    this.#input.set(input);
+
+    if (listening) {
+      this.#document.addEventListener("submit", formEvent, true);
+      this.#document.addEventListener("reset", formEvent, true);
+      window.addEventListener("pagehide", pageHidden);
+    }
   }
 
   /**

@@ -93,7 +93,7 @@ export class ColorFieldContext {
    * @param focus - The root's `focus()`.
    */
   register(focus: (options?: FocusOptions) => void): void {
-    if (this.picker === null || this.#destroyRef.destroyed) {
+    if (this.picker === null) {
       return;
     }
 
@@ -104,25 +104,22 @@ export class ColorFieldContext {
   }
 
   /**
-   * Registers the Input from its `ngOnInit`, with the draft it attached to, unless its view is
-   * already destroyed; a second mounted Input throws.
+   * Registers the Input from its `ngOnInit`, with the draft it attached to; a second mounted Input
+   * throws.
    */
   registerInput(element: HTMLInputElement, draft: ColorDraft, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#input() !== null) {
       throw new Error("ogColorField supports only one mounted ogColorFieldInput.");
     }
 
-    this.#input.set(element);
-    this.#draft.set(draft);
     destroyRef.onDestroy(() => {
       if (this.#input() === element) {
         this.#input.set(null);
       }
     });
+
+    this.#input.set(element);
+    this.#draft.set(draft);
   }
 
   /** Focuses the Input; does nothing after destruction, while disabled and without an Input. */

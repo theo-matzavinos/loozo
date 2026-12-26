@@ -158,21 +158,20 @@ export class HoverCardContext {
     }
   }
 
-  /** Registers the Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(element: HTMLElement, destroyRef: DestroyRef): void {
     this.#register(this.#trigger, element, "trigger", destroyRef, () =>
       this.intent.triggerRemoved(),
     );
   }
 
-  /** Registers Content from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers Content from its `ngOnInit`; `destroyRef` removes it. */
   registerContent(element: HTMLElement, destroyRef: DestroyRef): void {
     this.#register(this.#content, element, "content", destroyRef, () =>
       this.intent.contentRemoved(),
     );
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register(
     slot: WritableSignal<HTMLElement | null>,
     element: HTMLElement,
@@ -180,21 +179,18 @@ export class HoverCardContext {
     destroyRef: DestroyRef,
     removed: () => void,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (slot() !== null) {
       throw new Error(`Hover card supports only one mounted ${role}.`);
     }
 
-    slot.set(element);
     destroyRef.onDestroy(() => {
       if (slot() === element) {
         slot.set(null);
         removed();
       }
     });
+
+    slot.set(element);
   }
 }
 

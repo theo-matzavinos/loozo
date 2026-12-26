@@ -228,13 +228,8 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
   /**
    * @internal Joins the nearest Field, names the token errors in the description while a token
    * is invalid, registers with the root and starts the first render's attach and the reconcile.
-   * Does nothing when an earlier hook already destroyed the input's view.
    */
   ngOnInit(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#initialized = true;
     this.#membership.register(this.#destroyRef);
     this.#describedBy.register(() => {

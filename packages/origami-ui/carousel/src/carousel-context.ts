@@ -221,36 +221,19 @@ export class CarouselContext {
   }
 
   registerRotation(destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#rotationControls.update((count) => count + 1);
     destroyRef.onDestroy(() => this.#rotationControls.update((count) => count - 1));
+    this.#rotationControls.update((count) => count + 1);
   }
 
   registerViewport(element: HTMLElement, id: Signal<string>, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(this.#viewport) !== null) {
       throw new Error("Carousel supports only one mounted Viewport.");
     }
-
-    this.#viewport.set(element);
-    this.#viewportId.set(id);
 
     // Passive and outside change detection: these fire every frame of a scroll or gesture.
     const passive = { passive: true } as const;
     const scrolled = () => this.scrolled();
     const input = (event: Event) => this.input(event);
-
-    if (this.#browser) {
-      element.addEventListener("scroll", scrolled, passive);
-      element.addEventListener("wheel", input, passive);
-      element.addEventListener("touchmove", input, passive);
-    }
 
     destroyRef.onDestroy(() => {
       element.removeEventListener("scroll", scrolled);
@@ -262,6 +245,15 @@ export class CarouselContext {
         this.#viewportId.set(null);
       }
     });
+
+    this.#viewport.set(element);
+    this.#viewportId.set(id);
+
+    if (this.#browser) {
+      element.addEventListener("scroll", scrolled, passive);
+      element.addEventListener("wheel", input, passive);
+      element.addEventListener("touchmove", input, passive);
+    }
   }
 
   /** Previous/Next's destination from the target, or null at an end without loop. */
@@ -1181,12 +1173,7 @@ export class CarouselContext {
   }
 }
 
-/** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
 function register<T>(slot: WritableSignal<readonly T[]>, part: T, destroyRef: DestroyRef): void {
-  if (destroyRef.destroyed) {
-    return;
-  }
-
-  slot.update((parts) => [...parts, part]);
   destroyRef.onDestroy(() => slot.update((parts) => parts.filter((mounted) => mounted !== part)));
+  slot.update((parts) => [...parts, part]);
 }

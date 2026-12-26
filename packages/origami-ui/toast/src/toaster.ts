@@ -223,20 +223,14 @@ export class ToastStore<T> {
   }
 
   /**
-   * From the region's `ngOnInit`, unless its view is already destroyed; a second region fails.
-   * Destroying the region sends its shown records back to waiting with their full duration and
-   * drops the ones running their exit.
+   * From the region's `ngOnInit`; a second region fails. Destroying the region sends its shown
+   * records back to waiting with their full duration and drops the ones running their exit.
    */
   register(region: ToasterRegion, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#region !== null) {
       throw new Error("A toaster supports only one mounted toast region.");
     }
 
-    this.#region = region;
     destroyRef.onDestroy(() => {
       if (this.#region !== region) {
         return;
@@ -258,6 +252,8 @@ export class ToastStore<T> {
 
       this.#entries.set(kept);
     });
+
+    this.#region = region;
   }
 
   find(id: string): ToastEntry<T> | null {

@@ -99,16 +99,8 @@ export class CheckboxGroupContext {
     this.#membership.register(destroyRef);
   }
 
-  /**
-   * Registers a member from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes exactly this record.
-   */
+  /** Registers a member from its `ngOnInit`; `destroyRef` removes exactly this record. */
   register(member: CheckboxGroupMember, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#members.update((members) => [...members, member]);
     destroyRef.onDestroy(() => {
       const remaining: CheckboxGroupMember[] = [];
 
@@ -120,6 +112,7 @@ export class CheckboxGroupContext {
 
       this.#members.set(remaining);
     });
+    this.#members.update((members) => [...members, member]);
   }
 
   /**

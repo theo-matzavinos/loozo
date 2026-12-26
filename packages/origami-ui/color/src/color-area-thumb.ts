@@ -13,7 +13,7 @@ export class OrigamiColorAreaThumb {
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
 
-  /** @internal Registers as its area's Thumb, unless its view is already destroyed. */
+  /** @internal Registers as its area's Thumb. */
   ngOnInit(): void {
     this.#context.registerThumb(this.#element, this.#destroyRef);
   }

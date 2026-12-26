@@ -279,17 +279,12 @@ export class ColorAreaContext {
     );
   }
 
-  /** Registers the Thumb from its `ngOnInit`, unless its view is already destroyed. */
+  /** Registers the Thumb from its `ngOnInit`. */
   registerThumb(element: HTMLElement, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#thumb() !== null) {
       throw new Error("ogColorArea supports only one mounted thumb.");
     }
 
-    this.#thumb.set(element);
     destroyRef.onDestroy(() => {
       if (this.#thumb() === element) {
         this.#thumb.set(null);
@@ -297,26 +292,25 @@ export class ColorAreaContext {
         this.#end(false);
       }
     });
+
+    this.#thumb.set(element);
   }
 
-  /** Registers an axis slider under its axis from its `ngOnInit`, unless its view is destroyed. */
+  /** Registers an axis slider under its axis from its `ngOnInit`. */
   registerAxis(axis: ColorAreaAxis, element: HTMLElement, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const registration = this.#axes[axis];
 
     if (registration() !== null) {
       throw new Error(`ogColorArea supports only one mounted ${axis} slider.`);
     }
 
-    registration.set(element);
     destroyRef.onDestroy(() => {
       if (registration() === element) {
         registration.set(null);
       }
     });
+
+    registration.set(element);
   }
 
   /** The axis's coordinate, 0–100. */
