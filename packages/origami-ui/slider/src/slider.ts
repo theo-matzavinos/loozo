@@ -38,7 +38,7 @@ function boundAttribute(value: unknown): number | undefined {
  * the range is only shown clamped. An invalid range or step isn't reported, and the user then can't
  * change the value.
  *
- * `valueChange` emits on every step of a drag. `valueCommit` emits once per finished edit, so save
+ * A drag writes each new value as it moves. `valueCommit` emits once per finished edit, so save
  * there.
  *
  * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when

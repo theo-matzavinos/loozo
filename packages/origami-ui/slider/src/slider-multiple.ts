@@ -30,8 +30,8 @@ import type { OrigamiSliderOrientation } from "./slider-options";
  * one for it, and a number without a Thumb is kept. A press on the Track moves the nearest Thumb;
  * where Thumbs share a number, the drag's direction chooses one.
  *
- * `valueChange` emits on every step of a drag. `valueCommit` emits the array once per finished
- * edit, so save there.
+ * A drag writes each new value as it moves. `valueCommit` emits the array once per finished edit,
+ * so save there.
  *
  * It is an Angular Signal Forms control for an array field: put `[formField]` on the root, which
  * emits `touch` when focus leaves it. The bounds are `minValue` and `maxValue`, which form rules

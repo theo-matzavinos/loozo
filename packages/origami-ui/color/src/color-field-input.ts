@@ -98,8 +98,8 @@ function readReplay(
  *
  * A blur or Enter commits the text if the user changed it. Enter also keeps the browser's default,
  * such as submitting a form, which happens after the commit. While an input method composes, Enter
- * commits nothing, a blur commits once the composition ends, and a colour written meanwhile shows
- * then.
+ * commits nothing and a blur waits for the composition to end. A colour written meanwhile replaces
+ * the text then, and the blur commits nothing.
  *
  * Outside a picker, it is the control of the `ogField` around it: a `<label ogFieldLabel>` names
  * it, and the Field sets `aria-describedby`, `aria-invalid` and `aria-required`. Don't add

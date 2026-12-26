@@ -25,7 +25,7 @@ import { OrigamiColorPickerState } from "./color-picker-state";
  * or while it is itself. It draws nothing: you supply the markup and the CSS.
  *
  * While the value is null the sliders and areas show opaque black, and the first edit that moves
- * one writes a colour. `valueChange` emits on every step of a drag. `valueCommit` emits once per
+ * one writes a colour. A drag writes each new colour as it moves. `valueCommit` emits once per
  * finished edit, so save there.
  *
  * It is an Angular Signal Forms control: put `[formField]` on the picker, not on its parts. The
