@@ -47,7 +47,7 @@ Angular binds one attribute or model to both.
 - `ogButton` with a part that composes it, or two such parts: they share one `ogButton`. A control that needs both is a toolbar variant, such as `ogToolbarToggle`.
 - Two roving roots (`ogTabs`, `ogToggleGroupSingle`, `ogToggleGroupMultiple`, `ogToolbar`, `ogRadioGroup`, `ogRating`, `ogTreeSingle`, `ogTreeMultiple`, `ogMenubar`, `ogMenuContent`, `ogColorSwatchGroup`): their items would share one arrow sequence and tab stop.
 - `ogAutocomplete` with another root that composes `ogPopover` or with `ogContextMenuTrigger`, and `ogAutocompleteContent` with another Popover Content.
-- A root that composes Popover (`ogMenu`, `ogHoverCard`, `ogAutocomplete`) with a Trigger, Anchor or Content that finds its owner through the nearest Popover and belongs to another root: it would take the part from its owner. The root goes inside that element or beside it, never between the part and its own root. Its own parts and owner-named parts (the context-menu area's point anchor, the hover card's element Anchor) are supported.
+- A root that composes Popover (`ogMenu`, `ogHoverCard`, `ogAutocomplete`) with a Trigger, Anchor or Content that finds its owner through the nearest Popover and belongs to another root: it would take the part from its owner. The root goes beside that element, or inside it when it isn't a button, never between the part and its own root. Its own parts and owner-named parts (the context-menu area's point anchor, the hover card's element Anchor) are supported.
 - `ogTreeGroup` with an `ogCollapsiblePanel` or `ogAccordionPanel`, and an `ogCollapsible` on the group's element or between a tree item and its group.
 
 ### Nesting

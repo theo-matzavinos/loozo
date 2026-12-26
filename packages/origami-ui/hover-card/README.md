@@ -53,7 +53,7 @@ A card inside Popover or Menu Content shows only while that Popover or Menu does
 
 - A Popover part inside the card's root belongs to the card. To anchor an outer Popover, put its Anchor on an element around the card's root, not on the link.
 - Don't put a Popover, Menu or another card root between the card's root and its Content.
-- Don't apply `ogHoverCard` to the same element as another Popover's Trigger, Anchor or Content, or a part composing one, such as `ogMenuContent`: the card would take that part from its own Popover. Put the card inside that element or beside it, not around it.
+- Don't apply `ogHoverCard` to the same element as another Popover's Trigger, Anchor or Content, or a part composing one, such as `ogMenuContent`: the card would take that part from its own Popover. Put the card beside that element, or inside it when it isn't a button, but not around it.
 
 ## Replacing Options
 

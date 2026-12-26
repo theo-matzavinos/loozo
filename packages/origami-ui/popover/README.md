@@ -88,7 +88,7 @@ It's absent in server HTML and until Content is first positioned. It's set when 
 
 ## Sharing an element
 
-Don't put a [Menu](../menu/README.md), [Hover card](../hover-card/README.md) or [Autocomplete](../autocomplete/README.md) root on the element of another Popover's Trigger, Anchor or Content: those parts join the nearest Popover, so the root would take them from their own. Wrapping the element in the root does the same. Put the root inside the element or beside it. A Hover card's own Trigger can share an element with another Popover's root, because it names its card.
+Don't put a [Menu](../menu/README.md), [Hover card](../hover-card/README.md) or [Autocomplete](../autocomplete/README.md) root on the element of another Popover's Trigger, Anchor or Content: those parts join the nearest Popover, so the root would take them from their own. Wrapping the element in the root does the same. Put the root beside the element, or inside it when it isn't a button. A Hover card's own Trigger can share an element with another Popover's root, because it names its card.
 
 ## Dismissal and focus
 
