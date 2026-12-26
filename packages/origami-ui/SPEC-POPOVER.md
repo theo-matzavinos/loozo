@@ -218,7 +218,7 @@ Mandatory qualification remains Chromium, Firefox and WebKit, with actual versio
 - Trusted pointer gesture and deferred interaction replay, exactly-once model output, nesting/veto and focus eligibility.
 - Native `beforetoggle` cancellation with defined retained phase/retry conditions and later nonvisual close; queued/coalesced `toggle`; actual native ordering through retained-exit reopen; and safe one-time native hide cleanup. No native event writes the desired model.
 - Forward/backward Tab without source association, consumer autofocus once per fresh activation, no generic autofocus, and no repeated autofocus when reusing an exit before hide starts.
-- Complete public TSDoc, including placement types/fields, factory migration, authored keyboard order, native activation versus paint readiness and pre-hydration visibility; documentation survives declaration packaging.
+- Public TSDoc per SPEC.md section 4, placement types and fields included; it survives declaration packaging.
 
 ## What loozo would operate or maintain
 

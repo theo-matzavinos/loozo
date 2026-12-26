@@ -28,16 +28,21 @@ import {
 } from "@loozo/origami-ui/utils";
 import { PopoverContext } from "./popover";
 
-/** Logical main-side placement, resolved from the Anchor's writing mode and direction. */
+/**
+ * The side of the Anchor that Content opens on, resolved from the Anchor's writing mode and
+ * direction: `block-end` is below it in horizontal writing.
+ */
 export type OrigamiPopoverSide = "block-start" | "block-end" | "inline-start" | "inline-end";
 
-/** Cross-axis logical alignment. `center` has no start/end edge preference. */
+/**
+ * Where Content lines up along the Anchor's edge: with its start edge, its center or its end edge.
+ */
 export type OrigamiPopoverAlign = "start" | "center" | "end";
 
 /**
- * Whole Content configuration. Former ID-only factories must migrate to all four fields;
- * defaults on an unused directive never repair an incomplete replacement.
- * Placement uses the Anchor's axes, not the Content's direction. Consumer sizing remains owned by CSS.
+ * Configuration of a Popover's Content. By default `ogPopoverContent` provides it from its own
+ * inputs. A replacement must supply all four signals; the directive's inputs and defaults are then
+ * ignored.
  *
  * @example
  * ```ts
@@ -48,25 +53,24 @@ export type OrigamiPopoverAlign = "start" | "center" | "end";
  * ```
  */
 export abstract class OrigamiPopoverContentOptions {
-  /** Effective reactive DOM ID; mounted-only Trigger `aria-controls` follows it. */
+  /** Content's DOM ID. The Trigger's `aria-controls` names it while Content is mounted. */
   abstract readonly id: Signal<string>;
-  /** Logical main side, direct default `block-end`. Reactively resolved from the Anchor's supported writing mode. */
+  /**
+   * The preferred side of the Anchor, default `block-end`. Content may open on the opposite side when
+   * that fits better.
+   */
   abstract readonly side: Signal<OrigamiPopoverSide>;
-  /** Logical cross alignment, direct default `start`; `center` has no alignment suffix. */
+  /** Preferred alignment along the Anchor's edge, default `start`. It may flip or slide to fit. */
   abstract readonly align: Signal<OrigamiPopoverAlign>;
   /**
-   * Main-side separation in CSS pixels, direct default 0. Must be finite and nonnegative;
-   * reading invalid effective configuration throws `RangeError` rather than clamping. This is
-   * configuration validation, separate from asynchronous positioning failure. Use this rather
-   * than host margins.
+   * Distance from the Anchor in CSS pixels, default 0; use it instead of margins. It must be finite
+   * and nonnegative: reading any other value throws a `RangeError`.
    */
   abstract readonly gap: Signal<number>;
 
   /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class whose instances
-   *   supply all four required signals; forward references are supported.
-   * @returns A local provider.
+   * Replaces Content's Options with another class on the same element.
+   * @param type - Returns that class, which implements these Options; it may be declared later.
    */
   static provideExisting(
     type: () => Type<OrigamiPopoverContentOptions> | AbstractType<OrigamiPopoverContentOptions>,
@@ -75,83 +79,53 @@ export abstract class OrigamiPopoverContentOptions {
   }
 
   /**
-   * Replaces every Content Option, including the approved placement fields.
-   * @param factory - Runs in injection context; supply `id`, `side`, `align`, and finite nonnegative `gap` signals.
-   * @returns A local provider. ID-only factories are not supported.
+   * Replaces Content's Options.
+   * @param factory - Builds all of them: `id`, `side`, `align` and `gap`. It may call `inject()`.
    */
   static provideFactory(factory: () => OrigamiPopoverContentOptions): Provider {
     return { provide: OrigamiPopoverContentOptions, useFactory: factory };
   }
 }
 
-/** Local readonly observation of Content's composed Presence, not a separate writable alias. */
+/**
+ * Read-only: whether Content's children should be rendered. Inject it in Content or below it, or
+ * read it from `ogPopoverContent`'s `state`.
+ */
 @Service({ autoProvided: false })
 export class OrigamiPopoverContentState {
   readonly #presence = inject(OrigamiPresenceState);
-  /** True during preparation, open and finite exit. SSR retains initially-open children; native visibility is separate. */
+  /**
+   * True from the request to open until any exit animation has finished, also in server HTML for a
+   * Popover that starts open. It isn't whether Content is visible: it turns true before Content has
+   * been positioned.
+   */
   readonly open: Signal<boolean> = this.#presence.open;
 }
 
 /**
- * Persistent authored-in-place, native manual top-layer Content. Never portaled, cloned or
- * moved from its Angular parent. Requires a nearest root; duplicate Content roles fail.
- * SSR emits the manual attribute and retained initially-open children, but native presentation
- * starts closed and is unavailable until this owner's hydration/activation. Reused SSR hosts
- * and applicable children keep identity; initial settled presence does not replay an entrance.
+ * The Popover's floating surface. It stays where you author it, is shown in the browser's top layer
+ * and is positioned next to the Anchor. It belongs to the nearest `ogPopover`, on an ancestor or on
+ * its own element; without one, or as a second mounted Content, it throws.
  *
- * Preparation retains children before `data-entering`, suppresses paint/pointers without
- * suppressing native autofocus, then commits Floating UI coordinates before animation discovery.
- * Preparatory computed opacity/pointer-events are 0/none. Temporary specified-value placeholders
- * and owner-private custom-property names are implementation details, not supported styling hooks;
- * ordinary consumer-authored zero/none values and important priorities remain authoritative.
+ * It sets `popover="manual"`, `id`, `position: fixed` with its coordinates, `data-side` (the side it
+ * was last placed on), the `--og-anchor-width` and `--og-available-height` custom properties, and
+ * Presence's `data-entering`, `data-present` and `data-leaving`. It is `inert` while it isn't
+ * shown and during its exit animation. Don't bind these, or call `showPopover()` or
+ * `hidePopover()`, yourself.
  *
- * Native participation begins after successful activation, before paint readiness. A canceled
- * show preserves requested intent and retained phase: a new opening stays preparatory `opening`
- * without `data-entering`, while resumed SSR or settled `open` remains open. An unchanged
- * canceled attempt is not retried; later intent, relevant part/configuration or parent
- * presentation changes can request fresh activation. A close before reveal settles without
- * geometry or animation discovery.
+ * You supply its role, accessible name, size, overflow and animations. Render its children while
+ * `state.open()` is true, scope a custom `display` to `:popover-open`, and use `gap` instead of
+ * margins. It adds no focus trap or automatic focus; Tab follows the DOM order.
  *
- * A current positioning failure, whether during preparation, an update or visible exit, ends
- * native activation immediately without exit retention. It releases temporary paint/pointer
- * suppression and tracking, commits no failed coordinates or reveal, and removes participation
- * and the Trigger's expanded presentation state. The failure itself preserves requested intent
- * and the current Presence phase and reports the error once through Angular's `ErrorHandler`.
- * An unchanged failed attempt is not retried; the same lifecycle changes permit a fresh
- * attempt. A superseded calculation's failure is also reported once but leaves newer
- * presentation untouched.
+ * It needs the browser's native Popover API, `ResizeObserver` and `IntersectionObserver`. It may
+ * flip and slide to fit the viewport, but fitting isn't guaranteed. The Anchor's writing mode must
+ * be `horizontal-tb`, `vertical-rl` or `vertical-lr`. If its current position can't be computed,
+ * Content is hidden, `open` keeps its value and the error goes to Angular's `ErrorHandler`; it
+ * isn't tried again until something changes, such as closing and reopening the Popover.
  *
- * Accepted visible close retains the native top layer but makes Content inert/nonparticipating
- * until finite exit completes. Reopening before native hide preserves promotion order and does
- * not rerun autofocus. Native events never write the desired model.
- *
- * Consumer CSS owns dimensions, overflow, transforms, z-index, motion and reduced motion;
- * z-index does not reorder native top-layer hosts. Scope custom `display` to `:popover-open` to
- * preserve native closed display; use `gap`, not host margins. No universal fit guarantee or
- * continuous transform-animation tracking is promised.
- * Supported Anchor modes: horizontal-tb, vertical-rl, vertical-lr. Offset then explicit flip
- * candidates use opposite main side, opposite cross alignment, then both, omitting duplicate
- * center candidates. After trying candidates, prefer a main-axis-fitting candidate with less
- * cross-axis overflow; otherwise use least-overflow best fit. This is not an all-four-edge fit
- * guarantee or an always-return-to-requested policy. Then Content shifts along its alignment axis
- * into the viewport, no further than keeps it touching the Anchor, so it stays attached to an
- * Anchor that has left view; content larger than the viewport starts at its left or top edge.
- * Every coordinate commit also writes the side Content landed on as `data-side` (`block-start`,
- * `block-end`, `inline-start`, `inline-end`, in the Anchor's axes): absent until Content is first
- * positioned, set when it first becomes visible, kept while closed.
- * Document/nested scroll, viewport resize, Anchor/Content resize and observed layout movement
- * are tracked, including visible retained exit while its Anchor remains available. Tracking
- * stops when fully closed, suppressed or destroyed. Obsolete geometry cannot update a destroyed,
- * replacement or newer owner/configuration. Arbitrary unobserved ancestor resize is outside the
- * guarantee. Nested presentation waits for its parent's coordinate/reveal commit.
- *
- * Consumers own role and accessible name. Authored Tab/Shift+Tab order applies: there is no
- * source association, Tab bridge, generic autofocus manager, focus trap or presentation fallback.
- * Do not independently drive native show/hide or replace `popover="manual"`.
- *
- * Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves
- * focus while it's still opening, closing, activating or dragging isn't supported (repository
- * rule).
+ * In server HTML it is hidden until it hydrates. A listener that destroys the Popover, replaces its
+ * Options or parts, writes its state or moves focus while it is still opening or closing isn't
+ * supported.
  */
 @Directive({
   selector: "[ogPopoverContent]",
@@ -178,20 +152,21 @@ export class OrigamiPopoverContentState {
   },
 })
 export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
-  /** Own ID input, default a generated opaque hosted identity. All effective fields come from resolved replacement Options, not unused defaults. */
+  /** Content's DOM ID, default generated and the same after hydration. */
   readonly id = input(injectUniqueId("popover-content"));
-  /** Own logical side input, default `block-end`; placement axes derive from Anchor computed style. */
+  /**
+   * The preferred side of the Anchor, default `block-end`: below it in horizontal writing. Content may
+   * open on the opposite side when that fits better; `data-side` has the side it was last placed on.
+   */
   readonly side = input<OrigamiPopoverSide>("block-end");
-  /** Own logical cross alignment input, default `start`; center has no edge-alignment suffix. */
+  /** Preferred alignment along the Anchor's edge, default `start`. It may flip or slide to fit. */
   readonly align = input<OrigamiPopoverAlign>("start");
   /**
-   * Own main separation input in CSS pixels, default 0; replaced Options supply the effective
-   * value instead. Effective values must be finite and nonnegative. Reading invalid effective
-   * configuration throws `RangeError` rather than clamping; this is separate from asynchronous
-   * positioning failure.
+   * Distance from the Anchor in CSS pixels, default 0; use it instead of margins. It must be finite
+   * and nonnegative: any other value throws a `RangeError`.
    */
   readonly gap = input(0);
-  /** Readonly Presence retention. Not native visibility, root requested state or a public phase alias. */
+  /** Whether Content's children should be rendered, for `@if (content.state.open())`. */
   readonly state = inject(OrigamiPopoverContentState);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #context = inject(PopoverContext);
