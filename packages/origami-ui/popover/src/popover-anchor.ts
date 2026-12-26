@@ -11,16 +11,17 @@ import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
 import { PopoverContext, popoverOwnerOf } from "./popover";
 
-/** Substitutable standalone Anchor identity. Co-located Trigger Options take precedence for the shared DOM ID. */
+/**
+ * Configuration of a Popover's Anchor. By default `ogPopoverAnchor` provides it from its own input.
+ * On an element that is also the Trigger, the Trigger's `id` is used instead.
+ */
 export abstract class OrigamiPopoverAnchorOptions {
-  /** Effective reactive standalone DOM ID; never used as the private positioning association. */
+  /** The Anchor's DOM ID, unless the element is also the Trigger. */
   abstract readonly id: Signal<string>;
 
   /**
-   * Substitutes the entire Anchor configuration.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
+   * Replaces the Anchor's Options with another class on the same element.
+   * @param type - Returns that class, which implements these Options; it may be declared later.
    */
   static provideExisting(
     type: () => Type<OrigamiPopoverAnchorOptions> | AbstractType<OrigamiPopoverAnchorOptions>,
@@ -29,9 +30,8 @@ export abstract class OrigamiPopoverAnchorOptions {
   }
 
   /**
-   * Substitutes the standalone Anchor's effective ID signal.
-   * @param factory - Injection-context factory supplying `id`.
-   * @returns A local provider, not a merge with unused defaults.
+   * Replaces the Anchor's Options.
+   * @param factory - Builds them: `id`. It may call `inject()`.
    */
   static provideFactory(factory: () => OrigamiPopoverAnchorOptions): Provider {
     return { provide: OrigamiPopoverAnchorOptions, useFactory: factory };
@@ -39,10 +39,12 @@ export abstract class OrigamiPopoverAnchorOptions {
 }
 
 /**
- * Explicit positioning reference, required even when it shares the Trigger's native element.
- * Standalone Anchor uses its own effective ID; co-location uses Trigger Options for the shared ID.
- * Anchor's computed direction and writing mode define placement axes. Requires a nearest root;
- * duplicate mounted Anchor roles fail. No CSS anchor or source association is installed.
+ * The element a Popover's Content is positioned against. It is always required: put it on the
+ * Trigger to open next to the Trigger, or on another element inside the `ogPopover`, which takes one
+ * mounted Anchor.
+ *
+ * Its writing mode and direction decide what Content's `side` and `align` mean. It sets only `id`;
+ * on the Trigger's element, the Trigger's `id` is used.
  */
 @Directive({
   selector: "[ogPopoverAnchor]",
@@ -50,7 +52,9 @@ export abstract class OrigamiPopoverAnchorOptions {
   host: { "[id]": "effectiveId()" },
 })
 export class OrigamiPopoverAnchor implements OrigamiPopoverAnchorOptions {
-  /** Own standalone ID input, default a generated opaque hosted identity. Co-located Trigger Options override the shared DOM ID. */
+  /**
+   * The Anchor's DOM ID, default generated. Ignored on the Trigger's element, whose own `id` is used.
+   */
   readonly id = input(injectUniqueId("popover-anchor"));
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #options = injectDeferred(OrigamiPopoverAnchorOptions);

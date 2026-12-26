@@ -34,24 +34,30 @@ import type { OrigamiPopoverAnchorOptions } from "./popover-anchor";
 import type { OrigamiPopoverContentOptions } from "./popover-content";
 import type { OrigamiPopoverTriggerOptions } from "./popover-trigger";
 
-/** Whole, substitutable root configuration, resolved after construction. */
+/**
+ * Configuration of a Popover. By default `ogPopover` provides it from its own model and inputs. With
+ * a replacement, the directive's `open` model isn't used and `openChange` doesn't emit.
+ */
 export abstract class OrigamiPopoverOptions {
-  /** Requested open state, writable by behavior; direct model default false. Not native visibility or exit retention. */
+  /**
+   * Whether the Popover should be open, default false. The Trigger, Escape and an outside press write
+   * it.
+   */
   abstract readonly open: WritableSignal<boolean>;
-  /** Prevents Trigger activation, default false. External writes and dismissal remain authoritative. */
+  /**
+   * Disables the Trigger, default false. Escape, an outside press and your own writes to `open` still
+   * work.
+   */
   abstract readonly disabled: Signal<boolean>;
   /**
-   * User branch-dismissal permission, direct default true. The owner's own Trigger may bypass
-   * only this owner's flag; any protected requested-open descendant still vetoes the whole
-   * branch without partial writes. Script/model close ignores this permission.
+   * Whether Escape and an outside press may close the Popover, default true. False also keeps the
+   * Popovers it is nested in open. Its own Trigger and your own writes to `open` still close it.
    */
   abstract readonly dismissible: Signal<boolean>;
 
   /**
-   * Replaces all root Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references.
-   * @returns A local provider.
+   * Replaces the Popover's Options with another class on the same element.
+   * @param type - Returns that class, which implements these Options; it may be declared later.
    */
   static provideExisting(
     type: () => Type<OrigamiPopoverOptions> | AbstractType<OrigamiPopoverOptions>,
@@ -60,9 +66,8 @@ export abstract class OrigamiPopoverOptions {
   }
 
   /**
-   * Replaces all root Options, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying every required signal. Ordinary writable signals are valid.
-   * @returns A local provider; writes do not fabricate outputs from an unused directive model.
+   * Replaces the Popover's Options.
+   * @param factory - Builds all of them: `open`, `disabled` and `dismissible`. It may call `inject()`.
    */
   static provideFactory(factory: () => OrigamiPopoverOptions): Provider {
     return { provide: OrigamiPopoverOptions, useFactory: factory };
@@ -501,59 +506,45 @@ export class PopoverContext {
   }
 }
 
-/** Nearest root's locally provided readonly facade; nested roots have independent owners. */
+/**
+ * The nearest Popover's state, read-only. Inject it in the Popover or below it, or read it from
+ * `ogPopover`'s `state`.
+ */
 @Service({ autoProvided: false })
 export class OrigamiPopoverState {
   readonly #context = inject(PopoverContext);
-  /** Effective requested intent, not native participation, paint readiness or retained exit. Never writable. */
+  /**
+   * Whether the Popover should be open. It isn't whether Content is visible: a missing part or a
+   * closed parent Popover hides Content and leaves this true.
+   */
   readonly open: Signal<boolean> = this.#context.desired;
-  /** Effective root disabled policy, which disables the Trigger; the Trigger's own disabled isn't included. External writes and Escape/outside dismissal are unaffected. */
+  /**
+   * Whether the Popover's own `disabled` is on, which disables its Trigger. The Trigger's own
+   * `disabled` isn't included.
+   */
   readonly disabled: Signal<boolean> = this.#context.disabled;
   /**
-   * Readonly effective user-dismissal permission. Own Trigger close bypasses only this owner's
-   * flag; a protected requested-open descendant still vetoes the whole branch. Script/model
-   * close ignores dismissal permission.
+   * Whether Escape and an outside press may close this Popover. An open nested Popover that isn't
+   * dismissible still keeps it open.
    */
   readonly dismissible: Signal<boolean> = this.#context.dismissible;
 }
 
 /**
- * Non-modal Popover owner with one mounted Trigger, explicit Anchor and persistent Content.
- * Missing roles or parent suppression hide presentation without erasing requested intent.
- * Descendants use the nearest logical Angular DI owner; unrelated roots can coexist.
- * Consumer roles, names, styling, dimensions, scrolling and animations remain consumer-owned.
- * No focus trap, scroll lock, menu semantics or focus-departure close is supplied.
+ * A non-modal Popover. It needs one mounted `ogPopoverTrigger`, `ogPopoverAnchor` and
+ * `ogPopoverContent` inside it; the Trigger and the Anchor can be the same element. Without one of
+ * them, or while a parent Popover is closed, Content is hidden and `open` keeps its value.
  *
- * Escape targets the most recently successfully native-activated participating Origami
- * Popover or Tooltip. Already-prevented or composing key events are ignored; a dismissal veto consumes
- * the request without falling through to an ancestor or another root. Coordinate updates
- * and reopening a retained exit before native hide do not change that promotion order.
+ * Escape and a press outside close it. A nested Popover counts as inside: they close the whole
+ * branch, or nothing when an open member has `dismissible` set to false. Setting `open` to false
+ * always closes. Escape returns focus to the Trigger, an outside press leaves it where the user put
+ * it, and setting `open` returns it only if it was inside.
  *
- * Outside dismissal requires trusted primary-button down and matching up outside the affected
- * branch; nested descendants count as inside their ancestors. Inside-to-outside drags,
- * prevented events, mismatched pointer/button, and cancellation or capture loss before matching
- * pointerup invalidate the gesture. Matching pointerup ends acquisition: later cancellation or
- * capture loss does not veto completion. Dismissal runs after pointerup dispatch finishes so
- * later listeners can still prevent that up event, and only if the captured branch remains
- * current.
+ * It writes no attributes. You supply roles, names, size and animations. There is no focus trap or
+ * scroll lock, and moving focus out doesn't close it. Separate Popovers can be open together.
  *
- * A user close requires every requested-open branch member's permission. The owner's own
- * Trigger bypasses only its own flag. Veto performs no writes or outputs; accepted branch
- * writes proceed descendant before ancestor. Script/model close is authoritative and suppresses
- * descendants without clearing their requested intent.
- *
- * Escape restores the relevant live eligible Trigger once. Outside dismissal preserves outside
- * focus. Script close restores focus only when it was inside the closing branch, and only after
- * that change detection has rendered, so the Trigger's own content, also in a block or a child
- * component, is current when focus returns; it restores while focus is still where it was, or
- * fell to nothing from the inert closing Content, and not if the Popover reopened or focus moved
- * outside the closing branch meanwhile, to `body` included. Suppressing nested focused content
- * restores the closing owner's Trigger once. Never restore a disconnected, destroyed, disabled or
- * inert Trigger.
- *
- * Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves
- * focus while it's still opening, closing, activating or dragging isn't supported (repository
- * rule).
+ * A listener that destroys the Popover, replaces its Options or parts, writes its state or moves
+ * focus while it is still opening or closing isn't supported.
  *
  * @example
  * ```html
@@ -577,16 +568,21 @@ export class OrigamiPopoverState {
   ],
 })
 export class OrigamiPopover implements OrigamiPopoverOptions {
-  /** Own requested-state model, default false; `openChange` emits accepted writes to this model. Replaced Options do not emit unused model outputs. */
+  /**
+   * Whether the Popover should be open, default false. `openChange` emits when the Trigger, Escape or
+   * an outside press changes it.
+   */
   readonly open = model(false);
-  /** Own boolean-attribute-coerced disabled input, default false. Blocks user Trigger activation, not authoritative writes or dismissal. */
+  /**
+   * Disables the Trigger, default false. Escape, an outside press and your own writes to `open` still
+   * work.
+   */
   readonly disabled = input(false, { transform: booleanAttribute });
   /**
-   * Own boolean-attribute-coerced user-dismissal input, default true. Replaced Options drive
-   * effective policy. Own Trigger close bypasses only this owner's flag; a protected
-   * requested-open descendant vetoes the whole branch. Script/model close is authoritative.
+   * Whether Escape and an outside press may close the Popover, default true. False also keeps the
+   * Popovers it is nested in open. Its own Trigger and your own writes to `open` still close it.
    */
   readonly dismissible = input(true, { transform: booleanAttribute });
-  /** Local readonly facade of effective root Options. */
+  /** The Popover's read-only state, for templates. */
   readonly state = inject(OrigamiPopoverState);
 }
