@@ -56,6 +56,8 @@ Stepper moves through ordered steps with one current step, such as a multi-step 
 
 ## Laying out Steps
 
+To nest a process, put its `ogStepper` on an element inside the Step, not on the Step's own element, where both would take the same `value` and `disabled`.
+
 Every Step of the process is mounted, as a shell: each is `hidden` unless it's current. Put lazy content inside a Step, as `@if (step.state.current())` or a `@defer`, never a `@defer` or `@if` around the shell of a Step that's always part of the process: a Step that isn't registered isn't in the order, the gate or the count. A conditional Step, rendered only for some users, is the exception: it joins the order, and the gate for later moves, when it appears; inserted before the current Step, it isn't validated after the fact.
 
 Content rendered only while its Step is current is destroyed on every move, Back included, so a control's unsaved text (a number field's unparsed input, for example) is lost and the form keeps its last committed value. Keep a Step's content mounted when its drafts must survive Back: Steps are only `hidden`.

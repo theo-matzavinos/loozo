@@ -324,7 +324,7 @@ Server HTML carries the picker's `role="group"`, `--og-color` and Field ARIA, ea
 - `ogColorField` or `ogColorSwatchGroup` on one element with each other, a picker, a slider or an area, or with a part that writes `data-disabled`, such as a Field; and a swatch group with a part that writes `aria-labelledby` or with another roving root, such as a Radio Group or Toolbar. Put each in its own element.
 - `[formField]` on a text field or swatch group inside a picker.
 - `ogColorFieldInput` on one element with `ogFieldControl` or another Input that joins a Field itself: both write its `id` and `aria-invalid`.
-- `ogColorSwatch` on a swatch item's element, an `ogRadioGroupItem` inside a swatch group, and a Radio Group or Toolbar between a swatch group and its swatches.
+- `ogColorSwatch` on a swatch item's element, an `ogRadioGroupItem` inside a swatch group, and an `ogRadioGroup`, `ogToolbarRadioGroup` or `ogToolbar` between a swatch group and its swatches.
 - Moving mounted swatches without re-creating them: the first matching swatch follows the earlier order until a swatch is added or removed or the colour changes.
 - An area sharing a pointer surface with another one, nested inside it, around it or on its element: another area, or a slider Track such as an `ogColorSlider`'s. A press there reaches both. Give each its own sibling surface; an overlay can still position one over the other.
 

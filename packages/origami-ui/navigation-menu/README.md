@@ -110,7 +110,7 @@ export class SiteHeader {
 - A Popover left open in a panel that closes, such as by a panel link's Enter, stays open while the panel hides it, and takes the next Escape. Close it before or with the panel.
 - Nested lists of links inside a panel are fine. A navigation menu root inside another one's panel isn't supported.
 - Don't put another Collapsible between an Item and its Trigger or Panel.
-- Don't apply `ogNavigationMenuPanel` to the same element as a Popover, Tooltip or Hover card Content: both write `inert`.
+- Don't apply `ogNavigationMenuPanel` to the same element as another part that writes `inert`, such as a Popover, Tooltip or Hover card Content or a Toast. Put the panel around that part's element.
 
 ## Replacing Options
 

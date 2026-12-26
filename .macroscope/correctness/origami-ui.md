@@ -2,45 +2,61 @@ These instructions restate the Origami rules in `packages/origami-ui/AGENTS.md` 
 
 ## Out-of-scope composition
 
-Consumers use an Origami directive either directly in their template or through `hostDirectives`. Do not report:
+Consumers use an Origami directive either directly in their template or through `hostDirectives`. Two Origami directives on one element are in scope, except the combinations below. Do not report those, nor a consumer directive whose selector co-matches a primitive's on the same element or the import-order provider precedence that would follow from it.
 
-- a consumer directive whose selector co-matches a primitive's on the same element, or the import-order provider precedence that would follow from it
-- two button primitives co-applied to one element, or `ogButton` co-applied next to a button primitive (a directive that composes `ogButton`); Angular shares one `ogButton` between them, and this is unsupported by design
-- a nested root on the host of a part of the same primitive whose inputs share a name with the root's, such as `ogStepper` on an `ogStepperStep` (`value`, `disabled`), `ogAutocomplete` on an `ogAutocompleteItem` (`value`, `disabled`), `ogTabs` on an `ogTabsPanel` (`value`) or a tree root (`ogTreeSingle`, `ogTreeMultiple`) on an `ogTreeItem` (`value`); Angular binds one attribute to both, and a nested flow goes inside the part's element instead. A pair without colliding inputs, such as a nested `ogPopover` on its own `ogPopoverContent`'s host, is in scope
-- `ogTocLink` co-applied with another part that binds `aria-current`, such as `ogPaginationLink`; one attribute can't carry both marks, and this is unsupported by design
-- an `ogFieldset` co-applied with another Origami part that writes `aria-labelledby`, `data-disabled` or `data-invalid` on the same element, such as an `ogStepperStep`, an `ogCollapsible`, an `ogField` or a tree root; each binds the attribute and whichever writes last wins, so the fieldset goes inside the part's element instead
-- an `ogCheckboxGroup` co-applied with another Origami part that writes `aria-labelledby` on the same element, such as an `ogCollapsiblePanel`, an `ogTabsPanel` or a tree root; both bind the group's name and whichever writes last wins, so the group goes inside the part's element instead
-- two Origami input parts that join a Field themselves (the number field, OTP, file field, Combobox, query field, password field, Autocomplete and colour field Inputs), or one of them with `ogFieldControl`, co-applied to one element; both write the element's `id` and `aria-invalid`, and for OTP and password its `type`, and this is unsupported by design
-- a selection Indicator (`ogTabsIndicator`, `ogToggleGroupIndicator`, `ogRadioGroupIndicator`) co-applied with another Indicator or with any part that binds `hidden`, such as a Tabs or Collapsible Panel, directly or through `hostDirectives`; one element has one `hidden` and one set of `--og-indicator-*` variables, and this is unsupported by design
-- a slider root (`ogSlider`, `ogSliderMultiple` or `ogColorSlider`, which composes `ogSlider`) co-applied with another Origami part that writes `data-orientation` on the same element, such as an `ogTabs` root, an `ogTabsTrigger`, `ogTabsPanel` or `ogTabsIndicator`, a ToggleGroup root or `ogToggleGroupIndicator`, an `ogToolbar` or an `ogScrollAreaScrollbar`; both bind the attribute and whichever writes last wins, so the slider goes inside the part's element instead
-- Splitter parts co-applied with another Origami part that writes the same host attribute: a splitter root (`ogSplitter`) or `ogSplitterHandle` with a slider root (`ogSlider`, `ogSliderMultiple` or `ogColorSlider`, which composes `ogSlider`) or an `ogColorArea`, or an `ogSplitter` with an `ogSplitterHandle`, which both write `data-dragging`; a splitter root with another `data-orientation` writer, such as an `ogTabs` root, an `ogTabsPanel`, a ToggleGroup root or an `ogToolbar`; an `ogSplitterPanel` with another part that writes `id` or `inert`, or with an `ogSplitterHandle`; an `ogSplitterHandle` with another part that writes `role`, `tabindex`, `aria-orientation`, `aria-controls`, `aria-disabled` or `data-disabled`, such as a slider Thumb or a button part; whichever writes last wins, so the splitter goes inside the part's element, or the part inside a panel, instead. An `ogSplitter` on an `ogSplitterPanel`'s element is a supported nested root
-- Reorder parts co-applied with another Origami part that writes the same host attribute: an `ogReorderList` or `ogReorderItem` with another part that writes `data-dragging` (a slider root, an `ogColorArea`, an `ogSplitter` or `ogSplitterHandle`) or `data-disabled` (such as a Tabs root, an `ogCollapsible`, an `ogFieldset`, an `ogStepperStep` or a slider root); an `ogReorderList` on an `ogReorderItem`'s host, whose `value` and `disabled` inputs collide; an `ogReorderInstructions` or `ogReorderStatus` on an element whose content another part or the template owns, an `ogReorderStatus` with another part that writes `role`, such as an `ogToastRegion`, or an `ogReorderInstructions` with another part that writes `id`; whichever writes last wins, so the list goes inside the part's element and Instructions and Status take their own elements, instead. `ogReorderGrip` and `ogReorderMove` compose `ogButton`, so the co-applied button-primitive rule covers them. A list nested inside an item's element is supported
-- two roving roots, the directives that provide a roving focus on their own element (`ogTabs`, `ogToggleGroupSingle`, `ogToggleGroupMultiple`, `ogToolbar`, `ogRadioGroup`, `ogRating`, `ogTreeSingle`, `ogTreeMultiple`, `ogMenubar`, `ogMenuContent` and `ogColorSwatchGroup`), co-applied to one element; the element has one `role` and one roving registry, so their items share one arrow sequence and tab stop, and this is unsupported by design
-- a root that composes Popover (`ogMenu`, `ogHoverCard`, `ogAutocomplete`) co-applied with a Popover part that finds its owner through the nearest Popover (a Trigger, Anchor or Content, directly or through a composing part such as `ogMenuContent`) and belongs to another root; the root takes the part from its owner, and this is unsupported by design. Owner-named parts (the context-menu area's point anchor, the Hover card's element Anchor) and the root's own parts stay in scope
-- an `ogAutocomplete` co-applied with another root that composes `ogPopover` (`ogPopover`, `ogCombobox`, `ogComboboxMultiple`, `ogQueryField`, `ogMenu`, `ogHoverCard`) or with `ogContextMenuTrigger`, or an `ogAutocompleteContent` co-applied with another Popover Content composer; Angular merges the shared `ogPopover` host directive, so both would drive one Popover, and the context-menu area and the Autocomplete root provide the element's one Popover boundary, so this is unsupported by design
-- a tree root (`ogTreeSingle`, `ogTreeMultiple`) co-applied with an `ogTabsPanel`; their `value`, `role` and tab stop collide, and this is unsupported by design
-- an `ogTreeItem` co-applied with an `ogTabsPanel`; their `value`, `role` and `data-selected` collide, so one goes inside the other instead, and this is unsupported by design
-- an `ogTreeGroup` co-applied with an `ogCollapsiblePanel` or an `ogAccordionPanel`, which share one Collapsible Panel registered with the tree item, so the other owner gets no Panel, or with an `ogTabsPanel`, whose `hidden`, `id` and `role` bindings conflict with the Group's; one goes inside the other instead, and this is unsupported by design
-- an `ogCollapsible` (or a composer of it) on an `ogTreeGroup`'s host or on any element between a tree item and its Group; it owns the Group's Panel and hides children the Tree still counts as visible, and this is unsupported by design
-- an `ogSliderMultiple` co-applied with another Origami part that writes `aria-labelledby` on the same element, such as an `ogCollapsiblePanel`, an `ogTabsPanel` or an `ogFieldset`; both bind the group's name and whichever writes last wins, so the slider goes inside the part's element instead
-- a slider Thumb (`ogSliderThumb` under either root, `ogColorSliderThumb`, or a colour area's axis slider, `ogColorAreaSlider`) co-applied with another Origami part that writes `role` on the same element, such as an `ogTooltipContent` or an `ogTabsTrigger`; both write the role and whichever writes last wins, so the Thumb goes inside the part's element instead
-- `ogSlider` and `ogSliderMultiple` co-applied to one element, or `ogColorSlider` with either; this is unsupported by design
-- an `ogNavigationMenuPanel` co-applied with another Origami part that writes `inert` on the same element, a Popover-family Content such as `ogPopoverContent`, `ogTooltipContent` or `ogHoverCardContent`, directly or through a composing part such as `ogMenuContent`; both write the element's `inert` and whichever writes last wins, and this is unsupported by design
-- an `ogColorPicker` or an `ogColorArea`, standalone or inside a picker, co-applied with another Origami part that writes `aria-labelledby` on the same element, such as an `ogCollapsiblePanel`, an `ogTabsPanel`, an `ogFieldset`, an `ogCheckboxGroup` or a tree root; both bind the group's name and whichever writes last wins, so the picker or area goes inside the part's element instead
-- `[formField]` on an `ogColorSlider` or `ogColorArea` inside an `ogColorPicker`; the picker owns the colour and its form binding, and this is unsupported by design
-- any two of `ogColorPicker`, `ogColorSlider` and `ogColorArea` co-applied to one element; their `value` and `disabled` inputs collide, so the slider or area goes inside the picker, and a slider and an area each get their own element, and this is unsupported by design
-- an `ogColorPicker` or `ogColorArea` co-applied with another Origami part that writes `data-disabled`, such as an `ogField`; the Field's marker follows its own bound field and whichever writes last wins, so the picker or area goes inside the Field, and this is unsupported by design
-- an `ogColorArea` co-applied with a slider root (`ogSlider` or `ogSliderMultiple`); their `value` models differ and both write `data-dragging`, and this is unsupported by design
-- an `ogColorArea` sharing a pointer surface with another one, nested inside it, around it or on its element (another area, or a slider Track such as an `ogColorSlider`'s); a press there reaches both, and this is unsupported by design
-- an `ogColorField` or `ogColorSwatchGroup` co-applied with `ogColorPicker`, `ogColorSlider`, `ogColorArea` or each other on one element; their `value` and `disabled` inputs collide, and a field on a picker's element would share the picker's one draft, so the field or group goes inside the picker, and this is unsupported by design
-- an `ogColorField` or `ogColorSwatchGroup` co-applied with another Origami part that writes `data-disabled`, such as an `ogField`, and an `ogColorSwatchGroup` co-applied with another part that writes `aria-labelledby`, such as an `ogCollapsiblePanel`, an `ogTabsPanel`, an `ogFieldset` or a tree root; whichever writes last wins, so the field or group goes inside the part's element, and this is unsupported by design
-- `[formField]` on an `ogColorField` or `ogColorSwatchGroup` inside an `ogColorPicker`; the picker owns the colour and its form binding, and this is unsupported by design
-- an `ogColorSwatch` on an `ogColorSwatchItem`'s element, whose `color`, `role` and `--og-color` collide; an `ogRadioGroupItem` inside an `ogColorSwatchGroup`; an `ogRadioGroup`, Toolbar radio group or `ogToolbar` between a swatch group and its items, which must find the group's radio and roving contexts first; each is unsupported by design
-- an `ogCarouselSlide` co-applied with another Origami part that writes `inert` on the same element, a Popover-family Content such as `ogPopoverContent`, `ogTooltipContent` or `ogHoverCardContent` (directly or through a composing part such as `ogMenuContent`) or an `ogNavigationMenuPanel`; both write the element's `inert` and whichever writes last wins, and this is unsupported by design
-- an `ogCarousel` co-applied with another Origami part that takes a `value` input or binds `role`, such as its own `ogCarouselSlide` or `ogCarouselPickerItem` (a nested carousel), an `ogTabsPanel` or an `ogTreeItem`; Angular binds one `value` attribute to both and one `role` wins, so the carousel goes inside the part's element, and this is unsupported by design
-- an `ogCarouselViewport` co-applied with another Origami part that writes the element's `id` or `tabindex`, such as an `ogTabsPanel`; each binds its own generated `id`, so one part's `aria-controls` names no element and their tab stops disagree, so the viewport goes inside the part's element, and this is unsupported by design
+A combination is two parts applied separately, each together with what it composes. A part's own composition is never one: `ogToolbarToggle` brings its own `ogButton`. A wrapper that adds two conflicting parts is one. One part goes inside or around the other instead.
 
-Other Origami directives co-applied to one element are in scope.
+### Both write the same attribute
+
+Angular binds both and whichever writes last wins. A part named here can't share an element with any other Origami part that writes that attribute. A row says nothing about two writers it doesn't name, such as a Tabs Panel and a Collapsible Panel, which both write `hidden` and stay in scope.
+
+| attribute                                            | parts                                                                                                                                    |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `aria-labelledby`                                    | `ogFieldset`, `ogCheckboxGroup`, `ogSliderMultiple`, `ogColorPicker`, `ogColorArea`, `ogColorSwatchGroup`                                |
+| `data-disabled`                                      | `ogFieldset`, `ogColorPicker`, `ogColorArea`, `ogColorField`, `ogColorSwatchGroup`, `ogSplitterHandle`, `ogReorderList`, `ogReorderItem` |
+| `data-invalid`                                       | `ogFieldset`                                                                                                                             |
+| `data-orientation`                                   | `ogSlider`, `ogSliderMultiple`, `ogColorSlider`, `ogSplitter`                                                                            |
+| `data-dragging`                                      | `ogColorArea`, `ogSplitter`, `ogSplitterHandle`, `ogReorderList`, `ogReorderItem`                                                        |
+| `role`                                               | `ogSliderThumb`, `ogColorSliderThumb`, `ogColorAreaSlider`, `ogSplitterHandle`, `ogCarousel`, `ogReorderStatus`                          |
+| `inert`                                              | `ogSplitterPanel`, `ogNavigationMenuPanel`, `ogCarouselSlide`                                                                            |
+| `id`                                                 | `ogSplitterPanel`, `ogCarouselViewport`, `ogReorderInstructions`                                                                         |
+| `tabindex`                                           | `ogCarouselViewport`, `ogSplitterHandle`                                                                                                 |
+| `aria-orientation`, `aria-controls`, `aria-disabled` | `ogSplitterHandle`                                                                                                                       |
+| `aria-current`                                       | `ogTocLink`                                                                                                                              |
+| `hidden`                                             | `ogTabsIndicator`, `ogToggleGroupIndicator`, `ogRadioGroupIndicator`, which also share the `--og-indicator-*` variables                  |
+| the element's content                                | `ogReorderInstructions`, `ogReorderStatus`, also when the template writes it                                                             |
+
+These pairs clash too, on the attributes they share:
+
+- Two input parts that join a field themselves (number field, otp, file field, combobox, query field, password field, autocomplete, colour field), or one of them with `ogFieldControl`.
+- An `ogTabsPanel` with a tree root, an `ogTreeItem` or an `ogTreeGroup`.
+- An `ogTreeItem` with an `ogCollapsible` or an `ogField`.
+- An `ogSplitterPanel` with an `ogSplitterHandle`.
+- An `ogColorSwatch` with an `ogColorSwatchItem`.
+
+### Both take the same input
+
+Angular binds one attribute or model to both.
+
+- A root on the host of its own primitive's part, when they share an input: `ogStepper` on `ogStepperStep`, `ogAutocomplete` on `ogAutocompleteItem`, `ogTabs` on `ogTabsPanel`, a tree root on `ogTreeItem`, `ogReorderList` on `ogReorderItem`. Without a shared input it's supported, such as a nested `ogPopover` on its `ogPopoverContent` or an `ogSplitter` on an `ogSplitterPanel`.
+- `ogCarousel` with any part that takes `value`.
+- Any two of `ogSlider`, `ogSliderMultiple` and `ogColorSlider`; any two of `ogColorPicker`, `ogColorSlider`, `ogColorArea`, `ogColorField` and `ogColorSwatchGroup`; `ogColorArea` with a slider root.
+
+### Both need the same shared part or owner
+
+- `ogButton` with a part that composes it, or two such parts: they share one `ogButton`. A control that needs both is a toolbar variant, such as `ogToolbarToggle`.
+- Two roving roots (`ogTabs`, `ogToggleGroupSingle`, `ogToggleGroupMultiple`, `ogToolbar`, `ogRadioGroup`, `ogRating`, `ogTreeSingle`, `ogTreeMultiple`, `ogMenubar`, `ogMenuContent`, `ogColorSwatchGroup`): their items would share one arrow sequence and tab stop.
+- `ogAutocomplete` with another root that composes `ogPopover` or with `ogContextMenuTrigger`, and `ogAutocompleteContent` with another Popover Content.
+- A root that composes Popover (`ogMenu`, `ogHoverCard`, `ogAutocomplete`) with a Trigger, Anchor or Content that finds its owner through the nearest Popover and belongs to another root: it would take the part from its owner. The root goes beside that element, or inside it when it isn't a button, never between the part and its own root. Its own parts and owner-named parts (the context-menu area's point anchor, the hover card's element Anchor) are supported.
+- `ogTreeGroup` with an `ogCollapsiblePanel` or `ogAccordionPanel`, and an `ogCollapsible` on the group's element or between a tree item and its group.
+
+### Nesting
+
+These are unsupported on separate elements too:
+
+- `[formField]` on a slider, area, text field or swatch group inside an `ogColorPicker`, which owns the form binding.
+- An `ogColorArea` inside, around or on another pointer surface: another area or a slider Track. A press reaches both.
+- An `ogRadioGroupItem` inside an `ogColorSwatchGroup`, and an `ogRadioGroup`, `ogToolbarRadioGroup` or `ogToolbar` between the group and its items.
 
 ## Out-of-scope environments
 
