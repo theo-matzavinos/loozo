@@ -99,8 +99,9 @@ function modified(event: MouseEvent): boolean {
 /**
  * The input of an `ogOtpField`, on a native `<input>` that holds the whole code. It must be inside
  * one; without one, or as its second mounted Input, it throws. Stretch it over the cells and make
- * its text, caret and selection transparent. The cells must have equal widths and gaps, since a
- * click is mapped to the cell under it.
+ * its text, caret and selection transparent. The cells must have equal widths and gaps and run from
+ * left to right, since a click is mapped to the cell under it: on a right-to-left page set
+ * `dir="ltr"` on the root.
  *
  * A keystroke that can't be part of the code does nothing. Autofill, a drop or a composition that
  * leaves anything else is undone. To see the rejected text, listen to `input` in the capture phase.

@@ -45,8 +45,9 @@ function digitsAttribute(value: unknown): number | null {
  * never clamped or rounded to a step.
  *
  * ArrowUp and ArrowDown, or the buttons, move to the next multiple of `step` counted from `min`, or
- * from 0 without one, and stop at `min` and `max`. Digits past about 15 significant ones aren't
- * kept exactly.
+ * from 0 without one, and stop at `min` and `max`. From an empty field, up writes `min` and down
+ * `max`, or without one 0, kept within the other bound. Digits past about 15 significant ones
+ * aren't kept exactly.
  *
  * It is an Angular Signal Forms control: put `[formField]` on the root, which receives the parse
  * errors and emits `touch` when focus leaves the Input. The field's `min()` and `max()` rules set

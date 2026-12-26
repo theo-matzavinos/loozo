@@ -20,8 +20,9 @@ import { OrigamiOtpFieldState } from "./otp-field-state";
  * cells get no digits: draw a dot for each `filled` one.
  *
  * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
- * focus leaves the Input. It reports no errors, so check the code with `required()` and
- * `pattern(/^[0-9]{6}$/)`. Inside an `ogField` the Input is the Field's control.
+ * focus leaves the Input. It reports no errors, so check the code with `required()` and a
+ * `pattern()` for your `length`, such as `/^[0-9]{6}$/` for the default 6. Inside an `ogField` the
+ * Input is the Field's control.
  *
  * It writes no attributes. The server renders the value, and digits typed before hydration are kept
  * if they fit the field.
