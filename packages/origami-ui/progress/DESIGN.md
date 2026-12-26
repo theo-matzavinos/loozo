@@ -19,11 +19,10 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Read timing
 
-| Read         | Reader                                                            | Phase        | Platform | If the owner isn't initialized                                                                                                                                                                                    |
-| ------------ | ----------------------------------------------------------------- | ------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Root Options | the Context's `computed`s, through the root's host bindings       | render       | both     | Deferred: first resolved in the root's host-binding pass, after construction and input setting, so own inputs hold their bound values; a replacement's signals hold whatever they hold then and must be complete. |
-| `LOCALE_ID`  | the Context's constructor                                         | construction | both     | Always provided (Angular defaults it to `en-US`); the nearest injector of the root's element, so a subtree may override it.                                                                                       |
-| State        | descendants, a composer's template, a `#p="ogProgress"` reference | render       | both     | An ancestor's or host's State: the root is constructed and its inputs are set before any descendant or the composer's own view renders.                                                                           |
+| Read         | Reader                                                            | Phase  | Platform | If the owner isn't initialized                                                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Root Options | the Context's `computed`s, through the root's host bindings       | render | both     | Deferred: first resolved in the root's host-binding pass, after construction and input setting, so own inputs hold their bound values; a replacement's signals hold whatever they hold then and must be complete. |
+| State        | descendants, a composer's template, a `#p="ogProgress"` reference | render | both     | An ancestor's or host's State: the root is constructed and its inputs are set before any descendant or the composer's own view renders.                                                                           |
 
 ## Refresh dependencies
 
