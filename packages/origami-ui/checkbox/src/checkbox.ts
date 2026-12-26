@@ -214,29 +214,29 @@ export class OrigamiCheckboxState {
 }
 
 /**
- * A checkbox on a native button with an optional mixed state for select-all: `role="checkbox"`
- * and always-present `aria-checked`, `"mixed"` while mixed, else `"true"` or `"false"`. Empty
- * `data-mixed` marks mixed and empty `data-checked` marks checked and not mixed, so the two are
- * never present together. A click or Space, through native button activation, flips the
- * effective checked state exactly once; from mixed it writes `mixed` false, then `checked` true.
- * Enter does nothing, as the ARIA checkbox pattern says. The Checkbox never writes `mixed` true;
- * its owner does. User activation is dropped while disabled and while the
- * `[formField]` on the same element is readonly; external Options and model writes remain
- * authoritative. The composed `ogButton` binds `type="button"`, native `disabled` (absent while
- * `focusableWhenDisabled`), `aria-disabled` and `data-disabled`. It binds its effective `id`.
+ * A checkbox on a native `<button>`, with an optional mixed state for a "select all". For several
+ * checkboxes that share one array use `ogCheckboxGroup`. You supply the indicator inside the
+ * button.
  *
- * It is an Angular Signal Forms checkbox control: `[formField]` binds its `checked` model, writes
- * its `disabled` input and listens to `touch`, which it emits on blur. It joins its nearest
- * `ogField` on its own, without `ogFieldControl`: the Field's Labels name it with `for`, which
- * also gives its accessible name and lets a label click toggle it. Inside a Field its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors, merged with the IDs
- * of a co-applied `ogTooltipTrigger` in the order they initialize, and a static value is kept
- * only while nothing names an ID; it owns `aria-invalid` while the Field shows errors, and
- * `aria-required` and `aria-readonly` while the bound field is required or readonly. Outside a
- * Field it binds only its `id` and keeps those static ARIA attributes. It registers once Angular
- * has set its inputs. `[formField]` binds `checked` only: `mixed` isn't form state. There is no
- * hidden `<input>`, form submission or parent–child coordination. Don't apply
- * another button primitive to the same button.
+ * A click, Space or a click on its label changes `checked`; Enter does nothing. While `mixed` is
+ * true, that writes `mixed` false and then `checked` true. The Checkbox never sets `mixed` to true:
+ * you do.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on it, which binds `checked` and not
+ * `mixed`, and it emits `touch` when it loses focus. While the bound field is readonly the user
+ * can't change it.
+ *
+ * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it, and the Field
+ * sets `aria-describedby`, `aria-invalid`, `aria-required` and `aria-readonly`. Don't add
+ * `ogFieldControl`. Outside one, name it with a `<label>`, `aria-label` or `aria-labelledby`.
+ *
+ * It sets `type="button"`, `role="checkbox"`, `id`, `aria-checked`, and `data-checked` or
+ * `data-mixed`, never both. While disabled it has `data-disabled`, `aria-disabled="true"` and
+ * native `disabled`, which `focusableWhenDisabled` leaves out.
+ *
+ * It composes `ogButton`, so don't add another button primitive to it. It has no hidden `<input>`,
+ * so a native form doesn't submit it.
+ *
  * @example
  * ```html
  * <div ogField>

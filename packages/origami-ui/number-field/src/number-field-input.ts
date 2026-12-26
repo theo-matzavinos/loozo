@@ -93,56 +93,28 @@ function selectionOf(element: HTMLInputElement): InputSelection {
 }
 
 /**
- * The text input of a number field: a native `<input>` the root makes `type="text"` and fills
- * with the value in its locale's format (`1.234,50` in `el`). It has no inputs and no `state`:
- * read the root's. Requires a nearest number field root, which supports one mounted Input; a
- * second fails when it registers.
+ * The text input of an `ogNumberField`, on a native `<input>`. It must be inside one; without one,
+ * or as its second mounted Input, it throws. It shows the value in the locale's format.
  *
- * Editing: typing, deleting, pasting and dropping apply natively; an edit that leaves text which
- * isn't the start of a number in the locale's grammar (a letter, a third fraction digit at two,
- * a second decimal separator) is undone, its text and selection, direction included, restored,
- * before the next frame.
- * The browser's own `input` event still reaches listeners before the undo, so a capture-phase
- * listener sees the transient text. A composition from an input method is checked once, when it
- * ends; Firefox's `input` after its end isn't another edit. Text that is a whole number commits at once; empty text commits null; a lone minus or
- * decimal separator, or misplaced group separators, keep the value and report a parse error.
- * Leaving the Input shows a whole number in the format (`1234,5` becomes `1.234,50`) without a
- * write, and is the root's `touch`.
+ * An edit that can't be the start of a number in that format, such as a letter or a second decimal
+ * separator, is undone before the next frame. To see the rejected text, listen to `input` in the
+ * capture phase. An input method's composition is checked once, when it ends. Leaving the Input
+ * reformats a complete number without writing it.
  *
- * Keys: ArrowUp and ArrowDown step by the root's `step` and prevent their default; with Alt, Ctrl,
- * Meta or Shift, while composing, or when already `defaultPrevented`, they're native. Home, End,
- * PageUp, PageDown and Enter are native. A step that writes a value moves the caret to the end of
- * the new text, also when the text is the same.
+ * ArrowUp and ArrowDown step the value, unless a handler of yours prevented them or an input method
+ * is composing. With Alt, Ctrl, Meta or Shift, and for every other key, the browser does what it
+ * always does.
  *
- * Host semantics: static `type="text"`, `autocomplete="off"`, `autocorrect="off"` and
- * `spellcheck="false"`; `inputmode` `"decimal"` while fraction digits are allowed, else
- * `"numeric"` (iOS decimal and numeric keypads have no minus: negatives then come by stepping);
- * its static `id`, else a generated one kept through hydration; native `disabled` and `readonly`
- * from the root; the `value` attribute, the text, so the server renders it. Its role is the
- * implicit textbox.
+ * It is the control of the `ogField` around it: a `<label ogFieldLabel>` names it, and the Field
+ * sets `aria-describedby`, `aria-invalid` and `aria-required`. Don't add `ogFieldControl`. Outside
+ * a Field, name it with `aria-label` or `aria-labelledby`.
  *
- * Field: inside an `ogField` it is the Field's control, governed by the `[formField]` on the
- * root; don't add `ogFieldControl`. The Field's Labels name it with `for`, and its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors, merged with the IDs
- * of a co-applied `ogTooltipTrigger` in the order they initialize. It carries
- * `aria-invalid="true"` while the Field shows its errors and `aria-required="true"` while the
- * bound field is required, absent otherwise. Outside a Field, and as a second control the Field
- * ignores, it keeps its static ARIA attributes.
+ * It sets `type="text"`, `id`, yours if it is static or else a generated one, `value`, native
+ * `disabled` and `readonly`, `autocomplete="off"`, `autocorrect="off"`, `spellcheck="false"` and
+ * `inputmode`: `"decimal"`, or `"numeric"` when no fraction digits are allowed. The iOS keypads for
+ * both have no minus sign, so negative numbers come from stepping there.
  *
- * Hydration: a server-rendered Input keeps the server's text, and text typed into it before its
- * block hydrates is taken as an edit once it has rendered, or replaced with the value's text if
- * an edit couldn't have left it. That one check is all the edit gets: Angular's replay of its
- * `beforeinput`, `input` and composition events doesn't edit again. An edit that left the
- * server's text as it was (`3` typed over the `3` of `1,23`) is taken once, at the first replayed
- * `input` that isn't part of a composition, or replayed `compositionend`, so it commits as it would
- * after hydration; untouched server text has no replayed `input` and keeps a value with more
- * fraction digits than it shows.
- * The replay takes it only while nothing has happened since the first render: after an edit, a
- * value write, a step or a new format (eager replay waits for the application to be stable, so
- * these can come first), the replayed `input` is ignored, and the edit it reports is lost.
- * A composition that spans hydration is checked once, when it ends: one still open at the first
- * render keeps its text until then, also when Angular replays its start only later, and one that
- * ended before commits once, at its replayed `compositionend` when it left the server's text.
+ * It has no `state`: read the root's.
  *
  * @example
  * ```html

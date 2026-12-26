@@ -23,15 +23,15 @@ The root is usually a wrapper element around the Input, the buttons and anything
 
 ## Typing and keys
 
-| Key or input                  | Effect                                                                                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Digits, the decimal separator | Typed as usual. The locale's own digits (`١٢٣` in `ar-EG`) and ASCII digits both type                                                                     |
-| The group separator           | Typed as usual inside the integer part. A space-like one also types as U+0020, U+00A0 or U+202F; an apostrophe as `'` or `’`                              |
-| `-`                           | A minus sign, only first. U+2212 and the locale's own also type one                                                                                       |
-| Anything else                 | Undone: a letter, `+`, an exponent, a currency sign, a space around the number, a second decimal separator, a fraction digit past `maximumFractionDigits` |
-| ArrowUp, ArrowDown            | Step the value by `step`, and move the caret to the end. With Alt, Ctrl, Meta or Shift they do what the browser does                                      |
-| Home, End, PageUp, PageDown   | What the browser does: they don't step                                                                                                                    |
-| Paste, drop, an input method  | Checked like typing; an input method is checked once, when its composition ends                                                                           |
+| Key or input                  | Effect                                                                                                                                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Digits, the decimal separator | Typed as usual. The locale's own digits (`١٢٣` in `ar-EG`) and ASCII digits both type                                                                                                                     |
+| The group separator           | Typed as usual inside the integer part. A space-like one also types as U+0020, U+00A0 or U+202F; an apostrophe as `'` or `’`                                                                              |
+| `-`                           | A minus sign, only first. U+2212 and the locale's own also type one                                                                                                                                       |
+| Anything else                 | Undone: a letter, `+`, an exponent, a currency sign, a space around the number, a second decimal separator, a fraction digit past `maximumFractionDigits`                                                 |
+| ArrowUp, ArrowDown            | Step the value by `step`, and move the caret to the end. With Alt, Ctrl, Meta or Shift, or while an input method composes, they do what the browser does. One your handler already prevented doesn't step |
+| Home, End, PageUp, PageDown   | What the browser does: they don't step                                                                                                                                                                    |
+| Paste, drop, an input method  | Checked like typing; an input method is checked once, when its composition ends                                                                                                                           |
 
 An edit the grammar doesn't accept is undone before the next frame: the text and the selection, its direction included, go back to what they were. The browser's own `input` event has already been dispatched by then, so a listener of yours in the capture phase sees the rejected text first.
 

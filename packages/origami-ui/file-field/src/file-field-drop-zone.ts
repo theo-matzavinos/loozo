@@ -38,36 +38,19 @@ function claim(event: DragEvent): boolean {
 }
 
 /**
- * An optional drop target of a file field: any element inside the root, or the root's own element,
- * such as the `<label>` around the Input, so a click on it opens the picker too. Dropping a file
- * on it writes the same value a pick does. It has no inputs, no Options and no `state`; it
- * registers nothing. Requires a nearest file field root.
+ * A drop target for an `ogFileField`: any element inside the root, or the root's own element. Put
+ * it on the `<label>` around the Input, so that a click on it opens the picker too. It has no role
+ * or keys of its own: the Input is the way to choose a file without dragging.
  *
- * Drags: only drags that carry files count; text and link drags are ignored and not accepted. The
- * zone counts the file drag's `dragenter`s and `dragleave`s over itself and its descendants, so
- * `data-drag-over` stays present as the pointer crosses its children, and is removed when the
- * drag leaves or drops. It cancels a file drag's `dragover`, with `dropEffect` `"copy"`, and its
- * `drop`, so the browser doesn't open the file; the drop writes the first file and touches the
- * field. It never stops propagation, so the consumer's own listeners still see every event.
+ * A drop writes the first file and touches the field. Drags that carry no files are ignored. When
+ * zones are nested, the innermost one under the pointer takes the drag, also when it belongs to
+ * another field.
  *
- * Nested zones: the innermost zone around the drag owns its events. An enclosing zone, of the same
- * root or another, ignores the events a zone inside it handled, enabled or disabled: it isn't
- * highlighted while the drag is over the inner zone, sets no `dropEffect` and selects nothing for
- * it, and is highlighted again once the drag is back over its own area.
+ * It sets `data-drag-over` while a drag with files is over it. While the field is disabled it has
+ * no `data-drag-over` and takes no drop, and the browser doesn't open the file either.
  *
- * Disabled: no `data-drag-over`, and the count restarts at 0, so a drag entered before disabling
- * doesn't show again on enabling. A file drag's `dragover` is still cancelled, with `dropEffect`
- * `"none"`, so the browser delivers no `drop`, writes nothing and doesn't open the file.
- *
- * The zone has no keyboard role of its own: the Input inside or beside it is the keyboard and
- * single-pointer alternative. A drop before the zone hydrates gets an enclosing hydrated zone's
- * handling, or else the browser's default, as does one outside every zone. A drag cancelled with
- * Escape from an in-page source carrying files may leave `data-drag-over` in Firefox, which sends
- * the zone no `dragleave`, until the next drop on it or its remount. Shadow-DOM and slotted zones
- * are untested.
- *
- * Host semantics: an empty `data-drag-over` while a file drag is over it and the field is
- * enabled; absent otherwise, and in server HTML.
+ * A drop before the zone hydrates goes to a hydrated zone around it, or else gets the browser's
+ * default, which can open the file in place of the page.
  *
  * @example
  * ```html

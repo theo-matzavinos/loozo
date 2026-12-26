@@ -6,38 +6,25 @@ import { OrigamiOtpFieldOptions } from "./otp-field-options";
 import { OrigamiOtpFieldState } from "./otp-field-state";
 
 /**
- * OTP field root: a one-time code or PIN of `length` ASCII digits, typed into one native
- * `ogOtpFieldInput` that the consumer lays transparently over cells it draws from
- * `state.cells()`. It is usually the wrapper element around the Input and the cells, which are
- * `aria-hidden`: the Input is the one named, focusable control, and its caret, selection and
- * undo are the browser's.
+ * A one-time code or PIN, typed into one native input that you draw as a row of cells. The value is
+ * a string of digits, `""` when empty, so a leading zero stays. It needs one `ogOtpFieldInput`,
+ * laid transparently over cells you render from `state.cells()`. Put `aria-hidden="true"` on the
+ * cells: the Input is what screen readers read.
  *
- * Code: every edit (typing, deletion, paste, drop, autofill and an input method's composition,
- * checked once when it ends) is read with NFKC and without whitespace and dash-like separators,
- * so full-width digits and `123 456` or `12-34-56` type their digits, and is undone unless what
- * is left is ASCII digits only, at most `length` of them. An accepted edit writes the code when it
- * differs: the value is always a compact digit string with no gaps, `""` when empty. A value the
- * application writes is kept as written, also one that isn't a code, until the next edit; the
- * cells show its first `length` characters. Whether the code is whole is `state.complete()`;
- * exact validation is the form's: `required` plus `pattern(/^[0-9]{6}$/)`.
+ * Typing, pasting, autofill and input methods can only leave digits, at most `length` of them.
+ * Spaces and dashes are dropped, so `123 456` becomes `123456`, and full-width digits become
+ * ordinary ones. A value your code writes is kept as it is, even when it isn't a code.
  *
- * Completion: there is no completion event. `valueChange` fires synchronously inside the edit,
- * after the model holds the code, so a handler that reads `state.complete()` there reacts to every
- * completed edit; a value the application writes never emits, so a writer of yours that should
- * complete the code checks it itself.
+ * There is no event for a complete code: read `state.complete()` in your `valueChange` handler,
+ * which runs after every edit that changes the code but not after your own writes. With `mask` the
+ * cells get no digits: draw a dot for each `filled` one.
  *
- * Server rendering and hydration: the Input's `value` attribute carries the value, so the server
- * renders it; a hydrating Input keeps it, and digits typed before its block hydrates are taken as
- * one edit once it has rendered, not again when Angular replays the typing; a composition open
- * across hydration is checked when it ends; leaving the Input before then touches after it.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the Input. It reports no errors, so check the code with `required()` and
+ * `pattern(/^[0-9]{6}$/)`. Inside an `ogField` the Input is the Field's control.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` and `readonly` inputs from the schema and listens to `touch`, which the root emits
- * when focus leaves the Input. `focusBoundControl()` calls `focus()`. A consumer directive that
- * composes it through `hostDirectives` and is itself the `FormValueControl`, with its own `value`
- * model supplying these Options, is the control `[formField]` binds; `[formField]` on a root with
- * replacement Options and no such model is unsupported. Its Input is the control of its nearest
- * `ogField`.
+ * It writes no attributes. The server renders the value, and digits typed before hydration are kept
+ * if they fit the field.
  *
  * @example
  * ```html
