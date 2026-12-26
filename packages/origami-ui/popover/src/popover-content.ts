@@ -117,11 +117,11 @@ export class OrigamiPopoverContentState {
  * `state.open()` is true, scope a custom `display` to `:popover-open`, and use `gap` instead of
  * margins. It adds no focus trap or automatic focus; Tab follows the DOM order.
  *
- * It may flip and slide to fit the viewport, but fitting isn't guaranteed. The Anchor's writing
- * mode must be `horizontal-tb`, `vertical-rl` or `vertical-lr`. If its current position can't be
- * computed, Content is hidden, `open` keeps its value and the error goes to Angular's
- * `ErrorHandler`; it isn't tried again until something changes, such as closing and reopening the
- * Popover.
+ * It needs the browser's native Popover API, `ResizeObserver` and `IntersectionObserver`. It may
+ * flip and slide to fit the viewport, but fitting isn't guaranteed. The Anchor's writing mode must
+ * be `horizontal-tb`, `vertical-rl` or `vertical-lr`. If its current position can't be computed,
+ * Content is hidden, `open` keeps its value and the error goes to Angular's `ErrorHandler`; it
+ * isn't tried again until something changes, such as closing and reopening the Popover.
  *
  * In server HTML it is hidden until it hydrates. A listener that destroys the Popover, replaces its
  * Options or parts, writes its state or moves focus while it is still opening or closing isn't

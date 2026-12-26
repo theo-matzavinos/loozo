@@ -538,9 +538,9 @@ export class OrigamiPopoverState {
  * while a parent Popover is closed, Content is hidden and `open` keeps its value.
  *
  * Escape closes the topmost open Popover or Tooltip, skipping one that is already closing; a press
- * outside closes the Popovers it is outside of. Both take the Popovers nested in it along, or close
- * nothing when it or one of those that is requested open has `dismissible` set to false. Setting
- * `open` to false always closes: it hides the nested ones, which keep their own `open`.
+ * outside closes the Popovers it is outside of. Each of these closes together with the Popovers
+ * nested in it, and only if all of them that are requested open have `dismissible` set to true.
+ * Setting `open` to false always closes: it hides the nested ones, which keep their own `open`.
  *
  * Escape returns focus to the Trigger, an outside press leaves it where the user put it, and
  * setting `open` to false returns it only if it was inside, hasn't moved elsewhere and the Popover
