@@ -17,32 +17,26 @@ import { OrigamiDateFieldState } from "./date-field-state";
 import { dateValue } from "./date-value";
 
 /**
- * Date field root: a civil date `YYYY-MM-DD`, typed as locale-ordered segments. The consumer
- * renders the markup from `state.segments()`: an `ogDateFieldInput` group holding an
- * `ogDateFieldSegment` per unit and the literals between them as plain `aria-hidden` text, in
- * the locale's order (`Intl.DateTimeFormat#formatToParts`, Gregorian). Origami computes the
- * order, the unit names, keys, focus and ARIA; it generates no markup.
+ * A date typed into one segment per unit, in the locale's order: `10/27/2026` in `en-US`,
+ * `27/10/2026` in `el`. The value is a `YYYY-MM-DD` string or null, never a `Date`, so no time zone
+ * can move it. For a time use `ogTimeField`, for both `ogDateTimeField`, and to add a popup
+ * Calendar `ogDatePicker`.
  *
- * The value is a `YYYY-MM-DD` string or null, never a `Date`, so no time zone can shift it. A
- * half-typed draft is kept per root: a complete, real date commits at once; emptying every unit
- * commits null; anything else keeps the last value and reports a parse error, `dateIncomplete`
- * (`10/––/2026`) or `dateInvalid` (`02/31/2026`), shown as typed, never clamped. Writing the
- * value, a Signal Forms `reset()` included, replaces the draft; `reset()` also does so to the
- * value already committed. `clear()` discards the draft and commits null, also over a null value.
- * There are no bounds on the field: put them in the form schema.
+ * You render the markup from `state.segments()`: an `ogDateFieldInput` holding an
+ * `ogDateFieldSegment` per unit, with the literals between them as plain `aria-hidden` text.
+ * Origami computes the order, unit names, keys, focus and ARIA.
  *
- * Server rendering and hydration: the root writes its resolved layout to its host as
- * `data-layout` (order, literals, unit names, digits). A hydrating root reads it from its server
- * element and keeps it until `locale` changes, so a browser whose `Intl` formats differently
- * still hydrates the server's markup; a root the browser creates lays out from its own `Intl`.
+ * A complete date that exists is written at once, and emptying every segment writes null. Anything
+ * else keeps the last value and reports a parse error, `dateIncomplete` or `dateInvalid`. To empty
+ * the field call `clear()`: writing null over a null value leaves a half-typed date in place. It
+ * has no minimum or maximum: put them in the form schema.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` and `readonly` inputs, listens to `touch`, which it emits when focus leaves its
- * `ogDateFieldInput`, not when it moves between segments, and receives the draft's parse errors.
- * `focusBoundControl()` calls `focus()`, which focuses the first segment. A consumer directive
- * that composes it through `hostDirectives` and is itself the `FormValueControl`, with its own
- * `value` model supplying these Options, is the control `[formField]` binds; the parse errors
- * still reach the form. Its `ogDateFieldInput` is the control of its nearest `ogField`.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which receives the parse
+ * errors and emits `touch` when focus leaves the Input. Inside an `ogField` the Input is the
+ * Field's control.
+ *
+ * It writes `data-layout` on its element, so a hydrated field keeps the server's order and names
+ * even where the browser's `Intl` differs, until `locale` changes.
  *
  * @example
  * ```html

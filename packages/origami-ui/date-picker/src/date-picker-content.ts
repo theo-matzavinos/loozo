@@ -45,30 +45,29 @@ export abstract class OrigamiDatePickerContentOptions {
 }
 
 /**
- * The picker's popup: `role="dialog"`, non-modal (no `aria-modal`, no focus trap), composing
- * Popover Content, so it is persistent, authored in place, presented in the native top layer and
- * `inert` while it isn't shown. `tabindex="-1"` keeps a press on its padding inside the picker.
- * Author the Calendar root of the picker's mode inside it: `ogCalendar` under `ogDatePicker` and
- * `ogDateTimePicker`, `ogCalendarMultiple` under `ogDatePickerMultiple`, `ogCalendarRange` under `ogDatePickerRange`
- * and `ogMonthCalendar` under `ogMonthPicker`. The picker binds its value, disabled and readonly,
- * resets and focuses it on open, closes on its completed choices (a day, a range's end, a month;
- * never a Multiple's toggle), and its Grid doesn't join a Field. A Calendar of another mode is
- * reported through `ErrorHandler` and stays an unbound inline Calendar. Everything else inside
- * Content, such as your own buttons, is yours.
+ * The popup of a date picker, holding the Calendar. It must be inside a picker root; without one,
+ * or as its second mounted Content, it throws. It composes `ogPopoverContent`, so it is positioned
+ * against the Trigger, shown in the browser's top layer and `inert` until it is shown and again
+ * once it starts to close.
  *
- * Its name, unless it has its own static `aria-labelledby` or `aria-label` from the template:
- * `aria-labelledby` names the registered Trigger's Field Labels, or outside a Field and in the
- * field shape (a Trigger inside an `ogDateFieldInput` joins no Field) the Trigger's static
- * `aria-labelledby`; without either, the Trigger's static `aria-label` is its `aria-label`, so
- * a field shape's "Choose date" names the dialog; without that, `aria-labelledby` names the
- * Trigger, so its text names the dialog.
- * Only template attributes are read: a bound `aria-label` on the Trigger isn't copied, so name
- * Content yourself then.
+ * Put the Calendar root of the picker inside it: `ogCalendar` for `ogDatePicker` and
+ * `ogDateTimePicker`, `ogCalendarMultiple` for `ogDatePickerMultiple`, `ogCalendarRange` for
+ * `ogDatePickerRange` and `ogMonthCalendar` for `ogMonthPicker`. A Calendar of another kind is
+ * reported through Angular's `ErrorHandler` and isn't connected to the picker, and a second one of
+ * the right kind throws. Anything else inside, such as a Done button, is yours.
  *
- * Like Popover Content, it exposes `--og-anchor-width`, `--og-available-height` and `data-side`,
- * retains its children through Presence's exit and exposes that retention as `state.open()`.
- * Scope a custom `display` to `:popover-open` and use `gap`, not margins. Requires a nearest
- * picker root, any of the five; a second mounted Content fails.
+ * It is a non-modal `role="dialog"` with `tabindex="-1"`. Without a static `aria-label` or
+ * `aria-labelledby` of its own, it is named by the Field's Labels when the Trigger is the Field's
+ * control, or by the Trigger's static `aria-labelledby` when it isn't. Without those, the Trigger's
+ * static `aria-label` names it, else the Trigger itself. A bound name on the Trigger isn't copied,
+ * so then name Content yourself.
+ *
+ * `state.open()` stays true until its exit has ended: use it, rather than the root's, to render the
+ * Calendar only while it is needed.
+ *
+ * It also sets `id`, `popover`, `data-side`, `--og-anchor-width`, `--og-available-height` and the
+ * attributes of `ogPresence`. Set your own `display` under `:popover-open` only, and use `gap`
+ * instead of margins.
  */
 @Directive({
   selector: "[ogDatePickerContent]",

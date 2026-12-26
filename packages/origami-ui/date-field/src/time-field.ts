@@ -10,29 +10,25 @@ import { OrigamiTimeFieldOptions } from "./time-field-options";
 import { timeValue } from "./time-value";
 
 /**
- * Time field root: a wall-clock time, `HH:mm` or `HH:mm:ss`, typed as locale-ordered segments.
- * It shares the date field's parts and State: the consumer renders the markup from
- * `state.segments()`, an `ogDateFieldInput` group holding an `ogDateFieldSegment` per unit and the
- * literals between them as plain `aria-hidden` text, in the locale's order
- * (`Intl.DateTimeFormat#formatToParts`). Origami computes the order, the unit and day period
- * names, keys, focus and ARIA; it generates no markup.
+ * A time of day typed into one segment per unit, in the locale's order. The value is a 24-hour
+ * `HH:mm` string, `HH:mm:ss` with `precision="second"`, or null, with no date and no time zone.
  *
- * The value is a string or null, never a `Date`: the time on the wall, with no date and no time
- * zone. `precision` `"minute"` (the default) lays out hour and minute and writes `HH:mm`;
- * `"second"` adds the second and writes `HH:mm:ss`. A value of the other precision shows, and
- * the next edit writes the root's. `hourCycle` 12 shows the hour 1 to 12 and a day period
- * segment, AM or PM in the locale's words, with midnight 12 AM and noon 12 PM; 24 shows 0 to 23
- * without one; null, the default, follows the locale. The layout follows both. A half-typed
- * draft is kept per root: a complete time commits at once; emptying every unit commits null;
- * anything else keeps the last value and reports the parse error `timeIncomplete`. Writing the
- * value, a Signal Forms `reset()` included, replaces the draft; `reset()` also does so to the
- * value already committed. `clear()` discards the draft and commits null, also over a null value.
+ * You render the markup from `state.segments()` with the date field's parts: an `ogDateFieldInput`
+ * holding an `ogDateFieldSegment` per unit, with the literals between them as plain `aria-hidden`
+ * text. A 12-hour field also has a day period segment, AM or PM in the locale's words. `hourCycle`
+ * chooses 12 or 24 hours; null follows the locale.
  *
- * Server rendering and hydration, Signal Forms, Field membership and composing it through
- * `hostDirectives` work as for `ogDateField`: the root writes its resolved layout, the hour cycle
- * and the day period names included, to its host as `data-layout`, and a hydrating root keeps the
- * server's until `locale`, `precision` or `hourCycle` changes, so a browser whose `Intl` puts a
- * different space before "PM" still hydrates the server's markup.
+ * A complete time is written at once, and emptying every segment writes null. Anything else keeps
+ * the last value and reports the parse error `timeIncomplete`. To empty the field call `clear()`:
+ * writing null over a null value leaves a half-typed time in place. A value of the other precision
+ * is shown, and the next edit that completes a time writes this field's.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which receives the parse
+ * errors and emits `touch` when focus leaves the Input. Inside an `ogField` the Input is the
+ * Field's control.
+ *
+ * It writes `data-layout` on its element, so a hydrated field keeps the server's layout until
+ * `locale`, `precision` or the hour cycle changes.
  *
  * @example
  * ```html

@@ -226,41 +226,28 @@ function neverDisabled(): boolean {
 }
 
 /**
- * Calendar root for one day: an inline month grid, the APG date-picker grid without a dialog,
- * with months and years views for choosing the month and year first. The consumer renders the
- * markup from `state`: an `ogCalendarGrid` table whose `ogCalendarCell` cells come from
- * `state.weeks()`, `state.months()` or `state.years()` by `state.view()`, an `ogCalendarHeading`
- * with `state.heading()`, and `ogCalendarPrevious`/`ogCalendarNext` buttons. Origami computes the
- * dates, labels, keys, focus and ARIA; it generates no markup.
+ * A month grid for choosing one day, shown in the page rather than in a popup. The value is a
+ * `YYYY-MM-DD` string or null, never a `Date`, so no time zone can move it. For several days use
+ * `ogCalendarMultiple`, for a range `ogCalendarRange`, for a month `ogMonthCalendar`, and for a
+ * popup `ogDatePicker`.
  *
- * The value is a `YYYY-MM-DD` string or null, never a `Date`, so no time zone can shift it.
- * Clicking a day, Enter or Space chooses it; arrows, Home/End and PageUp/PageDown (with Shift,
- * a year) move focus in date arithmetic, crossing months as they go (APG keys; Left and Right
- * swap in right-to-left text). The grid has one tab stop: the focused day, else the chosen day
- * in the displayed month, else today, else the month's first enabled day. Disabled days take
- * focus but can't be chosen; `minDate` and `maxDate` stop moves.
+ * You render the markup from `state`: an `ogCalendarGrid` table of `ogCalendarCell`s from
+ * `state.weeks()`, an `ogCalendarHeading` and the `ogCalendarPrevious` and `ogCalendarNext`
+ * buttons. To let people choose the month and year first, also render `state.months()` and
+ * `state.years()` by `state.view()`. Origami computes the dates, labels, keys, focus and ARIA.
  *
- * Views: in the months view, choosing a month shows its days, and in the years view choosing a
- * year shows its months; focus follows to the new view's tab stop, and Escape returns to the
- * days view. There the arrows move a month or year, Up and Down by `columns`, Home and End go to
- * the row's ends and PageUp/PageDown move a year or twelve. A month or year is disabled only
- * when it lies wholly outside `minDate`/`maxDate`; `dateDisabled` disables days alone. Previous
- * and Next step a month, a year or twelve years, by view.
+ * A click, Enter or Space chooses a day. The grid is one tab stop, and the arrows, Home, End,
+ * PageUp and PageDown move between its days, crossing into other months. Disabled days take focus
+ * but can't be chosen.
  *
- * Server rendering and hydration: the root writes its seed to its host, `data-today` (the
- * default today) and `data-week-start` (the locale's week start). A hydrating root reads them
- * from its server element and keeps them, so the server's month, today and rows survive
- * hydration whatever the browser's time zone or `Intl` week data; a root the browser creates
- * computes both itself. There is no midnight refresh.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves it. Inside an `ogField` the Grid is the Field's control, unless a date picker binds
+ * this Calendar.
  *
- * Selected description: the root creates a `<span hidden>` with a generated `id` as its
- * element's next sibling, on the server too, holding `selectedDescription`; while that isn't
- * empty, the chosen day's `aria-describedby` names it.
- *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` and `readonly` inputs and listens to `touch`, which it emits when focus leaves the
- * root; `focusBoundControl()` calls `focus()`, which focuses the tab-stop cell. Its Grid is the
- * control of its nearest `ogField`.
+ * It writes `data-today` and `data-week-start` on its element, so a hydrated Calendar keeps the
+ * server's default today and week start. Today isn't refreshed at midnight. It also creates a
+ * hidden `<span>` holding `selectedDescription` as its element's next sibling, so its parent must
+ * allow one.
  *
  * @example
  * ```html

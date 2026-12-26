@@ -83,30 +83,25 @@ export class OrigamiDatePickerRangeState {
 }
 
 /**
- * Date picker root for one range of days: a Trigger button opens Content, a non-modal popup in
- * which you author an `ogCalendarRange` with its own header, grid and configuration. The picker
- * binds that Calendar's value, disabled and readonly; the Calendar's own `value` binding is
- * ignored inside Content. It composes `ogPopover` (native top layer, Escape and outside
- * dismissal, nesting in a Dialog or Popover). The Trigger is the Field's control.
+ * A range of days chosen from a Calendar in a popup. The value is `{ start, end }` or null. Put an
+ * `ogDatePickerTrigger`, whose text you render from `state.value()`, and an `ogDatePickerContent`
+ * inside it, and in Content an `ogCalendarRange` with your own header and grid. The picker supplies
+ * that Calendar's `value`, `disabled` and `readonly`, so don't bind them there.
  *
- * Each open resets the Calendar as a fresh mount would (its `month` follows the range's start,
- * its view is the days, no pending first day, no day remembered as focused), then moves focus to
- * the grid's tab stop once Content is shown. The first choice sets the Calendar's pending first
- * day and keeps the picker open; the second writes `{ start, end }` in chronological order,
- * closes the picker and returns focus to the Trigger. Escape drops a pending first day first, then
- * returns from a coarser view, then closes the picker. Closing with a pending first day, by Escape,
- * an outside press or leaving, keeps the committed range; the next open drops that day. Focus
- * leaving the root closes the picker without moving focus and emits `touch`; focus falling to
- * nothing (another window) only emits `touch`. Readonly opens and browses but never chooses;
- * disabled natively disables the Trigger and closes an open picker.
+ * Opening shows the month of the range's start, or today's, and moves focus into the grid. The
+ * first choice sets a pending first day and keeps the picker open. The second writes the range,
+ * closes the picker and returns focus to the Trigger.
  *
- * It is an Angular Signal Forms value control for an `OrigamiDateRange | null` field:
- * `[formField]` binds its `value` model, writes its `disabled` and `readonly` inputs, listens to
- * `touch`, and `focusBoundControl()` calls `focus()`, which focuses the Trigger. Origami formats
- * nothing: render the Trigger's text from `state.value()`.
+ * In the Calendar, Escape drops a pending first day or, without one, returns from the months or
+ * years view to the days. Otherwise it asks the topmost layer, usually the picker, to close. Focus
+ * moving outside the picker closes it too. Closing with only a first day keeps the range it had.
+ * While it is readonly it opens but no day can be chosen.
  *
- * Server rendering: the picker renders closed. Gate the Calendar on Content's retention, as
- * under `ogDatePicker`, to skip its work.
+ * It is an Angular Signal Forms control for an `OrigamiDateRange | null` field: put `[formField]`
+ * on the root, which emits `touch` when focus leaves the picker. Inside an `ogField` the Trigger is
+ * the Field's control.
+ *
+ * It writes no attributes.
  *
  * @example
  * ```html

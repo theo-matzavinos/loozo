@@ -185,31 +185,25 @@ function neverDisabled(): boolean {
 }
 
 /**
- * Calendar root for one month: an inline grid of the displayed year's months, with a years view
- * for choosing the year first. Its value is a `YYYY-MM` string or null. It renders with the same
- * parts as `ogCalendar`, without the days: an `ogCalendarGrid` table whose `ogCalendarCell` cells
- * come from `state.months()` or `state.years()` by `state.view()`, an `ogCalendarHeading` with
- * `state.heading()`, and `ogCalendarPrevious`/`ogCalendarNext` buttons.
+ * A grid of a year's months for choosing one month, with a years view for choosing the year first.
+ * The value is a `YYYY-MM` string or null.
  *
- * Clicking a month, Enter or Space chooses it; choosing a year shows its months, and focus
- * follows. The arrows move a month or year, Up and Down by `columns`, Home and End go to the row's
- * ends and PageUp/PageDown move a year or twelve, crossing into the next year or page; Escape in
- * the years view returns to the months view. The grid has one tab stop: the focused cell, else
- * the displayed month or year. Disabled months and years take focus but can't be chosen:
- * `minMonth` and `maxMonth` disable the months outside them and the years wholly outside them,
- * and stop moves; `monthDisabled` disables months alone. Previous and Next step a year or twelve.
+ * It takes the parts of `ogCalendar`: an `ogCalendarGrid` table of `ogCalendarCell`s from
+ * `state.months()`, or from `state.years()` when `state.view()` is `"years"`, an
+ * `ogCalendarHeading` and the `ogCalendarPrevious` and `ogCalendarNext` buttons.
  *
- * Server rendering and hydration: the root writes its seed's today to its host, `data-today`,
- * and a hydrating root keeps the server's, as `ogCalendar` does.
+ * A click, Enter or Space chooses a month, and in the years view shows that year's months. Escape
+ * in the years view returns to the months. The grid is one tab stop, and the arrows, Home, End,
+ * PageUp and PageDown move between its cells, crossing into other years. Disabled months and years
+ * take focus but can't be chosen.
  *
- * As under `ogCalendar`, the root creates a hidden selected-description node as its element's
- * next sibling; while `selectedDescription` isn't empty, the chosen month's `aria-describedby`
- * names it in the months view.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves it. Inside an `ogField` the Grid is the Field's control, unless a date picker binds
+ * this Calendar.
  *
- * It is an Angular Signal Forms value control for a `string | null` field: `[formField]` binds its
- * `value` model, writes its `disabled` and `readonly` inputs and listens to `touch`, which it emits
- * when focus leaves the root; `focusBoundControl()` calls `focus()`. Its Grid is the control of
- * its nearest `ogField`.
+ * It writes `data-today` on its element, so a hydrated Calendar keeps the server's default today.
+ * It also creates a hidden `<span>` holding `selectedDescription` as its element's next sibling, so
+ * its parent must allow one.
  *
  * @example
  * ```html
