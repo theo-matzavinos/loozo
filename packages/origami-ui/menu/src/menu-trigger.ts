@@ -62,32 +62,25 @@ export abstract class OrigamiMenuTriggerOptions {
 }
 
 /**
- * The button that opens an `ogMenu`: a native `type="button"` with `aria-haspopup="menu"`. It
- * composes the Popover Trigger and Anchor, so the menu is positioned against it, `aria-expanded`
- * reports whether the menu participates and `aria-controls` names mounted Content.
+ * The button that opens an `ogMenu`. It must be a `<button>` that belongs to an `ogMenu`; without
+ * one, or as the Menu's second mounted opener, it throws. The menu is positioned against it and
+ * named by it, so give an icon button an `aria-label`.
  *
- * Enter, Space and ArrowDown open the menu and focus its first item; ArrowUp opens it on the last.
- * The Trigger handles those keys itself and prevents their default, so the button's own click
- * never toggles the menu a second time. Keys with Alt, Ctrl or Meta, keys already
- * `defaultPrevented` and keys during IME composition are ignored. A click toggles the menu, and
- * a menu it opens focuses its first item once it is shown; the click also focuses the Trigger
- * when the engine doesn't (macOS Safari). While an opening hasn't reached its item yet, Enter and
- * Space do nothing, so the menu keeps opening. While the menu is open, ArrowDown and ArrowUp focus
- * its first or last item again, and Enter or Space close it through the click, except on an
- * `ogMenubarTrigger`, where they focus its first item again, as ArrowDown does. Escape on the
- * Trigger before the menu is shown, as right after an opening key, closes it and is consumed
- * there.
+ * It sets `type="button"`, `id`, `aria-haspopup="menu"`, `aria-expanded`, which is true while the
+ * menu is in the browser's top layer and not closing, and `aria-controls` while Content is mounted.
+ * While it or the Menu is disabled it also sets `aria-disabled="true"`, `data-disabled` and, unless
+ * `focusableWhenDisabled`, native `disabled`. Becoming disabled closes an open menu.
  *
- * The Trigger is disabled while the Menu or its own Options are: its composed `ogButton` sets
- * `aria-disabled="true"`, `data-disabled` and native `disabled` unless `focusableWhenDisabled`,
- * and opening is ignored. Becoming disabled closes an open menu. Requires a nearest Menu root; a
- * second mounted Trigger fails. The
- * consumer supplies the accessible name, such as `aria-label` on an icon button; the Trigger's
- * name is also the menu's.
+ * A click, Enter, Space and ArrowDown open the menu on its first item, ArrowUp on its last. While
+ * the menu is open, a click, Enter and Space close it, unless a non-dismissible Popover inside it
+ * is requested open, and the arrows focus its first or last item again. Enter and Space do nothing
+ * until an opening menu has focused its item. Your `(click)` listeners don't run for the keys that
+ * open it. Keys with Alt, Ctrl or Meta, keys already `defaultPrevented` and keys during IME
+ * composition are ignored.
  *
- * Inside an `ogToolbar`, use `ogToolbarMenuTrigger` from `@loozo/origami-ui/toolbar`, a Menu
- * Trigger that is one Toolbar control, and inside an `ogMenubar` `ogMenubarTrigger` from
- * `@loozo/origami-ui/menubar`, instead; don't apply another button primitive to the same button.
+ * In a toolbar use `ogToolbarMenuTrigger` from `@loozo/origami-ui/toolbar`, and in a menubar
+ * `ogMenubarTrigger` from `@loozo/origami-ui/menubar`. Don't put another button primitive on the
+ * same button.
  */
 @Directive({
   selector: "button[ogMenuTrigger]",

@@ -212,36 +212,28 @@ export class OrigamiHoverCardState {
 }
 
 /**
- * Hover card owner: a preview card for a link, one mounted Trigger and one mounted Content
- * authored right after it. It composes `ogPopover`, so Content is a Popover's: native top layer
- * next to the Trigger, Escape and outside dismissal, nesting both ways with Popover, Menu and
- * Tooltip, and inside a Dialog. Parts belong to the nearest root.
+ * A preview card for a link. It needs one mounted `ogHoverCardTrigger` and one mounted
+ * `ogHoverCardContent` inside it, with Content authored right after the Trigger so that Tab reaches
+ * it next, except from a link that is also a Menu item, where Tab closes the menu. It composes
+ * `ogPopover`, so Content is shown and positioned like a Popover's.
  *
- * Hover with a mouse or pen, or keyboard focus (`:focus-visible`) on the Trigger, opens it after
- * `openDelay`, if that source is still there then. Touch, pointer-initiated focus, a disabled root
- * and a Trigger matching `:disabled` never open it; a `pointerdown` or `click` on the Trigger,
- * including Enter on a link, cancels a pending open and leaves an open card open. Opening is
- * edge-triggered: after any close, a new hover or keyboard focus has to start. Focus stays on the
- * Trigger when it opens; Tab moves into the card in authored order.
+ * Hover with a mouse or pen, or keyboard focus (`:focus-visible`) on the Trigger, opens it if it
+ * still lasts after `openDelay`. Touch, focus from a press, a disabled root and a Trigger matching
+ * `:disabled` don't. Pressing the link cancels a pending open and leaves an open card open. After
+ * any close, hover or focus has to start anew to open it again.
  *
- * An open the card made itself stays open while the pointer is over the Trigger or Content (top
- * layer descendants of Content included), crosses the corridor between them, or presses inside
- * Content, and while the Trigger has keyboard focus or focus is inside Content; it closes
- * `closeDelay` after the last of them ends. It also closes when its Trigger or Content is removed
- * or Content stops being shown for another reason, such as an enclosing Popover closing. An
- * application-opened card stays open until the application, Escape or an outside press closes
- * it. Escape restores focus to the Trigger only when focus was inside the card, without reopening
- * it. Cards don't join Tooltip's delay group, and each card is independent.
+ * A card that hover or focus opened stays open while the pointer is over the link or the card or
+ * crossing between them, during a press that started in the card, and while the link has keyboard
+ * focus or focus is in the card. It closes `closeDelay` after the last of these ends. A card your
+ * code opened stays open until your code, a press outside, or Escape closes it. Escape goes to the
+ * topmost layer first. When it closes the card, focus that was inside it returns to the link.
  *
- * The Trigger binds no attribute: give Content its role and name, such as `role="dialog"` with
- * `aria-labelledby` naming the link's own `id`, and keep the card's information and actions
- * available at the link's destination or elsewhere on the page.
+ * It writes no attributes, and neither does the Trigger: give Content its role and name. Screen
+ * readers aren't told about the card and touch doesn't open it, so keep its information and actions
+ * available elsewhere too.
  *
- * SSR emits Content closed with its children and `inert`, without timers, geometry or listeners;
- * an initially-open card activates after its own hydration without an entrance replay. Hover
- * before hydration isn't replayed; a replayed `focus` starts the keyboard source only if the
- * Trigger is still focused and `:focus-visible`, and not while a Trigger `mousedown`'s latch is set
- * (until the next Trigger focus, `click` or `blur`, or a reset scheduled for a later task).
+ * In server HTML the card is hidden; one that starts open is shown after hydration, without its
+ * entrance. A hover before hydration isn't replayed.
  *
  * @example
  * ```html

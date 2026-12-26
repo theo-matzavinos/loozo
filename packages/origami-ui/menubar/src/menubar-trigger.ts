@@ -8,27 +8,24 @@ import { injectUniqueId } from "@loozo/origami-ui/utils";
 import { ɵOrigamiMenubarControl } from "./menubar-control";
 
 /**
- * A Menu Trigger that is one top-level item of the nearest Menubar: static `role="menuitem"`,
- * with the inputs, Options and behavior of `OrigamiMenuTrigger` (`aria-haspopup="menu"`, `id`,
- * `aria-expanded`, `aria-controls`, `type="button"` and the disabled attributes) and the bar's
- * roving `tabindex`. It shares the bar's one tab stop and arrow sequence in DOM order, and, while
- * enabled, keeps the tab stop while focus is in its own menu, its submenus included.
+ * The button of one menu in a Menubar. It must be a `<button>` in an `ogMenu` inside the
+ * `ogMenubar`, and takes the place of `ogMenuTrigger`: it has the same inputs, Options and `state`,
+ * and a second one in the same Menu throws.
  *
- * The bar's keys win on its axis: ArrowLeft, ArrowRight, Home and End move between the triggers
- * and, while a menu of the bar is open, switch to the destination trigger's menu without an item
- * request; ArrowDown and ArrowUp open the menu on its first or last item. Enter and Space open it
- * on its first item, and on an open menu, as after a hover switch, focus its first item again
- * instead of closing it. A click toggles the menu: an opening focuses the trigger and then its first
- * item once shown, and a click on the trigger of the open menu closes it unless a Popover inside it
- * vetoes dismissal. Tab and Shift+Tab attempt to close every menu of the bar and move on natively.
- * The mouse moving over the trigger while another menu of the bar is open switches to its menu.
+ * It sets `role="menuitem"`, the bar's one `tabindex="0"` or `-1`, and what `ogMenuTrigger` sets:
+ * `type="button"`, `id`, `aria-haspopup="menu"`, `aria-expanded`, `aria-controls` and the disabled
+ * attributes.
  *
- * Its disabled state is the Trigger's own: the Menu's or its own `disabled`. A disabled trigger
- * is natively disabled and skipped by the arrows; APG keeps disabled menubar items focusable, so
- * set `focusableWhenDisabled` for that. Replaced `OrigamiMenuTriggerOptions` on a directive that
- * composes it supply `id`, `disabled` and `focusableWhenDisabled`, read when a key or the pointer
- * reaches the bar. Requires a nearest Menubar and a nearest Menu, which is positioned against it;
- * one Menu has one trigger. Don't also apply `ogMenuTrigger` or another button primitive.
+ * ArrowLeft, ArrowRight, Home and End move between the bar's triggers and, while a menu is open,
+ * switch to the destination's menu. ArrowDown, Enter and Space open the menu on its first item and
+ * ArrowUp on its last, or focus that item when the menu is already open: unlike on `ogMenuTrigger`,
+ * Enter and Space never close it. A click opens the menu, or closes it unless a non-dismissible
+ * Popover inside it is requested open. While another menu of the bar is open, moving the mouse over
+ * an enabled trigger switches to its menu.
+ *
+ * It is disabled while its own or its Menu's `disabled` is true, and the arrows then skip it. With
+ * `focusableWhenDisabled`, as in the APG menubar pattern, they reach it, which closes an open menu
+ * and opens nothing. Don't put `ogMenuTrigger` or another button primitive on the same button.
  *
  * @example
  * ```html

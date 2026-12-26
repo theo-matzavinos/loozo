@@ -90,6 +90,7 @@ Keys with Alt, Ctrl or Meta, keys already `defaultPrevented` and keys during IME
 | Trigger, closed  | Enter, Space, ArrowDown  | open and focus the first item                                                                                                   |
 | Trigger, closed  | ArrowUp                  | open and focus the last item                                                                                                    |
 | Trigger, opening | Enter, Space             | nothing: the menu keeps opening on the item it was opened for                                                                   |
+| Trigger, opening | Escape                   | while the menu is still hidden, close it; an enclosing Dialog or Popover doesn't get the key                                    |
 | Trigger, open    | ArrowDown / ArrowUp      | focus the first / last item                                                                                                     |
 | Trigger, open    | Enter, Space             | close                                                                                                                           |
 | item             | ArrowDown / ArrowUp      | the next / previous item; it wraps                                                                                              |
@@ -103,6 +104,8 @@ Keys with Alt, Ctrl or Meta, keys already `defaultPrevented` and keys during IME
 | sub-trigger      | ArrowRight, Enter, Space | open its submenu and focus its first item (ArrowLeft instead of ArrowRight right to left)                                       |
 | submenu item     | ArrowLeft, Escape        | close the submenu and focus its sub-trigger (ArrowRight instead of ArrowLeft right to left)                                     |
 | submenu item     | Tab, Shift+Tab           | close every menu; focus moves on from the root's Trigger                                                                        |
+
+The Trigger and a sub-trigger handle the keys that open their menu themselves, so your `(click)` on them doesn't run for those keys.
 
 Disabled items are reached by the arrows and typeahead, as the APG asks, but don't activate. Characters typed within 500 ms of each other form one search, matched against the start of an item's `label`, else its text with whitespace collapsed, ignoring case. Separators and group labels aren't items: the keys skip them.
 
@@ -275,6 +278,8 @@ See [How the primitives fit together](../README.md#how-the-primitives-fit-togeth
 | Group, radio group        | `role="group"`, `aria-labelledby` (its labels, once they're mounted)                                                                                                                                                                                                                            |
 | Group label               | `id`                                                                                                                                                                                                                                                                                            |
 | Separator                 | `role="separator"`                                                                                                                                                                                                                                                                              |
+
+The Trigger's `aria-expanded` is true while the menu is in the browser's top layer and not closing. A menu that is only requested open doesn't count.
 
 ## Accessibility
 
