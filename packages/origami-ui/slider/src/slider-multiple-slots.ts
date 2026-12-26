@@ -245,15 +245,11 @@ export class SliderMultipleSlots implements SliderSlots {
 
   /**
    * The first Thumb with a value, in DOM order, that takes focus. A Thumb that is, or contains,
-   * the focused element ends the search without being focused again; so does any focus change
-   * during an attempt, such as the Thumb taking focus or a focus listener moving it elsewhere.
+   * the focused element ends the search without being focused again; so does an attempt that moves
+   * focus.
    */
   focus(options: FocusOptions | undefined): void {
     for (const { element } of this.#host.paired()) {
-      if (this.#host.destroyed()) {
-        return;
-      }
-
       const document = element.ownerDocument;
       const before = document.activeElement;
       const holdsFocus = before !== null && element.contains(before);
@@ -263,22 +259,9 @@ export class SliderMultipleSlots implements SliderSlots {
         return;
       }
 
-      let focusMoved = false;
-      const moved = (): void => {
-        focusMoved = true;
-      };
+      element.focus(options);
 
-      document.addEventListener("focusin", moved, true);
-
-      try {
-        element.focus(options);
-      } finally {
-        document.removeEventListener("focusin", moved, true);
-      }
-
-      const activeChanged = document.activeElement !== before;
-
-      if (focusMoved || activeChanged) {
+      if (document.activeElement !== before) {
         return;
       }
     }

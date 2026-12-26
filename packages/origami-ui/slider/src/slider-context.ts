@@ -242,7 +242,6 @@ export class SliderContext {
   readonly #slots: SliderSlots = this.#model.slots({
     paired: this.#paired,
     now: (index) => this.now(index),
-    destroyed: () => this.#destroyed,
   });
   /**
    * Whether a user write would apply: enabled, not form-readonly (the composing widget's, or the
@@ -410,8 +409,7 @@ export class SliderContext {
 
   /**
    * Focuses the Thumb: a single value's registered one; with several, the first Thumb in DOM
-   * order that has a value and takes focus, ending once focus moved anywhere. Nothing while
-   * disabled or destroyed.
+   * order that has a value and takes focus. Nothing while disabled or destroyed.
    */
   focus(options?: FocusOptions): void {
     if (this.#destroyed || this.disabled()) {

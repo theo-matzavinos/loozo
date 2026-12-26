@@ -65,13 +65,6 @@ export type AutocompleteOpeningTarget = "first" | "last";
  *
  * The request is private: the composed Popover reads and writes it as its `open`, and the root's
  * State exposes it read-only, so the consumer mounts a list by it. Nothing outside writes it.
- *
- * Two counters stop a step that a consumer callback superseded. The opening number advances on
- * every edit, choice, key, close, blur and submission: an edit opens only while its number is
- * still the latest. The choice number advances on choices only: a choice closes and emits only
- * while its number is still the latest. So a `valueChange` listener that moves focus away ends an
- * edit's opening but not a choice's `chosen`, and a newer choice supersedes an older one. An edit
- * whose input a listener destroyed doesn't open either.
  */
 @Service({ autoProvided: false })
 export class AutocompleteContext {
@@ -83,8 +76,6 @@ export class AutocompleteContext {
   readonly #list = signal<AutocompleteListRegistration | null>(null);
   readonly #input = signal<AutocompleteInputRegistration | null>(null);
   #destroyed = false;
-  #opening = 0;
-  #choice = 0;
   /**
    * `user` once a key or the pointer activated a row: that row stays while it is registered and
    * enabled. `automatic` otherwise: under `autoHighlight` the first enabled row, else nothing.
@@ -231,48 +222,27 @@ export class AutocompleteContext {
     this.#input()?.element.focus(options);
   }
 
-  /**
-   * Text typed before the input hydrated: written as the text without opening. The caller checks
-   * its own view after this returns, as the write runs `valueChange`.
-   */
+  /** Text typed before the input hydrated: written as the text without opening. */
   adopt(text: string): void {
     if (this.#destroyed) {
       return;
     }
 
-    this.#opening++;
     this.#target = null;
     this.#write(text);
   }
 
   /**
-   * An edit: writes the text, then, unless a `valueChange` listener superseded it, clears the
-   * highlight and requests a list for non-empty text, or none for `""`.
+   * An edit: writes the text, clears the highlight and requests a list for non-empty text, or none
+   * for `""`.
    */
   edited(text: string): void {
     if (this.#destroyed) {
       return;
     }
 
-    const opening = ++this.#opening;
-    const requested = this.#request();
-    const input = this.#input();
-
     this.#target = null;
     this.#write(text);
-
-    // A `valueChange` listener superseded the edit: it moved focus, destroyed the input that made
-    // it, or closed a participating popup through the Popover, whose own close writes the request
-    // without a number.
-    if (
-      this.#destroyed ||
-      opening !== this.#opening ||
-      this.#input() !== input ||
-      (requested && !this.#request())
-    ) {
-      return;
-    }
-
     this.#clearActive();
     this.#request.set(text !== "" && !this.disabled());
   }
@@ -288,7 +258,6 @@ export class AutocompleteContext {
       return;
     }
 
-    this.#opening++;
     this.#target = null;
     // A new opening, as Combobox's: participation lost before it, such as by an Escape in the same
     // dispatch, doesn't clear what this key activates.
@@ -324,7 +293,6 @@ export class AutocompleteContext {
       return;
     }
 
-    this.#opening++;
     this.#target = null;
 
     if (requests) {
@@ -354,7 +322,6 @@ export class AutocompleteContext {
    * popup's highlight ends with it; a mounted inline List keeps its row.
    */
   close(): void {
-    this.#opening++;
     this.#target = null;
     this.#request.set(false);
 
@@ -397,7 +364,6 @@ export class AutocompleteContext {
       return true;
     }
 
-    this.#opening++;
     this.#target = null;
     this.#request.set(false);
     this.#clearActive();
@@ -412,7 +378,6 @@ export class AutocompleteContext {
    * @param target - The blur's `relatedTarget`: where focus went, or null.
    */
   left(target: EventTarget | null): void {
-    this.#opening++;
     this.#target = null;
 
     if (target !== null) {
@@ -425,8 +390,7 @@ export class AutocompleteContext {
   /**
    * A choice: writes a valued item's value as the text, ends the request, then emits the item's
    * `chosen`. Dropped while disabled or readonly, during a composition, for a disabled or
-   * unregistered item, and while the list doesn't participate. A step a consumer callback
-   * superseded stops: a newer choice or the root's destruction.
+   * unregistered item, and while the list doesn't participate.
    */
   choose(item: AutocompleteItemRegistration): void {
     if (
@@ -441,18 +405,12 @@ export class AutocompleteContext {
       return;
     }
 
-    const choice = ++this.#choice;
     const value = item.value();
 
-    this.#opening++;
     this.#target = null;
 
     if (value !== null) {
       this.#write(value);
-    }
-
-    if (this.#destroyed || choice !== this.#choice) {
-      return;
     }
 
     // A valued choice under an inline List starts over from the first row; an action keeps its row.
@@ -469,9 +427,7 @@ export class AutocompleteContext {
       element.value = this.value();
     }
 
-    if (this.#listbox.options().includes(item)) {
-      item.chosen();
-    }
+    item.chosen();
   }
 
   /** Writes the text, only on a change. */

@@ -11,7 +11,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 - The input, list and item registrations: `AutocompleteContext` holds the input and one list (a second list throws); the items are the listbox core's. Each part registers in `ngOnInit` and is removed on destroy (identity-checked).
 - The list scope (`AutocompleteListScope`): provided by Content and the List, injected by items with `skipSelf`, so an item finds the list of its nearest root and fails anywhere else.
 - Field membership, label and form state: the input's `ɵOrigamiFieldMembership` and `ɵOrigamiDescribedBy`, with the root's `FORM_FIELD` (self, optional) as the form state. The Context reads `readonly()` from it.
-- The opening and choice numbers, the highlight mode (`automatic` or `user`), the row the automatic rule last set, the opening target and whether the list participated: `AutocompleteContext`, browser events and after-render.
+- The highlight mode (`automatic` or `user`), the row the automatic rule last set, the opening target and whether the list participated: `AutocompleteContext`, browser events and after-render.
 - The DOM draft (text typed before hydration) and the composition flag: the input element and `OrigamiAutocompleteInput`.
 - Content's `id`, `side`, `align`, `gap`: `OrigamiAutocompleteContentOptions`, handed whole to the composed `OrigamiPopoverContentOptions` factory. The List's `id`: its own input. Item `value`, `disabled`, `id`: `OrigamiAutocompleteItemOptions`.
 - Item `chosen`: a per-item `AutocompleteItemChoices` subject, emitted by the Context's choice through the registration, exposed through `OrigamiAutocompleteItemState.chosen`.

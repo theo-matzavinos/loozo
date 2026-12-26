@@ -102,11 +102,10 @@ export class ColorPickerContext {
 
   /**
    * Focuses the first enabled part, in DOM order at the call, that takes focus: it calls each
-   * enabled part's `focus()` and stops once focus is on that part's Thumb, or once focus moved
-   * anywhere during the attempt, so a focus handler that moves focus elsewhere wins. A disabled
-   * part is never tried, and focus already on another element inside a part, such as a consumer
-   * button, doesn't count as that part taking it, so a hidden or missing Thumb is passed over.
-   * Does nothing while no part takes focus, such as when every part is disabled.
+   * enabled part's `focus()` and stops once focus is on that part's Thumb or has moved elsewhere. A
+   * disabled part is never tried, and focus already on another element inside a part, such as a
+   * consumer button, doesn't count as that part taking it, so a hidden or missing Thumb is passed
+   * over. Does nothing while no part takes focus, such as when every part is disabled.
    * @param options - Passed to the part's `focus()`.
    */
   focus(options?: FocusOptions): void {
@@ -122,28 +121,14 @@ export class ColorPickerContext {
     const document = this.#element.ownerDocument;
 
     for (const part of parts) {
-      if (this.#destroyed) {
-        return;
-      }
-
       const before = document.activeElement;
-      let focusMoved = false;
-      const moved = (): void => {
-        focusMoved = true;
-      };
 
-      document.addEventListener("focusin", moved, true);
-
-      try {
-        part.focus(options);
-      } finally {
-        document.removeEventListener("focusin", moved, true);
-      }
+      part.focus(options);
 
       const active = document.activeElement;
       const isOnThumb = active !== null && active === part.thumb();
 
-      if (focusMoved || isOnThumb || active !== before) {
+      if (isOnThumb || active !== before) {
         return;
       }
     }
