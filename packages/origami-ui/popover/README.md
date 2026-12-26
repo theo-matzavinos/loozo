@@ -86,6 +86,10 @@ Content's `data-side` is the side it actually opened on, after any flip: `block-
 
 It's absent in server HTML and until Content is first positioned. It's set when Content first becomes visible, not yet when the browser shows it transparently to measure, so code running synchronously in `showPopover()`, such as a `beforetoggle` listener, sees no side yet or the previous one; a `toggle` event can arrive before or after it's set. It updates on every reposition, such as a flip on scroll or resize, and keeps its last value while Content is closed. Reopened during its exit animation, Content keeps its last position and side until it's positioned again, so an entrance keyed on `data-side` can start from the old side. A flip during an entrance or exit replaces an animation keyed on `data-side`, which [Presence](../presence/README.md) treats as finished, so it ends early. Origami owns the attribute; don't bind your own `data-side` on Content.
 
+## Sharing an element
+
+Don't put a [Menu](../menu/README.md), [Hover card](../hover-card/README.md) or [Autocomplete](../autocomplete/README.md) root on the element of another Popover's Trigger, Anchor or Content: those parts join the nearest Popover, so the root would take them from their own. Wrapping the element in the root does the same. Put the root inside the element or beside it. A Hover card's own Trigger can share an element with another Popover's root, because it names its card.
+
 ## Dismissal and focus
 
 - **Escape** asks the topmost open Popover or [Tooltip](../tooltip/README.md) to close: the one the browser most recently showed. Reopening a Popover during its exit animation, or repositioning it, doesn't change that order. Events already handled (`defaultPrevented`) or sent during IME composition are ignored. If the Popover's branch refuses to close (see below), Escape is still consumed; it doesn't fall through to a parent or another Popover. On close, focus returns to its Trigger once, if that Trigger is still connected, enabled and not inert.

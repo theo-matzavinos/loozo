@@ -121,7 +121,7 @@ A component can be the root through `hostDirectives`: expose `value`, `valueChan
 - Popup Content inside a Dialog or Popover nests under it: Escape and a click inside the enclosing Dialog or Popover close only the popup.
 - A Popover authored inside the root but outside its popup Content, such as a filter Popover beside a palette's input, nests under whatever encloses the Autocomplete, so it opens and closes on its own. A Popover inside popup Content nests under the popup.
 - An Autocomplete inside a context-menu area works as elsewhere, and the area's menu still opens.
-- Don't apply `ogAutocomplete` to the same element as another Popover-based root (`ogPopover`, `ogCombobox`, `ogQueryField`, `ogMenu`, `ogHoverCard`), a context-menu area or another Popover's Trigger, Anchor or Content, and don't apply `ogAutocompleteContent` to another Popover's Content: both would drive one Popover. Put them inside or around each other.
+- Don't apply `ogAutocomplete` to the same element as another Popover-based root (such as `ogPopover`, `ogCombobox`, `ogQueryField`, `ogMenu` or `ogHoverCard`), a context-menu area or another Popover's Trigger, Anchor or Content, and don't apply `ogAutocompleteContent` to another Popover's Content: both would drive one Popover. Give each root its own element, and don't place the Autocomplete root between another Popover's root and its Trigger, Anchor or Content.
 - Don't put `ogAutocomplete` on an item's element: both have `value` and `disabled`.
 - Don't put a Popover-based root between the Autocomplete root and its input or popup Content: they'd belong to that Popover.
 
