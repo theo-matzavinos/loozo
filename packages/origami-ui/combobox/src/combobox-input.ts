@@ -61,16 +61,17 @@ export abstract class OrigamiComboboxInputOptions {
  * Content is mounted, `aria-activedescendant` while an option is highlighted in the shown list, and
  * native `disabled` and `readonly`.
  *
- * Editing the text writes `query` and opens the list; focusing or clicking the input doesn't.
+ * Editing the text writes `query` and requests the list; focusing or clicking the input doesn't.
  * ArrowDown and ArrowUp open the list, then move the highlight without wrapping; PageUp and
- * PageDown move it ten options. Enter chooses the highlighted option, and in an open list never
- * submits a form. Escape, Tab and moving focus to another element close without a choice. Home,
- * End, Left, Right and Space edit the text. Under `ogComboboxMultiple`, Backspace in the empty
- * input, or the arrow toward the chips at the start of the text, focuses the last chip.
+ * PageDown move it ten options. While the list is requested, Enter chooses the highlighted option
+ * and never submits a form. Tab and moving focus to another element close without a choice, and
+ * Escape asks the topmost layer, usually the list, to close. Home, End, Left, Right and Space edit
+ * the text. Under `ogComboboxMultiple`, plain Backspace in the empty input, or the arrow toward the
+ * chips with the caret at the start and nothing selected, focuses the last chip.
  *
- * Keys with Ctrl or Meta, and keys during IME composition, are ignored; choosing and writes of
- * `query` reach the input after the composition. Text typed before hydration is kept and becomes
- * `query`.
+ * Keys with Ctrl or Meta, and keys during IME composition, are ignored. During a composition
+ * nothing can be chosen, and a `query` you write reaches the input when it ends. Text typed before
+ * hydration is kept and becomes `query`.
  *
  * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it, and the Field
  * sets `aria-describedby`, `aria-invalid` and `aria-required`. Outside one, name it with

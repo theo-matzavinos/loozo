@@ -120,19 +120,19 @@ export class OrigamiComboboxMultipleState<
  * same input, Trigger, Content and options as `ogCombobox`. Render one `ogComboboxChip` per value
  * of `state.value()` inside one `ogComboboxChips`, with the input in it too.
  *
- * Typing writes `query` and opens the list. You filter: render only the options that match `query`.
- * Choosing an enabled option toggles its value, clears `query` and keeps the list open. A toggle
- * writes a new array, with the value added at the end or removed and every other value kept in
- * order, including values that no option has. Emptying the input doesn't change the value, and an
- * option's `label` isn't used.
+ * Typing writes `query` and requests the list. You filter: render only the options that match
+ * `query`. Choosing an enabled option toggles its value, clears `query` and keeps the list open. A
+ * toggle writes a new array, with the value added at the end or removed and every other value kept
+ * in order, including values that no option has. Emptying the input doesn't change the value, and
+ * an option's `label` isn't used.
  *
  * `T` is a string, number or boolean, inferred from the `value` binding. Values are compared with
  * `===` and should be distinct.
  *
  * It is an Angular Signal Forms control for an array field: put `[formField]` on the root.
- * `required()` doesn't treat an empty array as missing, so use `minLength(path, 1)`. The field is
- * touched when focus leaves the input and the chips. While it is readonly the list can still open
- * but nothing is written. Inside an `ogField` the input is the Field's control.
+ * `required()` doesn't treat an empty array as missing, so use `minLength(path, 1)`. The root emits
+ * `touch` when focus leaves the input and the chips. While it is readonly the list can still open
+ * but choosing and removing write nothing. Inside an `ogField` the input is the Field's control.
  *
  * It writes no attributes. You supply the filtering, the chips' text, names for the input, the
  * Chips and each Remove button, and styling.

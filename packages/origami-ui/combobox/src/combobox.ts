@@ -107,10 +107,10 @@ export class OrigamiComboboxState<T extends string | number | boolean = string |
  * the options inside Content; `ogComboboxTrigger` is optional. For several values use
  * `ogComboboxMultiple`, and for free text `ogAutocomplete`.
  *
- * Typing writes `query` and opens the list. You filter: render only the options that match `query`.
- * Focus stays in the input while the arrows and the pointer move a highlight. Choosing an enabled
- * option writes its value, puts its label in the input and closes the list. Closing without a
- * choice puts the last committed text back. Only choosing and emptying the input write the value.
+ * Typing writes `query` and requests the list. You filter: render only the options that match
+ * `query`. Focus stays in the input while the arrows and the pointer move a highlight. Choosing an
+ * enabled option writes its value, puts its label in the input and closes the list. Closing without
+ * a choice puts the last committed text back. Only choosing and emptying the input write the value.
  *
  * Setting `value` yourself doesn't change the text: write `query` with the option's label too, such
  * as on load or after a form `reset()`.
@@ -118,7 +118,7 @@ export class OrigamiComboboxState<T extends string | number | boolean = string |
  * `T` is a string, number or boolean, inferred from the `value` binding, and values are compared
  * with `===`.
  *
- * It is an Angular Signal Forms control: put `[formField]` on the root. The field is touched when
+ * It is an Angular Signal Forms control: put `[formField]` on the root. The root emits `touch` when
  * focus leaves the input. While it is readonly the list can still open but choosing writes nothing.
  * Inside an `ogField` the input is the Field's control.
  *

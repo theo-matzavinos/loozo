@@ -56,7 +56,7 @@ export class OrigamiAutocompleteState {
  * ends the request and then emits the item's `chosen`. Closing the list never changes the text.
  * Enter with nothing highlighted emits `submitted` and lets the browser submit the form.
  *
- * It is an Angular Signal Forms control: put `[formField]` on the root. The field is touched when
+ * It is an Angular Signal Forms control: put `[formField]` on the root. The root emits `touch` when
  * focus leaves the input. While it is readonly the list can still show but choosing writes nothing.
  * Inside an `ogField` the input is the Field's control.
  *

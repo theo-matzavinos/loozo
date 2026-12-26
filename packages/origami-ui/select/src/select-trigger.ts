@@ -71,22 +71,24 @@ function printable(key: string): boolean {
  *
  * It sets `type="button"`, `role="combobox"`, `id`, `aria-expanded`, `aria-controls` while Content
  * is mounted, `aria-activedescendant` while an option is highlighted in the shown list, and
- * `data-placeholder` while nothing is selected. While it or the Select is disabled it also sets
- * `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native `disabled`.
+ * `data-placeholder` while the value is `null` or an empty array. While it or the Select is
+ * disabled it also sets `aria-disabled="true"`, `data-disabled` and, unless
+ * `focusableWhenDisabled`, native `disabled`.
  *
  * Closed, Enter, Space, ArrowDown and ArrowUp open the list on the selected option or the first
- * enabled one, Home and End on the first or last, and a character on the first match. Open, the
- * arrows, Home, End, PageUp, PageDown and typing move the highlight past disabled options without
- * wrapping. Enter and Space choose, except that Space joins a running search. Tab and Escape close
- * without choosing. Keys with Alt, Ctrl or Meta are ignored.
+ * enabled one, Home and End on the first or last, and a character on its first match. Open, the
+ * arrows, Home, End, PageUp and PageDown move the highlight past disabled options without wrapping,
+ * and typing finds an option, cycling through the matches. Enter and Space choose, except that
+ * Space joins a running search. Tab closes without choosing, and Escape asks the topmost layer,
+ * usually the list, to close. Keys with Alt, Ctrl or Meta are ignored.
  *
- * Inside an `ogField` it is the Field's control: its Labels, Descriptions, shown Errors and state
- * set `aria-labelledby`, `aria-describedby`, `aria-invalid`, `aria-required` and `aria-readonly`.
- * Clicking a Label does nothing.
+ * Inside an `ogField` it is the Field's control, unless the Field already has one: the Field's
+ * Labels, Descriptions, shown Errors and state set `aria-labelledby`, `aria-describedby`,
+ * `aria-invalid`, `aria-required` and `aria-readonly`. Clicking a Label does nothing.
  *
  * You supply its text, such as the selected option's label or a placeholder, and outside a Field
- * its name. A static `aria-label` or `aria-labelledby` also names the list; for a bound
- * `aria-label`, name Content yourself.
+ * its name. Its `aria-labelledby` also names the list, and so does a static `aria-label` when
+ * Content has no name of its own; with a bound `aria-label`, name Content yourself.
  *
  * It has no `state`: read the root's.
  */

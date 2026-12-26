@@ -72,11 +72,11 @@ export abstract class OrigamiAutocompleteContentOptions {
  * It sets `role="listbox"`, `aria-labelledby` or `aria-label`, and everything Popover Content sets:
  * `id`, `popover="manual"`, `inert` while it isn't shown and during its exit animation,
  * `data-side`, `--og-anchor-width` (the input's width), `--og-available-height` and Presence's
- * attributes. The input's name names it: its `aria-labelledby`, else your own static one here, else
- * a static `aria-label`, yours here before the input's.
+ * attributes. The input's `aria-labelledby`, which a Field's Labels set, names it; without one,
+ * your own static name here does, or else the input's static `aria-label`.
  *
  * Mount it with `@if (ac.state.open())`, or keep it mounted so that it can run an exit animation;
- * either way it can show only while the root requests a list. Render only the items that match the
+ * either way it opens only when the root requests a list. Render only the items that match the
  * text, since a hidden item that stays mounted can still be chosen. An empty Content still shows,
  * so render a "No results" row.
  *

@@ -82,15 +82,17 @@ interface Press {
  *
  * It sets `role="combobox"`, `aria-autocomplete="list"`, `id`, `aria-expanded`, `aria-controls`
  * while Content is mounted, `aria-activedescendant` while a suggestion is highlighted, native
- * `disabled`, and `aria-invalid="true"` while a token is invalid, over your own value.
- * `autocomplete="off"`, `spellcheck="false"`, `autocapitalize="off"` and `autocorrect="off"` give
- * way to values in your template. Its `value` attribute is only the first query.
+ * `disabled`, and `aria-invalid`, which it owns: `"true"` while a current token is invalid,
+ * otherwise absent. `autocomplete="off"`, `spellcheck="false"`, `autocapitalize="off"` and
+ * `autocorrect="off"` give way to values in your template. Its `value` attribute is only the first
+ * query.
  *
  * Every edit writes the root's `query` and then reports the caret. While there are suggestions
- * ArrowDown and ArrowUp open the list, then move the highlight without wrapping. Enter picks the
- * highlighted suggestion; with none it emits the root's `search` and keeps its default, except once
- * right after a highlight disappeared. Escape and Tab close the list and keep the text. Other keys,
- * and Shift with the arrows, edit and select as usual.
+ * ArrowDown and ArrowUp open the list, then move the highlight without wrapping; PageUp and
+ * PageDown move it ten rows. Enter picks the highlighted suggestion; with none it emits the root's
+ * `search` and keeps its default, except the first Enter after a highlight the user saw went stale.
+ * Tab closes the list, and Escape asks the topmost layer, usually the list, to close; both keep the
+ * text. Keys it doesn't handle, and Shift with the arrows, edit and select as usual.
  *
  * Keys with Ctrl or Meta are ignored. During IME composition no key is handled and nothing is
  * written.

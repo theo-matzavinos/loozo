@@ -66,13 +66,14 @@ export abstract class OrigamiAutocompleteInputOptions {
  * Editing writes the root's `value` and requests a list while there is text; focusing or clicking
  * doesn't. ArrowDown and ArrowUp request a list, then move the highlight without wrapping; PageUp
  * and PageDown move it ten items. Enter chooses the highlighted item; with none it emits the root's
- * `submitted` and the browser submits the form. Escape closes a popup; for an inline list it ends
- * the request and also reaches an enclosing Dialog. Tab and moving focus to another element end the
- * request. Home, End, Left, Right and Space edit the text.
+ * `submitted` and keeps its default, so a form submits. Escape asks the topmost layer, usually the
+ * popup, to close; with an inline list it ends the request and also reaches an enclosing Dialog.
+ * Tab and moving focus to another element end the request. Home, End, Left, Right and Space edit
+ * the text.
  *
- * Keys with Ctrl or Meta, and keys during IME composition, are ignored; choosing and writes of
- * `value` reach the input after the composition. Text typed before hydration is kept and becomes
- * `value`, without requesting a list.
+ * Keys with Ctrl or Meta, and keys during IME composition, are ignored. During a composition
+ * nothing can be chosen, and a `value` you write reaches the input when it ends. Text typed before
+ * hydration is kept and becomes `value`, without requesting a list.
  *
  * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it, and the Field
  * sets `aria-describedby`, `aria-invalid` and `aria-required`. Outside one, name it with
