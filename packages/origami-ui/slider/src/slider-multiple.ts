@@ -20,35 +20,27 @@ import { OrigamiSliderMultipleState } from "./slider-multiple-state";
 import type { OrigamiSliderOrientation } from "./slider-options";
 
 /**
- * Slider root with several thumbs: an array of values on one horizontal or vertical range, the
- * `i`-th `ogSliderThumb` in DOM order holding the value at index `i`, all inside one
- * `ogSliderTrack`. Allowed values are `minValue + k·step` up to `maxValue`, as for `ogSlider`.
- * A Thumb stops at its neighbours, at least `minStepsBetweenThumbs` steps away, compared exactly
- * as decimals, and never crosses or pushes them; its `aria-valuemin` and `aria-valuemax` reach as
- * far as it can move. Only user input writes, one value at a time in a fresh array that keeps the
- * length and every other value; external values are never normalized, and a Thumb whose
- * neighbours leave it no room writes nothing until they change. A Thumb without a value is inert;
- * a value without a Thumb is kept and still bounds its neighbours.
+ * Chooses several numbers on one range, such as a lowest and a highest price. Its value is an
+ * array: the first `ogSliderThumb` in the DOM holds the first number, the second the next. Put all
+ * of them inside one `ogSliderTrack`.
  *
- * A press on the Track moves the Thumb nearest to the pointer; on Thumbs stacked at one value, a
- * press waits for the first move and picks the one that can move that way. Static
- * `role="group"` (a consumer's static `role` overrides it), `data-orientation`, an empty
- * `data-dragging` while a drag is live, and the fill's `--og-slider-start` and `--og-slider-end`:
- * the least and greatest Thumb positions, the start 0% with fewer than two Thumbs. It binds no
- * `data-disabled`; style disabled Thumbs by their `aria-disabled`.
+ * A Thumb stops at its neighbours, at least `minStepsBetweenThumbs` steps away, and never crosses
+ * or pushes them. Each user edit writes a new array with one number changed. Values your code sets
+ * are never changed, sorted or limited. A Thumb without a number can't be moved until the array has
+ * one for it, and a number without a Thumb is kept. A press on the Track moves the nearest Thumb;
+ * where Thumbs share a number, the drag's direction chooses one.
  *
- * It is an Angular Signal Forms value control for a `number[]` or `readonly number[]` field:
- * `[formField]` binds its `value` model, writes its `disabled` input and listens to `touch`,
- * which it emits when focus leaves the root, not while it moves between Thumbs;
- * `focusBoundControl()` calls `focus()`. The bounds are `minValue` and `maxValue`, not `min()`
- * and `max()` rules, which Signal Forms types to number fields. It joins its nearest `ogField` as
- * a group: its `aria-labelledby` names the Field's Labels and its `aria-describedby` the
- * Descriptions, then the mounted Errors, while each Thumb with a value binds `aria-invalid` and
- * `aria-readonly`; no Thumb binds `aria-required`. Outside a Field, and as a second control the
- * Field ignores, every part keeps its static values. It has no `name` or native form value.
+ * `valueChange` emits on every step of a drag. `valueCommit` emits the array once per finished
+ * edit, so save there.
  *
- * With its own model, `valueChange` emits every user write, each step of a drag included;
- * `valueCommit` emits the array once per finished edit.
+ * It is an Angular Signal Forms control for an array field: put `[formField]` on the root, which
+ * emits `touch` when focus leaves it. The bounds are `minValue` and `maxValue`, which form rules
+ * don't set: write rules about the array with `validate()`. Inside an `ogField` the root is the
+ * Field's control, as a group. Name each Thumb yourself.
+ *
+ * It is a `role="group"` and sets `--og-slider-start` and `--og-slider-end`, for your CSS to draw
+ * the fill between the lowest and highest Thumbs, or from 0% with only one, `data-orientation` and
+ * `data-dragging`. It has no `data-disabled`: style disabled Thumbs by `aria-disabled`.
  *
  * @example
  * ```html

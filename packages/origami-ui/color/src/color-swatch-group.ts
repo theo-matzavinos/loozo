@@ -23,32 +23,28 @@ import { OrigamiColorSwatchGroupOptions } from "./color-swatch-group-options";
 import { OrigamiColorSwatchGroupState } from "./color-swatch-group-state";
 
 /**
- * Color swatch group root: preset colours as a Radio Group of `ogColorSwatchItem`s. Activating a
- * swatch writes its colour, in the swatch's own space, once and commits once; the swatch whose
- * colour renders as the value (the same 8-bit RGBA) is checked: the one the user last activated
- * while it still does, else the first in DOM order. Nothing is checked while the value is null or
- * no swatch matches; the tab stop is then the first enabled swatch. Activating the checked swatch
- * writes nothing, also when its stored channels differ from the value's; activating another
- * swatch whose colour is the identical stored state moves the check without a write, while one
- * that only renders the same writes its own colour and commits once.
+ * Preset colours to choose from, as a radio group of `ogColorSwatchItem` buttons. Activating a
+ * swatch writes its colour, unless the value is already exactly that. Name each swatch, such as
+ * with `aria-label`.
  *
- * Keyboard and selection are Radio Group's: one tab stop, all four arrow keys move along DOM order
- * and check the swatch they focus, Home and End go to the ends, and there is no unchecking.
- * Static `role="radiogroup"`, `data-disabled` while disabled. Requires its own swatches: a Radio
- * Group or a Toolbar between the group and its swatches is unsupported.
+ * The checked swatch is the one that looks the same as the value, compared as 8-bit red, green,
+ * blue and alpha, so a colour typed elsewhere checks its preset. If several match, the one the user
+ * last activated is checked, else the first. Activating the checked swatch writes nothing and
+ * doesn't uncheck it. A null value, or one that no swatch matches, checks nothing.
  *
- * Inside an `ogColorPicker` it edits the picker's colour, ignores its own `value` model, is
- * disabled while the picker is, and commits and touches through the picker; binding
- * `[formField]` on it there is unsupported. There it carries `aria-invalid` while the picker's
- * Field shows errors and `aria-readonly` while the picker's bound field is readonly. Standalone
- * it owns its colour.
+ * The group is one tab stop. The arrow keys, Home and End move between swatches and check the one
+ * they reach; while the bound field is readonly they only move focus.
  *
- * Standalone it is an Angular Signal Forms value control: `[formField]` binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the group;
- * `focusBoundControl()` calls `focus()`. It joins the nearest `ogField` as a group control, as
- * `ogRadioGroup` does: `aria-labelledby` names the Field's Labels, `aria-describedby` its
- * Descriptions and mounted Errors, and `aria-invalid`, `aria-required` and `aria-readonly` follow
- * the Field.
+ * Inside an `ogColorPicker` it edits the picker's colour, and its own `value`, `touch` and
+ * `valueCommit` aren't used. Don't bind `[formField]` on it there. Outside a picker it holds its
+ * own colour and is an Angular Signal Forms control: put `[formField]` on it, and it emits `touch`
+ * when focus leaves the group. Inside an `ogField` it is then the Field's control: the Field's
+ * Labels name it, and the Field sets its `aria-describedby`, `aria-invalid`, `aria-required` and
+ * `aria-readonly`. Otherwise name it with `aria-label` or `aria-labelledby`; inside a picker it
+ * still sets `aria-invalid` and `aria-readonly` from the picker's Field and bound field.
+ *
+ * It sets `role="radiogroup"` and, while disabled, `data-disabled`. Don't put a Radio Group or a
+ * Toolbar between it and its swatches.
  *
  * @example
  * ```html

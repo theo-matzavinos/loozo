@@ -93,42 +93,25 @@ function readReplay(
 }
 
 /**
- * The text input of a colour field: a native `<input>` the field makes `type="text"` and fills
- * with the colour in the field's format. It has no `state`: read the root's. Requires a nearest
- * `ogColorField`, which supports one mounted Input.
+ * The text input of an `ogColorField`, on a native `<input>`. It must be inside one, and it shows
+ * the colour in the field's `format`.
  *
- * Commits: a blur, or Enter (not while composing, keyCode 229 included, nor already
- * `defaultPrevented`), commits the text if it differs from the text the Input last showed; Enter
- * keeps its native default, so it still submits a form. While an input method composes, nothing
- * commits: a blur then commits once the composition ends. A write from elsewhere while the user
- * types replaces the text at once, or at the composition's end while one is open, and the commit
- * that follows commits nothing.
+ * A blur or Enter commits the text if the user changed it. Enter also keeps the browser's default,
+ * such as submitting a form, which happens after the commit. While an input method composes, Enter
+ * commits nothing, a blur commits once the composition ends, and a colour written meanwhile shows
+ * then.
  *
- * Host semantics: static `type="text"`, `autocomplete="off"`, `autocorrect="off"` and
- * `spellcheck="false"`; its `id`, a generated one kept through hydration unless bound; native
- * `disabled` (the field's effective disabled) and `readonly` (the owner's bound field's); the
- * `value` attribute, the text, so the server renders it. Its role is the implicit textbox.
+ * Outside a picker, it is the control of the `ogField` around it: a `<label ogFieldLabel>` names
+ * it, and the Field sets `aria-describedby`, `aria-invalid` and `aria-required`. Don't add
+ * `ogFieldControl`. Inside a picker the picker is the Field's control, so name the Input with
+ * `aria-label`. Inside a picker, or without a Field, it has `aria-invalid="true"` while it keeps
+ * text that isn't a colour; inside a picker also while the picker's Field shows errors.
  *
- * Field: standalone, inside an `ogField` it is the Field's control, governed by the `[formField]`
- * on the root; don't add `ogFieldControl`. The Field's Labels name it with `for`, its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors, and it carries
- * `aria-invalid="true"` while the Field shows its errors and `aria-required="true"` while the
- * bound field is required. Inside a picker the picker is the Field's control: the Input carries
- * `aria-invalid="true"` while a commit kept unparseable text or the picker's Field shows errors.
- * Outside a Field it carries `aria-invalid="true"` while a commit kept unparseable text, and
- * otherwise keeps its static ARIA attributes.
+ * It sets `type="text"`, `id`, `value`, native `disabled` and `readonly`, `autocomplete="off"`,
+ * `autocorrect="off"` and `spellcheck="false"`.
  *
- * Hydration: a server-rendered Input keeps the text typed into it before it hydrates, and a blur
- * or Enter replayed from then commits it, unless more typing followed it before hydration, or the
- * user edits the text live first: that text then commits on its own blur or Enter. If the
- * colour's text in the field's format changed before the Input attached, as when a deferred field
- * hydrates after a picker was edited, the Input shows the new text instead, discarding text typed
- * against the old one. A change the format doesn't show, such as a fractional channel or alpha in
- * `hex`, keeps the typed text, and its commit replaces that change.
- *
- * Format: a new `format` shows the colour in it and discards unpublished text, at the next render
- * or at a commit before it, whichever comes first. A `format` bound in a template changes when that
- * binding updates, at change detection, so a commit before then shows the previous format.
+ * Text typed before the page hydrates is kept and commits like any other, unless the colour's text
+ * changed in the meantime. It has no `state`: read the root's.
  *
  * @example
  * ```html

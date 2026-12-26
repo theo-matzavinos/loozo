@@ -9,27 +9,23 @@ import { OrigamiColorFieldState } from "./color-field-state";
 import { ColorPickerContext } from "./color-picker-context";
 
 /**
- * Color field root: colour text in an `ogColorFieldInput`, committed on blur or Enter. While the
- * user types, the text stays local; a commit of edited text parses it: valid text writes the
- * colour once and shows it in `format`, empty text writes null, and unparseable or incomplete
- * text stays, writes nothing and is a `colorParse` parse error, with no `message`, on the owner's
- * `[formField]`, so the form is invalid and `submit()` skips its action. Bare hex digits (`3366ff`) read as hex;
- * text without alpha keeps the current alpha; text naming the colour the value already renders
- * writes nothing, keeping its stored channels. A blur without an edit, or an edit that ends at
- * the shown text, commits nothing. Any write to the colour, another part's, the effective model's
- * or a form `reset()` included, replaces the text and clears the parse error, also while the user
- * types. A bound form's own write reaches the colour when Signal Forms next updates the binding,
- * at change detection, so a commit after it in the same task replaces it.
+ * Edits a colour as text. It needs one `ogColorFieldInput`. The text stays local while the user
+ * types, and leaving the Input or pressing Enter commits it: a colour is written and shown in
+ * `format`, and empty text writes null. Hex digits without `#` are accepted, and text without alpha
+ * keeps the current alpha.
  *
- * Inside an `ogColorPicker` it edits the picker's colour, ignores its own `value` model, is
- * disabled while the picker is, and commits and touches through the picker; binding
- * `[formField]` on it there is unsupported, and the parse error is on the picker's. Standalone
- * it owns its colour. One field per colour owner: a second mounted Input on the same owner throws.
- * Binds `data-disabled` while disabled.
+ * Text that isn't a colour stays in the Input, writes nothing and is a `colorParse` error on the
+ * bound form field, so the form is invalid. The error has no message: write your own. Any other
+ * write of the colour replaces the text and clears the error, also while the user types.
  *
- * Standalone it is an Angular Signal Forms value control: `[formField]` binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the field;
- * `focusBoundControl()` calls `focus()`. Its Input joins the nearest `ogField`.
+ * Inside an `ogColorPicker` it edits the picker's colour, and its own `value`, `touch` and
+ * `valueCommit` aren't used. Don't bind `[formField]` on it there. The `colorParse` error is then
+ * on the picker's field. Outside a picker it holds its own colour and is an Angular Signal Forms
+ * control: put `[formField]` on it, and it emits `touch` when focus leaves it. Inside an `ogField`
+ * its Input is then the Field's control.
+ *
+ * A colour has one text field: a second mounted Input in the same picker or field throws. It sets
+ * `data-disabled` while disabled.
  *
  * @example
  * ```html

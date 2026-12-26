@@ -9,31 +9,27 @@ import { OrigamiColorAreaState } from "./color-area-state";
 import type { OrigamiColorValueText } from "./color-slider-options";
 
 /**
- * Color area root: a 2D plane that edits two channels of a colour at once, saturation on x and
- * brightness (`space="hsb"`) or lightness (`space="hsl"`) on y, from the bottom up. The root is
- * the pointer surface: a press writes both channels under the pointer in one write and a drag
- * follows it, committing once when it ends. Two `ogColorAreaSlider` parts, one per axis, are the
- * keyboard and assistive-technology controls, each its own tab stop on its own axis. Requires an
- * `ogColorAreaThumb`, which the sliders usually sit in, for grabbing the colour's position.
+ * A plane that edits two channels of a colour at once: saturation from left to right, and
+ * brightness, or lightness with `space="hsl"`, from bottom to top. It needs an `ogColorAreaThumb`,
+ * and two `ogColorAreaSlider`s, one per axis, which are its keyboard and screen reader controls:
+ * put them inside the Thumb, so focus shows where the colour is. An edit stores the colour in the
+ * area's `space` and keeps its hue and alpha, so pair it with a hue slider.
  *
- * Inside an `ogColorPicker` it edits the picker's colour, ignores its own `value` model, is
- * disabled while the picker is, and commits and touches through the picker; binding
- * `[formField]` on it there is unsupported. Standalone it owns its colour. It writes in its own
- * space, converting the colour when it differs, and keeps hue and alpha; a press or key that
- * lands on the colour's rendered position writes nothing, so a null value stays null and a
- * colour keeps its space. While the value is null it shows the null base, `hsb(0 0% 0%)`.
+ * A press on the plane moves the colour to the pointer, a press on the Thumb grabs it where it is,
+ * and a drag follows. `valueCommit` emits once when the drag ends, if it wrote. A press on the
+ * colour's own position writes nothing. While the value is null it shows opaque black.
  *
- * The axes are physical in every direction: saturation grows rightward and the keys and pointer
- * agree with the background. Binds `role="group"`, `--og-color-area-x` and `--og-color-area-y`
- * (the position as percentages), `--og-color` (the colour at full opacity, as `rgb()` text) and
- * `--og-color-area-background` (the plane at the colour's hue as two gradient layers), all
- * without layout, so server HTML carries them; and `data-disabled` and `data-dragging`. The
- * consumer sets `touch-action: none` on the surface.
+ * Inside an `ogColorPicker` it edits the picker's colour, and its own `value`, `touch` and
+ * `valueCommit` aren't used. Don't bind `[formField]` on it there. Outside a picker it holds its
+ * own colour and is an Angular Signal Forms control: put `[formField]` on it, and it emits `touch`
+ * when focus leaves the area. Inside an `ogField` it is then the Field's control, as a group.
  *
- * Standalone it is an Angular Signal Forms value control: `[formField]` binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the area;
- * `focusBoundControl()` calls `focus()`. It joins the nearest `ogField` as a group control,
- * named by the Field's Labels; inside a picker the picker is the Field's control instead.
+ * It is a `role="group"` and sets `--og-color-area-background`, the plane to paint,
+ * `--og-color-area-x` and `--og-color-area-y`, the colour's position as percentages from the left
+ * and the bottom, `--og-color`, the colour at full opacity, `data-disabled` and `data-dragging`.
+ * The axes don't flip in right-to-left text, so place the Thumb with `left` and `bottom`. Set
+ * `touch-action: none` on the area, and give it no border, which would shift the pointer from the
+ * colour under it.
  *
  * @example
  * ```html

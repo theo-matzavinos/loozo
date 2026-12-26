@@ -228,29 +228,26 @@ export class OrigamiRatingState {
 }
 
 /**
- * Rating root: a radio group with one `ogRatingItem` radio per selectable step, such as five
- * stars, or ten half stars. The value is the checked step's number or null; the user checks a
- * step by click, Enter, Space or an arrow key, and with `clearable` clears it by activating the
- * checked step again. Every item at or below the shown value carries `data-filled`; while a mouse
- * or pen hovers a step, the shown value is that step's (the preview, with `data-previewing` on
- * the root), else the value. The preview never changes the value, `aria-checked` or the tab stop.
- * Items share one tab stop, held by the focused item, else the checked one, else the first, and
- * all four arrow keys move along rendered DOM order and stop at the ends. The model is never
- * written without user action. User writes are dropped while disabled and while the
- * `[formField]` on the root is readonly; focus still moves, and the preview is hidden. Static
- * `role="radiogroup"` (a consumer's static `role` overrides it). The root binds no
- * `data-disabled`; each item carries its own. Consumers own the accessible name, every item's
- * label, the glyphs, layout and styling.
+ * A star rating the user sets: a radio group with one `ogRatingItem` button per step, such as five
+ * stars or ten half stars. The value is the checked step's number or null. To show a score the user
+ * can't change use `ogMeter`.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` input and listens to `touch`, which it emits when focus leaves the root, not while
- * focus moves between its items; `focusBoundControl()` calls `focus()`. It joins its nearest
- * `ogField` on its own, without `ogFieldControl`: inside a Field its `aria-labelledby` names the
- * Field's Labels, replacing a static value, and is absent while there is none; its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors; and
- * `aria-invalid`, `aria-required` and `aria-readonly` follow the Field. It registers once Angular
- * has set its inputs. Outside a Field, and as a second control the Field ignores, it keeps those
- * attributes' static values. It has no `name` or native form value.
+ * A click, Enter or Space checks a step, and so does moving to it with the arrows, Home or End.
+ * With `clearable`, activating the checked step clears the value. The group is one tab stop, unless
+ * disabled. A value that no step has checks nothing and is kept.
+ *
+ * Items up to the value have `data-filled`. While a mouse or pen hovers a step and the value can be
+ * edited, the items up to that step have it instead, and the root has `data-previewing`. The
+ * preview doesn't change the value.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves it. With `clearable`, bind a field that allows null. While the field is readonly
+ * focus still moves but the value doesn't change. Inside an `ogField` the root is the Field's
+ * control: the Field's Labels name it, and the Field sets `aria-describedby`, `aria-invalid`,
+ * `aria-required` and `aria-readonly`. Outside one, name it with `aria-label` or `aria-labelledby`.
+ *
+ * It sets `role="radiogroup"` and no `data-disabled`, which is on each item. You supply each item's
+ * name, the stars and the layout. It has no `name` and no native form value.
  *
  * @example
  * ```html

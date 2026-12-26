@@ -29,31 +29,27 @@ function boundAttribute(value: unknown): number | undefined {
 }
 
 /**
- * Slider root: one value on a horizontal or vertical range, set by keys and by dragging a Thumb
- * along a Track. Allowed values are `min + k·step` up to `max`, rounded to the decimal places of
- * `step` and `min`; `max` itself is allowed only when it lies on that grid. Only user input
- * writes the value, and only an allowed one; an external value is never normalized or written
- * back, and an out-of-range or non-finite one only renders clamped. User writes are dropped while
- * disabled, while the `[formField]` on the root is readonly, under an invalid configuration and
- * when they equal the current value.
+ * Chooses one number on a horizontal or vertical range by dragging a thumb or with the keyboard. It
+ * needs an `ogSliderTrack` with an `ogSliderThumb` inside it. For several numbers on one range use
+ * `ogSliderMultiple`.
  *
- * Binds the `--og-slider-percent` custom property, the clamped value's position from 0% to 100%,
- * for the consumer's CSS to place the Thumb and fill a range, `data-orientation` and empty
- * `data-disabled` and `data-dragging` markers. It binds no role; a consumer may add
- * `role="group"`. Requires an `ogSliderThumb`, the focusable `role="slider"`, and an
- * `ogSliderTrack` around it for pointer input; the consumer owns markup, styling,
- * `touch-action` and the Thumb's `aria-valuetext`.
+ * The user can choose `min`, `min + step` and so on up to `max`; `max` itself only when a step
+ * lands on it. A value your code sets is never changed: one off the steps is kept, and one outside
+ * the range is only shown clamped. An invalid range or step isn't reported, and the user then can't
+ * change the value.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled`, `min` and `max` inputs from the field's `disabled()`, `min()` and `max()` rules and
- * listens to `touch`, which it emits when focus leaves the Thumb; `focusBoundControl()` calls
- * `focus()`, which focuses the Thumb. Binding `[min]` or `[max]` next to such a rule is
- * unsupported: both write the same input. The Thumb joins the nearest `ogField`. It has no
- * `name` or native form value.
+ * `valueChange` emits on every step of a drag. `valueCommit` emits once per finished edit, so save
+ * there.
  *
- * With its own model, `valueChange` emits every user write, each step of a drag included;
- * `valueCommit` emits once per finished edit, also with replaced Options, for callers that save on
- * change.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the Thumb. The field's `min()` and `max()` rules become the bounds, so don't bind
+ * `[min]` or `[max]` next to them. While the field is readonly the user can't change the value.
+ * Inside an `ogField` the Thumb is the Field's control.
+ *
+ * It sets `--og-slider-percent`, the value's position from 0% to 100%, for your CSS to place the
+ * Thumb and draw the fill, `data-orientation`, `data-disabled` and `data-dragging`. It has no role:
+ * add `role="group"` if you want one. Set `touch-action` on the Track, such as `pan-y` for a
+ * horizontal slider, so that touch can drag it. It has no `name` and no native form value.
  *
  * @example
  * ```html
