@@ -25,13 +25,13 @@
  *
  * The law. Presence and value: for every effective search declaration and decoded query, after the
  * path values parse, each adapter's map holds exactly the declared keys the §4 table gives a
- * value, ignoring undeclared query keys and reading inherited keys like the declaration's own: a
+ * value, each as an enumerable own property (what `Object.keys` lists), ignoring undeclared query keys and reading inherited keys like the declaration's own: a
  * plain key needs one string whose parse succeeds, undefined included; a fallback key is always an
  * own key, its successful parse's value or its fallback unchanged; a list key is always an own key,
  * every value in URL order with duplicates, or `[]` when it is missing or any value isn't a string
  * or fails to parse. The marking wrappers read as the codec they wrap, and a built-in codec reads
  * as SPEC §4's table says. No ordinary invalid input throws. A broken law shows as a key the
- * caller expected missing or present, a fallback where a value was given, or a list cut short.
+ * caller expected missing, present or hidden from `Object.keys`, a fallback where a value was given, or a list cut short.
  * (SPEC §4 "Search params" table and codec table, §7 "Input ownership and errors"; decision by
  * Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved search-reading laws and
  * the clarification that a fallback key is always own, its value from a successful parse or its
@@ -45,7 +45,9 @@
  * adapters: authored `canMatch`, `canActivate`, resolver and title callbacks, the parent's
  * `canActivateChild` and the route's seeded view (the map a page handle reads), on Angular's parser over a URL or on `convertToParamMap` holding raw values
  * that aren't strings. It records, for each declared key, whether the map owns it and what a lookup
- * by its name gives, and the map's own keys; a JSON dump would lose the own undefined.
+ * by its name gives, the map's own keys, and apart from them the keys `Object.keys` gives, so a key
+ * kept own but hidden from enumeration, a spread and `JSON.stringify` still shows; a JSON dump
+ * would lose the own undefined. A search value that isn't an object is judged as one.
  *
  * Limits: the map's prototype isn't prescribed; a missing key named for an `Object.prototype`
  * member is checked by lookup and ownership. Freezing, identity and sharing are the identity
@@ -185,6 +187,10 @@ function reached(plan: History): string[] {
     states.add("undeclared query keys");
   }
 
+  if (new Set(plan.noise).size < plan.noise.length && shownKeys(plan).length > 0) {
+    states.add("a repeated undeclared query key");
+  }
+
   states.add(plan.query === "url" ? "a URL Angular parses" : "a query map handed over directly");
 
   if (plan.wrapper) {
@@ -213,7 +219,7 @@ function presence(view: unknown): unknown {
     entries[name] = { own: entry.own, value: valueOnly(entry.value) };
   }
 
-  return { search: { ownKeys: map.ownKeys, entries } };
+  return { search: { ownKeys: map.ownKeys, keys: map.keys, entries } };
 }
 
 /**
@@ -249,7 +255,7 @@ oracleProperty({
   id: "search reading presence and value",
   law: {
     statement:
-      "For every effective search declaration and decoded query, after the path values parse, each generated adapter's search map holds exactly the declared keys the §4 table gives a value, ignoring undeclared query keys and reading inherited keys like its own: a plain key needs exactly one string whose parse succeeds, undefined included; a fallback key is always own, holding its successful parse's value or its fallback unchanged; a list key is always own, holding every value in URL order with duplicates, or [] when it is missing or any value isn't a string or fails to parse. Marking wrappers read as the codec they wrap; built-in codecs read as §4's codec table says; no ordinary invalid input throws.",
+      "For every effective search declaration and decoded query, after the path values parse, each generated adapter's search map holds exactly the declared keys the §4 table gives a value, each as an enumerable own property, ignoring undeclared query keys and reading inherited keys like its own: a plain key needs exactly one string whose parse succeeds, undefined included; a fallback key is always own, holding its successful parse's value or its fallback unchanged; a list key is always own, holding every value in URL order with duplicates, or [] when it is missing or any value isn't a string or fails to parse. Marking wrappers read as the codec they wrap; built-in codecs read as §4's codec table says; no ordinary invalid input throws.",
     authority:
       'SPEC §4 "Search params" table and the codec table, §7 "Input ownership and errors"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved search-reading laws, and the §4 clarification that a fallback key is always an own property whose value comes from a successful parse or is the fallback unchanged.',
     limits:
@@ -286,6 +292,7 @@ oracleProperty({
       "a built-in number alias or signed zero",
       "a built-in codec refuses a value",
       "undeclared query keys",
+      "a repeated undeclared query key",
     ],
     measured: [
       "a URL Angular parses",
@@ -441,6 +448,7 @@ oracleProperty({
           "a built-in number alias or signed zero",
           "a built-in codec refuses a value",
           "undeclared query keys",
+          "a repeated undeclared query key",
         ],
         build: (h: History): History =>
           construct(
@@ -451,7 +459,7 @@ oracleProperty({
               keyOf("07", { codec: "number", shape: "array", raws: texts("0x10", "1e3", "\t7\n") }),
             ],
             [{ reader: "activate guard", snapshot: 0 }],
-            { noise: ["zz", "toLocaleString"] },
+            { noise: ["zz", "toLocaleString", "zz"] },
           ),
       },
     ],
@@ -480,7 +488,7 @@ oracleProperty({
           "fallbacks read for missing keys: undefined, null, negative zero and an object",
       },
       corrupt: (trace) =>
-        replaceEntry(trace, "q", () => ({ own: false, value: "undefined" }), true),
+        replaceEntry(trace, "q", () => ({ own: false, value: "undefined" }), "dropped"),
     },
     {
       name: "an absent prototype-named key reading Object.prototype",
@@ -504,15 +512,37 @@ oracleProperty({
           return { ...entry, value: { ...value, list: value.list.slice(0, 2) } } as EntryView;
         }),
     },
+    {
+      name: "a successful undefined kept own but hidden from Object.keys",
+      law,
+      history: {
+        constructed: "a plain key whose parse returns undefined, beside its absent neighbour",
+      },
+      corrupt: (trace) => replaceEntry(trace, "q", (entry) => entry, "hidden"),
+    },
+    {
+      name: "a search value that isn't an object",
+      law,
+      history: { constructed: "a fallback key whose parse returns undefined" },
+      corrupt: (trace) =>
+        trace.map((observation) =>
+          observation.checkpoint === "read 0"
+            ? { ...observation, value: { notMap: "undefined" } }
+            : observation,
+        ),
+    },
   ],
 });
 
-/** A trace whose first map read changes one key's entry (and, if asked, its own keys). */
+/**
+ * A trace whose first map read changes one key's entry, and if asked drops the key from the map
+ * (`dropped`: neither own nor enumerable) or only from `Object.keys` (`hidden`: still own).
+ */
 function replaceEntry(
   trace: ReadonlyArray<Observation>,
   name: string,
   change: (entry: EntryView) => EntryView,
-  disown = false,
+  drop: "kept" | "dropped" | "hidden" = "kept",
 ): ReadonlyArray<Observation> {
   let done = false;
 
@@ -525,12 +555,13 @@ function replaceEntry(
 
     done = true;
 
-    const ownKeys = disown
-      ? view.search.ownKeys.filter((key) => key !== name)
-      : view.search.ownKeys;
+    const ownKeys =
+      drop === "dropped" ? view.search.ownKeys.filter((key) => key !== name) : view.search.ownKeys;
+    const keys =
+      drop === "kept" ? view.search.keys : view.search.keys.filter((key) => key !== name);
     const entries = { ...view.search.entries, [name]: change(view.search.entries[name]!) };
 
-    return { ...observation, value: { search: { ...view.search, ownKeys, entries } } };
+    return { ...observation, value: { search: { ...view.search, ownKeys, keys, entries } } };
   });
 }
 
@@ -551,7 +582,7 @@ function lifecycleRows(): { name: string; history: History }[] {
     ["a list with duplicates", [], [], ["toString", "toString", "Open"], []],
     ["a list with an invalid value", [], [], ["Open", "constructor"], []],
     ["a list whose only value is invalid", [], [], ["open"], []],
-    ["a list, a page and a repeated undeclared key", [], ["0o7"], ["", "Open"], ["zz"]],
+    ["a list, a page and a repeated undeclared key", [], ["0o7"], ["", "Open"], ["zz", "zz"]],
   ];
 
   return rows.map(([name, sort, page, tags, noise]) => ({

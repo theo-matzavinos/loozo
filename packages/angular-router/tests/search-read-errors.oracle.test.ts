@@ -1,7 +1,8 @@
 /**
  * This oracle owns when search codecs run and how a read fails: the path values first, search
  * only after them, each ordinary parse throw recovered for its own key, and a thenable from any
- * parser failing the read with a real TypeError whose rejection is observed. It owns
+ * parser failing the read with a real TypeError, the thenable subscribed to with a rejection
+ * handler. It owns
  * `_generated/src/inputs.ts#parse` and the readers that order the path and search parses there.
  *
  * ```ts
@@ -30,7 +31,7 @@
  * its cause; ordinary search parse throws, a thrown undefined included, are recovered per key; a
  * missing or repeated scalar never runs its codec; and whenever an invoked parser returns a
  * thenable, the read throws a real synchronous TypeError and the thenable's rejection is
- * observed. A broken law shows as a search codec running before or without a valid path, a codec
+ * observed, and no codec runs after the call that returned it. A broken law shows as a search codec running before or without a valid path, a codec
  * run it shouldn't have, a recovered key failing the read, or a thenable read as a value, as
  * invalid input, or left unobserved. (SPEC §7 "search is parsed only after the path values
  * succeed", §4 parse is synchronous, §8 matching refusal; decision by Theophilos Matzavinos
@@ -39,12 +40,23 @@
  * How the oracle knows: the plan scripts each codec's answer by its raw text's first letter, so
  * the model knows every call and its result without running a codec; it predicts each read's
  * calls key by key, since the order between keys isn't promised, and its failure's class and
- * facts. The driver logs every codec call per read, records each failure's class by brand and
- * prototype, and counts thenables nobody subscribed to after their handlers' job ran.
+ * facts. Calls compare as exact lists, so a call with empty text is never taken for no call; when
+ * a thenable stops a parse, the call that returned it must be the read's last. The driver logs
+ * every codec call per read, records each failure's class by brand and prototype, and counts the
+ * thenables nobody subscribed to, by handing `then` a rejection handler, once their handlers' job
+ * has run.
+ *
+ * Subscription isn't handling. This oracle checks the first: production attaches a rejection
+ * handler to every stray thenable. Whether a rejection that later arrives is then handled for
+ * good, so that no process reports it as unhandled, is a process-level fact this oracle can't
+ * see without hooks shared by every test in its worker. root.test.mjs checks it in isolated
+ * processes, with a rejecting native promise, a rejecting object thenable and a rejecting
+ * callable thenable; the lifecycle suite checks it in the browser.
  *
  * Limits: the order between keys isn't promised, so when a thenable stops a parse the keys
- * parsed before it are whichever the parse reached first. Real navigation failure and process
- * unhandled-rejection reports stay with the lifecycle and browser checks. A path codec's own
+ * parsed before it are whichever the parse reached first. Real navigation failure stays with the
+ * lifecycle suite, and eventual rejection handling with root.test.mjs's isolated processes and
+ * the lifecycle suite. A path codec's own
  * input errors (missing, repeated) can't arise from one segment. Up to four keys over two
  * declarations, four reads of one snapshot.
  */
@@ -160,8 +172,23 @@ function reached(plan: History): string[] {
         states.add("a list stops at an invalid value before a thenable");
       }
 
+      if (reading.calls.some((call) => call.includes("\n"))) {
+        states.add("a call whose text holds a line break");
+      }
+
+      const unstopped = (other: KeyPlan) =>
+        other !== key && !readings[other.name]!.thenable && readings[other.name]!.calls.length > 0;
+
+      if (read.result.kind === "thenable" && reading.thenable && keys.some(unstopped)) {
+        states.add("a thenable stops a parse beside a sibling with values");
+      }
+
       if (read.result.kind !== "map") {
         continue;
+      }
+
+      if (key.shape !== "array" && key.raws.length === 0) {
+        states.add("a missing scalar runs no codec");
       }
 
       if (
@@ -247,12 +274,12 @@ function check(plan: History, trace: ReadonlyArray<Observation>, expected: Expec
     }
   }
 
-  const strays = observed(trace, "unobserved thenables");
+  const strays = observed(trace, "unsubscribed thenables");
 
   if (strays !== 0) {
     return violation(
-      "unobserved thenables",
-      `${String(strays)} thenables were left unobserved`,
+      "unsubscribed thenables",
+      `${String(strays)} thenables never got a rejection handler`,
       law,
     );
   }
@@ -274,11 +301,11 @@ oracleProperty({
   id: "search reading order and errors",
   law: {
     statement:
-      "For every candidate, a failed path value is rejected before any search codec runs: matching refuses the candidate without calling its authored canMatch callbacks, and activation throws an input error naming the path key with the codec's throw as its cause; ordinary search parse throws, a thrown undefined included, are recovered per key; a missing or repeated scalar never runs its codec; and whenever an invoked parser returns a thenable, the read throws a real synchronous TypeError and the thenable's rejection is observed.",
+      "For every candidate, a failed path value is rejected before any search codec runs: matching refuses the candidate without calling its authored canMatch callbacks, and activation throws an input error naming the path key with the codec's throw as its cause; ordinary search parse throws, a thrown undefined included, are recovered per key; a missing or repeated scalar never runs its codec; and whenever an invoked parser returns a thenable, the read throws a real synchronous TypeError, no codec runs after that call, and the thenable's rejection is observed.",
     authority:
-      'SPEC §7 "Input ownership and errors": search is parsed only after the path values succeed, and a thenable parse is a TypeError; §4 "Search params": parsing is synchronous; §8 "Matching": a refused path refuses the candidate; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved search-reading laws.',
+      'SPEC §7 "Input ownership and errors": search is parsed only after the path values succeed, and a thenable parse is a TypeError; §4 "Codecs": parsing is synchronous, and a parse that returns a thenable is a TypeError, and the stray thenable has its rejection observed; §8 "Matching": a refused path refuses the candidate; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved search-reading laws.',
     limits:
-      "The order between keys isn't promised: when a thenable stops a parse, each other key ran all its calls or none. Real navigation failure and process unhandled-rejection reports are the lifecycle and browser checks'. One path segment, so the path's missing and repeated input errors can't arise. Up to four keys over a parent and a child declaration, four reads of one snapshot.",
+      "The order between keys isn't promised: when a thenable stops a parse, each other key ran all its calls or none before it. The rejection is checked here as subscription only (a rejection handler handed to then); eventual handling, with no unhandled rejection, is checked per process by root.test.mjs and in the browser by the lifecycle suite, which also keeps real navigation failure. One path segment, so the path's missing and repeated input errors can't arise. Up to four keys over a parent and a child declaration, four reads of one snapshot.",
   },
   owns: [
     "_generated/src/inputs.ts#parse",
@@ -306,6 +333,9 @@ oracleProperty({
       "a search codec throws undefined",
       "a recovered key beside a parsed sibling",
       "a value whose then isn't callable reads as a value",
+      "a missing scalar runs no codec",
+      "a call whose text holds a line break",
+      "a thenable stops a parse beside a sibling with values",
     ],
     measured: ["a URL Angular parses", "a query map handed over directly"],
     constructed: [
@@ -397,6 +427,41 @@ oracleProperty({
           ),
       },
       {
+        name: "a missing scalar beside one whose text holds a line break",
+        enters: ["a missing scalar runs no codec", "a call whose text holds a line break"],
+        build: (h: History): History =>
+          construct(
+            h,
+            [
+              keyOf("page", { codec: "number" }),
+              keyOf("07", { codec: "number", raws: texts("\t7\n") }),
+            ],
+            [{ reader: "activate guard", snapshot: 0 }],
+            { path: "v1" },
+            calm,
+          ),
+      },
+      {
+        name: "a thenable stopping a parse before a declared sibling",
+        enters: [
+          "a thenable stops a parse beside a sibling with values",
+          "an object thenable from a search codec",
+          "a thenable after valid list members",
+        ],
+        build: (h: History): History =>
+          construct(
+            h,
+            [
+              keyOf("q", { owner: "parent", raws: texts("v1") }),
+              keyOf("a.b", { shape: "array", raws: texts("v1", "o1") }),
+              keyOf("page", { raws: texts("v1") }),
+            ],
+            [{ reader: "title", snapshot: 0 }],
+            { path: "v1" },
+            calm,
+          ),
+      },
+      {
         name: "a thrown undefined recovered beside a parsed sibling",
         enters: [
           "a search codec throws undefined",
@@ -454,16 +519,38 @@ oracleProperty({
         })),
     },
     {
-      name: "a stray thenable left unobserved",
+      name: "a stray thenable never subscribed to",
       law,
       history: { constructed: "a callable thenable after valid list members" },
-      corrupt: (trace) => replaceAt(trace, "unobserved thenables", () => 1),
+      corrupt: (trace) => replaceAt(trace, "unsubscribed thenables", () => 1),
     },
     {
       name: "a repeated scalar's codec called",
       law,
       history: { constructed: "thenable texts that never reach a codec" },
       corrupt: (trace) => replaceAt(trace, "calls 0", (calls) => [...(calls as string[]), "q=p1"]),
+    },
+    {
+      name: "a missing scalar's codec called with empty text",
+      law,
+      history: { constructed: "a missing scalar beside one whose text holds a line break" },
+      corrupt: (trace) => replaceAt(trace, "calls 0", (calls) => [...(calls as string[]), "page="]),
+    },
+    {
+      name: "a call split at its line break",
+      law,
+      history: { constructed: "a missing scalar beside one whose text holds a line break" },
+      corrupt: (trace) =>
+        replaceAt(trace, "calls 0", (calls) =>
+          (calls as string[]).flatMap((call) => (call === "07=\t7\n" ? ["07=\t7", "07="] : [call])),
+        ),
+    },
+    {
+      name: "a codec run after the thenable that stopped the parse",
+      law,
+      history: { constructed: "a thenable stopping a parse before a declared sibling" },
+      corrupt: (trace) =>
+        replaceAt(trace, "calls 0", (calls) => [...(calls as string[]), "page=v1"]),
     },
   ],
 });

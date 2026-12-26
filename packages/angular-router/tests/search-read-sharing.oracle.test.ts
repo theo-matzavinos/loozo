@@ -32,9 +32,9 @@
  * codec a second time. The map itself is compared even when an extension's callbacks get their
  * own enclosing inputs. A broken law shows as two readers holding different maps or failures, a
  * reader holding a stale one, an unfrozen map or list, or a value that isn't the object given.
- * (SPEC §7 "one full effective parse result or failure", §8 matching guards share one result;
- * decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved
- * search-reading laws.)
+ * (SPEC §7 "Sharing": one full effective parse result or failure; §8 "Matching": a candidate's
+ * guards share one search parse; decision by Theophilos Matzavinos (GitHub theo-matzavinos),
+ * 2026-12-16: the approved search-reading laws.)
  *
  * How the oracle knows: the model pairs each read with its evaluation from the plan alone (which
  * declaration, phase and snapshot object it reads) and names maps and failures in the order a
@@ -295,7 +295,7 @@ oracleProperty({
     statement:
       "For every destination, phase and snapshot, the readers of one evaluation share the same search map or the same failure; maps and list containers are shallow-frozen, and opaque parsed or fallback objects keep their identity and mutability; a new snapshot, another declaration or the other phase parses again, and a shared evaluation runs no codec a second time. The map itself is compared even when an extension's callbacks get their own enclosing inputs.",
     authority:
-      'SPEC §7 "Input ownership and errors": one full effective parse result or failure per destination and snapshot; §8 matching guards share one result; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved search-reading laws.',
+      'SPEC §7 "Sharing": one full effective parse result or failure per route and exact snapshot, new snapshots and other declarations parse again, no cross-phase reuse; §8 "Matching": a candidate\'s canMatch guards share one path parse and one search parse; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the approved search-reading laws.',
     limits:
       "Deep freezing isn't promised. Values and presence are the presence law's; failure classes, call order and stray thenables the errors law's. Up to four keys over a parent and a child declaration, six reads over two snapshot sets built from one URL.",
   },

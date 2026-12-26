@@ -99,6 +99,7 @@ export interface History {
   /** How the URL interleaves its keys' pairs; each key's own values keep their order. */
   readonly order: "grouped" | "interleaved" | "reversed";
   /** Undeclared query keys, each given one value. */
+  /** Undeclared query keys in order; a name drawn twice is a repeated undeclared key. */
   readonly noise: readonly string[];
   /** The child's path value, parsed by a scripted path codec. */
   readonly path: string;
@@ -354,7 +355,7 @@ export function historyArbitrary(options: GrammarOptions): fc.Arbitrary<History>
   });
   const common = {
     order: fc.constantFrom<History["order"]>("grouped", "interleaved", "reversed"),
-    noise: fc.uniqueArray(fc.constantFrom("zz", "toLocaleString", "id"), { maxLength: 2 }),
+    noise: fc.array(fc.constantFrom("zz", "toLocaleString", "id"), { maxLength: 3 }),
     path: fc.constantFrom(...pathTexts),
     wrapper: fc.boolean(),
     extension: fc.boolean(),
@@ -623,7 +624,10 @@ export interface EntryView {
 export interface MapView {
   readonly map: string;
   readonly frozen: boolean;
+  /** Every own key, enumerable or not, symbols included, sorted. */
   readonly ownKeys: readonly string[];
+  /** The keys `Object.keys` gives, sorted: no order between keys is promised. */
+  readonly keys: readonly string[];
   readonly entries: Readonly<Record<string, EntryView>>;
 }
 
@@ -639,10 +643,13 @@ export interface FailureView {
 
 /**
  * One read's outcome: an authored callback's search map, the generated matching guard's result,
- * a refusal (the authored matching callback isn't called), or the failure it threw.
+ * a refusal (the authored matching callback isn't called), or the failure it threw. A search
+ * value that isn't an object is recorded by its kind, so a law rejects it rather than the driver
+ * failing while it reads it.
  */
 export type ReadView =
   | { readonly search: MapView }
+  | { readonly notMap: string }
   | { readonly guard: string }
   | { readonly refused: true }
   | { readonly threw: FailureView };
@@ -658,7 +665,7 @@ export type CallsView = readonly string[];
  * logs its path value first, then each key's calls; the order between keys isn't promised, so
  * keys are compared one by one. When a thenable stops the parse, the keys parsed before it are
  * whichever the parse reached first: each other key logged all its calls or none, and the key
- * that returned the thenable logged its calls up to it.
+ * that returned the thenable logged its calls up to it, the thenable's call last of all.
  */
 export interface CallRule {
   readonly path: readonly string[];
@@ -696,7 +703,8 @@ function expectedMap(
     }
   }
 
-  return { map: label, frozen: true, ownKeys: ownKeys.sort(), entries };
+  // Every present key is an ordinary own property, so it is also enumerable.
+  return { map: label, frozen: true, ownKeys: ownKeys.sort(), keys: [...ownKeys], entries };
 }
 
 /**
@@ -785,11 +793,19 @@ export function expectTrace(plan: History): ExpectedRead[] {
   });
 }
 
-/** Whether a read's logged calls follow its rule; the reason when they don't. */
-export function callsDiffer(observed: readonly string[], rule: CallRule): string | undefined {
-  const path = observed.slice(0, rule.path.length);
+/** Two call lists are the same calls: same length, same text at each place, empty text included. */
+function sameCalls(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((call, index) => call === b[index]);
+}
 
-  if (path.join("\n") !== rule.path.join("\n")) {
+/**
+ * Whether a read's logged calls follow its rule; the reason when they don't. Calls compare as
+ * exact lists, so a call with empty text is never mistaken for no call. When a thenable stopped
+ * the parse, the call that returned it is the read's last: no codec runs after it, though the
+ * keys parsed before it may come in either order.
+ */
+export function callsDiffer(observed: readonly string[], rule: CallRule): string | undefined {
+  if (!sameCalls(observed.slice(0, rule.path.length), rule.path)) {
     return `the path value wasn't parsed first: ${JSON.stringify(observed)}`;
   }
 
@@ -800,18 +816,19 @@ export function callsDiffer(observed: readonly string[], rule: CallRule): string
     const at = call.indexOf("=");
     const key = call.slice(0, at);
 
-    if (!Object.hasOwn(rule.keys, key)) {
+    if (at < 0 || !Object.hasOwn(rule.keys, key)) {
       return `a call for an unexpected key: ${call}`;
     }
 
     byKey.set(key, [...(byKey.get(key) ?? []), call.slice(at + 1)]);
   }
 
+  let stopper: string | undefined;
   let stops = 0;
 
   for (const [key, reading] of Object.entries(rule.keys)) {
     const logged = byKey.get(key) ?? [];
-    const full = logged.join("\n") === reading.calls.join("\n");
+    const full = sameCalls(logged, reading.calls);
 
     if (!rule.stopped && !full) {
       return `key ${key} was parsed with ${JSON.stringify(logged)}, not ${JSON.stringify(reading.calls)}`;
@@ -823,11 +840,21 @@ export function callsDiffer(observed: readonly string[], rule: CallRule): string
 
     if (rule.stopped && logged.length > 0 && reading.thenable) {
       stops += 1;
+      stopper = key;
     }
   }
 
   if (rule.stopped && stops !== 1) {
     return `${stops} keys returned the thenable that stopped the parse`;
+  }
+
+  if (rule.stopped && stopper !== undefined) {
+    const calls = rule.keys[stopper]!.calls;
+    const terminal = `${stopper}=${calls[calls.length - 1]!}`;
+
+    if (rest[rest.length - 1] !== terminal) {
+      return `a codec ran after ${terminal} returned the thenable that stopped the parse: ${JSON.stringify(rest)}`;
+    }
   }
 
   return undefined;
@@ -854,6 +881,19 @@ function nonStringValue(kind: NonString): unknown {
   }
 }
 
+/** Each undeclared key's value: `n1` for a name's first occurrence, `n2` for its second. */
+function noiseValues(plan: History): (readonly [string, string])[] {
+  const counts = new Map<string, number>();
+
+  return plan.noise.map((name) => {
+    const count = (counts.get(name) ?? 0) + 1;
+
+    counts.set(name, count);
+
+    return [name, `n${count}`] as const;
+  });
+}
+
 /** The URL's query pairs in the drawn order; each key's own values keep their order. */
 function queryPairs(plan: History): (readonly [string, string])[] {
   const lists: (readonly [string, string])[][] = [];
@@ -870,8 +910,8 @@ function queryPairs(plan: History): (readonly [string, string])[] {
     lists.push(pairs);
   }
 
-  for (const name of plan.noise) {
-    lists.push([[name, "v9"]]);
+  for (const [name, raw] of noiseValues(plan)) {
+    lists.push([[name, raw]]);
   }
 
   if (plan.order === "reversed") {
@@ -923,8 +963,9 @@ function queryOf(plan: History): { readonly map: ParamMap; readonly path: string
     }
   }
 
-  for (const name of plan.noise) {
-    params[name] = ["v9"];
+  for (const [name, raw] of noiseValues(plan)) {
+    // Own values only: a name like `toLocaleString` must not find Object.prototype's.
+    params[name] = [...(Object.hasOwn(params, name) ? params[name]! : []), raw];
   }
 
   return { map: convertToParamMap(params), path };
@@ -1158,15 +1199,21 @@ export async function drive(plan: History, observe: Observe, subject: Subject): 
       // Read through a widened view: the callback set it during the attempt above.
       const given = seen.inputs as { readonly search: unknown } | undefined;
 
-      reads.push(
-        given === undefined
-          ? { refused: true }
-          : { search: mapView(given.search, plan, read, labels) },
-      );
+      const search = given?.search;
+
+      if (given === undefined) {
+        reads.push({ refused: true });
+      } else if (typeof search === "object" && search !== null) {
+        reads.push({ search: mapView(search, plan, read, labels) });
+      } else {
+        reads.push({ notMap: search === null ? "null" : typeof search });
+      }
     }
   }
 
-  // A thenable's handler is attached in a later job: let it run before counting strays.
+  // A thenable's handler is attached in a later job: let it run before counting strays. This
+  // counts subscription only, a rejection handler handed to `then`; whether a rejection is then
+  // handled for good is a process-level fact, checked by root.test.mjs in isolated processes.
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   for (const [index, view] of reads.entries()) {
@@ -1174,7 +1221,7 @@ export async function drive(plan: History, observe: Observe, subject: Subject): 
     observe(`calls ${index}`, calls[index]);
   }
 
-  observe("unobserved thenables", strays.filter((stray) => !stray.subscribed).length);
+  observe("unsubscribed thenables", strays.filter((stray) => !stray.subscribed).length);
 }
 
 /** A generated adapter as the driver calls it, with Angular's arguments. */
@@ -1332,6 +1379,7 @@ function mapView(search: unknown, plan: History, read: ReadPlan, labels: Labels)
     ownKeys: Reflect.ownKeys(map)
       .map((key) => (typeof key === "symbol" ? `symbol ${key.description}` : key))
       .sort(),
+    keys: Object.keys(map).sort(),
     entries,
   };
 }

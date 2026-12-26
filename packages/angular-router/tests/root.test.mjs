@@ -1834,6 +1834,67 @@ test("generated callbacks and handles run on route copies without a route set", 
   }
 });
 
+// Each case runs in its own process, so the unhandled rejections it counts are its own and
+// no hook touches the suite's process.
+test("a parse that returns a rejecting thenable throws and leaves no unhandled rejection", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const script = `
+    await import("@angular/compiler");
+    const { defineRoute } = await import("@loozo/angular-router");
+    const { defineDestination, routeOf } = await import("@loozo/angular-router/_core");
+    const { callbacks, record } = await import("@loozo/angular-router/_generated");
+    let unhandled = 0;
+    process.on("unhandledRejection", () => { unhandled += 1; });
+    const reason = new Error("rejected");
+    const then = (_resolve, reject) => queueMicrotask(() => reject(reason));
+    const values = {
+      native: () => Promise.reject(reason),
+      object: () => ({ then }),
+      callable: () => Object.assign(() => {}, { then }),
+    };
+    const destination = defineDestination(
+      "s",
+      { search: { q: { parse: values[process.argv[1]], stringify: String } } },
+      "s",
+    );
+    const copy = routeOf(defineRoute, destination).canActivate([(inputs) => inputs.search]);
+    const root = { routeConfig: null, url: [], queryParamMap: { getAll: () => [] } };
+    root.pathFromRoot = [root];
+    const snapshot = {
+      routeConfig: { ...record(destination) },
+      url: [{ path: "s" }],
+      queryParamMap: { getAll: (key) => (key === "q" ? ["x"] : []) },
+    };
+    snapshot.pathFromRoot = [root, snapshot];
+    let thrown;
+    try {
+      callbacks(copy).canActivate[0](snapshot, {});
+    } catch (error) {
+      thrown = String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
+    console.log(JSON.stringify({ thrown, unhandled }));
+  `;
+
+  const message = "TypeError: ParamCodec.parse must return its value synchronously, not a Promise";
+  const kinds = ["native", "object", "callable"];
+  const observed = kinds.map((kind) => {
+    const output = execFileSync(process.execPath, ["--input-type=module", "--eval", script, kind], {
+      cwd: resolve(import.meta.dirname, ".."),
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+
+    return [kind, JSON.parse(output.trim().split("\n").at(-1))];
+  });
+
+  assert.deepEqual(
+    Object.fromEntries(observed),
+    Object.fromEntries(kinds.map((kind) => [kind, { thrown: message, unhandled: 0 }])),
+  );
+});
+
 test("injectRoute without the router names its route and no nearest record", async () => {
   await import("@angular/compiler");
 
