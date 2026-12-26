@@ -1739,54 +1739,18 @@ test("one route and its ancestors can't remember two keys under one id", () => {
   });
 });
 
-test("remembered values are stored as their codec writes them, encoded and joined with &", async () => {
+// The stored-text oracles (tests/stored-text-*.oracle.test.ts) own which values are stored, their
+// exact text and errors, and what a stored value restores. This keeps the diagnostic's message,
+// which they don't compare.
+test("a remembered codec whose stringify returns something other than a string is a TypeError", async () => {
   const { remembered } = root;
-  const { storedText, storedValues } = await import("@loozo/angular-router/_generated");
-  const size = remembered(withFallback(numberParam, 20), "size");
-  const tags = remembered(arrayParam(stringParam), "tags");
-  const name = remembered(stringParam, "name");
-
-  // Commit: a present valid value that isn't its fallback is stored; anything else is forgotten.
-  assert.equal(storedText(size, ["50"]), "50");
-  assert.equal(storedText(size, ["20"]), undefined);
-  assert.equal(storedText(size, []), undefined);
-  assert.equal(storedText(size, ["abc"]), undefined);
-  assert.equal(storedText(size, ["50", "60"]), undefined);
-  assert.equal(storedText(tags, ["news", "guides"]), "news&guides");
-  assert.equal(storedText(tags, ["a&b", "50%", "x y"]), "a%26b&50%25&x%20y");
-  assert.equal(storedText(tags, []), undefined);
-  assert.equal(storedText(name, [""]), "");
-  assert.equal(storedText(name, ["a&b=c; d"]), "a%26b%3Dc%3B%20d");
-  // The parsed value is written back by the codec: an alias is stored in its canonical form.
-  assert.equal(storedText(size, ["0x32"]), "50");
-  assert.equal(storedText(size, [" 5e1 "]), "50");
-  assert.equal(storedText(remembered(arrayParam(numberParam), "sizes"), ["0x10", "1e1"]), "16&10");
-  // Each value is written through stringify, and its text must be a string.
-  const loud = remembered(
-    { parse: (raw) => raw, stringify: (value) => value.toUpperCase() },
-    "loud",
-  );
+  const { storedText } = await import("@loozo/angular-router/_generated");
   const broken = remembered({ parse: (raw) => raw, stringify: () => 5 }, "broken");
 
-  assert.equal(storedText(loud, ["quiet"]), "QUIET");
   assert.throws(() => storedText(broken, ["x"]), {
     name: "TypeError",
     message: "Codec stringify must return a string",
   });
-
-  // Restore: text that reads as a present valid value gives its URL values back.
-  assert.deepEqual(storedValues(size, "50"), ["50"]);
-  assert.deepEqual(storedValues(tags, "news&guides"), ["news", "guides"]);
-  assert.deepEqual(storedValues(tags, "a%26b&50%25&x%20y"), ["a&b", "50%", "x y"]);
-  assert.deepEqual(storedValues(name, ""), [""]);
-  assert.deepEqual(storedValues(name, "a%26b%3Dc%3B%20d"), ["a&b=c; d"]);
-  // A stored fallback-equal value is still a value; the next commit forgets it.
-  assert.deepEqual(storedValues(size, "20"), ["20"]);
-  // Malformed percent-encoding, a repeated scalar and a value the codec rejects read as nothing.
-  assert.equal(storedValues(size, "bad%zz"), undefined);
-  assert.equal(storedValues(size, "abc"), undefined);
-  assert.equal(storedValues(size, "50&60"), undefined);
-  assert.equal(storedValues(tags, "ok&%"), undefined);
 });
 
 test("primary resolvers and titles call the restore gate first; branches and stamps don't see it", async () => {
