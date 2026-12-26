@@ -19,11 +19,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Read timing
 
-| Read                      | Reader                                                     | Phase                                            | Platform | If the owner isn't initialized                                                                                 |
-| ------------------------- | ---------------------------------------------------------- | ------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------- |
-| Own value, root selection | the item's `expanded`, `locked`                            | render                                           | both     | Safe: own inputs and an ancestor.                                                                              |
-| Own item Options          | the lower Collection Item and Collapsible Options adapters | after construction, at their first read (render) | both     | Safe: own element; resolved only after construction, so replacement Options may use the item's inputs.         |
-| Item lock, item disabled  | the Trigger's lower Collapsible Trigger Options            | render                                           | both     | Safe: an ancestor's.                                                                                           |
-| Own Trigger Options       | the Trigger's lower Collapsible Trigger Options            | render                                           | both     | Safe: its own, resolved after construction.                                                                    |
-| Registered items' values  | `itemValues`, read by applications                         | render, mostly                                   | both     | Unregistered items aren't listed; later `@for` items join when they register. A keyed move notifies no reader. |
-| Trigger and Panel IDs     | the Collapsible parts                                      | render                                           | both     | As in [collapsible/DESIGN.md](../collapsible/DESIGN.md).                                                       |
+| Read                     | Reader                             | Phase          | Platform | If the owner isn't initialized                                                                                 |
+| ------------------------ | ---------------------------------- | -------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| Registered items' values | `itemValues`, read by applications | render, mostly | both     | Unregistered items aren't listed; later `@for` items join when they register. A keyed move notifies no reader. |
+| Trigger and Panel IDs    | the Collapsible parts              | render         | both     | As in [collapsible/DESIGN.md](../collapsible/DESIGN.md).                                                       |

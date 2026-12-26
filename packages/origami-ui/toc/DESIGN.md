@@ -23,7 +23,6 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 | Registrations and each effective `heading` | the measurement in `afterRenderEffect`'s read phase | after render                           | browser  | Tracked: a registration added, removed or retargeted measures again after the render that changed it. A link in a dormant `@defer` block isn't registered until it hydrates. |
 | Registrations and each effective `heading` | the measurement from a listener or observer         | event (scroll, resize, ResizeObserver) | browser  | Read at the event; listeners start after the root's first browser render (`afterNextRender`) and end on the root's `DestroyRef`.                                             |
 | Headings, insets, scroll metrics           | the measurement                                     | after render; event                    | browser  | A missing or unrendered heading isn't a candidate; it counts from the next measurement after it exists and is rendered.                                                      |
-| State                                      | consumers                                           | any                                    | both     | Reads no input, so any phase is safe; null on the server.                                                                                                                    |
 
 ## Refresh dependencies
 

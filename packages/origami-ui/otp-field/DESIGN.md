@@ -57,7 +57,6 @@ OrigamiOtpField (root, a wrapper element)   Options: value, length, mask, disabl
 | Element text vs value    | the Input's `afterEveryRender` sync         | after render             | browser  | Skipped before a hydrating Input's adoption and while composing; equal text writes nothing.                                       |
 | Queued departures        | the Context's `afterNextRender`             | after render, read phase | browser  | Runs after every view's default-phase callbacks, so a hydrating Input has taken its text first.                                   |
 | `pointerdown` position   | the Input's `click`                         | event                    | browser  | No recorded press (a synthetic click, a Label's click, a keyboard click): no mapping.                                             |
-| Element selection        | the Input's `mousedown`, `click`            | event                    | browser  | Read live from the element.                                                                                                       |
 | `FORM_FIELD` on the root | the Context's `formState()`, the membership | render                   | both     | Self, optional: null without `[formField]`.                                                                                       |
 
 ## Refresh dependencies

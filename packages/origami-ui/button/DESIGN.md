@@ -12,10 +12,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Read timing
 
-| Read                         | Reader                                                    | Phase                     | Platform               | If the owner isn't initialized                                                                                                            |
-| ---------------------------- | --------------------------------------------------------- | ------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Own element's Button Options | host bindings                                             | render                    | both                   | Safe: the same element. A composing part's factory reads that part's own Options and its ancestors' Options and State, never a sibling's. |
-| Own element's Button Options | the Toolbar control's registration, tab stop, `clicked()` | `ngOnInit`, render, event | both; event in browser | Safe: the same element, read through `injectDeferred` after construction.                                                                 |
+Every read is of the same element's Button Options, after construction.
 
 ## Refresh dependencies
 
