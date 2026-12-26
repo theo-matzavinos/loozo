@@ -12,42 +12,26 @@ import { MenubarContext } from "./menubar-context";
 export const contentFocusValue = "ɵorigami-menubar-content-focus";
 
 /**
- * A horizontal bar of menu buttons with one tab stop, the APG
- * [menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) pattern: static `role="menubar"`
- * (a consumer's static `role` overrides it), no inputs, Options or State. Each top-level item is
- * an `ogMenubarTrigger`, the Trigger of an `ogMenu` inside the bar.
+ * A horizontal bar of menu buttons that works like a desktop application's menu bar, the APG
+ * [menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) pattern. Each item is an `ogMenu`
+ * whose Trigger is an `ogMenubarTrigger`; nothing else goes directly in the bar. It has no inputs,
+ * Options or State.
  *
- * One trigger is the tab stop (`tabindex="0"`): the focused one, else an enabled one while focus
- * is in its menu, submenus included, else the first enabled one, else the first focusable disabled
- * one; none while every trigger is natively disabled. ArrowLeft and ArrowRight (reading-direction
- * aware), Home and End move focus between the triggers in DOM order, wrapping, skipping disabled
- * triggers that aren't focusable. Every user opening of one of its menus, by a click, a key, an
- * arrow or the mouse, first closes the bar's other open menus, so after a successful user opening
- * its menu is the only one open. While a menu is open:
+ * It sets `role="menubar"`, which your own static `role` overrides. You supply its name, with
+ * `aria-label` or `aria-labelledby`, each trigger's text, and styling.
  *
- * - ArrowLeft, ArrowRight, Home and End on a trigger switch to the destination trigger's menu,
- *   opened without focusing an item; a focusable disabled destination takes focus and only closes
- *   the open menus. No other key moves between triggers; the opening keys (ArrowDown, ArrowUp,
- *   Enter, Space) open the focused trigger's own menu, which switches as any user opening does.
- * - In the menu, the forward arrow (ArrowRight, ArrowLeft in right to left) on Content itself or on
- *   an item that isn't a sub-trigger, at any depth, and the back arrow in the top-level menu open
- *   the neighbouring menu on its first item, wrapping; a submenu's back arrow still closes only that
- *   submenu.
- * - The mouse moving over another enabled trigger switches to its menu at once, focusing the
- *   trigger, without an item request; touch and pen switch by tapping.
- * - Enter and Space on a trigger whose menu is open focus its first item, as ArrowDown does.
- * - Tab and Shift+Tab on a trigger or in a menu attempt to close every menu of the bar and move on
- *   from the trigger's place in the page. A tabbable element authored inside a menu's Content can
- *   take that Tab (give it `tabindex="-1"`).
+ * The bar is one tab stop. ArrowLeft and ArrowRight, following the reading direction, and Home and
+ * End move between the triggers and wrap, skipping disabled ones that aren't focusable. Tab closes
+ * every menu of the bar and moves on; give a tabbable element you put in a menu `tabindex="-1"`, or
+ * it can take that Tab.
+ *
+ * Once a menu is open, those keys on a trigger, the sideways arrows in a menu, and the mouse moving
+ * over another trigger switch menus; touch and pen switch by tapping. When a user opens a menu, the
+ * bar first closes its other open ones, and their animations overlap. The bar doesn't close other
+ * menus when your code sets a Menu's `open`.
  *
  * A listener that destroys a menu, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported. A click on the trigger of the open menu closes it, unless a Popover inside it vetoes
- * dismissal, as on `ogMenuTrigger`; a switch closes it regardless. `open` writes on a Menu's model
- * or replaced Options are authoritative: the bar closes other menus only for a user's opening or a
- * Tab, and any open menu can still close on its own, as on an outside press. The
- * consumer supplies the bar's accessible name with `aria-label` or `aria-labelledby`, each
- * trigger's text, and styling; an exit animation of the old menu and the entrance of the new one
- * overlap.
+ * while it is still opening, closing or activating isn't supported.
  *
  * @example
  * ```html

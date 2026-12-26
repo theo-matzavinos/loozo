@@ -238,38 +238,27 @@ export class OrigamiTooltipState {
 }
 
 /**
- * Tooltip owner: one mounted Trigger and one mounted Content, which describes the Trigger.
- * Content is shown in the native top layer next to the Trigger, like Popover Content. Nested
- * roots are independent; parts belong to the nearest root.
+ * A short description of a control, shown next to it. It needs one mounted `ogTooltipTrigger` and
+ * one mounted `ogTooltipContent` inside it; parts belong to the nearest root. Content describes the
+ * Trigger whether it's open or closed, and is shown in the browser's top layer like Popover
+ * Content. The root writes no attributes.
  *
- * Hover with a mouse or pen opens it after `openDelay`; keyboard focus (`:focus-visible`) opens
- * it at once and holds it open. Pointer-initiated focus, touch and a natively disabled Trigger
- * never open it, and neither does a disabled root. Opening is edge-triggered: after any close,
- * only a new Trigger enter or a new keyboard focus opens it again. Leaving toward shown Content
- * keeps it open while the pointer stays inside the grace area, the convex hull of the exit point
- * and Content's box; Content itself is hoverable. Leave and blur close only a Tooltip that hover
- * or focus opened; an application-opened one stays open until the application, an activation
- * (`pointerdown` or `click` on the Trigger, including Enter and Space on a button), Escape or an
- * outside gesture closes it. There is no auto-hide timeout.
+ * Hover with a mouse or pen opens it after `openDelay`, and keyboard focus (`:focus-visible`) at
+ * once. Touch, focus from a press, a disabled root and a natively disabled Trigger don't open it.
+ * After any close, only a new hover or a new keyboard focus opens it again.
  *
- * Tooltips in one Angular application form one delay group, with no configuration. While a
- * Tooltip that hover or focus opened is open, and for 300 ms after it closes or is destroyed,
- * hover opens another at once. Opening one by hover or focus closes the other one that hover or
- * focus opened. While one Tooltip's pointer crosses its grace area, another Trigger's hover open
- * waits and happens only if the pointer leaves the area over that Trigger. Application writes
- * neither join nor are affected by the group.
+ * A Tooltip that hover or focus opened closes when neither holds it any longer; the pointer can
+ * cross to Content and rest there. One that your code opened ignores the pointer and focus leaving.
+ * A press or click on the Trigger, Escape and a press outside close either. There is no auto-hide
+ * timeout.
  *
- * Escape closes the most recently natively activated participating Popover or Tooltip, consumes
- * the event and never moves focus. A trusted outside primary gesture closes it; its Trigger and
- * Content count as inside. A Tooltip never joins, vetoes or invalidates a Popover's dismissal
- * branch. A Tooltip whose root is inside Popover Content presents only after that Popover is
- * revealed and is hidden at once, keeping its intent, while that Popover is closed, suppressed or
- * destroyed.
+ * All Tooltips in an application share one delay group: while one that hover or focus opened is
+ * open, and for 300 ms after, hovering another Trigger opens its Tooltip at once and closes the
+ * first. Tooltips your code opened aren't part of it.
  *
- * SSR emits the Trigger's description and Content with its text and `inert`, without timers,
- * geometry or group state; an initially-open Tooltip activates after its own hydration without
- * an entrance replay. Hover before hydration isn't replayed; a replayed `focus` opens only if the
- * Trigger is still focused and `:focus-visible`.
+ * A Tooltip inside Popover or Dialog Content is shown only while that Content is, and keeps its
+ * `open`. The server HTML has the description; a Tooltip that starts open is shown after hydration,
+ * without its entrance. A hover before hydration isn't replayed.
  *
  * @example
  * ```html

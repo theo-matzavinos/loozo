@@ -157,39 +157,28 @@ function keyboardPoint(element: Element): ɵOrigamiFloatingPoint {
 }
 
 /**
- * A context-menu area for its nearest `ogMenu`: right-click, Ctrl+click on macOS, the ContextMenu
- * key, Shift+F10 and a touch long-press anywhere in it open that Menu's Content at the pointer
- * instead of the browser's menu, with focus on the first item. Everything after opening is Menu's:
- * items, checkable items, submenus, typeahead, Escape and Tab.
+ * An area that opens its nearest `ogMenu` at the pointer instead of the browser's menu, on a
+ * right-click, Ctrl+click on macOS, the ContextMenu key, Shift+F10 or a touch held for 500 ms. It
+ * takes the place of the Menu's Trigger: a Menu has one or the other, and a second one throws. It
+ * throws without an `ogMenu`, or under an `ogMenuSub`.
  *
- * The area adds nothing to its host: no role, `tabindex`, ID or ARIA, so name Content with
- * `aria-label` (it has no Trigger to be named by) and tell users the menu exists, with the same
- * actions offered elsewhere too. Content is placed against the pointer, below and toward the
- * inline end with the default `side` and `align`, flipping near the viewport's edges; the keys
- * place it at the focused element's block-end, inline-start corner. Content's `--og-anchor-width`
- * is `0px`.
+ * It adds no role, `tabindex`, ID or ARIA. Name Content with `aria-label`, since there is no
+ * Trigger to name it, and offer the same actions elsewhere, since nothing tells users that the menu
+ * exists. On an area with text or links set `-webkit-touch-callout: none` and `user-select: none`.
  *
- * The opener is the element that had focus before the menu opened, wherever it was, else the area.
- * Escape returns focus to it and activation focuses it before `select` emits; Tab focuses it as the
- * starting point, so focus moves on from its place; an outside click or right-click leaves focus
- * where it went; a close you write returns focus to it only by Popover's script-close rules. An invocation while Content is still
- * shown closes the menu and opens it at the new point once the exit has ended, keeping that
- * element; the newest gesture wins, and a press or key elsewhere or another area's gesture cancels
- * it. Before the first invocation an `open` write presents nothing; after a close, an `open` write
- * reopens it at the last point. A listener that destroys the menu, replaces its Options or parts,
- * writes its state or moves focus while it's still opening, closing, activating or dragging isn't
- * supported.
+ * Content opens below the pointer toward the inline end by default, and may flip near the
+ * viewport's edges; the keys open it at the focused element instead. Its `--og-anchor-width` is
+ * `0px`. The first item gets focus. Escape and activating an item return focus to the element that
+ * had it before, wherever it was, or to the area if you made it focusable.
  *
- * The innermost enabled area takes each gesture, so an `ogMenu` with its own area inside another
- * area is an independent menu, and a right-click inside any Menu Content in the area belongs to
- * that menu. While the Menu is disabled, the browser's menu shows, and becoming disabled ends a
- * touch press under way. A right-click outside closes each affected menu branch once, from its
- * outermost open menu, so a part of it that can't be dismissed keeps it open. A touch press opens after
- * 500 ms unless it moves more than 10 px or lifts first; set `-webkit-touch-callout: none` and
- * `user-select: none` on an area holding text or links. Gestures before hydration are ignored.
+ * Setting `open` before the first gesture shows nothing; later it reopens the menu at the last
+ * point. A new gesture while the menu is shown closes it and reopens it at the new point after its
+ * exit animation.
  *
- * Requires a nearest `ogMenu` root, not an `ogMenuSub`; a Menu has either one Trigger or one area,
- * and a second opener of either kind fails as a second Popover Anchor.
+ * The innermost enabled area takes the gesture, and a right-click inside an open menu stays that
+ * menu's. While the Menu is disabled the browser's menu shows, as it does before hydration. A
+ * listener that destroys the menu, replaces its Options or parts, writes its state or moves focus
+ * while it is still opening, closing or activating isn't supported.
  *
  * @example
  * ```html

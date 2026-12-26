@@ -70,47 +70,28 @@ export class OrigamiDialogContentState {
 }
 
 /**
- * The native `<dialog>` a Dialog shows modally with `showModal()`, in the browser's top layer
- * with its `::backdrop`, the rest of the page inert. It stays where it's authored. Requires a
- * nearest Dialog; a second mounted Content fails clearly.
+ * The native `<dialog>` of a Dialog, shown modally with `showModal()`: in the browser's top layer
+ * with its `::backdrop`, the rest of the page inert. It stays where you author it. It belongs to
+ * the nearest Dialog, on an ancestor or on its own element; without one, or as a second mounted
+ * Content, it throws.
  *
- * - **Open.** Once the root requests open and Content is connected, `showModal()` runs after
- *   render; never on the server. Content never binds the `open` attribute, which would make the
- *   dialog non-modal: don't author one. Native rules choose initial focus: an `autofocus`
- *   element, else the first focusable one, else the dialog. When Chromium focuses a scroll
- *   container that overflows and has no `tabindex`, focus moves to the first element in the
- *   dialog that takes it, as in Firefox and WebKit. No `tabindex` goes on the dialog.
- * - **Close.** A requested close runs Presence's exit while the dialog stays modal (page inert,
- *   focus inside), then `close()` runs and focus is returned: `returnFocus` if eligible,
- *   otherwise the browser's restore, then an eligible Trigger if focus was left on the body or
- *   inside the closed dialog.
- *   Reopening during the exit continues the same modal session. Open Popovers and Tooltips
- *   inside are hidden at once when the close is requested, keeping their `open`; one already
- *   closing finishes its own exit, hidden no later than the dialog's `close()`.
- * - **Dismissal.** Escape goes to the most recently shown Origami layer inside the dialog, so a
- *   Popover or Tooltip inside closes first and one outside, inert, never takes it. A cancelable native close request (`cancel`: the back gesture,
- *   `requestClose()`) is prevented and handled like Escape; on a dialog under a newer one it
- *   closes this dialog's own Popovers and itself, not the newer one. A click on the backdrop
- *   dismisses it, unless a Popover inside is open: then only that Popover closes; an alert
- *   dialog's backdrop closes only such a Popover, never the dialog. During the
- *   exit the dialog still consumes Escape, close requests and backdrop clicks without acting on
- *   them. The root's `dismissible` vetoes all of them. `closedby` isn't used. Inside means inside
- *   the `<dialog>`, read from the DOM: also projected through a wrapper's `<ng-content>`.
- * - **Native closes.** A close Origami didn't start (`<form method="dialog">`, a direct
- *   `close()`, a forced close request) writes `open` false without an exit animation; State
- *   `open` turns false without waiting for Content's animations, also during an exit.
- * - **Removed while modal.** The session ends without an exit and focus is returned as above.
- * - **Scroll.** `<html>` has `overflow: hidden` while any Origami dialog is modal; its previous
- *   inline `overflow-x` and `overflow-y` come back after the last one closes. Use `scrollbar-gutter` against shift.
- * - **Names.** `aria-labelledby` names the registered Titles, in registration order; with none, a
- *   static `aria-labelledby` is kept. A Title still dehydrated in another `@defer` boundary isn't
- *   named until it hydrates. Descriptions inside Content are added to
- *   `aria-describedby`, shared with other describers on the element. The role is the native
- *   dialog's; under an `OrigamiAlertDialog` root, `role="alertdialog"`.
+ * It sets `id`, `aria-labelledby` (its Titles), `aria-describedby` (the Descriptions inside it,
+ * next to other describers), `role="alertdialog"` under `ogAlertDialog`, and Presence's
+ * `data-entering`, `data-present` and `data-leaving`. Without a Title, your own static
+ * `aria-labelledby` is kept. Never author or bind `open`: it makes the dialog non-modal.
  *
- * SSR renders Content without `open`, so it's hidden; after eager or incremental hydration a
- * requested-open dialog opens modally, without replaying an entrance. Presence waits only for
- * Content's own animations, not `::backdrop`'s.
+ * Escape and the browser's close requests, such as the back gesture, close it, and so does a click
+ * on the backdrop, except in an alert dialog. An open Popover inside it closes first. `dismissible`
+ * set to false blocks all of them. `<form method="dialog">` and a direct `close()` always close it,
+ * without an exit animation.
+ *
+ * The browser chooses the initial focus: put `autofocus` on the element that should get it. The
+ * dialog stays modal during its exit animation, which waits for Content's own animations and not
+ * for `::backdrop`'s. Focus then goes to `returnFocus` if it can take it, otherwise back to where
+ * it was before the dialog opened or, if that's lost, to the Trigger.
+ *
+ * `<html>` has `overflow: hidden` while any Origami dialog is modal. In server HTML the dialog is
+ * hidden; one that starts open is shown after hydration, without its entrance.
  *
  * Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't
  * supported.

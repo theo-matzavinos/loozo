@@ -83,39 +83,27 @@ type Gesture = {
 };
 
 /**
- * A region of a modal Dialog presented as a sheet, such as its header or a grab bar, that
- * dismisses it when dragged toward `direction`'s edge. The whole Content follows the drag: Content
- * gets `--og-dialog-swipe-x` and `--og-dialog-swipe-y` in px, which the consumer's CSS reads
- * (`translate: var(--og-dialog-swipe-x, 0px) var(--og-dialog-swipe-y, 0px)`), and `data-swiping`
- * while dragging, to turn its transition off. Requires a nearest Dialog Content; it may sit on
- * Content's own element only for a sheet without a scrolling body, as the whole box becomes the
- * surface. Any number may be mounted, one gesture at a time.
+ * A region of a Dialog presented as a sheet, such as its header or a grab bar, that dismisses the
+ * Dialog when dragged toward `direction`'s edge. It belongs to the nearest Dialog Content; without
+ * one it throws. It may sit on Content's own element only when the sheet has nothing to scroll.
  *
- * - **Press.** A primary `pointerdown` (mouse, touch or pen; button 0) inside the handle's
- *   border box, not prevented by a descendant, while the Dialog is open and topmost. The handle
- *   doesn't capture the pointer yet, so a tap on a control inside it stays a click.
- * - **Drag.** Once the pointer moves more than 4 px toward the edge, and more than across, the
- *   handle captures it and the offset follows, clamped at rest. Moving away from the edge or
- *   across first gives up for that press.
- * - **Release.** Past half of Content's size on that axis, or at 0.5 px/ms toward the edge over
- *   the last 100 ms, the swipe dismisses as Escape does: the topmost layer closes, so a Popover or
- *   Tooltip open inside closes first and the dialog springs back, and Escape's vetoes apply. When
- *   the dialog itself closes, the offset is kept through its exit, so the exit starts where the
- *   pointer let go. Anything else springs back. The `pointerup` ending a drag is prevented, so it
- *   isn't an outside press for a Popover or Tooltip open inside; a tap without a drag still is.
- * - **Interruptions.** A cancel, a lost capture, or an application close or reopen between pointer
- *   events springs back without dismissing. A newer modal doesn't stop a drag, but a release while
- *   it is open springs back.
+ * During the drag Content gets `data-swiping`, and `--og-dialog-swipe-x` and `--og-dialog-swipe-y`
+ * in px. Your CSS moves the sheet with them, as in `translate: var(--og-dialog-swipe-x, 0px)
+ * var(--og-dialog-swipe-y, 0px)`, and turns its transition off while `data-swiping` is set. The
+ * handle itself gets no attributes.
  *
- * Set `touch-action: none` on the handle, or touch scrolls instead, and `user-select: none`
- * against mouse text selection. A click after an uninterrupted drag, if the browser sends one,
- * lands on the handle itself, not on a control inside it. Keep controls with their own drag,
- * such as a range input, outside the handle. Vertical writing modes aren't supported. Listeners
- * attach after hydration; a press before it does nothing.
+ * Released past half of Content's size on that axis, or with a flick toward the edge, the swipe
+ * dismisses as Escape does: a Popover or Tooltip open inside closes first, and whatever blocks
+ * Escape blocks it. Otherwise the variables are removed and the sheet goes back. A Dialog that
+ * closes keeps them through its exit animation. A tap on a control inside the handle is still a
+ * click.
  *
- * Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves
- * focus while it's still opening, closing, activating or dragging isn't supported (repository
- * rule).
+ * Set `touch-action: none` on the handle, or touch scrolls instead, and `user-select: none` against
+ * text selection. Keep controls with their own drag, such as a range input, outside it. Vertical
+ * writing modes aren't supported, and a press before hydration does nothing.
+ *
+ * A listener that destroys the handle, replaces its Options or parts, writes its state or moves
+ * focus while the Dialog is still opening or closing, or during a drag, isn't supported.
  *
  * @example
  * ```html

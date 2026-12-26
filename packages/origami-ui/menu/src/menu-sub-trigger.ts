@@ -68,27 +68,22 @@ export abstract class OrigamiMenuSubTriggerOptions {
 }
 
 /**
- * The item that opens an `ogMenuSub`: an item of the enclosing menu's Content, a native
- * `type="button"` with `role="menuitem"`, `aria-haspopup="menu"` and `tabindex="-1"`, and the
- * submenu's trigger. It composes the Popover Trigger and Anchor of its Sub, so the submenu is placed
- * against it, `aria-expanded` reports whether the submenu participates and `aria-controls` names
- * its mounted Content.
+ * The item that opens an `ogMenuSub`. It must be a `<button>` inside the `ogMenuSub`, which takes
+ * one mounted sub-trigger; the submenu is positioned against it and named by it.
  *
- * ArrowRight, ArrowLeft in right to left (its computed `direction` when the key is pressed), Enter
- * and Space open the submenu and focus its first item. It handles those keys itself and prevents
- * their default, so the button's own click doesn't run for them. ArrowDown, ArrowUp, Home, End and
- * typeahead treat it as any item of the enclosing menu: while that menu's search runs, Space joins
- * it instead of opening the submenu. A click opens the submenu and leaves focus
- * on the sub-trigger; a click on it while the submenu is open keeps it open, except a touch tap's,
- * which closes it, focus staying on the sub-trigger. The mouse resting on
- * it for 100 ms opens the submenu without moving focus into it; leaving it starts the wait over. It has no `(select)`: opening the
- * submenu isn't an activation.
+ * It sets `type="button"`, `role="menuitem"`, `aria-haspopup="menu"`, `tabindex="-1"`, `id`,
+ * `aria-expanded` and, while the submenu's Content is mounted, `aria-controls`.
  *
- * While the Sub or its own Options are disabled it stays focusable, as a disabled item does:
- * `aria-disabled="true"` and `data-disabled`, no native `disabled`, and it opens nothing; its own
- * `(click)` listeners still run. `state` is its Sub's Menu State. Requires a nearest `ogMenuSub`
- * inside a Menu's Content; a second mounted sub-trigger in one Sub fails. Don't apply another
- * button primitive to the same button.
+ * ArrowRight (ArrowLeft in right-to-left text), Enter and Space open the submenu on its first item;
+ * your `(click)` listeners don't run for these keys. A click, or the mouse resting on it for 100
+ * ms, opens the submenu and leaves focus here. Another click keeps it open; another touch tap
+ * closes it. In every other way it is an ordinary item of the menu around it: while a typeahead
+ * search runs, Space joins the search instead.
+ *
+ * It has no `(select)`: opening a submenu isn't an activation. While it or the Sub is disabled it
+ * stays focusable, with `aria-disabled="true"` and `data-disabled` but not native `disabled`, and
+ * opens nothing; your `(click)` listeners still run. Don't put another button primitive on the same
+ * button.
  *
  * @example
  * ```html

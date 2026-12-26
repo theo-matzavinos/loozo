@@ -80,33 +80,26 @@ function defaultSide(): OrigamiPopoverSide {
 }
 
 /**
- * The menu: `role="menu"`, composing Popover Content, so it is persistent, authored in place and
- * presented in the native top layer (`popover="manual"`), and `inert` while it doesn't
- * participate. It is named by the Trigger (`aria-labelledby`, absent until the Trigger
- * registers).
+ * The menu itself. It composes Popover Content, so it stays where you author it, is shown in the
+ * browser's top layer and is positioned next to the Trigger. It belongs to the nearest `ogMenu` or
+ * `ogMenuSub`; without one, or as a second mounted Content, it throws.
  *
- * Its items take real focus, and every item has `tabindex="-1"`: the menu adds no Tab stop.
- * Content itself has `tabindex="-1"` and holds focus while a menu opened from the Trigger has no
- * item yet, such as items in a deferred block that hasn't hydrated; the first item to arrive then
- * takes focus. ArrowDown and ArrowUp move focus to the next and previous item and wrap, Home and
- * End to the first and last, disabled items included; characters typed within 500 ms of each
- * other focus the next item whose `label`, else whose text, starts with them, and repeating one
- * character cycles; Space joins a running search. Tab and Shift+Tab close the menu and move on
- * from the Trigger's place in the page; Escape closes it and focuses the Trigger. The mouse
- * moving over an item focuses it, so style `:focus` as the highlight.
+ * It sets `role="menu"`, `tabindex="-1"`, `aria-labelledby` (its mounted Trigger) and everything
+ * Popover Content sets: `id`, `popover="manual"`, `inert` while it isn't shown, `data-side`,
+ * `--og-anchor-width`, `--og-available-height` and Presence's attributes.
  *
- * Inside an `ogMenuSub` it is that submenu: named by its sub-trigger and placed beside it
- * (`side` defaults to `inline-end`). While its `side` is inline and the main edge of neither
- * inline side fits, it's placed from block-end among block candidates instead: below, else above
- * it in a horizontal writing mode. A block `side` is placed from that side as Popover Content is.
- * ArrowLeft, or ArrowRight in right to left, and Escape close it and focus the sub-trigger, and
- * Tab and Shift+Tab close the whole tree from the root's Trigger.
+ * Its items take real focus, so style their `:focus` as the highlight. The arrows wrap, Home and
+ * End go to the ends, typing finds an item by its `label` or text, and the mouse focuses the item
+ * it moves over; disabled items are included. Escape closes the menu and focuses the Trigger. Tab
+ * closes it and moves on from the Trigger's place in the page.
  *
- * Like Popover Content, it exposes `--og-anchor-width` and `--og-available-height` for consumer
- * sizing and `data-side` for directional styling, retains its children through Presence's exit and exposes that retention as
- * `state.open()`. Scope a custom `display` to `:popover-open` and use `gap`, not margins. Requires
- * a nearest Menu root; a second mounted Content fails. The consumer owns dimensions, overflow and
- * styling.
+ * Inside an `ogMenuSub` it is the submenu, beside its sub-trigger: `side` defaults to `inline-end`.
+ * When an inline `side` fits on neither side, it is placed below or above instead. Escape and the
+ * arrow pointing back close only the submenu; Tab closes the whole menu.
+ *
+ * You supply its size, overflow and styling. Scope a custom `display` to `:popover-open`, use `gap`
+ * instead of margins, and render heavy children while `state.open()` is true, which lasts through
+ * the exit animation.
  *
  * Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't
  * supported.
