@@ -2,8 +2,8 @@
 import type { Signal } from '@angular/core';
 import type { Routes } from '@angular/router';
 import { record, injectGeneratedActiveRoute, type RouteSchema, type ActiveRoute as GeneratedActiveRoute, type ActiveHandle as GeneratedActiveHandle } from '@loozo/angular-router/_generated';
-import type { route as route__home_route } from "../src/routes/+home/route.generated.js";
-import { destination as destination__home_route } from "../src/routes/+home/destination.generated.js";
+import type { route as route__home_route } from "../src/routes/+home/route.generated";
+import { destination as destination__home_route } from "../src/routes/+home/destination.generated";
 
 /**
  * Generated native Angular route configuration; install with provideRouter(routes).

@@ -109,6 +109,17 @@ export function specifier(from: string, file: string): string {
   return `./${name}`;
 }
 
+/**
+ * The extensionless relative specifier a route table (`routes.generated.ts` or a children table)
+ * uses to import a route copy, destination copy or children table. Only the application's Angular
+ * build reads the tables; every other generated import keeps `.js` (`specifier`), so the copies
+ * also resolve under Node's own ESM resolution.
+ */
+export function tableSpecifier(from: string, file: string): string {
+  // Every target is a generated `.ts` file, so its specifier ends in `.js`.
+  return specifier(from, file).slice(0, -".js".length);
+}
+
 export function contains(directory: string, file: string): boolean {
   const suffix = relative(directory, file);
 

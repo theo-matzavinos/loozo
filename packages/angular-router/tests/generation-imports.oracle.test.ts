@@ -2,14 +2,15 @@
  * This oracle owns generation's promise that every module reference it emits between two of an
  * application's files names the file it means: for each import a generated file, a seeded
  * declaration or Launch's server aggregate makes, TypeScript resolves the emitted specifier to
- * that file. It owns `src/generation/files.ts#specifier`, the one helper every such import uses.
+ * that file. It owns `src/generation/files.ts#specifier` and `#tableSpecifier`, the two helpers
+ * every such import uses: a route table's imports of generated outputs, everything else.
  *
  * ```ts
  * specifier("src/routes/children.generated.ts", "src/routes/.well-known/page.ts") // → resolves to src/routes/.well-known/page.ts
- * specifier("src/routes/children.generated.ts", "src/routes/well-known/page.ts") // → resolves to src/routes/well-known/page.ts
  * specifier("src/routes/a/route.generated.ts", "src/routes/route.generated.ts") // → resolves to src/routes/route.generated.ts
- * specifier("src/routes/children.generated.ts", "src/routes/.well-known/page.ts") // → "./.well-known/page.js"
  * specifier("src/routes/a/route.generated.ts", "src/routes/..sibling/destination.generated.ts") // → "../..sibling/destination.generated.js"
+ * tableSpecifier("src/routes/children.generated.ts", "src/routes/.well-known/destination.generated.ts") // → "./.well-known/destination.generated"
+ * tableSpecifier("generated/routes.generated.ts", "src/routes/a/route.generated.ts") // → "../src/routes/a/route.generated"
  * ```
  *
  * A route's children table lives in the parent's directory and imports down into each child's
@@ -17,7 +18,9 @@
  * specifier is relative only when it starts with `./` or `../`, so TypeScript and Angular's
  * bundler look `.well-known` up as a package and the page is lost; `./.well-known/page.js` is the
  * same file spelled relatively. A name such as `..sibling` starts with two dots without being
- * the parent directory, so a rule that tests for a leading `..` breaks it as well.
+ * the parent directory, so a rule that tests for a leading `..` breaks it as well. Dropping the
+ * extension from a table's import, `./.well-known/destination.generated`, keeps that prefix: the
+ * name still means the file only when spelled relatively.
  *
  * Three parts decide each import. The tree is the scan directory's directories, each with a page
  * or not: a directory with a page is a record, and a record's parent is its nearest record
@@ -29,47 +32,61 @@
  * copy imports its own destination and declaration, its parent's copy and its `..` winner's
  * destination; a destination copy imports its parent's destination; a seeded declaration
  * imports its parent's declaration (§12); and Launch's `server.generated.ts` imports
- * declarations (Launch SPEC "Generation and builders"). The resolver is TypeScript's own module
- * resolution under the Bundler mode Angular applications compile with.
+ * declarations (Launch SPEC "Generation and builders"). A table's imports of route copies,
+ * destinations and children tables are the table imports; only Angular's bundler reads a table,
+ * while the copies are also read by Launch's client under Node's own resolution. The resolver is
+ * TypeScript's own module resolution under the Bundler mode Angular applications compile with.
  *
  * The law. Generated imports resolve: for every tree in the grammar and every import a role
  * gives a file, the emitted specifier is the relative path from the importing file's directory
  * to the intended file in `/`-separated components, one `../` for each directory up and a
- * leading `./` when it goes up none, with a `.js` name for the `.ts` file, and TypeScript
- * resolves it from the importing file to exactly the intended file (SPEC §11 "Generated
- * product": "Generated TypeScript and emitted relative JavaScript specifiers must
- * typecheck/build under the Angular application consumer environment. Authored `.ts` imports use
- * emitted `.js` specifiers."; decision by Theophilos Matzavinos, 2026-12-16: every generated
- * import resolves to its intended file, `./` and `../` are the relative prefixes, and a bare
- * child name gets the leading `./` even when it starts with a dot).
+ * leading `./` when it goes up none, naming a table import's file without its extension and any
+ * other `.ts` file by its `.js` name, and TypeScript resolves it from the importing file to
+ * exactly the intended file (SPEC §11 "Generated product"; decision by Theophilos Matzavinos,
+ * 2026-12-16: every generated import resolves to its intended file, `./` and `../` are the
+ * relative prefixes, and a bare child name gets the leading `./` even when it starts with a dot;
+ * decision by Theophilos Matzavinos, 2026-12-26: route tables import route copies, destinations
+ * and children tables, statically, type-only and by `import()`, without an extension, and every
+ * other generated import keeps its `.js` name). A table import that kept `.js`, or a copy's
+ * import that lost it, breaks the law; so does `.well-known/destination.generated` without its
+ * `./`.
  *
  * How the oracle knows: the model computes records, parents, effective paths and `..` winners
  * from the tree alone, as §6 "Shared paths" and §12 define them, and lists each role's
  * importer and intended target, and counts the components between them on the plan's own
  * paths. The driver writes every target file into a fresh directory, asks `specifier` for each
- * import, and resolves the answer with `ts.resolveModuleName` from the importer; the check
+ * import (`tableSpecifier` for a table import, `specifier` otherwise, as generation calls them),
+ * and resolves the answer with `ts.resolveModuleName` from the importer; the check
  * compares the specifier and the file it resolves to with the model. The
  * grammar draws up to seven directories, up to four levels deep, named from ordinary names
- * (`a`, `b`, `well-known`, `a.b`, `Ελλάδα`), dot-prefixed ones (`.well-known`, `.x`, `...x`,
+ * (`a`, `b`, `well-known`, `a.b`, `Ελλάδα`, and `chart.js` and `lib.ts`, which hold an extension
+ * inside a directory name), dot-prefixed ones (`.well-known`, `.x`, `...x`,
  * `..sibling`), a `+` pathless and a `-` transparent name, under a scan root `src/routes` or
  * `src/.routes` and an output directory `generated` or `src/.generated`.
  *
- * Limits: which of the roles' imports generation actually emits, and its lazy page imports'
- * extensionless form, are judged by the real generation histories in `generation-cases.mjs`, not
- * here; names with `$` params, route outlets and redirects, whose imports follow the same roles;
+ * Limits: which of the roles' imports generation actually emits, which helper it calls for each,
+ * and its lazy page imports' extensionless form, are judged by the real generation histories in
+ * `generation-cases.mjs`, not here; names with `$` params, route outlets and redirects, whose
+ * imports follow the same roles; a file beside a generated output that a table import's
+ * extensionless name can reach in its place isn't drawn, and generation doesn't guard against it
+ * (SPEC §11): one named exactly like that name, which Angular's bundler takes and then fails on,
+ * a `.js` sibling, whose code Angular's build then includes, and a `.d.generated.ts` declaration,
+ * which TypeScript resolves the name to;
  * Windows paths, which the oracle meets only where the CI job runs it on Windows, so on Linux a
- * change to how `specifier` joins native separators is invisible; case-insensitive spellings.
+ * change to how the helpers join native separators is invisible; case-insensitive spellings.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, posix, relative, resolve, sep } from "node:path";
 import { differs, oracleProperty, pass, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 import ts from "typescript";
-import { specifier } from "../src/generation/files.js";
+import { specifier, tableSpecifier } from "../src/generation/files.js";
 
 const scratch = resolve(import.meta.dirname, "../../../.scratch/router-generation-oracle");
 
-const ordinary = ["a", "b", "well-known", "a.b", "Ελλάδα"] as const;
+// `chart.js` and `lib.ts` hold the extensions inside a directory name, so only the file's own
+// `.js` or `.ts` at the end of a specifier is its extension.
+const ordinary = ["a", "b", "well-known", "a.b", "Ελλάδα", "chart.js", "lib.ts"] as const;
 // No name ends with a dot: Windows drops trailing dots from a path, where the oracle also runs.
 const dotted = [".well-known", ".x", "...x", "..sibling"] as const;
 const pathless = "+layout";
@@ -98,11 +115,15 @@ interface Directory {
   readonly depth: number;
 }
 
-/** One import a role gives a file: who imports, the file it means, and why. */
+/**
+ * One import a role gives a file: who imports, the file it means, and why. `table` marks a
+ * table import: a route table importing a route copy, destination or children table.
+ */
 interface Import {
   readonly role: string;
   readonly importer: string;
   readonly target: string;
+  readonly table: boolean;
 }
 
 interface ImportPlan {
@@ -236,9 +257,9 @@ function roles(directories: readonly Directory[], output: string): ImportPlan {
   const routes = `${output}/routes.generated.ts`;
   const server = `${output}/server.generated.ts`;
   const imports: Import[] = [];
-  const add = (role: string, importer: string, target: string) => {
+  const add = (role: string, importer: string, target: string, table = false) => {
     if (!imports.some((other) => other.importer === importer && other.target === target)) {
-      imports.push({ role, importer, target });
+      imports.push({ role, importer, target, table });
     }
   };
 
@@ -255,13 +276,13 @@ function roles(directories: readonly Directory[], output: string): ImportPlan {
     add("route copy → own destination", copy, destination);
     add("declaration → itself, the copy's erased type import", declaration, declaration);
     add("table → page", table, at(record, "page.ts"));
-    add("table → destination", table, destination);
-    add("table → route copy", table, copy);
-    add("routes.generated.ts → route copy for RouteTypes", routes, copy);
+    add("table → destination", table, destination, true);
+    add("table → route copy", table, copy, true);
+    add("routes.generated.ts → route copy for RouteTypes", routes, copy, true);
     add("server.generated.ts → declaration", server, declaration);
 
     if (children(record).length > 0) {
-      add("table → children table", table, at(record, "children.generated.ts"));
+      add("table → children table", table, at(record, "children.generated.ts"), true);
     }
 
     if (record.parent) {
@@ -280,8 +301,8 @@ function roles(directories: readonly Directory[], output: string): ImportPlan {
       const target = at(winning, "destination.generated.ts");
 
       add("route copy → .. winner destination", copy, target);
-      add("table → .. winner destination", table, target);
-      add("routes.generated.ts → .. winner destination for RouteTypes", routes, target);
+      add("table → .. winner destination", table, target, true);
+      add("routes.generated.ts → .. winner destination for RouteTypes", routes, target, true);
     }
   }
 
@@ -298,10 +319,10 @@ interface Resolution {
 
 // The relative components from the importer's directory to the target, counted on the tree's
 // own paths: one `../` per directory up to the deepest shared one, then the names down, `./`
-// when it goes up none, and `.js` for the `.ts` file (§11 "emitted relative JavaScript
-// specifiers", "Authored `.ts` imports use emitted `.js` specifiers"; the 2026-12-16 decision's
-// leading `./` for every bare child name). TypeScript then resolves it to the intended file;
-// `resolved` is workspace-relative and POSIX, as the plan names files.
+// when it goes up none (the 2026-12-16 decision's leading `./` for every bare child name), and
+// the file without its extension for a table import, `.js` for any other `.ts` file (§11
+// "Generated product"; the 2026-12-26 decision). TypeScript then resolves it to the intended
+// file; `resolved` is workspace-relative and POSIX, as the plan names files.
 function model(plan: ImportPlan): Resolution[] {
   return plan.imports.map((entry) => {
     const from = entry.importer.split("/").slice(0, -1);
@@ -313,7 +334,10 @@ function model(plan: ImportPlan): Resolution[] {
     }
 
     const ups = from.length - shared;
-    const down = to.slice(shared).join("/").replace(/\.ts$/, ".js");
+    const down = to
+      .slice(shared)
+      .join("/")
+      .replace(/\.ts$/, entry.table ? "" : ".js");
     const prefix = ups === 0 ? "./" : "../".repeat(ups);
 
     return { error: null, specifier: `${prefix}${down}`, resolved: entry.target };
@@ -328,18 +352,41 @@ function reachedStates(plan: ImportPlan): string[] {
     const path = posix.relative(from, entry.target);
     const first = path.split("/")[0];
 
+    const kinds: string[] = [];
+
     if (path.startsWith("../")) {
-      states.add("import up the tree");
+      kinds.push("import up the tree");
     } else if (!path.includes("/")) {
-      states.add("import in the same directory");
+      kinds.push("import in the same directory");
     } else if (first.startsWith(".")) {
-      states.add("import down into a dot-prefixed directory");
+      kinds.push("import down into a dot-prefixed directory");
 
       if (first.startsWith("..")) {
-        states.add("import down into a directory named with two leading dots");
+        kinds.push("import down into a directory named with two leading dots");
       }
     } else {
-      states.add("import down into an ordinary directory");
+      kinds.push("import down into an ordinary directory");
+    }
+
+    // The same shapes again for the table imports, which name their files without an extension.
+    for (const kind of kinds) {
+      states.add(kind);
+
+      if (entry.table) {
+        states.add(`table ${kind}`);
+      }
+    }
+
+    // A directory the specifier names whose own name contains `.js` or `.ts`: only the final
+    // file's extension may change.
+    const names: string[] = path.split("/").slice(0, -1);
+
+    for (const extension of [".js", ".ts"]) {
+      if (names.some((name) => name.includes(extension))) {
+        const kind = `import through a directory whose name contains ${extension}`;
+
+        states.add(entry.table ? `table ${kind}` : kind);
+      }
     }
 
     if (entry.target.includes("/-")) {
@@ -388,13 +435,13 @@ oracleProperty({
   id: "generated imports resolve to their intended files",
   law: {
     statement:
-      "For every tree in the grammar and every import a generation role gives a file, the emitted specifier is the relative path from the importing file's directory to the intended file in /-separated components, one ../ for each directory up and a leading ./ when it goes up none, with a .js name for the .ts file, and TypeScript's Bundler resolution resolves it from the importing file to exactly the intended file.",
+      "For every tree in the grammar and every import a generation role gives a file, the emitted specifier is the relative path from the importing file's directory to the intended file in /-separated components, one ../ for each directory up and a leading ./ when it goes up none, naming the file without its extension when a route table imports a route copy, destination or children table and by the .js name of the .ts file otherwise, and TypeScript's Bundler resolution resolves it from the importing file to exactly the intended file.",
     authority:
-      'SPEC §11 "Generated product": generated TypeScript and emitted relative JavaScript specifiers must typecheck/build under the Angular application consumer environment, and authored .ts imports use emitted .js specifiers; SPEC §12 "Editable filesystem definitions" (records and parents); Launch SPEC "Generation and builders"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: every generated import resolves to its intended file, ./ and ../ are the relative prefixes, and a bare child name gets the leading ./ even when it starts with a dot.',
+      'SPEC §11 "Generated product": every generated import resolves to the file it means, route tables import route copies, destinations and children tables by extensionless relative specifiers, and every other generated import of a .ts file uses its .js name; SPEC §12 "Editable filesystem definitions" (records and parents); Launch SPEC "Generation and builders"; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: every generated import resolves to its intended file, ./ and ../ are the relative prefixes, and a bare child name gets the leading ./ even when it starts with a dot; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-26: route tables import route copies, destinations and children tables, statically, type-only and by import(), without an extension, and route copies, destination copies, seeded declarations and Launch\'s server aggregate keep .js.',
     limits:
-      "Which role imports generation emits, and its extensionless lazy page imports, are judged by the real generation histories in generation-cases.mjs; $ params, outlets and redirects aren't drawn; Windows separators are met only where the oracle runs on Windows; case-insensitive spellings aren't drawn.",
+      "Which role imports generation emits, which helper it calls for each, and its extensionless lazy page imports are judged by the real generation histories in generation-cases.mjs; $ params, outlets and redirects aren't drawn; a file beside a generated output that a table import's extensionless name can reach in its place (one named exactly like it, a .js sibling, a .d.generated.ts declaration) isn't drawn and isn't guarded against; Windows separators are met only where the oracle runs on Windows; case-insensitive spellings aren't drawn.",
   },
-  owns: ["src/generation/files.ts#specifier"],
+  owns: ["src/generation/files.ts#specifier", "src/generation/files.ts#tableSpecifier"],
   histories: {
     arbitrary: treeDraw,
     runs: 60,
@@ -411,6 +458,15 @@ oracleProperty({
       "nested dot-prefixed directories",
       ".. winner import",
       "page-less prefix",
+      "table import down into a dot-prefixed directory",
+      "table import down into a directory named with two leading dots",
+      "table import down into an ordinary directory",
+      "table import up the tree",
+      "table import in the same directory",
+      "import through a directory whose name contains .js",
+      "import through a directory whose name contains .ts",
+      "table import through a directory whose name contains .js",
+      "table import through a directory whose name contains .ts",
     ],
     constructed: [
       {
@@ -422,6 +478,10 @@ oracleProperty({
           "import in the same directory",
           "import from the output directory",
           ".. winner import",
+          "table import down into a dot-prefixed directory",
+          "table import down into an ordinary directory",
+          "table import up the tree",
+          "table import in the same directory",
         ],
         build: (h: TreeHistory): TreeHistory => ({
           ...h,
@@ -434,6 +494,7 @@ oracleProperty({
         enters: [
           "import down into a dot-prefixed directory",
           "import down into a directory named with two leading dots",
+          "table import down into a directory named with two leading dots",
         ],
         build: (h: TreeHistory): TreeHistory => ({
           ...h,
@@ -458,6 +519,26 @@ oracleProperty({
             directory(0, "-group", false),
             directory(1, "+layout", true),
             directory(2, ".x", true),
+          ],
+        }),
+      },
+      {
+        name: "a lib.ts page below a chart.js page, beside a .well-known sibling",
+        enters: [
+          "import through a directory whose name contains .js",
+          "import through a directory whose name contains .ts",
+          "table import through a directory whose name contains .js",
+          "table import through a directory whose name contains .ts",
+          "table import down into an ordinary directory",
+          "table import down into a dot-prefixed directory",
+        ],
+        build: (h: TreeHistory): TreeHistory => ({
+          ...h,
+          rootPage: true,
+          directories: [
+            directory(0, "chart.js", true),
+            directory(1, "lib.ts", true),
+            directory(1, ".well-known", true),
           ],
         }),
       },
@@ -504,7 +585,10 @@ oracleProperty({
 
         // A throw or a non-string answer is an observation the check rejects, not a crash.
         try {
-          emitted = specifier(importer, native(entry.target));
+          // Generation calls tableSpecifier for a table import and specifier for every other.
+          const helper = entry.table ? tableSpecifier : specifier;
+
+          emitted = helper(importer, native(entry.target));
         } catch (error) {
           emitted = error;
         }
@@ -556,6 +640,81 @@ oracleProperty({
     return pass;
   },
   calibrations: [
+    {
+      name: "a table import that keeps its .js name",
+      law: "generated imports resolve",
+      history: { constructed: "a parent page with a .well-known child and its ordinary sibling" },
+      corrupt: (trace, plan) =>
+        trace.map((o) =>
+          o.checkpoint === "imports"
+            ? {
+                ...o,
+                value: (o.value as Resolution[]).map((value, index) =>
+                  plan.imports[index].table
+                    ? { ...value, specifier: `${value.specifier!}.js` }
+                    : value,
+                ),
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a route copy's import that loses its .js name",
+      law: "generated imports resolve",
+      history: { constructed: "a parent page with a .well-known child and its ordinary sibling" },
+      corrupt: (trace, plan) =>
+        trace.map((o) =>
+          o.checkpoint === "imports"
+            ? {
+                ...o,
+                value: (o.value as Resolution[]).map((value, index) =>
+                  plan.imports[index].importer.endsWith("route.generated.ts")
+                    ? { ...value, specifier: value.specifier!.replace(/\.js$/, "") }
+                    : value,
+                ),
+              }
+            : o,
+        ),
+    },
+    {
+      name: "a table import that drops the first .js in its path, not its own",
+      law: "generated imports resolve",
+      history: { constructed: "a lib.ts page below a chart.js page, beside a .well-known sibling" },
+      corrupt: (trace, plan) =>
+        trace.map((o) =>
+          o.checkpoint === "imports"
+            ? {
+                ...o,
+                value: (o.value as Resolution[]).map((value, index) =>
+                  plan.imports[index].table
+                    ? { ...value, specifier: `${value.specifier!}.js`.replace(".js", "") }
+                    : value,
+                ),
+              }
+            : o,
+        ),
+    },
+    {
+      name: "an import that renames the first .ts in its path, not its own",
+      law: "generated imports resolve",
+      history: { constructed: "a lib.ts page below a chart.js page, beside a .well-known sibling" },
+      corrupt: (trace, plan) =>
+        trace.map((o) =>
+          o.checkpoint === "imports"
+            ? {
+                ...o,
+                value: (o.value as Resolution[]).map((value, index) =>
+                  plan.imports[index].table
+                    ? value
+                    : {
+                        ...value,
+                        specifier: value.specifier!.replace(/\.js$/, ".ts").replace(".ts", ".js"),
+                      },
+                ),
+              }
+            : o,
+        ),
+    },
     {
       name: "the .well-known child spelled as a bare name, which TypeScript doesn't resolve",
       law: "generated imports resolve",

@@ -1,15 +1,15 @@
 // @loozo/angular-router routegen: owned children.generated.ts
 import type { Routes } from '@angular/router';
 import { record, callbacks } from '@loozo/angular-router/_generated';
-import { route as route_products__overview_route } from "./+overview/route.generated.js";
-import { route as route_products_item_static_route } from "./item-static/route.generated.js";
-import { route as route_products_item_$id_route } from "./item/$id/route.generated.js";
-import { route as route_products_list_route } from "./list/route.generated.js";
-import { destination as destination__home_route } from "../+home/destination.generated.js";
-import { destination as destination_products__overview_route } from "./+overview/destination.generated.js";
-import { destination as destination_products_item_static_route } from "./item-static/destination.generated.js";
-import { destination as destination_products_item_$id_route } from "./item/$id/destination.generated.js";
-import { destination as destination_products_list_route } from "./list/destination.generated.js";
+import { route as route_products__overview_route } from "./+overview/route.generated";
+import { route as route_products_item_static_route } from "./item-static/route.generated";
+import { route as route_products_item_$id_route } from "./item/$id/route.generated";
+import { route as route_products_list_route } from "./list/route.generated";
+import { destination as destination__home_route } from "../+home/destination.generated";
+import { destination as destination_products__overview_route } from "./+overview/destination.generated";
+import { destination as destination_products_item_static_route } from "./item-static/destination.generated";
+import { destination as destination_products_item_$id_route } from "./item/$id/destination.generated";
+import { destination as destination_products_list_route } from "./list/destination.generated";
 
 /**
  * The generated records of the children of src/routes/products/route.ts, loaded lazily by its record.

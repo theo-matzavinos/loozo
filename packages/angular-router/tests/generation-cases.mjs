@@ -405,7 +405,7 @@ test("session-backed generation follows edits across passes and recovers after a
   assert.match(await readFile(routes, "utf8"), /\.\.\.callbacks\(route_docs_route\)/);
   assert.match(
     await readFile(routes, "utf8"),
-    /import \{ route as route_docs_route \} from "\.\.\/src\/routes\/docs\/route\.generated\.js";/,
+    /import \{ route as route_docs_route \} from "\.\.\/src\/routes\/docs\/route\.generated";/,
   );
 
   // A native option is read from the route copy too.
@@ -1965,8 +1965,24 @@ for (const mode of ["filesystem", "explicit"]) {
     assert.ok(references.length > 0);
 
     for (const reference of references) {
-      assert.match(reference.specifier, /^\.\.?\//, `${reference.file}: ${reference.specifier}`);
-      assert.notEqual(reference.target, null, `${reference.file}: ${reference.specifier}`);
+      const label = `${reference.file}: ${reference.specifier}`;
+
+      assert.match(reference.specifier, /^\.\.?\//, label);
+      assert.notEqual(reference.target, null, label);
+
+      // A route table names the route copies, destinations and children tables it imports
+      // without an extension, statically and by import(); every other generated reference keeps
+      // the .js name of its .ts file (§11). Lazy pages stay extensionless as before.
+      const isTable = /(^|\/)(routes|children)\.generated\.ts$/.test(reference.file);
+      const isOutput = /(^|\/)(route|destination|children)\.generated\.ts$/.test(reference.target);
+
+      if (isTable && isOutput) {
+        const name = reference.specifier.split("/").at(-1);
+
+        assert.ok(reference.target.endsWith(`/${name}.ts`), label);
+      } else if (!isTable) {
+        assert.match(reference.specifier, /\.js$/, label);
+      }
     }
 
     // Each record of the children tables loads its own page, children and destination: the
@@ -2040,6 +2056,37 @@ for (const mode of ["filesystem", "explicit"]) {
     await project.generate({ check: true });
     await project.generate();
     assert.deepEqual(await fileStates(project.root), before);
+
+    // Tables an earlier release wrote, with .js on their generated imports, are drift to a
+    // check and are rewritten by the next pass.
+    const tables = [...before.keys()].filter((file) =>
+      /(^|\/)(routes|children)\.generated\.ts$/.test(file),
+    );
+
+    assert.ok(tables.length > 1);
+
+    for (const file of tables) {
+      await project.write(
+        file,
+        before
+          .get(file)
+          .bytes.replace(/((?:route|destination|children)\.generated)(["'])/g, "$1.js$2"),
+      );
+    }
+
+    await assert.rejects(project.generate({ check: true }), (error) =>
+      error.message.startsWith(
+        `Generated artifacts changed:\n${tables
+          .map((file) => resolve(project.root, file))
+          .sort()
+          .join("\n")}\n`,
+      ),
+    );
+    await project.generate();
+
+    for (const file of tables) {
+      assert.equal(await project.read(file), before.get(file).bytes, file);
+    }
 
     // A clean pass over the same final authored inputs writes the same files.
     const clean = await filesystemProject(isExplicit ? { autoDefineRoutes: false } : {});
@@ -2181,12 +2228,12 @@ test("route type bindings follow paths, so adding or removing a route changes on
 
   assert.ok(
     before.includes(
-      'import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated.js";',
+      'import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated";',
     ),
   );
   assert.ok(
     before.includes(
-      'import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated.js";',
+      'import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated";',
     ),
   );
   // Paths that sanitize alike keep distinct bindings.
@@ -2246,12 +2293,12 @@ test("routes.generated.ts exports RouteTypes and a typed injectActiveRoute witho
   // Copies a record reads load at runtime; the rest only type RouteTypes.
   assert.ok(
     imports.includes(
-      'import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated.js";',
+      'import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated";',
     ),
   );
   assert.ok(
     imports.includes(
-      'import type { route as route_about_route } from "../src/routes/about/route.generated.js";',
+      'import type { route as route_about_route } from "../src/routes/about/route.generated";',
     ),
   );
   assert.doesNotMatch(source, /import \{ route as route_about_route \}/);
@@ -2520,7 +2567,7 @@ test("filesystem mode: only directories with a page or declaration become record
   // shell keeps its record here and loads its children's records from its children table.
   assert.match(
     generated,
-    /path: "shell",\n\.\.\.record\([^\n]+\nloadChildren: [^\n]+import\("\.\.\/src\/routes\/shell\/children\.generated\.js"\)\.then\(\(m\) => m\.routes\) \}/,
+    /path: "shell",\n\.\.\.record\([^\n]+\nloadChildren: [^\n]+import\("\.\.\/src\/routes\/shell\/children\.generated"\)\.then\(\(m\) => m\.routes\) \}/,
   );
   assert.match(
     await read("src/routes/shell/children.generated.ts"),
@@ -2591,7 +2638,7 @@ test("filesystem mode: a declaration added to a page-less directory re-parents a
   // section is lib's child and a parent itself: its record sits in lib's children table.
   assert.match(
     await read("src/routes/lib/children.generated.ts"),
-    /path: "section",\n\.\.\.record\([^\n]+\nloadChildren: [^\n]+import\("\.\/section\/children\.generated\.js"\)/,
+    /path: "section",\n\.\.\.record\([^\n]+\nloadChildren: [^\n]+import\("\.\/section\/children\.generated"\)/,
   );
   assert.match(
     await read("src/routes/lib/section/children.generated.ts"),
@@ -5426,7 +5473,7 @@ test("route copies: '..' destinations come from the winner's destination file", 
   );
   assert.match(
     children,
-    /^import \{ destination as destination_scope__terminal_route \} from "\.\/\+terminal\/destination\.generated\.js";$/m,
+    /^import \{ destination as destination_scope__terminal_route \} from "\.\/\+terminal\/destination\.generated";$/m,
   );
 
   // Without a root, top-level origins have no winner: no "..", and RouteTypes has no up.
@@ -5951,7 +5998,7 @@ test(
     const map = new Map(desired);
 
     assert.ok(aliased.includes('import("../SRC/routes/a/page")'), aliased);
-    assert.ok(aliased.includes('import("../SRC/routes/p/children.generated.js")'), aliased);
+    assert.ok(aliased.includes('import("../SRC/routes/p/children.generated")'), aliased);
     map.set(table, aliased);
     await validateRoutes(sources, map, createValidationProgram(sources, map, []));
   },
@@ -6033,7 +6080,7 @@ test(
 
     assert.match(table, /import\("\.\.\/[^"]*routes\/a\/page"\)/);
     assert.match(table, /import\("\.\.\/[^"]*routes\/b\/page\.js\.js"\)/);
-    assert.match(table, /import\("\.\.\/[^"]*routes\/p\/children\.generated\.js"\)/);
+    assert.match(table, /import\("\.\.\/[^"]*routes\/p\/children\.generated"\)/);
     await project.generate({ outDirectory: "SRC/generated" });
     await project.generate({ outDirectory: "SRC/generated", check: true });
   },
@@ -6225,11 +6272,11 @@ test("route children: each route with retained children keeps its record and loa
   ]);
   assert.match(
     routes,
-    /\{ \.\.\.nativeOptions\(route_shell_route\),\npath: "shell",\n\.\.\.record\(destination_shell_route, destination__home_route\),\n\.\.\.callbacks\(route_shell_route\),\nloadComponent: [^\n]+import\("\.\.\/src\/routes\/shell\/page"\),\nloadChildren: \(\): ReturnType<NonNullable<Routes\[number\]\["loadChildren"\]>> => import\("\.\.\/src\/routes\/shell\/children\.generated\.js"\)\.then\(\(m\) => m\.routes\) \}/,
+    /\{ \.\.\.nativeOptions\(route_shell_route\),\npath: "shell",\n\.\.\.record\(destination_shell_route, destination__home_route\),\n\.\.\.callbacks\(route_shell_route\),\nloadComponent: [^\n]+import\("\.\.\/src\/routes\/shell\/page"\),\nloadChildren: \(\): ReturnType<NonNullable<Routes\[number\]\["loadChildren"\]>> => import\("\.\.\/src\/routes\/shell\/children\.generated"\)\.then\(\(m\) => m\.routes\) \}/,
   );
   assert.match(
     routes,
-    /path: "teams\/:teamId",\n[^]*?loadChildren: [^\n]+import\("\.\.\/src\/routes\/teams\/\$teamId\/children\.generated\.js"\)/,
+    /path: "teams\/:teamId",\n[^]*?loadChildren: [^\n]+import\("\.\.\/src\/routes\/teams\/\$teamId\/children\.generated"\)/,
   );
   assert.match(
     routes,
@@ -6249,11 +6296,11 @@ test("route children: each route with retained children keeps its record and loa
   assert.doesNotMatch(routes, /path: "legacy",/);
   assert.match(
     routes,
-    /path: "plain\/old",\npathMatch: 'full',\n\.\.\.record\(destination_plain_old_route\),\nredirectTo: lazyRedirect\(\(\) => import\("\.\.\/src\/routes\/plain\/old\/route\.generated\.js"\)\) \}/,
+    /path: "plain\/old",\npathMatch: 'full',\n\.\.\.record\(destination_plain_old_route\),\nredirectTo: lazyRedirect\(\(\) => import\("\.\.\/src\/routes\/plain\/old\/route\.generated"\)\) \}/,
   );
   assert.match(
     routes,
-    /path: "legacy\/x",\npathMatch: 'full',\n\.\.\.record\(destination_legacy_x_route\),\nredirectTo: lazyRedirect\(\(\) => import\("\.\.\/src\/routes\/legacy\/x\/route\.generated\.js"\)\) \}/,
+    /path: "legacy\/x",\npathMatch: 'full',\n\.\.\.record\(destination_legacy_x_route\),\nredirectTo: lazyRedirect\(\(\) => import\("\.\.\/src\/routes\/legacy\/x\/route\.generated"\)\) \}/,
   );
   assert.match(
     routes,
@@ -6265,18 +6312,18 @@ test("route children: each route with retained children keeps its record and loa
   const values = importLines(routes).filter((line) => !line.startsWith("import type "));
 
   assert.deepEqual(values.slice(1).sort(), [
-    'import { destination as destination__home_route } from "../src/routes/+home/destination.generated.js";',
-    'import { destination as destination_a_route } from "../src/routes/a/destination.generated.js";',
-    'import { destination as destination_legacy_x_route } from "../src/routes/legacy/x/destination.generated.js";',
-    'import { destination as destination_old_route } from "../src/routes/old/destination.generated.js";',
-    'import { destination as destination_plain_old_route } from "../src/routes/plain/old/destination.generated.js";',
-    'import { destination as destination_plain_route } from "../src/routes/plain/destination.generated.js";',
-    'import { destination as destination_shell_route } from "../src/routes/shell/destination.generated.js";',
-    'import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated.js";',
-    'import { route as route_old_route } from "../src/routes/old/route.generated.js";',
-    'import { route as route_plain_route } from "../src/routes/plain/route.generated.js";',
-    'import { route as route_shell_route } from "../src/routes/shell/route.generated.js";',
-    'import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated.js";',
+    'import { destination as destination__home_route } from "../src/routes/+home/destination.generated";',
+    'import { destination as destination_a_route } from "../src/routes/a/destination.generated";',
+    'import { destination as destination_legacy_x_route } from "../src/routes/legacy/x/destination.generated";',
+    'import { destination as destination_old_route } from "../src/routes/old/destination.generated";',
+    'import { destination as destination_plain_old_route } from "../src/routes/plain/old/destination.generated";',
+    'import { destination as destination_plain_route } from "../src/routes/plain/destination.generated";',
+    'import { destination as destination_shell_route } from "../src/routes/shell/destination.generated";',
+    'import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated";',
+    'import { route as route_old_route } from "../src/routes/old/route.generated";',
+    'import { route as route_plain_route } from "../src/routes/plain/route.generated";',
+    'import { route as route_shell_route } from "../src/routes/shell/route.generated";',
+    'import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated";',
   ]);
   assert.equal(
     values[0],
@@ -6285,7 +6332,7 @@ test("route children: each route with retained children keeps its record and loa
   // A winner only RouteTypes names is a type import.
   assert.ok(
     importLines(routes).includes(
-      'import type { destination as destination_shell__index_route } from "../src/routes/shell/+index/destination.generated.js";',
+      'import type { destination as destination_shell__index_route } from "../src/routes/shell/+index/destination.generated";',
     ),
   );
   assert.match(
@@ -6304,16 +6351,16 @@ test("route children: each route with retained children keeps its record and loa
     "import { record, nativeOptions, callbacks } from '@loozo/angular-router/_generated';",
     ...importLines(shell).slice(2, 5),
     // Destinations in id order, as in routes.generated.ts.
-    'import { destination as destination__home_route } from "../+home/destination.generated.js";',
-    'import { destination as destination_shell__index_route } from "./+index/destination.generated.js";',
-    'import { destination as destination_shell_$rest___route } from "./$rest[]/destination.generated.js";',
-    'import { destination as destination_shell_docs_$slug_route } from "./docs/$slug/destination.generated.js";',
-    'import { destination as destination_shell_native_route } from "./native/destination.generated.js";',
+    'import { destination as destination__home_route } from "../+home/destination.generated";',
+    'import { destination as destination_shell__index_route } from "./+index/destination.generated";',
+    'import { destination as destination_shell_$rest___route } from "./$rest[]/destination.generated";',
+    'import { destination as destination_shell_docs_$slug_route } from "./docs/$slug/destination.generated";',
+    'import { destination as destination_shell_native_route } from "./native/destination.generated";',
   ]);
   assert.deepEqual(importLines(shell).slice(2, 5).sort(), [
-    'import { route as route_shell_$rest___route } from "./$rest[]/route.generated.js";',
-    'import { route as route_shell_docs_$slug_route } from "./docs/$slug/route.generated.js";',
-    'import { route as route_shell_native_route } from "./native/route.generated.js";',
+    'import { route as route_shell_$rest___route } from "./$rest[]/route.generated";',
+    'import { route as route_shell_docs_$slug_route } from "./docs/$slug/route.generated";',
+    'import { route as route_shell_native_route } from "./native/route.generated";',
   ]);
   assert.match(
     shell,
@@ -6338,18 +6385,18 @@ test("route children: each route with retained children keeps its record and loa
   assert.deepEqual(recordPaths(team), ["items/:id"]);
   assert.ok(
     importLines(team).includes(
-      'import { destination as destination_teams_$teamId_route } from "./destination.generated.js";',
+      'import { destination as destination_teams_$teamId_route } from "./destination.generated";',
     ),
   );
 
   // Nested groups: each nested root's record sits in its parent's table with its own loader.
   assert.match(
     read("src/routes/a/children.generated.ts"),
-    /^export const routes: Routes = \[\{ path: "",\n\.\.\.record\(destination_a__b_route[^\n]*\),\nloadChildren: [^\n]+import\("\.\/\+b\/children\.generated\.js"\)\.then\(\(m\) => m\.routes\) \}\];$/m,
+    /^export const routes: Routes = \[\{ path: "",\n\.\.\.record\(destination_a__b_route[^\n]*\),\nloadChildren: [^\n]+import\("\.\/\+b\/children\.generated"\)\.then\(\(m\) => m\.routes\) \}\];$/m,
   );
   assert.match(
     read("src/routes/a/+b/children.generated.ts"),
-    /^export const routes: Routes = \[\{ path: "",\n\.\.\.record\(destination_a__b__c_route[^\n]*\),\nloadChildren: [^\n]+import\("\.\/\+c\/children\.generated\.js"\)\.then\(\(m\) => m\.routes\) \}\];$/m,
+    /^export const routes: Routes = \[\{ path: "",\n\.\.\.record\(destination_a__b__c_route[^\n]*\),\nloadChildren: [^\n]+import\("\.\/\+c\/children\.generated"\)\.then\(\(m\) => m\.routes\) \}\];$/m,
   );
   assert.deepEqual(recordPaths(read("src/routes/a/+b/+c/children.generated.ts")), ["leaf"]);
 
@@ -6693,7 +6740,7 @@ test("route children: adding a child changes its pair, its table and RouteTypes;
   ]);
   assert.match(
     first.get("generated/routes.generated.ts"),
-    /path: "plain",\n[^\n]+\nloadComponent: [^\n]+,\nloadChildren: [^\n]+plain\/children\.generated\.js/,
+    /path: "plain",\n[^\n]+\nloadComponent: [^\n]+,\nloadChildren: [^\n]+plain\/children\.generated"/,
   );
 
   // Removing it switches the record back and the table goes.
@@ -6726,12 +6773,12 @@ test("route children: a children loader must resolve to its table even when no p
     [
       "src/routes/p/children.generated",
       "generated/routes.generated.ts",
-      "../src/routes/p/children.generated.js",
+      "../src/routes/p/children.generated",
     ],
     [
       "src/routes/p/q/children.generated",
       "src/routes/p/children.generated.ts",
-      "./q/children.generated.js",
+      "./q/children.generated",
     ],
   ]) {
     await project.author(routes, {
@@ -8106,7 +8153,7 @@ test("named outlets: an empty-path primary parent adds no anchor segment", async
   assert.deepEqual(help.branch, { outlet: "aside", anchor: [{ kind: "static", text: "account" }] });
   assert.equal(
     recordOf(account, ""),
-    `{ path: "",\n...record(destination_account__layout_route),\nloadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("./+layout/page"),\nloadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("./+layout/children.generated.js").then((m) => m.routes) }`,
+    `{ path: "",\n...record(destination_account__layout_route),\nloadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("./+layout/page"),\nloadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("./+layout/children.generated").then((m) => m.routes) }`,
   );
 
   // An aside branch declared directly under account takes the same position.

@@ -2,42 +2,42 @@
 import type { Signal } from '@angular/core';
 import type { Routes } from '@angular/router';
 import { record, callbacks, redirect, injectGeneratedActiveRoute, type RouteSchema, type ActiveRoute as GeneratedActiveRoute, type ActiveHandle as GeneratedActiveHandle } from '@loozo/angular-router/_generated';
-import { route as route_$segments___route } from "../src/routes/$segments[]/route.generated.js";
-import { route as route__home_route } from "../src/routes/+home/route.generated.js";
-import { route as route_chat_$id_route } from "../src/routes/chat/$id/route.generated.js";
-import { route as route_chat_$rest___route } from "../src/routes/chat/$rest[]/route.generated.js";
-import { route as route_notice_$id_route } from "../src/routes/notice/$id/route.generated.js";
-import { route as route_old_chat_kept_$id_route } from "../src/routes/old-chat-kept/$id/route.generated.js";
-import { route as route_old_chat_$id_route } from "../src/routes/old-chat/$id/route.generated.js";
-import { route as route_old_item_$id_route } from "../src/routes/old-item/$id/route.generated.js";
-import { route as route_products_route } from "../src/routes/products/route.generated.js";
-import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated.js";
-import type { route as route_account__layout_profile_route } from "../src/routes/account/+layout/profile/route.generated.js";
-import type { route as route_account__layout_route } from "../src/routes/account/+layout/route.generated.js";
-import type { route as route_account_route } from "../src/routes/account/route.generated.js";
-import type { route as route_literal_child_route } from "../src/routes/literal/child/route.generated.js";
-import type { route as route_literal_route } from "../src/routes/literal/route.generated.js";
-import type { route as route_login_route } from "../src/routes/login/route.generated.js";
-import type { route as route_plain_route } from "../src/routes/plain/route.generated.js";
-import type { route as route_products__overview_route } from "../src/routes/products/+overview/route.generated.js";
-import type { route as route_products_list_route } from "../src/routes/products/list/route.generated.js";
-import type { route as route_teams_$teamId_list_route } from "../src/routes/teams/$teamId/list/route.generated.js";
-import { destination as destination__home_route } from "../src/routes/+home/destination.generated.js";
-import { destination as destination_$segments___route } from "../src/routes/$segments[]/destination.generated.js";
-import { destination as destination_account_route } from "../src/routes/account/destination.generated.js";
-import { destination as destination_chat_$id_route } from "../src/routes/chat/$id/destination.generated.js";
-import { destination as destination_chat_$rest___route } from "../src/routes/chat/$rest[]/destination.generated.js";
-import { destination as destination_files_route } from "../src/routes/files/destination.generated.js";
-import { destination as destination_literal_route } from "../src/routes/literal/destination.generated.js";
-import { destination as destination_login_route } from "../src/routes/login/destination.generated.js";
-import { destination as destination_notice_$id_route } from "../src/routes/notice/$id/destination.generated.js";
-import { destination as destination_old_chat_kept_$id_route } from "../src/routes/old-chat-kept/$id/destination.generated.js";
-import { destination as destination_old_chat_$id_route } from "../src/routes/old-chat/$id/destination.generated.js";
-import { destination as destination_old_item_$id_route } from "../src/routes/old-item/$id/destination.generated.js";
-import { destination as destination_plain_route } from "../src/routes/plain/destination.generated.js";
-import type { destination as destination_products__overview_route } from "../src/routes/products/+overview/destination.generated.js";
-import { destination as destination_products_route } from "../src/routes/products/destination.generated.js";
-import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated.js";
+import { route as route_$segments___route } from "../src/routes/$segments[]/route.generated";
+import { route as route__home_route } from "../src/routes/+home/route.generated";
+import { route as route_chat_$id_route } from "../src/routes/chat/$id/route.generated";
+import { route as route_chat_$rest___route } from "../src/routes/chat/$rest[]/route.generated";
+import { route as route_notice_$id_route } from "../src/routes/notice/$id/route.generated";
+import { route as route_old_chat_kept_$id_route } from "../src/routes/old-chat-kept/$id/route.generated";
+import { route as route_old_chat_$id_route } from "../src/routes/old-chat/$id/route.generated";
+import { route as route_old_item_$id_route } from "../src/routes/old-item/$id/route.generated";
+import { route as route_products_route } from "../src/routes/products/route.generated";
+import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated";
+import type { route as route_account__layout_profile_route } from "../src/routes/account/+layout/profile/route.generated";
+import type { route as route_account__layout_route } from "../src/routes/account/+layout/route.generated";
+import type { route as route_account_route } from "../src/routes/account/route.generated";
+import type { route as route_literal_child_route } from "../src/routes/literal/child/route.generated";
+import type { route as route_literal_route } from "../src/routes/literal/route.generated";
+import type { route as route_login_route } from "../src/routes/login/route.generated";
+import type { route as route_plain_route } from "../src/routes/plain/route.generated";
+import type { route as route_products__overview_route } from "../src/routes/products/+overview/route.generated";
+import type { route as route_products_list_route } from "../src/routes/products/list/route.generated";
+import type { route as route_teams_$teamId_list_route } from "../src/routes/teams/$teamId/list/route.generated";
+import { destination as destination__home_route } from "../src/routes/+home/destination.generated";
+import { destination as destination_$segments___route } from "../src/routes/$segments[]/destination.generated";
+import { destination as destination_account_route } from "../src/routes/account/destination.generated";
+import { destination as destination_chat_$id_route } from "../src/routes/chat/$id/destination.generated";
+import { destination as destination_chat_$rest___route } from "../src/routes/chat/$rest[]/destination.generated";
+import { destination as destination_files_route } from "../src/routes/files/destination.generated";
+import { destination as destination_literal_route } from "../src/routes/literal/destination.generated";
+import { destination as destination_login_route } from "../src/routes/login/destination.generated";
+import { destination as destination_notice_$id_route } from "../src/routes/notice/$id/destination.generated";
+import { destination as destination_old_chat_kept_$id_route } from "../src/routes/old-chat-kept/$id/destination.generated";
+import { destination as destination_old_chat_$id_route } from "../src/routes/old-chat/$id/destination.generated";
+import { destination as destination_old_item_$id_route } from "../src/routes/old-item/$id/destination.generated";
+import { destination as destination_plain_route } from "../src/routes/plain/destination.generated";
+import type { destination as destination_products__overview_route } from "../src/routes/products/+overview/destination.generated";
+import { destination as destination_products_route } from "../src/routes/products/destination.generated";
+import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated";
 
 /**
  * Generated native Angular route configuration; install with provideRouter(routes).
@@ -64,12 +64,12 @@ outlet: "chat",
 ...record(destination_chat_$id_route),
 ...callbacks(route_chat_$id_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/chat/$id/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/chat/$id/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/chat/$id/children.generated").then((m) => m.routes) },
 { path: "files",
 outlet: "chat",
 ...record(destination_files_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/files/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/files/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/files/children.generated").then((m) => m.routes) },
 { path: "notice/:id",
 outlet: "detail",
 ...record(destination_notice_$id_route),
@@ -78,7 +78,7 @@ loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => i
 { path: "account",
 ...record(destination_account_route, destination__home_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/account/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/account/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/account/children.generated").then((m) => m.routes) },
 { path: "login",
 ...record(destination_login_route, destination__home_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/login/page") },
@@ -89,16 +89,16 @@ loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => i
 ...record(destination_products_route, destination__home_route),
 ...callbacks(route_products_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/products/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/products/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/products/children.generated").then((m) => m.routes) },
 { path: "products/(detail:item)",
 ...record(destination_literal_route, destination__home_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/literal/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/literal/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/literal/children.generated").then((m) => m.routes) },
 { path: "teams/:teamId",
 ...record(destination_teams_$teamId_route, destination__home_route),
 ...callbacks(route_teams_$teamId_route),
 loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import("../src/routes/teams/$teamId/page"),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/teams/$teamId/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/teams/$teamId/children.generated").then((m) => m.routes) },
 { path: "**",
 outlet: "chat",
 ...record(destination_chat_$rest___route),

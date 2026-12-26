@@ -1,8 +1,8 @@
 // @loozo/angular-router routegen: owned children.generated.ts
 import type { Routes } from '@angular/router';
 import { record } from '@loozo/angular-router/_generated';
-import { destination as destination_account__layout_help_route } from "./help/destination.generated.js";
-import { destination as destination_account__layout_profile_route } from "./profile/destination.generated.js";
+import { destination as destination_account__layout_help_route } from "./help/destination.generated";
+import { destination as destination_account__layout_profile_route } from "./profile/destination.generated";
 
 /**
  * The generated records of the children of src/routes/account/+layout/route.ts, loaded lazily by its record.

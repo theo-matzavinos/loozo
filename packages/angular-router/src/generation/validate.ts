@@ -1464,8 +1464,9 @@ export async function validateRoutes(
 
   // Native Bundler resolution must preserve the discovered lazy component identity, in the global
   // table and in every children table. Their other lazy imports name generated files, a
-  // children table or the copy of a redirect source with a parent, and must resolve to the
-  // file they name. A table no program file imports is checked from its desired text.
+  // children table or the copy of a redirect source with a parent, without an extension (§11),
+  // and must resolve to the file they name. A table no program file imports is checked from its
+  // desired text.
   const pages = new Set<string>();
   const lazyTargets = new Set<string>();
 
@@ -1513,7 +1514,7 @@ export async function validateRoutes(
         const resolved = resolveModule(name, table, sources.parsed.options, host);
         // On Windows, path.relative ignores case, so a generated specifier can spell the target
         // under the table's capitals rather than the planner's.
-        const named = key(resolve(dirname(table), name).replace(/\.js$/, ".ts"));
+        const named = key(`${resolve(dirname(table), name)}.ts`);
 
         if (lazyTargets.has(named)) {
           if (!resolved || key(resolved) !== named) {

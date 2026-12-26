@@ -1,14 +1,14 @@
 // @loozo/angular-router routegen: owned children.generated.ts
 import type { Routes } from '@angular/router';
 import { record, callbacks } from '@loozo/angular-router/_generated';
-import { route as route_$package_api_$symbol_route } from "./api/$symbol/route.generated.js";
-import { route as route_$package_generated_api_route } from "./generated-api/route.generated.js";
-import { route as route_$package_guide_$guide_route } from "./guide/$guide/route.generated.js";
-import { destination as destination__home_route } from "../+home/destination.generated.js";
-import { destination as destination_$package__overview_route } from "./+overview/destination.generated.js";
-import { destination as destination_$package_api_$symbol_route } from "./api/$symbol/destination.generated.js";
-import { destination as destination_$package_generated_api_route } from "./generated-api/destination.generated.js";
-import { destination as destination_$package_guide_$guide_route } from "./guide/$guide/destination.generated.js";
+import { route as route_$package_api_$symbol_route } from "./api/$symbol/route.generated";
+import { route as route_$package_generated_api_route } from "./generated-api/route.generated";
+import { route as route_$package_guide_$guide_route } from "./guide/$guide/route.generated";
+import { destination as destination__home_route } from "../+home/destination.generated";
+import { destination as destination_$package__overview_route } from "./+overview/destination.generated";
+import { destination as destination_$package_api_$symbol_route } from "./api/$symbol/destination.generated";
+import { destination as destination_$package_generated_api_route } from "./generated-api/destination.generated";
+import { destination as destination_$package_guide_$guide_route } from "./guide/$guide/destination.generated";
 
 /**
  * The generated records of the children of src/routes/$package/route.ts, loaded lazily by its record.

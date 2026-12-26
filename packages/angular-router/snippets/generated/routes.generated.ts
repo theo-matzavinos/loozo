@@ -2,22 +2,22 @@
 import type { Signal } from '@angular/core';
 import type { Routes } from '@angular/router';
 import { record, nativeOptions, callbacks, lazyRedirect, injectGeneratedActiveRoute, type RouteSchema, type ActiveRoute as GeneratedActiveRoute, type ActiveHandle as GeneratedActiveHandle } from '@loozo/angular-router/_generated';
-import { route as route_$segments___route } from "../src/routes/$segments[]/route.generated.js";
-import { route as route_inbox_route } from "../src/routes/inbox/route.generated.js";
-import { route as route_products_$productId_route } from "../src/routes/products/$productId/route.generated.js";
-import { route as route_projects_route } from "../src/routes/projects/route.generated.js";
-import { route as route_reports_$reportId_route } from "../src/routes/reports/$reportId/route.generated.js";
-import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated.js";
-import type { route as route_projects_$projectId_route } from "../src/routes/projects/$projectId/route.generated.js";
-import type { route as route_teams_$teamId_items_$id_route } from "../src/routes/teams/$teamId/items/$id/route.generated.js";
-import type { route as route_teams_$teamId_members_$memberId_route } from "../src/routes/teams/$teamId/members/$memberId/route.generated.js";
-import { destination as destination_$segments___route } from "../src/routes/$segments[]/destination.generated.js";
-import { destination as destination_inbox_route } from "../src/routes/inbox/destination.generated.js";
-import { destination as destination_products_$productId_route } from "../src/routes/products/$productId/destination.generated.js";
-import { destination as destination_projects_route } from "../src/routes/projects/destination.generated.js";
-import { destination as destination_reports_$reportId_route } from "../src/routes/reports/$reportId/destination.generated.js";
-import { destination as destination_teams_$teamId_old_items_$id_route } from "../src/routes/teams/$teamId/old-items/$id/destination.generated.js";
-import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated.js";
+import { route as route_$segments___route } from "../src/routes/$segments[]/route.generated";
+import { route as route_inbox_route } from "../src/routes/inbox/route.generated";
+import { route as route_products_$productId_route } from "../src/routes/products/$productId/route.generated";
+import { route as route_projects_route } from "../src/routes/projects/route.generated";
+import { route as route_reports_$reportId_route } from "../src/routes/reports/$reportId/route.generated";
+import { route as route_teams_$teamId_route } from "../src/routes/teams/$teamId/route.generated";
+import type { route as route_projects_$projectId_route } from "../src/routes/projects/$projectId/route.generated";
+import type { route as route_teams_$teamId_items_$id_route } from "../src/routes/teams/$teamId/items/$id/route.generated";
+import type { route as route_teams_$teamId_members_$memberId_route } from "../src/routes/teams/$teamId/members/$memberId/route.generated";
+import { destination as destination_$segments___route } from "../src/routes/$segments[]/destination.generated";
+import { destination as destination_inbox_route } from "../src/routes/inbox/destination.generated";
+import { destination as destination_products_$productId_route } from "../src/routes/products/$productId/destination.generated";
+import { destination as destination_projects_route } from "../src/routes/projects/destination.generated";
+import { destination as destination_reports_$reportId_route } from "../src/routes/reports/$reportId/destination.generated";
+import { destination as destination_teams_$teamId_old_items_$id_route } from "../src/routes/teams/$teamId/old-items/$id/destination.generated";
+import { destination as destination_teams_$teamId_route } from "../src/routes/teams/$teamId/destination.generated";
 
 /**
  * Generated native Angular route configuration; install with provideRouter(routes).
@@ -26,7 +26,7 @@ import { destination as destination_teams_$teamId_route } from "../src/routes/te
 export const routes: Routes = [{ path: "teams/:teamId/old-items/:id",
 pathMatch: 'full',
 ...record(destination_teams_$teamId_old_items_$id_route),
-redirectTo: lazyRedirect(() => import("../src/routes/teams/$teamId/old-items/$id/route.generated.js")) },
+redirectTo: lazyRedirect(() => import("../src/routes/teams/$teamId/old-items/$id/route.generated")) },
 { path: "inbox",
 ...record(destination_inbox_route),
 ...callbacks(route_inbox_route),
@@ -38,7 +38,7 @@ loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => i
 { path: "projects",
 ...record(destination_projects_route),
 ...callbacks(route_projects_route),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/projects/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/projects/children.generated").then((m) => m.routes) },
 { ...nativeOptions(route_reports_$reportId_route),
 path: "reports/:reportId",
 ...record(destination_reports_$reportId_route),
@@ -47,7 +47,7 @@ loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => i
 { path: "teams/:teamId",
 ...record(destination_teams_$teamId_route),
 ...callbacks(route_teams_$teamId_route),
-loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/teams/$teamId/children.generated.js").then((m) => m.routes) },
+loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import("../src/routes/teams/$teamId/children.generated").then((m) => m.routes) },
 { path: "**",
 ...record(destination_$segments___route),
 ...callbacks(route_$segments___route),

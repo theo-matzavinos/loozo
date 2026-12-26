@@ -1,9 +1,9 @@
 // @loozo/angular-router routegen: owned children.generated.ts
 import type { Routes } from '@angular/router';
 import { record, nativePath } from '@loozo/angular-router/_generated';
-import { destination as destination__home_route } from "../../+home/destination.generated.js";
-import { destination as destination_teams_$teamId__overview_route } from "./+overview/destination.generated.js";
-import { destination as destination_teams_$teamId_members_route } from "./members/destination.generated.js";
+import { destination as destination__home_route } from "../../+home/destination.generated";
+import { destination as destination_teams_$teamId__overview_route } from "./+overview/destination.generated";
+import { destination as destination_teams_$teamId_members_route } from "./members/destination.generated";
 
 /**
  * The generated records of the children of src/routes/teams/$teamId/route.ts, loaded lazily by its record.
