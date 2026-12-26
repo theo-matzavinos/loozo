@@ -1425,6 +1425,47 @@ test("QF13: during a composition nothing is written, read or presented and keys 
   await expect(input).toHaveValue(base);
 });
 
+test("QF13: the Enter that confirms a candidate after compositionend, with keyCode 229 as WebKit sends it, doesn't search; the next Enter does", async ({
+  page,
+}, info) => {
+  await fixture(page, "query-field", info);
+
+  const { input, content } = parts(page, "report");
+  const searches = out(page, "report-searches");
+  const query = out(page, "report-query");
+
+  await caretAt(input);
+  await page.keyboard.type(" st");
+  await expectRows(input, content);
+
+  const text = await query.textContent();
+
+  const prevented = await input.evaluate((node) => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: false,
+    });
+
+    Object.defineProperty(enter, "keyCode", { value: 229 });
+    node.dispatchEvent(enter);
+
+    return enter.defaultPrevented;
+  });
+
+  expect(prevented).toBe(false);
+  await frames(page);
+  await expect(searches).toHaveText("");
+  await expect(query).toHaveText(text ?? "");
+
+  await page.keyboard.press("Enter");
+  await expect(searches).toHaveText(text ?? "");
+});
+
 test("QF14: the list is a listbox only with current rows: message-only is aria-hidden and collapsed; held rows present once they register; a late Message presents without a key unless dismissed; stale rows are hidden and unpickable; a row outside Content throws", async ({
   page,
 }, info) => {

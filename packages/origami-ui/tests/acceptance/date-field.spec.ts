@@ -1,5 +1,5 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
 
 // Date field (section 25, DF). DF1 is the segment engine in Node (date-field-checks.mjs).
@@ -52,6 +52,37 @@ async function moveFocus(target: Locator): Promise<void> {
 async function enter(page: Page, target: Locator): Promise<void> {
   await page.getByTestId("before-fields").focus();
   await target.focus();
+}
+
+/**
+ * Opens the date fields and acts before they hydrate: under eager hydration while the main bundle
+ * is held, so Angular's early event contract replays the input; under incremental hydration once
+ * the shell runs, so the key hydrates the block and its queue replays it.
+ */
+async function beforeHydration(
+  page: Page,
+  info: TestInfo,
+  act: () => Promise<void>,
+): Promise<void> {
+  const attached = () =>
+    expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+  const release = await bootstrapHeld(page, "/date-field", info);
+
+  if (info.project.metadata.hydration === "incremental") {
+    release();
+    await attached();
+    await act();
+
+    return;
+  }
+
+  try {
+    await act();
+  } finally {
+    release();
+  }
+
+  await attached();
 }
 
 /** Every segment of the root holds exactly one text node and no element. */
@@ -918,24 +949,57 @@ test("DF12 seed: rendered with el on the server, a root keeps day/month/year aft
   await expect(segment(page, "late", "month")).toHaveAttribute("aria-valuetext", "October");
 });
 
-test("DF13 replay: the first digit typed into a server-rendered segment, before its block hydrates, lands in the segment", async ({
+test("DF13 replay: the first digit typed into a server-rendered segment, before it hydrates, lands in the segment", async ({
   page,
 }, info) => {
-  const release = await bootstrapHeld(page, "/date-field", info);
-
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
   const day = segment(page, "plain", "day");
 
   // Focus isn't a hydration trigger; the digit's keydown is.
-  await day.evaluate((element: HTMLElement) => element.focus());
-  await page.keyboard.type("4");
+  await beforeHydration(page, info, async () => {
+    await day.evaluate((element: HTMLElement) => element.focus());
+    await page.keyboard.type("4");
+  });
   await expect(page.getByTestId("plain-value")).toHaveText("2026-10-04");
   await expect(day).toHaveText("04");
   await expectClean(page, "plain");
   await expect.poll(() => focused(page)).toBe("year");
 });
+
+// Tab puts the caret at the start, where Backspace has nothing to erase natively: Chromium and
+// Firefox still send its `beforeinput`, WebKit doesn't. Delete at the end is the same.
+for (const { key, caret, text, value, parse } of [
+  { key: "Backspace", caret: "end", text: "02", value: "2026-10-02", parse: "" },
+  { key: "Backspace", caret: "start", text: "02", value: "2026-10-02", parse: "" },
+  { key: "Delete", caret: "end", text: "––", value: "2026-10-27", parse: "dateIncomplete" },
+] as const) {
+  test(`DF13 replay: one ${key} with the caret at the ${caret} of a server-rendered segment, before it hydrates, erases once`, async ({
+    page,
+  }, info) => {
+    const day = segment(page, "plain", "day");
+
+    await beforeHydration(page, info, async () => {
+      await day.evaluate((element: HTMLElement, isEnd) => {
+        element.focus();
+
+        const selection = getSelection();
+
+        selection?.selectAllChildren(element);
+
+        if (isEnd) {
+          selection?.collapseToEnd();
+        } else {
+          selection?.collapseToStart();
+        }
+      }, caret === "end");
+      await page.keyboard.press(key);
+    });
+    await expect(day).toHaveText(text);
+    await expect(page.getByTestId("plain-value")).toHaveText(value);
+    await expect(page.getByTestId("plain-parse")).toHaveText(parse);
+    await expectClean(page, "plain");
+    await expect.poll(() => focused(page)).toBe("day");
+  });
+}
 
 test("DF14 external writes replace the draft; a non-canonical value shows empty segments and is kept; a locale change re-lays out and keeps the draft by unit", async ({
   page,

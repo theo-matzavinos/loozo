@@ -50,11 +50,12 @@ export abstract class OrigamiDateFieldSegmentOptions {
 
 /**
  * Whether Angular is replaying an event that reached the server-rendered segment before it
- * hydrated. The browser already applied its default, which can no longer be prevented; the
- * replayed `input` puts the segment's own text back.
+ * hydrated: eager hydration marks it `EventPhase.REPLAY`, incremental hydration delivers it after
+ * its dispatch ended, in phase `NONE`. The browser already applied its default, which can no longer
+ * be prevented; the replayed `input` puts the segment's own text back.
  */
 function replayed(event: Event): boolean {
-  return event.eventPhase === EventPhase.REPLAY;
+  return event.eventPhase === EventPhase.REPLAY || event.eventPhase === Event.NONE;
 }
 
 /** Prevents a live event's default; a replayed one's already happened. */
@@ -169,6 +170,11 @@ export class OrigamiDateFieldSegment implements OrigamiDateFieldSegmentOptions {
 
   /** A composition started and hasn't ended: its text is typed once, when it ends. */
   #composing = false;
+  /**
+   * A replayed Backspace or Delete keydown erased, so the `beforeinput` the browser may have sent
+   * for the same press doesn't erase again.
+   */
+  #erased = false;
 
   readonly #unit = computed(() => this.#options().segment());
   readonly #value = computed(() => this.#context.unitValue(this.#unit()));
@@ -272,6 +278,15 @@ export class OrigamiDateFieldSegment implements OrigamiDateFieldSegmentOptions {
     // A paste arrives as its own `paste` event too, which `pasted` handles.
     prevent(event);
 
+    const isErasure =
+      event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward";
+
+    if (isErasure && this.#erased && replayed(event)) {
+      this.#erased = false;
+
+      return;
+    }
+
     switch (event.inputType) {
       case "insertText":
       case "insertReplacementText":
@@ -330,9 +345,13 @@ export class OrigamiDateFieldSegment implements OrigamiDateFieldSegmentOptions {
 
   /**
    * @internal The segment's keys; handled keys prevent their default. A replayed Backspace or
-   * Delete already edited the segment natively, and its replayed `beforeinput` applies it.
+   * Delete erases here, not at its `beforeinput`: WebKit sends none when the caret has nothing to
+   * erase, as after Tab.
    */
   protected keydown(event: KeyboardEvent): void {
+    // Any key ends the wait for the last one's `beforeinput`, which WebKit may not have sent.
+    this.#erased = false;
+
     if (
       event.defaultPrevented ||
       event.isComposing ||
@@ -343,8 +362,8 @@ export class OrigamiDateFieldSegment implements OrigamiDateFieldSegmentOptions {
       return;
     }
 
-    if (replayed(event) && (event.key === "Backspace" || event.key === "Delete")) {
-      return;
+    if (event.key === "Backspace" || event.key === "Delete") {
+      this.#erased = replayed(event);
     }
 
     switch (event.key) {
