@@ -76,19 +76,20 @@ function printable(key: string): boolean {
  * `focusableWhenDisabled`, native `disabled`.
  *
  * Closed, Enter, Space, ArrowDown and ArrowUp open the list on the selected option or the first
- * enabled one, Home and End on the first or last, and a character on its first match. Open, the
- * arrows, Home, End, PageUp and PageDown move the highlight past disabled options without wrapping,
- * and typing finds an option, cycling through the matches. Enter and Space choose, except that
- * Space joins a running search. Tab closes without choosing, and Escape asks the topmost layer,
- * usually the list, to close. Keys with Alt, Ctrl or Meta are ignored.
+ * enabled one, Home and End on the first or last, and a character on its first match, if there is
+ * one. Open, the arrows, Home, End, PageUp and PageDown move the highlight past disabled options
+ * without wrapping, and typing finds an option, cycling through the matches. Enter and Space
+ * choose, except that Space joins a running search. Tab closes without choosing, and Escape asks
+ * the topmost layer, usually the list, to close. Keys with Alt, Ctrl or Meta are ignored.
  *
  * Inside an `ogField` it is the Field's control, unless the Field already has one: the Field's
  * Labels, Descriptions, shown Errors and state set `aria-labelledby`, `aria-describedby`,
  * `aria-invalid`, `aria-required` and `aria-readonly`. Clicking a Label does nothing.
  *
  * You supply its text, such as the selected option's label or a placeholder, and outside a Field
- * its name. Its `aria-labelledby` also names the list, and so does a static `aria-label` when
- * Content has no name of its own; with a bound `aria-label`, name Content yourself.
+ * its name. The Field's Labels or a static `aria-labelledby` also name the list, and so does a
+ * static `aria-label` when Content has no name of its own. A bound name isn't copied: name Content
+ * yourself then.
  *
  * It has no `state`: read the root's.
  */

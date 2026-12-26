@@ -88,11 +88,12 @@ interface Press {
  * query.
  *
  * Every edit writes the root's `query` and then reports the caret. While there are suggestions
- * ArrowDown and ArrowUp open the list, then move the highlight without wrapping; PageUp and
- * PageDown move it ten rows. Enter picks the highlighted suggestion; with none it emits the root's
- * `search` and keeps its default, except the first Enter after a highlight the user saw went stale.
- * Tab closes the list, and Escape asks the topmost layer, usually the list, to close; both keep the
- * text. Keys it doesn't handle, and Shift with the arrows, edit and select as usual.
+ * ArrowDown and ArrowUp open the list, then move the highlight without wrapping; in a shown list
+ * PageUp and PageDown move it up to ten rows. Enter picks the highlighted suggestion; with none it
+ * emits the root's `search` and keeps its default, except the first Enter after a highlight the
+ * user saw went stale. Tab closes the list, and Escape asks the topmost layer, usually the list, to
+ * close; both keep the text. Keys it doesn't handle, and Shift with the arrows, edit and select as
+ * usual.
  *
  * Keys with Ctrl or Meta are ignored. During IME composition no key is handled and nothing is
  * written.

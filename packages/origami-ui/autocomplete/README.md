@@ -65,7 +65,7 @@ Focus stays in the input; the arrows and the pointer move a highlight through th
 | Escape             | Close the popup; otherwise end the request and let Escape go on, so it also closes an enclosing Dialog        |
 | Tab                | End the request and move on                                                                                   |
 
-An opening arrow on a list that isn't mounted yet highlights its row once the list renders, a frame later. Home, End, Left, Right and Space edit the text as in any input, and Shift with an arrow or page key keeps the browser's default. Keys with Ctrl or Meta, keys already `defaultPrevented` and keys during IME composition are ignored; Alt counts only with ArrowDown and ArrowUp. During a composition nothing can be chosen, and a `value` you write reaches the input once it ends. A held Enter doesn't repeat.
+An opening arrow on a list that isn't mounted yet highlights its row once the list renders, a frame later. Home, End, Left, Right and Space edit the text as in any input, and Shift with an arrow or page key keeps the browser's default. Keys with Ctrl or Meta, keys already `defaultPrevented` and keys during IME composition are ignored; Alt counts only with ArrowDown and ArrowUp. During a composition nothing can be chosen, and a `value` you write waits until it ends, when text the user commits can replace it. A held Enter doesn't repeat.
 
 Focus falling to nothing, as when the user switches to another window or a script calls the input's `blur()`, keeps the request.
 
@@ -142,7 +142,7 @@ Popup placement is Popover Content's, measured against the input: logical `side`
 
 ## Server rendering and hydration
 
-The server renders the input as a combobox with its `id`, and an always-mounted inline List with its rows, expanded and controlled; a list mounted by the request isn't rendered, as nothing asked for it yet. Hydration keeps every ID. Text typed before hydration becomes the value without opening a list, and the Autocomplete ignores keys, clicks and presses made before hydration, also when Angular replays them: a click on a row that hadn't hydrated does nothing, so click again. With the input and the list in separate hydrate blocks, the popup shows once both have hydrated. A choice from a list that hydrated before its input doesn't show in the input until it hydrates; if you typed into the input meanwhile, your text replaces the choice, as it's what the input showed.
+The server renders the input as a combobox with its `id`, and an always-mounted inline List with its rows, expanded and controlled; a list mounted by the request isn't rendered, as nothing asked for it yet. Hydration keeps every ID. Text typed before hydration becomes the value without opening a list, and the Autocomplete ignores keys, clicks, presses and blur from before hydration, also when Angular replays them: a click on a row that hadn't hydrated does nothing, so click again. With the input and the list in separate hydrate blocks, the popup shows once both have hydrated. A choice from a list that hydrated before its input doesn't show in the input until it hydrates; if you typed into the input meanwhile, your text replaces the choice, as it's what the input showed.
 
 ## Not included
 

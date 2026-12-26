@@ -69,10 +69,10 @@ export abstract class OrigamiAutocompleteContentOptions {
  * it, is shown in the browser's top layer and is positioned next to the input. It belongs to the
  * nearest `ogAutocomplete`; without one, or as a second mounted list, Content or List, it throws.
  *
- * It sets `role="listbox"`, `aria-labelledby` or `aria-label`, and everything Popover Content sets:
- * `id`, `popover="manual"`, `inert` while it isn't shown and during its exit animation,
+ * It sets `role="listbox"`, `aria-labelledby` and `aria-label`, and everything Popover Content
+ * sets: `id`, `popover="manual"`, `inert` while it isn't shown and during its exit animation,
  * `data-side`, `--og-anchor-width` (the input's width), `--og-available-height` and Presence's
- * attributes. The input's `aria-labelledby`, which a Field's Labels set, names it; without one,
+ * attributes. The Field's Labels or the input's static `aria-labelledby` name it; without them,
  * your own static name here does, or else the input's static `aria-label`.
  *
  * Mount it with `@if (ac.state.open())`, or keep it mounted so that it can run an exit animation;
