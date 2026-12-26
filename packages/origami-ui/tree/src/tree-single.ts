@@ -60,32 +60,28 @@ export abstract class OrigamiTreeSingleOptions {
 }
 
 /**
- * Single-selection Tree root: an APG tree view whose nested `ogTreeItem`s expand and collapse
- * their `ogTreeGroup` and select one value. A click, Enter or Space selects an item; arrow keys,
- * Home, End and typeahead only move focus. Down and Up move between visible items in DOM order
- * without wrapping; Right expands a closed branch, then enters it; Left collapses an open branch,
- * then moves to its parent, with Left and Right swapped in right-to-left text; `*` expands every
- * sibling branch. The root owns expansion as the `expanded` array of branch values and selection
- * as `value`; neither is pruned or written without user action. Items share one tab stop, held
- * by the focused item, else the first visible enabled selected item, else the first visible
- * enabled item, else the first visible focusable disabled one. Static `role="tree"` (a
- * consumer's static `role` overrides it); there is no `aria-orientation` and no root
- * `data-disabled`, as each item carries its own. Consumers own the accessible name, every item's
- * content, the Toggles' names, glyphs and styling. Item values must be distinct across the whole
- * tree.
+ * A tree view in which one item can be selected: nested items that open and close. Put
+ * `ogTreeItem`s inside it, and a branch's children in an `ogTreeGroup` inside its item. Every value
+ * must be different across the whole tree, and you name each item.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` input and listens to `touch`, which it emits when focus leaves the tree, not while
- * focus moves between its items; `focusBoundControl()` calls `focus()`. `required()` is invalid
- * on null and on `''`. User selection is dropped while disabled and while the `[formField]` on the
- * root is readonly; focus still moves, and readonly doesn't block expansion. It joins its nearest
- * `ogField` on its own, without `ogFieldControl`: inside a Field its `aria-labelledby` names the
- * Field's Labels, replacing a static value, and is absent while there is none; its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors; and `aria-invalid`
- * and `aria-required` follow the Field. ARIA has no `aria-readonly` on `tree`, so readonly isn't
- * announced. It registers once Angular has set its inputs. Outside a Field, and as a second
- * control the Field ignores, it keeps those attributes' static values. It has no `name` or native
- * form value.
+ * `value` holds the selected value or null and `expanded` the values of the open branches. Removing
+ * an item removes its value from neither.
+ *
+ * A click, Enter or Space selects an item. Up, Down, Home, End and typing a name move focus between
+ * the visible items. Right opens a closed branch or enters an open one, Left closes it or moves to
+ * its parent, swapped in right-to-left text, and `*` opens the enabled branches beside the focused
+ * item. The items share one tab stop.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the tree. While the field is readonly the user can't change the value, but focus
+ * still moves and branches still open. `required()` rejects null and `''`.
+ *
+ * Inside an `ogField` the tree is the Field's control: the Field's Labels name it, its Descriptions
+ * and Errors describe it, and `aria-invalid` and `aria-required` follow it. Don't add
+ * `ogFieldControl`. Outside one, name it with `aria-label` or `aria-labelledby`.
+ *
+ * It sets `role="tree"`, which your static `role` replaces. It has no `data-disabled`, which is on
+ * each item, no `name` and no native form value.
  *
  * @example
  * ```html

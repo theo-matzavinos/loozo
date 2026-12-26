@@ -134,31 +134,27 @@ export class OrigamiToggleState {
 }
 
 /**
- * A two-state button: native `type="button"` activation flips the effective checked state
- * exactly once. Enter/Space retain native button semantics; no custom keyboard handler is
- * supplied. User activation is dropped while disabled and while the `[formField]` on the same
- * element is readonly; external Options, model and form writes remain authoritative.
- * `aria-pressed`, always `"true"` or `"false"`, and `data-pressed` reflect the effective checked
- * state; the composed `ogButton` binds `type="button"`, native `disabled` (absent while
- * `focusableWhenDisabled`), `aria-disabled` and `data-disabled` from the effective Options. It
- * binds its effective `id`.
+ * A button that is on or off, such as mute or bold. It must be a `<button>`. For several with one
+ * tab stop and arrow keys use `ogToggleGroupItem`, and in a toolbar `ogToolbarToggle`.
  *
- * It is an Angular Signal Forms checkbox control: `[formField]` binds its `checked` model, writes
- * its `disabled` input and listens to `touch`, which it emits on blur. It joins its nearest
- * `ogField` on its own, without `ogFieldControl`: the Field's Labels name it with `for`, which
- * also gives its accessible name and lets a label click toggle it. Inside a Field its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors, merged with the IDs
- * of a co-applied `ogTooltipTrigger` in the order they initialize, and a static value is kept
- * only while nothing names an ID. It binds no `aria-invalid`, `aria-required` or
- * `aria-readonly`, which ARIA doesn't support on a button; the Field's data attributes and State
- * carry them. It registers once Angular has set its inputs.
+ * A click, Enter or Space flips `checked`. While it is disabled, or its bound field is readonly,
+ * the user can't change it, but your own writes still apply.
  *
- * Consumers own the accessible name, label/icon changes, styling and any side effects. A
- * standalone Toggle has no group or roving focus; `ogToggleGroupItem` from
- * `@loozo/origami-ui/toggle-group` composes it into one, and `ogToolbarToggle` from
- * `@loozo/origami-ui/toolbar` is a Toggle that is one Toolbar control; neither is a form control
- * or joins a Field. Don't apply another button primitive, such as `ogToolbarItem`, to the same
- * button.
+ * It is an Angular Signal Forms control: put `[formField]` on it, which binds `checked`, and it
+ * emits `touch` when it loses focus.
+ *
+ * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it and a click on
+ * the label flips it, and the Field sets `aria-describedby`. Don't add `ogFieldControl`. It has no
+ * `aria-invalid`, `aria-required` or `aria-readonly`, which a button can't carry: show those from
+ * the Field. Outside one, give the button its name. Keep the name the same in both states, since
+ * `aria-pressed` says which one it is in.
+ *
+ * It sets `type="button"`, `id`, `aria-pressed`, always `"true"` or `"false"`, and `data-pressed`
+ * while on. While disabled it has `aria-disabled="true"`, `data-disabled` and native `disabled`,
+ * which `focusableWhenDisabled` leaves out.
+ *
+ * It composes `ogButton`, so don't add another button primitive to it.
+ *
  * @example
  * ```html
  * <button ogToggle [(checked)]="muted">Mute</button>

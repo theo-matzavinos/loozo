@@ -602,37 +602,26 @@ export class OrigamiToastRegionState<T> {
 }
 
 /**
- * The live region that renders one toaster's toasts, authored once, usually in the application's
- * root component, and present in server HTML before any toast exists. `T` is inferred from the
- * bound toaster. The consumer renders `state.toasts()` with an `[ogToast]` per record and names
- * the region with `aria-label` or `aria-labelledby`.
+ * Shows the toasts of one toaster, your `OrigamiToaster` subclass, and announces them to screen
+ * readers. Write it once, usually in your root component, so that it is in the page before any
+ * toast. Render an `[ogToast]` for each of `state.toasts()`, newest first, and name the region with
+ * `aria-label` or `aria-labelledby`. A second region for the same toaster throws.
  *
- * Host: `role="region"`, `aria-live="polite"`, `aria-relevant="additions text"`,
- * `aria-atomic="false"` and `tabindex="-1"`, in server HTML too. Adding a toast to the list is its
- * announcement; every toast is polite.
+ * Each toast closes after its own `duration`, or else the region's. The time stops while the
+ * pointer or focus is in the region and while the page is hidden, such as in a background tab.
+ * Showing a toast closes the oldest ones over `limit`.
  *
- * - **Timers.** Each toast closes after its `duration`, its own or the region's, counted from
- *   when the region shows it, and again in full from a replacement of a shown toast. The region
- *   pauses every toast while the pointer is over it, while focus is inside it and while the
- *   document is hidden, and resumes each with its remaining time. A window that merely loses
- *   focus doesn't pause it.
- * - **Limit.** When showing a toast takes the open toasts over `limit`, the oldest open one
- *   closes with its exit. Replacing a shown toast doesn't show one, so nothing closes.
- * - **Focus.** A toast never takes focus. When a toast that contains focus closes, focus moves
- *   before its exit: to what had focus before focus entered the region, when no other toast
- *   stays open and it takes focus; otherwise to the region, from which Tab reaches the other
- *   toasts' controls. A closing toast is `inert` while its exit runs, so Tab skips it.
- * - **Modal dialogs.** While a modal `<dialog>` blocks the page (`dialog:modal` matches), the
- *   page and this region are inert, so toasts added then wait, using no time, and are shown once
- *   no modal dialog is left, checked again on every dialog's `toggle` and `close` and, while
- *   toasts wait, on every animation frame, which also catches a dialog removed from the
- *   document. A Dialog's exit keeps it modal, so a toast added as it closes appears after its
- *   native `close()`, when focus is back. Toasts shown before a dialog opens stay, inert under
- *   it, and keep their time.
- * - **Lifetime.** Toasts added before the region registers, or while it is still dehydrated in
- *   a `@defer` block, are shown once it registers. Destroying the region sends its shown toasts
- *   back to waiting, with their full duration, and drops the ones running their exit. A second
- *   region bound to the same toaster throws when it registers.
+ * Toasts are announced politely and never take focus. When a toast that contains focus closes,
+ * focus goes back to where it was before the region, or to the region itself if another toast is
+ * open or that element can't take focus.
+ *
+ * While a modal `<dialog>` is open, toasts you add wait, and show with their full time once none is
+ * open. Those already shown stay behind it and keep running. Toasts added before the region exists
+ * or hydrates wait for it too.
+ *
+ * It sets `role="region"`, `aria-live="polite"`, `aria-relevant="additions text"`,
+ * `aria-atomic="false"` and `tabindex="-1"`. Position it yourself: it isn't in the browser's top
+ * layer, so open popovers and dialogs cover it.
  *
  * @example
  * ```html

@@ -143,26 +143,25 @@ export class ɵOrigamiRadioGroupRoot {
 }
 
 /**
- * Radio Group root: at most one item is checked, and the user can check an item but never
- * uncheck one. Its items share one tab stop, held by the focused item, else the checked one,
- * else the first, and all four arrow keys move along rendered DOM order. While the value is null
- * or no mounted item has it, nothing is checked; the model is never written without user action.
- * User selection is dropped while disabled and while the `[formField]` on the root is readonly;
- * focus still moves. Static `role="radiogroup"` (a consumer's static `role` overrides it);
- * `data-disabled` reflects effective Options. It has no orientation and binds no
- * `aria-orientation` or `aria-disabled`; consumers may write them statically, and own the
- * accessible name, item labels, layout and styling. Inside an `ogToolbar` it keeps its own tab
- * stop; to share the Toolbar's, use `OrigamiToolbarRadioGroup` from `@loozo/origami-ui/toolbar`.
+ * A set of radio buttons of which at most one is checked, such as a shipping speed. Put an
+ * `ogRadioGroupItem` inside it for each choice.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` input and listens to `touch`, which it emits when focus leaves the group, not while
- * focus moves between its items; `focusBoundControl()` calls `focus()`, which focuses the item
- * holding the tab stop. It joins its nearest `ogField` on its own, without `ogFieldControl`:
- * inside a Field its `aria-labelledby` names the Field's Labels, replacing a static value, and is
- * absent while there is none; its `aria-describedby` names the Field's Descriptions, then its
- * mounted Errors; and `aria-invalid`, `aria-required` and `aria-readonly` follow the Field. It
- * registers once Angular has set its inputs. Outside a Field, and as a second control the Field
- * ignores, it keeps those attributes' static values. It has no `name` or native form value.
+ * The user can check an item but not uncheck it. While the value is null or no item has it, none is
+ * checked and the value is kept. The items share one tab stop, and the arrow keys, Home and End
+ * move focus and check. It has no orientation: the keys are the same for a row and a column.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the group. While the field is readonly the user can't change the value, but focus
+ * still moves.
+ *
+ * Inside an `ogField` the group is the Field's control: the Field's Labels name it, and its
+ * Descriptions and Errors describe it. Don't add `ogFieldControl`. Outside one, name it with
+ * `aria-label` or `aria-labelledby`. In a Field, `aria-invalid`, `aria-required` and
+ * `aria-readonly` follow it too; outside one, your static ones are kept.
+ *
+ * It sets `role="radiogroup"`, which your static `role` replaces, and `data-disabled`. It has no
+ * `name` and no native form value. Inside an `ogToolbar` it keeps its own tab stop: to share the
+ * Toolbar's use `ogToolbarRadioGroup`.
  *
  * @example
  * ```html

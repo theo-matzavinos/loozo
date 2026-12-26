@@ -16,32 +16,24 @@ import { ScrollAreaScrollbarContext } from "./scroll-area-scrollbar-context";
 import { OrigamiScrollAreaScrollbarOptions } from "./scroll-area-scrollbar-options";
 
 /**
- * A drawn scrollbar track for one axis of the nearest ScrollArea root, holding an
- * `[ogScrollAreaThumb]`. One per orientation; a second of the same orientation fails when it
- * registers. Changing a mounted Scrollbar's `orientation` isn't supported.
+ * The track of one scrollbar in an `ogScrollArea`, vertical by default, with an `ogScrollAreaThumb`
+ * inside it. It must be inside a root; without one, or as the second mounted one of its
+ * orientation, it throws. Don't change the `orientation` of a mounted one.
  *
- * Host semantics: `data-orientation`; empty `data-visible` while the root is active (hover, a
- * drag, scrolling, until `hideDelay` after the last) and its axis overflows, absent otherwise and
- * in server HTML; static `aria-hidden="true"`, since the Viewport itself is the keyboard and
- * assistive-technology surface. Position it over the Viewport's edge with your CSS, and hide it
- * with `visibility` (not only `opacity`) while it has no `data-visible`, so it doesn't take
- * clicks.
+ * Place it over the Viewport's edge with your CSS. While it has no `data-visible`, hide it with
+ * `visibility`, not only `opacity`, or it still takes clicks. Give it `touch-action: none`, so that
+ * a finger or pen can drag it.
  *
- * Pointer: a primary press on the Thumb drags it from where it was grabbed; a press elsewhere on
- * the track jumps the Thumb's center to the pointer and continues as a drag. Both capture the
- * pointer and are prevented, so they select no text and don't move focus. Every move scrolls the
- * Viewport the drag started on, with `behavior: "instant"`. The drag ends on `pointerup`,
- * `pointercancel` or `lostpointercapture`, and when its Viewport, this Scrollbar, its Thumb or the
- * root is removed. Nothing is handled without an attached Viewport, a rendered Thumb, overflow on
- * the axis, or room for the Thumb to move. Give it `touch-action: none` for touch and pen.
+ * Dragging the Thumb scrolls the Viewport. A press elsewhere on the track moves the Thumb's centre
+ * to the pointer and continues as a drag. Neither selects text or moves focus, and both need
+ * content that overflows and a Thumb with room to move. A wheel over it scrolls its axis, and a
+ * horizontal one takes a vertical wheel when there is no horizontal one. Once the axis is at its
+ * end, a wheel further that way scrolls what is around the area. Ctrl with the wheel is left to the
+ * browser.
  *
- * Wheel: a wheel over it scrolls its axis (a horizontal track also takes a vertical wheel, toward
- * the inline end), and isn't handled at an edge it moves away from, with `ctrlKey`, or without an
- * attached Viewport or overflow, so the page or an outer scroller takes it. Line deltas count
- * 16 px, page deltas the Viewport's size.
- *
- * Its listeners are added with `addEventListener` after its first browser render, so Origami adds
- * no `jsaction`, and nothing pressed before hydration is replayed.
+ * It sets `data-orientation`, `data-visible` while the root shows its bars and this axis overflows,
+ * and `aria-hidden="true"`: keyboards and screen readers use the Viewport. A press before hydration
+ * does nothing.
  */
 @Directive({
   selector: "[ogScrollAreaScrollbar]",

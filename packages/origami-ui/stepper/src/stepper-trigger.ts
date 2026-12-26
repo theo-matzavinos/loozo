@@ -54,28 +54,24 @@ export abstract class OrigamiStepperTriggerOptions {
 }
 
 /**
- * A native `type="button"` that makes its Step current, for the consumer's progress list (an
- * `<ol>` of Triggers). `aria-current="step"` while its Step is current, whether or not it is
- * disabled; empty `data-current`, `data-complete` and `data-invalid` mirror its Step. The composed
- * `ogButton` is disabled while the root is disabled, while no registered Step has its value,
- * while its Step is ineligible, and while its Step is neither current nor reachable (linear mode
- * locks it): native `disabled`, `aria-disabled` and `data-disabled`, or without native `disabled`
- * when `focusableWhenDisabled`.
+ * A button that makes the Step with its `value` current, for a list of the steps. It must be a
+ * `<button>` anywhere inside an `ogStepper`; without one it throws. Put the Triggers in an `<ol>`
+ * with a name. Several can share a Step's value, and the first of them to be mounted names the
+ * Step.
  *
- * Click, Enter or Space focuses it; a focusable disabled Trigger stops there. An enabled one then,
- * if it is still mounted, the root enabled and its Step registered and eligible, moves: its current
- * Step writes nothing, a backward or non-linear move writes the model, and a forward move in linear
- * mode touches every eligible Step's field before its Step, then, if the root is still enabled,
- * moves if the gate passes, or else takes focus to the first known error: the current Step writes
- * nothing, an earlier Step is moved back to first, and a Step between the current one and this
- * Trigger's Step is moved to first while it is reachable; when a pending-only blocker precedes it
- * nothing moves or focuses. Focus stays on the Trigger after a move while it stays mounted and
- * visible; a Trigger inside the Step it leaves loses it with that Step's content, so inline
- * navigation uses Next and Previous or the consumer's own focus handoff.
- * Several Triggers may share a value, such as a list and a sheet's copy; each mirrors the Step,
- * and the Step is named by the first registered one. Requires a nearest Stepper root.
- * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * It is disabled while the root or its Step is, while no Step has its value, and with `linear`
+ * while it would move forward past an invalid or pending Step. Going back is always allowed. With
+ * `linear`, a click forward first marks the fields of the enabled Steps before its own as touched,
+ * and moves only if they are all valid. Otherwise it takes the user to the first error it can
+ * reach, as `ogStepperNext` does.
+ *
+ * Focus stays on the Trigger after a move. One inside the Step it leaves is hidden or removed with
+ * it and loses focus, so inside a Step use `ogStepperNext` and `ogStepperPrevious`.
+ *
+ * It sets `type="button"`, `id`, `aria-current="step"` while its Step is current, and its Step's
+ * `data-current`, `data-complete` and `data-invalid`. While disabled it has `aria-disabled="true"`,
+ * `data-disabled` and native `disabled`, which `focusableWhenDisabled` leaves out. It composes
+ * `ogButton`, so don't add another button primitive to it.
  */
 @Directive({
   selector: "button[ogStepperTrigger]",

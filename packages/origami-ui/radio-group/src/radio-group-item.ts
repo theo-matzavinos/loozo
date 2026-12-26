@@ -187,22 +187,27 @@ export class ɵOrigamiRadioGroupItemRoot {
 }
 
 /**
- * A native `type="button"` with `role="radio"` and always-present `aria-checked`. Click, Enter or Space focuses an enabled item and checks its value once; checking the checked item writes nothing and
- * there is no unchecking. Arrow keys move focus among enabled items in DOM order, wrapping at the
- * ends: ArrowDown and ArrowRight to the next, ArrowUp and ArrowLeft to the previous, with
- * ArrowLeft and ArrowRight swapped in right-to-left text; Home and End move to the first and last.
- * The enabled item a move focuses is checked; other focus never checks. One item is the tab stop (`tabindex="0"`): the
- * focused one, else the first enabled checked one, else the first enabled one. In a Toolbar Radio Group the item belongs
- * to the Toolbar's roving focus instead: it shares the Toolbar's tab stop and arrow order along
- * its orientation, is never preferred, and moves never check.
- * Root or own disabled state makes the composed `ogButton` set native `disabled`, `aria-disabled`
- * and `data-disabled`, and removes the item from navigation; with `focusableWhenDisabled` it has
- * no native `disabled`, stays in the arrow sequence and keeps focus, is the tab stop only when
- * focused or when no item is enabled, and is never checked by a click or move. A disabled checked
- * item stays `aria-checked="true"`. If a focused item is removed or natively disabled while focus
- * has not moved elsewhere, focus moves to the new tab stop without checking. Requires a nearest Radio Group root; values should be distinct within it.
- * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * One radio button of a radio group, checked while the group's value is its `value`. It must be a
+ * `<button>` inside `ogRadioGroup` or `ogToolbarRadioGroup`; without one it throws. Give each item
+ * of a group a different value, and its own label.
+ *
+ * A click, Enter or Space checks it, and a click also focuses it. If it is already checked, nothing
+ * is written. ArrowDown and ArrowRight move to the next enabled item and check it, ArrowUp and
+ * ArrowLeft to the previous one, wrapping at the ends, and Home and End to the first and last. In
+ * right-to-left text the left and right arrows swap. Tabbing in never checks. The tab stop, if any
+ * item can take focus, is the focused one, else the checked one if it is enabled, else the first
+ * enabled one, else the first disabled one with `focusableWhenDisabled`. In a Toolbar's group the
+ * items share the Toolbar's tab stop and arrow keys, which then only move focus.
+ *
+ * It is disabled while the group or the item is, and a checked one stays checked. The arrow keys
+ * then skip it, unless `focusableWhenDisabled` keeps it in their path; it still can't be checked.
+ * If the focused item is removed or natively disabled, focus moves to the new tab stop, if there is
+ * one, without checking it.
+ *
+ * It sets `type="button"`, `role="radio"`, `tabindex`, `aria-checked`, `data-checked` while checked
+ * and, while disabled, `aria-disabled="true"`, `data-disabled` and native `disabled`, which
+ * `focusableWhenDisabled` leaves out. It composes `ogButton`, so don't add another button primitive
+ * to it.
  */
 @Directive({
   selector: "button[ogRadioGroupItem]",
