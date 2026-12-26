@@ -65,45 +65,34 @@ function printable(key: string): boolean {
 }
 
 /**
- * The Trigger of an `ogSelect` or `ogSelectMultiple`: a native `type="button"` with
- * `role="combobox"`, which keeps focus while the list is open. It composes the Popover Trigger and
- * Anchor, so the list is positioned against it, `aria-expanded` reports whether the list
- * participates and `aria-controls` names mounted Content. `aria-activedescendant` names the active
- * option while the list participates, and `data-placeholder` is present while nothing is selected:
- * a null value, or an empty one under `ogSelectMultiple`.
+ * The button that opens an `ogSelect` or `ogSelectMultiple`, and keeps focus while the list is
+ * open. It must be a `<button>` that belongs to one of them; without one, or as its second mounted
+ * Trigger, it throws. The list is positioned against it.
  *
- * Keys, with Alt, Ctrl and Meta ignored, as are keys already `defaultPrevented` and keys during
- * IME composition. Closed: Enter, Space, ArrowDown and ArrowUp open with the selected option
- * active, else the first enabled one; Home and End open on the first or last enabled option; a
- * character opens on the first enabled option it starts. Open: ArrowDown and ArrowUp move to the
- * next or previous enabled option without wrapping; Home and End to the first and last; PageDown
- * and PageUp ten enabled options; characters typed within 500 ms search option labels (an
- * option's `label`, else its text), and repeating one character cycles; Space joins a running
- * search, otherwise Space and Enter choose the active option: `ogSelect` writes it and closes,
- * `ogSelectMultiple` toggles it and stays open; Tab closes without choosing and moves focus on;
- * Escape closes without choosing. A click toggles the list and focuses the Trigger, which macOS
- * Safari doesn't do on its own.
+ * It sets `type="button"`, `role="combobox"`, `id`, `aria-expanded`, `aria-controls` while Content
+ * is mounted, `aria-activedescendant` while an option is highlighted in the shown list, and
+ * `data-placeholder` while the value is `null` or an empty array. While it or the Select is
+ * disabled it also sets `aria-disabled="true"`, `data-disabled` and, unless
+ * `focusableWhenDisabled`, native `disabled`.
  *
- * The Trigger is disabled while the Select or its own Options are: its composed `ogButton` sets
- * `aria-disabled="true"`, `data-disabled` and native `disabled` unless `focusableWhenDisabled`,
- * and opening is ignored. Requires a nearest Select root; a second mounted Trigger fails.
+ * Closed, Enter, Space, ArrowDown and ArrowUp open the list on the selected option or the first
+ * enabled one, Home and End on the first or last, and a character on its first match, or without
+ * one where Enter would. Open, the arrows, Home, End, PageUp and PageDown move the highlight past
+ * disabled options without wrapping, and typing finds an option, cycling through the matches. Enter
+ * and Space choose, except that Space joins a running search. Tab closes without choosing, and
+ * Escape asks the topmost layer, usually the list, to close. Keys with Alt, Ctrl or Meta are
+ * ignored.
  *
- * It is the control of its nearest `ogField`, governed by the `[formField]` on the Select root,
- * and registers with the Field and the root once Angular has set its inputs. Inside a Field its
- * `aria-labelledby` names the Field's Labels, replacing a static value, and is absent while there
- * is none; a Label has no `for`, so clicking it does nothing. Its `aria-describedby` names the
- * Field's Descriptions, then its mounted Errors, merged with the IDs of a co-applied
- * `ogTooltipTrigger` in the order they initialize. `aria-invalid="true"` follows the Field's
- * shown errors, and `aria-required="true"` and `aria-readonly="true"` the bound field. Outside a
- * Field, and as a second control the Field ignores, it keeps those attributes' static values.
- * Focus leaving it is the root's `touch`. The consumer supplies the accessible name outside a
- * Field, `aria-label` or `aria-labelledby`, and the text, such as the selected option's label or a
- * placeholder. Its `aria-labelledby` also names the list; without one, a static `aria-label`
- * written in its template does, unless Content has its own static name. A bound `aria-label`
- * isn't read: name Content yourself then.
+ * Inside an `ogField` it is the Field's control, unless the Field already has one: the Field's
+ * Labels, Descriptions, shown Errors and state set `aria-labelledby`, `aria-describedby`,
+ * `aria-invalid`, `aria-required` and `aria-readonly`. Clicking a Label does nothing.
  *
- * It has no `state`: read the root's, through `#select="ogSelect"` or `#pick="ogSelectMultiple"`,
- * or inject `OrigamiSelectState` or `OrigamiSelectMultipleState`.
+ * You supply its text, such as the selected option's label or a placeholder, and outside a Field
+ * its name. The Field's Labels or a static `aria-labelledby` also name the list, and so does a
+ * static `aria-label` when Content has no name of its own. A bound name isn't copied: name Content
+ * yourself then.
+ *
+ * It has no `state`: read the root's.
  */
 @Directive({
   selector: "button[ogSelectTrigger]",

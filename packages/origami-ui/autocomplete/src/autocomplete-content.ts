@@ -65,28 +65,26 @@ export abstract class OrigamiAutocompleteContentOptions {
 }
 
 /**
- * The Autocomplete's popup list: `role="listbox"`, composing Popover Content, so it is authored in
- * place, presented in the native top layer (`popover="manual"`) and `inert` while it doesn't
- * participate. Mount it by the root's request, `@if (ac.state.open())`, or keep it mounted, which
- * lets the Popover's Presence run its exit; it presents while the request stands. Render only the
- * items that match the text, with `@for` or `@if`: a hidden item that stays mounted can still be
- * highlighted and chosen. A press inside it keeps focus in the input, except a press on a text field inside it,
- * such as a nested Autocomplete's input, which takes focus and so ends the input's request. When the keys move the
- * highlight, the list scrolls its nearest scrolling box inside Content, or Content itself, to show
- * the item, never the page; the pointer doesn't scroll it. An empty Content still presents: render
- * a "No results" row, or mount it on results too.
+ * The popup list of an `ogAutocomplete`. It composes Popover Content, so it stays where you author
+ * it, is shown in the browser's top layer and is positioned next to the input. It belongs to the
+ * nearest `ogAutocomplete`; without one, or as a second mounted list, Content or List, it throws.
  *
- * Its `aria-labelledby` is the registered input's while it has one: the Field's Labels inside a
- * Field, otherwise the input's static `aria-labelledby`. Otherwise it is Content's own static
- * `aria-labelledby` from the template, and absent without one. Its `aria-label` is its own static
- * `aria-label` from the template; without one, and while it has no `aria-labelledby`, the
- * registered input's static `aria-label`; otherwise absent.
+ * It sets `role="listbox"`, `aria-labelledby` and `aria-label`, and everything Popover Content
+ * sets: `id`, `popover="manual"`, `inert` while it isn't shown and during its exit animation,
+ * `data-side`, `--og-anchor-width` (the input's width), `--og-available-height` and Presence's
+ * attributes. The Field's Labels or the input's static `aria-labelledby` name it; without them,
+ * your own static name here does, or else the input's static `aria-label`.
  *
- * Like Popover Content, it exposes `--og-anchor-width` (the input's width) and
- * `--og-available-height` for consumer sizing and `data-side` for directional styling, retains its
- * children through Presence's exit and exposes that retention as `state.open()`. Scope a custom
- * `display` to `:popover-open` and use `gap`, not margins. Requires a nearest Autocomplete root;
- * a second mounted list, Content or List, fails.
+ * Mount it with `@if (ac.state.open())`, or keep it mounted so that it can run an exit animation;
+ * either way it opens only when the root requests a list. Render only the items that match the
+ * text, since a hidden item that stays mounted can still be chosen. An empty Content still shows,
+ * so render a "No results" row.
+ *
+ * A press inside it keeps focus in the input, unless it lands on a text field. When the keys move
+ * the highlight it scrolls its own scrolling box, never the page.
+ *
+ * You supply its size, overflow and styling. Scope a custom `display` to `:popover-open` and use
+ * `gap` instead of margins.
  */
 @Directive({
   selector: "[ogAutocompleteContent]",

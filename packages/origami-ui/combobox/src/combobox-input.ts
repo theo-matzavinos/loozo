@@ -52,58 +52,33 @@ export abstract class OrigamiComboboxInputOptions {
 }
 
 /**
- * The input of an `ogCombobox` or `ogComboboxMultiple`: a native `<input>` with
- * `role="combobox"`, `aria-autocomplete="list"` and `autocomplete="off"` (a value written in the
- * template wins), which keeps focus while the list is open. It composes the Popover Anchor, so the list is positioned
- * against it. `aria-expanded` reports whether the list participates, `aria-controls` names mounted
- * Content and `aria-activedescendant` the highlighted option while the list participates. Its
- * `value` is the root's `query`; typing, pasting and deleting write `query`, open the list and
- * clear the highlight, and emptying the input also writes the single root's value null.
+ * The text input of an `ogCombobox` or `ogComboboxMultiple`, which keeps focus while the list is
+ * open. It must be an `<input>` that belongs to one of them; without one, or as its second mounted
+ * input, it throws. The list is positioned against it.
  *
- * Keys, with Ctrl and Meta ignored, as are keys already `defaultPrevented`, keys during IME
- * composition and keys while disabled; Alt only with ArrowDown and ArrowUp; Shift+ArrowDown,
- * Shift+ArrowUp, Shift+PageDown and Shift+PageUp, also with Alt, keep the browser's default, text
- * selection where supported, open or closed. "The selected option" is the first enabled option
- * in DOM order whose value is the root's value, or under `ogComboboxMultiple` one of its values.
- * Closed: ArrowDown and ArrowUp open with the selected option highlighted, else the first or last
- * enabled one;
- * Alt+ArrowDown opens with nothing highlighted; Enter and Escape aren't handled. Open: ArrowDown
- * and ArrowUp move to the next or previous enabled option without wrapping, starting from the
- * selected option, else the first or last; PageDown and PageUp ten enabled options; Enter chooses
- * the highlighted option (under `ogCombobox` it writes its value and label and closes; under
- * `ogComboboxMultiple` it toggles its value, clears the text and keeps the list open) and, with
- * nothing highlighted, is prevented and does nothing, so it never submits a form mid-search;
- * Alt+ArrowUp, Escape and Tab close without a choice. Home, End, Left, Right and Space stay native
- * text editing, except the chip keys below. Clicking or focusing the input doesn't open the list.
- * Focus leaving it is the root's `touch`; focus moving to another element also closes the list
- * without a choice, while focus falling to nothing, as when another window takes it or a script
- * calls `blur()`, keeps the list open and the text as it is.
+ * It sets `role="combobox"`, `aria-autocomplete="list"`, `autocomplete="off"` unless your template
+ * has another value, `id`, `value` (the root's `query`), `aria-expanded`, `aria-controls` while
+ * Content is mounted, `aria-activedescendant` while an option is highlighted in the shown list, and
+ * native `disabled` and `readonly`.
  *
- * Under `ogComboboxMultiple`, emptying the input writes no value, and an unmodified Backspace in
- * the empty input, or the arrow toward the chips (ArrowLeft, ArrowRight in right-to-left Chips)
- * with a collapsed caret at the start, focuses the last chip; without chips they stay native, and
- * an auto-repeated Backspace does nothing, as does an auto-repeated Enter in the open list, so a
- * held Enter toggles once. Focus moving into the registered Chips closes the list without a
- * choice and isn't `touch`.
+ * Editing the text writes `query` and requests the list; focusing or clicking the input doesn't.
+ * ArrowDown and ArrowUp open the list, then move the highlight without wrapping; PageUp and
+ * PageDown move it ten options. While the list is requested, Enter chooses the active option, if
+ * there is one, and never submits a form. Tab and moving focus to another element close without a
+ * choice, and Escape asks the topmost layer, usually the list, to close. Home, End, Left, Right and
+ * Space edit the text. Under `ogComboboxMultiple`, Backspace in the empty input, or the arrow
+ * toward the chips with the caret at the start and nothing selected, focuses the last chip, both
+ * without modifiers.
  *
- * After each render, outside an IME composition, the input shows `query`, also when the consumer,
- * after an edit and before that render, such as a microtask later, wrote back the text the input
- * showed before it. During a composition the keys, choosing and every write of `query` into the
- * input wait for it to end. Text typed into the server-rendered input before hydration is kept:
- * the input reads it once Angular has set its inputs and adopts it as `query`, without choosing,
- * committing or opening; an `input` event before then, between the input's creation and its first
- * update, is ignored and leaves its text for that adoption.
+ * Keys with Ctrl or Meta, and keys during IME composition, are ignored. During a composition
+ * nothing can be chosen, and a `query` you write waits until it ends, when text the user commits
+ * can replace it. Text typed before hydration is kept and becomes `query`.
  *
- * A listener that destroys the root, replaces its Options or parts, writes its state or moves
- * focus while it's still opening, closing or activating isn't supported.
+ * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it, and the Field
+ * sets `aria-describedby`, `aria-invalid` and `aria-required`. Outside one, name it with
+ * `aria-label` or `aria-labelledby`.
  *
- * It is the control of its nearest `ogField`, governed by the `[formField]` on the Combobox root,
- * and registers with the Field and the root once Angular has set its inputs: the Field's
- * `<label for>` names it, its `aria-describedby` names the Field's Descriptions, then its mounted
- * Errors, `aria-invalid="true"` follows the Field's shown errors and `aria-required="true"` the
- * bound field, and it is natively `readonly` while the bound field is readonly. Outside a Field,
- * name it yourself with `aria-label` or `aria-labelledby`. Requires a nearest Combobox root; a
- * second mounted input fails. It has no `state`: read the root's.
+ * It has no `state`: read the root's.
  */
 @Directive({
   selector: "input[ogComboboxInput]",

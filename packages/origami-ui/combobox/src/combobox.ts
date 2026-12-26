@@ -102,28 +102,27 @@ export class OrigamiComboboxState<T extends string | number | boolean = string |
 }
 
 /**
- * Combobox root: a text input with a popup list of options, the APG editable combobox with list
- * autocomplete. Typing writes `query` and opens the list; you filter the options by `query` and
- * render only the matches. Focus stays in the input while the arrows and the pointer move a
- * highlight through the options, named by the input's `aria-activedescendant`. Choosing an option,
- * by Enter or a click, writes its value, puts its label in the input and closes the list. Closing
- * without a choice, by Escape, Tab, an outside press or the Trigger, puts the last committed text
- * back. Only emptying the input clears the value.
+ * A text input with a list of options that holds one value, the APG editable combobox with list
+ * autocomplete. It needs one mounted `ogComboboxInput` and one mounted `ogComboboxContent`, with
+ * the options inside Content; `ogComboboxTrigger` is optional. For several values use
+ * `ogComboboxMultiple`, and for free text `ogAutocomplete`.
  *
- * `T` is the value type, a string, number or boolean, inferred from the `value` binding; values
- * compare with `===`, as Select's. The root composes `ogPopover`, so the list is a Popover:
- * native top layer, Escape and outside dismissal, nesting in a Dialog or Popover; the input is its
- * Anchor and takes focus back when the list is dismissed. A value written from outside doesn't
- * change the text: write `query` with the chosen option's label yourself, such as on load or after
- * a form `reset()`.
+ * Typing writes `query` and requests the list. You filter: render only the options that match
+ * `query`. Focus stays in the input while the arrows and the pointer move a highlight. Choosing an
+ * enabled option writes its value, puts its label in the input and closes the list. Closing without
+ * a choice puts the last committed text back. Only choosing and emptying the input write the value.
  *
- * It is an Angular Signal Forms value control: `[formField]` on the root binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the input,
- * not when the list opens or closes or an option is chosen, since focus stays in the input;
- * `focusBoundControl()` calls `focus()`, which focuses the input. While the bound field is
- * readonly the input is natively readonly, the arrows and the Trigger still open the list and move
- * the highlight, but choosing writes nothing. The input is the control of its nearest `ogField`:
- * the Field's `<label for>` names it.
+ * Setting `value` yourself doesn't change the text: write `query` with the option's label too, such
+ * as on load or after a form `reset()`.
+ *
+ * `T` is a string, number or boolean, inferred from the `value` binding, and values are compared
+ * with `===`.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root. The root emits `touch` when
+ * focus leaves the input. While it is readonly the list can still open but choosing writes nothing.
+ * Inside an `ogField` the input is the Field's control.
+ *
+ * It writes no attributes. You supply the filtering, the input's name outside a Field, and styling.
  *
  * @example
  * ```html

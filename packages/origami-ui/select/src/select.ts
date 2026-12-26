@@ -122,30 +122,27 @@ export class OrigamiSelectState<T extends string | number | boolean = string | n
 }
 
 /**
- * Select root: a single-choice list that opens from a Trigger button, the APG select-only
- * combobox. Focus stays on the Trigger while the active option moves with the keys, the pointer
- * and typeahead, named by the Trigger's `aria-activedescendant`. Only choosing an option, by
- * Enter, Space or a click, writes the value and closes the list; Escape, Tab and an outside click
- * close it without writing. The value is never written otherwise: null or a value no option has
- * selects nothing and is kept, and removing the selected option doesn't change it.
+ * A list that opens from a button and holds one value, the APG select-only combobox. It needs one
+ * mounted `ogSelectTrigger` and one mounted `ogSelectContent`, with the options inside Content. For
+ * several values use `ogSelectMultiple`.
  *
- * `T` is the value type, a string, number or boolean, inferred from the `value` binding; values
- * compare with `===`, so an option `value="1"` never matches a number `1` (Angular doesn't check
- * an option's type against the root's). The root composes `ogPopover`, so the list is a Popover:
- * native top layer, Escape and outside dismissal, nesting in a Dialog or Popover. Consumers
- * render the Trigger's text from `state.value()` or `state.selectedOption()`, name the Trigger,
- * and own markup and styling.
+ * Focus stays on the Trigger while the keys, the pointer and typeahead move a highlight. Choosing
+ * an enabled option writes its value and closes the list. Tab closes it without writing; Escape
+ * asks the topmost layer, usually this list, to close. A press outside asks this list, which an
+ * open layer inside can prevent. Nothing else writes the value: `null`, or a value that no option
+ * has, selects nothing and is kept, and removing the selected option doesn't change it.
  *
- * It is an Angular Signal Forms value control: `[formField]` on the root binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the
- * Trigger, not when the list opens or closes or an option is chosen, since focus stays on the
- * Trigger; `focusBoundControl()` calls `focus()`, which focuses the Trigger. While the bound
- * field is readonly the list still opens and the active option moves, but choosing writes
- * nothing. The Trigger is the control of its nearest `ogField`: the Field's Labels name the
- * Trigger and the list through `aria-labelledby`, so a Label click does nothing; its
- * Descriptions, then its mounted Errors, describe the Trigger; and the Trigger's
- * `aria-invalid`, `aria-required` and `aria-readonly` follow the field. It has no `name` or
- * native form value.
+ * `T` is a string, number or boolean, inferred from the `value` binding. Values are compared with
+ * `===`, so an option with `value="1"` never matches the number `1`, and Angular doesn't check an
+ * option's type against the root's.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root. The root emits `touch` when
+ * focus leaves the Trigger. While it is readonly the list still opens but choosing writes nothing.
+ * Inside an `ogField` the Trigger is the Field's control.
+ *
+ * It writes no attributes, and there is no `name` or native form value. You supply the Trigger's
+ * text, from `state.selectedOption()` or `state.value()`, its accessible name outside a Field, and
+ * styling. The list is a Popover, so it can be inside a Dialog or another Popover.
  *
  * @example
  * ```html

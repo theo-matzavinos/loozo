@@ -45,25 +45,23 @@ export class OrigamiAutocompleteState {
 }
 
 /**
- * Autocomplete root: a free-text input whose text is its value, with a list of suggestions or
- * actions, the APG editable combobox with list autocomplete and manual selection. Typing writes
- * `value` and asks for a list (`state.open()`); you filter the items by `value` and render only
- * the matches, and mount the list by `state.open()` or keep it mounted. Focus stays in the input
- * while the arrows and the pointer move a highlight through the items, named by the input's
- * `aria-activedescendant`. Choosing an item, by Enter or a click, writes its `value`, if it has
- * one, as the text, ends the request and emits the item's `chosen`. Nothing reverts the text:
- * Escape, Tab and an outside press only end the request. Enter with nothing highlighted keeps its
- * native default, so a form submits, and emits `submitted`.
+ * A text input with a list of suggestions or actions, whose value is the text itself: the APG
+ * editable combobox with list autocomplete. It needs one mounted `ogAutocompleteInput` and, while
+ * there is something to show, one list: a popup `ogAutocompleteContent` or an inline
+ * `ogAutocompleteList`. To choose from a fixed set of values use `ogCombobox`.
  *
- * The list is popup Content, a Popover (native top layer, Escape and outside dismissal, nesting
- * in a Dialog or Popover; the input is its Anchor), or an inline List, such as a command palette
- * in a Dialog. The root is a Popover boundary: another Popover authored inside it but outside its
- * popup Content nests under the root's own parent.
+ * Typing writes `value` and requests a list, which `state.open()` reports. You mount the list and
+ * filter it: render only the items that match `value`. Focus stays in the input while the arrows
+ * and the pointer move a highlight. Choosing an enabled item writes its `value`, if it has one,
+ * ends the request and then emits the item's `chosen`. Closing the list never changes the text.
+ * Enter with nothing highlighted emits `submitted` and lets the browser submit the form.
  *
- * It is an Angular Signal Forms value control: `[formField]` on the root binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the input;
- * `focusBoundControl()` calls `focus()`. While the bound field is readonly the input is natively
- * readonly and choosing writes nothing. The input is the control of its nearest `ogField`.
+ * It is an Angular Signal Forms control: put `[formField]` on the root. The root emits `touch` when
+ * focus leaves the input. While it is readonly the list can still show but choosing writes nothing.
+ * Inside an `ogField` the input is the Field's control.
+ *
+ * It writes no attributes. You supply the filtering, the input's name outside a Field, and styling.
+ * Another Popover inside the root but outside its popup Content is independent of the list.
  *
  * @example
  * ```html

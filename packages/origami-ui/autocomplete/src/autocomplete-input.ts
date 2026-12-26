@@ -54,49 +54,32 @@ export abstract class OrigamiAutocompleteInputOptions {
 }
 
 /**
- * The input of an `ogAutocomplete`: a native `<input>` with `role="combobox"`,
- * `aria-autocomplete="list"` and `autocomplete="off"` (a value written in the template wins),
- * which keeps focus while a list shows. It composes the Popover Anchor, so popup Content is
- * positioned against it. `aria-expanded` reports whether a list participates (popup Content
- * presenting, or an inline List mounted, also in server HTML), `aria-controls` names the mounted
- * list and `aria-activedescendant` the highlighted item while the list participates. Its `value`
- * is the root's `value`; typing, pasting and deleting write it, clear the highlight and request a
- * list for non-empty text, or none for `""`. Nothing reverts the text.
+ * The text input of an `ogAutocomplete`, which keeps focus while a list shows. It must be an
+ * `<input>` that belongs to one; without one, or as its second mounted input, it throws. A popup
+ * list is positioned against it.
  *
- * The keys the input handles, with Ctrl and Meta ignored, as are keys already `defaultPrevented`,
- * keys during IME composition and keys while disabled; Alt only with ArrowDown and ArrowUp; Shift+ArrowDown,
- * Shift+ArrowUp, Shift+PageDown and Shift+PageUp, also with Alt, keep the browser's default. With
- * no list participating: ArrowDown and ArrowUp request a list and highlight its first or last
- * enabled item once its rows render; Alt+ArrowDown requests one with nothing highlighted (under
- * `autoHighlight` the first item); Enter emits the root's `submitted` and keeps its default;
- * Escape ends a standing request and keeps its default. With a list participating: ArrowDown and
- * ArrowUp move to the next or previous enabled item without wrapping, from none the first or
- * last, and keep the request; PageDown and PageUp move ten enabled items; Enter chooses the
- * highlighted item and is prevented, or, with nothing highlighted, emits `submitted` and keeps its
- * default; Alt+ArrowUp ends the request; Escape on participating popup Content isn't the
- * input's: its Popover layer closes it under the layer's own rules (SPEC section 10), and on an
- * inline List ends the request and keeps its default, so an enclosing Dialog
- * also closes. Tab ends the request and moves focus. An auto-repeated Enter is prevented and does
- * nothing, so a held Enter never submits twice. Home, End, Left, Right and Space stay native text
- * editing. Clicking or focusing the input doesn't request a list. Focus leaving it is the root's
- * `touch`; focus moving to another element also ends the request, while focus falling to nothing,
- * as when another window takes it or a script calls `blur()`, keeps it.
+ * It sets `role="combobox"`, `aria-autocomplete="list"`, `autocomplete="off"` unless your template
+ * has another value, `id`, `value`, `aria-expanded`, `aria-controls` while a list is mounted,
+ * `aria-activedescendant` while an item is highlighted in a shown list, and native `disabled` and
+ * `readonly`.
  *
- * After each render, outside an IME composition, the input shows `value`, also when the consumer,
- * from `valueChange`, wrote back the text the input showed before an edit. During a composition
- * the keys, choosing and every write of `value` into the input wait for it to end. Text typed
- * into the server-rendered input before hydration is kept: the input reads it once Angular has set
- * its inputs and adopts it as `value` without requesting a list. Events Angular replays after
- * hydration (`input`, `keydown`, `blur`) are ignored, so a pre-hydration Enter neither submits
- * through the root nor chooses.
+ * Editing writes the root's `value` and requests a list while there is text; focusing or clicking
+ * doesn't. ArrowDown and ArrowUp request a list, then move the highlight without wrapping; PageUp
+ * and PageDown move it ten items. Enter chooses the highlighted item; with none it emits the root's
+ * `submitted` and keeps the browser's default. Escape asks the topmost layer, usually the popup, to
+ * close; with an inline list it ends the request and also reaches an enclosing Dialog. Tab and
+ * moving focus to another element end the request. Home, End, Left, Right and Space edit the text.
  *
- * It is the control of its nearest `ogField`, governed by the `[formField]` on the Autocomplete
- * root, and registers with the Field and the root once Angular has set its inputs: the Field's
- * `<label for>` names it, its `aria-describedby` names the Field's Descriptions, then its mounted
- * Errors, `aria-invalid="true"` follows the Field's shown errors and `aria-required="true"` the
- * bound field, and it is natively `readonly` while the bound field is readonly. Outside a Field,
- * name it yourself with `aria-label` or `aria-labelledby`. Requires a nearest Autocomplete root; a
- * second mounted input fails. It has no `state`: read the root's.
+ * Keys with Ctrl or Meta, and keys during IME composition, are ignored. During a composition
+ * nothing can be chosen, and a `value` you write waits until it ends, when text the user commits
+ * can replace it. Text typed before hydration is kept and becomes `value`, without requesting a
+ * list.
+ *
+ * Inside an `ogField` it is the Field's control: a `<label ogFieldLabel>` names it, and the Field
+ * sets `aria-describedby`, `aria-invalid` and `aria-required`. Outside one, name it with
+ * `aria-label` or `aria-labelledby`.
+ *
+ * It has no `state`: read the root's.
  */
 @Directive({
   selector: "input[ogAutocompleteInput]",
