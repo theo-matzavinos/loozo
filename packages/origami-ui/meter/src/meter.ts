@@ -4,28 +4,22 @@ import { OrigamiMeterOptions } from "./meter-options";
 import { OrigamiMeterState } from "./meter-state";
 
 /**
- * Meter root: a `role="meter"` that reports a measurement within a known range, such as a share of
- * arrivals, a disk's usage or seats taken of a capacity. It isn't task progress, which is
- * Progress. A meter has no unknown state: `value` is required, and while there's no data the
- * consumer renders its own "no data" UI instead of a meter. The value renders clamped to the
- * effective `[min, max]`; a value that isn't finite renders as `min`, a bound that isn't finite as
- * its default, and a `max` below `min` is raised to it, as native `<meter>` does. Nothing is
- * validated, thrown or logged.
+ * A measurement within a known range, such as a disk's usage or the seats taken of a capacity. For
+ * the progress of a task use `ogProgress`. A meter always has a value: while you have no data,
+ * render something else instead.
  *
- * Binds static `role="meter"` and `aria-valuemin`, `aria-valuemax` (the effective bounds),
- * `aria-valuenow` (the clamped value) and `aria-valuetext` (the consumer's `valueText`, else the
- * value's position formatted as a percent by `Intl.NumberFormat` under the root's `LOCALE_ID`),
- * all always present. For the consumer's CSS it binds the `--og-meter-percent` custom property,
- * the value's position from 0% to 100%. Every one of them is in server HTML, and hydration keeps
- * them; a browser whose `Intl` formats the default percent differently from the server's rewrites
- * `aria-valuetext` at its first change detection, without a hydration error. Use the `valueText`
- * input rather than a static `aria-valuetext`, which the binding replaces.
+ * The value is shown clamped to `min` and `max`. A value that isn't a finite number shows as `min`,
+ * a bound that isn't finite as its default, and a `max` below `min` as `min`. None of these is
+ * reported.
  *
- * ARIA requires a name, and the root binds none: give it `aria-labelledby` naming a visible
- * title or an `aria-label`, statically, by binding or from a composer's `host`. The consumer owns
- * all markup, styling and drawing. ARIA makes a meter's children presentational, but browsers
- * still expose a chart or an image inside it, so mark the drawing and any visible value text
- * `aria-hidden`.
+ * It sets `role="meter"`, `aria-valuemin`, `aria-valuemax`, `aria-valuenow` and `aria-valuetext`,
+ * which is your `valueText` or else the value's position as a percentage in the `LOCALE_ID` locale.
+ * Use the `valueText` input, since a static `aria-valuetext` is replaced. It also sets
+ * `--og-meter-percent`, the position from 0% to 100%, for your CSS.
+ *
+ * You supply its name, with `aria-label` or an `aria-labelledby` that points to a visible title,
+ * and everything drawn inside it. Put `aria-hidden="true"` on the drawing and on any text that
+ * shows the value, since screen readers already read the value text.
  *
  * @example
  * ```html

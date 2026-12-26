@@ -19,32 +19,25 @@ import { OrigamiColorPickerOptions } from "./color-picker-options";
 import { OrigamiColorPickerState } from "./color-picker-state";
 
 /**
- * Color picker root: owns one colour, or null, for the colour parts inside it, such as
- * `ogColorSlider`s, and is their one form control. Every part edits the picker's colour live, in
- * the part's own edit space; a part inside a picker ignores its own `value` model, and binding
- * `[formField]` on it is unsupported. A part's effective disabled is the picker's or its own.
- * While the value is null, parts render opaque black, `hsb(0 0% 0%)`; the first user edit that
- * moves a coordinate writes the first colour. User edits are dropped while disabled, while the
- * `[formField]` on the picker is readonly and when they would store the same colour, the same
- * space and channels as the current one. A nested picker owns the parts inside it.
+ * Holds one colour, an `OrigamiColor` or null, for the colour parts whose nearest picker it is:
+ * `ogColorSlider`, `ogColorArea`, `ogColorField` and `ogColorSwatchGroup`. Every part edits the
+ * picker's colour, and the picker is the one form control. A part is disabled while the picker is
+ * or while it is itself. It draws nothing: you supply the markup and the CSS.
  *
- * Static `role="group"` (a consumer's static `role` overrides it). Binds the `--og-color`
- * custom property, the colour as `rgb()` text (the null base's while null), for the consumer's
- * CSS, and an empty `data-disabled` marker while disabled.
+ * While the value is null the sliders and areas show opaque black, and the first edit that moves
+ * one writes a colour. A drag writes each new colour as it moves. `valueCommit` emits once per
+ * finished edit, so save there.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` input and listens to `touch`, which it emits when focus leaves the picker, not while
- * focus moves between its parts; `focusBoundControl()` calls `focus()`. It joins its nearest
- * `ogField` as a group control, without `ogFieldControl`: inside a Field its `aria-labelledby`
- * names the Field's Labels, replacing a static value, and is absent while there is none, and its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors. Its parts carry
- * `aria-invalid` while the Field shows errors and `aria-readonly` while the bound field is
- * readonly; the root binds neither. It registers once Angular has set its inputs. Outside a
- * Field, and as a second control the Field ignores, it keeps a static `aria-labelledby`, and a
- * static `aria-describedby` while no other describer on the element names an ID. It has no
- * `name` or native form value.
+ * It is an Angular Signal Forms control: put `[formField]` on the picker, not on its parts. The
+ * picker emits `touch` when focus leaves it, not when focus moves between its parts. While the
+ * bound field is readonly, edits write nothing.
  *
- * `valueCommit` emits once per finished edit of any part, for callers that save on change.
+ * It is a `role="group"`. Inside an `ogField` it is the Field's control: the Field's Labels name
+ * it, and its Descriptions and Errors describe it. Outside one, name it with `aria-label` or
+ * `aria-labelledby`. Each slider and text field inside it also needs its own name.
+ *
+ * It sets `--og-color`, the colour as `rgb()` text for your CSS, and `data-disabled` while
+ * disabled. It has no `name` and no native form value.
  *
  * @example
  * ```html

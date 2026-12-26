@@ -20,33 +20,26 @@ import type { OrigamiColorValueText } from "./color-slider-options";
 import { OrigamiColorSliderState } from "./color-slider-state";
 
 /**
- * Color slider root: one channel of a colour on an `ogSlider`, which it composes, so keys, Page
- * distances, pointer dragging, right-to-left and vertical behaviour, commits and hydration
- * replay are the Slider's (SPEC section 29). The range and step are the channel's: hue 0–360,
- * red, green and blue 0–255, saturation, lightness and brightness 0–100, each by 1, and alpha
- * 0–1 by 0.01. Requires an `ogColorSliderTrack` around an `ogColorSliderThumb`.
+ * Edits one channel of a colour, such as hue or opacity, by dragging a thumb or with the keyboard.
+ * It needs an `ogColorSliderTrack` with an `ogColorSliderThumb` inside it, and it composes
+ * `ogSlider`, whose keys, dragging and vertical and right-to-left behaviour it has. The channel
+ * sets the range and the step: hue 0 to 360, red, green and blue 0 to 255 and the others 0 to 100,
+ * all by 1, and alpha 0 to 1 by 0.01.
  *
- * Inside an `ogColorPicker` it edits the picker's colour, ignores its own `value` model, is
- * disabled while the picker is, and commits and touches through the picker; binding
- * `[formField]` on it there is unsupported. Standalone it owns its colour. It writes alpha in
- * the colour's own space, hue in the colour's space when that's HSL or HSB, and every other
- * channel in its own `space`, converting the colour when it differs; so an opacity edit never
- * converts, and an HSB hue slider keeps an HSL colour HSL. While the value is null it shows the
- * null base, `hsb(0 0% 0%)`, and its first edit that moves the channel writes the first colour.
+ * Inside an `ogColorPicker` it edits the picker's colour, and its own `value`, `touch` and
+ * `valueCommit` aren't used. Don't bind `[formField]` on it there. Outside a picker it holds its
+ * own colour and is an Angular Signal Forms control: put `[formField]` on it, and it emits `touch`
+ * when focus leaves the Thumb. Inside an `ogField` its Thumb is then the Field's control.
  *
- * Binds the `--og-color` custom property (the colour as `rgb()` text) and
- * `--og-color-slider-stops`, the gradient stops along the channel for the consumer's
- * `linear-gradient(to right in srgb, var(--og-color-slider-stops))`: a fixed rainbow for hue,
- * transparent to opaque for alpha, otherwise the colour with the channel at its minimum and
- * maximum (and its midpoint for lightness). Both need no layout, so server HTML carries them.
- * The Slider mirrors keys and the pointer in right-to-left text; the gradient's direction is the
- * consumer's CSS, such as `to left` under `:dir(rtl)` and `to top` while vertical. `ogSlider`
- * also binds `--og-slider-percent`, `data-orientation`, `data-disabled` and `data-dragging`.
+ * An edit converts the colour to the slider's `space` only when it must: alpha never does, and hue
+ * keeps an HSL or HSB colour's space. While the value is null it shows opaque black, and the first
+ * edit that moves the channel writes a colour.
  *
- * Standalone it is an Angular Signal Forms value control: `[formField]` binds its `value` model,
- * writes its `disabled` input and listens to `touch`, which it emits when focus leaves the
- * Thumb; `focusBoundControl()` calls `focus()`. Its Thumb joins the nearest `ogField`, as an
- * `ogSlider` Thumb does; inside a picker the picker is the Field's control instead.
+ * It sets `--og-color`, the colour as `rgb()` text, and `--og-color-slider-stops`, the gradient
+ * along the channel. Paint the Track with `linear-gradient(to right in srgb,
+ * var(--og-color-slider-stops))`, with `to left` in right-to-left text and `to top` when vertical.
+ * It also has `ogSlider`'s `--og-slider-percent`, `data-orientation`, `data-disabled` and
+ * `data-dragging`.
  *
  * @example
  * ```html

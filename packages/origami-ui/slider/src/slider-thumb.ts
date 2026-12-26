@@ -26,38 +26,26 @@ function partAttribute(managed: boolean | null, own: string | null): string | nu
 }
 
 /**
- * The Slider's focusable handle: static `role="slider"` with `aria-valuenow` (the value clamped
- * to the range), `aria-valuemin` and `aria-valuemax` (the effective bounds), the tab stop
- * `tabindex="0"` while enabled and, while disabled, no `tabindex` and `aria-disabled="true"`. It
- * binds `aria-orientation="vertical"` while the slider is vertical and none while horizontal, the
- * ARIA default. The consumer names it and supplies
- * `aria-valuetext` when the number alone doesn't read well, such as `"40%"`.
+ * The handle of an `ogSlider` or `ogSliderMultiple`, which takes the focus and the keys. It must be
+ * inside one, and inside its `ogSliderTrack` so that it can be dragged. An `ogSlider` has one
+ * Thumb; a second is an error.
  *
- * Keys, with Alt, Ctrl, Meta and Shift ignored, as are keys already `defaultPrevented`, keys
- * during IME composition and every key while disabled: ArrowRight and ArrowUp move to the next
- * allowed value above the current one, ArrowLeft and ArrowDown to the one below, so an off-grid
- * value lands on the grid; while horizontal, ArrowLeft and ArrowRight swap when its computed
- * `direction` is `rtl`, and while vertical they don't. PageUp and PageDown move a tenth of the
- * range, rounded to whole steps and at least one; Home and End move to `min` and the last
- * allowed value. Handled keys prevent their default even when they write nothing. A key pressed
- * before the slider hydrates is applied once when it does.
+ * ArrowRight and ArrowUp move to the next step, ArrowLeft and ArrowDown to the previous one; on a
+ * horizontal slider ArrowLeft and ArrowRight swap in right-to-left text. PageUp and PageDown move
+ * about a tenth of the range, at least one step, and Home and End go to the first and last value
+ * the steps reach. Keys with Alt, Ctrl, Meta or Shift are ignored.
  *
- * It is the control of its nearest `ogField`, governed by the `[formField]` on the Slider root,
- * and registers with the Field and the root once Angular has set its inputs. Inside a Field its
- * `aria-labelledby` names the Field's Labels, replacing a static value, and is absent while there
- * is none; a Label has no `for`, so clicking it does nothing. Its `aria-describedby` names the
- * Field's Descriptions, then its mounted Errors. `aria-invalid="true"` follows the Field's shown
- * errors and `aria-readonly="true"` the bound field; ARIA doesn't support `aria-required` on a
- * slider, so it binds none. Outside a Field, and as a second control the Field ignores, it keeps
- * those attributes' static values. Focus leaving it is the root's `touch`. Requires a nearest
- * Slider root; a second mounted Thumb fails.
+ * It sets `role="slider"`, `tabindex`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`,
+ * `aria-disabled` and, when vertical, `aria-orientation`. When the number alone doesn't read well,
+ * set `aria-valuetext` yourself, such as "40%".
  *
- * Under `ogSliderMultiple`, the `i`-th Thumb in DOM order holds the value at index `i`: it binds
- * `role="slider"`, `aria-valuemin` and `aria-valuemax` reaching as far as its neighbours and the
- * gap let it move, and its own `--og-slider-percent`; it never joins a Field itself, and focus
- * leaving it is the root's `touch` only when it leaves the root. While it has no value it binds
- * none of its slider attributes and `--og-slider-percent: 0%`, ignores keys and counts as the
- * Track for a press; its host must then not be natively focusable, such as a `div` or `span`.
+ * In an `ogSlider` inside an `ogField` it is the Field's control: the Field's Labels name it, and
+ * the Field sets `aria-describedby`, `aria-invalid` and `aria-readonly`. Otherwise name it with
+ * `aria-label` or `aria-labelledby`.
+ *
+ * In an `ogSliderMultiple` each Thumb has its own `--og-slider-percent` for your CSS to place it,
+ * and its minimum and maximum are as far as its neighbours let it move. Until the array has a
+ * number for it, it has no role and can't be focused, so use a `<div>` or `<span>`.
  */
 @Directive({
   selector: "[ogSliderThumb]",
