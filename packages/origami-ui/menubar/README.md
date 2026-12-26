@@ -116,4 +116,4 @@ The server renders the bar and triggers with their roles, the Menu Trigger's att
 
 ## Not included
 
-No vertical menubar, no plain, checkable or link items in the bar, no typeahead on the bar, no bar-wide `disabled`, no option to stop wrapping, no modal mode, and no pointer aim (safe triangle) from the bar into an open menu. A listener that destroys a menu, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.
+No vertical menubar, no plain, checkable or link items in the bar, no typeahead on the bar, no bar-wide `disabled`, no option to stop wrapping, no modal mode, and no pointer aim (safe triangle) from the bar into an open menu.

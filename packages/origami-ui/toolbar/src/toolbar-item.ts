@@ -21,7 +21,7 @@ import { ɵOrigamiToolbarControl } from "./toolbar-control";
  * `ogToolbarMenuTrigger`, and don't
  * apply it to a ToggleGroup or RadioGroup item, which registers on its own.
  * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * while it's still opening, closing, activating or dragging isn't supported.
  */
 @Directive({
   selector: "button[ogToolbarItem]",

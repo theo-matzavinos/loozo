@@ -129,6 +129,8 @@ Explicit and static `id` bindings always take precedence over generated ones.
 - Angular 22.2.x from 22.2.2 and 22.3.x only; tested against 22.3.0.
 - Browsers are tested in Playwright's Chromium, Firefox and WebKit builds, not Safari, iOS or physical devices. No formal Baseline or minimum-version claim is made.
 - Shadow DOM (any shadow root, slotted content, `delegatesFocus`), nodes from another realm such as an iframe, and DOM named-access quirks, such as forms or controls named after DOM properties (`<form name="body">`, `<input name="parentNode">`), aren't supported.
+- Unless a primitive's own documentation says otherwise, a listener that destroys a primitive, replaces its Options or parts, writes its state or moves focus while the primitive is still opening, closing, activating or being dragged isn't supported.
+- Removing a primitive or one of its parts before its first render, or while it is opening, closing, animating out, activating or being dragged, isn't supported. Adding and removing parts with `@if` or `@for` while it is at rest is.
 - Open evidence limits (native find-in-page, mismatched pointer gestures, out-of-order geometry) are listed in [tests/acceptance/README.md](tests/acceptance/README.md#known-evidence-limits).
 
 ## Further reading

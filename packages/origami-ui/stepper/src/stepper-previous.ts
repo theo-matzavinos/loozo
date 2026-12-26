@@ -10,7 +10,7 @@ import { StepperContext } from "./stepper-context";
  * takes focus after the render that shows it, unless the application moved focus elsewhere.
  * Requires a nearest Stepper root.
  * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * while it's still opening, closing, activating or dragging isn't supported.
  */
 @Directive({
   selector: "button[ogStepperPrevious]",

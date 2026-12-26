@@ -16,6 +16,7 @@ Decisions:
 - Chromium, Firefox and WebKit runtime qualification is mandatory. The formal Baseline audit was explicitly skipped on 2026-10-11 and is not a release gate; no Baseline widely-available certification claim is made.
 - `hiding="until-found"` is an explicitly approved progressive enhancement: native find-to-reveal where supported, ordinary hidden behavior elsewhere, without a polyfill.
 - Require real development and production serving, eager hydration and incremental/deferred hydration.
+- The package README's [Limitations](README.md#limitations) state the limits every primitive shares, such as shadow DOM and listeners that interfere while a primitive is still opening or closing. A section below names one only where its primitive differs.
 - Generated element IDs (`injectUniqueId`) and generated value defaults (`injectUniqueValue`) are separate public utilities with the shapes and hydration semantics section 5 specifies.
 - Popover uses the proven Options/Context/State and consumer-composition architecture. The approved design is authored-in-place Content + native manual top-layer presentation + private Floating UI positioning, excluding CSS anchors and `{ source }`. There is no alternate presentation fallback. Section 11 records the skipped formal Baseline audit without claiming qualification.
 
@@ -595,8 +596,6 @@ Panel:
 
 The consumer supplies any `role="region"`, heading hierarchy and accessible content semantics. External root Options/model writes remain authoritative even when user interaction is disabled.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 9. Accordion [A]
 
 Selectors/export names:
@@ -631,8 +630,6 @@ The item's effective Collapsible expanded signal observes root selection; reques
 Trigger: `id` input default generated, `focusableWhenDisabled` boolean input false. While the root or item disables the Trigger, `focusableWhenDisabled` keeps it focusable as Collapsible's does: `aria-disabled="true"` and `data-disabled` without native `disabled`, activation ignored, the button's own `(click)` listeners still run. Trigger/Panel Options replacement flows into the corresponding Collapsible Options; the Trigger's lock always comes from its item. The Panel exposes readonly `state`, the Presence State of its composed Collapsible Panel. IDs, associations, hiding and Presence behavior inherit Collapsible's contracts. Accordion State reports current mounted item values in Collection order.
 
 The consumer supplies headings and optional panel roles. No roving tabindex, arrow-key navigation or focus manager is added; native buttons provide the mandatory activation semantics.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 10. Popover retained behavior [V]
 
@@ -694,9 +691,6 @@ Content's `data-side` is the logical side it was placed on after any flip: `bloc
 
 LTR/RTL and clipping escape remain proof cases. The old CSS anchor/position-area settings are replaced by the approved typed Content placement inputs. Content stays inside authored transformed/clipped ancestors and escapes clipping through the native top layer. Preserve the closed native display rule by scoping custom host `display` layouts to `:popover-open`.
 
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 11. Approved hybrid design and skipped Baseline audit [B]
 
 **Design/API/lifecycle approved on 2026-10-11; shipped in 0.0.1.**
@@ -712,7 +706,6 @@ The approved details include:
 - Native top-layer retention through finite exit; immediate interaction relinquishment/inertness, current-only `hidePopover()` after completion, and reuse/order preservation if a retained exit reopens before native hiding starts.
 - Stale or coalesced native events do not write model intent or update a replacement owner.
 - Real eager/deferred SSR-node retention, live Angular bindings and replay proof; native promotion itself does not move DOM nodes or prove hydration safety.
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 **Point anchor, approved on 2026-11-28 with Menu's context menu (section 26).** A package-private presentation path beside the input owner: `ɵOrigamiPopoverPointAnchor` registers its host as the Anchor and gives Floating a viewport point, which positions Content against a virtual zero-size reference whose context element is the host, so axes, scroll and layout tracking still read the host. The point belongs to the parts, so a new one is a new activation; its composer therefore never writes one while an activation exists, and waits for the native close (Floating's observation of the closed `toggle` after any exit) before opening again. The host isn't inside the layer for outside gestures and is a branch boundary for Popover roots authored inside it (section 10).
 
@@ -807,8 +800,6 @@ The consumer supplies the List's accessible name, Trigger labels, Panel content 
 
 Exclusions: no typeahead, `aria-activedescendant`, Page Up/Down or two-dimensional navigation; no enter/exit Presence or `until-found` on Panels (consumers gate heavy content with State); no public roving-focus or focus-management API; no form value or Signal Forms integration.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 14. ToggleGroup [U]
 
 Selectors/export names:
@@ -859,8 +850,6 @@ The consumer supplies the group's and items' accessible names, which should stay
 
 Exclusions: no typeahead, `aria-activedescendant`, Page Up/Down or two-dimensional navigation; no `name`, native form value, submission or reset; no `invalid`, `required`, `readonly` or `errors` input, and no `aria-invalid`, `aria-required` or `aria-readonly`; an item is not a form control: its Toggle never joins a Field (section 12); no radio semantics (section 16); no mixed state; no public roving-focus or selection API.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 15. Toolbar [K]
 
 Selectors/export names:
@@ -903,8 +892,6 @@ Server HTML carries `role="toolbar"`, `aria-orientation`, `data-orientation`, th
 The consumer supplies the accessible name, control labels, separators (`role="separator"` with an `aria-orientation` perpendicular to the Toolbar's) and styling. APG recommends `role="toolbar"` only for three or more controls.
 
 Exclusions: no typeahead, `aria-activedescendant`, multi-row or two-dimensional navigation; no root `disabled`; no non-button controls and no arrow-owning controls as controls; no remembered last-focused control; no separator part; no public roving-focus API.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 16. RadioGroup [Q]
 
@@ -951,8 +938,6 @@ Server HTML carries `role="radiogroup"`, `role="radio"`, `aria-checked`, `data-c
 The consumer supplies the group's accessible name, item labels, layout and styling, and may write `aria-orientation` statically on the root, and `aria-required` outside a Field.
 
 Exclusions: no typeahead, `aria-activedescendant`, Page Up/Down or two-dimensional navigation, and in a Toolbar Radio Group no arrows across the Toolbar's axis; no user unchecking, no orientation Option and no item State; no `name`, native form value, submission or reset; no `invalid`, `required`, `readonly` or `errors` input; not native `<input type="radio">`; no public roving-focus or selection API.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 17. Button [F]
 
@@ -1022,9 +1007,6 @@ SSR emits the root, the Trigger's `aria-describedby` and Content with `popover="
 The consumer makes the Trigger focusable and gives it its accessible name (`aria-label` or visually hidden text); the Tooltip is its description. The consumer keeps Content outside the Trigger and non-interactive (no focusable descendants or `autofocus`), doesn't gate Content's text, and owns appearance, motion and reduced motion. Scope a custom `display` to `:popover-open` and use `gap`, not margins. To explain an unavailable action, use a focusable disabled button (`ogButton` with `focusableWhenDisabled`, section 17); a natively disabled Trigger never opens.
 
 Exclusions: interactive content belongs in a Hover card (section 48); no velocity-based pointer polygon or close delay; no `popover="hint"` or `interestfor`; no touch long press; no label relation; no Trigger `disabled` input; no merging with a static `aria-describedby` (kept only while no describer names an ID); no root host attributes; no close on scroll; no configurable or scoped delay group; no public layer, floating or group API.
-
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 19. Field [M]
 
@@ -1173,9 +1155,6 @@ Opener: `injectOrigamiDialogOpener(component)` runs in an injection context, who
 A Dialog opened from code nests by section 22's rules like any other; dialogs opened from different openers, including one opened from inside another opened component, stack natively as independent sessions. One exception orders their ends: an opener created inside an opened component, by the component or a component in its view, registers its dialogs with that component's bridge, through a package-private token its child injector provides beside the bridge. When the outer dialog's native session ends, after its exit or at once on teardown, these dialogs are torn down first, without an exit and innermost first, each ending its own session while its host is in the document and nothing above it is modal, then the outer session ends and the browser restores the focus it had before the outer opened. So no dialog opened from inside it outlives it, modal over a removed component.
 
 Exclusions: no non-modal dialog, `position` or Sheet option, overlay or backdrop part, portal or container, initial-focus Option, `closedby`, close result, router integration, arbitration between a swipe and a scrolling body's pan, snap points, swipe to open or a swipe reason, no AlertDialog Action part or light-dismiss option, and no opener data token, injectable opener reference, per-dialog navigation opt-out, container option or decorator-input bindings.
-
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 23. Select [Z]
 
@@ -1459,9 +1438,6 @@ The consumer names Content with `aria-label`, tells users the menu exists and of
 
 Exclusions: no mixed checkbox state, no radio group `disabled`, no context-menu `modal` option, in-place repositioning, public `open(point)` API, pen long-press, configurable hold delay or keyboard hint (a menubar is section 40), no press-drag-release, shortcut or indicator parts, no `closeOnSelect`, `loop` or `modal` options, no disabled links (an anchor can't cancel `routerLink`; render an unavailable destination as a disabled item), and no public roving focus or typeahead API.
 
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 27. Date picker [DP]
 
 Selectors/export names:
@@ -1547,8 +1523,6 @@ Modal dialogs: everything outside the topmost modal dialog is inert, the region 
 - Whether a screen reader announces a toast released at a dialog's close isn't verified: it is added to the region in the same task as the `close` event, after focus returned, and that ordering could swallow its announcement on some screen readers.
 - A fullscreen element also makes the page inert, but doesn't hold toasts: under it they are shown inert and unannounced.
 - Browsers don't run animation frames in a hidden document: toasts held when a modal dialog leaves the document while it's hidden are released when it's visible again.
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 Focus: a toast never takes focus. If the closing toast's element contains the focused element at the close request, focus moves right after its record becomes closing, before its exit renders: to the element that had focus before focus entered the region, when no other open toast is left and that element takes `focus()`; otherwise to the region host. That element is the `relatedTarget` of a host `focusin` from an element outside; a host `focusout` whose `relatedTarget` is an element outside clears it, since focus left for that element. A `focusin` or `focusout` without a `relatedTarget` keeps it: a window losing focus and the browser restoring focus to the same element when the window is activated again dispatch them, and so do focus leaving to nothing (such as a click on a non-focusable area) and entering from nothing. With nothing recorded, focus goes to the region host. Tab from the host reaches the other toasts' controls, since the closing toast is `inert` through its exit; focus doesn't move to the next toast's control. If focus is still inside a closing toast when its exit settles, it moves the same way right after the record is dropped.
 
@@ -1681,8 +1655,6 @@ Unsupported, documented and not guarded: a Thumb, under either root, on an eleme
 
 Exclusions: no swap or push collisions, per-Thumb `disabled`, `min()` and `max()` rules on `ogSliderMultiple`, vertical writing modes, `inverted` axis, Shift or `largeStep` step, value formatter, Value, Output, Range or Indicator part, marks or ticks, a commit reason or a commit on blur, edge alignment that measures the Thumb, `focusableWhenDisabled`, `readonly` input, `aria-required`, hidden native input, `name`, native submission or reset, or shared numeric utility.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 30. Number field [NF]
 
 Selectors/export names:
@@ -1722,8 +1694,6 @@ Server and hydration: the server renders the Input's `value` attribute with the 
 The consumer supplies the markup: the root, one Input, optional Increment and Decrement buttons with their accessible names and content, the Input's accessible name outside a Field (`aria-label` or `aria-labelledby`), decoration such as a currency sign beside the Input (`aria-hidden`, and named in the label), styling, and error messages from the parse-error kinds.
 
 Exclusions in this release: no `spinbutton` role, `aria-roledescription` or live announcements; no currency, percent, unit, compact or scientific notation; no significant digits, rounding modes or rounding increments; no mouse wheel and no press-and-hold repeat; no Home/End/PageUp/PageDown or modifier steps; no clamping or snapping of typed values; no plus sign, exponent, surrounding whitespace or text pasted in another locale's format; no `clear()` or programmatic steps; no hidden native input, `name`, form submission or autofill; no `ControlValueAccessor`; no `bigint` or decimal type beyond `Number`'s precision; no scrub area. The acceptance checks the accessibility tree (NF9), not a screen reader, and Playwright's touch emulation (NF8), not a device; the optional Screen reader workflow doesn't cover the number field.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 31. Combobox [CB]
 
@@ -1813,8 +1783,6 @@ Caveats, left in place by design:
 - A rich option without a `label` puts its whole collapsed text in the input.
 - Not qualified: macOS Safari (WebKit on Linux focuses a clicked button), saved-profile autofill and password managers, physical IMEs and screen-reader speech.
 - Inherited from the shared listbox core: disabling the active option leaves it active until the next move.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 Multiple root and chips: `ogComboboxMultiple` is a second root over the same parts, as `ogSelectMultiple` is Select's (section 23). Its value is an array, shown as chips the consumer renders; the rest of this section applies, except as stated here.
 
@@ -1963,9 +1931,9 @@ Server and hydration: the server renders the Input's `type`, `id`, `disabled` an
 
 The consumer supplies the markup: the root, one Input with its accessible name (a `<label>` or `aria-label`), the visually hidden style and a visible focus indication (`:has(:focus-visible)`), an optional zone with its content and `[data-drag-over]` style, the chosen file's name as text, a Clear's accessible name and when it is rendered (usually only while a file is chosen), error messages, uploading and its pending and failure states (`disabled()` while uploading, a `null` write on failure), and an optional page guard.
 
-Exclusions in this release: no multiple files (`readonly File[]`, which would also need `minLength(…, 1)` for required); no uploading, progress, previews or existing server files; no server-side removal, which is the consumer's; no announcement of a Clear's removal; no validation rules, messages or `accept` enforcement; no `readonly`; no `name`, native form submission or `<form>` reset tracking; no page-wide drop guard; no Escape-cancel clean-up; no Trigger button or `showPicker()`; no `capture`, folder selection or paste; no `ControlValueAccessor`. Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule). Evidence limits: native external drops are driven only in Chromium (CDP `Input.dispatchDragEvent` with a disk file); Firefox and WebKit run synthetic `DataTransfer` sequences, which prove the listeners, not protected-mode data, so their OS file drags are assumed to carry `"Files"` as the HTML standard requires (U4, accepted); outside-zone and pre-hydration drops in Firefox and WebKit, the OS chooser UI, window deactivation and screen-reader speech are unmeasured; chooser cases use Playwright's intercepted chooser. The acceptance checks the accessibility tree, not a screen reader; the optional Screen reader workflow doesn't cover the file field.
+Exclusions in this release: no multiple files (`readonly File[]`, which would also need `minLength(…, 1)` for required); no uploading, progress, previews or existing server files; no server-side removal, which is the consumer's; no announcement of a Clear's removal; no validation rules, messages or `accept` enforcement; no `readonly`; no `name`, native form submission or `<form>` reset tracking; no page-wide drop guard; no Escape-cancel clean-up; no Trigger button or `showPicker()`; no `capture`, folder selection or paste; no `ControlValueAccessor`. Evidence limits: native external drops are driven only in Chromium (CDP `Input.dispatchDragEvent` with a disk file); Firefox and WebKit run synthetic `DataTransfer` sequences, which prove the listeners, not protected-mode data, so their OS file drags are assumed to carry `"Files"` as the HTML standard requires (U4, accepted); outside-zone and pre-hydration drops in Firefox and WebKit, the OS chooser UI, window deactivation and screen-reader speech are unmeasured; chooser cases use Playwright's intercepted chooser. The acceptance checks the accessibility tree, not a screen reader; the optional Screen reader workflow doesn't cover the file field.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule). Rejecting a pick by writing the root's own `value` from its `valueChange`, as in same-turn rejection above, stays supported.
+Rejecting a pick by writing the root's own `value` from its `valueChange`, as in same-turn rejection above, is supported.
 
 ## 34. Progress [PR]
 
@@ -2055,7 +2023,7 @@ Server and hydration:
 
 The consumer supplies the markup, stacking, size and shape, `alt` and the other native image attributes, the fallback's content (initials, an icon, a name) and the avatar's naming, any opaque backdrop for transparent images, and any fallback delay, which the README gives as a CSS recipe keyed on `data-status` that delays only the Fallback's paint (`opacity`), so its content stays exposed while the Image is `aria-hidden`.
 
-Exclusions in this release: no status event or output, no delay input, no initials helper, no image groups or overflow count, no `srcset`- or `sizes`-only change tracking, no retry of an unchanged source, no NgOptimizedImage (`ngSrc`) on the Image, no styles. An SVG without an intrinsic width reports a `naturalWidth` of 150 (Chromium, WebKit) or 300 (Firefox) and reads `loaded`. Fringe cases follow the repository rule; nothing Avatar-specific.
+Exclusions in this release: no status event or output, no delay input, no initials helper, no image groups or overflow count, no `srcset`- or `sizes`-only change tracking, no retry of an unchanged source, no NgOptimizedImage (`ngSrc`) on the Image, no styles. An SVG without an intrinsic width reports a `naturalWidth` of 150 (Chromium, WebKit) or 300 (Firefox) and reads `loaded`.
 
 ## 36. Scroll area [SA]
 
@@ -2112,7 +2080,7 @@ Server and hydration:
 
 The consumer supplies the markup, a bounded Viewport size, every style (track placement over the Viewport's edge, `visibility` while not `data-visible`, the thumb's minimum on the scrolling axis, `overflow: clip` on the track, `touch-action: none`, forced-colors system colors, reduced-motion transitions), the corner and the region's name.
 
-Exclusions: no Corner part or measured corner variables; no scroll-edge or shadow state; no `type` variants, `forceMount`, `dir` input or `data-state`; no `data-dragging`/`data-hovering`/`data-scrolling` or dragging State; no programmatic scroll API or scroll outputs (the Viewport element is the API); no virtual scrolling; no track paging with hold-to-repeat, arrow buttons or ARIA `scrollbar` widgets; no overscroll thumb shrinking (the Thumb is clamped at its end); no replay of track input made before hydration; no `scroll-snap` suspension during drags; no `CdkScrollable` (a consumer adds `cdkScrollable` to the Viewport); no restoration of native bars under forced colors. Fringe cases follow the repository rule; nothing ScrollArea-specific.
+Exclusions: no Corner part or measured corner variables; no scroll-edge or shadow state; no `type` variants, `forceMount`, `dir` input or `data-state`; no `data-dragging`/`data-hovering`/`data-scrolling` or dragging State; no programmatic scroll API or scroll outputs (the Viewport element is the API); no virtual scrolling; no track paging with hold-to-repeat, arrow buttons or ARIA `scrollbar` widgets; no overscroll thumb shrinking (the Thumb is clamped at its end); no replay of track input made before hydration; no `scroll-snap` suspension during drags; no `CdkScrollable` (a consumer adds `cdkScrollable` to the Viewport); no restoration of native bars under forced colors.
 
 ## 37. Meter [ME]
 
@@ -2326,8 +2294,7 @@ Caveats, left in place by design:
 - Async lookups hide and show the list per keystroke unless the consumer answers cached prefixes synchronously; Escape while Pending also closes an enclosing Dialog.
 - A screen-reader user isn't told that a message appeared; it's in the input's description on demand. Speech is unverified: the acceptance reads the accessibility tree.
 - Not qualified: OS input-method preedit in Firefox and WebKit beyond synthetic sequences, touch and mobile keyboards, iOS `execCommand`, right-to-left and vertical writing modes for a mark layer, surrogate pairs split by the consumer's offsets.
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule). Normalizing an edit by writing the root's own `query` from `queryChange`, as the README shows, stays supported.
+- Normalizing an edit by writing the root's own `query` from `queryChange`, as the README shows, is supported.
 
 Exclusions: no `open` model, `readonly` option, pick output, pick-failure event or pick-cancellation hook; no caret placement inside the insert; no opening on focus, Tab completion or clear button; no multi-line query, chips, built-in parsing, filtering or saved searches; no Signal Forms binding or `name`; no undo-less pick fallback or `maxlength` support; no live announcements or loading UI.
 
@@ -2460,8 +2427,6 @@ The consumer supplies the bar's accessible name, each trigger's text and styling
 
 Exclusions: no vertical menubar, no plain, checkable or link items directly in the bar, no typeahead on the bar, no bar-level `disabled`, no `loop: false` or modal option, no pointer aim (safe polygon) between the bar and an open menu, no arbitration of `open` writes, and no public roving focus API.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 41. Stepper [SP]
 
 An ordered process of steps with one current step, such as a multi-step form: a progress list of buttons, one group of content per step, and Back and Continue buttons. In linear mode a forward user move needs every earlier eligible step's Angular Signal Forms tree to be `valid()`. It isn't Tabs (section 13): the progress list is an ordered list of native buttons with `aria-current="step"`, each its own Tab stop, with no arrow keys or roving focus.
@@ -2531,8 +2496,6 @@ The consumer supplies the progress list (`<ol>` with an accessible name), Trigge
 - The consumers' former marker `(dirty || touched) && invalid` differs from `data-invalid`'s `invalid && touched`; the README derives it from the consumer's FieldTree.
 - With Next in a persistent footer, a keyboard user pressing Next repeatedly Tabs back to it after each move.
 - Speech is unmeasured: the acceptance reads focus and naming attributes, not announcements.
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 Exclusions: no arrow-key navigation or roving Tab stop among Triggers; no per-step `optional`, `editable` or `completed` input (optional is a Step without `field`, non-editable a disabled Step); no completed-content, progress, separator or indicator part, and no orientation; no built-in "Step N of M" live region; no per-step URL (bind `value` to a router search key); no form submission, `submit()`, `ControlValueAccessor` or reactive-forms adapter: the gate reads Signal Forms only.
 
@@ -2687,7 +2650,6 @@ The consumer supplies the Legend, hint and message text, renders each Error unde
 - A cross-member rule shows once the group is touched, which is after any member blurs, so it can show while the user is still typing the last compared member; a consumer who wants it later gates their own `@if`, keeping the validator independent of touch.
 - On any submit that reveals the group Error while focus stays inside the group, the focused control's description doesn't change and the Error describes only the fieldset; the consumer's submit flow announces the error, such as through a live region, or moves focus to an element that conveys it. Focusing the member that already has focus announces nothing.
 - NVDA can skip a fieldset's `aria-describedby` when entering a group; speech is unmeasured.
-- Fringe cases: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported (repository rule).
 
 Exclusions: no native `disabled`, `aria-disabled`, `aria-invalid` or `aria-required` on the group; no `required` State or marker; no `hidden()` handling (the consumer's `@if`); no `errorSummary()` (members' errors belong to their Fields); no focusing or announcing on submit and no form submission; no `<div>` host or `role="group"` path; no labelling of a nested group control from the Legend; no shared `aria-labelledby` writer with other parts.
 
@@ -2731,8 +2693,6 @@ The consumer supplies the group's name (a Field Label, `aria-label` or `aria-lab
 Unsupported, documented and not guarded: `ogCheckbox` or another button primitive co-applied with an Item or the Parent (AGENTS.md); `ogCheckboxGroup` on an Item's or the Parent's own host, whose `value` and `disabled` inputs collide; `ogFieldset` co-applied with the root (section 44); the root co-applied with another part that writes `aria-labelledby`, such as a Collapsible Panel or a Tabs Panel (both bind the group's name; the group goes inside the part's element); `[formField]` on an Item or the Parent.
 
 Exclusions: no remembered partial selection, tree or nested select-all; no selection cap enforced by the parts; no roving focus, arrow keys or typeahead; no `name`, hidden `<input>`, native form value, submission or reset; no `invalid`, `required`, `readonly` or `errors` input, no `aria-required` derived from the form (an authored one stays), and no form ARIA on the root; no per-Item Field; no `data-disabled` on the root; no public selection API.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 46. Password field [PW]
 
@@ -2873,8 +2833,6 @@ The consumer authors Content right after the Trigger, gives it its role and name
 
 Exclusions: no native `interestfor` or `popover="hint"`; no touch long press; no disclosure part or keyboard shortcut; no Tab bridge for Content authored away from the Trigger; no delay group; no Trigger ARIA and no default Content role; no hold for an open nested Popover beyond pointer and focus; no shared card across several Triggers; no close on scroll or when the Trigger scrolls out of view.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 49. Tree [TR]
 
 An APG tree view: nested expandable items with single or multiple selection, arrow-key navigation and typeahead (ADR 0017). Items are the consumer's nested markup; each branch holds its children in a Group. It is one group control: it joins a Field (section 19) as RadioGroup does. Navigation links (a site's sidebar) are not a Tree: APG recommends a disclosure pattern for them, and the links variant is excluded below.
@@ -2954,8 +2912,6 @@ Unsupported, documented and not guarded: a tree root on an `ogTreeItem`'s own ho
 
 Exclusions: no navigation-links variant (`a[role=treeitem]` with an `aria-owns` group, `aria-current`, a selection-free root): a navigation sidebar is nested Collapsibles of links (APG disclosure navigation), which keeps each page's link role, as the [Collapsible README](collapsible/README.md#navigation-sidebar) shows; no selection following focus; no Shift+Space or Ctrl+Shift+Home/End; no tri-state selection cascade; no `loading` input or loader callback; no drag-and-drop reordering; no virtualization or computed set positions; no horizontal orientation; no Label part; no `aria-activedescendant` mode; no `name`, hidden `<input>`, native form value, submission or reset; no public roving-focus or selection API.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 50. Autocomplete [AC]
 
 A free-text input whose text is its value, with a list of suggestions or actions: the APG editable combobox with list autocomplete and manual selection. The list is popup Content, a Popover, or an inline List, such as a command palette's in a Dialog. Combobox (section 31) chooses a value from its options; Autocomplete's value is whatever was typed, and the list only helps fill it in or runs actions (ADR 0018).
@@ -3014,8 +2970,6 @@ The consumer filters and renders the items, names the input (a Field's Label or 
 
 Exclusions: no inline completion (`aria-autocomplete="both"`), built-in or fuzzy filtering, programmatic open or close, opening on focus or click, virtualization, Trigger part, Group, Separator, Empty, Loading or Status parts, wrapping or Home/End list navigation, link items, shortcuts, selected-value record, `name` or hidden input, `chosen` payload, and no extension of the Popover boundary to Combobox or the query field.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 51. Navigation menu [NV]
 
 Site navigation for a header, following the APG disclosure navigation pattern: top-level items are links, disclosure buttons, or a link with its own disclosure button, and each button reveals a panel authored in its item. It isn't a menu: no widget roles, no roving focus and no arrow keys; links stay links, buttons stay buttons, and every control and every visible panel link is its own Tab stop in authored order. Each Item composes a Collapsible (section 8) and its panel stays in its item's place in the page, not in the top layer (ADR 0019). Menubar (section 40) is the application-menu counterpart; they share no code.
@@ -3072,8 +3026,6 @@ The consumer names the `<nav>`, keeps item values distinct, positions each panel
 Composition limits: `ogNavigationMenuPanel` co-applied with another `inert` writer, such as a Popover, Tooltip or Hover card Content, is unsupported.
 
 Exclusions: no arrow keys or roving focus; no nested sub menus; no top-layer or relocating panels and, in this slice, no Indicator or Viewport; no `aria-current` ownership and no close on route change; no orientation input; no skip-delay window after a close; no duplicate-value guard; no mega-menu layout styles; no native `interestfor`, `popover="hint"` or `<details name>`.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 52. Color [CP]
 
@@ -3232,7 +3184,7 @@ Unsupported, documented and not guarded: `ogColorPicker` and `ogColorSlider` on 
 
 Exclusions in this release: no per-channel numeric fields, a field that writes as you type, Escape reverting a field's text or two text fields in one picker; no colour names for swatches, two-dimensional swatch navigation or ordinary radio items in a swatch group; no hue × saturation or RGB-pair area, spatial arrows that move focus between an area's axes, mirrored x in right-to-left text or configurable area step; no wheel, eyedropper, OKLCH, Lab or HWB spaces, named colours, colour names, gamut mapping, `none` or `calc()`; no `name`, native form value or `<input type="color">`.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule). A `valueChange` handler may still restore the previous colour through the effective model, as above.
+A `valueChange` handler may still restore the previous colour through the effective model, as above.
 
 ## 53. Splitter [SR]
 
@@ -3311,8 +3263,6 @@ Server and hydration: server HTML carries every panel's `id`, `--og-splitter-siz
 
 Unsupported compositions, documented, not guarded: a root or Handle on an element with another part that writes `data-dragging` (a Slider root, `ogSlider`, `ogSliderMultiple` or `ogColorSlider`, which composes `ogSlider`, an `ogColorArea`, or an `ogSplitter` on an `ogSplitterHandle`'s element); a root on an element with another part that writes `data-orientation`; a panel on an element with another part that writes `id` or `inert`, or with a Handle; a Handle on an element with another part that writes `role`, `tabindex`, `aria-orientation`, `aria-controls`, `aria-disabled` or `data-disabled`, such as a slider Thumb or a button part.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## 54. Carousel [CR]
 
 A carousel after the APG carousel pattern with grouped slide buttons: one slide per view in a native horizontal scroll-snap viewport, Previous and Next, a grouped slide picker and optional automatic rotation with a Stop/Start control. The viewport is the browser's own scroller (ADR 0026), so touch, trackpad and wheel swipe work before and after hydration with no gesture code; Origami attributes every scroll completion to a control or to the user and keeps only the settled slide interactive.
@@ -3378,8 +3328,6 @@ SSR emits the region, the viewport and every slide with their attributes, the co
 The consumer names the root, every slide, the picker and every control, each picker item with its own text (an `aria-labelledby` into an `inert` slide names nothing in Chromium), labels the rotation control from `state.rotating()` and places it first, keeps slide values distinct, lays the slides out one per view and owns motion with CSS `scroll-behavior`, gated on `prefers-reduced-motion: no-preference`. Inert slides hide their text from find-in-page and their controls from validation focus.
 
 Composition limits: an `ogCarouselSlide` co-applied with another `inert` writer (a Popover-family Content, `ogNavigationMenuPanel`) is unsupported, and so is an `ogCarousel` co-applied with another part that takes a `value` input or binds `role` (its own Slide or picker item, a Tabs Panel, a tree item), whose `value` and `role` collide: the carousel goes inside the part's element. So is an `ogCarouselViewport` co-applied with another part that writes `id` or `tabindex`, such as an `ogTabsPanel`: each binds its own generated `id` and tab stop, so one `aria-controls` names no element; the viewport goes inside the part's element.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 Exclusions: no tabbed picker; no several slides per view or per move, centered alignment or slide `scroll-margin`; no mouse drag or gesture code; no vertical orientation; no cloned slides for a visually continuous loop; no viewport keys beyond native scrolling; no imperative API; no two-way `rotating`; no Indicator; no `scrollsnapchange`; no root role other than `region`; no generated slide IDs.
 
@@ -3460,8 +3408,6 @@ Server and hydration: server HTML carries the Instructions' text and ID, every G
 Unsupported compositions, documented, not guarded: a root or item on an element with another part that writes `data-dragging` (a Slider root, `ogColorArea`, `ogSplitter` or `ogSplitterHandle`) or `data-disabled` (such as a Tabs root, `ogCollapsible`, `ogFieldset`, `ogStepperStep` or a Slider root); a root on an item's element, whose `value` and `disabled` inputs collide; Instructions or Status on an element whose content another part or the template owns, Status with another part that writes `role` (such as `ogToastRegion`), and Instructions with another part that writes `id`. Grip and Move are button parts, so section 17's co-applied button rule covers them. A list nested inside an item's element is supported; in Chromium, a keyed move in an inner list fires a transient `focusout` with no target that also reaches the outer list, which emits `touch` though focus returns inside it: a documented limitation for an outer list bound with `[formField]`.
 
 Exclusions: no cross-list moves, horizontal or right-to-left lists, `canDrop` predicate, sibling displacement or drag clone, file drops, virtualization, multi-item drags, nested-scroller chaining or forced re-announcement; Tree is not sortable; no speech output is guaranteed beyond the Status text.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
 
 ## 56. Browser, SSR and hydration qualification [H]
 

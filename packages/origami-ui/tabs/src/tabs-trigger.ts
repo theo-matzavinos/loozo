@@ -75,7 +75,7 @@ export abstract class OrigamiTabsTriggerOptions {
  * only a mounted Panel of the same value. If a focused Trigger is removed or natively disabled
  * while focus has not moved elsewhere, focus moves to the new tab stop without selecting. Requires a nearest Tabs root; values should be distinct within it.
  * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * while it's still opening, closing, activating or dragging isn't supported.
  */
 @Directive({
   selector: "button[ogTabsTrigger]",
