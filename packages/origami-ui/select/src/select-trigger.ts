@@ -76,11 +76,12 @@ function printable(key: string): boolean {
  * `focusableWhenDisabled`, native `disabled`.
  *
  * Closed, Enter, Space, ArrowDown and ArrowUp open the list on the selected option or the first
- * enabled one, Home and End on the first or last, and a character on its first match, if there is
- * one. Open, the arrows, Home, End, PageUp and PageDown move the highlight past disabled options
- * without wrapping, and typing finds an option, cycling through the matches. Enter and Space
- * choose, except that Space joins a running search. Tab closes without choosing, and Escape asks
- * the topmost layer, usually the list, to close. Keys with Alt, Ctrl or Meta are ignored.
+ * enabled one, Home and End on the first or last, and a character on its first match, or without
+ * one where Enter would. Open, the arrows, Home, End, PageUp and PageDown move the highlight past
+ * disabled options without wrapping, and typing finds an option, cycling through the matches. Enter
+ * and Space choose, except that Space joins a running search. Tab closes without choosing, and
+ * Escape asks the topmost layer, usually the list, to close. Keys with Alt, Ctrl or Meta are
+ * ignored.
  *
  * Inside an `ogField` it is the Field's control, unless the Field already has one: the Field's
  * Labels, Descriptions, shown Errors and state set `aria-labelledby`, `aria-describedby`,

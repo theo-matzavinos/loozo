@@ -121,11 +121,11 @@ export class OrigamiSelectMultipleState<
  * `ogSelectContent` and `ogSelectOption` as `ogSelect`, one mounted Trigger and one mounted
  * Content.
  *
- * Choosing an enabled option toggles it and keeps the list open. Tab closes it; Escape, a press
- * outside and a click on the Trigger ask it to close, which a layer inside that is requested open
- * can prevent. A toggle writes a new array, with the value added at the end or removed and every
- * other value kept in order, including values that no option has. Nothing else writes the value, so
- * removing an option doesn't remove its value.
+ * Choosing an enabled option toggles it and keeps the list open. Tab closes it. Escape asks the
+ * topmost layer, usually this list, to close. A press outside or a click on the Trigger asks this
+ * list, which a layer inside that is requested open can prevent. A toggle writes a new array, with
+ * the value added at the end or removed and every other value kept in order, including values that
+ * no option has. Nothing else writes the value, so removing an option doesn't remove its value.
  *
  * `T` is a string, number or boolean, inferred from the `value` binding. Values are compared with
  * `===`, so an option with `value="1"` never matches the number `1`.

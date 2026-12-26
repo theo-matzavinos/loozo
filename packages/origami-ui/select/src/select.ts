@@ -127,10 +127,10 @@ export class OrigamiSelectState<T extends string | number | boolean = string | n
  * several values use `ogSelectMultiple`.
  *
  * Focus stays on the Trigger while the keys, the pointer and typeahead move a highlight. Choosing
- * an enabled option writes its value and closes the list. Tab closes it without writing; Escape and
- * a press outside ask it to close, which an open layer inside can prevent. Nothing else writes the
- * value: `null`, or a value that no option has, selects nothing and is kept, and removing the
- * selected option doesn't change it.
+ * an enabled option writes its value and closes the list. Tab closes it without writing; Escape
+ * asks the topmost layer, usually this list, to close. A press outside asks this list, which an
+ * open layer inside can prevent. Nothing else writes the value: `null`, or a value that no option
+ * has, selects nothing and is kept, and removing the selected option doesn't change it.
  *
  * `T` is a string, number or boolean, inferred from the `value` binding. Values are compared with
  * `===`, so an option with `value="1"` never matches the number `1`, and Angular doesn't check an
