@@ -40,11 +40,11 @@ export abstract class OrigamiPopoverAnchorOptions {
 
 /**
  * The element a Popover's Content is positioned against. It is always required: put it on the
- * Trigger to open next to the Trigger, or on another element inside the `ogPopover`, which takes one
- * mounted Anchor.
+ * Trigger to open next to the Trigger, or on another element. It belongs to the nearest `ogPopover`;
+ * without one, or as a second mounted Anchor, it throws.
  *
- * Its writing mode and direction decide what Content's `side` and `align` mean. It sets only `id`;
- * on the Trigger's element, the Trigger's `id` is used.
+ * Its writing mode and direction decide what Content's `side` and `align` mean. It sets only `id`,
+ * no CSS `anchor-name`; on the Trigger's element, the Trigger's `id` is used.
  */
 @Directive({
   selector: "[ogPopoverAnchor]",

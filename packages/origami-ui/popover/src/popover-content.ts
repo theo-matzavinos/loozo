@@ -55,13 +55,16 @@ export type OrigamiPopoverAlign = "start" | "center" | "end";
 export abstract class OrigamiPopoverContentOptions {
   /** Content's DOM ID. The Trigger's `aria-controls` names it while Content is mounted. */
   abstract readonly id: Signal<string>;
-  /** The side of the Anchor Content opens on, default `block-end`. It flips when it doesn't fit. */
+  /**
+   * The preferred side of the Anchor, default `block-end`. Content may open on the opposite side when
+   * that fits better.
+   */
   abstract readonly side: Signal<OrigamiPopoverSide>;
-  /** Alignment along the Anchor's edge, default `start`. It flips or slides when it doesn't fit. */
+  /** Preferred alignment along the Anchor's edge, default `start`. It may flip or slide to fit. */
   abstract readonly align: Signal<OrigamiPopoverAlign>;
   /**
-   * Distance from the Anchor in CSS pixels, default 0; use it instead of margins. Reading a value
-   * that is negative or not finite throws a `RangeError`.
+   * Distance from the Anchor in CSS pixels, default 0; use it instead of margins. It must be finite
+   * and nonnegative: reading any other value throws a `RangeError`.
    */
   abstract readonly gap: Signal<number>;
 
@@ -85,8 +88,8 @@ export abstract class OrigamiPopoverContentOptions {
 }
 
 /**
- * Whether Content's children should be rendered. Inject it in Content or below it, or read it from
- * `ogPopoverContent`'s `state`.
+ * Read-only: whether Content's children should be rendered. Inject it in Content or below it, or
+ * read it from `ogPopoverContent`'s `state`.
  */
 @Service({ autoProvided: false })
 export class OrigamiPopoverContentState {
@@ -101,24 +104,27 @@ export class OrigamiPopoverContentState {
 
 /**
  * The Popover's floating surface. It stays where you author it, is shown in the browser's top layer
- * and is positioned next to the Anchor. It must be inside an `ogPopover`, which takes one mounted
- * Content.
+ * and is positioned next to the Anchor. It belongs to the nearest `ogPopover`, on an ancestor or on
+ * its own element; without one, or as a second mounted Content, it throws.
  *
- * It sets `popover="manual"`, `id`, `inert` while it isn't shown, `position: fixed` with its
- * coordinates, `data-side` (the side it opened on, after any flip), the `--og-anchor-width` and
- * `--og-available-height` custom properties, and Presence's `data-entering`, `data-present` and
- * `data-leaving`. Don't bind these, or call `showPopover()` or `hidePopover()`, yourself.
+ * It sets `popover="manual"`, `id`, `position: fixed` with its coordinates, `data-side` (the side it
+ * was last placed on), the `--og-anchor-width` and `--og-available-height` custom properties, and
+ * Presence's `data-entering`, `data-present` and `data-leaving`. It is `inert` while it isn't
+ * shown and during its exit animation. Don't bind these, or call `showPopover()` or
+ * `hidePopover()`, yourself.
  *
  * You supply its role, accessible name, size, overflow and animations. Render its children while
  * `state.open()` is true, scope a custom `display` to `:popover-open`, and use `gap` instead of
  * margins. It adds no focus trap or automatic focus; Tab follows the DOM order.
  *
- * It flips and slides to stay in the viewport, but content larger than the viewport overflows. The
- * Anchor's writing mode must be `horizontal-tb`, `vertical-rl` or `vertical-lr`. If positioning
- * fails, Content is hidden, `open` keeps its value and the error goes to Angular's `ErrorHandler`.
+ * It may flip and slide to fit the viewport, but fitting isn't guaranteed. The Anchor's writing mode
+ * must be `horizontal-tb`, `vertical-rl` or `vertical-lr`. If its current position can't be computed,
+ * Content is hidden, `open` keeps its value and the error goes to Angular's `ErrorHandler`; it tries
+ * again only after `open`, a part, these Options or a parent Popover changes.
  *
- * A listener that destroys the Popover, replaces its Options or parts, writes its state or moves
- * focus while it is still opening or closing isn't supported.
+ * In server HTML it is hidden until it hydrates. A listener that destroys the Popover, replaces its
+ * Options or parts, writes its state or moves focus while it is still opening or closing isn't
+ * supported.
  */
 @Directive({
   selector: "[ogPopoverContent]",
@@ -148,15 +154,15 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
   /** Content's DOM ID, default generated and the same after hydration. */
   readonly id = input(injectUniqueId("popover-content"));
   /**
-   * The side of the Anchor to open on, default `block-end`: below it in horizontal writing. When it
-   * doesn't fit, Content flips; `data-side` has the side it opened on.
+   * The preferred side of the Anchor, default `block-end`: below it in horizontal writing. Content may
+   * open on the opposite side when that fits better; `data-side` has the side it was last placed on.
    */
   readonly side = input<OrigamiPopoverSide>("block-end");
-  /** Alignment along the Anchor's edge, default `start`. It flips or slides when it doesn't fit. */
+  /** Preferred alignment along the Anchor's edge, default `start`. It may flip or slide to fit. */
   readonly align = input<OrigamiPopoverAlign>("start");
   /**
-   * Distance from the Anchor in CSS pixels, default 0; use it instead of margins. A negative or
-   * non-finite value throws a `RangeError`.
+   * Distance from the Anchor in CSS pixels, default 0; use it instead of margins. It must be finite
+   * and nonnegative: any other value throws a `RangeError`.
    */
   readonly gap = input(0);
   /** Whether Content's children should be rendered, for `@if (content.state.open())`. */

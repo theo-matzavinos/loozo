@@ -36,12 +36,13 @@ import type { OrigamiPopoverTriggerOptions } from "./popover-trigger";
 
 /**
  * Configuration of a Popover. By default `ogPopover` provides it from its own model and inputs. With
- * a replacement, the directive's `open` model isn't used and `openChange` doesn't emit.
+ * a replacement, the Popover reads and writes the replacement's `open`, so the directive's own `open`
+ * and `openChange` don't follow it.
  */
 export abstract class OrigamiPopoverOptions {
   /**
-   * Whether the Popover should be open, default false. The Trigger, Escape and an outside press write
-   * it.
+   * The requested open state, default false. The Trigger, Escape and an outside press write it.
+   * Content can still be hidden while it is true.
    */
   abstract readonly open: WritableSignal<boolean>;
   /**
@@ -50,8 +51,9 @@ export abstract class OrigamiPopoverOptions {
    */
   abstract readonly disabled: Signal<boolean>;
   /**
-   * Whether Escape and an outside press may close the Popover, default true. False also keeps the
-   * Popovers it is nested in open. Its own Trigger and your own writes to `open` still close it.
+   * Whether Escape and an outside press may close this Popover, default true. While it is requested
+   * open, false also stops them, and a parent's Trigger, from closing the Popovers it is nested in. Its
+   * own Trigger ignores this flag, and your own writes to `open` always close.
    */
   abstract readonly dismissible: Signal<boolean>;
 
@@ -514,8 +516,8 @@ export class PopoverContext {
 export class OrigamiPopoverState {
   readonly #context = inject(PopoverContext);
   /**
-   * Whether the Popover should be open. It isn't whether Content is visible: a missing part or a
-   * closed parent Popover hides Content and leaves this true.
+   * The requested open state. It isn't whether Content is visible: a missing part or a closed parent
+   * Popover hides Content and leaves this true.
    */
   readonly open: Signal<boolean> = this.#context.desired;
   /**
@@ -524,21 +526,24 @@ export class OrigamiPopoverState {
    */
   readonly disabled: Signal<boolean> = this.#context.disabled;
   /**
-   * Whether Escape and an outside press may close this Popover. An open nested Popover that isn't
-   * dismissible still keeps it open.
+   * The Popover's own `dismissible`. True doesn't promise that Escape or an outside press closes it: a
+   * nested Popover that is requested open and not dismissible refuses for both.
    */
   readonly dismissible: Signal<boolean> = this.#context.dismissible;
 }
 
 /**
  * A non-modal Popover. It needs one mounted `ogPopoverTrigger`, `ogPopoverAnchor` and
- * `ogPopoverContent` inside it; the Trigger and the Anchor can be the same element. Without one of
- * them, or while a parent Popover is closed, Content is hidden and `open` keeps its value.
+ * `ogPopoverContent`; the Trigger and the Anchor can be the same element. Without one of them, or
+ * while a parent Popover is closed, Content is hidden and `open` keeps its value.
  *
- * Escape and a press outside close it. A nested Popover counts as inside: they close the whole
- * branch, or nothing when an open member has `dismissible` set to false. Setting `open` to false
- * always closes. Escape returns focus to the Trigger, an outside press leaves it where the user put
- * it, and setting `open` returns it only if it was inside.
+ * Escape closes the Popover or Tooltip shown last; a press outside closes the Popovers it is outside
+ * of. A closing Popover takes the ones nested in it along, or stays open when it or one of them that
+ * is requested open has `dismissible` set to false. Setting `open` to false always closes.
+ *
+ * Escape returns focus to the Trigger, an outside press leaves it where the user put it, and setting
+ * `open` returns it only if it was inside and hasn't moved elsewhere since. A disabled, removed or
+ * inert Trigger never gets focus.
  *
  * It writes no attributes. You supply roles, names, size and animations. There is no focus trap or
  * scroll lock, and moving focus out doesn't close it. Separate Popovers can be open together.
@@ -569,18 +574,20 @@ export class OrigamiPopoverState {
 })
 export class OrigamiPopover implements OrigamiPopoverOptions {
   /**
-   * Whether the Popover should be open, default false. `openChange` emits when the Trigger, Escape or
-   * an outside press changes it.
+   * The requested open state, default false. `openChange` emits when the Trigger, Escape or an outside
+   * press changes it, or your code sets it on the directive. With replaced Options the Popover uses
+   * their `open`, and this one and `openChange` don't follow it.
    */
   readonly open = model(false);
   /**
-   * Disables the Trigger, default false. Escape, an outside press and your own writes to `open` still
-   * work.
+   * Disables the Trigger, default false; a bare `disabled` attribute turns it on. Escape, an outside
+   * press and your own writes to `open` still work.
    */
   readonly disabled = input(false, { transform: booleanAttribute });
   /**
-   * Whether Escape and an outside press may close the Popover, default true. False also keeps the
-   * Popovers it is nested in open. Its own Trigger and your own writes to `open` still close it.
+   * Whether Escape and an outside press may close this Popover, default true. While it is requested
+   * open, false also stops them, and a parent's Trigger, from closing the Popovers it is nested in. Its
+   * own Trigger ignores this flag, and your own writes to `open` always close.
    */
   readonly dismissible = input(true, { transform: booleanAttribute });
   /** The Popover's read-only state, for templates. */

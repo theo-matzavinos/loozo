@@ -53,20 +53,22 @@ export abstract class OrigamiPopoverTriggerOptions {
 }
 
 /**
- * The button that opens and closes a Popover. It must be a `<button>` inside an `ogPopover`, which
- * takes one mounted Trigger.
+ * The button that opens and closes a Popover. It must be a `<button>` and belongs to the nearest
+ * `ogPopover`; without one, or as a second mounted Trigger, it throws.
  *
- * It sets `type="button"`, `id`, `aria-expanded`, which is true while Content is shown and false as
- * soon as it starts to close, and `aria-controls` while Content is mounted. While it or the Popover
- * is disabled it also sets `aria-disabled="true"`, `data-disabled` and, unless
- * `focusableWhenDisabled`, native `disabled`.
+ * It sets `type="button"`, `id`, `aria-expanded` and, while Content is mounted, `aria-controls` with
+ * Content's current `id`. `aria-expanded` turns true when the browser shows Content and false as soon
+ * as a close starts, before any exit animation. While the Trigger or the Popover is disabled it also
+ * sets `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native
+ * `disabled`.
  *
  * It doesn't set `aria-haspopup`: when Content has a popup role, add the matching value yourself,
  * such as `aria-haspopup="dialog"`.
  *
- * It can close its Popover even when `dismissible` is false, but not while an open Popover nested in
- * it isn't dismissible. In a toolbar use `ogToolbarPopoverTrigger` from `@loozo/origami-ui/toolbar`;
- * don't put another button primitive on the same button.
+ * It can close its own Popover even when that one's `dismissible` is false, but not while a Popover
+ * nested in it is requested open with `dismissible` false. In a toolbar use
+ * `ogToolbarPopoverTrigger` from `@loozo/origami-ui/toolbar`; don't put another button primitive on
+ * the same button.
  */
 @Directive({
   selector: "button[ogPopoverTrigger]",
@@ -94,13 +96,13 @@ export class OrigamiPopoverTrigger implements OrigamiPopoverTriggerOptions {
   /** The Trigger's DOM ID, default generated and the same after hydration. */
   readonly id = input(injectUniqueId("popover-trigger"));
   /**
-   * Stops the Trigger from opening or closing the Popover, default false. Escape, an outside press
-   * and your own writes to `open` still work.
+   * Stops the Trigger from opening or closing the Popover, default false; a bare `disabled` attribute
+   * turns it on. Escape, an outside press and your own writes to `open` still work.
    */
   readonly disabled = input(false, { transform: booleanAttribute });
   /**
-   * Keeps the Trigger focusable while it or the Popover is disabled, default false. It still doesn't
-   * open the Popover, but your own `(click)` listeners on it run.
+   * Keeps the Trigger focusable while it or the Popover is disabled, default false; a bare attribute
+   * turns it on. It still doesn't open the Popover, but your own `(click)` listeners on it run.
    */
   readonly focusableWhenDisabled = input(false, { transform: booleanAttribute });
 
