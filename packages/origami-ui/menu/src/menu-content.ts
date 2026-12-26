@@ -92,8 +92,8 @@ function defaultSide(): OrigamiPopoverSide {
  * Its items take real focus, so style their `:focus` as the highlight. The arrows wrap, Home and
  * End go to the ends, typing finds an item by its `label` or text, and the mouse focuses the item
  * it moves over; disabled items are included. Escape asks the topmost layer, usually this menu, to
- * close and returns focus to the menu's opener. Tab closes the menu and moves on from the opener's
- * place in the page.
+ * close; when this menu closes that way, focus returns to its opener. Tab closes the menu and moves
+ * on from the opener's place in the page.
  *
  * Inside an `ogMenuSub` it is the submenu, beside its sub-trigger: `side` defaults to `inline-end`.
  * When an inline `side` has no room on either side, it is placed on the block axis instead, which

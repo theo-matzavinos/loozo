@@ -279,7 +279,7 @@ See [How the primitives fit together](../README.md#how-the-primitives-fit-togeth
 | Group label               | `id`                                                                                                                                                                                                                                                                                            |
 | Separator                 | `role="separator"`                                                                                                                                                                                                                                                                              |
 
-The Trigger's `aria-expanded` is true while the menu is shown and false as soon as it starts to close; a menu that is only requested open doesn't count.
+The Trigger's `aria-expanded` is true from when the browser shows the menu, just before it is positioned and visible, until it starts to close. A menu that is only requested open doesn't count.
 
 ## Accessibility
 

@@ -214,7 +214,8 @@ export class OrigamiHoverCardState {
 /**
  * A preview card for a link. It needs one mounted `ogHoverCardTrigger` and one mounted
  * `ogHoverCardContent` inside it, with Content authored right after the Trigger so that Tab reaches
- * it next. It composes `ogPopover`, so Content is shown and positioned like a Popover's.
+ * it next, except from a link that is also a Menu item, where Tab closes the menu. It composes
+ * `ogPopover`, so Content is shown and positioned like a Popover's.
  *
  * Hover with a mouse or pen, or keyboard focus (`:focus-visible`) on the Trigger, opens it if it
  * still lasts after `openDelay`. Touch, focus from a press, a disabled root and a Trigger matching
