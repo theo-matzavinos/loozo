@@ -3566,7 +3566,7 @@ A new primitive ships with:
 - Acceptance cases in [acceptance/CASES.md](acceptance/CASES.md), a group in section 57's coverage map and assertions in the acceptance gate.
 - A design map in `<primitive>/DESIGN.md`, approved by loozo before implementation and checked against the code before sign-off. It records ownership and read timing only:
   - who owns each fact the primitive depends on, and who reads it;
-  - for every read of state another part owns: the reader, the lifecycle phase (construction, render, after render, event), the platform, and what the reader gets if the owner's inputs aren't set yet;
+  - each read of another part's state that can run before that state is ready, or whose result needs explaining (registration, mounting, hydration, replay): the reader, the lifecycle phase (construction, render, after render, event), the platform, and what the reader gets. Leave out a read that is simply safe, such as a part's own inputs, an ancestor's, or live state in an event handler;
   - every place where correctness depends on Angular refreshing a view again.
 
   Render-time reads follow section 3's registration rules: a part reads its own Options, its ancestors' Options and State, and registrations other parts have made. A direct render-time read of a sibling's Options isn't valid: repeated items, later sibling views and child components are layouts where the sibling's inputs aren't set yet.

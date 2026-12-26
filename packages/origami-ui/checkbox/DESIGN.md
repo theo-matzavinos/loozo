@@ -19,15 +19,11 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Read timing
 
-| Read                                                  | Reader                                                            | Phase        | Platform | If the owner isn't initialized                                                                                                 |
-| ----------------------------------------------------- | ----------------------------------------------------------------- | ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Own Options (`checked`, `mixed`, `disabled`, `id`, …) | host bindings, State, `ogButton`'s Options                        | render       | both     | Safe: its own, read through `injectDeferred` after construction.                                                               |
-| Own Options `id`                                      | the Field registration, through the Labels                        | render       | both     | Registered in `ngOnInit`, after Angular set the inputs, so a Label never sees the default in place of a bound ID.              |
-| `FORM_FIELD.state()`                                  | the Field ARIA, through the membership                            | render       | both     | Angular sets `[formField]` on the same element before the Checkbox's first host-binding update; without `[formField]`, absent. |
-| `FORM_FIELD.state().readonly()`                       | the activation guard                                              | event        | browser  | Safe: read at click time.                                                                                                      |
-| Own Options `checked`, `mixed`                        | the activation                                                    | event        | browser  | Safe: read at click time.                                                                                                      |
-| The Field's slot (`control()`), Description/Error IDs | the Checkbox's Field ARIA; its `ɵOrigamiDescribedBy` registration | render       | both     | Before its own registration it isn't the member: it renders its static ARIA attributes.                                        |
-| Static ARIA attributes                                | the membership, `ɵOrigamiDescribedBy`                             | construction | both     | Safe: the element's own, including a composing directive's `host` ones.                                                        |
+| Read                                                  | Reader                                                            | Phase  | Platform | If the owner isn't initialized                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Own Options `id`                                      | the Field registration, through the Labels                        | render | both     | Registered in `ngOnInit`, after Angular set the inputs, so a Label never sees the default in place of a bound ID.              |
+| `FORM_FIELD.state()`                                  | the Field ARIA, through the membership                            | render | both     | Angular sets `[formField]` on the same element before the Checkbox's first host-binding update; without `[formField]`, absent. |
+| The Field's slot (`control()`), Description/Error IDs | the Checkbox's Field ARIA; its `ɵOrigamiDescribedBy` registration | render | both     | Before its own registration it isn't the member: it renders its static ARIA attributes.                                        |
 
 ## Refresh dependencies
 

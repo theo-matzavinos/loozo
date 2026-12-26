@@ -19,14 +19,11 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Read timing
 
-| Read                                         | Reader                                          | Phase        | Platform | If the owner isn't initialized                                                                                    |
-| -------------------------------------------- | ----------------------------------------------- | ------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| Own Options (`checked`, `disabled`, `id`, …) | host bindings, State, `ogButton`'s Options      | render       | both     | Safe: its own, read through `injectDeferred` after construction.                                                  |
-| Own Options `id`                             | the Field registration, through the Labels      | render       | both     | Registered in `ngOnInit`, after Angular set the inputs, so a Label never sees the default in place of a bound ID. |
-| `ɵOrigamiToggleNotFormControl`               | the Context                                     | construction | both     | Safe: a provider on the same element, read `self` and optional.                                                   |
-| `FORM_FIELD.state()`                         | the Field, through the membership               | render       | both     | Angular sets `[formField]` on the same element before the Toggle's first host-binding update; without it, absent. |
-| `FORM_FIELD.state().readonly()`              | the activation guard                            | event        | browser  | Safe: read at click time.                                                                                         |
-| The Field's slot, Description/Error IDs      | the Toggle's `ɵOrigamiDescribedBy` registration | render       | both     | Before its own registration it isn't the member: the element keeps its static `aria-describedby`.                 |
+| Read                                    | Reader                                          | Phase  | Platform | If the owner isn't initialized                                                                                    |
+| --------------------------------------- | ----------------------------------------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| Own Options `id`                        | the Field registration, through the Labels      | render | both     | Registered in `ngOnInit`, after Angular set the inputs, so a Label never sees the default in place of a bound ID. |
+| `FORM_FIELD.state()`                    | the Field, through the membership               | render | both     | Angular sets `[formField]` on the same element before the Toggle's first host-binding update; without it, absent. |
+| The Field's slot, Description/Error IDs | the Toggle's `ɵOrigamiDescribedBy` registration | render | both     | Before its own registration it isn't the member: the element keeps its static `aria-describedby`.                 |
 
 ## Refresh dependencies
 
