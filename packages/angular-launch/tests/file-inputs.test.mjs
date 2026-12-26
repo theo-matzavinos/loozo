@@ -8,12 +8,9 @@ import { DOCUMENT, REQUEST, REQUEST_CONTEXT, createEnvironmentInjector } from "@
 import { FetchBackend, HttpBackend, HttpClient } from "@angular/common/http";
 import { runInInjectionContext } from "@angular/core";
 import { defineRoute } from "../dist/index.js";
-import { finishLaunchRendering, middleware } from "../dist/server/index.js";
-import {
-  createRequestScope,
-  handleRpc,
-  provideRenderingBackend,
-} from "../dist/server/generated.js";
+import { middleware } from "../dist/server/index.js";
+import { createRequestScope, handleRpc } from "../dist/server/generated.js";
+import { finishLaunchRendering, provideRenderingBackend } from "../dist/server/backend.js";
 import { injectClient } from "../dist/remote-client.js";
 import { callProcedure } from "../dist/testing/index.js";
 import { application } from "./fixtures/application.mjs";

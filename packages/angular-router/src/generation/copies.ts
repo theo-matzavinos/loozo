@@ -104,6 +104,7 @@ export interface CopyWiring {
   readonly translate?: boolean;
   // An extension route's copy data, type exports and handle members.
   readonly launch?: {
+    readonly client: boolean;
     readonly data?: JsonRecord;
     readonly types: LaunchCopies["types"];
     readonly members: LaunchCopies["members"];
@@ -378,7 +379,16 @@ export function copies(
     keptRegions.push(...regions(step.call));
   }
 
-  const inserted: ts.Node[] = [root.expression];
+  const inserted: ts.Node[] = [];
+  let factory = root.expression.getText(source);
+
+  if (wiring.launch?.client) {
+    // The authored factory only records server steps. Angular copies supply the client.
+    removedRegions.push(root.expression);
+    factory = "routegen$clientRoute";
+  } else {
+    inserted.push(root.expression);
+  }
 
   if (parentValue) {
     inserted.push(parentValue);
@@ -694,7 +704,7 @@ export function copies(
     ...steps(() => true),
     ...removals(destinationLive),
   ];
-  const routeArguments = [root.expression.getText(source), "routegen$destination"];
+  const routeArguments = [factory, "routegen$destination"];
   // Typed from its authored declaration, so its kept callbacks see what the stripped steps
   // added.
   const seeded = seedsCopy(declaration);
@@ -777,6 +787,12 @@ export function copies(
 
   if (launch) {
     const imports = typeImports(launch.types);
+
+    if (launch.client) {
+      routeTail.push(
+        'import { clientRoute as routegen$clientRoute } from "@loozo/angular-launch/_client";',
+      );
+    }
 
     routeTail.push(...imports.lines);
     typeNames = imports.locals;

@@ -4,7 +4,7 @@ import { InjectionToken } from "@angular/core";
  * Builds a route's TanStack factories over its client.
  *
  * @remarks
- * Internal. `provideLaunchQueries()` provides it, so the root entry builds `route.queries`
+ * Internal. `provideLaunchQueries()` provides it, so the Angular route factory builds `route.queries`
  * without importing `@tanstack/*` itself.
  */
 export type CreateQueries = (

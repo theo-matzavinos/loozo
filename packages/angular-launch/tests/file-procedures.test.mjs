@@ -28,7 +28,8 @@ import {
   takeUntil,
   throwIfEmpty,
 } from "rxjs";
-import { RpcError, RpcNotFound, RpcRedirect, defineRoute } from "../dist/index.js";
+import { RpcError, RpcNotFound, RpcRedirect } from "../dist/index.js";
+import { clientRoute } from "../dist/client-route.js";
 import { RPC_CALL } from "../dist/remote-client.js";
 import { forbidden, middleware, redirect } from "../dist/server/index.js";
 import {
@@ -899,7 +900,7 @@ function client({ platform = "browser", interceptors = [] } = {}) {
     { provide: PendingTasks, useValue: { add: () => assert.fail("Unexpected stability task") } },
   ]);
   const destination = defineDestination("files", {}, "files");
-  const copy = authoredRouteOf()(defineRoute, destination, undefined, {
+  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: {
       files: {
         methods: [

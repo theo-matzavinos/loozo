@@ -10,7 +10,7 @@ import {
   Router,
   withNavigationErrorHandler,
 } from "@angular/router";
-import { rpcNavigationErrors, searchCookies } from "@loozo/angular-launch";
+import { rpcNavigationErrors, searchCookies } from "@loozo/angular-launch/angular";
 import { createUrl } from "@loozo/angular-router";
 import {
   provideActiveRouteHydration,

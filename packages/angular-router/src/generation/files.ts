@@ -29,12 +29,13 @@ export const colocatedFiles: ReadonlySet<string> = new Set([
   "children.generated.ts",
 ]);
 
-// Launch generation emits server.generated.ts, and redirects.generated.ts with translateSegments.
+// Launch generation emits server.generated.ts and ssr.generated.ts, and redirects.generated.ts with translateSegments.
 // The other two entries are retired outputs, kept so a marked file left by an earlier generation
 // is found and deleted.
 export const launchMarkers = {
   "rpc.generated.ts": "// @loozo/angular-launch: owned rpc.generated.ts",
   "context.generated.d.ts": "// @loozo/angular-launch: owned context.generated.d.ts",
+  "ssr.generated.ts": "// @loozo/angular-launch: owned ssr.generated.ts",
   "server.generated.ts": "// @loozo/angular-launch: owned server.generated.ts",
   "redirects.generated.ts": "// @loozo/angular-launch: owned redirects.generated.ts",
 } as const;

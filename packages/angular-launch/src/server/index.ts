@@ -28,4 +28,3 @@ export type { ResponseControl } from "./response-effects.js";
 export type { JsonShape } from "../json.js";
 export type { HandleOptions, RequestScope } from "./dispatch.js";
 export type { Upgrade } from "./upgrade.js";
-export { finishLaunchRendering } from "./backend.js";
