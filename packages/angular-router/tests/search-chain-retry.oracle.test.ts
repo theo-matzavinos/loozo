@@ -39,10 +39,15 @@
  * supersedes the running one. It offers a view while Angular's current navigation belongs to a
  * live chain that restored and hasn't retried, and records each restored id, the first original
  * URL and the retry. The driver delivers Angular's real event classes in Angular 22.3's orders,
- * including the three that a subscriber starting a navigation synchronously produces (the
- * `interrupt` field: a newer start before an older attempt's supersede cancellation, a newer start
- * before an older `NavigationEnd`, and a skipped navigation followed by a supersede cancellation
- * with no navigation current). It reads the view through the real `currentSearchRestore()` in the
+ * including those a subscriber starting a navigation synchronously produces (the `interrupt`
+ * field): a newer start before an older attempt's supersede cancellation, a newer start before an
+ * older `NavigationEnd`, and, when the newer navigation's URL is exactly the committed one, its
+ * `NavigationSkipped` followed by the older supersede cancellation with no navigation current, or
+ * by the older `NavigationEnd`. The model and the driver each decide a skip from their own record
+ * of the committed URL: the model from the plan's final URLs, the driver as Angular does, from the
+ * URL it committed and whether it has navigated. Start, end, skip and supersede steps name their
+ * navigation, so a state that needs a newer navigation's start before an older outcome is read
+ * from those ids, not from adjacent kinds. It reads the view through the real `currentSearchRestore()` in the
  * injector's context after every event (and, for the supersede cancellation after a skip, also as
  * it arrives, the read of a subscriber registered before the store), and calls `forget()` as a
  * navigation error handler does.
@@ -56,7 +61,9 @@
  * happens when a subscriber registered before `provideSearchStorage()` navigates during
  * `NavigationStart`; which chain each start then belongs to isn't settled here. A `NavigationSkipped`
  * after its own navigation's start (`own skip`) is controlled only: Angular 22.3 emits every skip
- * before that navigation's start.
+ * before that navigation's start. A same-URL interrupt at the start fires only once a page's URL is
+ * committed: before that, Angular is on its initial URL, which no page here has, and a navigation to
+ * it isn't generated.
  */
 import { oracleProperty, type Observation } from "@tanstack/oracles";
 import { driver } from "./search-chain-oracle-driver.js";
@@ -66,6 +73,8 @@ import {
   historyArbitrary,
   planNavigation as navigation,
   resolve,
+  olderAfterNewer,
+  skippedAfterOwnStart,
   stepsInclude,
   withStep,
   type History,
@@ -140,34 +149,46 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       states.add("a navigation skipped while no chain runs");
     }
 
+    // The interrupt states need the steps' navigation ids: a newer navigation's start, then an
+    // older one's outcome. The plan's interrupt field alone doesn't show that one fired.
     const interrupt = current.interrupt;
+    const supersededAfterStart = olderAfterNewer(expected, index, "start", "supersede");
+    const endedAfterStart = olderAfterNewer(expected, index, "start", "end");
+    const supersededAfterSkip = olderAfterNewer(expected, index, "skip", "supersede");
 
-    if (
-      interrupt.kind === "start" &&
-      stepsInclude(expected, index, ["start", "start", "supersede"])
-    ) {
+    if (supersededAfterStart) {
       states.add("an attempt superseded after a newer start");
     }
 
-    if (interrupt.kind === "end" && stepsInclude(expected, index, ["start", "end"])) {
+    if (endedAfterStart) {
       states.add("a NavigationEnd delivered after a newer start");
     }
 
     if (
-      (interrupt.kind === "start" || interrupt.kind === "end") &&
-      interrupt.outcome === "deny" &&
-      (stepsInclude(expected, index, ["start", "start", "supersede"]) ||
-        stepsInclude(expected, index, ["start", "end"])) &&
+      (supersededAfterStart || endedAfterStart) &&
       stepsInclude(expected, index, ["redirect", "start", "deny"])
     ) {
       states.add("a refusal of the navigation that superseded a chain");
     }
 
-    if (interrupt.kind === "skip" && stepsInclude(expected, index, ["skip", "supersede"])) {
+    if (supersededAfterSkip) {
       states.add("a live chain while a skipped navigation, then none, is current");
     }
 
-    if (interrupt.kind === "own skip" && stepsInclude(expected, index, ["start", "skip"])) {
+    if (interrupt.kind === "start" && supersededAfterSkip) {
+      states.add("a navigation to the committed URL during the restored attempt's start");
+    }
+
+    if (
+      interrupt.kind === "skip" &&
+      interrupt.at === "start" &&
+      stepsInclude(expected, index, ["redirect", "start"]) &&
+      !supersededAfterSkip
+    ) {
+      states.add("a same-URL interrupt with no page URL committed");
+    }
+
+    if (skippedAfterOwnStart(expected, index)) {
       states.add("controlled: a started navigation skipped");
     }
 
@@ -212,7 +233,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Redirect chains and Retry; docs/adr/0003-launch-recovers-restored-not-founds-through-the-router-internal-hook.md; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: navigation-history rule B.',
     limits:
-      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). A newer NavigationStart reaching the store before the older navigation's own NavigationStart (a subscriber registered before provideSearchStorage() navigating during NavigationStart) isn't generated: which chain each start belongs to there isn't settled. The interrupts generate Angular 22.3's three synchronous-subscriber orders on an attempt that restored; a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
+      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). A newer NavigationStart reaching the store before the older navigation's own NavigationStart (a subscriber registered before provideSearchStorage() navigating during NavigationStart) isn't generated: which chain each start belongs to there isn't settled. The interrupts generate Angular 22.3's synchronous-subscriber orders: a newer start before an older supersede cancellation or NavigationEnd, and a navigation to exactly the committed URL skipped before either; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -235,6 +256,8 @@ oracleProperty({
       "a NavigationEnd delivered after a newer start",
       "a refusal of the navigation that superseded a chain",
       "a live chain while a skipped navigation, then none, is current",
+      "a navigation to the committed URL during the restored attempt's start",
+      "a same-URL interrupt with no page URL committed",
       "controlled: a started navigation skipped",
       "an older navigation's outcome arriving late",
       "an abandoned chain",
@@ -422,7 +445,53 @@ oracleProperty({
           provider: "one",
           from: "outside",
           memory: { size: "50", other: "next" },
-          navigations: [navigation({ page: "items", interrupt: { kind: "skip" } })],
+          navigations: [navigation({ page: "items", interrupt: { kind: "skip", at: "start" } })],
+        }),
+      },
+      {
+        // Angular 22.3: Skipped(3), then Cancel(2, SupersededByNewNavigation); only `other` read,
+        // `size` kept.
+        name: "a navigation to the committed page's bare URL during the restored attempt's start",
+        enters: [
+          "a navigation to the committed URL during the restored attempt's start",
+          "a live chain while a skipped navigation, then none, is current",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "items",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "other",
+              interrupt: { kind: "start", page: "items", outcome: "end" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a navigation to the committed page under another URL during the restored attempt's start",
+        enters: ["an attempt superseded after a newer start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { other: "next" },
+          navigations: [
+            navigation({ page: "items", fragment: true }),
+            navigation({
+              page: "other",
+              interrupt: { kind: "start", page: "items", outcome: "end" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a same-URL interrupt before any page URL is committed",
+        enters: ["a same-URL interrupt with no page URL committed"],
+        build: (): History => ({
+          provider: "one",
+          from: "initial",
+          memory: { size: "50" },
+          navigations: [navigation({ page: "items", interrupt: { kind: "skip", at: "start" } })],
         }),
       },
       {

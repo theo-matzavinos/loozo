@@ -44,7 +44,9 @@
  * the next visit and the final storage. The check compares each `end`, `visit` and `final` step.
  *
  * Limits: Angular's own order of activation, reuse and title updates stays with the real-browser
- * proofs; the controlled router delivers events in Angular 22.3's order. Text rules beyond this
+ * proofs; the controlled router delivers events in Angular 22.3's order, including a newer
+ * navigation's start, or the skip of a navigation to the URL just committed, before an older
+ * `NavigationEnd`. Text rules beyond this
  * world's ASCII tokens are the stored-text oracles'. An `ErrorHandler` that throws is outside the
  * contract.
  */
@@ -57,7 +59,7 @@ import {
   pageKeys,
   queryOf,
   resolve,
-  stepsInclude,
+  olderAfterNewer,
   type History,
   planNavigation,
   withStep,
@@ -114,8 +116,19 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
   for (const [index, current] of plan.navigations.entries()) {
     const outcome = current.outcome;
 
-    if (current.interrupt.kind === "end" && stepsInclude(expected, index, ["start", "end"])) {
+    // A newer navigation's start or skip, then the older NavigationEnd: the steps' navigation ids
+    // show it, not the plan's interrupt field.
+    if (olderAfterNewer(expected, index, "start", "end")) {
       states.add("a NavigationEnd delivered after a newer start");
+    }
+
+    if (olderAfterNewer(expected, index, "skip", "end")) {
+      states.add("a navigation to the URL just committed, skipped during its NavigationEnd");
+    }
+
+    // A navigation to the committed URL during a restored attempt's start commits nothing.
+    if (olderAfterNewer(expected, index, "skip", "supersede")) {
+      states.add("a navigation to the committed URL skipped during an older attempt's start");
     }
 
     // Router events between commits reach the store too, and none may throw out of it.
@@ -166,7 +179,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Commit, Storage and Text; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a failed preparation keeps the previous stored value, reports the original error once through Angular and continues with the other keys; 2026-12-17: navigation-history rule C.',
     limits:
-      "A controlled router delivers Angular 22.3's events, including a newer NavigationStart before an older NavigationEnd; activation, reuse and titles stay with the real-browser proofs. A NavigationEnd with no last successful navigation is controlled only: Angular sets it before every NavigationEnd. Stored text beyond this world's ASCII tokens is the stored-text oracles'. An ErrorHandler that throws is outside the contract: the router relies on handleError returning. Up to six navigations over four pages.",
+      "A controlled router delivers Angular 22.3's events, including a newer NavigationStart, or the NavigationSkipped of a navigation to the URL just committed, before an older NavigationEnd; activation, reuse and titles stay with the real-browser proofs. A NavigationEnd with no last successful navigation is controlled only: Angular sets it before every NavigationEnd. Stored text beyond this world's ASCII tokens is the stored-text oracles'. An ErrorHandler that throws is outside the contract: the router relies on handleError returning. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -191,6 +204,8 @@ oracleProperty({
       "a NavigationEnd advanced",
       "a NavigationEnd no success",
       "a NavigationEnd delivered after a newer start",
+      "a navigation to the URL just committed, skipped during its NavigationEnd",
+      "a navigation to the committed URL skipped during an older attempt's start",
       "two providers",
     ],
     measured: ["a page with remembered keys"],
@@ -336,6 +351,35 @@ oracleProperty({
             navigation({
               page: "items",
               interrupt: { kind: "end", page: "other", outcome: "end" },
+            }),
+          ],
+        }),
+      },
+      {
+        // Angular 22.3: Skipped(4), then End(3) with no navigation current; only the original
+        // commit writes.
+        name: "a navigation to the URL just committed, during its NavigationEnd, leaves the commit alone",
+        enters: ["a navigation to the URL just committed, skipped during its NavigationEnd"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [navigation({ page: "items", interrupt: { kind: "skip", at: "end" } })],
+        }),
+      },
+      {
+        // Angular 22.3: Skipped(3), then Cancel(2, SupersededByNewNavigation); nothing commits, so
+        // size keeps its stored text.
+        name: "a navigation to the committed page's bare URL during a restored attempt's start commits nothing",
+        enters: ["a navigation to the committed URL skipped during an older attempt's start"],
+        build: (): History => ({
+          provider: "one",
+          from: "items",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "other",
+              interrupt: { kind: "start", page: "items", outcome: "end" },
             }),
           ],
         }),

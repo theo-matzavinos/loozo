@@ -142,19 +142,30 @@ export type EndVariant =
 
 /**
  * A navigation an application starts synchronously from a router-event subscriber while this
- * navigation's last attempt runs, in the orders Angular 22.3 delivers them to a store subscribed
- * before that subscriber. Each fires only on a navigation that restored, at its restored attempt;
- * `end` fires at its `NavigationEnd`.
+ * navigation runs, in the orders Angular 22.3 delivers them to a store subscribed before that
+ * subscriber. A start-time interrupt fires on a navigation that restored, at its restored
+ * attempt's `NavigationStart`; an end-time one at a `NavigationEnd` that commits once.
  *
- * - `start`: during the restored attempt's `NavigationStart`, a navigation to `page`, bare, starts.
- *   The store receives the newer `NavigationStart`, then this attempt's
- *   `SupersededByNewNavigation` cancellation, then the newer navigation runs to `outcome`
- *   (`deny`: its guard refuses its own restored values).
- * - `skip`: the same, to the URL Angular is on, which it skips: `NavigationSkipped` for the newer
- *   navigation while it is current, then this attempt's cancellation with no navigation current.
+ * Angular ignores a navigation to the URL it is on (`onSameUrlNavigation: 'ignore'`): one whose
+ * URL is exactly the committed URL, query and fragment included. A navigation to any other URL,
+ * the same page with another query, fragment or team included, starts. Before any page's URL is
+ * committed, Angular is on its initial URL, which no page here has.
+ *
+ * - `start`: during the restored attempt's `NavigationStart`, a navigation to `page`, bare. When
+ *   that URL isn't the committed one, the store receives the newer `NavigationStart`, then this
+ *   attempt's `SupersededByNewNavigation` cancellation, then the newer navigation runs to
+ *   `outcome` (`deny`: its guard refuses its own restored values). When it is, Angular skips it, as
+ *   for `skip` at `start`.
+ * - `skip` at `start`: the same, to the committed URL: `NavigationSkipped` for the newer navigation
+ *   while it is current, then this attempt's cancellation with no navigation current. With no page
+ *   URL committed it doesn't fire: the current URL is Angular's initial one.
  * - `end`: a subscriber ahead of the store starts a navigation to `page` during this navigation's
  *   `NavigationEnd`: the store receives the newer `NavigationStart`, then this `NavigationEnd`
- *   with the newer navigation current, then the newer navigation runs to `outcome`.
+ *   with the newer navigation current, then the newer navigation runs to `outcome`. A `page` URL
+ *   that is the URL this navigation just committed is skipped, as for `skip` at `end`.
+ * - `skip` at `end`: the same, to the URL this navigation just committed: the store receives
+ *   `NavigationSkipped` for the newer navigation, then this `NavigationEnd` with no navigation
+ *   current, which commits as usual.
  * - `own skip`: controlled only, an order Angular 22.3 never produces (it emits both kinds of
  *   `NavigationSkipped` before that navigation's `NavigationStart`): the restored attempt
  *   ends in `NavigationSkipped` with its own id.
@@ -166,7 +177,7 @@ export type Interrupt =
       readonly page: Exclude<Page, "outside">;
       readonly outcome: "end" | "deny";
     }
-  | { readonly kind: "skip" }
+  | { readonly kind: "skip"; readonly at: "start" | "end" }
   | { readonly kind: "own skip" };
 
 /**
@@ -313,7 +324,7 @@ const interruptArbitrary: fc.Arbitrary<Interrupt> = fc.oneof(
     page: fc.constantFrom("team", "items", "other"),
     outcome: fc.constantFrom("end", "deny"),
   }),
-  fc.record({ kind: fc.constant("skip") }),
+  fc.record({ kind: fc.constant("skip"), at: fc.constantFrom("start", "end") }),
   fc.record({ kind: fc.constant("own skip") }),
 ) as fc.Arbitrary<Interrupt>;
 
@@ -677,6 +688,8 @@ interface ModelChain {
 interface ModelState {
   readonly memory: Map<StorageId, string>;
   committed: Page | "initial";
+  /** The URL Angular is on: the last committed navigation's final URL, or null before any. */
+  committedUrl: string | null;
   /** Chain `n` is at index `n - 1`. */
   readonly chains: ModelChain[];
   /** The chain of every attempt Angular started, by navigation id. */
@@ -698,6 +711,8 @@ export function expectHistory(plan: History): Step[] {
   const state: ModelState = {
     memory: new Map(),
     committed: plan.from,
+    committedUrl:
+      plan.from === "initial" ? null : urlOf({ ...visitNavigation, page: plan.from }, []),
     chains: [],
     attemptChain: new Map(),
     attempts: 0,
@@ -809,7 +824,7 @@ export function expectHistory(plan: History): Step[] {
       }
     }
 
-    record("start", { view: view() });
+    record("start", { id: state.attempts, view: view() });
   };
 
   // SPEC §7 "Restore": one decision per navigation, made by the first gate; the model returns the
@@ -929,10 +944,17 @@ export function expectHistory(plan: History): Step[] {
     record(kind, { view: view() });
   };
 
+  // A step that names its navigation, where a law needs to tell an older navigation's outcome
+  // from a newer one's start.
+  const named = (kind: StepKind, id: number | null, fields: Record<string, unknown> = {}): void => {
+    record(kind, { id, ...fields, view: view() });
+  };
+
   // An outcome of the current attempt that ends its chain (SPEC §7 "Redirect chains"): the
   // chain's own refusal, empty data or error forgets every id it restored, in restore order.
   const terminal = (kind: "deny" | "empty" | "error" | "abort" | "supersede"): void => {
-    const chain = chainOf(state.current)!;
+    const attemptId = state.current;
+    const chain = chainOf(attemptId)!;
 
     if (kind === "deny" || kind === "empty" || kind === "error") {
       for (const id of chain.restored) {
@@ -942,7 +964,12 @@ export function expectHistory(plan: History): Step[] {
 
     chain.live = false;
     state.current = null;
-    event(kind);
+
+    if (kind === "supersede") {
+      named(kind, attemptId);
+    } else {
+      event(kind);
+    }
   };
 
   // A `Redirect` cancellation: its chain lives on into the attempt or navigation that continues it.
@@ -951,17 +978,20 @@ export function expectHistory(plan: History): Step[] {
   };
 
   const end = (navigation: Navigation, query: readonly QueryEntry[], variant: EndVariant): void => {
+    const attemptId = state.current;
+
     if (variant === "once" || variant === "twice" || variant === "reentered") {
       commit(navigation, query);
     }
 
-    chainOf(state.current)!.live = false;
+    chainOf(attemptId)!.live = false;
     state.committed = navigation.page;
+    state.committedUrl = urlOf(navigation, query);
     state.current = null;
-    event("end");
+    named("end", attemptId);
 
     if (variant === "twice") {
-      event("end");
+      named("end", attemptId);
     }
   };
 
@@ -1018,40 +1048,63 @@ export function expectHistory(plan: History): Step[] {
 
     const interrupt = ongoing.interrupt;
 
-    if (own && restoredAttempt && interrupt.kind === "start") {
-      // The newer navigation's start arrives first; this attempt's supersede cancellation then
-      // belongs to a chain that no longer lives and changes nothing.
-      start(newChain());
-      event("supersede");
-      runNewer(interruptNavigation(interrupt));
-
-      return;
-    }
-
-    if (own && restoredAttempt && interrupt.kind === "skip") {
-      // The skipped navigation is current but belongs to no chain; then, with no navigation
-      // current, this attempt's supersede cancellation ends its chain without forgetting.
+    // A navigation to the committed URL is skipped (Angular's `onSameUrlNavigation: 'ignore'`):
+    // the skipped navigation is current but belongs to no chain; then, with no navigation
+    // current, this attempt's supersede cancellation ends its chain without forgetting.
+    const skippedAtStart = (): void => {
       const older = state.current;
 
       state.attempts += 1;
       state.current = state.attempts;
-      event("skip");
+      named("skip", state.attempts);
       state.current = null;
 
       // Read by a subscriber ahead of the store as the cancellation arrives.
       const before = view();
 
       chainOf(older)!.live = false;
-      record("supersede", { before, view: view() });
+      named("supersede", older, { before });
+    };
+
+    if (own && restoredAttempt && interrupt.kind === "start") {
+      const newer = interruptNavigation(interrupt);
+
+      if (urlOf(newer, queryOf(newer)) === state.committedUrl) {
+        skippedAtStart();
+
+        return;
+      }
+
+      // The newer navigation's start arrives first; this attempt's supersede cancellation then
+      // belongs to a chain that no longer lives and changes nothing.
+      const older = state.current;
+
+      start(newChain());
+      named("supersede", older);
+      runNewer(newer);
+
+      return;
+    }
+
+    if (
+      own &&
+      restoredAttempt &&
+      interrupt.kind === "skip" &&
+      interrupt.at === "start" &&
+      state.committedUrl !== null
+    ) {
+      skippedAtStart();
 
       return;
     }
 
     if (own && restoredAttempt && interrupt.kind === "own skip") {
       // A skip ends the chain and forgets nothing (SPEC §7 "Redirect chains").
-      chainOf(state.current)!.live = false;
+      const attemptId = state.current;
+
+      chainOf(attemptId)!.live = false;
       state.current = null;
-      event("skip");
+      named("skip", attemptId);
 
       return;
     }
@@ -1115,20 +1168,35 @@ export function expectHistory(plan: History): Step[] {
     }
 
     const interrupt = ongoing.interrupt;
+    const endInterrupt =
+      interrupt.kind === "end" || (interrupt.kind === "skip" && interrupt.at === "end");
 
-    if (
-      own &&
-      interrupt.kind === "end" &&
-      effective.kind === "end" &&
-      effective.variant === "once"
-    ) {
-      // Angular installed this navigation's state; a subscriber ahead of the store starts the
-      // newer navigation, whose start arrives first. This NavigationEnd still commits.
+    if (own && endInterrupt && effective.kind === "end" && effective.variant === "once") {
+      // Angular installed this navigation's state; a subscriber ahead of the store navigates.
+      const older = state.current;
+      const committedUrl = urlOf(navigation, query);
+      const newer = interrupt.kind === "end" ? interruptNavigation(interrupt) : undefined;
+
       state.committed = navigation.page;
-      start(newChain());
-      commit(navigation, query);
-      event("end");
-      runNewer(interruptNavigation(interrupt));
+      state.committedUrl = committedUrl;
+
+      if (newer === undefined || urlOf(newer, queryOf(newer)) === committedUrl) {
+        // To the URL just committed: Angular skips it; this NavigationEnd then arrives with no
+        // navigation current and commits as usual.
+        state.attempts += 1;
+        state.current = state.attempts;
+        named("skip", state.attempts);
+        state.current = null;
+        commit(navigation, query);
+        chainOf(older)!.live = false;
+        named("end", older);
+      } else {
+        // The newer navigation's start arrives first. This NavigationEnd still commits.
+        start(newChain());
+        commit(navigation, query);
+        named("end", older);
+        runNewer(newer);
+      }
     } else if (effective.kind === "end") {
       end(navigation, query, effective.variant);
     } else if (effective.kind === "redirect") {
@@ -1191,7 +1259,7 @@ export function expectHistory(plan: History): Step[] {
       }
 
       state.current = null;
-      event("skip");
+      named("skip", state.attempts);
     } else {
       const query = queryOf(navigation);
 
@@ -1373,6 +1441,52 @@ export function stepsInclude(
     .map((step) => step.kind);
 
   return kinds.some((_, start) => sequence.every((kind, offset) => kinds[start + offset] === kind));
+}
+
+/** The navigation id a step names (start, end, skip and supersede steps name one). */
+function stepId(step: Step): number | null | undefined {
+  return (step.value as { readonly id?: number | null }).id;
+}
+
+/**
+ * Whether navigation `index`'s steps hold a step of `kind` that names an older navigation right
+ * after `first` names a newer one: a `start` (or `skip`) of a navigation that began while the
+ * older one ran, then the older one's `kind`. Adjacent kinds alone don't show it: a navigation's
+ * own start followed by its own end names one id twice.
+ */
+export function olderAfterNewer(
+  expected: readonly Step[],
+  index: number,
+  first: "start" | "skip",
+  kind: "supersede" | "end",
+): boolean {
+  const own = expected.filter((step) => step.checkpoint.startsWith(`n${index}.`));
+
+  return own.some((step, at) => {
+    const previous = own[at - 1];
+
+    if (at === 0 || step.kind !== kind || previous.kind !== first) {
+      return false;
+    }
+
+    const older = stepId(step);
+    const newer = stepId(previous);
+
+    return typeof older === "number" && typeof newer === "number" && newer > older;
+  });
+}
+
+/** Whether navigation `index`'s steps hold a `start` and then a `skip` naming the same navigation. */
+export function skippedAfterOwnStart(expected: readonly Step[], index: number): boolean {
+  const own = expected.filter((step) => step.checkpoint.startsWith(`n${index}.`));
+
+  return own.some(
+    (step, at) =>
+      at > 0 &&
+      step.kind === "skip" &&
+      own[at - 1].kind === "start" &&
+      stepId(step) === stepId(own[at - 1]),
+  );
 }
 
 /** Replaces the value of the `occurrence`th observation (from 1) of `kind` with `change(value)`. */

@@ -369,11 +369,25 @@ async function runHistory(
     serializeUrl: (tree) => serializer.serialize(tree),
   };
 
+  // Angular's own record of where it is, which decides a same-URL skip (router chunk lines
+  // 3964-3966, 4184-4191 and 4671-4674): the committed URL tree as a string, and whether any
+  // navigation ended or was cancelled other than by a redirect or a newer navigation.
+  const initialUrl = serializer.serialize(serializer.parse(""));
+  let currentUrlTree = initialUrl;
+  let navigated = false;
+
   if (plan.from !== "initial") {
     const url = bareUrl(plan.from);
 
     router.routerState = stateFor(url, records[plan.from]);
+    currentUrlTree = serializer.serialize(serializer.parse(url));
+    navigated = true;
   }
+
+  // `onSameUrlNavigation: 'ignore'`: Angular skips a navigation to the URL it is on, once it has
+  // navigated.
+  const skips = (url: string): boolean =>
+    navigated && serializer.serialize(serializer.parse(url)) === currentUrlTree;
 
   const provider = () =>
     provideSearchStorage(() => {
@@ -423,6 +437,15 @@ async function runHistory(
     subject.call(() => runInInjectionContext(injector, currentSearchRestore));
 
   const send = (event: Event): void => {
+    if (
+      event instanceof NavigationEnd ||
+      (event instanceof NavigationCancel &&
+        event.code !== NavigationCancellationCode.Redirect &&
+        event.code !== NavigationCancellationCode.SupersededByNewNavigation)
+    ) {
+      navigated = true;
+    }
+
     subject.call(() => router.events.next(event));
   };
 
@@ -430,11 +453,16 @@ async function runHistory(
     step(kind, { view: describeView(view()) });
   };
 
+  // A step that names its navigation: start, end, skip and supersede steps.
+  const named = (kind: StepKind, id: number, fields: Record<string, unknown> = {}): void => {
+    step(kind, { id, ...fields, view: describeView(view()) });
+  };
+
   const start = (url: string, state: object): number => {
     attempts += 1;
     router.currentNavigation.set({ id: attempts, extras: { state } });
     send(new NavigationStart(attempts, url));
-    event("start");
+    named("start", attempts);
 
     return attempts;
   };
@@ -518,7 +546,12 @@ async function runHistory(
     }
 
     router.currentNavigation.set(null);
-    event(kind);
+
+    if (kind === "supersede") {
+      named(kind, id);
+    } else {
+      event(kind);
+    }
   };
 
   const redirectCancel = (id: number, url: string): void => {
@@ -535,6 +568,7 @@ async function runHistory(
 
     current.finalUrl = finalUrl;
     router.routerState = committed;
+    currentUrlTree = serializer.serialize(finalUrl);
     router.lastSuccessfulNavigation.set(current);
 
     if (variant === "no success") {
@@ -561,11 +595,11 @@ async function runHistory(
     }
 
     send(new NavigationEnd(id, url, url));
-    event("end");
+    named("end", id);
 
     if (variant === "twice") {
       send(new NavigationEnd(id, url, url));
-      event("end");
+      named("end", id);
     }
 
     router.currentNavigation.set(null);
@@ -585,42 +619,20 @@ async function runHistory(
     const id = start(url, state);
     const interrupt = ongoing.interrupt;
 
-    // A subscriber after the store navigates during the restored attempt's NavigationStart.
-    if (own && restoredAttempt && interrupt.kind === "start") {
-      const navigation = interruptNavigation(interrupt);
-      const query = queryOf(navigation);
-      const newerUrl = urlOf(navigation, query);
-      const newerState = {};
-      const newerId = start(newerUrl, newerState);
-
-      send(
-        new NavigationCancel(
-          id,
-          url,
-          "superseded",
-          NavigationCancellationCode.SupersededByNewNavigation,
-        ),
-      );
-      event("supersede");
-      proceed(navigation, newerUrl, navigation.outcome, false, false, newerState, 0, newerId);
-
-      return;
-    }
-
-    // The same to the current URL: Angular skips the newer navigation while it is current, then
-    // cancels this attempt with no navigation current.
-    if (own && restoredAttempt && interrupt.kind === "skip") {
+    // Angular skips the newer navigation while it is current, then cancels this attempt with no
+    // navigation current.
+    const skippedAtStart = (newerUrl: string): void => {
       attempts += 1;
       router.currentNavigation.set({ id: attempts, extras: { state: {} } });
       send(
         new NavigationSkipped(
           attempts,
-          url,
+          newerUrl,
           "skipped",
           NavigationSkippedCode.IgnoredSameUrlNavigation,
         ),
       );
-      event("skip");
+      named("skip", attempts);
       router.currentNavigation.set(null);
 
       // A subscriber ahead of the store reads the view as this cancellation arrives: the chain
@@ -635,7 +647,52 @@ async function runHistory(
           NavigationCancellationCode.SupersededByNewNavigation,
         ),
       );
-      step("supersede", { before, view: describeView(view()) });
+      named("supersede", id, { before });
+    };
+
+    // A subscriber after the store navigates during the restored attempt's NavigationStart.
+    if (own && restoredAttempt && interrupt.kind === "start") {
+      const navigation = interruptNavigation(interrupt);
+      const query = queryOf(navigation);
+      const newerUrl = urlOf(navigation, query);
+
+      if (skips(newerUrl)) {
+        skippedAtStart(newerUrl);
+
+        return;
+      }
+
+      const newerState = {};
+      const newerId = start(newerUrl, newerState);
+
+      send(
+        new NavigationCancel(
+          id,
+          url,
+          "superseded",
+          NavigationCancellationCode.SupersededByNewNavigation,
+        ),
+      );
+      named("supersede", id);
+      proceed(navigation, newerUrl, navigation.outcome, false, false, newerState, 0, newerId);
+
+      return;
+    }
+
+    // The same to the URL Angular is on, once that is a page's: before, it is Angular's initial
+    // URL, which no page here has, and the interrupt doesn't fire.
+    if (
+      own &&
+      restoredAttempt &&
+      interrupt.kind === "skip" &&
+      interrupt.at === "start" &&
+      currentUrlTree !== initialUrl
+    ) {
+      if (!skips(currentUrlTree)) {
+        throw new Error("Angular skips a navigation to the committed URL once it has navigated");
+      }
+
+      skippedAtStart(currentUrlTree);
 
       return;
     }
@@ -646,7 +703,7 @@ async function runHistory(
         new NavigationSkipped(id, url, "skipped", NavigationSkippedCode.IgnoredSameUrlNavigation),
       );
       router.currentNavigation.set(null);
-      event("skip");
+      named("skip", id);
 
       return;
     }
@@ -725,30 +782,49 @@ async function runHistory(
     }
 
     const interrupt = ongoing.interrupt;
+    const endInterrupt =
+      interrupt.kind === "end" || (interrupt.kind === "skip" && interrupt.at === "end");
 
-    if (
-      own &&
-      interrupt.kind === "end" &&
-      effective.kind === "end" &&
-      effective.variant === "once"
-    ) {
-      // Angular installs this navigation's state; a subscriber ahead of the store starts the newer
-      // navigation, whose NavigationStart reaches the store before this NavigationEnd.
+    if (own && endInterrupt && effective.kind === "end" && effective.variant === "once") {
+      // Angular installs this navigation's state; a subscriber ahead of the store navigates
+      // during this NavigationEnd, after Angular's own subscriber marked it navigated.
       const current = router.currentNavigation()!;
 
       current.finalUrl = serializer.parse(url);
       router.routerState = stateFor(url, records[target.page]);
+      currentUrlTree = serializer.serialize(current.finalUrl);
+      navigated = true;
       router.lastSuccessfulNavigation.set(current);
 
-      const navigation = interruptNavigation(interrupt);
-      const query = queryOf(navigation);
-      const newerUrl = urlOf(navigation, query);
-      const newerState = {};
-      const newerId = start(newerUrl, newerState);
+      const navigation = interrupt.kind === "end" ? interruptNavigation(interrupt) : undefined;
+      const newerUrl = navigation === undefined ? url : urlOf(navigation, queryOf(navigation));
 
-      send(new NavigationEnd(id, url, url));
-      event("end");
-      proceed(navigation, newerUrl, navigation.outcome, false, false, newerState, 0, newerId);
+      if (skips(newerUrl)) {
+        // Angular skips the newer navigation and clears the current one; this NavigationEnd then
+        // reaches the store with no navigation current.
+        attempts += 1;
+        router.currentNavigation.set({ id: attempts, extras: { state: {} } });
+        send(
+          new NavigationSkipped(
+            attempts,
+            newerUrl,
+            "skipped",
+            NavigationSkippedCode.IgnoredSameUrlNavigation,
+          ),
+        );
+        named("skip", attempts);
+        router.currentNavigation.set(null);
+        send(new NavigationEnd(id, url, url));
+        named("end", id);
+      } else {
+        // The newer navigation's NavigationStart reaches the store before this NavigationEnd.
+        const newerState = {};
+        const newerId = start(newerUrl, newerState);
+
+        send(new NavigationEnd(id, url, url));
+        named("end", id);
+        proceed(navigation!, newerUrl, navigation!.outcome, false, false, newerState, 0, newerId);
+      }
     } else if (effective.kind === "end") {
       end(target.page, id, url, effective.variant);
     } else if (effective.kind === "redirect") {
@@ -829,7 +905,7 @@ async function runHistory(
         ),
       );
       router.currentNavigation.set(null);
-      event("skip");
+      named("skip", attempts);
     } else {
       const query = queryOf(current);
 
