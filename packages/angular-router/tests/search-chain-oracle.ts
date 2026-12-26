@@ -131,14 +131,51 @@ export type Fault = "none" | `${"read" | "write" | "forget"} ${StorageId}`;
 /** When an outcome happens relative to the restore (`first`: before the first attempt's gate). */
 export type When = "first" | "restored" | "resolved";
 
-export type EndVariant = "once" | "twice" | "wrong id" | "replaced" | "reentered" | "advanced";
+export type EndVariant =
+  | "once"
+  | "twice"
+  | "wrong id"
+  | "no success"
+  | "replaced"
+  | "reentered"
+  | "advanced";
+
+/**
+ * A navigation an application starts synchronously from a router-event subscriber while this
+ * navigation's last attempt runs, in the orders Angular 22.3 delivers them to a store subscribed
+ * before that subscriber. Each fires only on a navigation that restored, at its restored attempt;
+ * `end` fires at its `NavigationEnd`.
+ *
+ * - `start`: during the restored attempt's `NavigationStart`, a navigation to `page`, bare, starts.
+ *   The store receives the newer `NavigationStart`, then this attempt's
+ *   `SupersededByNewNavigation` cancellation, then the newer navigation runs to `outcome`
+ *   (`deny`: its guard refuses its own restored values).
+ * - `skip`: the same, to the URL Angular is on, which it skips: `NavigationSkipped` for the newer
+ *   navigation while it is current, then this attempt's cancellation with no navigation current.
+ * - `end`: a subscriber ahead of the store starts a navigation to `page` during this navigation's
+ *   `NavigationEnd`: the store receives the newer `NavigationStart`, then this `NavigationEnd`
+ *   with the newer navigation current, then the newer navigation runs to `outcome`.
+ * - `own skip`: controlled only, an order Angular 22.3 never produces (it emits both kinds of
+ *   `NavigationSkipped` before that navigation's `NavigationStart`): the restored attempt
+ *   ends in `NavigationSkipped` with its own id.
+ */
+export type Interrupt =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "start" | "end";
+      readonly page: Exclude<Page, "outside">;
+      readonly outcome: "end" | "deny";
+    }
+  | { readonly kind: "skip" }
+  | { readonly kind: "own skip" };
 
 /**
  * How a navigation ends, on its last attempt. A restore adds an attempt: the first attempt's gate
  * redirects and Angular continues with the restored URL, which repeats every guard.
  *
  * - `end`: `NavigationEnd` and the commit. `twice` delivers it again; `wrong id` names another
- *   navigation as the last successful one; `reentered` starts a newer navigation during the
+ *   navigation as the last successful one; `no success` names none (controlled only: Angular
+ *   sets the last successful navigation before every `NavigationEnd`); `reentered` starts a newer navigation during the
  *   delivery while the state is still this one's; `replaced` and `advanced` leave the router
  *   state uncommitted (a newer navigation replaced the tree, or a live route holds another
  *   snapshot).
@@ -184,6 +221,7 @@ export interface Navigation {
   readonly peek: boolean;
   /** After the outcome, the application calls `forget()` on every view it kept. */
   readonly stale: boolean;
+  readonly interrupt: Interrupt;
   readonly outcome: Outcome;
 }
 
@@ -215,7 +253,14 @@ const outcomeArbitrary: fc.Arbitrary<Outcome> = fc.oneof(
     weight: 2,
     arbitrary: fc.record({
       kind: fc.constant("end"),
-      variant: fc.constantFrom("twice", "wrong id", "replaced", "reentered", "advanced"),
+      variant: fc.constantFrom(
+        "twice",
+        "wrong id",
+        "no success",
+        "replaced",
+        "reentered",
+        "advanced",
+      ),
     }),
   },
   {
@@ -261,6 +306,17 @@ const outcomeArbitrary: fc.Arbitrary<Outcome> = fc.oneof(
   },
 ) as fc.Arbitrary<Outcome>;
 
+const interruptArbitrary: fc.Arbitrary<Interrupt> = fc.oneof(
+  { weight: 6, arbitrary: fc.record({ kind: fc.constant("none") }) },
+  fc.record({
+    kind: fc.constantFrom("start", "end"),
+    page: fc.constantFrom("team", "items", "other"),
+    outcome: fc.constantFrom("end", "deny"),
+  }),
+  fc.record({ kind: fc.constant("skip") }),
+  fc.record({ kind: fc.constant("own skip") }),
+) as fc.Arbitrary<Interrupt>;
+
 const navigationArbitrary: fc.Arbitrary<Navigation> = fc.record({
   page: fc.constantFrom(...pages),
   team: fc.constantFrom(1, 2),
@@ -280,6 +336,7 @@ const navigationArbitrary: fc.Arbitrary<Navigation> = fc.record({
   late: fc.boolean(),
   peek: fc.boolean(),
   stale: fc.boolean(),
+  interrupt: interruptArbitrary,
   outcome: outcomeArbitrary,
 }) as fc.Arbitrary<Navigation>;
 
@@ -594,13 +651,20 @@ function restoredRaws(facts: KeyFacts, text: string): readonly string[] | undefi
 }
 
 /**
- * A redirect chain as the model tracks it (SPEC §7 "Redirect chains" and "Retry"). `number`
- * distinguishes chains, so a kept view can tell whether its chain is still the current one; the
- * chain's first restore records the original attempt to rebuild its URL for a retry.
+ * A redirect chain as the model tracks it (SPEC §7 "Redirect chains" and "Retry"). Which chain an
+ * attempt belongs to comes from the plan, never from the order events arrive in: a navigation's
+ * attempts (its restored attempt, its retry) share its chain, and a plan navigation continues the
+ * previous one's chain exactly when that one's own outcome was a redirect. `number` distinguishes
+ * chains, so a kept view knows whether its chain still lives; the first restore records the
+ * original attempt to rebuild its URL for a retry.
  */
 interface ModelChain {
   readonly number: number;
-  active: number;
+  /**
+   * Until its current navigation's outcome ends it, a continuation skipped before its start ends
+   * it, or a navigation that doesn't continue it starts: one navigation runs at a time.
+   */
+  live: boolean;
   readonly read: Set<StorageId>;
   readonly restored: StorageId[];
   original:
@@ -613,10 +677,12 @@ interface ModelChain {
 interface ModelState {
   readonly memory: Map<StorageId, string>;
   committed: Page | "initial";
-  chain: ModelChain | undefined;
-  continuing: boolean;
-  chains: number;
+  /** Chain `n` is at index `n - 1`. */
+  readonly chains: ModelChain[];
+  /** The chain of every attempt Angular started, by navigation id. */
+  readonly attemptChain: Map<number, number>;
   attempts: number;
+  /** The navigation Angular's `currentNavigation()` names, which may belong to no chain. */
   current: number | null;
   readonly views: number[];
   ops: string[];
@@ -632,9 +698,8 @@ export function expectHistory(plan: History): Step[] {
   const state: ModelState = {
     memory: new Map(),
     committed: plan.from,
-    chain: undefined,
-    continuing: false,
-    chains: 0,
+    chains: [],
+    attemptChain: new Map(),
     attempts: 0,
     current: null,
     views: [],
@@ -651,8 +716,10 @@ export function expectHistory(plan: History): Step[] {
   }
 
   let fault: Fault = "none";
-  // The plan navigation under way, whose peek and late flags its own attempts carry.
+  // The plan navigation under way, whose peek, late and interrupt fields its own attempts carry.
   let ongoing: Navigation = visitNavigation;
+  // The chain the previous plan navigation's own redirect left for this one to continue.
+  let continuation: number | undefined;
   let navigationIndex = 0;
   let stepIndex = 0;
 
@@ -693,56 +760,55 @@ export function expectHistory(plan: History): Step[] {
     state.memory.set(id, text);
   };
 
-  // SPEC §7 "Retry": a view exists during the current navigation of a chain that restored and
-  // hasn't retried.
-  const view = (): ViewDescription => {
-    const chain = state.chain;
+  const newChain = (): number => {
+    const number = state.chains.length + 1;
 
-    if (
-      !store ||
-      chain === undefined ||
-      chain.active !== state.current ||
-      chain.restored.length === 0 ||
-      chain.original === undefined ||
-      chain.recovered
-    ) {
+    state.chains.push({
+      number,
+      live: true,
+      read: new Set(),
+      restored: [],
+      original: undefined,
+      recovered: false,
+    });
+
+    return number;
+  };
+
+  const chainOf = (attempt: number | null): ModelChain | undefined => {
+    const number = attempt === null ? undefined : state.attemptChain.get(attempt);
+
+    return number === undefined ? undefined : state.chains[number - 1];
+  };
+
+  // SPEC §7 "Retry": a view exists while Angular's current navigation belongs to a live chain
+  // that restored something and hasn't retried.
+  const view = (): ViewDescription => {
+    const chain = chainOf(state.current);
+
+    if (!store || chain === undefined || !chain.live || chain.restored.length === 0) {
       return null;
     }
 
-    return { originalUrl: chain.original.url, frozen: true };
-  };
-
-  const retire = (): void => {
-    state.chain = undefined;
-    state.continuing = false;
-  };
-
-  // A chain that fails on its own forgets every id it restored, in restore order.
-  const forgetRestored = (): void => {
-    for (const id of state.chain?.restored ?? []) {
-      forget(id);
+    if (chain.recovered) {
+      return null;
     }
+
+    return { originalUrl: chain.original!.url, frozen: true };
   };
 
-  const start = (): void => {
+  // Angular starts an attempt of `chainNumber`; any other live chain's navigation is superseded.
+  const start = (chainNumber: number): void => {
     state.attempts += 1;
     state.current = state.attempts;
+    state.attemptChain.set(state.attempts, chainNumber);
 
-    if (state.continuing && state.chain !== undefined) {
-      state.chain.active = state.attempts;
-    } else {
-      state.chains += 1;
-      state.chain = {
-        number: state.chains,
-        active: state.attempts,
-        read: new Set(),
-        restored: [],
-        original: undefined,
-        recovered: false,
-      };
+    for (const chain of state.chains) {
+      if (chain.number !== chainNumber) {
+        chain.live = false;
+      }
     }
 
-    state.continuing = false;
     record("start", { view: view() });
   };
 
@@ -761,7 +827,7 @@ export function expectHistory(plan: History): Step[] {
       return "threw";
     }
 
-    const chain = state.chain!;
+    const chain = chainOf(state.current)!;
 
     if (chain.recovered) {
       record("gate", { result: "allow", same: true });
@@ -863,19 +929,24 @@ export function expectHistory(plan: History): Step[] {
     record(kind, { view: view() });
   };
 
-  // A terminal event of the chain's current navigation (SPEC §7 "Redirect chains").
+  // An outcome of the current attempt that ends its chain (SPEC §7 "Redirect chains"): the
+  // chain's own refusal, empty data or error forgets every id it restored, in restore order.
   const terminal = (kind: "deny" | "empty" | "error" | "abort" | "supersede"): void => {
+    const chain = chainOf(state.current)!;
+
     if (kind === "deny" || kind === "empty" || kind === "error") {
-      forgetRestored();
+      for (const id of chain.restored) {
+        forget(id);
+      }
     }
 
-    retire();
+    chain.live = false;
     state.current = null;
     event(kind);
   };
 
+  // A `Redirect` cancellation: its chain lives on into the attempt or navigation that continues it.
   const redirectCancel = (): void => {
-    state.continuing = true;
     event("redirect");
   };
 
@@ -884,8 +955,8 @@ export function expectHistory(plan: History): Step[] {
       commit(navigation, query);
     }
 
+    chainOf(state.current)!.live = false;
     state.committed = navigation.page;
-    retire();
     state.current = null;
     event("end");
 
@@ -902,17 +973,17 @@ export function expectHistory(plan: History): Step[] {
     const seen = view();
 
     if (seen !== null) {
-      state.views.push(state.chain!.number);
+      state.views.push(chainOf(state.current)!.number);
     }
 
     record("peek", { view: seen });
   };
 
-  // A view's forget() works while its chain is the current chain and hasn't retried.
+  // A view's forget() works while its chain lives and hasn't retried.
   const forgetThrough = (chainNumber: number): void => {
-    const chain = state.chain;
+    const chain = state.chains[chainNumber - 1];
 
-    if (chain === undefined || chain.number !== chainNumber || chain.recovered) {
+    if (!chain.live || chain.recovered) {
       return;
     }
 
@@ -923,10 +994,16 @@ export function expectHistory(plan: History): Step[] {
     }
   };
 
+  const runNewer = (navigation: Navigation): void => {
+    const query = queryOf(navigation);
+
+    proceed(navigation, urlOf(navigation, query), query, navigation.outcome, false, false);
+  };
+
   /**
    * Runs one attempt and the attempts that continue it within the navigation: the restored attempt
-   * after a restore, and the retry after a recovery. `own` is false for the retry, which carries no
-   * peek or late event of its own.
+   * after a restore, and the retry after a recovery. `own` is false for the retry and for a
+   * navigation an interrupt starts, which carry no peek, late or interrupt of their own.
    */
   const attempt = (
     navigation: Navigation,
@@ -935,9 +1012,63 @@ export function expectHistory(plan: History): Step[] {
     outcome: Outcome,
     restoredAttempt: boolean,
     own: boolean,
+    chainNumber: number,
   ): void => {
-    start();
+    start(chainNumber);
 
+    const interrupt = ongoing.interrupt;
+
+    if (own && restoredAttempt && interrupt.kind === "start") {
+      // The newer navigation's start arrives first; this attempt's supersede cancellation then
+      // belongs to a chain that no longer lives and changes nothing.
+      start(newChain());
+      event("supersede");
+      runNewer(interruptNavigation(interrupt));
+
+      return;
+    }
+
+    if (own && restoredAttempt && interrupt.kind === "skip") {
+      // The skipped navigation is current but belongs to no chain; then, with no navigation
+      // current, this attempt's supersede cancellation ends its chain without forgetting.
+      const older = state.current;
+
+      state.attempts += 1;
+      state.current = state.attempts;
+      event("skip");
+      state.current = null;
+
+      // Read by a subscriber ahead of the store as the cancellation arrives.
+      const before = view();
+
+      chainOf(older)!.live = false;
+      record("supersede", { before, view: view() });
+
+      return;
+    }
+
+    if (own && restoredAttempt && interrupt.kind === "own skip") {
+      // A skip ends the chain and forgets nothing (SPEC §7 "Redirect chains").
+      chainOf(state.current)!.live = false;
+      state.current = null;
+      event("skip");
+
+      return;
+    }
+
+    proceed(navigation, url, query, outcome, restoredAttempt, own);
+  };
+
+  // The rest of an attempt after its start: the gate, then the outcome.
+  const proceed = (
+    navigation: Navigation,
+    url: string,
+    query: QueryEntry[],
+    outcome: Outcome,
+    restoredAttempt: boolean,
+    own: boolean,
+  ): void => {
+    const chainNumber = chainOf(state.current)!.number;
     const gated = pageKeys[navigation.page].length > 0;
     const when = "when" in outcome ? outcome.when : "resolved";
     const beforeGate =
@@ -961,6 +1092,7 @@ export function expectHistory(plan: History): Step[] {
           outcome,
           true,
           own,
+          chainNumber,
         );
 
         return;
@@ -982,10 +1114,26 @@ export function expectHistory(plan: History): Step[] {
       event("late");
     }
 
-    if (effective.kind === "end") {
+    const interrupt = ongoing.interrupt;
+
+    if (
+      own &&
+      interrupt.kind === "end" &&
+      effective.kind === "end" &&
+      effective.variant === "once"
+    ) {
+      // Angular installed this navigation's state; a subscriber ahead of the store starts the
+      // newer navigation, whose start arrives first. This NavigationEnd still commits.
+      state.committed = navigation.page;
+      start(newChain());
+      commit(navigation, query);
+      event("end");
+      runNewer(interruptNavigation(interrupt));
+    } else if (effective.kind === "end") {
       end(navigation, query, effective.variant);
     } else if (effective.kind === "redirect") {
       redirectCancel();
+      continuation = chainNumber;
     } else if (effective.kind === "recover") {
       recover(effective.then);
     } else if (effective.kind !== "skip") {
@@ -1005,7 +1153,7 @@ export function expectHistory(plan: History): Step[] {
       return;
     }
 
-    const chain = state.chain!;
+    const chain = chainOf(state.current)!;
 
     state.views.push(chain.number);
     forgetThrough(chain.number);
@@ -1021,7 +1169,7 @@ export function expectHistory(plan: History): Step[] {
       retry = { kind: "recover", then: "end" };
     }
 
-    attempt(original.navigation, original.url, original.query, retry, false, false);
+    attempt(original.navigation, original.url, original.query, retry, false, false, chain.number);
   };
 
   for (const [index, navigation] of plan.navigations.entries()) {
@@ -1030,12 +1178,16 @@ export function expectHistory(plan: History): Step[] {
     fault = navigation.fault;
     ongoing = navigation;
 
+    const continues = continuation;
+
+    continuation = undefined;
+
     if (navigation.outcome.kind === "skip") {
       // A navigation that never starts: only a continuation skipped before its start ends the chain.
       state.attempts += 1;
 
-      if (state.continuing && state.chain !== undefined) {
-        retire();
+      if (continues !== undefined) {
+        state.chains[continues - 1].live = false;
       }
 
       state.current = null;
@@ -1043,7 +1195,15 @@ export function expectHistory(plan: History): Step[] {
     } else {
       const query = queryOf(navigation);
 
-      attempt(navigation, urlOf(navigation, query), query, navigation.outcome, false, true);
+      attempt(
+        navigation,
+        urlOf(navigation, query),
+        query,
+        navigation.outcome,
+        false,
+        true,
+        continues ?? newChain(),
+      );
     }
 
     if (navigation.stale) {
@@ -1065,9 +1225,9 @@ export function expectHistory(plan: History): Step[] {
     const mark = steps.length;
     const visitIndex = stepIndex;
 
-    start();
+    start(newChain());
     end({ ...visitNavigation, page: "outside" }, [], "once");
-    start();
+    start(newChain());
 
     const entry: Navigation = { ...visitNavigation, page };
     const decision = gate(entry, bareUrl(page), []);
@@ -1104,6 +1264,20 @@ export function expectHistory(plan: History): Step[] {
   return steps;
 }
 
+/** The navigation an interrupt starts: its page bare, with no flags of its own. */
+export function interruptNavigation(
+  interrupt: Extract<Interrupt, { readonly page: Page }>,
+): Navigation {
+  return {
+    ...visitNavigation,
+    page: interrupt.page,
+    outcome:
+      interrupt.outcome === "end"
+        ? { kind: "end", variant: "once" }
+        : { kind: "deny", when: "restored" },
+  };
+}
+
 /** The navigation fields the next-visit probe uses. */
 export const visitNavigation: Navigation = {
   page: "outside",
@@ -1116,6 +1290,7 @@ export const visitNavigation: Navigation = {
   late: false,
   peek: false,
   stale: false,
+  interrupt: { kind: "none" },
   outcome: { kind: "abort", when: "resolved" },
 };
 
@@ -1182,6 +1357,22 @@ export function checkSteps(
 /** One navigation of a constructed history: the plan's defaults, ending with a commit. */
 export function planNavigation(fields: Partial<Navigation> & Pick<Navigation, "page">): Navigation {
   return { ...visitNavigation, outcome: { kind: "end", variant: "once" }, ...fields };
+}
+
+/**
+ * Whether navigation `index`'s steps hold `sequence` as consecutive kinds: how a law's `reached`
+ * tells that an interrupt fired, since one fires only on an attempt that restored.
+ */
+export function stepsInclude(
+  expected: readonly Step[],
+  index: number,
+  sequence: readonly StepKind[],
+): boolean {
+  const kinds = expected
+    .filter((step) => step.checkpoint.startsWith(`n${index}.`))
+    .map((step) => step.kind);
+
+  return kinds.some((_, start) => sequence.every((kind, offset) => kinds[start + offset] === kind));
 }
 
 /** Replaces the value of the `occurrence`th observation (from 1) of `kind` with `change(value)`. */

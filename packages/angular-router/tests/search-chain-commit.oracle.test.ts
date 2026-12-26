@@ -57,6 +57,7 @@ import {
   pageKeys,
   queryOf,
   resolve,
+  stepsInclude,
   type History,
   planNavigation,
   withStep,
@@ -113,6 +114,10 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
   for (const [index, current] of plan.navigations.entries()) {
     const outcome = current.outcome;
 
+    if (current.interrupt.kind === "end" && stepsInclude(expected, index, ["start", "end"])) {
+      states.add("a NavigationEnd delivered after a newer start");
+    }
+
     // Router events between commits reach the store too, and none may throw out of it.
     if (outcome.kind === "skip" && plan.navigations[index - 1]?.outcome.kind !== "redirect") {
       states.add("a navigation skipped while no chain runs");
@@ -161,7 +166,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Commit, Storage and Text; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: a failed preparation keeps the previous stored value, reports the original error once through Angular and continues with the other keys; 2026-12-17: navigation-history rule C.',
     limits:
-      "A controlled router delivers Angular 22.3's events; activation, reuse and titles stay with the real-browser proofs. Stored text beyond this world's ASCII tokens is the stored-text oracles'. An ErrorHandler that throws is outside the contract. Up to six navigations over four pages.",
+      "A controlled router delivers Angular 22.3's events, including a newer NavigationStart before an older NavigationEnd; activation, reuse and titles stay with the real-browser proofs. A NavigationEnd with no last successful navigation is controlled only: Angular sets it before every NavigationEnd. Stored text beyond this world's ASCII tokens is the stored-text oracles'. An ErrorHandler that throws is outside the contract: the router relies on handleError returning. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -184,6 +189,8 @@ oracleProperty({
       "a NavigationEnd replaced",
       "a NavigationEnd reentered",
       "a NavigationEnd advanced",
+      "a NavigationEnd no success",
+      "a NavigationEnd delivered after a newer start",
       "two providers",
     ],
     measured: ["a page with remembered keys"],
@@ -299,6 +306,37 @@ oracleProperty({
               outcome: { kind: "end", variant: "reentered" },
             }),
             navigation({ page: "team", outcome: { kind: "end", variant: "advanced" } }),
+          ],
+        }),
+      },
+      {
+        name: "controlled: a NavigationEnd with no successful navigation",
+        enters: ["a NavigationEnd no success"],
+        build: (): History => ({
+          provider: "one",
+          from: "items",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              query: { size: "fallback" },
+              outcome: { kind: "end", variant: "no success" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a NavigationEnd delivered after a newer start still commits",
+        enters: ["a NavigationEnd delivered after a newer start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: { kind: "end", page: "other", outcome: "end" },
+            }),
           ],
         }),
       },

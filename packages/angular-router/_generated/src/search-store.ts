@@ -177,7 +177,8 @@ export class SearchStore {
 
   // Router events reach no navigation's error path: a codec that can't write a committed value
   // back, or an adapter's write or forget failure, goes to Angular's ErrorHandler, and the
-  // remaining operations and the chain's bookkeeping go on.
+  // remaining operations and the chain's bookkeeping go on. That relies on handleError returning,
+  // as Angular's own does: one that throws leaves them undone.
   #report(operation: () => void): void {
     try {
       operation();

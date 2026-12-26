@@ -33,17 +33,30 @@
  * ADR 0003; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17:
  * navigation-history rule B.)
  *
- * How the oracle knows: the model (`search-chain-oracle.ts`) follows the chain from the events
- * alone, numbering chains so a kept view knows whether its chain is still current, and records each
- * restored id, the first original URL and the retry. The driver delivers Angular's real event
- * classes in Angular 22.3's order, reads the view through the real `currentSearchRestore()` in the
- * injector's context after every event, and calls `forget()` as a navigation error handler does.
+ * How the oracle knows: the model (`search-chain-oracle.ts`) takes chain membership from the plan,
+ * never from event order: a navigation's attempts share its chain, a plan navigation continues the
+ * previous one's chain only after that one's own redirect, and a navigation that continues no chain
+ * supersedes the running one. It offers a view while Angular's current navigation belongs to a
+ * live chain that restored and hasn't retried, and records each restored id, the first original
+ * URL and the retry. The driver delivers Angular's real event classes in Angular 22.3's orders,
+ * including the three that a subscriber starting a navigation synchronously produces (the
+ * `interrupt` field: a newer start before an older attempt's supersede cancellation, a newer start
+ * before an older `NavigationEnd`, and a skipped navigation followed by a supersede cancellation
+ * with no navigation current). It reads the view through the real `currentSearchRestore()` in the
+ * injector's context after every event (and, for the supersede cancellation after a skip, also as
+ * it arrives, the read of a subscriber registered before the store), and calls `forget()` as a
+ * navigation error handler does.
  * The check compares every `start`, cancellation, `error`, `skip`, `late`, `peek`, `recover` and
  * `stale` step.
  *
  * Limits: a real handler, Launch's `rpcNavigationErrors` and the browser's history stay with the
  * real-application suites. Which chain a navigation started during a `Redirect` cancellation's
- * delivery joins is unspecified (SPEC §15) and not generated.
+ * delivery joins is unspecified (SPEC §15) and not generated. Not generated either: a newer
+ * navigation's `NavigationStart` reaching the store before the older navigation's own start, which
+ * happens when a subscriber registered before `provideSearchStorage()` navigates during
+ * `NavigationStart`; which chain each start then belongs to isn't settled here. A `NavigationSkipped`
+ * after its own navigation's start (`own skip`) is controlled only: Angular 22.3 emits every skip
+ * before that navigation's start.
  */
 import { oracleProperty, type Observation } from "@tanstack/oracles";
 import { driver } from "./search-chain-oracle-driver.js";
@@ -53,6 +66,7 @@ import {
   historyArbitrary,
   planNavigation as navigation,
   resolve,
+  stepsInclude,
   withStep,
   type History,
   type Step,
@@ -126,6 +140,37 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       states.add("a navigation skipped while no chain runs");
     }
 
+    const interrupt = current.interrupt;
+
+    if (
+      interrupt.kind === "start" &&
+      stepsInclude(expected, index, ["start", "start", "supersede"])
+    ) {
+      states.add("an attempt superseded after a newer start");
+    }
+
+    if (interrupt.kind === "end" && stepsInclude(expected, index, ["start", "end"])) {
+      states.add("a NavigationEnd delivered after a newer start");
+    }
+
+    if (
+      (interrupt.kind === "start" || interrupt.kind === "end") &&
+      interrupt.outcome === "deny" &&
+      (stepsInclude(expected, index, ["start", "start", "supersede"]) ||
+        stepsInclude(expected, index, ["start", "end"])) &&
+      stepsInclude(expected, index, ["redirect", "start", "deny"])
+    ) {
+      states.add("a refusal of the navigation that superseded a chain");
+    }
+
+    if (interrupt.kind === "skip" && stepsInclude(expected, index, ["skip", "supersede"])) {
+      states.add("a live chain while a skipped navigation, then none, is current");
+    }
+
+    if (interrupt.kind === "own skip" && stepsInclude(expected, index, ["start", "skip"])) {
+      states.add("controlled: a started navigation skipped");
+    }
+
     if (
       current.peek &&
       current.stale &&
@@ -167,7 +212,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Redirect chains and Retry; docs/adr/0003-launch-recovers-restored-not-founds-through-the-router-internal-hook.md; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: navigation-history rule B.',
     limits:
-      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). Up to six navigations over four pages.",
+      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). A newer NavigationStart reaching the store before the older navigation's own NavigationStart (a subscriber registered before provideSearchStorage() navigating during NavigationStart) isn't generated: which chain each start belongs to there isn't settled. The interrupts generate Angular 22.3's three synchronous-subscriber orders on an attempt that restored; a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -186,6 +231,11 @@ oracleProperty({
       "a continuation skipped before it starts",
       "a navigation skipped while no chain runs",
       "a kept view used right after its chain failed",
+      "an attempt superseded after a newer start",
+      "a NavigationEnd delivered after a newer start",
+      "a refusal of the navigation that superseded a chain",
+      "a live chain while a skipped navigation, then none, is current",
+      "controlled: a started navigation skipped",
       "an older navigation's outcome arriving late",
       "an abandoned chain",
       "a chain through two pages",
@@ -311,6 +361,81 @@ oracleProperty({
           from: "outside",
           memory: { size: "50" },
           navigations: [navigation({ page: "outside", outcome: { kind: "skip" } })],
+        }),
+      },
+      {
+        name: "a navigation started during the restored attempt's start, then refused",
+        enters: [
+          "an attempt superseded after a newer start",
+          "a refusal of the navigation that superseded a chain",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: { kind: "start", page: "other", outcome: "deny" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a navigation started during the restored attempt's start, then committed",
+        enters: ["an attempt superseded after a newer start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: { kind: "start", page: "other", outcome: "end" },
+            }),
+            navigation({ page: "outside" }),
+          ],
+        }),
+      },
+      {
+        name: "a navigation started during a NavigationEnd by a subscriber ahead of the store",
+        enters: [
+          "a NavigationEnd delivered after a newer start",
+          "a refusal of the navigation that superseded a chain",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: { kind: "end", page: "other", outcome: "deny" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a same-URL navigation skipped during the restored attempt's start",
+        enters: ["a live chain while a skipped navigation, then none, is current"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [navigation({ page: "items", interrupt: { kind: "skip" } })],
+        }),
+      },
+      {
+        name: "controlled: the restored attempt skipped after its start",
+        enters: ["controlled: a started navigation skipped"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({ page: "items", interrupt: { kind: "own skip" } }),
+            navigation({ page: "outside" }),
+          ],
         }),
       },
       {
