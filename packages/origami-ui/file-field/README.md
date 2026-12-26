@@ -186,7 +186,7 @@ export class Attachment {
 
 ## Drops
 
-While a drag that carries files is over the zone, it has an empty `data-drag-over`; style it with `[data-drag-over]`. It stays while the pointer crosses the zone's children and goes when the drag leaves or drops. Text and link drags don't highlight it and aren't accepted. A drop writes the first file and ignores the rest; the zone keeps the browser from opening the file. Origami never stops the drag events' propagation, so your own listeners still see them.
+While a drag that carries files is over the zone, it has an empty `data-drag-over`; style it with `[data-drag-over]`. It stays while the pointer crosses the zone's children and goes when the drag leaves or drops. Text and link drags don't highlight it and aren't accepted. A drop writes the first file and ignores the rest; the zone keeps the browser from opening the file. On `dragover` it sets `dropEffect` to `copy`, or to `none` while the field is disabled. Origami never stops the drag events' propagation, so your own listeners still see them.
 
 Zones can nest, also those of two fields: the innermost zone under the pointer owns the drag. While the drag is over an inner zone, the zone around it isn't highlighted, and a drop there goes only to the inner zone's field, under that field's disabled state; back over the outer zone's own area, the outer zone is highlighted again.
 

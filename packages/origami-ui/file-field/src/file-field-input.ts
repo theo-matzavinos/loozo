@@ -24,34 +24,21 @@ function replayed(event: Event): boolean {
 }
 
 /**
- * The native file input of a file field: a native `<input>` the directive makes `type="file"`,
- * the field's one control. Its picker, its keyboard access (Enter and Space open the picker), its
- * accessible role, a button, and its Field label all stay native. Hide it visually, never with
- * `display: none` or `hidden`, which take it out of the keyboard and accessibility tree, and name
- * it with a `<label>`, which opens the picker on click before and after hydration. It has no
- * inputs and no `state`: read the root's. Requires a nearest file field root, which supports one
- * mounted Input; a second fails when it registers.
+ * The file input of an `ogFileField`, on a native `<input>`. It must be inside one; without one, or
+ * as its second mounted Input, it throws. It is the field's one control: Enter, Space and a click
+ * on its label open the browser's picker.
  *
- * Selection: a genuine `change` writes its first file, or null, to the root's value and touches
- * the field. Its native `files` mirrors the root's value after each render in the browser: a
- * dropped or written `File` becomes its one file, null empties it. Leaving it touches the field.
- * `accept`, `capture` and similar native attributes are the consumer's and untested; don't add
- * `multiple`: the mirror keeps one file.
+ * Hide it visually, never with `display: none` or `hidden`, which take it away from the keyboard
+ * and screen readers, and show its focus on something visible. Name it with a `<label>`. `accept`
+ * and `capture` are yours to write; don't add `multiple`, since the field keeps one file.
  *
- * Host semantics: static `type="file"`; its static `id`, else a generated one kept through
- * hydration; native `disabled` from the root.
+ * A pick writes the first file to the root, and a cancelled picker changes nothing. The input's own
+ * `files` follows the root's value after the next render, also after a drop or a write of yours.
  *
- * Field: inside an `ogField` it is the Field's control, governed by the `[formField]` on the
- * root; don't add `ogFieldControl`. The Field's Labels name it with `for`, and its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors, merged with the IDs
- * of a co-applied `ogTooltipTrigger` in the order they initialize. It carries
- * `aria-invalid="true"` while the Field shows its errors and `aria-required="true"` while the
- * bound field is required, absent otherwise. Outside a Field, and as a second control the Field
- * ignores, it keeps its static ARIA attributes.
+ * It is the control of the `ogField` around it: a `<label ogFieldLabel>` names it, and the Field
+ * sets `aria-describedby`, `aria-invalid` and `aria-required`. Don't add `ogFieldControl`.
  *
- * Hydration: a file picked in the server-rendered Input before its block hydrates is adopted at
- * its first render as a pick that touches; Angular's replay of its `change` isn't another pick. A
- * blur before then is delivered once the root has rendered, unless this Input is destroyed first.
+ * It sets `type="file"`, `id` and native `disabled`. It has no `state`: read the root's.
  *
  * @example
  * ```html

@@ -13,27 +13,21 @@ function replayed(event: Event): boolean {
 }
 
 /**
- * Shows or hides its root's password; composes `ogButton`, so it is a native `type="button"`.
- * `aria-pressed` is `"true"` while the password shows and `"false"` otherwise, always `"false"` on
- * the server; `aria-controls` names the registered Input's ID, absent without one; an empty
- * `data-visible` mirrors the root's. Give it a name that stays the same, such as
- * `aria-label="Show password"`: the pressed state says whether it is shown.
+ * A button that shows or hides the password of its `ogPasswordField`. It must be a `<button>`
+ * inside one; without one it throws. It composes `ogButton`.
  *
- * A live click, Enter or Space reads the root's disabled state and visibility at the event and
- * writes the opposite visibility once; focus stays on the button for Enter and Space. A primary
- * mouse or touch press while the Input has focus keeps focus and the selection in the Input (its
- * `mousedown` is prevented), so typing continues; with the Input unfocused the button takes focus
- * as any button does. Events Angular replays after hydration do nothing: a replayed `mousedown`
- * and click are ignored, so a reveal never lands late, and the user presses again. A press whose
- * `mousedown` hydrates the Toggle's block and whose click arrives after it hydrated is live and
- * acts.
+ * Give it a name that stays the same, such as `aria-label="Show password"`, since `aria-pressed`
+ * says whether the password is shown. Keep it outside the Input's `<label>`.
  *
- * Disabled, natively, while the root's `disabled` is true or the Input's bound `[formField]` is
- * disabled (`aria-disabled="true"`, `data-disabled`); readonly doesn't disable it. Without a
- * registered Input there is no field disabled state, so it is enabled unless the root's `disabled`
- * is true, and a press writes the visibility an Input that mounts later renders. It has no inputs, no Options token and no State. Requires a nearest password field
- * root. Keep it out of the Input's `<label>`, and keep the Input and its Toggles in one template,
- * so the server's attributes are kept through hydration.
+ * A click, Enter or Space changes it. A mouse or touch press while the user is typing keeps focus
+ * and the caret in the Input. A click before hydration does nothing.
+ *
+ * It sets `type="button"`, `aria-pressed`, `aria-controls` while the Input is mounted and
+ * `data-visible` while the password is shown. While the root or the Input's bound field is disabled
+ * it has native `disabled`, `aria-disabled="true"` and `data-disabled`. A readonly field doesn't
+ * disable it, so a readonly password can still be shown and copied.
+ *
+ * It has no inputs and no `state`: read the root's.
  */
 @Directive({
   selector: "button[ogPasswordFieldToggle]",

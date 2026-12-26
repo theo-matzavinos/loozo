@@ -101,8 +101,8 @@ Either way Signal Forms calls `focus()` on your component, so define one that ca
 ## State and attributes
 
 - The group's `state` has `value` and `disabled`. A member's and the parent's `state` is their Checkbox's: `checked`, `mixed` and `disabled`.
-- Style each checkbox from `data-checked`, `data-mixed` and `data-disabled`, and the group's error state from the Field's `data-invalid`. The group element itself has `role="group"` and no `data-disabled`: style a disabled group from its checkboxes, the Field's `data-disabled` or its `state.disabled()`.
-- Every member and the parent is its own tab stop; there are no arrow keys.
+- Style each checkbox from `data-checked`, `data-mixed` and `data-disabled`, and the group's error state from the Field's `data-invalid`. The group element itself has `role="group"`, unless you write a static `role`, and no `data-disabled`: style a disabled group from its checkboxes, the Field's `data-disabled` or its `state.disabled()`.
+- Every member and the parent is its own tab stop, unless it is natively disabled; there are no arrow keys.
 
 ## Replacing Options
 

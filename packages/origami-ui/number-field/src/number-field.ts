@@ -33,46 +33,29 @@ function digitsAttribute(value: unknown): number | null {
 }
 
 /**
- * Number field root: a finite number or null, typed as text in its locale's format into an
- * `ogNumberFieldInput`, `1.234,50` in `el`, and stepped by ArrowUp, ArrowDown and optional
- * `ogNumberFieldIncrement` and `ogNumberFieldDecrement` buttons. It is usually the wrapper element
- * around those parts and any decoration, such as a currency sign, which stays outside the text.
+ * A number typed as text in the locale's format, such as `1.234,50` in `el`, and stepped with the
+ * arrow keys. The value is a finite number or null, never the text. It needs one
+ * `ogNumberFieldInput`, and can have `ogNumberFieldIncrement` and `ogNumberFieldDecrement` buttons.
+ * Show a currency sign or a unit beside the Input.
  *
- * Text: decimal only (`Intl.NumberFormat` with `minimumFractionDigits`, `maximumFractionDigits`
- * and `useGrouping`), in the locale's digits, decimal and group separators and minus sign; ASCII
- * digits and `-` also type. Text that is a whole number commits at once, so typing `1.5` in `el`
- * commits 1, then reports `numberInvalid` while the groups are incomplete: the value is the last
- * whole number typed. Empty text commits null; a lone minus or decimal separator reports
- * `numberIncomplete`. Typed values are never clamped or snapped: `min` and `max` bound stepping,
- * and the form schema reports a typed value out of range. Leaving the Input shows a whole number
- * in the format without a write. A change of `locale` or a format Option shows the value again,
- * discarding a half-typed text. Precision is `Number`'s: digits past about 15 significant ones
+ * A complete number, such as `2.5` in English, is written at once, and empty text writes null. Text
+ * that isn't a number yet, or is grouped wrongly, keeps the last value and reports a parse error,
+ * `numberIncomplete` or `numberInvalid`. While a grouped number is being typed the value is the
+ * last complete number, so `1.5` on the way to `1.500` in `el` has written 1. Typed numbers are
+ * never clamped or rounded to a step.
+ *
+ * ArrowUp and ArrowDown, or the buttons, move to the next multiple of `step` counted from `min`, or
+ * from 0 without one, and stop at `min` and `max`. From an empty field, up writes `min` and down
+ * `max`, or without one 0, kept within the other bound. Digits past about 15 significant ones
  * aren't kept exactly.
  *
- * Stepping moves to the next value aligned to `min ?? 0` plus a multiple of `step`, in its
- * direction, then clamps to the bounds; up does nothing at or above `max`, down at or below `min`.
- * From null, up writes `min ?? 0` and down `max ?? 0`, then clamped to the bounds: with `min` 5
- * and no `max`, down from null writes 5. An integer steps exactly (1 up from 10^15 + 1 is
- * 10^15 + 2); any other value steps as its 15-significant-digit form, so float noise doesn't
- * count: 0.7 + 0.1 (0.7999999999999999) steps by 0.1 up to 0.9. A step
- * whose result isn't a finite number, or doesn't move past the value (1 on 1e20), does nothing.
- * `min` greater than `max` is unsupported.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which receives the parse
+ * errors and emits `touch` when focus leaves the Input. The field's `min()` and `max()` rules set
+ * `min` and `max`, so don't write those next to it. Inside an `ogField` the Input is the Field's
+ * control.
  *
- * Server rendering and hydration: the Input's `value` attribute carries the text, so the server
- * renders it; a hydrating Input keeps it, and text typed before its block hydrates commits once
- * it has rendered, not again when Angular replays the typing; a composition open across
- * hydration is checked when it ends; steps and leaving the Input before then apply after it, in the order they
- * happened. A browser whose `Intl` formats differently shows the server's text until the
- * value changes.
- *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled`, `readonly`, `min` and `max` inputs from the schema (`min()` and `max()` rules), so a
- * static `min` beside `[formField]` doesn't compile; it listens to `touch`, which the root emits
- * when focus leaves the Input, and receives the text's parse errors. `focusBoundControl()` calls
- * `focus()`. A consumer directive that composes it through `hostDirectives` and is itself the
- * `FormValueControl`, with its own `value` model supplying these Options, is the control
- * `[formField]` binds; `[formField]` on a root with replacement Options and no such model is
- * unsupported. Its Input is the control of its nearest `ogField`.
+ * It writes no attributes. The server renders the text, and text typed before hydration is kept if
+ * the Input would have accepted it.
  *
  * @example
  * ```html

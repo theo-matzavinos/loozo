@@ -13,29 +13,26 @@ import type { AvatarImageRegistration } from "./avatar-context";
 import { OrigamiAvatarImageOptions } from "./avatar-image-options";
 
 /**
- * The image of an Avatar: a native `<img>` whose `src` Origami renders from its `src` input, so
- * the server sends it and the browser loads and paints it natively, before and while its block is
- * dehydrated. It has no `state`: read the root's. Requires a nearest Avatar root, which supports
- * one mounted Image; a second fails when it registers.
+ * The image of an `ogAvatar`, on a native `<img>`. It must be inside one; without one, or as its
+ * second mounted Image, it throws. Bind the address to `src`: null, undefined and `""` mean there
+ * is no image. You write `alt`, `srcset`, `loading` and the other native attributes. It can't be
+ * combined with `ngSrc`.
  *
- * Status: once it has rendered in the browser, it reads its own element after every render that
- * changed its source, and on its native `load` and `error`: the current source is `"loaded"` once
- * the element is `complete` with a nonzero `naturalWidth`, else `"error"`, and only while the
- * element's `src` attribute is the current source. An SVG without an intrinsic width may report a
- * `naturalWidth` of 0 in some engines, which reads as `"error"`.
+ * The server renders its `src`, so the browser can show it before hydration. While it loads it
+ * stays visible, over the Fallback if you stack them. It is hidden while there is no image or it
+ * failed, and the Fallback is hidden once it has loaded.
  *
- * Host semantics: `src`, absent without a source; `hidden` while `"idle"` or `"error"`, never
- * while `"loading"`; `aria-hidden="true"` unless `"loaded"`, so exactly one of the image and the
- * Fallback is exposed. `alt`, `srcset`, `sizes`, `loading`, `decoding`, `crossorigin`,
- * `referrerpolicy` and dimensions are the consumer's native attributes; don't bind `aria-hidden`
- * or `hidden` yourself. It has no template or host event listener, so the server's node carries no
- * `jsaction`, and an image's `load` or `error` never hydrates an incremental block early.
+ * A new `src` keeps the previous picture until the new one is ready. If one person's photo must
+ * never stand in for another's, let null render in between or create a new element. Setting the
+ * same `src` again doesn't retry a failed image; letting null render in between does. Changing only
+ * `srcset` or `sizes` doesn't set the status back to loading, but the browser's next load or error
+ * updates it.
  *
- * Source changes: a new source keeps the previous image's pixels until it decodes, with the
- * status `"loading"` and the Fallback unhidden underneath; going through null clears them. Only
- * `src` is tracked: a `srcset` or `sizes` change on its own isn't. Setting the source it already
- * has doesn't retry a failed image; a rendered null in between does. It can't be combined with
- * `ngSrc` on the same element.
+ * It sets `src`, `hidden` and `aria-hidden`, so don't write the last two yourself. The image is
+ * hidden from screen readers until it has loaded, and the Fallback from then on.
+ *
+ * It has no `state`: read the root's. An SVG without its own width can be reported as failed in
+ * some browsers.
  *
  * @example
  * ```html

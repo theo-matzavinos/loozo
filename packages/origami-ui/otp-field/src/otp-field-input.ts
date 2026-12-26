@@ -97,60 +97,29 @@ function modified(event: MouseEvent): boolean {
 }
 
 /**
- * The input of an OTP field: one native `<input>` holding the whole code, which the consumer lays
- * transparently over the cells it draws from the root's `state.cells()`. It has no inputs and no
- * `state`: read the root's. Requires a nearest OTP field root, which supports one mounted Input; a
- * second fails when it registers.
+ * The input of an `ogOtpField`, on a native `<input>` that holds the whole code. It must be inside
+ * one; without one, or as its second mounted Input, it throws. Stretch it over the cells and make
+ * its text, caret and selection transparent. The cells must have equal widths and gaps and run from
+ * left to right, since a click is mapped to the cell under it: on a right-to-left page set
+ * `dir="ltr"` on the root.
  *
- * Editing: every edit's text is read with NFKC and without whitespace and dash-like separators,
- * and is kept when that leaves ASCII digits only, at most the root's `length`. Typing is settled
- * in its `beforeinput`, before the browser applies it, so the browser's undo history is kept: a
- * keystroke whose text wouldn't be kept, a letter or a seventh digit, is cancelled, with no
- * `input` and the text and selection untouched; one typed in another form, a full-width digit, a
- * space or a dash, inserts its digits instead, or nothing, with the browser's own insertion; any
- * other applies natively. Deleting, dropping, autofill and a composition apply natively and are
- * checked on `input`: an accepted text is written back in its read form, the caret after the same
- * digits, and committed when it differs from the value; anything else is undone, its text and
- * selection, direction included, restored, before the next frame, after the browser's own `input`
- * reached listeners, and that undo clears the browser's undo history. A composition from an input
- * method is checked once, when it ends; Firefox's `input` after its end isn't another edit. A
- * collapsed caret inside a full code inserts nothing: select the digit to replace it. Keys are
- * native: arrows, Backspace, Delete, Home, End, Ctrl+A and Enter, which submits the form.
+ * A keystroke that can't be part of the code does nothing. Autofill, a drop or a composition that
+ * leaves anything else is undone. To see the rejected text, listen to `input` in the capture phase.
+ * Pasting a whole code replaces the field, and a shorter one goes in at the selection if it fits.
+ * In a full code, select a digit to replace it. A plain click on a filled cell selects its digit,
+ * and a double-click selects the whole code. The other keys, Enter included, are the browser's.
  *
- * Paste: the clipboard's text is read the same way and inserted with the browser's own insertion,
- * so its undo works; a whole code (`length` digits, `987 654` or `９８７６５４` included) replaces
- * the field's whole text, a shorter one goes at the selection if the result fits, and anything
- * else, a longer or non-digit text or one that wouldn't fit, does nothing. Nothing while readonly.
+ * It is the control of the `ogField` around it: a `<label ogFieldLabel>` names it, and the Field
+ * sets `aria-describedby`, `aria-invalid` and `aria-required`. Don't add `ogFieldControl`. Outside
+ * a Field, name it with `aria-label` or `aria-labelledby`.
  *
- * Pointer: the Input stretched over the cells maps a click to equal slots, one per cell: a
- * primary, unmodified single click that moved at most 4 CSS px from its press selects that
- * filled cell's digit, so the next digit typed replaces it, or puts the caret at the end of the
- * code on an empty cell. A primary single press first collapses an existing selection, so the
- * browser's own click handling can't undo the mapping. A double-click selects the whole code.
- * Modified and other-button clicks, drags and a Label's click are native.
+ * It sets `type`, which is `"password"` while the root has `mask`, `id`, yours if it is static or
+ * else a generated one, `value`, native `disabled` and `readonly`, `inputmode="numeric"`,
+ * `autocorrect="off"`, `autocapitalize="off"` and `spellcheck="false"`. `autocomplete` is
+ * `"one-time-code"` unless you set it: use `new-password` or `current-password` for a PIN. It has
+ * no `maxlength`.
  *
- * Host semantics: static `inputmode="numeric"`, `autocomplete="one-time-code"` (a value written
- * in the template, static or bound, wins: `new-password` or `current-password` for a PIN),
- * `autocorrect="off"`, `autocapitalize="off"` and `spellcheck="false"`; `type` `"password"` while
- * the root is masked, else `"text"`, overwriting a template `type`; its static `id`, else a
- * generated one kept through hydration; native `disabled` and `readonly` from the root; the
- * `value` attribute, the value, so the server renders it. Its role is the implicit textbox; it
- * has no `maxlength` or `pattern`.
- *
- * Field: inside an `ogField` it is the Field's control, governed by the `[formField]` on the
- * root; don't add `ogFieldControl`. The Field's Labels name it with `for`, and its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors, merged with the IDs
- * of a co-applied `ogTooltipTrigger` in the order they initialize. It carries
- * `aria-invalid="true"` while the Field shows its errors and `aria-required="true"` while the
- * bound field is required, absent otherwise. Outside a Field, name it with `aria-label` or
- * `aria-labelledby`.
- *
- * Hydration: a server-rendered Input keeps the server's value, and digits typed into it before
- * its block hydrates are taken as one edit once it has rendered, or replaced with the value if no
- * edit could leave them. That one check is all the edit gets: Angular's replay of its
- * `beforeinput`, `input`, composition, `paste`, `mousedown`, `click` and `dblclick` events
- * doesn't act again. A composition still open at the first render keeps its text until its end,
- * which checks it, also when Angular replays its start only later.
+ * It has no `state`: read the root's.
  *
  * @example
  * ```html

@@ -15,28 +15,26 @@ import { OrigamiCheckboxGroupOptions } from "./checkbox-group-options";
 import { OrigamiCheckboxGroupState } from "./checkbox-group-state";
 
 /**
- * A group of checkboxes that binds one array of values: each `ogCheckboxGroupItem` is checked
- * while the array holds its value, and an optional `ogCheckboxGroupParent` checks or clears every
- * member it can change. A member's activation adds its value at the end or removes it, in a new
- * array that keeps every other value, including values no member has; the group never writes
- * without user action, and removing a member never prunes. Static `role="group"` (a consumer's
- * static `role` overrides it). Every member and the Parent is its own tab stop; there are no
- * arrow keys.
+ * Checkboxes that share one array of values. Put an `ogCheckboxGroupItem` button inside it for each
+ * choice, checked while the array holds its value, and optionally an `ogCheckboxGroupParent` that
+ * checks or clears all the items it can change. Give each checkbox its own name, such as a
+ * `<label>` around it.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` input and listens to `touch`, which it emits when focus leaves the group, not while
- * focus moves between its checkboxes; `focusBoundControl()` calls `focus()`. User activation is
- * dropped while disabled and while the `[formField]` on the root is readonly. Use `minLength(1)`
- * for "pick at least one": `required()` accepts an empty array. It joins its nearest `ogField`
- * on its own, without `ogFieldControl`: inside a Field its `aria-labelledby` names the Field's
- * Labels, replacing a static value, and is absent while there is none, and its
- * `aria-describedby` names the Field's Descriptions, then its mounted Errors. The root binds no
- * `aria-invalid`, `aria-required`, `aria-readonly` or `data-disabled`; inside a Field every
- * member and the Parent carry `aria-invalid` and `aria-readonly`, and each carries its own
- * `data-disabled`. It registers once Angular has set its inputs. Outside a Field, and as a second
- * control the Field ignores, it keeps a static `aria-labelledby`, and a static
- * `aria-describedby` while no other describer on the element, such as a co-applied
- * `ogTooltipTrigger`, names an ID.
+ * Checking an item adds its value at the end of a new array, and unchecking removes it. Values that
+ * no item has are kept, and removing an item doesn't remove its value. Each enabled checkbox is its
+ * own tab stop, and there are no arrow keys.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the group. For "pick at least one" use `minLength()` with 1, since `required()`
+ * accepts an empty array. While the field is readonly the user can't change the value.
+ *
+ * Inside an `ogField` the group is the Field's control: the Field's Labels name it and its
+ * Descriptions and Errors describe it, while `aria-invalid` and `aria-readonly` go on each
+ * checkbox. Outside one, name the group with `aria-label` or `aria-labelledby`.
+ *
+ * It sets `role="group"` and no `data-disabled`, which is on each checkbox. It has no native form
+ * submission.
+ *
  * @example
  * ```html
  * <div ogField>

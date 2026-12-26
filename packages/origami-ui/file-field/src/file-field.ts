@@ -6,40 +6,24 @@ import { OrigamiFileFieldOptions } from "./file-field-options";
 import { OrigamiFileFieldState } from "./file-field-state";
 
 /**
- * File field root: one `File` or null, chosen in the native picker of its `ogFileFieldInput`, a
- * native `<input type="file">` the consumer hides visually and names with a `<label>`, or dropped
- * on an optional `ogFileFieldDropZone`. It is usually a wrapper element around those parts; the
- * zone may be the root's own element or the `<label>` around the Input, so a click anywhere on it
- * opens the picker. An optional `ogFileFieldClear` button inside the root, outside the label,
- * empties it and moves focus to the Input. Origami owns the selection, the drag-over state and the
- * ARIA; the consumer owns the markup, the visible file name, previews, uploading and error text.
+ * Takes one file, from the browser's file picker or dropped. The value is a `File` or null. It
+ * needs one `ogFileFieldInput`, which you hide visually and name with a `<label>`, and can have an
+ * `ogFileFieldDropZone` and an `ogFileFieldClear` button. You supply the markup, the visible file
+ * name, previews, uploading and error messages.
  *
- * Selection: a pick and a drop write the first file, a multi-file drop included; a selection whose
- * `File` is the value already writes nothing. Re-picking the same file without clearing writes
- * nothing in Chromium and WebKit and a new `File` in Firefox. Writing `value` (null included) is
- * mirrored into the Input's native `files` after the next render, so writing null lets the user
- * choose the same file again; a cancelled picker keeps the previous choice. `accept` is the
- * consumer's native picker hint, never enforced on drops or picks: validate size, type and name
- * with Signal Forms rules. One file only: don't add `multiple`.
+ * A pick or a drop writes the first file; there is no `multiple`. Writing null also empties the
+ * native input, so the user can choose the same file again. `accept` is only a hint to the picker:
+ * check the size and type in the form schema, and again on your server.
  *
- * Drops outside every zone, and drops before the zone hydrates, get the browser's default, which
- * may open the file in a new tab or replace the page; install a page-wide guard in the app shell
- * if that matters (see the README).
+ * It is an Angular Signal Forms control for a `File | null` field: put `[formField]` on the root,
+ * which emits `touch` when focus leaves the Input and after each pick or drop. A form `reset()`
+ * without a value keeps the file, so pass one: `reset({ file: null })`. A form's readonly rule has
+ * no effect: use `disabled()`. Inside an `ogField` the Input is the Field's control.
  *
- * Server rendering and hydration: the server renders the Input and its ARIA, never a file. A pick
- * made in the server-rendered Input before its block hydrates is adopted once at the Input's first
- * render, as a completed choice that touches; Angular's replayed `change` doesn't write it again.
+ * A file dropped outside every hydrated zone gets the browser's default, which can replace the
+ * page: the README has a guard for that. A file picked before hydration is kept.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model on a
- * `File | null` field, writes its `disabled` input from the field's `disabled()` rules and listens
- * to `touch`, which the root emits when focus leaves the Input and after each pick, drop and
- * adopted pre-hydration pick, never before its first browser render. `focusBoundControl()` calls
- * `focus()`. A bare `reset()` resets touched and dirty only and keeps the file: pass the value,
- * `reset({ file: null })`. A consumer directive that composes it through `hostDirectives` and is
- * itself the `FormValueControl`, with its own `value` model supplying these Options, is the
- * control `[formField]` binds; `[formField]` on a root with replacement Options and no such model
- * is unsupported. Its Input is the control of its nearest `ogField`. There is no `readonly`, `name`
- * or native form submission.
+ * It writes no attributes. It has no `name` and no native form submission.
  *
  * @example
  * ```html

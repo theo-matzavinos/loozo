@@ -13,28 +13,19 @@ function replayed(event: Event): boolean {
 }
 
 /**
- * A button that empties its file field: activating it writes null through the root's value, so
- * `[formField]` and `valueChange` receive null and the Input's native `files` is emptied after the
- * next render, letting the user choose the same file again; then it moves focus to the mounted
- * Input, synchronously, before that render removes the Clear, as it usually does. Composes
- * `ogButton`, so it is a native `type="button"`. It has no inputs: natively disabled while the
- * field is, with `aria-disabled="true"` and `data-disabled`, and a disabled field's Clear writes
- * and focuses nothing. Activated while the field is already empty, it writes nothing and only
- * moves focus. Requires a nearest file field root; any number may be mounted.
+ * A button that empties an `ogFileField` and moves focus to its Input. It must be a `<button>`
+ * inside the root and outside any `<label>`; without a root it throws. It composes `ogButton`, so
+ * don't add `ogButton` or another button primitive to it.
  *
- * Touch: activating it emits no `touch`; a pick, a drop or leaving the Input touch the field as
- * usual, so after a pick an emptied required field shows its error at once, and moving focus from
- * the Input to the Clear touches through the Input's blur.
+ * Render it only while a file is chosen, and give it a name, such as `aria-label="Remove the
+ * invoice"`. The user can then choose the same file again. If something else empties the field
+ * while the Clear has focus and you remove it, move focus with the root's `focus()`.
  *
- * Placement: inside the root and outside any `<label>`: a label holds only its own control, and a
- * Clear inside the Input's label could take its name. The consumer supplies its accessible name,
- * such as `aria-label="Remove the invoice"`, and its content, and usually renders it only while a
- * file is chosen. If the value becomes null another way while it has focus, removing it loses
- * focus: move focus with the root's `focus()`. Don't apply `ogButton` or another button primitive
- * to the same button.
+ * Activating it empties the field without marking it touched. After a pick or a drop the field is
+ * already touched, so a required error shows at once. Before hydration a click does nothing.
  *
- * Hydration: a click Angular replays, made before the Clear hydrated, does nothing: the field
- * ends as the Input's adoption leaves it, and focus stays where the user moved it.
+ * It sets `type="button"` and, while the field is disabled, native `disabled`,
+ * `aria-disabled="true"` and `data-disabled`.
  *
  * @example
  * ```html
