@@ -96,13 +96,14 @@ export class OrigamiPopoverTrigger implements OrigamiPopoverTriggerOptions {
   /** The Trigger's DOM ID, default generated and the same after hydration. */
   readonly id = input(injectUniqueId("popover-trigger"));
   /**
-   * Stops the Trigger from opening or closing the Popover, default false; a bare `disabled` attribute
-   * turns it on. Escape, an outside press and your own writes to `open` still work.
+   * Stops the Trigger from opening or closing the Popover, default false; a boolean attribute, so a
+   * bare `disabled` turns it on. Escape, an outside press and your own writes to `open` still work.
    */
   readonly disabled = input(false, { transform: booleanAttribute });
   /**
-   * Keeps the Trigger focusable while it or the Popover is disabled, default false; a bare attribute
-   * turns it on. It still doesn't open the Popover, but your own `(click)` listeners on it run.
+   * Keeps the Trigger focusable while it or the Popover is disabled, default false; a boolean
+   * attribute, so a bare `focusableWhenDisabled` turns it on. It still doesn't open the Popover,
+   * but your own `(click)` listeners on it run.
    */
   readonly focusableWhenDisabled = input(false, { transform: booleanAttribute });
 

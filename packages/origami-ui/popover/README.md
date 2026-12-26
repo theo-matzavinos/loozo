@@ -13,6 +13,8 @@ Popover is a non-modal floating surface anchored to an element: Content stays wh
 
 The Trigger renders no `aria-haspopup`: add the token that matches Content's role yourself (see [Dismissal and focus](#dismissal-and-focus)).
 
+The flags are boolean attributes: a bare `disabled` is true and `dismissible="false"` is false.
+
 Trigger, Anchor and Content are all required for the Popover to show. When one is missing, or a parent Popover closes, the Content is hidden but `open` keeps its value, so mounting the part again shows it. One of each part is supported per Popover: a second one mounted at the same time throws, and so does a part with no Popover on its element or around it. Content can be rendered by its own component, such as a menu: the Trigger names Content's ID once Angular has set Content's inputs, so the server HTML already has a bound ID.
 
 ## Replacing Options
@@ -109,13 +111,13 @@ The Popover is non-modal: there's no focus trap, no scroll lock, no automatic fo
 
 ## Canceling the show
 
-Origami opens Content with the browser's own `showPopover()`, so a `beforetoggle` listener can cancel it with `preventDefault()`. Content then stays hidden and the Trigger's `aria-expanded` stays false, but `open` keeps its value: Origami never writes `open` from a native event. Content's children stay rendered, without `data-entering`; an initially open Popover from the server keeps its `data-present`. The same attempt isn't retried. Origami tries again after `open`, a registered part, the Content Options' values or the parent Popover's presentation changes.
+Origami opens Content with the browser's own `showPopover()`, so a `beforetoggle` listener can cancel it with `preventDefault()`. Content then stays hidden and the Trigger's `aria-expanded` stays false, but `open` keeps its value: Origami never writes `open` from a native event. Content's children stay rendered, without `data-entering`; an initially open Popover from the server keeps its `data-present`. The same attempt isn't retried. While the Popover is still requested open and has all its parts, a new attempt follows when it is closed and reopened, a part is replaced, a value in the Content Options changes or the parent Popover is shown again.
 
 Closing before Content has been revealed skips the exit animation, since nothing was visible. Reopening during the exit animation keeps Content in the top layer, in its place among the other open layers, and doesn't run `autofocus` again.
 
 ## Positioning failure
 
-If positioning fails, for example because the Anchor uses an unsupported writing mode, Origami hides the Content immediately, without an exit animation, and reports the error once through Angular's `ErrorHandler`. That applies whether it fails while opening, on a later update, or during a visible exit. Nothing is revealed, no failed coordinates are applied, and the Trigger's `aria-expanded` is false. `open` keeps its value and Presence keeps its phase. The same attempt isn't retried; changing `open`, a part, the Content Options or the parent Popover's presentation tries again. A failure from a calculation that a newer one has already replaced is still reported once, but doesn't hide the newer presentation. Positioning needs `ResizeObserver` and `IntersectionObserver`.
+If positioning fails, for example because the Anchor uses an unsupported writing mode, Origami hides the Content immediately, without an exit animation, and reports the error once through Angular's `ErrorHandler`. That applies whether it fails while opening, on a later update, or during a visible exit. Nothing is revealed, no failed coordinates are applied, and the Trigger's `aria-expanded` is false. `open` keeps its value and Presence keeps its phase. The same attempt isn't retried; a new one follows as [after a canceled show](#canceling-the-show). A failure from a calculation that a newer one has already replaced is still reported once, but doesn't hide the newer presentation. Positioning needs `ResizeObserver` and `IntersectionObserver`.
 
 ## Server rendering and hydration
 
