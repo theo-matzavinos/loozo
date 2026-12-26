@@ -225,8 +225,8 @@ export class OrigamiHoverCardState {
  * A card that hover or focus opened stays open while the pointer is over the link or the card or
  * crossing between them, during a press that started in the card, and while the link has keyboard
  * focus or focus is in the card. It closes `closeDelay` after the last of these ends. A card your
- * code opened stays open until your code, Escape or a press outside closes it. Escape returns focus
- * to the link only when it was inside the card.
+ * code opened stays open until your code, a press outside, or Escape closes it. Escape closes the
+ * topmost layer first, and returns focus to the link only when it was inside the card.
  *
  * It writes no attributes, and neither does the Trigger: give Content its role and name. Screen
  * readers aren't told about the card and touch doesn't open it, so keep its information and actions

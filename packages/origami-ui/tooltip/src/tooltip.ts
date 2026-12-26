@@ -249,8 +249,8 @@ export class OrigamiTooltipState {
  *
  * A Tooltip that hover or focus opened closes when neither holds it any longer; the pointer can
  * cross to Content and rest there. One that your code opened ignores the pointer and focus leaving.
- * A press or click on the Trigger, Escape and a press outside close either. There is no auto-hide
- * timeout.
+ * A press or click on the Trigger, a press outside, and Escape while it is the topmost layer close
+ * either. There is no auto-hide timeout.
  *
  * All Tooltips in an application share one delay group: while one that hover or focus opened is
  * open, and for 300 ms after, hovering another Trigger skips `openDelay`, unless the pointer is
