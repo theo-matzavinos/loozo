@@ -3,28 +3,21 @@ import { ScrollAreaContext } from "./scroll-area-context";
 import type { ScrollAreaPart } from "./scroll-area-context";
 
 /**
- * The ScrollArea's native scroller: wheel, touch, keyboard, selection, focus scrolling and
- * `scrollTo` are the browser's own. Origami hides its native scrollbars and owns its overflow: it
- * binds `overflow-x: auto` while a horizontal Scrollbar is registered and `hidden` otherwise, and
- * `overflow-y` likewise for a vertical one, so a panel without a horizontal Scrollbar doesn't
- * scroll sideways. Registrations exist at render, so server HTML already has the final overflow.
- * Override an axis with a template `[style.overflow-x]` binding, which outranks a host binding.
+ * The scrolling element of an `ogScrollArea`. It must be inside one; without one, or as its second
+ * mounted Viewport, it throws. Wheel, touch, keyboard, focus and `scrollTo` scroll it as they do
+ * any element.
  *
- * Host semantics: static `tabindex="0"`, so the scroller takes keyboard focus in every engine
- * (WebKit doesn't focus a scroller on its own), which a static `tabindex` of yours replaces; a bound
- * `scrollbar-width: none`, so the native bars never paint, also before hydration. Origami gives it
- * no static style, so hydration leaves the server's `style` until the bindings write the same
- * values: it keeps its position and its axes, and a key that triggers `hydrate on interaction`
- * scrolls it as it would a plain scroller. A static `style` of yours brings back a rewrite: Angular
- * replaces it with your declarations alone until the bindings run, so if the area can scroll before
- * hydration, style it with a class or a `[style]` binding. No role and no name: give a meaningful
- * region `role="region"` and an accessible name.
+ * Give it a size, such as `block-size: 100%` in a sized root or a `max-block-size`, or it grows
+ * instead of scrolling. The user can scroll it along the axes that have an `ogScrollAreaScrollbar`;
+ * the others are `overflow: hidden`. To override an axis, bind `[style.overflow-x]` or
+ * `[style.overflow-y]` in your template.
  *
- * Give it a bounded size (`block-size: 100%` of a sized root, or a `max-block-size`), or it grows
- * instead of scrolling. Requires a nearest ScrollArea root, which supports one mounted Viewport; a
- * second fails when it registers. Readers use it only once it has rendered in the browser; until
- * then, and while it is still dehydrated, the root reports no overflow and its Scrollbars take no
- * input. It adds its `scroll` listener with `addEventListener`, so Origami adds no `jsaction`.
+ * It sets `tabindex="0"`, which your static `tabindex` replaces, so that the keyboard can reach it,
+ * and the styles `overflow-x`, `overflow-y` and `scrollbar-width: none`. It has no role or name:
+ * give a meaningful region `role="region"` and an `aria-label`, and show its focus.
+ *
+ * If it can scroll before hydration, style it with a class or a `[style]` binding, not a static
+ * `style` attribute: hydration briefly drops Origami's own styles from an element that has one.
  */
 @Directive({
   selector: "[ogScrollAreaViewport]",

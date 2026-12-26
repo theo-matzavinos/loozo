@@ -106,27 +106,25 @@ export abstract class OrigamiToggleGroupMultipleOptions {
 }
 
 /**
- * Multiple-pressed Toggle Group root: each item adds or removes its value. User activation
- * writes a new array that keeps every other value, including values no item has, in order, and
- * never mutates the caller's array; removing an item never prunes. Its items share one tab
- * stop, held by the focused item, else the first pressed in DOM order, else the first, and arrow
- * keys follow rendered DOM order; the model is never written without user action. Static
- * `role="group"` (a consumer's static `role` overrides it), `data-orientation` and
- * `data-disabled` reflect effective Options; there is no `aria-orientation`. Consumers own the
- * accessible name, item labels and styling. Inside an `ogToolbar` it keeps its own tab stop; to
- * share the Toolbar's, use `OrigamiToolbarToggleGroupMultiple` from `@loozo/origami-ui/toolbar`.
+ * A set of buttons of which any number can be pressed, such as bold, italic and underline. Put an
+ * `ogToggleGroupItem` inside it for each choice.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` input and listens to `touch`, which it emits when focus leaves the group, not while
- * focus moves between its items; `focusBoundControl()` calls `focus()`, which focuses the item
- * holding the tab stop. User activation is dropped while disabled and while the `[formField]` on
- * the root is readonly; focus still moves. It joins its nearest `ogField` on its own, without
- * `ogFieldControl`: inside a Field its `aria-labelledby` names the Field's Labels, replacing a
- * static value, and is absent while there is none, and its `aria-describedby` names the Field's
- * Descriptions, then its mounted Errors. It binds no `aria-invalid`, `aria-required` or
- * `aria-readonly`, which ARIA doesn't support on `group`; the Field's data attributes and State
- * carry them. It registers once Angular has set its inputs. Outside a Field, and as a second
- * control the Field ignores, it keeps a static `aria-labelledby` and `aria-describedby`.
+ * Pressing an item writes a new array with its value added at the end or removed. Values that no
+ * item has are kept, and removing an item doesn't remove its value. The items share one tab stop,
+ * and arrow keys, Home and End move focus without pressing.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the group. While the field is readonly the user can't change the value, but focus
+ * still moves.
+ *
+ * Inside an `ogField` the group is the Field's control: the Field's Labels name it, and its
+ * Descriptions and Errors describe it. Don't add `ogFieldControl`. Outside one, name it with
+ * `aria-label` or `aria-labelledby`. It has no `aria-invalid`, `aria-required` or `aria-readonly`,
+ * which a `group` can't carry: show those from the Field.
+ *
+ * It sets `role="group"`, which your static `role` replaces, `data-orientation` and
+ * `data-disabled`. Inside an `ogToolbar` it keeps its own tab stop: to share the Toolbar's use
+ * `ogToolbarToggleGroupMultiple`.
  *
  * @example
  * ```html

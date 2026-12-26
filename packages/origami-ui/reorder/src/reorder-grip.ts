@@ -14,23 +14,27 @@ const steps: Readonly<Record<string, ReorderStep>> = {
 };
 
 /**
- * Its item's handle: drag it with a mouse, pen or finger, or pick the item up, move it and drop
- * it with the keyboard or a screen reader.
- * It composes `ogButton`, so it's a native `type="button"`, natively disabled while the item can't
- * move: while the item or the list is disabled, while the list's `[formField]` is readonly, or
- * while the item's value isn't in the list's value. Enter, Space or a screen reader's activation
- * picks the item up, and again drops it; while picked up, the arrow keys move its slot one step,
- * Home and End to either end, Escape cancels without closing a surrounding Dialog, and Tab or a
- * blur cancels. A primary press captures the pointer and becomes a drag after 4 px of travel:
- * the item follows the pointer through `--og-reorder-offset`, and a release inside the list drops
- * it where the pointer is, one outside cancels. Within 40 px of the visible top or bottom edge
- * of the list's scroller (the list itself if it scrolls, else its nearest scrolling ancestor, else
- * the page), the drag scrolls it, faster nearer the edge, until the list's first or last item is
- * in view. The click the engine sends after a drag doesn't reach the Grip's listeners; a click
- * without a drag doesn't pick up. Give the Grip `touch-action: none`, so a touch drag isn't a
- * scroll. A held Enter or Space repeats nothing. While the list has an `ogReorderInstructions`,
- * its `aria-describedby` names it. The consumer supplies its accessible name, such as
- * `aria-label="Reorder Billing"`. One per item; requires a nearest Reorder item.
+ * The handle that moves its `ogReorderItem`, by dragging or with the keyboard. It must be a
+ * `<button>` inside the item, one per item; without an item it throws. Give it a name that says
+ * what it moves, such as `aria-label="Reorder Billing"`, and `touch-action: none`, so that a touch
+ * drag doesn't scroll the page.
+ *
+ * A drag starts once the pointer has travelled 4 pixels. The item follows it through
+ * `--og-reorder-offset`, which your CSS applies. Releasing inside the visible part of the list
+ * drops the item there, and anywhere else puts it back. Near the top or bottom edge of what scrolls
+ * the list, the drag scrolls it.
+ *
+ * Enter, Space or a screen reader's activation picks the item up, and again drops it. While it is
+ * picked up, ArrowUp, ArrowDown, Home and End move it, Escape puts it back without closing a Dialog
+ * around it, and so does moving focus away. A mouse click without a drag doesn't pick it up.
+ *
+ * It is natively disabled while the item can't move: the list or the item is disabled, the list's
+ * bound field is readonly, or the list's value doesn't hold the item's.
+ *
+ * It sets `type="button"`, the disabled attributes and an `aria-describedby` that names the list's
+ * `ogReorderInstructions`, if it has one. It composes `ogButton`, so don't add another button
+ * primitive to it.
+ *
  * @example
  * ```html
  * <button ogReorderGrip aria-label="Reorder Billing">⠿</button>

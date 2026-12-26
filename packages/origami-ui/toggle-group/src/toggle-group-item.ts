@@ -95,28 +95,30 @@ class ToggleGroupItemContext {
 }
 
 /**
- * A pressed button in the nearest Toggle Group root, composed from Toggle: Toggle supplies
- * always-present `aria-pressed`, `data-pressed` and `OrigamiToggleState` for descendants, and its
- * composed `ogButton` `type="button"`, native `disabled`, `aria-disabled` and `data-disabled`, all
- * driven by the group. Do not also apply `ogToggle` or another button primitive. Click, Enter or Space requests a press
- * once under the root's policy; a rejected request writes nothing and leaves `aria-pressed`
- * unchanged. The item is not a form control: it never joins an `ogField` and keeps a static
- * `aria-describedby`. Toggle binds the item's effective `id`. After Toggle's request, a click
- * focuses an enabled or focusable item, so it becomes the roving position in every
- * engine; that focus never presses. Arrow keys along
- * the effective orientation (horizontal arrows follow reading direction), Home and End move focus
- * among enabled items in DOM order, wrapping at the ends, and never press. One item is the tab
- * stop (`tabindex="0"`): the focused one, else the first enabled pressed one, else the first
- * enabled one. In a
- * Toolbar Toggle Group the item belongs to the Toolbar's roving focus instead: it shares the
- * Toolbar's tab stop and arrow order along the Toolbar's orientation, and is never preferred.
- * Root or own disabled state blocks only user activation and removes the item from navigation,
- * unless `focusableWhenDisabled` keeps it in the arrow sequence and lets it keep focus; it is the
- * tab stop then only when it is focused or no item is enabled. If a focused item is removed or
- * natively disabled while focus has not moved elsewhere, focus moves to the new tab stop without
- * pressing. Requires a nearest Toggle Group root; values should be distinct within it.
- * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * One button of a toggle group, pressed while the group's value holds its `value`. It must be a
+ * `<button>` inside `ogToggleGroupSingle`, `ogToggleGroupMultiple` or one of the Toolbar's toggle
+ * groups; without one it throws. Give each item of a group a different value, and a name that stays
+ * the same in both states.
+ *
+ * A click, Enter or Space presses it, or releases it where the group allows that, and a click also
+ * focuses it. Arrow keys along the group's orientation, Home and End move focus between the enabled
+ * items, wrapping at the ends, and never press. In right-to-left text the left and right arrows
+ * swap. The tab stop, if any item can take focus, is the focused one, else the first enabled
+ * pressed one, else the first enabled one, else the first disabled one with
+ * `focusableWhenDisabled`. In a Toolbar's group the items share the Toolbar's tab stop and arrow
+ * keys instead.
+ *
+ * It is disabled while the group or the item is. The arrow keys then skip it, unless
+ * `focusableWhenDisabled` keeps it in their path; it still can't be pressed. If the focused item is
+ * removed or natively disabled, focus moves to the new tab stop, if there is one and you haven't
+ * moved focus elsewhere.
+ *
+ * It sets `type="button"`, `id`, `tabindex`, `aria-pressed`, `data-pressed` while pressed and,
+ * while disabled, `aria-disabled="true"`, `data-disabled` and native `disabled`, which
+ * `focusableWhenDisabled` leaves out.
+ *
+ * It composes `ogToggle`, so don't add that or another button primitive to it. It isn't a form
+ * control and doesn't join an `ogField`.
  */
 @Directive({
   selector: "button[ogToggleGroupItem]",
