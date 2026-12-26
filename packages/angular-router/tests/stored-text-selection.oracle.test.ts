@@ -33,7 +33,9 @@
  * How the oracle knows: the model reads the plan only. A scripted codec's raw values are tokens
  * naming what its parse returns, a shared object, a fresh one, NaN, both zeros, false, null, the
  * empty string or undefined, or that it throws; its fallback is a token too, the shared object, a
- * distinct object or a primitive, so `Object.is` follows from the tokens. `numberParam` answers from
+ * distinct object or a primitive, so `Object.is` follows from the tokens. Every object has the same
+ * fields, so only identity tells a value from its fallback, and a structural comparison would
+ * forget a fresh object beside the distinct one. `numberParam` answers from
  * a table of examples written from SPEC §4, aliases and signed zero included, and `stringParam`
  * keeps text. The driver calls `storedText` once and records the outcome and the scripted parse
  * and stringify calls; the check compares the selection, the parses and that an omission

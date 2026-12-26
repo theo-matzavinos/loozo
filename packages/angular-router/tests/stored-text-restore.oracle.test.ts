@@ -37,18 +37,26 @@
  * How the oracle knows: stored text is built from fragments whose decoded values are written here,
  * lowercase and uppercase escapes, raw and escaped Unicode, plus signs, escaped delimiters and raw
  * lone surrogates, beside damaged fragments; the model decodes by those values and scans code units
- * for unpaired surrogates, never calling `decodeURIComponent` or `isWellFormed`. A scripted codec
+ * for unpaired surrogates, never calling `decodeURIComponent` or `isWellFormed`. That works because
+ * every fragment decodes the same beside any neighbour, except a cut-off escape (`%`, `%E2%8C`),
+ * which the next fragment could complete: `%` then `50` is `%50`, the letter P. So a cut-off escape
+ * is drawn only last in its part, where it stays damaged, and the complete `%50` is a fragment of
+ * its own; malformed escapes that nothing completes (`%zz`, an overlong form, an escaped
+ * surrogate) are drawn anywhere, between readable fragments too. A scripted codec
  * refuses decoded text that starts with `!`, returns undefined for `~` and a thenable for `?`;
  * `numberParam` answers from a table written from SPEC §4. The driver records the outcome, the
  * scripted parses as decoded texts, any stringify and stray thenables; the check compares them all.
  *
  * Limits: what the restore does with an invalid key (forget it, restore its siblings) is checked
- * through Angular by the lifecycle suite. Up to three parts of up to eight fragments; a number part
- * is one listed example; error messages aren't compared.
+ * through Angular by the lifecycle suite. Up to three parts of up to eight fragments; a cut-off
+ * escape only last in its part, so text in which a later fragment completes one isn't drawn (it
+ * reads as the complete escape, which `%50` stands for); a number part is one listed example; error
+ * messages aren't compared.
  */
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
 import { at, judged } from "./native-oracle.js";
 import {
+  cutOffFragments,
   decodedPart,
   driveRead,
   expectRead,
@@ -126,6 +134,29 @@ function reached(plan: ReadHistory): string[] {
     states.add("damaged percent-encoding");
   }
 
+  if (
+    expected.reason === "damaged" &&
+    plan.parts.some((part) => part.length >= 2 && cutOffFragments.has(part.at(-1)!))
+  ) {
+    states.add("a cut-off escape last in a part");
+  }
+
+  if (
+    expected.reason === "damaged" &&
+    plan.parts.some((part) =>
+      part.some(
+        (fragment, index) =>
+          index > 0 && index < part.length - 1 && malformedAnywhere.has(fragment),
+      ),
+    )
+  ) {
+    states.add("a malformed escape between readable fragments");
+  }
+
+  if (restored.length > 0 && fragments.includes("%50")) {
+    states.add("a complete escape");
+  }
+
   if (restored.length > 0 && fragments.includes("%ce%bb")) {
     states.add("lowercase escapes");
   }
@@ -189,6 +220,9 @@ function reached(plan: ReadHistory): string[] {
   return [...states];
 }
 
+/** Damaged fragments that no neighbour can complete or repair, drawn anywhere in a part. */
+const malformedAnywhere: ReadonlySet<string> = new Set(["%zz", "%C0%80", "%ED%A0%80"]);
+
 /** Compares the outcome, then the parses, then that nothing was stringified and no stray thenable. */
 function check(_plan: ReadHistory, trace: ReadonlyArray<Observation>, expected: ExpectedRead) {
   const outcome = differs(
@@ -250,6 +284,9 @@ oracleProperty({
       "a pair split by the separator",
       "an unpaired surrogate in one list member beside valid members",
       "damaged percent-encoding",
+      "a cut-off escape last in a part",
+      "a malformed escape between readable fragments",
+      "a complete escape",
       "an escaped surrogate",
       "lowercase escapes",
       "a literal plus",
@@ -321,6 +358,34 @@ oracleProperty({
         build: (): ReadHistory => ({ codec: "scripted", shape: "plain", parts: [["%ED%A0%80"]] }),
       },
       {
+        name: "a complete escape beside text",
+        enters: ["a complete escape"],
+        build: (): ReadHistory => ({ codec: "string", shape: "plain", parts: [["%50", "ok"]] }),
+      },
+      {
+        name: "a complete escape before a cut-off one",
+        enters: ["damaged percent-encoding", "a cut-off escape last in a part"],
+        build: (): ReadHistory => ({ codec: "scripted", shape: "plain", parts: [["%50", "%"]] }),
+      },
+      {
+        name: "a cut-off three-byte escape ending a list member",
+        enters: ["damaged percent-encoding", "a cut-off escape last in a part"],
+        build: (): ReadHistory => ({
+          codec: "scripted",
+          shape: "array",
+          parts: [["news"], ["ok", "%E2%8C"]],
+        }),
+      },
+      {
+        name: "a malformed escape between readable fragments of a list member",
+        enters: ["damaged percent-encoding", "a malformed escape between readable fragments"],
+        build: (): ReadHistory => ({
+          codec: "scripted",
+          shape: "array",
+          parts: [["a", "%zz", "%50"], ["guides"]],
+        }),
+      },
+      {
         name: "lowercase escapes, a literal plus and an escaped & in a list",
         enters: ["lowercase escapes", "a literal plus", "an escaped & beside the separator"],
         build: (): ReadHistory => ({
@@ -376,7 +441,7 @@ oracleProperty({
         build: (): ReadHistory => ({ codec: "scripted", shape: "array", parts: [["ok"], ["?"]] }),
       },
     ],
-    fixed: rootReads(),
+    fixed: [...rootReads(), ...completedEscapes()],
   },
   model: (plan: ReadHistory) => expectRead(plan),
   reached: (plan: ReadHistory) => reached(plan),
@@ -412,6 +477,18 @@ oracleProperty({
       law,
       history: { constructed: "a number alias equal to its fallback" },
       corrupt: (trace) => replace(replace(trace, "outcome", { values: ["20"] }), "stringifies", 1),
+    },
+    {
+      name: "a complete escape refused as damaged",
+      law,
+      history: { constructed: "a complete escape beside text" },
+      corrupt: (trace) => replace(trace, "outcome", { invalid: true }),
+    },
+    {
+      name: "a cut-off escape restored as text",
+      law,
+      history: { constructed: "a complete escape before a cut-off one" },
+      corrupt: (trace) => replace(trace, "outcome", { values: ["P%"] }),
     },
     {
       name: "a damaged value parsed before it is refused",
@@ -463,5 +540,20 @@ function rootReads(): { name: string; history: ReadHistory }[] {
     { name: "size abc", history: size([["abc"]]) },
     { name: "size 50&60", history: size([["50"], ["60"]]) },
     { name: "tags ok&%", history: tags([["ok"], ["%"]]) },
+  ];
+}
+
+/**
+ * Stored texts in which a bare `%` was once drawn before `50`, which the model misread as damaged
+ * though they decode: the shrunk seed-5 counterexample `%50` and the longer `%50~%2526ok`, spelled
+ * with the complete `%50` fragment. Their neighbours, malformed and cut off, are constructed above.
+ */
+function completedEscapes(): { name: string; history: ReadHistory }[] {
+  return [
+    { name: "%50 alone", history: { codec: "scripted", shape: "plain", parts: [["%50"]] } },
+    {
+      name: "%50~%2526ok",
+      history: { codec: "scripted", shape: "plain", parts: [["%50", "~", "%2526", "ok"]] },
+    },
   ];
 }

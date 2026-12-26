@@ -4540,81 +4540,100 @@ try {
   });
   await blocked.close();
 
-  // The first navigation of a fresh tab opened at the address, with built-in localStorage
-  // holding an unpaired surrogate beside a valid size: the page renders the restored size and the
-  // damaged entry is gone. Reloading, and opening the bare address, keep restoring the size.
-  const cold = await rememberedBrowser.newContext({ colorScheme: "dark" });
+  // Fresh tabs whose built-in localStorage holds an unpaired surrogate beside a valid size, seeded
+  // once per tab. `first` and `bareEntry` are each a tab's first navigation and restore from storage
+  // alone: the page renders the restored size and the damaged entry is gone. `reloaded` is a real
+  // reload of the first tab: a new document (the marker set before it is gone) over the same
+  // storage, not reseeded, whose address already carries the size, so it shows the repair survives
+  // a reload rather than restoring again.
+  const coldTabs = [];
+  const coldErrors = [];
+  const openCold = async () => {
+    const context = await rememberedBrowser.newContext({ colorScheme: "dark" });
+    const tab = await context.newPage();
 
-  try {
-    const coldTab = await cold.newPage();
-    const coldErrors = [];
-
-    coldTab.on("pageerror", (error) => coldErrors.push(String(error)));
-    await coldTab.addInitScript(() => {
+    coldTabs.push(context);
+    tab.on("pageerror", (error) => coldErrors.push(String(error)));
+    await tab.addInitScript(() => {
       window.storageKind = "local";
 
-      if (sessionStorage.getItem("seeded") === null) {
-        sessionStorage.setItem("seeded", "1");
+      if (sessionStorage.getItem("seeds") === null) {
+        sessionStorage.setItem("seeds", "1");
         localStorage.setItem("search:density", String.fromCharCode(0xd800));
         localStorage.setItem("search:recover.size", "50");
       }
     });
 
-    const settle = async (address) => {
-      await coldTab.goto(`${rememberedHost.base}${address}`);
-      await coldTab
-        .waitForFunction(() => document.querySelector("#-shell-density-recover") !== null, null, {
-          timeout: 5000,
-        })
-        .catch(() => undefined);
+    return tab;
+  };
+  const settled = async (tab) => {
+    await tab
+      .waitForFunction(() => document.querySelector("#-shell-density-recover") !== null, null, {
+        timeout: 5000,
+      })
+      .catch(() => undefined);
 
-      return coldTab.evaluate(() => {
-        const stored = localStorage.getItem("search:density");
+    return tab.evaluate(() => {
+      const stored = localStorage.getItem("search:density");
 
-        return {
-          url: window.remember?.router?.url ?? null,
-          location: location.pathname + location.search + location.hash,
-          rendered: [...document.querySelectorAll("p[id]")].map((node) => node.id),
-          density:
-            stored === null
-              ? null
-              : Array.from({ length: stored.length }, (_, index) => stored.charCodeAt(index)),
-          size: localStorage.getItem("search:recover.size"),
-        };
-      });
+      return {
+        url: window.remember?.router?.url ?? null,
+        location: location.pathname + location.search + location.hash,
+        rendered: [...document.querySelectorAll("p[id]")].map((node) => node.id),
+        density:
+          stored === null
+            ? null
+            : Array.from({ length: stored.length }, (_, index) => stored.charCodeAt(index)),
+        size: localStorage.getItem("search:recover.size"),
+        seeds: sessionStorage.getItem("seeds"),
+        marker: window.coldMarker ?? null,
+      };
+    });
+  };
+
+  try {
+    const coldTab = await openCold();
+
+    await coldTab.goto(`${rememberedHost.base}/recover?untouched=1#top`);
+
+    const first = await settled(coldTab);
+
+    await coldTab.evaluate(() => {
+      window.coldMarker = "before the reload";
+    });
+    await coldTab.reload();
+
+    const reloaded = await settled(coldTab);
+    const bareTab = await openCold();
+
+    await bareTab.goto(`${rememberedHost.base}/recover`);
+
+    const bareEntry = await settled(bareTab);
+    const restored = {
+      rendered: ["-shell", "-shell-density", "-shell-density-recover"],
+      density: null,
+      size: "50",
+      seeds: "1",
+      marker: null,
     };
-
-    const first = await settle("/recover?untouched=1#top");
-    const reloaded = await settle("/recover?untouched=1&size=50#top");
-    const bareEntry = await settle("/recover");
 
     remembered.unicodeCold = { first, reloaded, bareEntry, errors: coldErrors };
     assert.deepEqual(remembered.unicodeCold, {
       first: {
         url: "/recover?untouched=1&size=50#top",
         location: "/recover?untouched=1&size=50#top",
-        rendered: ["-shell", "-shell-density", "-shell-density-recover"],
-        density: null,
-        size: "50",
+        ...restored,
       },
       reloaded: {
         url: "/recover?untouched=1&size=50#top",
         location: "/recover?untouched=1&size=50#top",
-        rendered: ["-shell", "-shell-density", "-shell-density-recover"],
-        density: null,
-        size: "50",
+        ...restored,
       },
-      bareEntry: {
-        url: "/recover?size=50",
-        location: "/recover?size=50",
-        rendered: ["-shell", "-shell-density", "-shell-density-recover"],
-        density: null,
-        size: "50",
-      },
+      bareEntry: { url: "/recover?size=50", location: "/recover?size=50", ...restored },
       errors: [],
     });
   } finally {
-    await cold.close();
+    await Promise.all(coldTabs.map((context) => context.close()));
   }
 } finally {
   await writeFile(join(evidence, "remembered.json"), JSON.stringify(remembered, null, 2));

@@ -69,7 +69,7 @@ function declared(codec: ParamCodec<any>, shape: Shape, fallback: unknown): Para
 
 /**
  * What a scripted parse returns for a raw token, or does: `A` a shared object, `fresh` a new
- * object at every call, `nan`, `zero`, `negzero` (negative zero), `false`, `null`, `empty` (the
+ * object at every call (both with the same fields as the distinct fallback `F`), `nan`, `zero`, `negzero` (negative zero), `false`, `null`, `empty` (the
  * empty string), `undef` (undefined), `throw` (throws an Error), `throwundef` (throws undefined)
  * and `thenable` (returns a thenable).
  */
@@ -94,7 +94,7 @@ export type FallbackToken = "A" | "F" | "nan" | "zero" | "negzero" | "false" | "
 export type Spelling =
   | { readonly kind: "text"; readonly fragments: readonly string[] }
   | { readonly kind: "non-string"; readonly value: "number" | "null" | "undefined" | "object" }
-  | { readonly kind: "throws" };
+  | { readonly kind: "throws"; readonly thrown: "Error" | "undefined" };
 
 /**
  * One write history. A scripted key's raw values are tokens; a `numberParam` key's are the
@@ -208,7 +208,13 @@ const spelling: fc.Arbitrary<Spelling> = fc.oneof(
       ),
     }),
   },
-  { weight: 1, arbitrary: fc.record({ kind: fc.constant("throws" as const) }) },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("throws" as const),
+      thrown: fc.constantFrom("Error" as const, "undefined" as const),
+    }),
+  },
 );
 
 /** Options that narrow the write grammar to a law's domain. */
@@ -393,7 +399,8 @@ export function presence(plan: WriteHistory): Presence {
 
 /**
  * Whether a present scalar is its fallback by `Object.is`, from the tokens alone: `A` is the very
- * object the fallback holds, a fresh object is never the distinct `F`, NaN is NaN, and negative
+ * object the fallback holds, a fresh object is never the distinct `F` though their fields match,
+ * NaN is NaN, and negative
  * zero isn't zero. A number or a string compares by its exact spelling, `-0` apart from `0`.
  */
 function isFallback(plan: WriteHistory, value: string): boolean {
@@ -556,7 +563,10 @@ export function expectWrite(plan: WriteHistory): ExpectedWrite {
     const spelled = canonical(plan, element);
 
     if (spelled.kind === "throws") {
-      return { selected: true, outcome: { threw: "Error", original: true }, parses, stringifies };
+      // The very value thrown, an Error or not, never a copy or a wrapper.
+      const threw = spelled.thrown === "Error" ? "Error" : "not an Error";
+
+      return { selected: true, outcome: { threw, original: true }, parses, stringifies };
     }
 
     if (spelled.kind === "non-string") {
@@ -607,8 +617,10 @@ export async function driveWrite(
   let raws: string[];
 
   if (plan.codec === "scripted") {
-    const shared = { token: "A" };
-    const distinct = { token: "F" };
+    // The three kinds of object have identical fields, so only identity tells a value from its
+    // fallback: a structural comparison would call them equal.
+    const shared = { kind: "object" };
+    const distinct = { kind: "object" };
     const fresh = new WeakSet<object>();
     const primitives: readonly [ValueToken, unknown][] = [
       ["nan", Number.NaN],
@@ -662,7 +674,7 @@ export async function driveWrite(
       }
 
       if (token === "fresh") {
-        const object = { token: "fresh" };
+        const object = { kind: "object" };
 
         fresh.add(object);
 
@@ -679,7 +691,7 @@ export async function driveWrite(
       const spelled = token === "unknown" ? text("unknown") : plan.spellings[token];
 
       if (spelled.kind === "throws") {
-        const error = new Error("stringify refused");
+        const error = spelled.thrown === "Error" ? new Error("stringify refused") : undefined;
 
         thrown.add(error);
 
@@ -733,6 +745,12 @@ export async function driveWrite(
  * malformed: a bare or non-hex escape, a truncated sequence, an overlong form or an escaped
  * surrogate, none of which decodes. Raw lone surrogates decode to themselves; whether they pair up
  * is the decoded part's business. `!`, `?` and `~` lead the scripted codec's refusals.
+ *
+ * Every fragment decodes the same beside any neighbour, so a part decodes to its fragments'
+ * values joined, except the cut-off escapes (`cutOffFragments`): `%` and `%E2%8C` are damaged only
+ * while nothing completes them, and `%` followed by `50` spells `%50`, the letter P. The grammar
+ * draws them only as a part's last fragment, where nothing can follow. The other damaged fragments
+ * are damaged beside any neighbour and are drawn anywhere.
  */
 export const readFragments: Readonly<Record<string, string | { readonly damaged: true }>> = {
   x: "x",
@@ -750,6 +768,7 @@ export const readFragments: Readonly<Record<string, string | { readonly damaged:
   "!": "!",
   "?": "?",
   "~": "~",
+  "%50": "P",
   "%21": "!",
   "%3F": "?",
   "%26": "&",
@@ -772,6 +791,16 @@ export const readFragments: Readonly<Record<string, string | { readonly damaged:
   "%C0%80": { damaged: true },
   "%ED%A0%80": { damaged: true },
 };
+
+/** The damaged fragments that a following fragment could complete: drawn only last in a part. */
+export const cutOffFragments: ReadonlySet<string> = new Set(["%", "%E2%8C"]);
+
+/** Whether a part's fragments keep every cut-off escape last, as the read grammar draws them. */
+export function cutOffLast(fragments: readonly string[]): boolean {
+  return fragments.every(
+    (fragment, index) => index === fragments.length - 1 || !cutOffFragments.has(fragment),
+  );
+}
 
 /**
  * `numberParam`'s answers for whole stored parts, written from SPEC §4 as `numberWrites` is: valid
@@ -812,7 +841,9 @@ export function readArbitrary(options: { readonly thenables: boolean }): fc.Arbi
   const fragments = Object.keys(readFragments).filter(
     (fragment) => options.thenables || (fragment !== "?" && fragment !== "%3F"),
   );
-  const part = fc.array(fc.constantFrom(...fragments), { maxLength: 8 });
+  // A cut-off escape anywhere but last could be completed by its neighbour (`%` then `50` is P),
+  // and the table can't judge the joined text, so such parts aren't drawn.
+  const part = fc.array(fc.constantFrom(...fragments), { maxLength: 8 }).filter(cutOffLast);
 
   return fc.oneof(
     {

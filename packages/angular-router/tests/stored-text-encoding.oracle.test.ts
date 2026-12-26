@@ -35,7 +35,7 @@
  * How the oracle knows: the expected escapes are built from the code points' UTF-8 bytes and the
  * literal set, never with `encodeURIComponent`. A scripted stringify spells each value token as
  * planned text drawn from punctuation, raw Unicode of every UTF-8 length and lone surrogates, or
- * throws, or returns a number, null, undefined or an object; `numberParam` writes from SPEC §4's
+ * throws (an Error, or undefined, which no wrapper may replace), or returns a number, null, undefined or an object; `numberParam` writes from SPEC §4's
  * examples. The driver records the outcome, whether a thrown value is the very one the stringify
  * threw, the stringify calls and stray thenables without a rejection handler; the check compares
  * them all.
@@ -136,6 +136,10 @@ function reached(plan: WriteHistory): string[] {
     states.add("a stringify that throws");
   }
 
+  if ("threw" in outcome && outcome.original && outcome.threw === "not an Error") {
+    states.add("a stringify that throws something other than an Error");
+  }
+
   if ("threw" in outcome && outcome.threw === "TypeError" && present.kind === "present") {
     states.add("a stringify that returns something other than a string");
   }
@@ -228,6 +232,7 @@ oracleProperty({
       "Unicode of two or three UTF-8 bytes",
       "an astral character",
       "a stringify that throws",
+      "a stringify that throws something other than an Error",
       "a stringify that returns something other than a string",
       "an unpaired surrogate written",
       "a failure on the second of three elements",
@@ -283,7 +288,21 @@ oracleProperty({
           shape: "array",
           fallback: "A",
           raws: ["A", "null", "fresh"],
-          spellings: plainSpellings({ null: { kind: "throws" } }),
+          spellings: plainSpellings({ null: { kind: "throws", thrown: "Error" } }),
+        }),
+      },
+      {
+        name: "a stringify that throws undefined on the second element",
+        enters: [
+          "a stringify that throws",
+          "a stringify that throws something other than an Error",
+        ],
+        build: (): WriteHistory => ({
+          codec: "scripted",
+          shape: "array",
+          fallback: "A",
+          raws: ["A", "null"],
+          spellings: plainSpellings({ null: { kind: "throws", thrown: "undefined" } }),
         }),
       },
       {
@@ -359,6 +378,12 @@ oracleProperty({
       name: "the application's error replaced by a copy",
       law,
       history: { constructed: "a stringify that throws on the second of three elements" },
+      corrupt: (trace) => replace(trace, "outcome", { threw: "Error", original: false }),
+    },
+    {
+      name: "a thrown undefined wrapped in an Error",
+      law,
+      history: { constructed: "a stringify that throws undefined on the second element" },
       corrupt: (trace) => replace(trace, "outcome", { threw: "Error", original: false }),
     },
     {
