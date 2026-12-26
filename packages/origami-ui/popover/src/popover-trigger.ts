@@ -13,28 +13,28 @@ import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
 import { PopoverContext } from "./popover";
 
-/** Substitutable Trigger identity and disabled policy; the identity is also authoritative when Trigger and Anchor share one element. */
+/**
+ * Configuration of a Popover's Trigger. By default `ogPopoverTrigger` provides it from its own
+ * inputs.
+ */
 export abstract class OrigamiPopoverTriggerOptions {
-  /** Effective reactive DOM ID. Generated identity is only the direct directive's default. */
+  /** The Trigger's DOM ID, also when its element is the Anchor too. */
   abstract readonly id: Signal<string>;
   /**
-   * Blocks this Trigger's user activation, combined with the Popover's disabled; direct default
-   * false. Like the root's, it doesn't block authoritative writes or Escape/outside dismissal,
-   * and the root's State keeps reporting only the root's own disabled policy.
+   * Stops the Trigger from opening or closing the Popover, default false. The Popover's own
+   * `disabled` does the same. Neither blocks Escape, an outside press or your own writes to `open`.
    */
   abstract readonly disabled: Signal<boolean>;
   /**
-   * While the Trigger is disabled, by the Popover or its own Options, it stays focusable:
-   * `aria-disabled="true"` and `data-disabled` without native `disabled`. Activation stays
-   * blocked, but the button's own `(click)` listeners still run. Default false.
+   * Keeps the Trigger focusable while it or the Popover is disabled, default false: it gets
+   * `aria-disabled="true"` and `data-disabled`, but not native `disabled`. It still doesn't open the
+   * Popover, but your own `(click)` listeners on it run.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
   /**
-   * Substitutes the entire Trigger configuration.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
+   * Replaces the Trigger's Options with another class on the same element.
+   * @param type - Returns that class, which implements these Options; it may be declared later.
    */
   static provideExisting(
     type: () => Type<OrigamiPopoverTriggerOptions> | AbstractType<OrigamiPopoverTriggerOptions>,
@@ -43,11 +43,9 @@ export abstract class OrigamiPopoverTriggerOptions {
   }
 
   /**
-   * Replaces the entire Trigger Options configuration, supplying `id`, `disabled` and
-   * `focusableWhenDisabled`, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `id`, `disabled` and
-   *   `focusableWhenDisabled`.
-   * @returns A local provider, not a merge with unused defaults.
+   * Replaces the Trigger's Options.
+   * @param factory - Builds all of them: `id`, `disabled` and `focusableWhenDisabled`. It may call
+   *   `inject()`.
    */
   static provideFactory(factory: () => OrigamiPopoverTriggerOptions): Provider {
     return { provide: OrigamiPopoverTriggerOptions, useFactory: factory };
@@ -55,16 +53,22 @@ export abstract class OrigamiPopoverTriggerOptions {
 }
 
 /**
- * Native button activation toggles effective intent. `type="button"` prevents form submission;
- * Enter/Space remain native. The Trigger is disabled while the Popover or its own Options are:
- * its composed `ogButton` sets `aria-disabled="true"`, `data-disabled` and native `disabled`
- * unless `focusableWhenDisabled`, and activation is ignored. `ogToolbarPopoverTrigger` from
- * `@loozo/origami-ui/toolbar` is a Popover Trigger that is one Toolbar control; don't apply
- * another button primitive, such as `ogToolbarItem`, to the same button.
- * Requires a nearest Popover owner; duplicate Trigger roles fail.
- * `aria-controls` names only mounted Content and updates with its effective ID.
- * `aria-expanded` observes actual native participation, not requested intent or visible exit.
- * Own Trigger close bypasses its own dismissal veto, never a protected descendant's.
+ * The button that opens and closes a Popover. It must be a `<button>` and belongs to the nearest
+ * `ogPopover`; without one, or as a second mounted Trigger, it throws.
+ *
+ * It sets `type="button"`, `id`, `aria-expanded` and, while Content is mounted, `aria-controls` with
+ * Content's current `id`. `aria-expanded` turns true when the browser shows Content and false as soon
+ * as a close starts, before any exit animation. While the Trigger or the Popover is disabled it also
+ * sets `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native
+ * `disabled`.
+ *
+ * It doesn't set `aria-haspopup`: when Content has a popup role, add the matching value yourself,
+ * such as `aria-haspopup="dialog"`.
+ *
+ * It can close its own Popover even when that one's `dismissible` is false, but not while a Popover
+ * nested in it is requested open with `dismissible` false. In a toolbar use
+ * `ogToolbarPopoverTrigger` from `@loozo/origami-ui/toolbar`; don't put another button primitive on
+ * the same button.
  */
 @Directive({
   selector: "button[ogPopoverTrigger]",
@@ -89,11 +93,18 @@ export abstract class OrigamiPopoverTriggerOptions {
   },
 })
 export class OrigamiPopoverTrigger implements OrigamiPopoverTriggerOptions {
-  /** Own ID input, default a generated opaque hosted identity, stable across hydration. Static/bound IDs drive default Options; replacements supply the effective ID. */
+  /** The Trigger's DOM ID, default generated and the same after hydration. */
   readonly id = input(injectUniqueId("popover-trigger"));
-  /** Own disabled input, default false with boolean-attribute coercion; replaced Options supply effective policy instead. */
+  /**
+   * Stops the Trigger from opening or closing the Popover, default false; a boolean attribute, so a
+   * bare `disabled` turns it on. Escape, an outside press and your own writes to `open` still work.
+   */
   readonly disabled = input(false, { transform: booleanAttribute });
-  /** Own input keeping the disabled Trigger focusable, default false with boolean-attribute coercion; replaced Options supply effective policy instead. */
+  /**
+   * Keeps the Trigger focusable while it or the Popover is disabled, default false; a boolean
+   * attribute, so a bare `focusableWhenDisabled` turns it on. It still doesn't open the Popover,
+   * but your own `(click)` listeners on it run.
+   */
   readonly focusableWhenDisabled = input(false, { transform: booleanAttribute });
 
   readonly #options = injectDeferred(OrigamiPopoverTriggerOptions);

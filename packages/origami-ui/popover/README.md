@@ -13,7 +13,9 @@ Popover is a non-modal floating surface anchored to an element: Content stays wh
 
 The Trigger renders no `aria-haspopup`: add the token that matches Content's role yourself (see [Dismissal and focus](#dismissal-and-focus)).
 
-Trigger, Anchor and Content are all required for the Popover to show. When one is missing, or a parent Popover closes, the Content is hidden but `open` keeps its value, so mounting the part again shows it. One of each part is supported per Popover. Content can be rendered by its own component, such as a menu: the Trigger names Content's ID once Angular has set Content's inputs, so the server HTML already has a bound ID.
+The flags are boolean attributes: a bare `disabled` is true and `dismissible="false"` is false.
+
+Trigger, Anchor and Content are all required for the Popover to show. When one is missing, or a parent Popover closes, the Content is hidden but `open` keeps its value, so mounting the part again shows it. One of each part is supported per Popover: a second one mounted at the same time throws, and so does a part with no Popover on its element or around it. Content can be rendered by its own component, such as a menu: the Trigger names Content's ID once Angular has set Content's inputs, so the server HTML already has a bound ID.
 
 ## Replacing Options
 
@@ -25,7 +27,7 @@ Root, Trigger, Anchor and Content each have their own Options. A Content replace
 
 Content gets `popover="manual"` and is shown with `showPopover()`, so it paints above the page and escapes ancestors that clip or create stacking contexts, while staying in its authored place in the DOM with its Angular bindings intact. Nothing is portaled or moved, so Content can sit inside a scrolling, transformed or clipped container next to its Anchor.
 
-Origami owns the `popover` attribute and the native show/hide calls; don't drive them yourself. It also sets `position: fixed`, `top`/`left` coordinates, resets `right`, `bottom` and `margin`, and suppresses paint and pointer events briefly while it measures. Everything else about the Content's box is yours:
+Origami owns the `popover` attribute and the native show/hide calls; don't drive them yourself. It also sets `position: fixed`, `top`/`left` coordinates, resets `right`, `bottom` and `margin`, and suppresses paint and pointer events briefly while it measures; your own `opacity` and `pointer-events`, `!important` included, apply again afterwards. Everything else about the Content's box is yours:
 
 - Give Content stable, measurable dimensions. Origami slides Content into the viewport along its alignment axis but doesn't size it, so content larger than the viewport still overflows; it gives you [the measurements to cap it](#sizing-to-the-anchor).
 - Scope any custom `display` to `:popover-open`, so the browser's closed Popover stays hidden.
@@ -107,9 +109,15 @@ The Popover is non-modal: there's no focus trap, no scroll lock, no automatic fo
 
 `aria-expanded` is true from the moment the browser shows Content, including the short measuring step, and false as soon as a close is accepted. For Popover, `opening` can start before `data-entering` appears: the entering attribute waits until Content has been positioned, so your entrance animation starts in the right place.
 
+## Canceling the show
+
+Origami opens Content with the browser's own `showPopover()`, so a `beforetoggle` listener can cancel it with `preventDefault()`. Content then stays hidden and the Trigger's `aria-expanded` stays false, but `open` keeps its value: Origami never writes `open` from a native event. Content's children stay rendered, without `data-entering`; an initially open Popover from the server keeps its `data-present`. The same attempt isn't retried. While the Popover is still requested open and has all its parts, a new attempt follows when it is closed and reopened, a part is replaced, a value in the Content Options changes or the parent Popover is shown again.
+
+Closing before Content has been revealed skips the exit animation, since nothing was visible. Reopening during the exit animation keeps Content in the top layer, in its place among the other open layers, and doesn't run `autofocus` again.
+
 ## Positioning failure
 
-If positioning fails, for example because the Anchor uses an unsupported writing mode, Origami hides the Content immediately, without an exit animation, and reports the error once through Angular's `ErrorHandler`. That applies whether it fails while opening, on a later update, or during a visible exit. Nothing is revealed, no failed coordinates are applied, and the Trigger's `aria-expanded` is false. `open` keeps its value and Presence keeps its phase. The same attempt isn't retried; changing `open`, a part, the Content Options or the parent Popover's presentation tries again. A failure from a calculation that a newer one has already replaced is still reported once, but doesn't hide the newer presentation. Positioning needs `ResizeObserver` and `IntersectionObserver`.
+If positioning fails, for example because the Anchor uses an unsupported writing mode, Origami hides the Content immediately, without an exit animation, and reports the error once through Angular's `ErrorHandler`. That applies whether it fails while opening, on a later update, or during a visible exit. Nothing is revealed, no failed coordinates are applied, and the Trigger's `aria-expanded` is false. `open` keeps its value and Presence keeps its phase. The same attempt isn't retried; a new one follows as [after a canceled show](#canceling-the-show). A failure from a calculation that a newer one has already replaced is still reported once, but doesn't hide the newer presentation. Positioning needs `ResizeObserver` and `IntersectionObserver`.
 
 ## Server rendering and hydration
 
@@ -119,6 +127,6 @@ What holds for every primitive is in [Server rendering and hydration](../README.
 
 ## Limitations
 
-Popover supports the `horizontal-tb`, `vertical-rl` and `vertical-lr` writing modes; others fail positioning. Shifting can't fit content larger than the viewport. Popover doesn't track transform-animated anchors or unobserved ancestor resizes, and doesn't create a source association for Tab order. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
+Popover needs the browser's native Popover API and has no fallback without it; it uses no CSS anchor positioning. It supports the `horizontal-tb`, `vertical-rl` and `vertical-lr` writing modes; others fail positioning. Shifting can't fit content larger than the viewport. Popover doesn't track transform-animated anchors or unobserved ancestor resizes, and doesn't create a source association for Tab order. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
 
 - Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).

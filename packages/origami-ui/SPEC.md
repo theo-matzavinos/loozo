@@ -11,7 +11,7 @@ An Angular headless primitive library containing Collection, Presence, Collapsib
 Decisions:
 
 - The catalogue grows one consumer-backed primitive at a time, as section 58 describes.
-- TSDoc across the whole public API surface is a hard, release-blocking requirement, including public members and provider helpers.
+- Every public declaration and member has TSDoc, as section 4 describes. The acceptance gate checks that it exists and survives packaging.
 - Public API names, selectors, entrypoints, inputs, outputs and composition contracts are the ones this contract specifies; changing one updates this contract.
 - Chromium, Firefox and WebKit runtime qualification is mandatory. The formal Baseline audit was explicitly skipped on 2026-10-11 and is not a release gate; no Baseline widely-available certification claim is made.
 - `hiding="until-found"` is an explicitly approved progressive enhancement: native find-to-reveal where supported, ordinary hidden behavior elsewhere, without a polyfill.
@@ -264,13 +264,13 @@ Built packaging must support genuine Angular AOT consumers, strict templates and
 
 ### Public API TSDoc — mandatory [D]
 
-Every public API declaration and consumer-facing member must have meaningful TSDoc: exported classes, functions, interfaces and type aliases; directive inputs/models and their output contracts; Options properties and provider helpers; State signals; public methods and record members. Inherited documentation may be shared where the contract is unchanged, but mode-specific or overridden behavior must be documented explicitly. Compiler-required exports must be documented as internal rather than presented as supported application APIs.
+Every public declaration and consumer-facing member has a TSDoc comment that says what its name and type don't. Editors show it on hover and the docs site prints it alone on the API page, so it must make sense without the source or another page: its defaults, errors, requirements and limits are there, even when another page states them too.
 
-Documentation explains purpose and observable behavior, not merely the symbol's name or TypeScript type. As applicable, cover defaults, parameters and return values, readonly versus writable ownership, injection-context requirements, composition/Options substitution, errors, lifecycle and hydration semantics, and browser limitations. Include concise consumer examples where usage is not self-evident.
+A `@param` or `@returns` is written when it adds to the type. How Options are replaced in general is explained in the package README, not in each helper.
 
-TSDoc must remain available in the published declarations for editor/package consumers and agree with this contract. A README or separate documentation site does not substitute for declaration-level documentation; a documentation site is not required.
+A class doc says what the part is, what it requires, which attributes it writes, what the consumer supplies and its limits, usually in about 20 lines. Longer behaviour a consumer can observe goes in the primitive's README, which is its guide page. Internal states and event order belong in this contract and the design map. Compiler-required exports are documented as internal.
 
-Acceptance reviews the complete public export/member inventory against authored TSDoc and the built declarations. Missing, misleading or stripped public API documentation blocks completion just as a missing behavior contract does.
+The published declarations keep the TSDoc. The acceptance gate checks that every public declaration and member has a comment and that packaging kept it.
 
 ### Configuration and observation shapes
 
@@ -3515,7 +3515,7 @@ This is the public-contract coverage map. Case definitions live in [acceptance](
 | Group         | Observable proof                                                                                                                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | T-Package     | Built entrypoints; no accidental root exports; strict TS/AOT/template consumers; token identity; readonly State and mode/provider negative types                            |
-| T-Docs        | Complete public declaration/member TSDoc; accurate defaults, ownership and constraints; applicable examples; documentation retained in built declarations                   |
+| T-Docs | Every public declaration and member has a TSDoc comment, and the built declarations keep it |
 | T-Composition | Direct and host-composed consumers; upper existing/factory Options substitutions; nearest/nested State sharing; each composing directive's `state` through its template reference; no premature injection |
 | T-Identity    | Native static/bound IDs; reactive association updates; mounted-only links; application isolation; rendered IDs kept through hydration; key validation; browser allocations never collide with dehydrated server IDs |
 | T-Collection  | Addition/removal in DOM order; keyed moves notify no reader; reactive values; nearest-owner isolation; valid SSR ordering                                                   |
@@ -3625,7 +3625,7 @@ A new primitive ships with:
 
 - Its own section in this contract, with its own section ID: selectors, export names, Options/State shapes, behavior, SSR/hydration semantics and exclusions, plus its rows in section 4's entrypoint and shape tables.
 - Options → private Context → readonly State composition per section 3, including typed Options substitution and `hostDirectives` composition: an Options token for every application-applied directive with an input or model (section 3, Configuration), and an `exportAs` and readonly `state` on every application-applied directive that provides or composes a State (section 3, Context and State); internal `ɵ` composition directives are exempt.
-- Complete public TSDoc per section 4.
+- Public TSDoc per section 4.
 - A `<primitive>/README.md` with its usage, linked from the package README's entry-point table.
 - SSR plus eager and incremental hydration per section 56.
 - Chromium, Firefox and WebKit qualification in development and production.

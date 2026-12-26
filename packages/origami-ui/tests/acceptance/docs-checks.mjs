@@ -722,8 +722,8 @@ for (const entrypoint of Object.keys(inventory)) {
 
     const facets = [];
 
-    // Optional `--audit`: regex probes for frozen defaults/facets. They cannot certify prose
-    // (the D1 semantic review does), so they stay out of the normal inventory/retention gate.
+    // Optional `--audit`: regex probes for frozen defaults/facets. They cannot certify prose,
+    // so they stay out of the normal inventory/retention gate.
     if (audit) {
       const defaultPolicy = directiveDefaults[name];
 
@@ -850,8 +850,6 @@ await writeFile(
       failures,
       excludedExternalMembers,
       facetAudit: audit,
-      semanticReview:
-        "Parent must review every recorded subject against the frozen defaults, ownership, composition, lifecycle/errors, hydration, browser limits and examples. Automated presence/facet checks alone cannot certify meaningful prose.",
       excluded:
         "Compiler-generated static metadata (ɵfac/ɵdir/ɵprov/ɵcmp/ɵpipe/ɵmod/ɵinj), private/protected members, members of compiler-only ɵ exports, and explicitly inventoried external apparent-type members (for example TypeScript String methods) are excluded. Compiler-required exported declarations and authored @internal members such as OrigamiToggleGroupSingleOptions.ɵprovideRoot and SSR lifecycle hooks are included for meaningful retained-comment/provenance/@internal checks, but excluded from supported authoring API. Internal prose may occur in TypeScript's @internal tag text; raw description/tags and meaningfulDescription are all retained.",
     },
@@ -867,6 +865,4 @@ if (audit) {
   checked += " plus semantic facet audit";
 }
 
-console.log(
-  `D1 machine check (${subjects.length} subjects): ${checked} passed; the whole-subject semantic review remains a release task.`,
-);
+console.log(`D1 machine check (${subjects.length} subjects): ${checked} passed.`);

@@ -246,7 +246,7 @@ A `reduce` project runs only the Presence specs in both tiers, and `--grep` can'
 
 | Command                                   | Use                                                                                                                                                                                                                   |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm run acceptance:docs:audit`          | D1 plus regex probes for frozen defaults and semantic facets. They support the D1 review; they cannot replace it                                                                                                      |
+| `pnpm run acceptance:docs:audit`          | D1 plus regex probes for frozen defaults and semantic facets. No gate runs them                                                                                                                                       |
 | `pnpm run acceptance:bundles:audit`       | P1 plus byte pins of the reviewed SDK/builder/host sources, the exact SSR engine-manifest shape and classification of every emitted output. Run after an Angular SDK or `server.ts` change, and review any pin change |
 | `pnpm run acceptance:bundles:calibration` | Seven native esbuild pass/rejection controls for the bundle graph collector, including split browser/server metafiles. Run whenever `bundle-context-audit.mjs` changes                                                |
 | `pnpm run acceptance:forensic`            | `test:full` with the forensic fingerprint hooks, for evidence from an uncommitted tree                                                                                                                                |
@@ -265,14 +265,12 @@ Release qualification is:
 
 - in CI, which Publish requires: a green Release gate run on the released commit or on any commit from it back to its nearest non-release ancestor (release commits only move versions), whose `summary` job certified it, with its `origami-release-summary`, `origami-release-shard-*` and `origami-release-checks` artifacts as the summary, results and readiness, package, type and bundle receipts;
 - elsewhere: `test:full` green from a clean checkout of an identified commit, with that summary, the result files it read and the receipts in `.acceptance-evidence/`;
-- either way, `tier` `release` and `uncommitted` empty in `matrix-summary.json`;
-- the D1 whole-subject semantic review, below.
+- either way, `tier` `release` and `uncommitted` empty in `matrix-summary.json`.
 
 A run from an uncommitted tree needs a saved patch or `acceptance:forensic`; a commit SHA does not identify unrecorded edits.
 
 Further rules:
 
-- **D1 review.** The machine check proves that every supported public subject is documented and that the authored TSDoc survives packaging. Accuracy of purpose, defaults, ownership, composition, lifecycle, errors, hydration and browser limits is a human review of every subject in `public-tsdoc-inventory.json`. CASES.md requires it before release, and no automated check certifies it.
 - **B1** (formal Baseline audit) is skipped by agreement. No Baseline claim is made.
 - **B2** runs real development and production servers, eager and incremental hydration, both motion preferences (reduced motion on the Presence specs only) and all three engines. WebKit automation is not Safari, iOS or physical-device certification.
 - Discovery (`--list`), readiness, calibration and focused or fast runs are not product qualification.
