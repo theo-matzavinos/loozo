@@ -142,23 +142,34 @@ export type EndVariant =
 
 /**
  * A navigation an application starts synchronously from a router-event subscriber while this
- * navigation runs, in the orders Angular 22.3 delivers them to a store subscribed before that
- * subscriber. A start-time interrupt fires on a navigation that restored, at its restored
- * attempt's `NavigationStart`; an end-time one at a `NavigationEnd` that commits once.
+ * navigation runs, in the orders Angular 22.3 delivers them to the store. A start-time interrupt
+ * fires at an attempt's `NavigationStart`: `start` at the navigation's first attempt (`attempt:
+ * "first"`, a continuation when the previous navigation redirected) or at its restored attempt
+ * (`"restored"`, fired only on a navigation that restored), `skip` at the restored attempt; an
+ * end-time one at a `NavigationEnd` that commits once.
+ *
+ * Where the navigating subscriber was registered decides what the store receives first. A `late`
+ * listener, registered after `provideSearchStorage()`, sees the attempt's `NavigationStart` after
+ * the store did. An `early` one, registered before it, navigates before the store has seen that
+ * start: Angular delivers the newer navigation's events to every subscriber at once, so the store
+ * receives them first and the attempt's own `NavigationStart` only afterwards, while the newer
+ * navigation (or, once Angular skipped it, none) is current.
  *
  * Angular ignores a navigation to the URL it is on (`onSameUrlNavigation: 'ignore'`): one whose
  * URL is exactly the committed URL, query and fragment included. A navigation to any other URL,
  * the same page with another query, fragment or team included, starts. Before any page's URL is
  * committed, Angular is on its initial URL, which no page here has.
  *
- * - `start`: during the restored attempt's `NavigationStart`, a navigation to `page`, bare. When
- *   that URL isn't the committed one, the store receives the newer `NavigationStart`, then this
- *   attempt's `SupersededByNewNavigation` cancellation, then the newer navigation runs to
- *   `outcome` (`deny`: its guard refuses its own restored values). When it is, Angular skips it, as
- *   for `skip` at `start`.
+ * - `start`: during the attempt's `NavigationStart`, a navigation to `page`, bare. When that URL
+ *   isn't the committed one, the store receives the newer `NavigationStart`, then (for an `early`
+ *   listener) this attempt's own start, then this attempt's `SupersededByNewNavigation`
+ *   cancellation, then the newer navigation runs to `outcome` (`deny`: its guard refuses its own
+ *   restored values; `recover`: a resolver fails with a not-found the handler recognizes). When it
+ *   is, Angular skips it, as for `skip` at `start`.
  * - `skip` at `start`: the same, to the committed URL: `NavigationSkipped` for the newer navigation
- *   while it is current, then this attempt's cancellation with no navigation current. With no page
- *   URL committed it doesn't fire: the current URL is Angular's initial one.
+ *   while it is current, then (`early`) this attempt's own start with no navigation current, then
+ *   this attempt's cancellation with no navigation current. With no page URL committed it doesn't
+ *   fire: the current URL is Angular's initial one.
  * - `end`: a subscriber ahead of the store starts a navigation to `page` during this navigation's
  *   `NavigationEnd`: the store receives the newer `NavigationStart`, then this `NavigationEnd`
  *   with the newer navigation current, then the newer navigation runs to `outcome`. A `page` URL
@@ -173,12 +184,26 @@ export type EndVariant =
 export type Interrupt =
   | { readonly kind: "none" }
   | {
-      readonly kind: "start" | "end";
+      readonly kind: "start";
       readonly page: Exclude<Page, "outside">;
-      readonly outcome: "end" | "deny";
+      readonly outcome: InterruptOutcome;
+      readonly attempt: "first" | "restored";
+      readonly listener: Listener;
     }
-  | { readonly kind: "skip"; readonly at: "start" | "end" }
+  | {
+      readonly kind: "end";
+      readonly page: Exclude<Page, "outside">;
+      readonly outcome: InterruptOutcome;
+    }
+  | { readonly kind: "skip"; readonly at: "start"; readonly listener: Listener }
+  | { readonly kind: "skip"; readonly at: "end" }
   | { readonly kind: "own skip" };
+
+/** Where the navigating subscriber was registered: before (`early`) or after the store. */
+export type Listener = "early" | "late";
+
+/** How the navigation an interrupt starts ends. */
+export type InterruptOutcome = "end" | "deny" | "recover";
 
 /**
  * How a navigation ends, on its last attempt. A restore adds an attempt: the first attempt's gate
@@ -319,12 +344,27 @@ const outcomeArbitrary: fc.Arbitrary<Outcome> = fc.oneof(
 
 const interruptArbitrary: fc.Arbitrary<Interrupt> = fc.oneof(
   { weight: 6, arbitrary: fc.record({ kind: fc.constant("none") }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("start"),
+      page: fc.constantFrom("team", "items", "other"),
+      outcome: fc.constantFrom("end", "deny", "recover"),
+      attempt: fc.constantFrom("first", "restored"),
+      listener: fc.constantFrom("early", "late"),
+    }),
+  },
   fc.record({
-    kind: fc.constantFrom("start", "end"),
+    kind: fc.constant("end"),
     page: fc.constantFrom("team", "items", "other"),
-    outcome: fc.constantFrom("end", "deny"),
+    outcome: fc.constantFrom("end", "deny", "recover"),
   }),
-  fc.record({ kind: fc.constant("skip"), at: fc.constantFrom("start", "end") }),
+  fc.record({
+    kind: fc.constant("skip"),
+    at: fc.constant("start"),
+    listener: fc.constantFrom("early", "late"),
+  }),
+  fc.record({ kind: fc.constant("skip"), at: fc.constant("end") }),
   fc.record({ kind: fc.constant("own skip") }),
 ) as fc.Arbitrary<Interrupt>;
 
@@ -1031,6 +1071,59 @@ export function expectHistory(plan: History): Step[] {
   };
 
   /**
+   * Angular starts an attempt of `chainNumber`, as the plan decides, and a subscriber navigates
+   * during its `NavigationStart` (see `Interrupt`): to `newer`, or to the committed URL, which
+   * Angular skips. A late listener's store has received this attempt's start already; an early
+   * listener's receives the newer navigation's start or skip first and this start afterwards,
+   * while the newer navigation, or none, is current. Either way the newer navigation supersedes
+   * this attempt, whose chain ends forgetting nothing, and starts a chain of its own: it continues
+   * no `Redirect` (SPEC §7 "Redirect chains").
+   */
+  const interrupted = (
+    chainNumber: number,
+    newer: Navigation | undefined,
+    listener: Listener,
+  ): void => {
+    let older: number;
+
+    if (listener === "late") {
+      start(chainNumber);
+      older = state.attempts;
+    } else {
+      state.attempts += 1;
+      older = state.attempts;
+      state.attemptChain.set(older, chainNumber);
+    }
+
+    if (newer === undefined) {
+      // The skipped navigation is current but belongs to no chain.
+      state.attempts += 1;
+      state.current = state.attempts;
+      named("skip", state.attempts);
+      state.current = null;
+    } else {
+      start(newChain());
+    }
+
+    if (listener === "early") {
+      named("start", older);
+    }
+
+    if (newer === undefined) {
+      // Read by a subscriber ahead of the store as the cancellation arrives.
+      const before = view();
+
+      chainOf(older)!.live = false;
+      named("supersede", older, { before });
+
+      return;
+    }
+
+    named("supersede", older);
+    runNewer(newer);
+  };
+
+  /**
    * Runs one attempt and the attempts that continue it within the navigation: the restored attempt
    * after a restore, and the retry after a recovery. `own` is false for the retry and for a
    * navigation an interrupt starts, which carry no peek, late or interrupt of their own.
@@ -1044,44 +1137,18 @@ export function expectHistory(plan: History): Step[] {
     own: boolean,
     chainNumber: number,
   ): void => {
-    start(chainNumber);
-
     const interrupt = ongoing.interrupt;
 
-    // A navigation to the committed URL is skipped (Angular's `onSameUrlNavigation: 'ignore'`):
-    // the skipped navigation is current but belongs to no chain; then, with no navigation
-    // current, this attempt's supersede cancellation ends its chain without forgetting.
-    const skippedAtStart = (): void => {
-      const older = state.current;
-
-      state.attempts += 1;
-      state.current = state.attempts;
-      named("skip", state.attempts);
-      state.current = null;
-
-      // Read by a subscriber ahead of the store as the cancellation arrives.
-      const before = view();
-
-      chainOf(older)!.live = false;
-      named("supersede", older, { before });
-    };
-
-    if (own && restoredAttempt && interrupt.kind === "start") {
+    if (
+      own &&
+      interrupt.kind === "start" &&
+      (interrupt.attempt === "restored") === restoredAttempt
+    ) {
       const newer = interruptNavigation(interrupt);
+      // A navigation to the committed URL is skipped (Angular's `onSameUrlNavigation: 'ignore'`).
+      const skipped = urlOf(newer, queryOf(newer)) === state.committedUrl;
 
-      if (urlOf(newer, queryOf(newer)) === state.committedUrl) {
-        skippedAtStart();
-
-        return;
-      }
-
-      // The newer navigation's start arrives first; this attempt's supersede cancellation then
-      // belongs to a chain that no longer lives and changes nothing.
-      const older = state.current;
-
-      start(newChain());
-      named("supersede", older);
-      runNewer(newer);
+      interrupted(chainNumber, skipped ? undefined : newer, interrupt.listener);
 
       return;
     }
@@ -1093,10 +1160,12 @@ export function expectHistory(plan: History): Step[] {
       interrupt.at === "start" &&
       state.committedUrl !== null
     ) {
-      skippedAtStart();
+      interrupted(chainNumber, undefined, interrupt.listener);
 
       return;
     }
+
+    start(chainNumber);
 
     if (own && restoredAttempt && interrupt.kind === "own skip") {
       // A skip ends the chain and forgets nothing (SPEC §7 "Redirect chains").
@@ -1332,6 +1401,12 @@ export function expectHistory(plan: History): Step[] {
   return steps;
 }
 
+const interruptOutcomes: Readonly<Record<InterruptOutcome, Outcome>> = {
+  end: { kind: "end", variant: "once" },
+  deny: { kind: "deny", when: "restored" },
+  recover: { kind: "recover", then: "end" },
+};
+
 /** The navigation an interrupt starts: its page bare, with no flags of its own. */
 export function interruptNavigation(
   interrupt: Extract<Interrupt, { readonly page: Page }>,
@@ -1339,10 +1414,7 @@ export function interruptNavigation(
   return {
     ...visitNavigation,
     page: interrupt.page,
-    outcome:
-      interrupt.outcome === "end"
-        ? { kind: "end", variant: "once" }
-        : { kind: "deny", when: "restored" },
+    outcome: interruptOutcomes[interrupt.outcome],
   };
 }
 
@@ -1458,7 +1530,7 @@ export function olderAfterNewer(
   expected: readonly Step[],
   index: number,
   first: "start" | "skip",
-  kind: "supersede" | "end",
+  kind: "start" | "supersede" | "end",
 ): boolean {
   const own = expected.filter((step) => step.checkpoint.startsWith(`n${index}.`));
 
@@ -1474,6 +1546,60 @@ export function olderAfterNewer(
 
     return typeof older === "number" && typeof newer === "number" && newer > older;
   });
+}
+
+/** A start that reached the store after a newer navigation's start or skip: an early listener's order. */
+export interface DisplacedStart {
+  /** The plan navigation whose steps hold it. */
+  readonly navigation: number;
+  /** Whether the displaced attempt continues a chain: a `Redirect` cancellation came just before. */
+  readonly continuation: boolean;
+  /** Whether Angular skipped the newer navigation, so none was current. */
+  readonly skipped: boolean;
+  /** The steps after it within its plan navigation. */
+  readonly after: readonly Step[];
+}
+
+/**
+ * Every `start` step that names an older navigation right after a `start` or `skip` naming a
+ * newer one. Read from the steps' ids, so a navigation's own start and outcome never count.
+ */
+export function displacedStarts(expected: readonly Step[]): DisplacedStart[] {
+  const found: DisplacedStart[] = [];
+
+  for (const [at, step] of expected.entries()) {
+    const previous = expected[at - 1];
+    const older = stepId(step);
+    const newer = previous === undefined ? undefined : stepId(previous);
+
+    if (
+      step.kind !== "start" ||
+      (previous?.kind !== "start" && previous?.kind !== "skip") ||
+      typeof older !== "number" ||
+      typeof newer !== "number" ||
+      newer <= older
+    ) {
+      continue;
+    }
+
+    // A kept view's forget() after the previous plan navigation's redirect sits between them.
+    let before = at - 2;
+
+    while (expected[before]?.kind === "stale") {
+      before -= 1;
+    }
+
+    const prefix = step.checkpoint.slice(0, step.checkpoint.indexOf(".") + 1);
+
+    found.push({
+      navigation: Number(prefix.slice(1, -1)),
+      continuation: expected[before]?.kind === "redirect",
+      skipped: previous.kind === "skip",
+      after: expected.slice(at + 1).filter((later) => later.checkpoint.startsWith(prefix)),
+    });
+  }
+
+  return found;
 }
 
 /** Whether navigation `index`'s steps hold a `start` and then a `skip` naming the same navigation. */

@@ -3567,6 +3567,111 @@ try {
     },
   );
 
+  // A listener registered before provideSearchStorage() navigates during a NavigationStart, so
+  // the store receives the newer navigation's start before the start it interrupts: a plain
+  // entry's, or the restored attempt's. The newer navigation restores and commits its own keys,
+  // its retry offers its own URL and forgets only its own value, and the interrupted navigation's
+  // value stays stored.
+  async function startListener(url, at, memory) {
+    await reset(tab, { memory });
+
+    const outcome = await tab.evaluate(
+      async ([target, start]) => {
+        const proof = window.remember;
+
+        proof.startReentrant = start;
+
+        const first = await proof.go(target);
+        const second = await proof.startResult;
+
+        return { first, second };
+      },
+      [url, at],
+    );
+    const after = await tab.evaluate(() => ({
+      url: window.remember.router.url,
+      ops: window.remember.ops,
+      handled: window.remember.handled,
+      reported: window.remember.reported,
+      memory: Object.fromEntries(window.remember.memory),
+    }));
+
+    return {
+      ...outcome,
+      url: after.url,
+      memory: after.memory,
+      ...summary(after.ops),
+      handled: after.handled.map(({ restore, forgot }) => ({
+        restore,
+        forgot: summary(forgot ?? []).ops,
+      })),
+      reported: after.reported,
+    };
+  }
+
+  const startListeners = {
+    plain: await startListener(
+      "/profile",
+      { at: "/profile", target: "/recover" },
+      { "recover.size": "60" },
+    ),
+    continuation: await startListener(
+      "/orders",
+      { at: "/orders?pageSize=50", target: "/recover" },
+      { "orders.pageSize": "50", "recover.size": "60" },
+    ),
+    retried: await startListener(
+      "/orders",
+      { at: "/orders?pageSize=50", target: "/recover" },
+      { "orders.pageSize": "50", "recover.size": "99" },
+    ),
+  };
+
+  remembered.startListeners = startListeners;
+  assert.deepEqual(startListeners.plain, {
+    first: false,
+    second: true,
+    url: "/recover?size=60",
+    memory: { "recover.size": "60" },
+    ops: ["read density", "read recover.size", "forget density", "write recover.size=60"],
+    duringGuard: false,
+    handled: [],
+    reported: [],
+  });
+  assert.deepEqual(startListeners.continuation, {
+    first: false,
+    second: true,
+    url: "/recover?size=60",
+    memory: { "orders.pageSize": "50", "recover.size": "60" },
+    ops: [
+      "read orders.pageSize",
+      "read density",
+      "read recover.size",
+      "forget density",
+      "write recover.size=60",
+    ],
+    duringGuard: false,
+    handled: [],
+    reported: [],
+  });
+  assert.deepEqual(startListeners.retried, {
+    first: false,
+    second: true,
+    url: "/recover",
+    memory: { "orders.pageSize": "50" },
+    ops: [
+      "read orders.pageSize",
+      "read density",
+      "read recover.size",
+      "forget recover.size",
+      "forget density",
+      "forget recover.size",
+    ],
+    duringGuard: false,
+    handled: [{ restore: "/recover", forgot: ["forget recover.size"] }],
+    reported: [],
+  });
+
   // A spelling the codec accepts as an alias is stored as the codec writes it, and comes back
   // that way.
   const alias = await enter("/orders?pageSize=0x32", { memory: {} });

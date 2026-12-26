@@ -40,35 +40,36 @@
  * live chain that restored and hasn't retried, and records each restored id, the first original
  * URL and the retry. The driver delivers Angular's real event classes in Angular 22.3's orders,
  * including those a subscriber starting a navigation synchronously produces (the `interrupt`
- * field): a newer start before an older attempt's supersede cancellation, a newer start before an
- * older `NavigationEnd`, and, when the newer navigation's URL is exactly the committed one, its
- * `NavigationSkipped` followed by the older supersede cancellation with no navigation current, or
- * by the older `NavigationEnd`. The model and the driver each decide a skip from their own record
- * of the committed URL: the model from the plan's final URLs, the driver as Angular does, from the
- * URL it committed and whether it has navigated. Start, end, skip and supersede steps name their
- * navigation, so a state that needs a newer navigation's start before an older outcome is read
- * from those ids, not from adjacent kinds. It reads the view through the real `currentSearchRestore()` in the
- * injector's context after every event (and, for the supersede cancellation after a skip, also as
- * it arrives, the read of a subscriber registered before the store), and calls `forget()` as a
- * navigation error handler does.
- * The check compares every `start`, cancellation, `error`, `skip`, `late`, `peek`, `recover` and
- * `stale` step.
+ * field). Registered after the store, it gives a newer start before an older attempt's supersede
+ * cancellation, at a plain start or a continuation's. Registered before the store, the newer
+ * navigation's start reaches the store before the older attempt's own start, which arrives while
+ * the newer navigation is current; the store can't learn from that order which navigation
+ * continues a chain. During a `NavigationEnd`, a subscriber ahead of the store gives a newer start
+ * before the older `NavigationEnd`. When the newer navigation's URL is exactly the committed one,
+ * its `NavigationSkipped` comes instead, and what follows arrives with no navigation current. The
+ * model and the driver each decide a skip from their own record of the committed URL: the model
+ * from the plan's final URLs, the driver as Angular does, from the URL it committed and whether it
+ * has navigated. Start, end, skip and supersede steps name their navigation, so a state that needs
+ * a newer navigation's start before an older event is read from those ids, not from adjacent
+ * kinds. It reads the view through the real `currentSearchRestore()` in the injector's context
+ * after every event (and, for the supersede cancellation after a skip, also as it arrives, the read
+ * of a subscriber registered before the store), and calls `forget()` as a navigation error handler
+ * does, the newer navigation's handler included. The check compares every `start`, cancellation,
+ * `error`, `skip`, `late`, `peek`, `recover` and `stale` step.
  *
  * Limits: a real handler, Launch's `rpcNavigationErrors` and the browser's history stay with the
  * real-application suites. Which chain a navigation started during a `Redirect` cancellation's
- * delivery joins is unspecified (SPEC §15) and not generated. Not generated either: a newer
- * navigation's `NavigationStart` reaching the store before the older navigation's own start, which
- * happens when a subscriber registered before `provideSearchStorage()` navigates during
- * `NavigationStart`; which chain each start then belongs to isn't settled here. A `NavigationSkipped`
- * after its own navigation's start (`own skip`) is controlled only: Angular 22.3 emits every skip
- * before that navigation's start. A same-URL interrupt at the start fires only once a page's URL is
- * committed: before that, Angular is on its initial URL, which no page here has, and a navigation to
- * it isn't generated.
+ * delivery joins is unspecified (SPEC §15) and not generated. A `NavigationSkipped` after its own
+ * navigation's start (`own skip`) is controlled only: Angular 22.3 emits every skip before that
+ * navigation's start. A same-URL interrupt at the start fires only once a page's URL is committed:
+ * before that, Angular is on its initial URL, which no page here has, and a navigation to it isn't
+ * generated.
  */
 import { oracleProperty, type Observation } from "@tanstack/oracles";
 import { driver } from "./search-chain-oracle-driver.js";
 import {
   checkSteps,
+  displacedStarts,
   expectHistory,
   historyArbitrary,
   planNavigation as navigation,
@@ -160,6 +161,15 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       states.add("an attempt superseded after a newer start");
     }
 
+    if (
+      supersededAfterStart &&
+      interrupt.kind === "start" &&
+      interrupt.attempt === "first" &&
+      interrupt.listener === "late"
+    ) {
+      states.add("a first attempt superseded after a newer start");
+    }
+
     if (endedAfterStart) {
       states.add("a NavigationEnd delivered after a newer start");
     }
@@ -222,6 +232,36 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
     }
   }
 
+  // An early listener's order: the newer navigation's start or skip, then the older attempt's own
+  // start, read from the steps' ids.
+  for (const displaced of displacedStarts(expected)) {
+    if (displaced.skipped) {
+      states.add("a displaced start while a skipped navigation, then none, is current");
+    } else if (displaced.continuation) {
+      states.add("a continuation's start arriving after a newer start");
+    } else {
+      states.add("a displaced start arriving after a newer start");
+    }
+
+    const forgotOnDeny = displaced.after.some(
+      (later) =>
+        later.kind === "deny" &&
+        (later.value as { ops: string[] }).ops.some((op) => op.startsWith("forget")),
+    );
+    const retried = displaced.after.some(
+      (later) =>
+        later.kind === "recover" && (later.value as { view: ViewDescription }).view !== null,
+    );
+
+    if (!displaced.skipped && forgotOnDeny) {
+      states.add("a refusal of the navigation that displaced a start");
+    }
+
+    if (displaced.continuation && retried) {
+      states.add("a retry by the navigation that displaced a continuation");
+    }
+  }
+
   return [...states];
 }
 
@@ -233,7 +273,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Redirect chains and Retry; docs/adr/0003-launch-recovers-restored-not-founds-through-the-router-internal-hook.md; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: navigation-history rule B.',
     limits:
-      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). A newer NavigationStart reaching the store before the older navigation's own NavigationStart (a subscriber registered before provideSearchStorage() navigating during NavigationStart) isn't generated: which chain each start belongs to there isn't settled. The interrupts generate Angular 22.3's synchronous-subscriber orders: a newer start before an older supersede cancellation or NavigationEnd, and a navigation to exactly the committed URL skipped before either; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
+      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). The interrupts generate Angular 22.3's synchronous-subscriber orders, from a subscriber registered after provideSearchStorage() and from one registered before it: a newer start before an older supersede cancellation or NavigationEnd, a newer start before the older attempt's own NavigationStart, at a plain start or a continuation's, and a navigation to exactly the committed URL skipped before either; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -262,6 +302,12 @@ oracleProperty({
       "an older navigation's outcome arriving late",
       "an abandoned chain",
       "a chain through two pages",
+      "a first attempt superseded after a newer start",
+      "a displaced start arriving after a newer start",
+      "a continuation's start arriving after a newer start",
+      "a displaced start while a skipped navigation, then none, is current",
+      "a refusal of the navigation that displaced a start",
+      "a retry by the navigation that displaced a continuation",
     ],
     constructed: [
       {
@@ -360,6 +406,25 @@ oracleProperty({
         }),
       },
       {
+        // The kept view's chain ended at the skip, so its forget() does nothing.
+        name: "a kept view used after its continuation was skipped before it starts",
+        enters: ["a continuation skipped before it starts", "a kept view that does nothing"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              peek: true,
+              outcome: { kind: "redirect", when: "restored" },
+            }),
+            navigation({ page: "outside", stale: true, outcome: { kind: "skip" } }),
+            navigation({ page: "outside" }),
+          ],
+        }),
+      },
+      {
         name: "a kept view used right after its chain was refused",
         enters: ["a kept view used right after its chain failed", "a kept view that does nothing"],
         build: (): History => ({
@@ -399,7 +464,13 @@ oracleProperty({
           navigations: [
             navigation({
               page: "items",
-              interrupt: { kind: "start", page: "other", outcome: "deny" },
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "deny",
+                attempt: "restored",
+                listener: "late",
+              },
             }),
           ],
         }),
@@ -414,7 +485,13 @@ oracleProperty({
           navigations: [
             navigation({
               page: "items",
-              interrupt: { kind: "start", page: "other", outcome: "end" },
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "end",
+                attempt: "restored",
+                listener: "late",
+              },
             }),
             navigation({ page: "outside" }),
           ],
@@ -445,7 +522,12 @@ oracleProperty({
           provider: "one",
           from: "outside",
           memory: { size: "50", other: "next" },
-          navigations: [navigation({ page: "items", interrupt: { kind: "skip", at: "start" } })],
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: { kind: "skip", at: "start", listener: "late" },
+            }),
+          ],
         }),
       },
       {
@@ -463,7 +545,13 @@ oracleProperty({
           navigations: [
             navigation({
               page: "other",
-              interrupt: { kind: "start", page: "items", outcome: "end" },
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "late",
+              },
             }),
           ],
         }),
@@ -479,7 +567,13 @@ oracleProperty({
             navigation({ page: "items", fragment: true }),
             navigation({
               page: "other",
-              interrupt: { kind: "start", page: "items", outcome: "end" },
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "late",
+              },
             }),
           ],
         }),
@@ -491,7 +585,12 @@ oracleProperty({
           provider: "one",
           from: "initial",
           memory: { size: "50" },
-          navigations: [navigation({ page: "items", interrupt: { kind: "skip", at: "start" } })],
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: { kind: "skip", at: "start", listener: "late" },
+            }),
+          ],
         }),
       },
       {
@@ -504,6 +603,172 @@ oracleProperty({
           navigations: [
             navigation({ page: "items", interrupt: { kind: "own skip" } }),
             navigation({ page: "outside" }),
+          ],
+        }),
+      },
+      {
+        name: "a navigation a late listener starts during a plain start",
+        enters: ["a first attempt superseded after a newer start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", other: "next" },
+          navigations: [
+            navigation({
+              page: "team",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "end",
+                attempt: "first",
+                listener: "late",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // Angular 22.3, a listener ahead of the store: Start(2) /else, Start(1), Cancel(1,
+        // SupersededByNewNavigation), then /else restores its own key and commits.
+        name: "a navigation an early listener starts during a plain start, then committed",
+        enters: ["a displaced start arriving after a newer start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", other: "next" },
+          navigations: [
+            navigation({
+              page: "team",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "end",
+                attempt: "first",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a navigation an early listener starts during a plain start, then refused",
+        enters: [
+          "a displaced start arriving after a newer start",
+          "a refusal of the navigation that displaced a start",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", other: "next" },
+          navigations: [
+            navigation({
+              page: "team",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "deny",
+                attempt: "first",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // Angular 22.3: Start(3) /else reaches the store before the restored attempt's Start(2);
+        // /else's view and storage are its own, size stays stored.
+        name: "a navigation an early listener starts during the restored attempt's start, then committed",
+        enters: ["a continuation's start arriving after a newer start"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "end",
+                attempt: "restored",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a navigation an early listener starts during the restored attempt's start, then retried",
+        enters: [
+          "a continuation's start arriving after a newer start",
+          "a retry by the navigation that displaced a continuation",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "recover",
+                attempt: "restored",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The chain restored density on /team/1, then a resolver redirected to items; the
+        // navigation an early listener starts during that continuation's start retries /else
+        // and forgets only extra.
+        name: "a navigation an early listener starts during a redirect's continuation, then retried",
+        enters: [
+          "a continuation's start arriving after a newer start",
+          "a retry by the navigation that displaced a continuation",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", other: "next" },
+          navigations: [
+            navigation({ page: "team", outcome: { kind: "redirect", when: "resolved" } }),
+            navigation({
+              page: "items",
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "recover",
+                attempt: "first",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // Angular 22.3: Skipped(3), then the restored attempt's Start(2) and Cancel(2), both with
+        // no navigation current; size kept.
+        name: "an early listener's navigation to the committed URL during the restored attempt's start",
+        enters: ["a displaced start while a skipped navigation, then none, is current"],
+        build: (): History => ({
+          provider: "one",
+          from: "items",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "other",
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "early",
+              },
+            }),
           ],
         }),
       },
@@ -575,6 +840,21 @@ oracleProperty({
       history: { constructed: "a retry, a second failure without a view, and a kept view reused" },
       corrupt: (trace) =>
         withStep(trace, "stale", (value) => ({ ...value, ops: ["forget density"] })),
+    },
+    {
+      name: "the displaced continuation's retry offered to the navigation that displaced it",
+      law,
+      history: {
+        constructed:
+          "a navigation an early listener starts during the restored attempt's start, then committed",
+      },
+      corrupt: (trace) =>
+        withStep(
+          trace,
+          "start",
+          (value) => ({ ...value, view: { originalUrl: "/team/1/items", frozen: true } }),
+          2,
+        ),
     },
   ],
 });

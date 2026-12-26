@@ -253,7 +253,11 @@ export function missingWhen(key: string, missing: number) {
   };
 }
 
-/** Records router events, and navigates again from a NavigationEnd when a row asks. */
+/**
+ * Records router events, and navigates again from a NavigationEnd, or from the NavigationStart of
+ * \`startReentrant.at\`, when a row asks. main.ts installs it before provideSearchStorage(), so this
+ * listener runs ahead of the store.
+ */
 export function proofProviders(): EnvironmentProviders {
   return makeEnvironmentProviders([
     { provide: ErrorHandler, useClass: RecordingErrorHandler },
@@ -262,6 +266,16 @@ export function proofProviders(): EnvironmentProviders {
 
       router.events.subscribe((event: any) => {
         proof.events.push({ type: EventType[event.type], id: event.id, url: event.url, code: event.code });
+
+        if (event.type === EventType.NavigationStart && proof.startReentrant?.at === event.url) {
+          const target = proof.startReentrant.target;
+
+          proof.startReentrant = undefined;
+          proof.startResult = router.navigateByUrl(target).then(
+            (result) => result,
+            (error) => 'error: ' + error.message,
+          );
+        }
 
         if (event.type === EventType.NavigationEnd && proof.reentrant !== undefined) {
           const target = proof.reentrant;
