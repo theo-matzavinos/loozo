@@ -12,9 +12,9 @@ import { hourCycleAttribute } from "./hour-cycle-attribute";
 
 /**
  * A local date and time typed into one segment per unit, in the locale's order. The value is a
- * `YYYY-MM-DDTHH:mm` string, `YYYY-MM-DDTHH:mm:ss` with `precision="second"`, or null. It has no
- * time zone: a value with an offset or `Z` shows empty segments. If you store instants, convert
- * them in the zone you choose.
+ * `YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss` string, or null. Either form is accepted: `precision`
+ * sets the units shown and the form an edit writes. It has no time zone: a value with an offset or
+ * `Z` shows empty segments. If you store instants, convert them in the zone you choose.
  *
  * You render the markup from `state.segments()` with the date field's parts: an `ogDateFieldInput`
  * holding an `ogDateFieldSegment` per unit, with the literals between them as plain `aria-hidden`

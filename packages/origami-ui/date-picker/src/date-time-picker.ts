@@ -117,8 +117,8 @@ export class OrigamiDateTimePickerState {
 
 /**
  * A local date and time typed into segments, with a Calendar in a popup for choosing the day. The
- * value is a `YYYY-MM-DDTHH:mm` string, `YYYY-MM-DDTHH:mm:ss` with `precision="second"`, or null,
- * with no time zone.
+ * value is a `YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss` string, or null, with no time zone. Either
+ * form is accepted: `precision` sets the units shown and the form an edit writes.
  *
  * Put an `ogDateFieldInput` inside it, holding the segments of `state.segments()`, as in
  * `ogDateTimeField`, and an `ogDatePickerTrigger`. A Trigger outside the Input isn't supported.

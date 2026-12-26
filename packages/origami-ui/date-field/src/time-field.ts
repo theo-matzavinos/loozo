@@ -11,7 +11,8 @@ import { timeValue } from "./time-value";
 
 /**
  * A time of day typed into one segment per unit, in the locale's order. The value is a 24-hour
- * `HH:mm` string, `HH:mm:ss` with `precision="second"`, or null, with no date and no time zone.
+ * `HH:mm` or `HH:mm:ss` string, or null, with no date and no time zone. Either form is accepted:
+ * `precision` sets the units shown and the form an edit writes.
  *
  * You render the markup from `state.segments()` with the date field's parts: an `ogDateFieldInput`
  * holding an `ogDateFieldSegment` per unit, with the literals between them as plain `aria-hidden`
