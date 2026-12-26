@@ -61,39 +61,26 @@ function marker(value: boolean): "" | null {
 }
 
 /**
- * A day, month or year of a Calendar root's grid, usually a `<td>`: one focusable
- * `role="gridcell"` (a consumer's static `role` overrides it), named by its full localized date
- * (`aria-label`: "Tuesday, October 27, 2026", "October 2026" or "2026"), so screen readers needn't
- * announce column headers. Put the day number, the short month or the year inside; the label
- * replaces it as the name. Its `date`'s level must be the root's current view's: render days in
- * the days view, months in the months view and years in the years view.
+ * A day, month or year of a Calendar's grid, usually a `<td>`. It must be inside a Calendar root,
+ * and its `date` must match the root's view: `YYYY-MM-DD` in the days view, `YYYY-MM` in the months
+ * view, `YYYY` in the years view. To leave another month's days blank, keep their `<td>` without
+ * this directive.
  *
- * Host semantics: `tabindex="0"` on the grid's single tab stop and `"-1"` on every other cell,
- * none while the root is disabled; `aria-current="date"` and `data-today` on today, today's
- * month or today's year; `aria-disabled="true"` and `data-disabled` while the cell can't be
- * chosen (wholly outside the bounds, `dateDisabled` for days, `monthDisabled` for an
- * `ogMonthCalendar` month, or the root disabled). In the value's own view (days; months under
- * `ogMonthCalendar`), `aria-selected="true"` and `data-selected` on a selected day or month
- * (under `ogCalendarRange`, every day of the range), and `aria-selected="false"` on the others
- * under `ogCalendarMultiple` and `ogCalendarRange`. In a coarser view, no `aria-selected`:
- * `data-selected` marks the month or year holding the value (a range's start; several days'
- * first), and `data-current` the displayed month or year. Days only: `data-outside` on a day of
- * the previous or next month and, under `ogCalendarRange`, `data-range-start` and
- * `data-range-end` on the range's first and last day, `data-in-range` on every day of it, ends
- * included, and, while its first day is pending, `data-preview` on the days the next choice
- * would span: from that day to the hovered one, else the focused one. Style from these
- * attributes; no State read is needed. While the cell is `aria-selected="true"` and the root's
- * `selectedDescription` isn't empty, its `aria-describedby` names the root's hidden
- * selected-description node, through the shared description, so VoiceOver, which ignores
- * `aria-selected` on a focusable cell, says the text; a static `aria-describedby` is kept only
- * while it names nothing.
+ * Its `aria-label` is the full localized date, such as "Tuesday, October 27, 2026", and replaces
+ * its content as its name. A click, Enter or Space chooses it, or, for a month or year that isn't
+ * itself a value, shows the days or months in it. A disabled cell takes focus but can't be chosen,
+ * and none takes focus while the root is disabled.
  *
- * Click, Enter and Space choose the cell: a day (or `ogMonthCalendar`'s month) is written, and a
- * coarser month or year drills down to its days or months; the arrows, Home/End and
- * PageUp/PageDown move focus (see `ogCalendar`). A disabled cell takes focus but isn't chosen.
- * To leave outside days blank, keep their `<td>` and skip `ogCalendarCell` on it. Requires a
- * nearest Calendar root: `ogCalendar`, `ogCalendarMultiple`, `ogCalendarRange` or
- * `ogMonthCalendar`.
+ * It sets `role="gridcell"`, which a `role` in your template replaces, `tabindex`,
+ * `aria-current="date"` on today and `aria-disabled` while it is disabled. In the view where the
+ * value itself is chosen, a selected cell has `aria-selected="true"`; the others have `"false"`
+ * where several days can be selected. A selected cell's `aria-describedby` points to the root's
+ * `selectedDescription`, if you gave one.
+ *
+ * Style it with `data-selected` (selected, or the month or year holding the value), `data-today`,
+ * `data-disabled`, `data-current` (the displayed month or year) and `data-outside` (a day of a
+ * neighbouring month). Under `ogCalendarRange` there are also `data-range-start`, `data-range-end`,
+ * `data-in-range` and, for the days the next choice would span, `data-preview`.
  */
 @Directive({
   selector: "[ogCalendarCell]",

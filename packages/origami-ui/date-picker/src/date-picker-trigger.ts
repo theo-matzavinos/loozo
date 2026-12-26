@@ -65,37 +65,25 @@ export abstract class OrigamiDatePickerTriggerOptions {
 }
 
 /**
- * The Trigger of a picker root (`ogDatePicker`, `ogDateTimePicker`, `ogDatePickerMultiple`,
- * `ogDatePickerRange` or `ogMonthPicker`): a native `type="button"` with `aria-haspopup="dialog"` that opens and closes
- * Content by click, Enter or Space. It composes the Popover Trigger and Anchor, so Content is
- * positioned against it, `aria-expanded` reports whether Content is shown and `aria-controls`
- * names mounted Content. Focus returns to it after a choice and Escape.
+ * The button that opens and closes a date picker's Content, which is positioned against it. It must
+ * be a `<button>` inside a picker root; without one, or as its second mounted Trigger, it throws.
+ * It composes `ogButton`.
  *
- * It is disabled while the picker or its own Options are: its composed `ogButton` sets
- * `aria-disabled="true"`, `data-disabled` and native `disabled`, so it leaves the Tab order,
- * unless `focusableWhenDisabled`, and it doesn't open. Requires a nearest picker root; a second
- * mounted Trigger fails.
+ * On its own, it is the control of the `ogField` around it, and you render the chosen date as its
+ * text. Its `aria-labelledby` lists the Field's Labels, or outside a Field your static
+ * `aria-labelledby`, then the Trigger; without them, its text or `aria-label` names it. The Field
+ * sets `aria-describedby`, `aria-invalid`, `aria-required` and `aria-readonly`.
  *
- * Its shape follows where it sits, read once when it is created. In the button shape, outside
- * an `ogDateFieldInput`, it is the control of its nearest `ogField`, governed by the
- * `[formField]` on the picker root, and registers with the Field and the root once Angular has
- * set its inputs. Its `aria-labelledby` is the Field's Labels, then the Trigger itself, so the
- * name reads the label, then the Trigger's text (the date you render); outside a Field it is a
- * static `aria-labelledby` followed by the Trigger's ID, and absent without one, so the
- * Trigger's own text or `aria-label` names it. A Label has no `for`, so clicking it does
- * nothing. Its `aria-describedby` names the Field's Descriptions, then its mounted Errors, and
- * `aria-invalid="true"`, `aria-required="true"` and `aria-readonly="true"` follow the Field's
- * shown errors and the bound field.
+ * Inside an `ogDateFieldInput`, which `ogDatePicker` and `ogDateTimePicker` support, the Input is
+ * the Field's control instead and the Trigger gets none of these, so give the Trigger an
+ * `aria-label`, such as "Choose date". Where it sits is read once, when it is created.
  *
- * In the field shape, inside an `ogDatePicker`'s or `ogDateTimePicker`'s `ogDateFieldInput`
- * (`ogDateTimePicker` has only this shape), it is an action button
- * beside the segments: the Input group is the Field's control and supplies the field's name, and
- * the Trigger joins no Field. Name it with an `aria-label` ("Choose date"); a static
- * `aria-labelledby`, `aria-describedby`, `aria-invalid`, `aria-required` or `aria-readonly`
- * stays as you wrote it.
+ * It sets `type="button"`, `id`, `aria-haspopup="dialog"`, `aria-expanded` and, while Content is
+ * mounted, `aria-controls`. While it or the picker is disabled it has `data-disabled`,
+ * `aria-disabled="true"` and native `disabled`, which `focusableWhenDisabled` leaves out so that it
+ * can still be focused.
  *
- * It has no `state`: read the root's, through `#picker="ogDatePicker"` (or the root's own
- * `exportAs`), or inject its State, such as `OrigamiDatePickerState`.
+ * It has no `state`: read the root's.
  */
 @Directive({
   selector: "button[ogDatePickerTrigger]",

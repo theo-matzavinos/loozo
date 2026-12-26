@@ -50,7 +50,8 @@ export abstract class OrigamiCalendarRangeOptions {
    * `dateDisabled` disable the pending first day before the second choice, that choice sets a new
    * first day and writes nothing. A value whose `start`
    * or `end` isn't a canonical day, or whose `end` is before its `start`, selects nothing and is
-   * kept. External writes remain authoritative and drop a pending first day.
+   * kept. External writes remain authoritative, and one that changes the value drops a pending
+   * first day.
    */
   abstract readonly value: WritableSignal<OrigamiDateRange | null>;
   /**
@@ -158,7 +159,7 @@ export class OrigamiCalendarRangeState {
   });
   /**
    * The pending first day, `YYYY-MM-DD`, between a first and a second choice, else null. Set by
-   * the first choice; dropped by the second, Escape, any write of the value, and the root
+   * the first choice; dropped by the second, Escape, a change of the value, and the root
    * becoming readonly or disabled; kept when focus leaves the root. A second choice after the
    * bounds or `dateDisabled` disabled it sets a new one instead. Always null on the server.
    */
@@ -217,37 +218,24 @@ function neverDisabled(): boolean {
 }
 
 /**
- * Calendar root for one range of days: the `ogCalendar` grid, keys, bounds, locale and seed,
- * with a value of `{ start, end }`. The first choice (click, Enter or Space) of an enabled day
- * sets a pending first day, State `anchor`; while it is pending, the cells from it to the hovered
- * day, else the focused one, carry `data-preview`. The second choice writes `{ start, end }` in
- * chronological order, the same day allowed, and drops the anchor; Escape anywhere in the root,
- * Previous and Next included, drops it without writing; without one it returns from the months or
- * years view to the days, and is otherwise left to an enclosing Dialog or Popover. The value is never half a range: a pending first day is never written.
- * Disabled days can lie inside a range; only its ends must be enabled, so a second choice after
- * the bounds or `dateDisabled` disabled the anchor anchors anew. Any write of the value, and the root
- * becoming readonly or disabled, drop the anchor; focus leaving the root keeps it, so a range can
- * span months chosen with Previous and Next.
+ * A Calendar for choosing a range of days: the parts, keys, views and bounds of `ogCalendar`, with
+ * a value of `{ start, end }` or null.
  *
- * In the days view the Grid is `aria-multiselectable="true"`, and every day has `aria-selected`:
- * `"true"` on the range's days, ends included, `"false"` elsewhere. Cells also carry `data-range-start`,
- * `data-range-end` and `data-in-range`. The grid's tab stop is the focused day, else the range's
- * start in the displayed month, else today, else the month's first enabled day. Render the same
- * parts as under `ogCalendar`, with the same months and years views, where the start's month and
- * year carry `data-selected`; the root's `state` is an `OrigamiCalendarRangeState`.
+ * The first choice sets a pending first day, `state.anchor()`, and writes nothing. The second
+ * writes the range in chronological order; choosing the same day twice makes a one-day range. The
+ * value is never half a range. Disabled days can lie inside a range but can't be its ends.
  *
- * Server rendering and hydration work as under `ogCalendar`: the root writes its seed to its
- * host (`data-today`, `data-week-start`), and a hydrating root keeps the server's. A pending
- * first day exists only in the browser.
+ * Escape in the root drops the pending day, and so does a change of the value or of `readonly` or
+ * `disabled`. Focus leaving the root keeps it, so a range can span months. Nothing announces it to
+ * screen readers: put a prompt that reads `state.anchor()` in a polite live region, as below.
  *
- * As under `ogCalendar`, the root creates a hidden selected-description node as its element's
- * next sibling; while `selectedDescription` isn't empty, the `aria-describedby` of every day of
- * the range names it.
+ * While a day is pending, the cells the next choice would span have `data-preview`. The range's own
+ * cells have `data-in-range`, with `data-range-start` and `data-range-end` on its ends.
  *
- * It is an Angular Signal Forms value control for an `OrigamiDateRange | null` field:
- * `[formField]` binds its `value` model, writes its `disabled` and `readonly` inputs and listens
- * to `touch`, which it emits when focus leaves the root; `focusBoundControl()` calls `focus()`.
- * Its Grid is the control of its nearest `ogField`.
+ * It is an Angular Signal Forms control for an `OrigamiDateRange | null` field: put `[formField]`
+ * on the root, which emits `touch` when focus leaves it. Inside an `ogField` the Grid is the
+ * Field's control, unless a date picker binds this Calendar. The attributes it writes on its
+ * element and the hidden `<span>` it creates after it are the same as `ogCalendar`'s.
  *
  * @example
  * ```html

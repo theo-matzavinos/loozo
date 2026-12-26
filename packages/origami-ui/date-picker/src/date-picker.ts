@@ -95,45 +95,28 @@ export class OrigamiDatePickerState {
 }
 
 /**
- * Date picker root for one day: a Trigger button opens Content, a non-modal popup in which you
- * author an `ogCalendar` with its own header, grid and configuration. The picker binds that
- * Calendar's value, disabled and readonly; the Calendar's own `value` binding is ignored inside
- * Content. It composes `ogPopover` (native top layer, Escape and outside dismissal, nesting in a
- * Dialog or Popover) and `ogDateField`, whose segments render inside an `ogDateFieldInput`.
+ * A date chosen from a Calendar in a popup, and optionally typed. The value is a `YYYY-MM-DD`
+ * string or null. Put an `ogDatePickerTrigger` and an `ogDatePickerContent` inside it, and in
+ * Content an `ogCalendar` with your own header and grid. The picker supplies that Calendar's
+ * `value`, `disabled` and `readonly`, so don't bind them there.
  *
- * Two shapes, by where the Trigger sits. In the button shape the Trigger stands alone, shows the
- * date you render and is the Field's control. In the field shape the Trigger sits inside an
- * `ogDateFieldInput` with the segments of `state.segments()`: the Input group is the Field's
- * control with the date field's parse errors, the Trigger is an action button beside the
- * segments, and a choice also discards a half-typed draft, so the segments show the chosen day
- * with no parse error even when it is the value already committed. A value typed while the
- * picker is open shows in the Calendar, whose `month` follows the value after each open's reset.
+ * It has two shapes. With the Trigger on its own, you render the date in the Trigger. With the
+ * Trigger inside an `ogDateFieldInput` beside the segments of `state.segments()`, the date can also
+ * be typed, as in `ogDateField`, with the same parse errors.
  *
- * Each open resets the Calendar as a fresh mount would (its `month` follows the value, its view
- * is the days, no day remembered as focused), then moves focus to the grid's tab stop once Content is shown: the selected day,
- * else today, else the first enabled day. Choosing a day closes the picker, the day already
- * selected included, and focus returns to the Trigger. Escape goes to the Calendar first (a
- * coarser view back to the days), then closes the picker with focus back on the Trigger. Focus
- * moving to an element outside the root, by Tab past the last control or a click on another
- * field, closes the picker without moving focus and emits `touch`; focus falling to nothing
- * (another window) only emits `touch`. Opening and moving between the segments, the Trigger and
- * Content don't; a press on a segment while open closes it by the outside-press rule, with focus
- * on the segment and no touch. The composed date field's own `touch` isn't forwarded.
- * Readonly opens and browses but never chooses; disabled natively disables the Trigger and closes
- * an open picker.
+ * Opening shows the value's month, or today's, and moves focus into the grid. Choosing a day closes
+ * the picker and returns focus to the Trigger. In the Calendar, Escape in the months or years view
+ * returns to the days. Otherwise it asks the topmost layer, usually the picker, to close. Focus
+ * moving outside the picker closes it too. While it is readonly it opens but no day can be chosen.
  *
- * It is an Angular Signal Forms value control: `[formField]` binds its `value` model, writes its
- * `disabled` and `readonly` inputs, listens to `touch`, and `focusBoundControl()` calls `focus()`,
- * which focuses the Trigger, or the first segment in the field shape. The Trigger, or in the field
- * shape the Input group, is the control of its nearest `ogField`. Origami formats nothing: render
- * the Trigger's text from `state.value()`, such as with `DatePipe`.
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
+ * focus leaves the picker. Inside an `ogField` the Field's control is the Trigger or, when the date
+ * can be typed, the `ogDateFieldInput`.
  *
- * Server rendering: the picker renders closed; the composed date field writes its `data-layout`
- * seed to the root's host. A Calendar authored without `@if` renders hidden with its own seed;
- * gate it on Content's retention, `@if (content.state.open())` with
- * `#content="ogDatePickerContent"`, to skip that work. Gate on Content's, not the root's
- * `state.open()`: Content keeps the Calendar until focus has returned to the Trigger after a
- * choice, while the root's removes the focused cell first, so focus stays on the page.
+ * It writes `data-layout`, the date field's layout, on its element. To render the Calendar only
+ * while it is needed, wrap it in `@if (content.state.open())` with
+ * `#content="ogDatePickerContent"`. The root's own `state.open()` would remove it before focus
+ * returns to the Trigger.
  *
  * @example
  * ```html

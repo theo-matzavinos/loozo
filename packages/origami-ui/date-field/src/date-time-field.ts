@@ -11,32 +11,26 @@ import { dateTimeValue } from "./date-time-value";
 import { hourCycleAttribute } from "./hour-cycle-attribute";
 
 /**
- * Date-time field root: a local date and time, `YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss`, typed
- * as locale-ordered segments. It shares the date field's parts and State: the consumer renders
- * the markup from `state.segments()`, an `ogDateFieldInput` group holding an `ogDateFieldSegment`
- * per unit and the literals between them as plain `aria-hidden` text, in the locale's order
- * (`Intl.DateTimeFormat#formatToParts` over the date and time units together, so the locale
- * orders the halves and the literal between them). Origami computes the order, the unit and day
- * period names, keys, focus and ARIA; it generates no markup.
+ * A local date and time typed into one segment per unit, in the locale's order. The value is a
+ * `YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss` string, or null. Either form is accepted: `precision`
+ * sets the units shown and the form an edit writes. It has no time zone: a value with an offset or
+ * `Z` shows empty segments. If you store instants, convert them in the zone you choose.
  *
- * The value is a string or null, never a `Date`: the date and time on the wall, with no time
- * zone. The field never reads or writes a zone, an offset or `Z`, and never reads the runtime's
- * time zone; a value carrying one isn't canonical. An app that stores instants converts at its
- * own boundary, in the zone it chooses. `precision` `"minute"` (the default) writes
- * `YYYY-MM-DDTHH:mm`; `"second"` adds the second segment and writes `YYYY-MM-DDTHH:mm:ss`. A
- * value of the other precision shows, and the next edit writes the root's. `hourCycle` 12, 24 or
- * null (the locale's, the default) works as on `ogTimeField`. A half-typed draft is kept per
- * root: a complete draft naming a real day commits at once; emptying every unit commits null;
- * anything else keeps the last value and reports a parse error, `dateTimeIncomplete` while some
- * units are empty or `dateInvalid` for a date that doesn't exist (31 February), shown as typed.
- * Writing the value, a Signal Forms `reset()` included, replaces the draft; `reset()` also does so
- * to the value already committed. `clear()` discards the draft and commits null, also over a null
- * value. There are no bounds on the field: put them in the form schema.
+ * You render the markup from `state.segments()` with the date field's parts: an `ogDateFieldInput`
+ * holding an `ogDateFieldSegment` per unit, with the literals between them as plain `aria-hidden`
+ * text. `hourCycle` chooses 12 or 24 hours; null follows the locale.
  *
- * Server rendering and hydration, Signal Forms, Field membership and composing it through
- * `hostDirectives` work as for `ogDateField`: the root writes its resolved layout to its host as
- * `data-layout`, and a hydrating root keeps the server's until `locale`, `precision` or
- * `hourCycle` changes.
+ * A complete date-time whose date exists is written at once, and emptying every segment writes
+ * null. Anything else keeps the last value and reports a parse error, `dateTimeIncomplete` or
+ * `dateInvalid`. To empty the field call `clear()`: writing null over a null value leaves a
+ * half-typed one in place. It has no minimum or maximum: put them in the form schema.
+ *
+ * It is an Angular Signal Forms control: put `[formField]` on the root, which receives the parse
+ * errors and emits `touch` when focus leaves the Input. Inside an `ogField` the Input is the
+ * Field's control.
+ *
+ * It writes `data-layout` on its element, so a hydrated field keeps the server's layout until
+ * `locale`, `precision` or the hour cycle changes.
  *
  * @example
  * ```html
