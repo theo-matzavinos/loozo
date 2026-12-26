@@ -180,16 +180,8 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
     });
   }
 
-  /**
-   * Registers an option from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes exactly this registration.
-   */
+  /** Registers an option from its `ngOnInit`; `destroyRef` removes exactly this registration. */
   register(option: O, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#options.update((options) => [...options, option]);
     destroyRef.onDestroy(() => {
       this.#options.update((options) => {
         const remaining: O[] = [];
@@ -203,6 +195,7 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
         return remaining;
       });
     });
+    this.#options.update((options) => [...options, option]);
   }
 
   /** Registered options in current DOM order; read at the event. */

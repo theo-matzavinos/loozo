@@ -170,12 +170,12 @@ export class StepperContext {
     });
   }
 
-  /** Registers a Step from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Step from its `ngOnInit`; `destroyRef` removes it. */
   registerStep(record: StepperStepRecord, destroyRef: DestroyRef): void {
     register(this.#registeredSteps, record, destroyRef);
   }
 
-  /** Registers a Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(options: () => OrigamiStepperTriggerOptions, destroyRef: DestroyRef): void {
     register(this.#triggers, options, destroyRef);
   }
@@ -547,13 +547,7 @@ function passesGate(step: StepperStepRecord): boolean {
   return field === undefined || field().valid();
 }
 
-/** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
 function register<T>(slot: WritableSignal<readonly T[]>, part: T, destroyRef: DestroyRef): void {
-  if (destroyRef.destroyed) {
-    return;
-  }
-
-  slot.update((parts) => [...parts, part]);
   destroyRef.onDestroy(() => {
     const remaining: T[] = [];
 
@@ -565,4 +559,5 @@ function register<T>(slot: WritableSignal<readonly T[]>, part: T, destroyRef: De
 
     slot.set(remaining);
   });
+  slot.update((parts) => [...parts, part]);
 }

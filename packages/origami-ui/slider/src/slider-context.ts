@@ -303,17 +303,12 @@ export class SliderContext {
     });
   }
 
-  /** Registers the Track from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Track from its `ngOnInit`; `destroyRef` removes it. */
   registerTrack(part: SliderPart, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#track() !== null) {
       throw new Error("Slider supports only one mounted track.");
     }
 
-    this.#track.set(part);
     destroyRef.onDestroy(() => {
       if (this.#track() === part) {
         this.#track.set(null);
@@ -321,22 +316,19 @@ export class SliderContext {
         this.#end(false);
       }
     });
+
+    this.#track.set(part);
   }
 
   /**
-   * Registers a Thumb from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes it. A single value takes one Thumb; several values take any number.
+   * Registers a Thumb from its `ngOnInit`; `destroyRef` removes it. A single value takes one Thumb;
+   * several values take any number.
    */
   registerThumb(part: SliderPart, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.kind === "one" && this.#registrations().length > 0) {
       throw new Error("Slider supports only one mounted thumb.");
     }
 
-    this.#registrations.update((parts) => [...parts, part]);
     destroyRef.onDestroy(() => {
       const remaining: SliderPart[] = [];
 
@@ -355,6 +347,8 @@ export class SliderContext {
         this.#end(false);
       }
     });
+
+    this.#registrations.update((parts) => [...parts, part]);
   }
 
   /** The Thumb's index; -1 while it has no value. A single value's Thumb is always slot 0. */

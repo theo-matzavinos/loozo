@@ -206,13 +206,8 @@ export class NavigationMenuContext {
     return this.#options().closeDelay();
   }
 
-  /** Registers an Item from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers an Item from its `ngOnInit`; `destroyRef` removes it. */
   register(item: NavigationMenuItemContext, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#items.update((items) => new Set(items).add(item));
     destroyRef.onDestroy(() => {
       this.#items.update((items) => {
         const remaining = new Set(items);
@@ -220,6 +215,7 @@ export class NavigationMenuContext {
         return remaining;
       });
     });
+    this.#items.update((items) => new Set(items).add(item));
   }
 
   /** Whether `item` is registered with this root, not disabled, and the root is alive. */

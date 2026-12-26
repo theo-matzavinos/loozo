@@ -527,16 +527,6 @@ test("CP12: the picker's focus() moves to its first enabled part in document ord
   });
   await expect(thumb(page, "live-alpha")).toBeFocused();
 
-  // A Thumb whose view an earlier consumer hook destroys before its ngOnInit registers nothing
-  // (the contract fixture fails the case on NG0911 or any error); a replacement registers.
-  await out(page, "unregistered-thumb-mount").click();
-  await expect(thumb(page, "unregistered-gone")).toHaveCount(0);
-  await out(page, "unregistered-thumb-focus").click();
-  await expect(thumb(page, "unregistered-alpha")).toBeFocused();
-  await out(page, "unregistered-thumb-remount").click();
-  await out(page, "unregistered-thumb-focus").click();
-  await expect(thumb(page, "unregistered-kept")).toBeFocused();
-
   // Document order is read when focus() runs: after a keyed reorder, the slider that registered
   // second comes first.
   await out(page, "reordered-reverse").click();

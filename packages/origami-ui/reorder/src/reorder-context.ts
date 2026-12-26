@@ -404,45 +404,39 @@ export class ReorderContext {
   }
 
   /**
-   * Registers the Instructions part from its `ngOnInit`, unless its view is already destroyed;
-   * `destroyRef` removes exactly this registration. A second Instructions in one list throws.
+   * Registers the Instructions part from its `ngOnInit`; `destroyRef` removes exactly this
+   * registration. A second Instructions in one list throws.
    */
   registerInstructions(record: ReorderInstructionsRecord, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#instructions() !== null) {
       throw new Error("A Reorder list has one ogReorderInstructions.");
     }
 
-    this.#instructions.set(record);
     destroyRef.onDestroy(() => {
       if (this.#instructions() === record) {
         this.#instructions.set(null);
       }
     });
+
+    this.#instructions.set(record);
   }
 
   /**
-   * Registers an item's Grip from the Grip's `ngOnInit`, unless its view is already destroyed;
-   * `destroyRef` clears it while the item still holds this Grip. A second Grip in one item throws.
+   * Registers an item's Grip from the Grip's `ngOnInit`; `destroyRef` clears it while the item
+   * still holds this Grip. A second Grip in one item throws.
    */
   registerGrip(record: ReorderItemRecord, grip: HTMLElement, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (record.grip() !== null) {
       throw new Error("A Reorder item has one ogReorderGrip.");
     }
 
-    record.grip.set(grip);
     destroyRef.onDestroy(() => {
       if (record.grip() === grip) {
         record.grip.set(null);
       }
     });
+
+    record.grip.set(grip);
   }
 
   /**
@@ -549,16 +543,8 @@ export class ReorderContext {
     return drop.side;
   }
 
-  /**
-   * Registers an item from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes exactly this record.
-   */
+  /** Registers an item from its `ngOnInit`; `destroyRef` removes exactly this record. */
   register(record: ReorderItemRecord, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#items.update((items) => [...items, record]);
     destroyRef.onDestroy(() => {
       const remaining: ReorderItemRecord[] = [];
 
@@ -570,6 +556,7 @@ export class ReorderContext {
 
       this.#items.set(remaining);
     });
+    this.#items.update((items) => [...items, record]);
   }
 
   /**

@@ -353,12 +353,6 @@ export class QueryFieldContext {
 
   /** Registers the Input from its `ngOnInit`; its composed Popover Anchor rejects a second one first. */
   registerInput(input: QueryFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#input.set(input);
-    this.#interaction += 1;
     destroyRef.onDestroy(() => {
       if (this.#input() !== input) {
         return;
@@ -367,6 +361,8 @@ export class QueryFieldContext {
       this.#input.set(null);
       this.#detached();
     });
+    this.#input.set(input);
+    this.#interaction += 1;
   }
 
   /** Registers Content from its `ngOnInit`; its composed Popover Content rejects a second one first. */
@@ -384,7 +380,7 @@ export class QueryFieldContext {
     this.#registerOne(this.#errors, errors, destroyRef, "Errors");
   }
 
-  /** Registers a Suggestion row through its Content, unless its view is already destroyed. */
+  /** Registers a Suggestion row through its Content. */
   registerSuggestion(row: QueryFieldSuggestionRegistration, destroyRef: DestroyRef): void {
     this.#listbox.register(row, destroyRef);
   }
@@ -890,19 +886,16 @@ export class QueryFieldContext {
     destroyRef: DestroyRef,
     role: string,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(slot) !== null) {
       throw new Error(`Query field supports only one mounted ${role}.`);
     }
 
-    slot.set(part);
     destroyRef.onDestroy(() => {
       if (untracked(slot) === part) {
         slot.set(null);
       }
     });
+
+    slot.set(part);
   }
 }

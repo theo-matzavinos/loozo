@@ -265,42 +265,34 @@ export class MenuContext {
    * with an area as a second Anchor.
    */
   registerOpener(opener: MenuOpenerRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#opener.set(opener);
     destroyRef.onDestroy(() => {
       if (this.#opener() === opener) {
         this.#opener.set(null);
       }
     });
+    this.#opener.set(opener);
   }
 
   /** Registers a Sub with its parent menu from the Sub's `ngOnInit`; `destroyRef` removes it. */
   registerSub(destroyRef: DestroyRef): void {
     const parent = this.parent;
 
-    if (parent === null || destroyRef.destroyed) {
+    if (parent === null) {
       return;
     }
 
-    parent.#subs.add(this);
     destroyRef.onDestroy(() => parent.#subs.delete(this));
+    parent.#subs.add(this);
   }
 
   /** Registers Content from its `ngOnInit`; its composed Popover Content rejects a second one first. */
   registerContent(content: MenuContentRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#content.set(content);
     destroyRef.onDestroy(() => {
       if (this.#content() === content) {
         this.#content.set(null);
       }
     });
+    this.#content.set(content);
   }
 
   /**
@@ -519,16 +511,12 @@ export class MenuContext {
 
   /** Links a root Menu to a menubar until `destroyRef` ends; see `ɵOrigamiMenuRoot.link`. */
   link(bar: MenuBarLink, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#bar = bar;
     destroyRef.onDestroy(() => {
       if (this.#bar === bar) {
         this.#bar = null;
       }
     });
+    this.#bar = bar;
   }
 
   /**

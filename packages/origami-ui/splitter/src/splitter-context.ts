@@ -731,16 +731,8 @@ export class SplitterContext {
     return true;
   }
 
-  /**
-   * Registers a panel from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes it.
-   */
+  /** Registers a panel from its `ngOnInit`; `destroyRef` removes it. */
   registerPanel(panel: SplitterPanelRecord, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#panels.update((panels) => new Map(panels).set(panel.element, panel));
     destroyRef.onDestroy(() => {
       this.#panels.update((panels) => {
         if (panels.get(panel.element) !== panel) {
@@ -761,5 +753,6 @@ export class SplitterContext {
         this.#end(false);
       }
     });
+    this.#panels.update((panels) => new Map(panels).set(panel.element, panel));
   }
 }

@@ -316,13 +316,8 @@ export class DateFieldContext {
     return { now, min, max, text };
   }
 
-  /** Registers a segment from its `ngOnInit`, unless its view is already destroyed. */
+  /** Registers a segment from its `ngOnInit`. */
   registerSegment(segment: DateFieldSegmentRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#segments.update((segments) => [...segments, segment]);
     destroyRef.onDestroy(() => {
       const remaining: DateFieldSegmentRegistration[] = [];
 
@@ -338,24 +333,22 @@ export class DateFieldContext {
         this.#typing = null;
       }
     });
+    this.#segments.update((segments) => [...segments, segment]);
   }
 
   /** Registers the Input group from its `ngOnInit`; a second mounted Input fails. */
   registerGroup(group: DateFieldGroupRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(this.#group) !== null) {
       throw new Error("Date field supports only one mounted Input.");
     }
 
-    this.#group.set(group);
     destroyRef.onDestroy(() => {
       if (untracked(this.#group) === group) {
         this.#group.set(null);
       }
     });
+
+    this.#group.set(group);
   }
 
   /** A segment took focus: the next digit starts its unit over. */

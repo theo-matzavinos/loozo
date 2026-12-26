@@ -320,37 +320,31 @@ export class PopoverContext {
     });
   }
 
-  /** Registers the Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(part: TriggerPart, destroyRef: DestroyRef): void {
     this.#register(this.#trigger, part, "trigger", destroyRef);
   }
 
-  /** Registers the Anchor from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Anchor from its `ngOnInit`; `destroyRef` removes it. */
   registerAnchor(part: IdentityPart, destroyRef: DestroyRef): void {
     this.#register(this.#anchor, part, "anchor", destroyRef);
   }
 
-  /** Registers Content from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers Content from its `ngOnInit`; `destroyRef` removes it. */
   registerContent(part: ContentPart, destroyRef: DestroyRef): void {
     this.#register(this.#content, part, "content", destroyRef);
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register<T>(
     slot: WritableSignal<T | null>,
     part: T,
     role: string,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (slot() !== null) {
       throw new Error(`Popover supports only one mounted ${role}.`);
     }
 
-    slot.set(part);
     destroyRef.onDestroy(() => {
       if (slot() === part) {
         this.floating.suppress();
@@ -358,6 +352,8 @@ export class PopoverContext {
         this.floating.schedule();
       }
     });
+
+    slot.set(part);
   }
 
   anchorId(element: HTMLElement, options: () => OrigamiPopoverAnchorOptions): string {

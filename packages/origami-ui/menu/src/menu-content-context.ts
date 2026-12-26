@@ -128,16 +128,12 @@ export class MenuContentContext {
 
   /** Registers an item from its `ngOnInit` with the roving focus; `destroyRef` removes it. */
   register(item: MenuItemRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#items.set(item.element, item);
-    menuElements.add(item.element);
     destroyRef.onDestroy(() => {
       this.#items.delete(item.element);
       menuElements.delete(item.element);
     });
+    this.#items.set(item.element, item);
+    menuElements.add(item.element);
     this.#roving.register(
       {
         element: item.element,

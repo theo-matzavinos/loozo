@@ -153,45 +153,39 @@ export class TreeItemContext implements TreeItemRecord {
   }
 
   /**
-   * @internal Registers the item's Group from its `ngOnInit`, unless its view is already
-   * destroyed; `destroyRef` removes it. A second mounted Group fails clearly.
+   * @internal Registers the item's Group from its `ngOnInit`; `destroyRef` removes it. A second
+   * mounted Group fails clearly.
    */
   registerGroup(element: HTMLElement, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#group() !== null) {
       throw new Error("A Tree item supports only one mounted Group.");
     }
 
-    this.#group.set(element);
     destroyRef.onDestroy(() => {
       if (this.#group() === element) {
         this.#group.set(null);
       }
     });
+
+    this.#group.set(element);
   }
 
   /**
-   * @internal Registers the item's Toggle from its `ngOnInit`, unless its view is already
-   * destroyed; `destroyRef` removes it. A second mounted Toggle fails clearly.
+   * @internal Registers the item's Toggle from its `ngOnInit`; `destroyRef` removes it. A second
+   * mounted Toggle fails clearly.
    */
   registerToggle(element: HTMLElement, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#toggle !== null) {
       throw new Error("A Tree item supports only one mounted Toggle.");
     }
 
-    this.#toggle = element;
     destroyRef.onDestroy(() => {
       if (this.#toggle === element) {
         this.#toggle = null;
       }
     });
+
+    this.#toggle = element;
   }
 
   /** Whether `element` is this item's registered Toggle. */

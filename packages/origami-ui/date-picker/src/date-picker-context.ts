@@ -182,12 +182,12 @@ export class DatePickerContext {
     });
   }
 
-  /** Registers the Trigger from its `ngOnInit`, unless its view is already destroyed. */
+  /** Registers the Trigger from its `ngOnInit`. */
   registerTrigger(trigger: DatePickerTriggerRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#trigger, trigger, "Trigger", destroyRef);
   }
 
-  /** Registers the bound Calendar from its root's `ngOnInit`, unless its view is already destroyed. */
+  /** Registers the bound Calendar from its root's `ngOnInit`. */
   registerCalendar(calendar: DatePickerCalendar, destroyRef: DestroyRef): void {
     this.#register(this.#calendar, calendar, "Calendar", destroyRef);
     this.#resetCalendar();
@@ -303,19 +303,16 @@ export class DatePickerContext {
     role: string,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(slot) !== null) {
       throw new Error(`Date picker supports only one mounted ${role}.`);
     }
 
-    slot.set(part);
     destroyRef.onDestroy(() => {
       if (untracked(slot) === part) {
         slot.set(null);
       }
     });
+
+    slot.set(part);
   }
 }

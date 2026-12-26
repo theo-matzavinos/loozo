@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, booleanAttribute, inject, input, model } from "@angular/core";
+import { Directive, booleanAttribute, inject, input, model } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
@@ -90,7 +90,6 @@ export class OrigamiColorArea
   readonly state = inject(OrigamiColorAreaState);
 
   readonly #context = inject(ColorAreaContext);
-  readonly #destroyRef = inject(DestroyRef);
 
   /**
    * Standalone, emits when focus leaves the area, not while it moves between its axis sliders;
@@ -115,10 +114,6 @@ export class OrigamiColorArea
 
   /** @internal Joins the nearest picker, or standalone the nearest Field, once inputs are set. */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     this.#context.register((options) => this.focus(options));
   }
 

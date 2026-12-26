@@ -296,9 +296,7 @@ export class ScrollAreaContext {
       message = "ScrollArea supports only one horizontal Scrollbar.";
     }
 
-    if (!this.#register(slot, part, message, destroyRef)) {
-      return;
-    }
+    this.#register(slot, part, message, destroyRef);
 
     part.axis = axis;
     destroyRef.onDestroy(() => {
@@ -325,15 +323,10 @@ export class ScrollAreaContext {
     part: ScrollAreaPart,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (scrollbar.thumb !== null) {
       throw new Error("ScrollArea supports only one Thumb per Scrollbar.");
     }
 
-    scrollbar.thumb = part;
     destroyRef.onDestroy(() => {
       if (scrollbar.thumb !== part) {
         return;
@@ -350,31 +343,28 @@ export class ScrollAreaContext {
         this.#cache[scrollbar.axis] = null;
       }
     });
+
+    scrollbar.thumb = part;
   }
 
-  /** Fills an empty slot unless the part's view is already destroyed; a filled slot fails. */
+  /** Fills an empty slot; a filled slot fails. */
   #register<T extends ScrollAreaPart>(
     slot: WritableSignal<T | null>,
     part: T,
     message: string,
     destroyRef: DestroyRef,
-  ): boolean {
-    if (destroyRef.destroyed) {
-      return false;
-    }
-
+  ): void {
     if (untracked(slot) !== null) {
       throw new Error(message);
     }
 
-    slot.set(part);
     destroyRef.onDestroy(() => {
       if (untracked(slot) === part) {
         slot.set(null);
       }
     });
 
-    return true;
+    slot.set(part);
   }
 
   // -------------------------------------------------------------------------------------------

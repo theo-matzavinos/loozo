@@ -18,10 +18,9 @@ import {
   OrigamiPopoverTrigger,
 } from "@loozo/origami-ui/popover";
 import { ComboboxFieldCases } from "./combobox-field";
-import { ComboboxLifetimes } from "./combobox-lifetimes";
 import { ComboboxPrecedenceExisting, ComboboxPrecedenceFactory } from "./combobox-precedence";
 
-// Combobox cases CB1–CB21. Controls the tests use as script actions are buttons. The consumer
+// Combobox cases. Controls the tests use as script actions are buttons. The consumer
 // filters the options by the query, as the Combobox leaves filtering to it.
 
 function increment(value: number): number {
@@ -85,7 +84,6 @@ function starts(name: string, query: string): boolean {
     ComboboxFieldCases,
     ComboboxPrecedenceFactory,
     ComboboxPrecedenceExisting,
-    ComboboxLifetimes,
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
@@ -394,7 +392,6 @@ function starts(name: string, query: string): boolean {
     <combobox-field-cases />
     <combobox-precedence-factory />
     <combobox-precedence-existing />
-    <combobox-lifetimes />
   `,
   styles: `
     :host {

@@ -31,13 +31,8 @@ export class MenuGroupContext {
     return ids.join(" ");
   });
 
-  /** Registers a label's ID from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a label's ID from its `ngOnInit`; `destroyRef` removes it. */
   register(id: Signal<string>, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#labels.update((labels) => [...labels, id]);
     destroyRef.onDestroy(() => {
       this.#labels.update((labels) => {
         const remaining: Signal<string>[] = [];
@@ -51,6 +46,7 @@ export class MenuGroupContext {
         return remaining;
       });
     });
+    this.#labels.update((labels) => [...labels, id]);
   }
 }
 

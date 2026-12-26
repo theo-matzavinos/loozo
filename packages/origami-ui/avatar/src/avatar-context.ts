@@ -46,9 +46,9 @@ export class AvatarContext {
   });
 
   /**
-   * Registers the Image from its `ngOnInit` and returns its registration. An Image whose view is
-   * already destroyed gets a registration that isn't mounted; a second mounted Image fails. The
-   * registration is removed when the Image is destroyed, only if it's still the mounted one.
+   * Registers the Image from its `ngOnInit` and returns its registration. A second mounted Image
+   * fails. The registration is removed when the Image is destroyed, only if it's still the mounted
+   * one.
    */
   register(src: Signal<string | null>, destroyRef: DestroyRef): AvatarImageRegistration {
     const registration: AvatarImageRegistration = {
@@ -59,20 +59,17 @@ export class AvatarContext {
       }),
     };
 
-    if (destroyRef.destroyed) {
-      return registration;
-    }
-
     if (untracked(this.#image) !== null) {
       throw new Error("Avatar supports only one mounted Image.");
     }
 
-    this.#image.set(registration);
     destroyRef.onDestroy(() => {
       if (untracked(this.#image) === registration) {
         this.#image.set(null);
       }
     });
+
+    this.#image.set(registration);
 
     return registration;
   }

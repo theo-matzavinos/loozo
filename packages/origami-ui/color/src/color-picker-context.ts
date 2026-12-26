@@ -84,16 +84,8 @@ export class ColorPickerContext {
     this.#membership.register(destroyRef);
   }
 
-  /**
-   * Registers a part from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes exactly this record.
-   */
+  /** Registers a part from its `ngOnInit`; `destroyRef` removes exactly this record. */
   register(part: ColorPickerPart, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#parts.update((parts) => [...parts, part]);
     destroyRef.onDestroy(() => {
       const remaining: ColorPickerPart[] = [];
 
@@ -105,6 +97,7 @@ export class ColorPickerContext {
 
       this.#parts.set(remaining);
     });
+    this.#parts.update((parts) => [...parts, part]);
   }
 
   /**

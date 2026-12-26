@@ -101,29 +101,28 @@ export class ColorDraft {
   readonly #write: (record: ColorDraftText) => void;
 
   /**
-   * Attaches the Input that shows this draft; a second Input while one is attached throws. The
-   * returned detach refreshes the text only while that Input is still attached, so a stale one
-   * does nothing.
+   * Attaches the Input that shows this draft; a second Input while one is attached throws.
+   * `destroyRef` detaches it and refreshes the text, only while it is still the attached one.
    */
-  attach(input: ColorDraftAttachment): () => void {
+  attach(input: ColorDraftAttachment, destroyRef: DestroyRef): void {
     if (untracked(this.#attached) !== null) {
       throw new Error("A colour owner supports only one mounted ogColorFieldInput.");
     }
 
-    this.#attached.set(input);
-
-    if (this.#formatted !== undefined && this.#formatted !== untracked(input.format)) {
-      untracked(() => this.refresh());
-    }
-
-    return () => {
+    destroyRef.onDestroy(() => {
       if (untracked(this.#attached) !== input) {
         return;
       }
 
       this.#attached.set(null);
       untracked(() => this.refresh());
-    };
+    });
+
+    this.#attached.set(input);
+
+    if (this.#formatted !== undefined && this.#formatted !== untracked(input.format)) {
+      untracked(() => this.refresh());
+    }
   }
 
   /** Whether `input` is the attached Input. */

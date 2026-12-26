@@ -69,32 +69,26 @@ export class FieldsetContext {
   readonly disabledAttribute = computed(() => marker(this.disabled()));
   readonly invalidAttribute = computed(() => marker(this.errorsShown()));
 
-  /** Registers a Legend from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Legend from its `ngOnInit`; `destroyRef` removes it. */
   registerLegend(part: PartRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#legends, part, destroyRef);
   }
 
-  /** Registers a Description from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Description from its `ngOnInit`; `destroyRef` removes it. */
   registerDescription(part: PartRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#descriptions, part, destroyRef);
   }
 
-  /** Registers an Error from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers an Error from its `ngOnInit`; `destroyRef` removes it. */
   registerError(part: PartRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#errors, part, destroyRef);
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register(
     slot: WritableSignal<readonly PartRegistration[]>,
     part: PartRegistration,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    slot.update((parts) => [...parts, part]);
     destroyRef.onDestroy(() => {
       const remaining: PartRegistration[] = [];
 
@@ -106,5 +100,6 @@ export class FieldsetContext {
 
       slot.set(remaining);
     });
+    slot.update((parts) => [...parts, part]);
   }
 }

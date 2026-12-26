@@ -62,12 +62,8 @@ export class OrigamiColorAreaSlider implements OrigamiColorAreaSliderOptions {
   readonly #staticReadonly = this.#element.getAttribute("aria-readonly");
   readonly #staticInvalid = this.#element.getAttribute("aria-invalid");
 
-  /** @internal Registers under its axis, read now and fixed, unless its view is destroyed. */
+  /** @internal Registers under its axis, read now and fixed. */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     const axis = this.#options().axis();
 
     // Published only once the area accepts it, so a rejected duplicate never handles keys.

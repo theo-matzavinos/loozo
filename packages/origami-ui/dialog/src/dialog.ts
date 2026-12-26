@@ -127,7 +127,7 @@ export class DialogContext {
    * Destroying the root ends the opened dialog: its component is torn down.
    */
   claimMount(destroyRef: DestroyRef): void {
-    if (this.#mount === null || destroyRef.destroyed) {
+    if (this.#mount === null) {
       return;
     }
 
@@ -151,12 +151,12 @@ export class DialogContext {
     this.#mount?.disposeOwned();
   }
 
-  /** Registers the Trigger from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers the Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(part: TriggerPart, destroyRef: DestroyRef): void {
     this.#registerOne(this.#trigger, part, "trigger", destroyRef);
   }
 
-  /** Registers Content from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers Content from its `ngOnInit`; `destroyRef` removes it. */
   registerContent(part: ContentPart, destroyRef: DestroyRef): void {
     this.#registerOne(this.#content, part, "content", destroyRef);
   }
@@ -171,35 +171,26 @@ export class DialogContext {
     this.#registerMany(this.#titles, part, destroyRef);
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #registerOne<T>(
     slot: WritableSignal<T | null>,
     part: T,
     role: string,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (slot() !== null) {
       throw new Error(`Dialog supports only one mounted ${role}.`);
     }
 
-    slot.set(part);
     destroyRef.onDestroy(() => {
       if (slot() === part) {
         slot.set(null);
       }
     });
+
+    slot.set(part);
   }
 
   #registerMany(list: WritableSignal<readonly IdPart[]>, part: IdPart, destroyRef: DestroyRef) {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    list.update((parts) => [...parts, part]);
     destroyRef.onDestroy(() => {
       const remaining: IdPart[] = [];
 
@@ -211,6 +202,7 @@ export class DialogContext {
 
       list.set(remaining);
     });
+    list.update((parts) => [...parts, part]);
   }
 }
 

@@ -183,16 +183,12 @@ export class AutocompleteContext {
 
   /** Registers the input from its `ngOnInit`; its composed Popover Anchor rejects a second one first. */
   registerInput(input: AutocompleteInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed || this.#destroyed) {
-      return;
-    }
-
-    this.#input.set(input);
     destroyRef.onDestroy(() => {
       if (this.#input() === input) {
         this.#input.set(null);
       }
     });
+    this.#input.set(input);
   }
 
   /**
@@ -200,23 +196,19 @@ export class AutocompleteContext {
    * @throws While another list is registered.
    */
   registerList(list: AutocompleteListRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed || this.#destroyed) {
-      return;
-    }
-
     if (this.#list() !== null) {
       throw new Error("Autocomplete supports only one mounted list.");
     }
 
-    this.#list.set(list);
     destroyRef.onDestroy(() => {
       if (this.#list() === list) {
         this.#list.set(null);
       }
     });
+    this.#list.set(list);
   }
 
-  /** Registers an Item from its `ngOnInit`, unless its view is already destroyed. */
+  /** Registers an Item from its `ngOnInit`. */
   registerItem(item: AutocompleteItemRegistration, destroyRef: DestroyRef): void {
     this.#listbox.register(item, destroyRef);
   }

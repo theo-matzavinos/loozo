@@ -114,15 +114,11 @@ export class OrigamiNavigationMenuPanel implements OrigamiNavigationMenuPanelOpt
 
   /** @internal Records this Panel's element on its item once Angular has set its inputs. */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
-    this.#item.panel = this.#host;
     this.#destroyRef.onDestroy(() => {
       if (this.#item.panel === this.#host) {
         this.#item.panel = null;
       }
     });
+    this.#item.panel = this.#host;
   }
 }

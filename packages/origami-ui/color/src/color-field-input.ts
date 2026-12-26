@@ -165,7 +165,7 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
    * that doesn't hydrate.
    */
   readonly #serverText: string | null = null;
-  /** The owner's draft, from `ngOnInit`; null before and on a destroyed view. */
+  /** The owner's draft, from `ngOnInit`; null before. */
   #draft: ColorDraft | null = null;
   /** The draft record the Input last put in the DOM; set at attach, then only by `#show`. */
   #shown: ColorDraftText | undefined;
@@ -273,16 +273,10 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
    * nearest Field, once inputs are set; decides what the Input shows.
    */
   ngOnInit(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     const draft = untracked(() => this.#resolveDraft());
-    const detach = untracked(() => draft.attach(this.#attachment));
 
+    untracked(() => draft.attach(this.#attachment, this.#destroyRef));
     this.#draft = draft;
-
-    this.#destroyRef.onDestroy(detach);
     this.#context.registerInput(this.#element, draft, this.#destroyRef);
 
     if (this.#context.picker === null) {

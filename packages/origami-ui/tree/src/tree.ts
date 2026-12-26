@@ -135,11 +135,6 @@ export class TreeContext {
    * item's `ngOnInit`.
    */
   registerItem(record: TreeItemRecord, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#items.set(record.element, record);
     destroyRef.onDestroy(() => {
       if (this.#items.get(record.element) === record) {
         this.#items.delete(record.element);
@@ -149,6 +144,7 @@ export class TreeContext {
         this.#anchor = null;
       }
     });
+    this.#items.set(record.element, record);
   }
 
   /** Whether `record` is one of this root's registered items. */

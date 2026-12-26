@@ -54,23 +54,17 @@ export class TocContext {
     });
   }
 
-  /**
-   * Registers a link's effective heading until the link's `DestroyRef` ends; nothing when the
-   * link's view is already destroyed.
-   */
+  /** Registers a link's effective heading until the link's `DestroyRef` ends. */
   register(heading: Signal<string>, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const registration: TocRegistration = { heading };
 
-    this.#registrations.update((registrations) => [...registrations, registration]);
     destroyRef.onDestroy(() => {
       this.#registrations.update((registrations) =>
         registrations.filter((entry) => entry !== registration),
       );
     });
+
+    this.#registrations.update((registrations) => [...registrations, registration]);
   }
 
   #listen(destroyRef: DestroyRef): void {

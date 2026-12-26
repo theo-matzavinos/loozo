@@ -44,13 +44,9 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
   /** Registers a control and links its Menu to this bar; `destroyRef` removes both. */
   register(control: MenubarRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#controls.add(control);
     control.menu.link(this, destroyRef);
     destroyRef.onDestroy(() => this.#controls.delete(control));
+    this.#controls.add(control);
   }
 
   /**

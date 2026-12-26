@@ -89,20 +89,14 @@ export class ɵOrigamiDescribedBy {
   });
 
   /**
-   * Adds a describer's IDs after those already registered, unless its view is already destroyed;
-   * `destroyRef` removes them. Call from the describer's `ngOnInit`.
+   * Adds a describer's IDs after those already registered; `destroyRef` removes them. Call from the
+   * describer's `ngOnInit`.
    * @param ids - Reactive IDs the describer names now; empty while it names none.
    * @param destroyRef - The describer's lifetime.
    */
   register(ids: () => readonly string[], destroyRef: DestroyRef): void {
-    // A hook earlier in the describer's view can destroy that view before its `ngOnInit` runs.
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     const registration: Registration = { ids };
 
-    this.#registrations.update((registrations) => [...registrations, registration]);
     destroyRef.onDestroy(() => {
       const remaining: Registration[] = [];
 
@@ -114,5 +108,7 @@ export class ɵOrigamiDescribedBy {
 
       this.#registrations.set(remaining);
     });
+
+    this.#registrations.update((registrations) => [...registrations, registration]);
   }
 }

@@ -137,14 +137,10 @@ export class RatingContext {
    * runs; called from the item's `ngOnInit`.
    */
   registerStep(element: HTMLElement, value: Signal<number>, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#steps.set(element, value);
     destroyRef.onDestroy(() => {
       this.#steps.delete(element);
     });
+    this.#steps.set(element, value);
   }
 
   /** Whether `element` is one of this root's own registered steps. */

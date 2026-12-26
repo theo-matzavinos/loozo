@@ -186,22 +186,19 @@ export class NumberFieldContext {
     return this.#canStepDown();
   }
 
-  /** Registers the Input from its `ngOnInit`, unless its view is already destroyed; a second fails. */
+  /** Registers the Input from its `ngOnInit`; a second fails. */
   registerInput(input: NumberFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(this.#input) !== null) {
       throw new Error("Number field supports only one mounted Input.");
     }
 
-    this.#input.set(input);
     destroyRef.onDestroy(() => {
       if (untracked(this.#input) === input) {
         this.#input.set(null);
       }
     });
+
+    this.#input.set(input);
   }
 
   /** Whether an edit may leave `text` in the Input: a prefix of the grammar. */

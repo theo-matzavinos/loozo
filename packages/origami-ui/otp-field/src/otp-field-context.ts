@@ -135,17 +135,12 @@ export class OtpFieldContext {
     return this.#binding?.state() ?? null;
   }
 
-  /** Registers the Input from its `ngOnInit`, unless its view is already destroyed; a second fails. */
+  /** Registers the Input from its `ngOnInit`; a second fails. */
   registerInput(input: OtpFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (untracked(this.#input) !== null) {
       throw new Error("OTP field supports only one mounted Input.");
     }
 
-    this.#input.set(input);
     destroyRef.onDestroy(() => {
       if (untracked(this.#input) !== input) {
         return;
@@ -155,6 +150,8 @@ export class OtpFieldContext {
       this.#focused.set(false);
       this.#selection.set(null);
     });
+
+    this.#input.set(input);
   }
 
   /** Whether an edit may leave `code`, already normalized, in the Input. */

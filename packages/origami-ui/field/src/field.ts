@@ -85,54 +85,45 @@ export class FieldContext {
   readonly requiredAttribute = computed(() => marker(this.required()));
 
   /**
-   * Registers the control from its `ngOnInit`, unless its view is already destroyed;
-   * `destroyRef` removes it. A second control is reported through `ErrorHandler` and ignored.
+   * Registers the control from its `ngOnInit`; `destroyRef` removes it. A second control is
+   * reported through `ErrorHandler` and ignored.
    */
   registerControl(control: FieldControlRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (this.#control() !== null) {
       this.#errorHandler.handleError(new Error("Field supports only one control."));
 
       return;
     }
 
-    this.#control.set(control);
     destroyRef.onDestroy(() => {
       if (this.#control() === control) {
         this.#control.set(null);
       }
     });
+
+    this.#control.set(control);
   }
 
-  /** Registers a Label from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Label from its `ngOnInit`; `destroyRef` removes it. */
   registerLabel(part: PartRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#labels, part, destroyRef);
   }
 
-  /** Registers a Description from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a Description from its `ngOnInit`; `destroyRef` removes it. */
   registerDescription(part: PartRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#descriptions, part, destroyRef);
   }
 
-  /** Registers an Error from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers an Error from its `ngOnInit`; `destroyRef` removes it. */
   registerError(part: PartRegistration, destroyRef: DestroyRef): void {
     this.#register(this.#errors, part, destroyRef);
   }
 
-  /** A hook earlier in the part's view can destroy that view before the part's `ngOnInit` runs. */
   #register(
     slot: WritableSignal<readonly PartRegistration[]>,
     part: PartRegistration,
     destroyRef: DestroyRef,
   ): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    slot.update((parts) => [...parts, part]);
     destroyRef.onDestroy(() => {
       const remaining: PartRegistration[] = [];
 
@@ -144,6 +135,7 @@ export class FieldContext {
 
       slot.set(remaining);
     });
+    slot.update((parts) => [...parts, part]);
   }
 }
 

@@ -248,37 +248,29 @@ export class ComboboxContext {
     });
   }
 
-  /** Registers an Option from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers an Option from its `ngOnInit`; `destroyRef` removes it. */
   registerOption(option: ComboboxOptionRegistration, destroyRef: DestroyRef): void {
     this.#listbox.register(option, destroyRef);
   }
 
   /** Registers Content from its `ngOnInit`; its composed Popover Content rejects a second one first. */
   registerContent(content: ComboboxContentRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#content.set(content);
     destroyRef.onDestroy(() => {
       if (this.#content() === content) {
         this.#content.set(null);
       }
     });
+    this.#content.set(content);
   }
 
   /** Registers the input from its `ngOnInit`; its composed Popover Anchor rejects a second one first. */
   registerInput(input: ComboboxInputRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#input.set(input);
     destroyRef.onDestroy(() => {
       if (this.#input() === input) {
         this.#input.set(null);
       }
     });
+    this.#input.set(input);
   }
 
   /**
@@ -312,15 +304,11 @@ export class ComboboxContext {
   }
 
   /**
-   * Registers Chips from its `ngOnInit`, unless its view is already destroyed; `destroyRef`
-   * removes it while it is still the registered one.
+   * Registers Chips from its `ngOnInit`; `destroyRef` removes it while it is still the registered
+   * one.
    * @throws Under the single root, and while another Chips is registered.
    */
   registerChips(element: HTMLElement, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
     if (!this.multiple()) {
       throw new Error("ogComboboxChips requires an ogComboboxMultiple root, not an ogCombobox.");
     }
@@ -329,12 +317,13 @@ export class ComboboxContext {
       throw new Error("Combobox supports only one mounted Chips.");
     }
 
-    this.#chipsHost.set(element);
     destroyRef.onDestroy(() => {
       if (this.#chipsHost() === element) {
         this.#chipsHost.set(null);
       }
     });
+
+    this.#chipsHost.set(element);
   }
 
   /**
@@ -353,13 +342,8 @@ export class ComboboxContext {
     }
   }
 
-  /** Registers a chip from its `ngOnInit`, unless its view is already destroyed; `destroyRef` removes it. */
+  /** Registers a chip from its `ngOnInit`; `destroyRef` removes it. */
   registerChip(chip: ComboboxChipRegistration, destroyRef: DestroyRef): void {
-    if (destroyRef.destroyed) {
-      return;
-    }
-
-    this.#chips.update((chips) => [...chips, chip]);
     destroyRef.onDestroy(() => {
       this.#chips.update((chips) => {
         const remaining: ComboboxChipRegistration[] = [];
@@ -373,6 +357,7 @@ export class ComboboxContext {
         return remaining;
       });
     });
+    this.#chips.update((chips) => [...chips, chip]);
   }
 
   /** Whether `chip` is registered: a chip's keys stay native until it is. */
