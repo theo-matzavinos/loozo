@@ -109,21 +109,32 @@ export function storedText(codec: ParamCodec<any>, raws: readonly string[]): str
 
 /**
  * The URL values stored text holds, when they read as a present valid value of the key; else
- * undefined: malformed percent-encoding, a repeated scalar or a value its codec rejects.
+ * undefined: malformed percent-encoding, an unpaired surrogate, a repeated scalar or a value its
+ * codec rejects.
+ *
+ * @remarks
+ * Web Storage and custom adapters can hold an unpaired surrogate, which no URL can carry: Angular
+ * would fail to serialize the restored URL. So a decoded part holding one reads like malformed
+ * percent-encoding, before any codec runs, and the restore forgets only that key.
  */
 export function storedValues(codec: ParamCodec<any>, text: string): readonly string[] | undefined {
   const raws: string[] = [];
 
   for (const part of text.split("&")) {
-    try {
-      raws.push(decodeURIComponent(part));
-    } catch (error) {
-      if (error instanceof URIError) {
-        return undefined;
-      }
+    let raw: string;
 
-      throw error;
+    try {
+      raw = decodeURIComponent(part);
+    } catch {
+      // Decoding a string throws only a URIError: malformed percent-encoding.
+      return undefined;
     }
+
+    if (!raw.isWellFormed()) {
+      return undefined;
+    }
+
+    raws.push(raw);
   }
 
   if (presentValue(codec, raws) === undefined) {

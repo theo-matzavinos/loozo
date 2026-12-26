@@ -4220,6 +4220,171 @@ try {
   assert.deepEqual(commits.refused, []);
   assert.deepEqual(commits.reentrant.memory, { "recover.size": "40" });
 
+  // Stored text holding an unpaired surrogate, which no URL can carry, reads like malformed
+  // percent-encoding: only its key is forgotten, the valid sibling still restores in the same
+  // redirect, and the navigation commits (SPEC §7 "Remembered search keys", Text). Each run seeds
+  // `density` (a stringParam on the +density owner) and `recover.size` from code units inside the
+  // page, enters /recover from /outside, leaves and comes back. A stuck navigation is reported as
+  // unsettled instead of hanging the suite.
+  async function enterStored(url, stored) {
+    await reset(tab, {});
+
+    return tab.evaluate(
+      async ([target, seed]) => {
+        const proof = window.remember;
+        const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+        const shown = (text) =>
+          text.replace(lone, (unit) => `\\u${unit.charCodeAt(0).toString(16)}`);
+        const memory = () =>
+          Object.fromEntries([...proof.memory].map(([id, text]) => [id, shown(text)]));
+        const visit = async (next) => {
+          const before = proof.router.url;
+
+          proof.ops = [];
+          proof.events = [];
+          proof.reported = [];
+
+          const result = await Promise.race([
+            proof.go(next),
+            new Promise((resolve) => setTimeout(() => resolve("unsettled after 3000ms"), 3000)),
+          ]);
+          // The page renders after the navigation's promise settles.
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+          const parsed = proof.router.parseUrl(proof.router.url);
+
+          return {
+            before,
+            result,
+            url: proof.router.url,
+            location: location.pathname + location.search + location.hash,
+            query: parsed.queryParams,
+            fragment: parsed.fragment,
+            starts: proof.events
+              .filter((event) => event.type === "NavigationStart")
+              .map((event) => event.url),
+            outcomes: proof.events
+              .filter((event) => /^Navigation(End|Cancel|Error|Skipped)$/.test(event.type))
+              .map((event) => event.type),
+            ops: proof.ops.map(
+              (entry) =>
+                `${entry.op} ${entry.id}${entry.text === undefined ? "" : `=${shown(entry.text)}`}`,
+            ),
+            memory: memory(),
+            rendered: [...document.querySelectorAll("p[id]")].map((node) => node.id),
+            reported: [...proof.reported],
+          };
+        };
+
+        proof.memory = new Map(
+          Object.entries(seed).map(([id, units]) => [id, String.fromCharCode(...units)]),
+        );
+
+        const seeded = memory();
+        const entry = await visit(target);
+        const away = await visit("/outside");
+        const back = await visit("/recover");
+
+        return { seeded, entry, away, back };
+      },
+      [url, stored],
+    );
+  }
+
+  const units = (text) => Array.from({ length: text.length }, (_, index) => text.charCodeAt(index));
+  const unicode = {};
+
+  for (const [label, density] of [
+    ["lone high surrogate", "\uD800"],
+    ["lone low surrogate inside text", "x\uDC00"],
+    ["two high surrogates", "\uD800\uD800"],
+    ["escaped surrogate", "%ED%A0%80"],
+  ]) {
+    unicode[label] = await enterStored("/recover?untouched=1#top", {
+      density: units(density),
+      "recover.size": units("50"),
+    });
+  }
+
+  unicode["valid pair"] = await enterStored("/recover?untouched=1#top", {
+    density: units("\uD800\uDC00"),
+    "recover.size": units("50"),
+  });
+  unicode["lone surrogate alone"] = await enterStored("/recover?untouched=1#top", {
+    density: units("\uD800"),
+  });
+  unicode["explicit value beside a lone surrogate"] = await enterStored("/recover?density=ok", {
+    density: units("\uD800"),
+    "recover.size": units("50"),
+  });
+  remembered.unicode = unicode;
+
+  for (const label of [
+    "lone high surrogate",
+    "lone low surrogate inside text",
+    "two high surrogates",
+    "escaped surrogate",
+  ]) {
+    const { entry, away, back } = unicode[label];
+
+    // Before: the app is at /outside. Through: the original attempt, then the restore's redirect
+    // with the valid size only, committed with the unrelated query and fragment kept.
+    assert.equal(entry.before, "/outside", label);
+    assert.equal(entry.result, true, label);
+    assert.deepEqual(
+      entry.starts,
+      ["/recover?untouched=1#top", "/recover?untouched=1&size=50#top"],
+      label,
+    );
+    assert.deepEqual(entry.outcomes, ["NavigationCancel", "NavigationEnd"], label);
+    assert.equal(entry.url, "/recover?untouched=1&size=50#top", label);
+    assert.equal(entry.location, entry.url, label);
+    assert.deepEqual(entry.query, { untouched: "1", size: "50" }, label);
+    assert.equal(entry.fragment, "top", label);
+    assert.ok(entry.rendered.includes("-shell-density-recover"), label);
+    // The damaged id is forgotten before the redirect; the sibling is read and later written.
+    assert.deepEqual(
+      entry.ops.slice(0, 3),
+      ["read density", "forget density", "read recover.size"],
+      label,
+    );
+    assert.ok(entry.ops.includes("write recover.size=50"), label);
+    assert.deepEqual(entry.memory, { "recover.size": "50" }, label);
+    assert.deepEqual(entry.reported, [], label);
+    // Repeated: the next entry restores the kept size alone.
+    assert.equal(away.url, "/outside", label);
+    assert.equal(back.result, true, label);
+    assert.equal(back.url, "/recover?size=50", label);
+    assert.deepEqual(back.memory, { "recover.size": "50" }, label);
+  }
+
+  // A valid pair beside it restores both keys in one redirect; the commit stores the pair's UTF-8.
+  const pair = unicode["valid pair"].entry;
+
+  assert.equal(pair.result, true);
+  assert.equal(pair.starts.length, 2);
+  assert.deepEqual(pair.query, { untouched: "1", density: "\uD800\uDC00", size: "50" });
+  assert.equal(pair.fragment, "top");
+  assert.deepEqual(pair.ops.slice(0, 2), ["read density", "read recover.size"]);
+  assert.deepEqual(pair.memory, { density: "%F0%90%80%80", "recover.size": "50" });
+  assert.deepEqual(unicode["valid pair"].back.query, { density: "\uD800\uDC00", size: "50" });
+
+  // With nothing valid left to restore, the requested URL proceeds as it was.
+  const alone = unicode["lone surrogate alone"].entry;
+
+  assert.equal(alone.result, true);
+  assert.deepEqual(alone.starts, ["/recover?untouched=1#top"]);
+  assert.equal(alone.url, "/recover?untouched=1#top");
+  assert.deepEqual(alone.memory, {});
+
+  // An explicit value wins: the damaged id isn't read, the size restores, the commit overwrites.
+  const explicitValue = unicode["explicit value beside a lone surrogate"].entry;
+
+  assert.equal(explicitValue.result, true);
+  assert.deepEqual(explicitValue.query, { density: "ok", size: "50" });
+  assert.equal(explicitValue.ops[0], "read recover.size");
+  assert.deepEqual(explicitValue.memory, { density: "ok", "recover.size": "50" });
+
   // A storage adapter whose read throws fails the restoring navigation.
   await reset(tab, { memory: { "orders.pageSize": "50" } });
 
@@ -4374,6 +4539,83 @@ try {
     errors: [],
   });
   await blocked.close();
+
+  // The first navigation of a fresh tab opened at the address, with built-in localStorage
+  // holding an unpaired surrogate beside a valid size: the page renders the restored size and the
+  // damaged entry is gone. Reloading, and opening the bare address, keep restoring the size.
+  const cold = await rememberedBrowser.newContext({ colorScheme: "dark" });
+
+  try {
+    const coldTab = await cold.newPage();
+    const coldErrors = [];
+
+    coldTab.on("pageerror", (error) => coldErrors.push(String(error)));
+    await coldTab.addInitScript(() => {
+      window.storageKind = "local";
+
+      if (sessionStorage.getItem("seeded") === null) {
+        sessionStorage.setItem("seeded", "1");
+        localStorage.setItem("search:density", String.fromCharCode(0xd800));
+        localStorage.setItem("search:recover.size", "50");
+      }
+    });
+
+    const settle = async (address) => {
+      await coldTab.goto(`${rememberedHost.base}${address}`);
+      await coldTab
+        .waitForFunction(() => document.querySelector("#-shell-density-recover") !== null, null, {
+          timeout: 5000,
+        })
+        .catch(() => undefined);
+
+      return coldTab.evaluate(() => {
+        const stored = localStorage.getItem("search:density");
+
+        return {
+          url: window.remember?.router?.url ?? null,
+          location: location.pathname + location.search + location.hash,
+          rendered: [...document.querySelectorAll("p[id]")].map((node) => node.id),
+          density:
+            stored === null
+              ? null
+              : Array.from({ length: stored.length }, (_, index) => stored.charCodeAt(index)),
+          size: localStorage.getItem("search:recover.size"),
+        };
+      });
+    };
+
+    const first = await settle("/recover?untouched=1#top");
+    const reloaded = await settle("/recover?untouched=1&size=50#top");
+    const bareEntry = await settle("/recover");
+
+    remembered.unicodeCold = { first, reloaded, bareEntry, errors: coldErrors };
+    assert.deepEqual(remembered.unicodeCold, {
+      first: {
+        url: "/recover?untouched=1&size=50#top",
+        location: "/recover?untouched=1&size=50#top",
+        rendered: ["-shell", "-shell-density", "-shell-density-recover"],
+        density: null,
+        size: "50",
+      },
+      reloaded: {
+        url: "/recover?untouched=1&size=50#top",
+        location: "/recover?untouched=1&size=50#top",
+        rendered: ["-shell", "-shell-density", "-shell-density-recover"],
+        density: null,
+        size: "50",
+      },
+      bareEntry: {
+        url: "/recover?size=50",
+        location: "/recover?size=50",
+        rendered: ["-shell", "-shell-density", "-shell-density-recover"],
+        density: null,
+        size: "50",
+      },
+      errors: [],
+    });
+  } finally {
+    await cold.close();
+  }
 } finally {
   await writeFile(join(evidence, "remembered.json"), JSON.stringify(remembered, null, 2));
   await rememberedBrowser.close();
