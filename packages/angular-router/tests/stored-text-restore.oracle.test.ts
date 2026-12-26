@@ -40,18 +40,20 @@
  * for unpaired surrogates, never calling `decodeURIComponent` or `isWellFormed`. That works because
  * every fragment decodes the same beside any neighbour, except a cut-off escape (`%`, `%E2%8C`),
  * which the next fragment could complete: `%` then `50` is `%50`, the letter P. So a cut-off escape
- * is drawn only last in its part, where it stays damaged, and the complete `%50` is a fragment of
- * its own; malformed escapes that nothing completes (`%zz`, an overlong form, an escaped
- * surrogate) are drawn anywhere, between readable fragments too. A scripted codec
+ * is drawn only last in its part, where it stays damaged, and what a neighbour could make of one is
+ * a whole fragment of its own: `%50`, the completed three-byte `%E2%8C%80` (⌀) and the interrupted
+ * `%E2%8C%21`. Malformed escapes that nothing completes (`%zz`, the interrupted sequence, an
+ * overlong form, an escaped surrogate) are drawn anywhere, between readable fragments too. A scripted codec
  * refuses decoded text that starts with `!`, returns undefined for `~` and a thenable for `?`;
  * `numberParam` answers from a table written from SPEC §4. The driver records the outcome, the
  * scripted parses as decoded texts, any stringify and stray thenables; the check compares them all.
  *
  * Limits: what the restore does with an invalid key (forget it, restore its siblings) is checked
- * through Angular by the lifecycle suite. Up to three parts of up to eight fragments; a cut-off
- * escape only last in its part, so text in which a later fragment completes one isn't drawn (it
- * reads as the complete escape, which `%50` stands for); a number part is one listed example; error
- * messages aren't compared.
+ * through Angular by the lifecycle suite. Stored text is drawn only from the fragment table: up to
+ * three parts of up to eight fragments, a number part one listed example. A cut-off escape (`%`,
+ * `%E2%8C`) is drawn only last in its part, so text in which a later fragment completes or
+ * interrupts one is drawn only as the whole fragments `%50`, `%E2%8C%80` and `%E2%8C%21`, not as
+ * other byte combinations. Error messages aren't compared.
  */
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
 import { at, judged } from "./native-oracle.js";
@@ -221,7 +223,7 @@ function reached(plan: ReadHistory): string[] {
 }
 
 /** Damaged fragments that no neighbour can complete or repair, drawn anywhere in a part. */
-const malformedAnywhere: ReadonlySet<string> = new Set(["%zz", "%C0%80", "%ED%A0%80"]);
+const malformedAnywhere: ReadonlySet<string> = new Set(["%zz", "%E2%8C%21", "%C0%80", "%ED%A0%80"]);
 
 /** Compares the outcome, then the parses, then that nothing was stringified and no stray thenable. */
 function check(_plan: ReadHistory, trace: ReadonlyArray<Observation>, expected: ExpectedRead) {
@@ -270,7 +272,7 @@ oracleProperty({
     authority:
       'SPEC §4 and §7 "Remembered search keys" Text; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-16: the three approved stored-text laws, law 3 "restore original values", and the rule that a stored unpaired surrogate is invalid like malformed percent-encoding.',
     limits:
-      "What the restore does with an invalid key is checked through Angular by the lifecycle suite. Up to three parts of up to eight fragments; a number part is one listed example; error messages aren't compared.",
+      "What the restore does with an invalid key is checked through Angular by the lifecycle suite. Stored text comes only from the fragment table: up to three parts of up to eight fragments, a number part one listed example. A cut-off escape (% or %E2%8C) is drawn only last in its part, so a later fragment completing or interrupting one appears only as the whole fragments %50, %E2%8C%80 and %E2%8C%21, never as other byte combinations. Error messages aren't compared.",
   },
   owns: ["_generated/src/remembered.ts#storedValues"],
   histories: {
@@ -491,6 +493,25 @@ oracleProperty({
       corrupt: (trace) => replace(trace, "outcome", { values: ["P%"] }),
     },
     {
+      name: "an interrupted three-byte escape restored as text",
+      law,
+      history: { fixed: "%E2%8C%21ok" },
+      corrupt: (trace) =>
+        replace(replace(trace, "outcome", { values: ["\uFFFD!ok"] }), "parses", ["\uFFFD!ok"]),
+    },
+    {
+      name: "an interrupted three-byte escape skipped, its neighbour restored",
+      law,
+      history: { fixed: "%E2%8C%21ok" },
+      corrupt: (trace) => replace(replace(trace, "outcome", { values: ["ok"] }), "parses", ["ok"]),
+    },
+    {
+      name: "a completed three-byte escape's neighbour dropped",
+      law,
+      history: { fixed: "%E2%8C%80ok" },
+      corrupt: (trace) => replace(replace(trace, "outcome", { values: ["⌀"] }), "parses", ["⌀"]),
+    },
+    {
       name: "a damaged value parsed before it is refused",
       law,
       history: { constructed: "an escaped surrogate" },
@@ -544,9 +565,11 @@ function rootReads(): { name: string; history: ReadHistory }[] {
 }
 
 /**
- * Stored texts in which a bare `%` was once drawn before `50`, which the model misread as damaged
- * though they decode: the shrunk seed-5 counterexample `%50` and the longer `%50~%2526ok`, spelled
- * with the complete `%50` fragment. Their neighbours, malformed and cut off, are constructed above.
+ * Stored texts in which a cut-off escape was once drawn before another fragment, spelled with whole
+ * fragments: the shrunk seed-5 counterexample `%50` and the longer `%50~%2526ok`, where a bare `%`
+ * met `50`; `%E2%8C%80ok`, a three-byte sequence completed beside a readable neighbour (⌀ok); and
+ * `%E2%8C%21ok`, the same sequence interrupted by a valid escape, which is refused before any
+ * parse. Their cut-off and malformed neighbours are constructed above.
  */
 function completedEscapes(): { name: string; history: ReadHistory }[] {
   return [
@@ -554,6 +577,14 @@ function completedEscapes(): { name: string; history: ReadHistory }[] {
     {
       name: "%50~%2526ok",
       history: { codec: "scripted", shape: "plain", parts: [["%50", "~", "%2526", "ok"]] },
+    },
+    {
+      name: "%E2%8C%80ok",
+      history: { codec: "scripted", shape: "plain", parts: [["%E2%8C%80", "ok"]] },
+    },
+    {
+      name: "%E2%8C%21ok",
+      history: { codec: "scripted", shape: "plain", parts: [["%E2%8C%21", "ok"]] },
     },
   ];
 }

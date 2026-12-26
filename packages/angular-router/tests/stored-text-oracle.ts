@@ -749,8 +749,11 @@ export async function driveWrite(
  * Every fragment decodes the same beside any neighbour, so a part decodes to its fragments'
  * values joined, except the cut-off escapes (`cutOffFragments`): `%` and `%E2%8C` are damaged only
  * while nothing completes them, and `%` followed by `50` spells `%50`, the letter P. The grammar
- * draws them only as a part's last fragment, where nothing can follow. The other damaged fragments
- * are damaged beside any neighbour and are drawn anywhere.
+ * draws them only as a part's last fragment, where nothing can follow. What a neighbour could make
+ * of them is spelled as whole fragments instead: `%50` completes a bare `%`, `%E2%8C%80` (⌀,
+ * U+2300) completes the cut-off three-byte sequence, and `%E2%8C%21` interrupts it with a valid
+ * escape, which no neighbour can repair. Every damaged fragment but the two cut-off ones is damaged
+ * beside any neighbour and is drawn anywhere.
  */
 export const readFragments: Readonly<Record<string, string | { readonly damaged: true }>> = {
   x: "x",
@@ -788,6 +791,8 @@ export const readFragments: Readonly<Record<string, string | { readonly damaged:
   "%": { damaged: true },
   "%zz": { damaged: true },
   "%E2%8C": { damaged: true },
+  "%E2%8C%21": { damaged: true },
+  "%E2%8C%80": "⌀",
   "%C0%80": { damaged: true },
   "%ED%A0%80": { damaged: true },
 };
