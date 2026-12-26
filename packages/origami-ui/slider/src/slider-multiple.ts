@@ -175,8 +175,9 @@ export class OrigamiSliderMultiple
 
   /**
    * Focuses the first Thumb in DOM order that has a value and takes focus; a Thumb that is, or
-   * contains, the focused element keeps it, and any focus change during an attempt ends it. Does nothing while disabled, before a Thumb has registered, in its
-   * `ngOnInit`, and after destruction. Signal Forms' `focusBoundControl()` calls it.
+   * contains, the focused element keeps it. Does nothing while disabled, before a Thumb has
+   * registered, in its `ngOnInit`, and after destruction. Signal Forms' `focusBoundControl()` calls
+   * it.
    * @param options - Passed to the Thumb's native `focus()`.
    */
   focus(options?: FocusOptions): void {

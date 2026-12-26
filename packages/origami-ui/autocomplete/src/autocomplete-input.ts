@@ -165,10 +165,9 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
   }
 
   /**
-   * @internal Adopts text typed before hydration, then, unless that write's `valueChange`
-   * destroyed the input's view, starts reconciling the input's text with the value, joins the
-   * nearest Field and registers with the Autocomplete, once Angular has set its inputs and before
-   * the first `[value]` write.
+   * @internal Adopts text typed before hydration, starts reconciling the input's text with the value,
+   * joins the nearest Field and registers with the Autocomplete, once Angular has set its inputs and
+   * before the first `[value]` write.
    */
   ngOnInit(): void {
     // Under hydration the element holds what was typed into the server's input, which the first
@@ -178,10 +177,6 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
 
     if (this.#browser && draft !== (this.#element.getAttribute("value") ?? "")) {
       this.#context.adopt(draft);
-
-      if (this.#destroyed) {
-        return;
-      }
     }
 
     this.#initialized = true;

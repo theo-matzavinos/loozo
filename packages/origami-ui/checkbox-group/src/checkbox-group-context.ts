@@ -183,8 +183,8 @@ export class CheckboxGroupContext {
 
   /**
    * Focuses the first member, in DOM order, that takes focus: enabled members first, then
-   * focusable disabled ones. Any focus change during an attempt ends it, so a member's focus
-   * handler that moves focus elsewhere wins, and a member that already has focus keeps it.
+   * focusable disabled ones. It stops once focus is on the member it tried or has moved elsewhere,
+   * so a member that already has focus keeps it.
    * @param options - Passed to the member's native `focus()`.
    */
   focus(options?: FocusOptions): void {
@@ -208,28 +208,13 @@ export class CheckboxGroupContext {
     const document = this.#element.ownerDocument;
 
     for (const { element } of candidates) {
-      if (this.#destroyed) {
-        return;
-      }
-
       const before = document.activeElement;
-      let focusMoved = false;
-      const moved = (): void => {
-        focusMoved = true;
-      };
 
-      document.addEventListener("focusin", moved, true);
+      element.focus(options);
 
-      try {
-        element.focus(options);
-      } finally {
-        document.removeEventListener("focusin", moved, true);
-      }
+      const active = document.activeElement;
 
-      const isFocused = document.activeElement === element;
-      const activeChanged = document.activeElement !== before;
-
-      if (focusMoved || isFocused || activeChanged) {
+      if (active === element || active !== before) {
         return;
       }
     }

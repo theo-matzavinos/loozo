@@ -33,8 +33,6 @@ export interface SliderSlotsHost {
   readonly paired: Signal<readonly SliderPart[]>;
   /** A slot's rendered value: clamped to the range, or as it is under an invalid configuration. */
   now(index: number): number;
-  /** Whether the root is destroyed. */
-  destroyed(): boolean;
 }
 
 /**
