@@ -66,17 +66,17 @@ export abstract class OrigamiMenuTriggerOptions {
  * one, or as the Menu's second mounted opener, it throws. The menu is positioned against it and
  * named by it, so give an icon button an `aria-label`.
  *
- * It sets `type="button"`, `id`, `aria-haspopup="menu"`, `aria-expanded`, which is true while the
- * menu is shown, and `aria-controls` while Content is mounted. While it or the Menu is disabled it
- * also sets `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native
- * `disabled`. Becoming disabled closes an open menu.
+ * It sets `type="button"`, `id`, `aria-haspopup="menu"`, `aria-expanded`, which is true once the
+ * menu is shown and false as soon as it starts to close, and `aria-controls` while Content is
+ * mounted. While it or the Menu is disabled it also sets `aria-disabled="true"`, `data-disabled`
+ * and, unless `focusableWhenDisabled`, native `disabled`. Becoming disabled closes an open menu.
  *
  * A click, Enter, Space and ArrowDown open the menu on its first item, ArrowUp on its last. While
- * the menu is open, a click, Enter and Space close it, unless an open Popover inside it isn't
- * dismissible, and the arrows focus its first or last item again. Enter and Space do nothing until
- * an opening menu has focused its item. Your `(click)` listeners don't run for the keys that open
- * it. Keys with Alt, Ctrl or Meta, keys already `defaultPrevented` and keys during IME composition
- * are ignored.
+ * the menu is open, a click, Enter and Space close it, unless a non-dismissible Popover inside it
+ * is requested open, and the arrows focus its first or last item again. Enter and Space do nothing
+ * until an opening menu has focused its item. Your `(click)` listeners don't run for the keys that
+ * open it. Keys with Alt, Ctrl or Meta, keys already `defaultPrevented` and keys during IME
+ * composition are ignored.
  *
  * In a toolbar use `ogToolbarMenuTrigger` from `@loozo/origami-ui/toolbar`, and in a menubar
  * `ogMenubarTrigger` from `@loozo/origami-ui/menubar`. Don't put another button primitive on the

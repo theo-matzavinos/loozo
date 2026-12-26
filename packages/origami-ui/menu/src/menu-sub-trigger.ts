@@ -69,8 +69,8 @@ export abstract class OrigamiMenuSubTriggerOptions {
 
 /**
  * The item that opens an `ogMenuSub`. It must be a `<button>` inside an `ogMenuSub` that is itself
- * inside a menu's Content; elsewhere, or as a second mounted sub-trigger, it throws. The submenu is
- * positioned against it and named by it.
+ * inside a menu's Content. A second mounted sub-trigger throws. The submenu is positioned against
+ * it and named by it.
  *
  * It sets `type="button"`, `role="menuitem"`, `aria-haspopup="menu"`, `tabindex="-1"`, `id`,
  * `aria-expanded` and, while the submenu's Content is mounted, `aria-controls`.

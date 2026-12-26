@@ -177,9 +177,9 @@ function keyboardPoint(element: Element): ɵOrigamiFloatingPoint {
  * meanwhile, reopens it at the new point after the exit animation.
  *
  * The innermost enabled area takes the gesture, and a right-click inside an open menu stays that
- * menu's. When no enabled area takes it, as before hydration, the browser's menu shows. A listener
- * that destroys the menu, replaces its Options or parts, writes its state or moves focus while it
- * is still opening, closing or activating isn't supported.
+ * menu's. A right-click that nothing handles, as before hydration, shows the browser's menu. A
+ * listener that destroys the menu, replaces its Options or parts, writes its state or moves focus
+ * while it is still opening, closing or activating isn't supported.
  *
  * @example
  * ```html

@@ -19,9 +19,9 @@ import { ɵOrigamiMenubarControl } from "./menubar-control";
  * ArrowLeft, ArrowRight, Home and End move between the bar's triggers and, while a menu is open,
  * switch to the destination's menu. ArrowDown, Enter and Space open the menu on its first item and
  * ArrowUp on its last, or focus that item when the menu is already open: unlike on `ogMenuTrigger`,
- * Enter and Space never close it. A click opens the menu, or closes it unless an open Popover
- * inside it isn't dismissible. While another menu of the bar is open, moving the mouse over an
- * enabled trigger switches to its menu.
+ * Enter and Space never close it. A click opens the menu, or closes it unless a non-dismissible
+ * Popover inside it is requested open. While another menu of the bar is open, moving the mouse over
+ * an enabled trigger switches to its menu.
  *
  * It is disabled while its own or its Menu's `disabled` is true, and the arrows then skip it. With
  * `focusableWhenDisabled`, as in the APG menubar pattern, they reach it, which closes an open menu
