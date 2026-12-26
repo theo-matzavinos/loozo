@@ -69,8 +69,8 @@ export abstract class OrigamiTreeSingleOptions {
  *
  * A click, Enter or Space selects an item. Up, Down, Home, End and typing a name move focus between
  * the visible items. Right opens a closed branch or enters an open one, Left closes it or moves to
- * its parent, swapped in right-to-left text, and `*` opens the enabled branches beside the focused
- * item. The items share one tab stop.
+ * its parent, swapped in right-to-left text, and `*` opens the focused item and its siblings, if
+ * they are enabled branches. The items share one tab stop.
  *
  * It is an Angular Signal Forms control: put `[formField]` on the root, which emits `touch` when
  * focus leaves the tree. While the field is readonly the user can't change the value, but focus

@@ -110,7 +110,8 @@ class ToggleGroupItemContext {
  *
  * It is disabled while the group or the item is. The arrow keys then skip it, unless
  * `focusableWhenDisabled` keeps it in their path; it still can't be pressed. If the focused item is
- * removed or natively disabled, focus moves to the new tab stop, if there is one.
+ * removed or natively disabled, focus moves to the new tab stop, if there is one and you haven't
+ * moved focus elsewhere.
  *
  * It sets `type="button"`, `id`, `tabindex`, `aria-pressed`, `data-pressed` while pressed and,
  * while disabled, `aria-disabled="true"`, `data-disabled` and native `disabled`, which

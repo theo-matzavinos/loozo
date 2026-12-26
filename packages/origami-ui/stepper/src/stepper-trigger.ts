@@ -60,10 +60,10 @@ export abstract class OrigamiStepperTriggerOptions {
  * Step.
  *
  * It is disabled while the root or its Step is, while no Step has its value, and with `linear`
- * while it would move forward past an invalid or pending Step. Going back is always allowed. With
- * `linear`, a click forward first marks the fields of the enabled Steps before its own as touched,
- * and moves only if they are all valid. Otherwise it takes the user to the first error it can
- * reach, as `ogStepperNext` does.
+ * while it would move forward past an invalid or pending Step. Going back skips that validation.
+ * With `linear`, a click forward first marks the fields of the enabled Steps before its own as
+ * touched, and moves only if they are all valid. Otherwise it takes the user to the first error it
+ * can reach, as `ogStepperNext` does.
  *
  * Focus stays on the Trigger after a move. One inside the Step it leaves is hidden or removed with
  * it and loses focus, so inside a Step use `ogStepperNext` and `ogStepperPrevious`.

@@ -202,7 +202,7 @@ export class ɵOrigamiRadioGroupItemRoot {
  * It is disabled while the group or the item is, and a checked one stays checked. The arrow keys
  * then skip it, unless `focusableWhenDisabled` keeps it in their path; it still can't be checked.
  * If the focused item is removed or natively disabled, focus moves to the new tab stop, if there is
- * one, without checking it.
+ * one and you haven't moved focus elsewhere, without checking it.
  *
  * It sets `type="button"`, `role="radio"`, `tabindex`, `aria-checked`, `data-checked` while checked
  * and, while disabled, `aria-disabled="true"`, `data-disabled` and native `disabled`, which
