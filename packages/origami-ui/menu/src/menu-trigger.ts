@@ -66,11 +66,10 @@ export abstract class OrigamiMenuTriggerOptions {
  * one, or as the Menu's second mounted opener, it throws. The menu is positioned against it and
  * named by it, so give an icon button an `aria-label`.
  *
- * It sets `type="button"`, `id`, `aria-haspopup="menu"`, `aria-expanded`, which is true from when
- * the browser shows the menu, just before it is positioned and visible, until it starts to close,
- * and `aria-controls` while Content is mounted. While it or the Menu is disabled it also sets
- * `aria-disabled="true"`, `data-disabled` and, unless `focusableWhenDisabled`, native `disabled`.
- * Becoming disabled closes an open menu.
+ * It sets `type="button"`, `id`, `aria-haspopup="menu"`, `aria-expanded`, which is true while the
+ * menu is in the browser's top layer and not closing, and `aria-controls` while Content is mounted.
+ * While it or the Menu is disabled it also sets `aria-disabled="true"`, `data-disabled` and, unless
+ * `focusableWhenDisabled`, native `disabled`. Becoming disabled closes an open menu.
  *
  * A click, Enter, Space and ArrowDown open the menu on its first item, ArrowUp on its last. While
  * the menu is open, a click, Enter and Space close it, unless a non-dismissible Popover inside it
