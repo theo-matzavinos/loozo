@@ -1,0 +1,339 @@
+/**
+ * This oracle owns what a redirect chain does with the values it restored, and the one retry it
+ * offers, checked on the storage operations and retry view after every router event, every
+ * handler recovery and every reuse of a kept view. It owns `_generated/src/search-store.ts`.
+ *
+ * ```ts
+ * restore, then GuardRejected, NoDataFromResolver or NavigationError // → every restored id forgotten
+ * restore, then Aborted or SupersededByNewNavigation                 // → nothing forgotten
+ * currentSearchRestore() during the failing attempt                  // → { originalUrl: the first restored attempt's URL }
+ * view.forget(), then the retry of originalUrl                       // → restored ids forgotten once, no restore, no second view
+ * a kept view after its chain ended                                  // → forget() does nothing
+ * ```
+ *
+ * Why does an abort keep the restored value while a guard refusal forgets it? A chain is charged
+ * only for its own failure. A refusal, empty resolver data or an error means the application now
+ * refuses what was restored, so keeping it would fail every later entry. An abort or a newer
+ * navigation says nothing about the value, so it stays for the next visit.
+ *
+ * Three parts decide. The chain: a navigation and the continuations after its `Redirect`
+ * cancellations, ended by its current navigation's outcome, a continuation skipped before it
+ * starts, or nothing at all for an outcome of an older navigation. The original URL: the URL the
+ * chain's first restore redirected from, never moved by a later restore. The retry: one per chain,
+ * offered while the chain's current navigation runs, consumed by `forget()`, after which the chain
+ * restores nothing more.
+ *
+ * The law. Chain and retry: for every sequence of starts, redirects, outcomes and recoveries, a
+ * chain's own `GuardRejected`, `NoDataFromResolver` or `NavigationError` forgets every id it
+ * restored in restore order and any other outcome forgets nothing; `currentSearchRestore()` returns a
+ * frozen view of the first original URL exactly while the chain's current navigation runs, it
+ * restored something and hasn't retried; that view's `forget()` forgets the restored ids once while
+ * its chain is current and does nothing otherwise; and a failing forget is reported to
+ * `ErrorHandler` while the rest go on. (SPEC §7 "Remembered search keys" Redirect chains and Retry;
+ * ADR 0003; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17:
+ * navigation-history rule B.)
+ *
+ * How the oracle knows: the model (`search-chain-oracle.ts`) follows the chain from the events
+ * alone, numbering chains so a kept view knows whether its chain is still current, and records each
+ * restored id, the first original URL and the retry. The driver delivers Angular's real event
+ * classes in Angular 22.3's order, reads the view through the real `currentSearchRestore()` in the
+ * injector's context after every event, and calls `forget()` as a navigation error handler does.
+ * The check compares every `start`, cancellation, `error`, `skip`, `late`, `peek`, `recover` and
+ * `stale` step.
+ *
+ * Limits: a real handler, Launch's `rpcNavigationErrors` and the browser's history stay with the
+ * real-application suites. Which chain a navigation started during a `Redirect` cancellation's
+ * delivery joins is unspecified (SPEC §15) and not generated.
+ */
+import { oracleProperty, type Observation } from "@tanstack/oracles";
+import { driver } from "./search-chain-oracle-driver.js";
+import {
+  checkSteps,
+  expectHistory,
+  historyArbitrary,
+  planNavigation as navigation,
+  resolve,
+  withStep,
+  type History,
+  type Step,
+  type StepKind,
+  type ViewDescription,
+} from "./search-chain-oracle.js";
+
+const law = "chain and retry";
+
+const kinds: ReadonlySet<StepKind> = new Set([
+  "start",
+  "redirect",
+  "deny",
+  "empty",
+  "error",
+  "abort",
+  "supersede",
+  "skip",
+  "late",
+  "peek",
+  "recover",
+  "stale",
+]);
+
+/** The states this law depends on, from the plan and the model's steps. */
+function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: Step[]): string[] {
+  const states = new Set<string>();
+
+  for (const step of expected) {
+    // The next visit and the final step carry no operations of their own chain.
+    if (!kinds.has(step.kind)) {
+      continue;
+    }
+
+    const value = step.value as { ops: string[]; reported: string[]; view?: ViewDescription };
+    const forgot = value.ops.some((op) => op.startsWith("forget"));
+
+    if ((step.kind === "deny" || step.kind === "empty" || step.kind === "error") && forgot) {
+      states.add(`restored values forgotten on ${step.kind}`);
+    }
+
+    if (step.kind === "recover" && forgot) {
+      states.add("a retry that forgets");
+    }
+
+    if (step.kind === "recover" && value.view === null) {
+      states.add("a failure with no retry");
+    }
+
+    if (step.kind === "stale" && forgot) {
+      states.add("a kept view of the live chain");
+    }
+
+    if (step.kind === "stale" && !forgot) {
+      states.add("a kept view that does nothing");
+    }
+
+    if (value.reported.some((label) => label.startsWith("forget"))) {
+      states.add("a forget that throws");
+    }
+  }
+
+  for (const [index, current] of plan.navigations.entries()) {
+    const previous = plan.navigations[index - 1]?.outcome;
+
+    if (current.outcome.kind === "skip" && previous?.kind === "redirect") {
+      states.add("a continuation skipped before it starts");
+    }
+
+    if (current.late) {
+      states.add("an older navigation's outcome arriving late");
+    }
+
+    if (
+      (current.outcome.kind === "abort" || current.outcome.kind === "supersede") &&
+      current.outcome.when === "resolved"
+    ) {
+      states.add("an abandoned chain");
+    }
+
+    if (previous?.kind === "redirect" && current.page !== plan.navigations[index - 1].page) {
+      states.add("a chain through two pages");
+    }
+  }
+
+  return [...states];
+}
+
+oracleProperty({
+  id: "remembered search chain and retry",
+  law: {
+    statement:
+      "For every sequence of navigation starts, redirects, outcomes and recoveries, a redirect chain's own GuardRejected, NoDataFromResolver or NavigationError forgets every id it restored, in restore order, and any other outcome forgets nothing; currentSearchRestore() returns a frozen view of the chain's first original URL exactly while the chain's current navigation runs, it restored something and hasn't retried; that view's forget() forgets the restored ids once while its chain is current and does nothing otherwise; and a failing forget is reported to ErrorHandler while the rest go on.",
+    authority:
+      'SPEC §7 "Remembered search keys" Redirect chains and Retry; docs/adr/0003-launch-recovers-restored-not-founds-through-the-router-internal-hook.md; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: navigation-history rule B.',
+    limits:
+      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). Up to six navigations over four pages.",
+  },
+  owns: ["_generated/src/search-store.ts"],
+  histories: {
+    arbitrary: historyArbitrary,
+    runs: 40,
+    fixedSeeds: [1],
+    states: [
+      "restored values forgotten on deny",
+      "restored values forgotten on empty",
+      "restored values forgotten on error",
+      "a retry that forgets",
+      "a failure with no retry",
+      "a kept view of the live chain",
+      "a kept view that does nothing",
+      "a forget that throws",
+      "a continuation skipped before it starts",
+      "an older navigation's outcome arriving late",
+      "an abandoned chain",
+      "a chain through two pages",
+    ],
+    constructed: [
+      {
+        name: "a refusal of the restored attempt",
+        enters: ["restored values forgotten on deny"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [navigation({ page: "items", outcome: { kind: "deny", when: "restored" } })],
+        }),
+      },
+      {
+        name: "empty resolver data after a restore",
+        enters: ["restored values forgotten on empty"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { other: "next" },
+          navigations: [navigation({ page: "other", outcome: { kind: "empty" } })],
+        }),
+      },
+      {
+        name: "two restores in one chain, then an error with a failing forget",
+        enters: [
+          "restored values forgotten on error",
+          "a chain through two pages",
+          "a forget that throws",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "initial",
+          memory: { density: "compact", tag: "list" },
+          navigations: [
+            navigation({ page: "team", outcome: { kind: "redirect", when: "resolved" } }),
+            navigation({
+              page: "items",
+              fault: "forget density",
+              outcome: { kind: "error", when: "resolved" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a retry, a second failure without a view, and a kept view reused",
+        enters: [
+          "a retry that forgets",
+          "a failure with no retry",
+          "a kept view that does nothing",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              unrelated: true,
+              fragment: true,
+              outcome: { kind: "recover", then: "recover" },
+            }),
+            navigation({ page: "outside", stale: true }),
+          ],
+        }),
+      },
+      {
+        name: "a kept view used while its chain continues",
+        enters: ["a kept view of the live chain"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              peek: true,
+              stale: true,
+              outcome: { kind: "redirect", when: "resolved" },
+            }),
+            navigation({ page: "items", query: { size: "50" } }),
+          ],
+        }),
+      },
+      {
+        name: "a redirect back to the current URL, skipped before it starts",
+        enters: ["a continuation skipped before it starts"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({ page: "items", outcome: { kind: "redirect", when: "restored" } }),
+            navigation({ page: "outside", outcome: { kind: "skip" } }),
+            navigation({ page: "outside" }),
+          ],
+        }),
+      },
+      {
+        name: "an abort after a restore while an older failure arrives late",
+        enters: ["an older navigation's outcome arriving late", "an abandoned chain"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { other: "next" },
+          navigations: [
+            navigation({ page: "outside" }),
+            navigation({ page: "other", late: true, outcome: { kind: "abort", when: "resolved" } }),
+          ],
+        }),
+      },
+    ],
+  },
+  resolve: (history: History) => resolve(history),
+  model: (plan: History) => expectHistory(plan),
+  reached,
+  driver,
+  check: (_plan: History, trace: ReadonlyArray<Observation>, expected: Step[]) =>
+    checkSteps(trace, expected, kinds, law),
+  calibrations: [
+    {
+      name: "an abort charged as a failure",
+      law,
+      history: { constructed: "an abort after a restore while an older failure arrives late" },
+      corrupt: (trace) =>
+        withStep(trace, "abort", (value) => ({ ...value, ops: ["forget other"] })),
+    },
+    {
+      name: "a refusal that keeps the restored values",
+      law,
+      history: { constructed: "a refusal of the restored attempt" },
+      corrupt: (trace) => withStep(trace, "deny", (value) => ({ ...value, ops: [] })),
+    },
+    {
+      name: "the original URL moved by the second restore",
+      law,
+      history: { constructed: "two restores in one chain, then an error with a failing forget" },
+      corrupt: (trace) =>
+        withStep(
+          trace,
+          "start",
+          (value) => ({ ...value, view: { originalUrl: "/team/1/items", frozen: true } }),
+          4,
+        ),
+    },
+    {
+      name: "a second retry offered",
+      law,
+      history: { constructed: "a retry, a second failure without a view, and a kept view reused" },
+      corrupt: (trace) =>
+        withStep(
+          trace,
+          "recover",
+          (value) => ({
+            ...value,
+            view: { originalUrl: "/team/1/items?q=x&q=y#end", frozen: true },
+          }),
+          2,
+        ),
+    },
+    {
+      name: "a kept view that forgets after its chain ended",
+      law,
+      history: { constructed: "a retry, a second failure without a view, and a kept view reused" },
+      corrupt: (trace) =>
+        withStep(trace, "stale", (value) => ({ ...value, ops: ["forget density"] })),
+    },
+  ],
+});

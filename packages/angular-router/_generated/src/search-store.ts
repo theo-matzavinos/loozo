@@ -175,8 +175,9 @@ export class SearchStore {
     }
   }
 
-  // Router events reach no navigation's error path: an adapter's write or forget failure goes
-  // to Angular's ErrorHandler, and the remaining operations and the chain's bookkeeping go on.
+  // Router events reach no navigation's error path: a codec that can't write a committed value
+  // back, or an adapter's write or forget failure, goes to Angular's ErrorHandler, and the
+  // remaining operations and the chain's bookkeeping go on.
   #report(operation: () => void): void {
     try {
       operation();
@@ -209,14 +210,18 @@ export class SearchStore {
 
     const root = this.#router.routerState.snapshot.root;
 
+    // Each key is prepared and stored on its own: a codec that can't write its value back keeps
+    // that id's previous text and is reported, and the other keys are still stored.
     for (const { key, codec, id: storageId } of rememberedKeys(deepestDestination(root))) {
-      const text = storedText(codec, root.queryParamMap.getAll(key));
+      this.#report(() => {
+        const text = storedText(codec, root.queryParamMap.getAll(key));
 
-      if (text === undefined) {
-        this.forget(storageId);
-      } else {
-        this.#report(() => this.storage.write(storageId, text));
-      }
+        if (text === undefined) {
+          this.storage.forget(storageId);
+        } else {
+          this.storage.write(storageId, text);
+        }
+      });
     }
   }
 }

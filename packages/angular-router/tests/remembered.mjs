@@ -14,7 +14,7 @@ const repository = resolve(packageDirectory, "../..");
 const proof = `import { ErrorHandler, inject, type EnvironmentProviders, makeEnvironmentProviders, provideEnvironmentInitializer } from '@angular/core';
 import { EventType, RedirectCommand, Router, type ActivatedRouteSnapshot, type RouterStateSnapshot } from '@angular/router';
 import { EMPTY } from 'rxjs';
-import type { SearchStorage } from '@loozo/angular-router';
+import type { ParamCodec, SearchStorage } from '@loozo/angular-router';
 
 export class MissingResource extends Error {}
 
@@ -216,6 +216,29 @@ export function fail(): boolean {
   throw new Error('unrelated failure');
 }
 
+/**
+ * Text read as itself, written back by a stringify that fails for three values: \`throw\` throws,
+ * \`number\` returns a number and \`lone\` returns an unpaired surrogate.
+ */
+export const fragile: ParamCodec<string> = {
+  parse: (text) => text,
+  stringify(value) {
+    if (value === 'throw') {
+      throw new Error('fragile stringify: throw');
+    }
+
+    if (value === 'number') {
+      return 7 as unknown as string;
+    }
+
+    if (value === 'lone') {
+      return '\\uD800';
+    }
+
+    return value;
+  },
+};
+
 export function missingWhen(key: string, missing: number) {
   return (inputs: any, _snapshot: ActivatedRouteSnapshot, state: RouterStateSnapshot) => {
     const value = key === 'id' ? inputs.params.id : inputs.search[key];
@@ -345,6 +368,10 @@ const routes = [
     "+shell/+density/recover/$id",
     "defineRoute('$id', { parent, params: { id: numberParam } }).resolve({ item: missingWhen('id', 42) })",
   ],
+  [
+    "+shell/fragile",
+    "defineRoute('fragile', { parent, search: { mode: remembered(fragile, 'fragile.mode'), size: remembered(withFallback(numberParam, 20), 'fragile.size') } }).resolve({ size: missingWhen('size', 99) })",
+  ],
   ["+shell/not-found", "defineRoute('not-found', { parent })"],
   // A sibling pathless group beside the +density owner: it owns /profile.
   ["+shell/+plain", "defineRoute('', { parent })"],
@@ -466,7 +493,7 @@ export async function rememberedFixture(evidence) {
     await writeFile(
       join(folder, "definition.ts"),
       `import { defineRoute, numberParam, remembered, retained, stringParam, withFallback } from '@loozo/angular-router';
-import { ancestorPolicy, bounce, fail, guard, hopAfterRecovery, missingWhen, ownerSymbol, refuse, resolver, title } from '${"../".repeat(depth)}proof.js';
+import { ancestorPolicy, bounce, fail, fragile, guard, hopAfterRecovery, missingWhen, ownerSymbol, refuse, resolver, title } from '${"../".repeat(depth)}proof.js';
 ${parent}
 export default ${expression};
 `,

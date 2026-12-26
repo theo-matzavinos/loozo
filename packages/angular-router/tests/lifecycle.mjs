@@ -4461,6 +4461,153 @@ try {
     reported: ["storage write failed: density"],
   });
 
+  // A codec that can't write a committed value back (SPEC §7 "Commit"): the error reaches
+  // Angular's ErrorHandler once, as thrown, the id keeps its previous text, and the other keys are
+  // still written or forgotten. `fragile`'s stringify throws for "throw", returns a number for
+  // "number" and an unpaired surrogate for "lone"; its key comes before the size.
+  const fragileVisit = (url) =>
+    tab.evaluate(async (target) => {
+      const proof = window.remember;
+      const ops = proof.ops.length;
+      const reported = proof.reported.length;
+      const result = await proof.go(target);
+
+      return {
+        result,
+        url: proof.router.url,
+        ops: proof.ops.slice(ops).map((entry) => {
+          let text = `${entry.op} ${entry.id}`;
+
+          if (entry.text !== undefined) {
+            text += `=${entry.text}`;
+          }
+
+          return text;
+        }),
+        reported: proof.reported.slice(reported),
+        memory: Object.fromEntries(proof.memory),
+      };
+    }, url);
+
+  // A throw beside a written sibling; the next visit restores the kept text and the new size.
+  await reset(tab, { memory: { "fragile.mode": "old" } });
+
+  const failedPreparation = {
+    commit: await fragileVisit("/fragile?mode=throw&size=50"),
+    away: await fragileVisit("/outside"),
+    back: await fragileVisit("/fragile"),
+  };
+
+  remembered.failedPreparation = failedPreparation;
+  assert.deepEqual(failedPreparation, {
+    commit: {
+      result: true,
+      url: "/fragile?mode=throw&size=50",
+      ops: ["write fragile.size=50"],
+      reported: ["fragile stringify: throw"],
+      memory: { "fragile.mode": "old", "fragile.size": "50" },
+    },
+    away: {
+      result: true,
+      url: "/outside",
+      ops: [],
+      reported: [],
+      memory: { "fragile.mode": "old", "fragile.size": "50" },
+    },
+    back: {
+      result: true,
+      url: "/fragile?mode=old&size=50",
+      ops: [
+        "read fragile.mode",
+        "read fragile.size",
+        "write fragile.mode=old",
+        "write fragile.size=50",
+      ],
+      reported: [],
+      memory: { "fragile.mode": "old", "fragile.size": "50" },
+    },
+  });
+
+  // A stringify that returns a number is a TypeError, reported while the fallback size forgets
+  // its sibling; an unpaired surrogate is encodeURIComponent's URIError.
+  await reset(tab, { memory: { "fragile.mode": "old", "fragile.size": "50" } });
+
+  const nonString = await fragileVisit("/fragile?mode=number&size=20");
+
+  await reset(tab, { memory: { "fragile.mode": "old" } });
+
+  const loneSurrogate = await fragileVisit("/fragile?mode=lone&size=30");
+
+  remembered.nonString = nonString;
+  remembered.loneSurrogate = loneSurrogate;
+  assert.deepEqual(nonString, {
+    result: true,
+    url: "/fragile?mode=number&size=20",
+    ops: ["forget fragile.size"],
+    reported: ["Codec stringify must return a string"],
+    memory: { "fragile.mode": "old" },
+  });
+  assert.deepEqual(loneSurrogate, {
+    result: true,
+    url: "/fragile?mode=lone&size=30",
+    ops: ["write fragile.size=30"],
+    reported: ["URI malformed"],
+    memory: { "fragile.mode": "old", "fragile.size": "30" },
+  });
+
+  // A stored value the codec can't write back is restored and kept, so every entry that
+  // restores it reports it again; the sibling is still written.
+  await reset(tab, { memory: { "fragile.mode": "throw", "fragile.size": "30" } });
+
+  const staleEntry = {
+    first: await fragileVisit("/fragile"),
+    away: await fragileVisit("/outside"),
+    again: await fragileVisit("/fragile"),
+  };
+  const staleRestore = {
+    result: true,
+    url: "/fragile?mode=throw&size=30",
+    ops: ["read fragile.mode", "read fragile.size", "write fragile.size=30"],
+    reported: ["fragile stringify: throw"],
+    memory: { "fragile.mode": "throw", "fragile.size": "30" },
+  };
+
+  remembered.staleEntry = staleEntry;
+  assert.deepEqual(staleEntry, {
+    first: staleRestore,
+    away: {
+      result: true,
+      url: "/outside",
+      ops: [],
+      reported: [],
+      memory: { "fragile.mode": "throw", "fragile.size": "30" },
+    },
+    again: staleRestore,
+  });
+
+  // One real retry: the restored size's data is gone, the handler forgets it and retries the
+  // original URL, whose commit reports the mode once, keeps its text and forgets the size.
+  await reset(tab, { memory: { "fragile.mode": "old", "fragile.size": "99" } });
+
+  const retriedPreparation = await fragileVisit("/fragile?mode=throw");
+  const retryHandled = await tab.evaluate(() => window.remember.handled);
+
+  remembered.retriedPreparation = { ...retriedPreparation, handled: retryHandled };
+  assert.deepEqual(retriedPreparation, {
+    result: true,
+    url: "/fragile?mode=throw",
+    ops: ["read fragile.size", "forget fragile.size", "forget fragile.size"],
+    reported: ["fragile stringify: throw"],
+    memory: { "fragile.mode": "old" },
+  });
+  assert.equal(retryHandled.length, 1);
+  assert.equal(retryHandled[0].restore, "/fragile?mode=throw");
+  assert.deepEqual(
+    retryHandled[0].forgot.map((entry) => `${entry.op} ${entry.id}`),
+    ["forget fragile.size"],
+  );
+  assert.equal(retryHandled[0].after, true);
+
   // Two keys of one chain under one id: the lazily loaded child's destination fails the entering
   // navigation before any guard or storage operation.
   const duplicate = await enter("/dup/child", { memory: { "dup.id": "1" } });
