@@ -24,6 +24,7 @@ import {
 } from "@angular/core";
 import {
   DefaultUrlSerializer,
+  GuardsCheckStart,
   NavigationCancel,
   NavigationCancellationCode,
   NavigationEnd,
@@ -32,6 +33,8 @@ import {
   NavigationSkippedCode,
   NavigationStart,
   RedirectCommand,
+  ResolveStart,
+  RoutesRecognized,
   Router,
   type Event,
   type Route,
@@ -481,6 +484,7 @@ async function runHistory(
         result: {
           redirect: serializer.serialize(first.redirectTo),
           keys: first.redirectTo.queryParamMap.keys,
+          params: { ...first.redirectTo.queryParams },
           state: first.navigationBehaviorOptions?.state === state ? "same" : "other",
         },
         same,
@@ -571,14 +575,23 @@ async function runHistory(
     restoredAttempt: boolean,
     own: boolean,
     state: object,
+    hops = 0,
   ): void => {
     const id = start(url, state);
+    // Angular's events between the start and the resolve phase reach the store too; it ignores
+    // them. Their router state snapshot isn't read.
+    const snapshot = undefined as never;
+
+    send(new RoutesRecognized(id, url, url, snapshot));
+    send(new GuardsCheckStart(id, url, url, snapshot));
     const gated = records[target.page].some((config) => config.resolve !== undefined);
     const when = "when" in outcome ? outcome.when : "resolved";
     const beforeGate =
       (when === "first" && !restoredAttempt) || (when === "restored" && restoredAttempt);
 
     if (!beforeGate && gated) {
+      send(new ResolveStart(id, url, url, snapshot));
+
       const { result, same } = gate(target.page, url, state);
 
       step("gate", { result, same });
@@ -591,7 +604,12 @@ async function runHistory(
 
       if (typeof result === "object") {
         redirectCancel(id, url);
-        attempt(target, result.redirect, outcome, true, own, state);
+
+        // A lawful navigation restores once; a gate that keeps redirecting would loop forever,
+        // so the driver stops following it after two hops and the steps differ from the model's.
+        if (hops < 2) {
+          attempt(target, result.redirect, outcome, true, own, state, hops + 1);
+        }
 
         return;
       }

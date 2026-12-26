@@ -404,6 +404,8 @@ export type GateResult =
   | {
       readonly redirect: string;
       readonly keys: readonly string[];
+      /** The redirect tree's query params: an array key's values stay an array, a scalar's is one string. */
+      readonly params: Readonly<Record<string, string | readonly string[]>>;
       readonly state: "same" | "other";
     }
   | { readonly threw: string };
@@ -819,6 +821,15 @@ export function expectHistory(plan: History): Step[] {
       result: {
         redirect: urlOf(navigation, restored),
         keys: restored.map(([key]) => key),
+        // The URL's own keys as Angular parses them (one value is a string, more an array),
+        // then each restored key by its codec's shape.
+        params: Object.fromEntries([
+          ...query.map(([key, raws]) => [key, raws.length === 1 ? raws[0] : raws]),
+          ...collected.map(([key, raws]) => [
+            key,
+            keyFacts.find((entry) => entry.key === key)!.shape === "array" ? raws : raws[0],
+          ]),
+        ]),
         state: "same",
       },
       same: true,

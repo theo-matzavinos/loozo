@@ -113,6 +113,11 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
   for (const [index, current] of plan.navigations.entries()) {
     const outcome = current.outcome;
 
+    // Router events between commits reach the store too, and none may throw out of it.
+    if (outcome.kind === "skip" && plan.navigations[index - 1]?.outcome.kind !== "redirect") {
+      states.add("a navigation skipped while no chain runs");
+    }
+
     if (outcome.kind === "end" && outcome.variant !== "once") {
       states.add(`a NavigationEnd ${outcome.variant}`);
     }
@@ -164,6 +169,7 @@ oracleProperty({
     runs: 40,
     fixedSeeds: [1],
     states: [
+      "a navigation skipped while no chain runs",
       "a stringify that throws beside a processed sibling",
       "a stringify that returns something other than a string",
       "a stringify that returns a lone surrogate",
@@ -294,6 +300,16 @@ oracleProperty({
             }),
             navigation({ page: "team", outcome: { kind: "end", variant: "advanced" } }),
           ],
+        }),
+      },
+      {
+        name: "a same-URL navigation skipped between commits",
+        enters: ["a navigation skipped while no chain runs"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [navigation({ page: "outside", outcome: { kind: "skip" } })],
         }),
       },
       {

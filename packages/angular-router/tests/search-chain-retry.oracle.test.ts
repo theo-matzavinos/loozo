@@ -122,6 +122,24 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       states.add("a continuation skipped before it starts");
     }
 
+    if (current.outcome.kind === "skip" && previous?.kind !== "redirect") {
+      states.add("a navigation skipped while no chain runs");
+    }
+
+    if (
+      current.peek &&
+      current.stale &&
+      ["deny", "empty", "error"].includes(current.outcome.kind) &&
+      expected.some(
+        (step) =>
+          step.checkpoint.startsWith(`n${index}.`) &&
+          step.kind === "peek" &&
+          (step.value as { view: ViewDescription }).view !== null,
+      )
+    ) {
+      states.add("a kept view used right after its chain failed");
+    }
+
     if (current.late) {
       states.add("an older navigation's outcome arriving late");
     }
@@ -166,6 +184,8 @@ oracleProperty({
       "a kept view that does nothing",
       "a forget that throws",
       "a continuation skipped before it starts",
+      "a navigation skipped while no chain runs",
+      "a kept view used right after its chain failed",
       "an older navigation's outcome arriving late",
       "an abandoned chain",
       "a chain through two pages",
@@ -264,6 +284,33 @@ oracleProperty({
             navigation({ page: "outside", outcome: { kind: "skip" } }),
             navigation({ page: "outside" }),
           ],
+        }),
+      },
+      {
+        name: "a kept view used right after its chain was refused",
+        enters: ["a kept view used right after its chain failed", "a kept view that does nothing"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              peek: true,
+              stale: true,
+              outcome: { kind: "deny", when: "restored" },
+            }),
+          ],
+        }),
+      },
+      {
+        name: "a same-URL navigation skipped while no chain runs",
+        enters: ["a navigation skipped while no chain runs"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [navigation({ page: "outside", outcome: { kind: "skip" } })],
         }),
       },
       {
