@@ -1126,7 +1126,10 @@ assert.notDeepEqual(loadOrders["item first"], loadOrders["home first"]);
 // 3. Native ESM: the generated and authored modules as plain Node modules, one fresh process
 // per entry, each asserting URL bytes and that the copy carries its destination. The route tables
 // name the generated files they import without an extension, which only Angular's bundler
-// resolves (SPEC §11), so a resolve hook gives those specifiers the .js name tsc emitted.
+// resolves (SPEC §11), so the entry through routes.generated.js runs with a resolve hook that
+// gives a table's extensionless request the .js name tsc emitted. The hook acts only when the
+// importer is a table: the copies and authored modules that entry loads, and every module of
+// the other three entries, which run without the hook, resolve under Node's own rules.
 await writeFile(
   join(cycle, "tsconfig.native.json"),
   JSON.stringify({
@@ -1170,8 +1173,11 @@ await writeFile(
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    const isTable = /\\/(?:routes|children)\\.generated\\.js$/.test(context.parentURL ?? "");
     const isTableImport =
-      (specifier.startsWith("./") || specifier.startsWith("../")) && specifier.endsWith(".generated");
+      isTable &&
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      specifier.endsWith(".generated");
 
     if (isTableImport) {
       return nextResolve(\`\${specifier}.js\`, context);
@@ -1183,8 +1189,9 @@ registerHooks({
 `,
 );
 
+const tableEntry = "generated/routes.generated.js";
 const entries = [
-  "generated/routes.generated.js",
+  tableEntry,
   "src/routes/layout/items/$id/route.generated.js",
   "src/routes/layout/items/$id/destination.generated.js",
   "src/routes/layout/route.js",
@@ -1194,9 +1201,10 @@ function runEntries(directory) {
   const results = {};
 
   for (const entry of entries) {
+    const hook = entry === tableEntry ? ["--import", "./extensionless.mjs"] : [];
     const run = spawnSync(
       process.execPath,
-      ["--import", "@angular/compiler", "--import", "./extensionless.mjs", "probe.mjs", entry],
+      ["--import", "@angular/compiler", ...hook, "probe.mjs", entry],
       { cwd: directory, encoding: "utf8" },
     );
 
@@ -1216,16 +1224,19 @@ for (const entry of entries) {
   );
 }
 
-// 4. Negative controls on copies of the compiled tree: an eager read of the leaf's own copy, and
-// the layout copy importing the leaf copy (a downward copy edge).
-async function patched(name, file, prefix) {
+// 4. Negative controls on copies of the compiled tree: an eager read of the leaf's own copy, the
+// layout copy importing the leaf copy (a downward copy edge), and a route copy and an authored
+// module that each name a generated file without .js, which Node can't resolve.
+async function patched(name, file, change) {
   const directory = join(cycle, `native-${name}`);
 
   await cp(join(cycle, "native"), directory, { recursive: true });
 
   const source = await readFile(join(directory, file), "utf8");
+  const changed = change(source);
 
-  await writeFile(join(directory, file), prefix + source);
+  assert.notEqual(changed, source, `${name}: the patch changed ${file}`);
+  await writeFile(join(directory, file), changed);
 
   return runEntries(directory);
 }
@@ -1233,12 +1244,26 @@ async function patched(name, file, prefix) {
 nativeResults.ownEager = await patched(
   "own-eager",
   "src/routes/layout/items/$id/route.generated.js",
-  'import { route as routegen$self } from "./route.generated.js";\nconst routegen$eager = routegen$self.path;\n',
+  (source) =>
+    'import { route as routegen$self } from "./route.generated.js";\nconst routegen$eager = routegen$self.path;\n' +
+    source,
 );
 nativeResults.childCopy = await patched(
   "child-copy",
   "src/routes/layout/route.generated.js",
-  'import { route as routegen$child } from "./items/$id/route.generated.js";\nexport const routegen$later = () => routegen$child;\n',
+  (source) =>
+    'import { route as routegen$child } from "./items/$id/route.generated.js";\nexport const routegen$later = () => routegen$child;\n' +
+    source,
+);
+nativeResults.copyExtensionless = await patched(
+  "copy-extensionless",
+  "src/routes/layout/items/$id/route.generated.js",
+  (source) => source.replace('"../../route.generated.js"', '"../../route.generated"'),
+);
+nativeResults.authoredExtensionless = await patched(
+  "authored-extensionless",
+  "src/codecs.js",
+  (source) => `import "./routes/layout/other/destination.generated";\n${source}`,
 );
 await writeFile(join(evidence, "cycle-native.json"), JSON.stringify(nativeResults, null, 2));
 
@@ -1266,6 +1291,21 @@ assert.equal(
   0,
   "child copy edge, the leaf copy first",
 );
+
+// Every entry loads the leaf copy and the codec module the leaf's copies import, so each fails on
+// the extensionless request, the entry through the table with its hook included.
+for (const entry of entries) {
+  assert.notEqual(nativeResults.copyExtensionless[entry].status, 0, `copy, ${entry} first`);
+  assert.match(
+    nativeResults.copyExtensionless[entry].stderr,
+    /ERR_MODULE_NOT_FOUND[\s\S]*layout\/route\.generated' imported from \S*items\/\$id\/route\.generated\.js/,
+  );
+  assert.notEqual(nativeResults.authoredExtensionless[entry].status, 0, `authored, ${entry} first`);
+  assert.match(
+    nativeResults.authoredExtensionless[entry].stderr,
+    /ERR_MODULE_NOT_FOUND[\s\S]*other\/destination\.generated' imported from \S*src\/codecs\.js/,
+  );
+}
 
 console.log(
   "Public Architect generation/check/ownership/watch/repair/stop, real Angular collision browser proof and cycle safety by execution passed",
