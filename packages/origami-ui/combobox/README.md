@@ -53,8 +53,6 @@ Writing `open` false is a close without a choice too, also when you cancel, a mi
 
 A `query` you write while the user types, such as a microtask after `queryChange`, shows in the input once Angular renders, also when you reject the edit by writing back the text the input had before it. During an IME composition it shows once the composition ends.
 
-A listener that destroys `ogCombobox` or `ogComboboxMultiple`, replaces its Options or parts, writes its state or moves focus while it's still opening, closing or activating isn't supported.
-
 Switching to another window, or a script calling the input's `blur()`, leaves the list open with your text; only focus moving to another element closes it. Both mark a bound field touched.
 
 An option's label is its `label`, else its text with whitespace collapsed. Set `label` on options that show more than their name, such as a customer's email, or that text lands in the input.

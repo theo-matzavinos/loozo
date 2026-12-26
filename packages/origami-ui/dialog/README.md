@@ -242,4 +242,4 @@ The server renders Content without `open`, so it's hidden, with its IDs, names a
 
 ## Not included
 
-No non-modal dialog (use a [Popover](../popover/README.md)), `position` option or Sheet primitive, overlay part, portal or container option, initial-focus option, close result or data token for dialogs opened from code, alert dialog Action part, a swipe that hands over to a scrolling body's pan, snap points, swipe to open, or a reason for a swipe's dismissal. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
+No non-modal dialog (use a [Popover](../popover/README.md)), `position` option or Sheet primitive, overlay part, portal or container option, initial-focus option, close result or data token for dialogs opened from code, alert dialog Action part, a swipe that hands over to a scrolling body's pan, snap points, swipe to open, or a reason for a swipe's dismissal.

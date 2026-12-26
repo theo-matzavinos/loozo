@@ -296,5 +296,3 @@ Under `ogSliderMultiple` server HTML pairs each Thumb with its value in DOM orde
 ## Not included
 
 No swap or push between Thumbs, per-Thumb `disabled`, or `min()` and `max()` rules on `ogSliderMultiple`. No inverted axis or vertical writing mode. No Shift or large-step option, marks or ticks, value formatter or output part, range or indicator part (use `--og-slider-percent`), a commit reason or a commit on blur, edge alignment that keeps the Thumb inside the Track, `focusableWhenDisabled`, `readonly` input or hidden native input.
-
-A listener that destroys the slider, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.

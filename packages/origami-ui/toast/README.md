@@ -114,7 +114,7 @@ Toasts compose [Presence](../presence/README.md): animate `[data-entering]` and 
 
 ## Modal dialogs
 
-The browser makes everything outside a modal dialog inert, the region included: a toast shown there would sit behind the backdrop, unannounced, and couldn't be hovered, focused or clicked. So while a modal `<dialog>` is open, the region holds the toasts you add: they wait, using no time, and are shown once no modal dialog is left, with their full duration from then. The region finds modal dialogs in the document (`dialog:modal`), so Origami's Dialog and AlertDialog, a `<dialog>` you open with `showModal()` and nested dialogs all hold toasts, until the last one closes. A dialog in a shadow root isn't found: shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
+The browser makes everything outside a modal dialog inert, the region included: a toast shown there would sit behind the backdrop, unannounced, and couldn't be hovered, focused or clicked. So while a modal `<dialog>` is open, the region holds the toasts you add: they wait, using no time, and are shown once no modal dialog is left, with their full duration from then. The region finds modal dialogs in the document (`dialog:modal`), so Origami's Dialog and AlertDialog, a `<dialog>` you open with `showModal()` and nested dialogs all hold toasts, until the last one closes. A dialog in a shadow root isn't found.
 
 That makes the usual flow work: add the toast and close the dialog in the same handler.
 
@@ -165,4 +165,4 @@ The server renders the region with its attributes and an empty list, so the live
 
 ## Not included
 
-No action or cancel part, `update` method (`add` with an id replaces), merging a replacement into the previous data, promise or loading toasts, callbacks or a `closed` promise, hotkey, Escape, swipe, pause on window blur, measured heights or offsets for a collapsed stack, top-layer presentation, several regions or positions per toaster, default label, component content, `ariaNotify` or assertive priority. A listener that destroys the region, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.
+No action or cancel part, `update` method (`add` with an id replaces), merging a replacement into the previous data, promise or loading toasts, callbacks or a `closed` promise, hotkey, Escape, swipe, pause on window blur, measured heights or offsets for a collapsed stack, top-layer presentation, several regions or positions per toaster, default label, component content, `ariaNotify` or assertive priority.

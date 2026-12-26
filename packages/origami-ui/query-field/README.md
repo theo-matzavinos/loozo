@@ -271,10 +271,6 @@ The server renders the input's query, its ARIA, your marks and errors, and a clo
 
 Give the mark layer the input's font, padding and border, `white-space: pre` and transparent text, translate it by `-state.scrollLeft()`, and hide it while `state.composing()`. Mark spans shouldn't change metrics (no padding, weight or font change). Right-to-left and vertical writing modes aren't supported.
 
-Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
-
-A listener that destroys the query field, replaces its Options or parts, writes its state or moves focus while it's still opening, closing or activating isn't supported. Normalizing an edit from `(queryChange)`, as above, stays supported.
-
 ## Not included
 
 An `open` model, a readonly option, a pick output or veto, caret placement inside the insert, opening on focus, Tab completion, a clear button, multi-line queries, chips, built-in parsing or filtering, saved searches, Signal Forms binding, live announcements and a loading row.

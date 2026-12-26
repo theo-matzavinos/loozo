@@ -18,7 +18,7 @@ import { ɵOrigamiToolbarControl } from "./toolbar-control";
  * `checked` model and binds it, but it emits no `touch`, so the field is never marked touched.
  * Requires a nearest Toolbar; don't also apply `ogToggle` or another button primitive.
  * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * while it's still opening, closing, activating or dragging isn't supported.
  *
  * @example
  * ```html

@@ -16,8 +16,6 @@ Preserve Options → private Context → readonly State, upper/lower Options sub
 
 **The remaining boundaries:** native source-associated Tab ordering is not retained; normal authored order applies. Content placement configuration and initial-presentation/Presence coordination are approved; their browser proof is part of the acceptance gate. Inspected metadata does not establish formal widely-available status on 2026-10-11: the basic native subset's inspected 30-month cutoff is **2026-10-16**. loozo explicitly skipped the Baseline audit, which is not a release gate; no formal qualification claim is made.
 
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
-
 ## Concrete consumer
 
 The normal case remains an ordinary persistent element:

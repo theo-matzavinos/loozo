@@ -295,4 +295,4 @@ What holds for every primitive is in [Server rendering and hydration](../README.
 
 ## Not included
 
-No mixed checkbox state, no `disabled` on a radio group, no press-drag-release, shortcut or indicator parts, `closeOnSelect`, `loop` or `modal` options, and no disabled links. A context menu has no `open(point)` API, doesn't move in place when invoked again, and has no pen long-press or configurable delay. A listener that destroys a menu, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported.
+No mixed checkbox state, no `disabled` on a radio group, no press-drag-release, shortcut or indicator parts, `closeOnSelect`, `loop` or `modal` options, and no disabled links. A context menu has no `open(point)` API, doesn't move in place when invoked again, and has no pen long-press or configurable delay.

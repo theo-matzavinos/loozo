@@ -88,7 +88,7 @@ export class AccordionItemContext {
  * Options remains authoritative for the observed/selected item value.
  * Caller-scoped lower registration handles unmount/remount.
  * A listener that destroys it, replaces its Options or parts, writes its state or moves focus
- * while it's still opening, closing, activating or dragging isn't supported (repository rule).
+ * while it's still opening, closing, activating or dragging isn't supported.
  */
 @Directive({
   selector: "[ogAccordionItem]",

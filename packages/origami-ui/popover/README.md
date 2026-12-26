@@ -127,6 +127,4 @@ What holds for every primitive is in [Server rendering and hydration](../README.
 
 ## Limitations
 
-Popover needs the browser's native Popover API and has no fallback without it; it uses no CSS anchor positioning. It supports the `horizontal-tb`, `vertical-rl` and `vertical-lr` writing modes; others fail positioning. Shifting can't fit content larger than the viewport. Popover doesn't track transform-animated anchors or unobserved ancestor resizes, and doesn't create a source association for Tab order. Shadow DOM, nodes from another realm such as an iframe, and DOM named-access quirks aren't supported.
-
-- Reentrancy: a listener that destroys it, replaces its Options or parts, writes its state or moves focus while it's still opening, closing, activating or dragging isn't supported (repository rule).
+Popover needs the browser's native Popover API and has no fallback without it; it uses no CSS anchor positioning. It supports the `horizontal-tb`, `vertical-rl` and `vertical-lr` writing modes; others fail positioning. Shifting can't fit content larger than the viewport. Popover doesn't track transform-animated anchors or unobserved ancestor resizes, and doesn't create a source association for Tab order.
