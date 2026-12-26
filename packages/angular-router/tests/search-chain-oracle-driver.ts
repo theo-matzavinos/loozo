@@ -698,14 +698,12 @@ async function runHistory(
     own: boolean,
     state: object,
     hops = 0,
+    retrying = false,
   ): void => {
     const interrupt = ongoing.interrupt;
+    const at = retrying ? "retry" : own ? (restoredAttempt ? "restored" : "first") : undefined;
 
-    if (
-      own &&
-      interrupt.kind === "start" &&
-      (interrupt.attempt === "restored") === restoredAttempt
-    ) {
+    if (interrupt.kind === "start" && interrupt.attempt === at) {
       const navigation = interruptNavigation(interrupt);
       const newerUrl = urlOf(navigation, queryOf(navigation));
 
@@ -873,7 +871,7 @@ async function runHistory(
     } else if (effective.kind === "redirect") {
       redirectCancel(id, url);
     } else if (effective.kind === "recover") {
-      recover(id, url, effective.then, state);
+      recover(id, url, effective.then, state, own);
     } else if (effective.kind !== "skip") {
       terminal(effective.kind, id, url);
     }
@@ -884,6 +882,7 @@ async function runHistory(
     url: string,
     then: "end" | "recover" | "redirect",
     state: object,
+    own: boolean,
   ): void => {
     const restore = view() as { readonly originalUrl: string; forget(): void } | undefined;
 
@@ -928,6 +927,8 @@ async function runHistory(
       false,
       false,
       state,
+      0,
+      own,
     );
   };
 

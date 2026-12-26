@@ -3031,6 +3031,48 @@ try {
     }, result);
   }
 
+  // The premise a redirect chain rests on (SPEC §7 "Redirect chains"): Angular 22.3 asks for a
+  // redirect's navigation right after its Redirect cancellation, so it takes the cancelled id plus
+  // one, and the store continues the chain there. Checked first and by name: when either stops
+  // holding, a restore no longer suppresses itself, and the two owners below that redirect to each
+  // other's bare URL would bounce between them forever instead of failing. /recover restores 99,
+  // its resolver refuses it on the restored attempt, and the handler's retry view is the chain's.
+  const premise = await enter("/recover", { memory: { "recover.size": "99" } });
+  const premiseTrace = await tab.evaluate(() => ({
+    events: window.remember.events.map(({ type, id, url, code }) => ({ type, id, url, code })),
+    handled: window.remember.handled.map(({ restore }) => restore),
+  }));
+  // NavigationCancellationCode.Redirect in Angular 22.3.
+  const redirectCode = 0;
+  const redirectAt = premiseTrace.events.findIndex(
+    (event) => event.type === "NavigationCancel" && event.code === redirectCode,
+  );
+
+  remembered.premise = { ...premise, ...premiseTrace };
+
+  assert.notEqual(redirectAt, -1, "the restore of /recover produced no Redirect cancellation");
+
+  const redirected = premiseTrace.events[redirectAt];
+  const continuation = premiseTrace.events
+    .slice(redirectAt + 1)
+    .find((event) => event.type === "NavigationStart");
+
+  assert.equal(
+    continuation?.id,
+    redirected.id + 1,
+    `Angular gave the restore's redirect navigation id ${continuation?.id}, not the cancelled id ` +
+      `${redirected.id} plus one: the store's chain continuation (SPEC §7) relies on the next id`,
+  );
+  assert.deepEqual(
+    premiseTrace.handled,
+    ["/recover"],
+    `the handler of the restored attempt's failure got retry view ${JSON.stringify(premiseTrace.handled)}, ` +
+      `not the chain's "/recover": the store didn't continue the chain at the restore's redirect ` +
+      `navigation (id ${redirected.id + 1})`,
+  );
+  assert.equal(premise.url, "/recover");
+  assert.deepEqual(premise.memory, {});
+
   // The whole-tree guard barrier: each guard, each outcome, valid and invalid storage.
   const guards = {};
 

@@ -144,9 +144,10 @@ export type EndVariant =
  * A navigation an application starts synchronously from a router-event subscriber while this
  * navigation runs, in the orders Angular 22.3 delivers them to the store. A start-time interrupt
  * fires at an attempt's `NavigationStart`: `start` at the navigation's first attempt (`attempt:
- * "first"`, a continuation when the previous navigation redirected) or at its restored attempt
- * (`"restored"`, fired only on a navigation that restored), `skip` at the restored attempt; an
- * end-time one at a `NavigationEnd` that commits once.
+ * "first"`, a continuation when the previous navigation redirected), at its restored attempt
+ * (`"restored"`, fired only on a navigation that restored) or at the retry its handler's view
+ * starts (`"retry"`, fired only on a navigation that recovered), `skip` at the restored attempt;
+ * an end-time one at a `NavigationEnd` that commits once.
  *
  * Where the navigating subscriber was registered decides what the store receives first. A `late`
  * listener, registered after `provideSearchStorage()`, sees the attempt's `NavigationStart` after
@@ -187,7 +188,7 @@ export type Interrupt =
       readonly kind: "start";
       readonly page: Exclude<Page, "outside">;
       readonly outcome: InterruptOutcome;
-      readonly attempt: "first" | "restored";
+      readonly attempt: "first" | "restored" | "retry";
       readonly listener: Listener;
     }
   | {
@@ -350,7 +351,7 @@ const interruptArbitrary: fc.Arbitrary<Interrupt> = fc.oneof(
       kind: fc.constant("start"),
       page: fc.constantFrom("team", "items", "other"),
       outcome: fc.constantFrom("end", "deny", "recover"),
-      attempt: fc.constantFrom("first", "restored"),
+      attempt: fc.constantFrom("first", "restored", "retry"),
       listener: fc.constantFrom("early", "late"),
     }),
   },
@@ -1126,7 +1127,8 @@ export function expectHistory(plan: History): Step[] {
   /**
    * Runs one attempt and the attempts that continue it within the navigation: the restored attempt
    * after a restore, and the retry after a recovery. `own` is false for the retry and for a
-   * navigation an interrupt starts, which carry no peek, late or interrupt of their own.
+   * navigation an interrupt starts, which carry no peek, late or interrupt of their own, except a
+   * start interrupt at the retry of a plan navigation's recovery (`retrying`).
    */
   const attempt = (
     navigation: Navigation,
@@ -1136,14 +1138,12 @@ export function expectHistory(plan: History): Step[] {
     restoredAttempt: boolean,
     own: boolean,
     chainNumber: number,
+    retrying = false,
   ): void => {
     const interrupt = ongoing.interrupt;
+    const at = retrying ? "retry" : own ? (restoredAttempt ? "restored" : "first") : undefined;
 
-    if (
-      own &&
-      interrupt.kind === "start" &&
-      (interrupt.attempt === "restored") === restoredAttempt
-    ) {
+    if (interrupt.kind === "start" && interrupt.attempt === at) {
       const newer = interruptNavigation(interrupt);
       // A navigation to the committed URL is skipped (Angular's `onSameUrlNavigation: 'ignore'`).
       const skipped = urlOf(newer, queryOf(newer)) === state.committedUrl;
@@ -1272,7 +1272,7 @@ export function expectHistory(plan: History): Step[] {
       redirectCancel();
       continuation = chainNumber;
     } else if (effective.kind === "recover") {
-      recover(effective.then);
+      recover(effective.then, own);
     } else if (effective.kind !== "skip") {
       terminal(effective.kind);
     }
@@ -1280,7 +1280,7 @@ export function expectHistory(plan: History): Step[] {
 
   // SPEC §7 "Retry": the handler's view forgets every restored id and retries the chain's
   // original URL; without a view, the not-found error fails the navigation.
-  const recover = (then: "end" | "recover" | "redirect"): void => {
+  const recover = (then: "end" | "recover" | "redirect", own: boolean): void => {
     const seen = view();
 
     if (seen === null) {
@@ -1306,7 +1306,16 @@ export function expectHistory(plan: History): Step[] {
       retry = { kind: "recover", then: "end" };
     }
 
-    attempt(original.navigation, original.url, original.query, retry, false, false, chain.number);
+    attempt(
+      original.navigation,
+      original.url,
+      original.query,
+      retry,
+      false,
+      false,
+      chain.number,
+      own,
+    );
   };
 
   for (const [index, navigation] of plan.navigations.entries()) {

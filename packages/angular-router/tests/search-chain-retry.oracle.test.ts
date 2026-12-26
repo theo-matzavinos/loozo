@@ -41,7 +41,7 @@
  * URL and the retry. The driver delivers Angular's real event classes in Angular 22.3's orders,
  * including those a subscriber starting a navigation synchronously produces (the `interrupt`
  * field). Registered after the store, it gives a newer start before an older attempt's supersede
- * cancellation, at a plain start or a continuation's. Registered before the store, the newer
+ * cancellation, at a plain start, a continuation's or a recovery's retry. Registered before the store, the newer
  * navigation's start reaches the store before the older attempt's own start, which arrives while
  * the newer navigation is current; the store can't learn from that order which navigation
  * continues a chain. During a `NavigationEnd`, a subscriber ahead of the store gives a newer start
@@ -262,6 +262,31 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
     }
   }
 
+  // A newer navigation that restores right after the attempt it displaced: its chain reads and
+  // retries on its own, whatever the displaced chain read or retried.
+  for (const [index, current] of plan.navigations.entries()) {
+    const interrupt = current.interrupt;
+    const displaced =
+      olderAfterNewer(expected, index, "start", "supersede") ||
+      displacedStarts(expected).some((found) => found.navigation === index && !found.skipped);
+    const own = expected.filter((step) => step.checkpoint.startsWith(`n${index}.`));
+    const superseded = own.findIndex((step) => step.kind === "supersede");
+    const restoredAfter =
+      superseded >= 0 && own.slice(superseded + 1).some((step) => step.kind === "redirect");
+
+    if (interrupt.kind !== "start" || !displaced || !restoredAfter) {
+      continue;
+    }
+
+    if (interrupt.attempt === "restored" && interrupt.page === current.page) {
+      states.add("a restore into the owner whose restored attempt it displaced");
+    }
+
+    if (interrupt.attempt === "retry") {
+      states.add("a restore by the navigation that displaced a retry");
+    }
+  }
+
   return [...states];
 }
 
@@ -273,7 +298,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Redirect chains and Retry; docs/adr/0003-launch-recovers-restored-not-founds-through-the-router-internal-hook.md; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: navigation-history rule B.',
     limits:
-      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). The interrupts generate Angular 22.3's synchronous-subscriber orders, from a subscriber registered after provideSearchStorage() and from one registered before it: a newer start before an older supersede cancellation or NavigationEnd, a newer start before the older attempt's own NavigationStart, at a plain start or a continuation's, and a navigation to exactly the committed URL skipped before either; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
+      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). The interrupts generate Angular 22.3's synchronous-subscriber orders, from a subscriber registered after provideSearchStorage() and from one registered before it: a newer start before an older supersede cancellation or NavigationEnd, a newer start before the older attempt's own NavigationStart, at a plain start, a continuation's or a recovery's retry, and a navigation to exactly the committed URL skipped before either; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {
@@ -308,6 +333,8 @@ oracleProperty({
       "a displaced start while a skipped navigation, then none, is current",
       "a refusal of the navigation that displaced a start",
       "a retry by the navigation that displaced a continuation",
+      "a restore into the owner whose restored attempt it displaced",
+      "a restore by the navigation that displaced a retry",
     ],
     constructed: [
       {
@@ -766,6 +793,102 @@ oracleProperty({
                 page: "items",
                 outcome: "end",
                 attempt: "restored",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The newer navigation reads size again in a chain of its own, restores it and commits
+        // /team/1/items?size=50; the displaced chain's read doesn't carry over.
+        name: "a navigation a late listener starts into the same owner during the restored attempt's start",
+        enters: ["a restore into the owner whose restored attempt it displaced"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "late",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The newer navigation reads size again in a chain of its own, restores it and commits
+        // /team/1/items?size=50; the displaced chain's read doesn't carry over.
+        name: "a navigation an early listener starts into the same owner during the restored attempt's start",
+        enters: ["a restore into the owner whose restored attempt it displaced"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              interrupt: {
+                kind: "start",
+                page: "items",
+                outcome: "end",
+                attempt: "restored",
+                listener: "early",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // items' handler recovered and retries /team/1/items; the navigation started during the
+        // retry's start restores extra in a chain of its own and is offered its own retry: the
+        // displaced chain's spent retry doesn't carry over.
+        name: "a navigation a late listener starts during a recovery's retry, then retried",
+        enters: ["a restore by the navigation that displaced a retry"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "recover", then: "end" },
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "recover",
+                attempt: "retry",
+                listener: "late",
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // items' handler recovered and retries /team/1/items; the navigation started during the
+        // retry's start restores extra in a chain of its own and is offered its own retry: the
+        // displaced chain's spent retry doesn't carry over.
+        name: "a navigation an early listener starts during a recovery's retry, then retried",
+        enters: ["a restore by the navigation that displaced a retry"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50", other: "next" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "recover", then: "end" },
+              interrupt: {
+                kind: "start",
+                page: "other",
+                outcome: "recover",
+                attempt: "retry",
                 listener: "early",
               },
             }),
