@@ -417,7 +417,8 @@ jobs:
   router-platforms:
     needs: affected
     if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.os }}
+    # A skipped run does nothing on that host, and GitHub cancels a job that waits too long for a Mac.
+    runs-on: ${{ needs.affected.outputs.router == 'false' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -561,7 +562,8 @@ jobs:
   launch-platforms:
     needs: affected
     if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.os }}
+    # A skipped run does nothing on that host, and GitHub cancels a job that waits too long for a Mac.
+    runs-on: ${{ needs.affected.outputs.launch == 'false' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
