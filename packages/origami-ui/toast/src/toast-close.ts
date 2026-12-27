@@ -68,11 +68,9 @@ export class OrigamiToastClose implements OrigamiToastCloseOptions {
 
   readonly #options = injectDeferred(OrigamiToastCloseOptions);
   readonly #context = inject(ToastContext);
-  #destroyed = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       // Focus on this button, if it had it, went with it, without a `focusout`.
       this.#context.closeRemoved();
     });
@@ -80,7 +78,7 @@ export class OrigamiToastClose implements OrigamiToastCloseOptions {
 
   /** @internal Live native activation; a disabled button closes nothing. */
   protected activate(): void {
-    if (!this.#destroyed && !this.#options().disabled()) {
+    if (!this.#options().disabled()) {
       this.#context.close();
     }
   }

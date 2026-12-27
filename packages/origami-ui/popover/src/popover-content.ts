@@ -174,7 +174,6 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
   readonly #presence = inject(OrigamiPresenceState);
   readonly #presentation = inject(ɵOrigamiPresencePresentation);
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
   /**
    * Focus is inside this Content's flat tree, from its own focus events; false on the server and
    * until focus first enters.
@@ -192,10 +191,6 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
   });
 
   constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     const document = inject(DOCUMENT);
 
     // Browser-only. Not every engine fires focusout when a render removes the focused
@@ -243,7 +238,7 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
 
   /** @internal Consults current native state, never queued toggle intent. Bubbled descendant events are ignored. */
   protected nativeToggle(event: Event): void {
-    if (!this.#destroyed && event.target === this.#element) {
+    if (event.target === this.#element) {
       this.#context.floating.nativeToggle(this.#element);
     }
   }

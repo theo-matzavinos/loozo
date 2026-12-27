@@ -105,7 +105,6 @@ export class MenuContext {
   readonly #content = signal<MenuContentRegistration | null>(null);
   /** The last request; `entry` tells whether it's still pending. */
   readonly #requested = signal<MenuEntry | null>(null);
-  #destroyed = false;
   /** The menubar a root Menu is linked to by its `ogMenubarTrigger`, null for every other menu. */
   #bar: MenuBarLink | null = null;
   /** Whether the keyboard was used since the pointer last moved; hover then doesn't move focus. */
@@ -198,7 +197,6 @@ export class MenuContext {
     // to nothing, as when the focused Trigger is removed, fires no `focusin`.
     this.#document.addEventListener("focusin", this.#focusMoved, true);
     this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
       this.#document.removeEventListener("focusin", this.#focusMoved, true);
 
       for (const root of this.#roots) {
@@ -315,7 +313,7 @@ export class MenuContext {
    * refusal ends the opening.
    */
   #open(edge: MenuEdge | null): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -398,10 +396,6 @@ export class MenuContext {
    * and focus where it is.
    */
   select(emit: () => void, close: boolean): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     if (!close) {
       emit();
 
@@ -418,10 +412,6 @@ export class MenuContext {
    * linked to a menubar then closes the bar's other open menus too.
    */
   exit(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const root = this.#outermost();
     const bar = root.#bar;
 
@@ -435,9 +425,7 @@ export class MenuContext {
 
   /** A Sub's back arrow: focuses its sub-trigger and closes it with its own submenus. */
   back(): void {
-    if (!this.#destroyed) {
-      this.closeTree();
-    }
+    this.closeTree();
   }
 
   /**
@@ -544,15 +532,13 @@ export class MenuContext {
    * descendants first, through the composed Popover's layer.
    */
   closeTree(focus: () => void = () => this.#openerElement()?.focus()): void {
-    if (!this.#destroyed) {
-      focus();
-      this.#layer.closeBranch();
-    }
+    focus();
+    this.#layer.closeBranch();
   }
 
   /** Whether this menu participates now, as the outside-pointer path admits its branches. */
   isParticipating(): boolean {
-    return !this.#destroyed && this.#layer.isParticipating();
+    return this.#layer.isParticipating();
   }
 
   /** This menu's dismissal branch as it is now, for one outside gesture's capture of all branches. */
@@ -566,9 +552,7 @@ export class MenuContext {
    * still current.
    */
   dismissOutside(branch: MenuBranch): void {
-    if (!this.#destroyed) {
-      this.#layer.dismissCapturedOutside(branch);
-    }
+    this.#layer.dismissCapturedOutside(branch);
   }
 
   /**
@@ -607,10 +591,6 @@ export class MenuContext {
    * own, so a menu reopened at once still shows them closed.
    */
   close(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.closeSubs(null);
     this.#root().open.set(false);
   }
