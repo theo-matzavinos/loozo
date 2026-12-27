@@ -165,7 +165,9 @@ export function checkTargetKeys(owner: Owner, tree: Tree): void {
     return;
   }
 
-  for (const project of Object.values(projects)) {
+  const entries: unknown[] = Object.values(projects);
+
+  for (const project of entries) {
     if (typeof project !== "object" || project === null) {
       continue;
     }

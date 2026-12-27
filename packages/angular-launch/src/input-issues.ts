@@ -107,7 +107,9 @@ export function isInvalidInputData(value: unknown): value is InvalidInputData {
     return false;
   }
 
-  for (const issue of value.issues) {
+  const issues: readonly unknown[] = value.issues;
+
+  for (const issue of issues) {
     if (
       typeof issue !== "object" ||
       issue === null ||

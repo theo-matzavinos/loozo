@@ -118,6 +118,25 @@ export default defineConfig({
       "react-hooks/rules-of-hooks": "off",
     },
     overrides: [
+      {
+        files: [
+          "packages/angular-launch/src/**/*.ts",
+          "packages/angular-router/{src,_core/src,_generated/src,schematics}/**/*.ts",
+          "packages/fold-ui/{components,schematics}/**/*.ts",
+          "packages/origami-ui/src/**/*.ts",
+          "packages/origami-ui/*/src/**/*.ts",
+        ],
+        excludeFiles: [
+          "packages/origami-ui/{snippets,bench,acceptance,tests}/**",
+          "**/*.{test,spec,integration,e2e}.ts",
+          "**/{tests,__tests__}/**",
+        ],
+        rules: {
+          "typescript/no-unsafe-argument": "error",
+          "typescript/no-unsafe-call": "error",
+          "typescript/no-unsafe-member-access": "error",
+        },
+      },
       // The preset turns these off in TypeScript as the compiler's job, but typescript 6 reports
       // unreachable code only as a suggestion, and they applied there before the preset.
       {

@@ -65,7 +65,7 @@ export abstract class OrigamiSelectOptionOptions<
 /** Locally provided readonly facade of one option; descendants of the option inject it. */
 @Service({ autoProvided: false })
 export class OrigamiSelectOptionState {
-  readonly #options = injectDeferred(OrigamiSelectOptionOptions);
+  readonly #options = injectDeferred<OrigamiSelectOptionOptions>(OrigamiSelectOptionOptions);
   readonly #context = inject(SelectContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -138,7 +138,7 @@ export class OrigamiSelectOption<
   /** This option's readonly State. */
   readonly state = inject(OrigamiSelectOptionState);
 
-  readonly #options = injectDeferred(OrigamiSelectOptionOptions);
+  readonly #options = injectDeferred<OrigamiSelectOptionOptions>(OrigamiSelectOptionOptions);
   readonly #context = inject(SelectContext);
   readonly #destroyRef = inject(DestroyRef);
   #destroyed = false;

@@ -63,13 +63,15 @@ function mutationBody(input: unknown): unknown {
     },
   );
 
+  const parsed: { input: unknown } = JSON.parse(envelope);
+
   if (files.length === 0) {
-    return JSON.parse(envelope);
+    return parsed;
   }
 
   const form = new FormData();
 
-  form.append("envelope", serializeJson({ input: JSON.parse(envelope).input, files }));
+  form.append("envelope", serializeJson({ input: parsed.input, files }));
 
   for (const part of parts) {
     form.append("file", part, "blob");
