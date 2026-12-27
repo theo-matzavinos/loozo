@@ -67,7 +67,15 @@
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./effect": {
+      "types": "./dist/effect.d.ts",
+      "default": "./dist/effect.js"
+    },
+    "./_effect": {
+      "types": "./dist/server/effect-entry.d.ts",
+      "default": "./dist/server/effect-entry.js"
+    }
   },
   "publishConfig": {
     "access": "public",
@@ -103,6 +111,7 @@
     "@tanstack/angular-query": "5.108.4",
     "@types/node": "24.13.3",
     "@types/ws": "8.18.1",
+    "effect": "4.1.5",
     "happy-dom": "20.13.2",
     "playwright": "1.63.0",
     "vitest": "5.1.0"
@@ -114,10 +123,14 @@
     "@angular/router": "^22.0.0",
     "@loozo/angular-router": "0.2.2",
     "@tanstack/angular-query": "^5.0.0",
+    "effect": "^4.1.5",
     "rxjs": "^7.8.2"
   },
   "peerDependenciesMeta": {
     "@tanstack/angular-query": {
+      "optional": true
+    },
+    "effect": {
       "optional": true
     }
   },

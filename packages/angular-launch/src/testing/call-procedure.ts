@@ -1,4 +1,5 @@
 import type { AnyRoute, ContributionOf } from "@loozo/angular-router/_core";
+import type { WithEffect } from "../effect-types.js";
 import type { InvalidInputData } from "../input-issues.js";
 import { serializeJson } from "../json.js";
 import type { ChainContext } from "../route-types.js";
@@ -11,6 +12,8 @@ import type {
   Schema,
 } from "../server/definitions.js";
 import { createRequestScope, failure, runProcedure, type Reply } from "../server/dispatch.js";
+import { executionFor } from "../server/effect-adapter.js";
+import type { EffectExecution } from "../server/effect-execution.js";
 import { fileRepresentation } from "../server/file-response.js";
 import { createResponseEffects } from "../server/response-effects.js";
 import type { Stage } from "../server/stages.js";
@@ -56,7 +59,9 @@ type InputOption<Value> =
     : never;
 
 /**
- * The options {@link callProcedure} takes.
+ * The options {@link callProcedure} takes. Under an Effect root, supply
+ * `runtime` explicitly, even for an ordinary handler. The app runtime is never
+ * used implicitly. The caller disposes the test runtime.
  *
  * @typeParam Route - The route that declares the procedure's namespace.
  * @typeParam Value - The procedure, as the route's `.remote()` declares it.
@@ -77,7 +82,8 @@ export type CallProcedureOptions<Route, Value> = {
    * it up; over HTTP a `POST`'s is already read, and a file `GET` has none.
    */
   readonly request?: Request;
-} & InputOption<Value>;
+} & InputOption<Value> &
+  WithEffect<"testOptions", {}, never, Route>;
 
 type FrameworkError =
   | {
@@ -237,7 +243,8 @@ function receivedFile(blob: Blob): Blob {
  * @throws TypeError for a route Launch's `defineRoute` didn't make, a namespace the route
  * doesn't declare, an unknown procedure, a stream or a channel. Rejects when the runtime
  * can't clone `options.request`: on Node and Deno, when its body is disturbed (read from
- * or cancelled) or locked.
+ * or cancelled) or locked. An Effect route requires an explicit runtime
+ * and a test environment that resolves the optional Effect peer.
  */
 export async function callProcedure<
   Route extends AnyRoute,
@@ -265,17 +272,48 @@ export async function callProcedure<
     context,
     input = null,
     request: suppliedRequest,
-  } = options as { readonly context: object; readonly input?: unknown; readonly request?: Request };
+    runtime,
+  } = options as {
+    readonly context: object;
+    readonly input?: unknown;
+    readonly request?: Request;
+    readonly runtime?: unknown;
+  };
+
+  let effect: EffectExecution | undefined;
+  if ("effect" in chain[0]) {
+    if (runtime === undefined || runtime === null) {
+      throw new TypeError("callProcedure requires an explicit Effect runtime for this route");
+    }
+
+    // Keep this literal import in a try block. Angular's test bundler can
+    // then leave the optional peer unresolved in apps without Effect.
+    let modules: typeof import("effect");
+    try {
+      modules = await import("effect");
+    } catch (cause) {
+      throw new Error(
+        'callProcedure could not load the "effect" peer. Install Effect in the test project and check the test runner can resolve it.',
+        { cause },
+      );
+    }
+    effect = executionFor(runtime, modules);
+  }
+
   // The supplied context stands in for the root route's stage; the stages below it run.
   const stages: Stage[] = [{ run: () => context, route: "the context passed to callProcedure" }];
 
   for (const record of chain.slice(1)) {
     if (typeof record.context === "function") {
-      stages.push({ run: record.context as Stage["run"], route: "a stage below the root route" });
+      stages.push({
+        run: record.context as Stage["run"],
+        route: "a stage below the root route",
+        effect,
+      });
     }
   }
 
-  const namespaces = bindNamespaces(own, stages);
+  const namespaces = bindNamespaces(own, stages, effect);
 
   if (!Object.hasOwn(namespaces, namespace)) {
     throw new TypeError(

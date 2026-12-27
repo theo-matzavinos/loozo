@@ -1,5 +1,9 @@
-import { createRouteFactory, type RouteFactory } from "@loozo/angular-router/_core";
-import type { LaunchSpec } from "./route-spec.js";
+import {
+  createRouteFactory,
+  type RouteFactory,
+  type StepSignature,
+} from "@loozo/angular-router/_core";
+import type { LaunchStep, LaunchSpec } from "./route-spec.js";
 
 export const steps = [
   { name: "context", serverOnly: true, arity: { min: 1, max: 1 } },
@@ -7,13 +11,19 @@ export const steps = [
   { name: "remote", serverOnly: true, arity: { min: 1, max: 1 } },
 ] as const;
 
+// Both server entries must share one factory for routeContributions. The
+// ordinary type hides the first step and never imports the optional peer.
+interface ServerSpec extends Omit<LaunchSpec, "steps"> {
+  readonly steps: readonly [LaunchStep<"effect", StepSignature, 1>, ...LaunchSpec["steps"]];
+}
+
 /**
  * Declares a route, like the router's `defineRoute`, with Launch's server steps offered
  * first: `.context(stage)`, then `.use(...middleware)`, then `.remote(build)`, each at most
  * once and in that order, before any router step.
  *
  * @remarks
- * Import it from `@loozo/angular-launch` in every `route.ts` of a Launch app. Its steps are
+ * Import it from `@loozo/angular-launch` except on an Effect root. Its steps are
  * server-only: generation strips them from the route's browser copy, and the server reads
  * them from `server.generated.ts`.
  *
@@ -49,9 +59,9 @@ export const steps = [
  *   .resolve({ todos: ({ remote }) => remote.todos.list() });
  * ```
  */
-export const defineRoute: RouteFactory<LaunchSpec> = createRouteFactory<LaunchSpec>({
-  steps,
+export const defineRoute: RouteFactory<LaunchSpec> = createRouteFactory<ServerSpec>({
+  steps: [{ name: "effect", serverOnly: true, arity: { min: 1, max: 1 } }, ...steps],
   // Authored routes only contribute server steps. Angular runs the generated copies.
   input: () => ({}),
   handle: () => ({}),
-});
+}) as unknown as RouteFactory<LaunchSpec>;

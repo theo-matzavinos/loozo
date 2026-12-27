@@ -51,6 +51,7 @@ export function createErrors<Definitions extends ErrorDefinitions>(
     factories[code] = (data) => {
       const error = new Error(definition.message);
 
+      Object.defineProperty(error, "code", { value: code });
       failures.set(error, { code, definition, data });
 
       return error;

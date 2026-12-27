@@ -52,7 +52,12 @@ const memberKinds: Record<string, ApiMember["kind"]> = {
 const maxLineLength = 100;
 
 /** Kebab-case of a symbol name: `defineRoute` → `define-route`, `RPC_CALL` → `rpc-call`. */
-export function symbolSlug(name: string): string {
+export function symbolSlug(name: string, importPath: string): string {
+  // Launch exports defineRoute from both entries with different route steps.
+  if (name === "defineRoute" && importPath === "@loozo/angular-launch/effect") {
+    return "effect-define-route";
+  }
+
   return name
     .replace(/([a-z\d])([A-Z])/g, "$1-$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
@@ -201,7 +206,7 @@ export function toApiSymbol(
 
   return {
     name: entry.name,
-    slug: symbolSlug(entry.name),
+    slug: symbolSlug(entry.name, importPath),
     kind,
     importPath,
     summaryHtml: render(firstParagraph(entry.description)),

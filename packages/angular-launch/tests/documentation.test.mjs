@@ -73,6 +73,7 @@ await test("public entry points are the documented ones", () => {
     "./node",
     "./tanstack-query",
     "./testing",
+    "./effect",
   ]);
 });
 

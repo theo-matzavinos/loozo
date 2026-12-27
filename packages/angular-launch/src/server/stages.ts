@@ -1,3 +1,5 @@
+import type { EffectExecution } from "./effect-execution.js";
+import { outcomeOf } from "./outcomes.js";
 import type { StageArgs } from "./definitions.js";
 import type { ResponseControl } from "./response-effects.js";
 
@@ -15,6 +17,8 @@ export interface Stage {
   readonly run: (args: StageArgs<object>) => object | PromiseLike<object>;
   /** The declaring route's file, workspace-relative, for diagnostics. */
   readonly route: string;
+  /** The execution bound to this stage's root, if any. */
+  readonly effect?: EffectExecution;
 }
 
 /**
@@ -117,7 +121,17 @@ function settle(stage: Stage, own: Promise<object>): Promise<StageResult> {
 
 function invoke(stage: Stage, args: StageArgs<object>): Promise<object> {
   try {
-    return Promise.resolve(stage.run(args));
+    const result = stage.run(args);
+    if (!stage.effect) {
+      return Promise.resolve(result);
+    }
+
+    return stage.effect.run(
+      result,
+      (error) => outcomeOf(error) !== undefined,
+      "stage",
+      args.signal,
+    ) as Promise<object>;
   } catch (error) {
     return Promise.reject(error);
   }

@@ -31,17 +31,28 @@ const routeEntry = fileURLToPath(
 // packed.mjs's declaration emit proves that for route exports on an installed consumer; a
 // QueriesOf-typed export has no installed-consumer emit check. A new owner, or a same-named type
 // declared elsewhere, fails the check. Line numbers are dropped so edits elsewhere don't matter.
+// The optional Effect augmentation and its projections are implementation
+// types. Emitted routes name the binding and middleware definition instead.
 const packageLocal = [
   "ChainNamespaces (route-types.d.ts) referenced by RemoteFor at route-types.d.ts, QueriesOf at tanstack-query/queries.d.ts",
+  "ChainRuntime (effect-types.d.ts) referenced by RuntimeOf at effect.d.ts, UseStep at route-types.d.ts, RemoteStep at route-types.d.ts, ContextStep at route-types.d.ts",
   "DeclaredFailure (server/errors.d.ts) referenced by Procedure at server/definitions.d.ts",
+  "EffectIntegration (effect-types.d.ts) referenced by WithEffect at effect-types.d.ts",
+  'EffectRouteTypes (effect.d.ts) referenced by "./effect-types.js" at effect.d.ts',
   "LaunchInput (route-types.d.ts) referenced by LaunchSpec at route-types.d.ts",
+  "MiddlewareFor (server/definitions.d.ts) referenced by UseStep at route-types.d.ts, CheckChain at server/definitions.d.ts",
+  "Outcome (server/outcomes.d.ts) referenced by OutcomeError at server/outcomes.d.ts",
+  "RouteTypes (effect-types.d.ts) referenced by WithEffect at effect-types.d.ts, WithEffect at effect-types.d.ts, EffectRouteTypes at effect.d.ts",
+  "WithEffect (effect-types.d.ts) referenced by EffectMiddlewareDefinition at server/definitions.d.ts, EffectMiddlewareDefinition at server/definitions.d.ts, StageValue at route-types.d.ts, MiddlewareFor at server/definitions.d.ts, ProcedureBuilder at server/definitions.d.ts, ProcedureBuilder at server/definitions.d.ts, ProcedureOptions at server/definitions.d.ts, ContextStep at route-types.d.ts, CallProcedureOptions at testing/call-procedure.d.ts, FirstStatement at server/definitions.d.ts",
 ];
-const packageLocalNames = ["ChainNamespaces", "DeclaredFailure", "LaunchInput"];
+const packageLocalNames = packageLocal.map((reference) => reference.split(" ")[0]);
 
 const routeNames = [
   "ContextStep",
+  "EffectMiddlewareDefinition",
   "LaunchSpec",
   "LaunchStep",
+  "OutcomeError",
   "ProcedureDefinition",
   "RemoteStep",
   "UseStep",

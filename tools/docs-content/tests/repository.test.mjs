@@ -270,6 +270,19 @@ test("launch's RpcError documents code/status/data and frameworkFailures is not 
   assert.match(failures, /Internal server error/);
 });
 
+test("Launch keeps the root defineRoute URL and gives the Effect factory its own page", () => {
+  for (const [path, slug] of [
+    ["@loozo/angular-launch", "define-route"],
+    ["@loozo/angular-launch/effect", "effect-define-route"],
+  ]) {
+    const factory = entryPoint(launch, path).symbols.find((entry) => entry.name === "defineRoute");
+    assert.equal(factory?.slug, slug);
+    if (path === "@loozo/angular-launch/effect") {
+      assert.match(factory.descriptionHtml, /href="angular-launch\/api\/define-route"/);
+    }
+  }
+});
+
 test("launch's ./server entry point extracts, and its root entry has defineRoute", () => {
   const server = entryPoint(launch, "@loozo/angular-launch/server");
   const names = new Set();
@@ -304,6 +317,7 @@ test("launch's ./server entry point extracts, and its root entry has defineRoute
       "@loozo/angular-launch/node",
       "@loozo/angular-launch/tanstack-query",
       "@loozo/angular-launch/testing",
+      "@loozo/angular-launch/effect",
     ],
   );
 });

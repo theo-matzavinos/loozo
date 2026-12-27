@@ -72,21 +72,17 @@ await writeFile(
   join(consumer, "pnpm-workspace.yaml"),
   `overrides:\n  "@loozo/angular-router": ${JSON.stringify(`file:${join(evidence, "angular-router.tgz")}`)}\n`,
 );
-await run(
-  "pnpm",
-  [
-    "install",
-    "--store-dir",
-    join(evidence, "pnpm-store"),
-    "--state-dir",
-    join(evidence, "pnpm-state"),
-    "--reporter",
-    "append-only",
-    "--ignore-scripts",
-  ],
-  consumer,
+const install = [
   "install",
-);
+  "--store-dir",
+  join(evidence, "pnpm-store"),
+  "--state-dir",
+  join(evidence, "pnpm-state"),
+  "--reporter",
+  "append-only",
+  "--ignore-scripts",
+];
+await run("pnpm", install, consumer, "install");
 await mkdir(join(consumer, "src/routes"), { recursive: true });
 await writeFile(
   join(consumer, "src/stage.ts"),
@@ -204,7 +200,9 @@ assert.deepEqual(Object.keys(client).sort(),['RpcError','RpcNotFound','RpcRedire
 assert.deepEqual(Object.keys(angular).sort(),['rpcNavigationErrors','searchCookies']);
 // The optional peer isn't installed here: the root and server entries must not need it.
 assert.throws(()=>require.resolve('@tanstack/angular-query'),/Cannot find module/);
-assert.deepEqual(Object.keys(server).sort(),['forbidden','middleware','notFound','readCookies','redirect']);
+assert.throws(()=>require.resolve('effect'),/Cannot find module/);
+assert.equal(typeof (await import('@loozo/angular-launch/testing')).callProcedure, 'function');
+assert.deepEqual(Object.keys(server).sort(),['effectMiddleware','forbidden','middleware','notFound','readCookies','redirect']);
 // /_route only names route types for declaration emit: nothing at runtime.
 assert.deepEqual(Object.keys(routeSpec),[]);
 assert.deepEqual(Object.keys(generatedServer).sort(),['bindApplication','createRequestScope','handleChannelUpgrade','handleRpc','runProcedure']);
@@ -498,13 +496,41 @@ for (const name of [
   assert.ok(emittedDeclarations.includes('import("@loozo/angular-launch/_route").' + name), name);
 }
 
+// Check declaration emit outside the workspace so relative imports cannot
+// hide an unnameable route type. Leave the ordinary installation peer-free.
+const consumerManifest = await readFile(join(consumer, "package.json"), "utf8");
+const effectConsumer = join(evidence, "consumer-effect");
+const effectManifest = JSON.parse(consumerManifest);
+effectManifest.name = "packed-launch-effect-consumer";
+effectManifest.dependencies.effect = "4.1.5";
+await mkdir(join(effectConsumer, "src"), { recursive: true });
+await writeFile(join(effectConsumer, "package.json"), JSON.stringify(effectManifest, null, 2));
+for (const file of ["pnpm-workspace.yaml", "tsconfig.declarations.json"]) {
+  const contents = await readFile(join(consumer, file));
+  await writeFile(join(effectConsumer, file), contents);
+}
+await run("pnpm", install, effectConsumer, "install-effect");
+const effectFixture = await readFile(join(import.meta.dirname, "effect-consumer.ts"), "utf8");
+await writeFile(join(effectConsumer, "src/declarations.ts"), effectFixture);
+await run(
+  "pnpm",
+  ["exec", "tsc", "-p", "tsconfig.declarations.json"],
+  effectConsumer,
+  "types-effect",
+);
+const effectTypes = await readFile(
+  join(effectConsumer, "declarations/src/declarations.d.ts"),
+  "utf8",
+);
+assert.match(effectTypes, /angular-launch\/effect"\)\.EffectBinding/);
+assert.match(effectTypes, /angular-launch\/_route"\)\.EffectMiddlewareDefinition/);
+
 // A consumer with the optional TanStack peer: the subpaths resolve, generation with
 // tanstackQuery type-checks, and the generated factories type-check under both resolutions.
 const queriesConsumer = join(evidence, "consumer-tanstack-query");
 
 await mkdir(join(queriesConsumer, "src/routes"), { recursive: true });
 
-const consumerManifest = await readFile(join(consumer, "package.json"), "utf8");
 const queriesManifest = JSON.parse(consumerManifest);
 
 queriesManifest.name = "packed-launch-tanstack-query-consumer";
@@ -522,21 +548,7 @@ for (const file of [
   await writeFile(join(queriesConsumer, file), await readFile(join(consumer, file), "utf8"));
 }
 
-await run(
-  "pnpm",
-  [
-    "install",
-    "--store-dir",
-    join(evidence, "pnpm-store"),
-    "--state-dir",
-    join(evidence, "pnpm-state"),
-    "--reporter",
-    "append-only",
-    "--ignore-scripts",
-  ],
-  queriesConsumer,
-  "install-tanstack-query",
-);
+await run("pnpm", install, queriesConsumer, "install-tanstack-query");
 await writeFile(
   join(queriesConsumer, "src/consumer.ts"),
   `import { injectMutation, injectQuery, QueryClient } from '@tanstack/angular-query';
@@ -579,7 +591,8 @@ assert.deepEqual(Object.keys(queries).sort(),['provideLaunchQueries']);
 const launchManifest=await readFile(require.resolve('@loozo/angular-launch/package.json'),'utf8');
 const launch=JSON.parse(launchManifest);
 assert.equal(launch.peerDependencies['@tanstack/angular-query'],'^5.0.0');
-assert.deepEqual(launch.peerDependenciesMeta,{'@tanstack/angular-query':{optional:true}});
+assert.equal(launch.peerDependencies.effect,'^4.1.5');
+assert.deepEqual(launch.peerDependenciesMeta,{'@tanstack/angular-query':{optional:true},effect:{optional:true}});
 // The entry's guide ships, and its relative links resolve inside the installed package.
 const installed=dirname(require.resolve('@loozo/angular-launch/package.json'));
 const guideFile=join(installed,'tanstack-query','README.md');
@@ -650,7 +663,7 @@ await writeFile(
         "public and internal entry export lists",
         "HTTP transformed declared-error payloads and a lazy bound request scope",
         "strict Bundler native routes and strict NodeNext exports/generated mutation/error consumer",
-        "root and generated entries without the optional TanStack peer",
+        "ordinary entries without optional peers and declaration emit with Effect installed",
         "TanStack Query subpaths, generation and generated factory types with the peer installed",
         "the TanStack Query guide ships with relative links that resolve inside the package",
       ],
