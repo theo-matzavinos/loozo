@@ -159,3 +159,17 @@ root("", {})
   .effect(runtime)
   // @ts-expect-error Binding does not make a promise of an Effect a stage.
   .context(async () => Effect.succeed({ user: "alice" }));
+
+const stageRoot = root("", {}).effect(runtime);
+stageRoot.context(() => Effect.succeed(schedule));
+stageRoot.context(() => Effect.succeed(ordinaryContext));
+stageRoot.context(async () => ordinaryContext);
+stageRoot
+  .context(() => Effect.promise(async () => ({ user: "alice" })))
+  .remote(({ query }) => ({
+    session: { read: query({ handler: ({ context }) => context.user }) },
+  }));
+// @ts-expect-error Dispatch would unwrap the promise before passing context to the handler.
+stageRoot.context(() => Effect.sync(async () => ({ user: "alice" })));
+// @ts-expect-error A child stage must also return its resolved context inside the Effect.
+defineRoute("nested", { parent }).context(() => Effect.succeed(Promise.resolve(schedule)));

@@ -39,10 +39,13 @@ type ThenData =
   | null
   | undefined
   | (object & { readonly [Symbol.hasInstance]?: never });
+type ResolvedContext = Context & { readonly then?: ThenData };
 type Stage<Runtime> =
-  | (Context & { readonly then?: ThenData })
+  | ResolvedContext
   | PromiseLike<Context>
-  | ([Runtime] extends [never] ? never : Effect.Effect<Context, OutcomeError, Services<Runtime>>);
+  | ([Runtime] extends [never]
+      ? never
+      : Effect.Effect<ResolvedContext, OutcomeError, Services<Runtime>>);
 type Success<Value> = Value extends Effect.Effect<infer Result, unknown, unknown> ? Result : Value;
 
 // Infer requirements from the returned program, without letting them widen
