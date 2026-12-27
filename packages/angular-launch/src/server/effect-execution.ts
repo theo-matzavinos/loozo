@@ -7,6 +7,7 @@ export interface EffectExecution {
     args: object,
     next: (execution: EffectExecution) => Promise<object>,
     expected: ExpectedFailure,
+    signal: AbortSignal | undefined,
     carried: (error: unknown) => void,
   ): Promise<unknown>;
   run(

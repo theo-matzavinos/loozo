@@ -2,7 +2,7 @@ import { callProcedure } from "@loozo/angular-launch/testing";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { createRequestScope, runProcedure } from "../dist/server/dispatch.js";
+import { createRequestScope, handleRpc, runProcedure } from "../dist/server/dispatch.js";
 import { test } from "node:test";
 import { Cause, Context, Effect, Layer, ManagedRuntime, References } from "effect";
 import { defineRoute as rootRoute } from "@loozo/angular-launch/effect";
@@ -120,7 +120,7 @@ test("the emitted route types check Effect services, failures and client results
   );
 });
 
-function procedures(runtime, build, ...use) {
+function application(runtime, build, ...use) {
   const parent = rootRoute("", {}).effect(runtime);
   let child = defineRoute("todos", { parent });
   if (use.length) {
@@ -135,10 +135,113 @@ function procedures(runtime, build, ...use) {
     ],
     { createEffectExecution },
   );
+  return app;
+}
+
+function procedures(runtime, build, ...use) {
+  const app = application(runtime, build, ...use);
   return (name, signal) => {
     const scope = createRequestScope(app, new Request("https://example.test/todos", { signal }));
     return runProcedure("/_rpc/todos/" + name, { input: null }, scope, app, scope.request);
   };
+}
+
+function postRead(app, signal) {
+  return handleRpc(
+    app,
+    new Request("https://test/_rpc/todos/read", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://test" },
+      body: '{"input":null}',
+      signal,
+    }),
+    { allowedHosts: ["test"] },
+  );
+}
+
+test("HTTP Effect middleware preserves a thrown guard but not a defect", async (t) => {
+  const runtime = ManagedRuntime.make(Layer.empty);
+  t.after(() => runtime.dispose());
+  t.mock.method(console, "error", () => {});
+  for (const [guard, status] of [
+    [
+      () => {
+        throw forbidden();
+      },
+      403,
+    ],
+    [() => Effect.fail(forbidden()), 403],
+    [() => Effect.die(forbidden()), 500],
+    [
+      () =>
+        Effect.sync(() => {
+          throw forbidden();
+        }),
+      500,
+    ],
+  ]) {
+    const app = application(
+      runtime,
+      ({ query }) => ({ read: query({ handler: () => "ok" }) }),
+      effectMiddleware(guard),
+    );
+    assert.equal((await postRead(app)).status, status);
+  }
+});
+
+for (const placement of ["route", "procedure"]) {
+  test(
+    "HTTP disconnect interrupts query setup in " + placement + " Effect middleware",
+    { timeout: 5000 },
+    async (t) => {
+      const runtime = ManagedRuntime.make(Layer.empty);
+      t.after(() => runtime.dispose());
+      t.mock.method(console, "error", () => {});
+      const started = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      let interrupted = false;
+      let handled = false;
+      const setup = effectMiddleware(({ next }) =>
+        Effect.promise((signal) => {
+          started.resolve(signal);
+          return release.promise;
+        }).pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              interrupted = true;
+            }),
+          ),
+          Effect.andThen(next()),
+        ),
+      );
+      const app = application(
+        runtime,
+        ({ query }) => ({
+          read: query({
+            use: placement === "procedure" ? [setup] : [],
+            handler: () => {
+              handled = true;
+              return "ok";
+            },
+          }),
+        }),
+        ...(placement === "route" ? [setup] : []),
+      );
+      const controller = new AbortController();
+      const pending = postRead(app, controller.signal);
+      const signal = await started.promise;
+      controller.abort();
+      try {
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(signal.aborted, true);
+      } finally {
+        release.resolve();
+        await pending;
+      }
+      assert.equal(interrupted, true);
+      assert.equal(handled, false);
+    },
+  );
 }
 
 const errors = {
@@ -195,6 +298,7 @@ test("disconnect interrupts a read but a started write completes", { timeout: 50
         ),
     }),
     complete: mutation({
+      use: [effectMiddleware(({ next }) => next().pipe(Effect.withSpan("complete")))],
       handler: () =>
         Effect.gen(function* () {
           writing.resolve();

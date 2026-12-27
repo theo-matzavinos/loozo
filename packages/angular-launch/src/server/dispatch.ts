@@ -305,6 +305,7 @@ async function runChain(
   track: (continuation: Promise<unknown>) => void,
   execution: EffectExecution | undefined,
   expected: ExpectedFailure,
+  querySignal: AbortSignal | undefined,
   last: (active: EffectExecution | undefined) => Promise<void>,
 ): Promise<void> {
   async function step(index: number, active: EffectExecution | undefined): Promise<void> {
@@ -353,6 +354,7 @@ async function runChain(
           { ...args, context },
           next,
           expected,
+          querySignal,
           (error) => {
             carried = { error };
           },
@@ -606,6 +608,7 @@ export async function runProcedure(
       );
     }
 
+    const querySignal = procedure.kind === "query" ? signal : undefined;
     try {
       // The route's middleware runs before validation, so it never sees the raw input.
       await runChain(
@@ -615,6 +618,7 @@ export async function runProcedure(
         track,
         namespace.effect,
         expected,
+        querySignal,
         async (routeExecution) => {
           let input: unknown;
 
@@ -641,6 +645,7 @@ export async function runProcedure(
             track,
             routeExecution,
             expected,
+            querySignal,
             async (handlerExecution) => {
               const args: Record<string, unknown> = { context, input, request, signal, response };
 

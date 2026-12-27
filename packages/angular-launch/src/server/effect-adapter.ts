@@ -85,7 +85,7 @@ export function executionFor(
         return execute(run, value, expected, { signal, mutation: mode === "mutation" });
       },
 
-      middleware(callback, args, next, expected, carried) {
+      middleware(callback, args, next, expected, signal, carried) {
         let rejection: { error: unknown; reasons: readonly Cause.Reason<unknown>[] } | undefined;
 
         function reject(error: unknown) {
@@ -142,8 +142,16 @@ export function executionFor(
               catch: (error) => error,
             }).pipe(Effect.catch(reject));
           });
-        const program = Effect.suspend(() => callback({ ...args, next: continuation }) as Program);
-        return execute(run, program, expected, { restore });
+        const program = Effect.suspend(() => {
+          try {
+            return callback({ ...args, next: continuation }) as Program;
+          } catch (error) {
+            // Only construction throws follow Launch's ordinary middleware rules.
+            // A defect in the returned program remains a defect.
+            return expected(error) ? Effect.fail(error) : Effect.die(error);
+          }
+        });
+        return execute(run, program, expected, { signal, restore });
       },
     };
   }
