@@ -334,15 +334,7 @@ export class OrigamiDialogSwipeHandle implements OrigamiDialogSwipeHandleOptions
       }
 
       gesture.acquired = true;
-
-      try {
-        this.#handle.setPointerCapture(event.pointerId);
-      } catch (error) {
-        this.#retire(gesture);
-        this.#session.endSwipe(gesture.binding, false);
-
-        throw error;
-      }
+      this.#handle.setPointerCapture(event.pointerId);
     }
 
     this.#sample(gesture, event.timeStamp, along);
@@ -388,24 +380,19 @@ export class OrigamiDialogSwipeHandle implements OrigamiDialogSwipeHandleOptions
     }
   };
 
-  /**
-   * The `pointerup` releasing an acquired drag is prevented, so section 10 doesn't take the press
-   * as an outside one: layers inside close only by the Escape rule, a sprung-back drag closes none.
-   */
-  #consumeRelease(gesture: Gesture, event: PointerEvent): void {
-    if (gesture.acquired && event.type === "pointerup") {
-      event.preventDefault();
-    }
-  }
-
   #finish(gesture: Gesture, event: PointerEvent, releaseCapture: boolean): void {
     this.#retire(gesture, releaseCapture);
-    this.#consumeRelease(gesture, event);
 
     if (!gesture.acquired) {
       this.#session.endSwipe(gesture.binding, false);
 
       return;
+    }
+
+    // So section 10 doesn't take the press as an outside one: layers inside close only by the
+    // Escape rule, a sprung-back drag closes none.
+    if (event.type === "pointerup") {
+      event.preventDefault();
     }
 
     // The release position counts, written while `data-swiping` still holds transitions off.
@@ -449,9 +436,9 @@ export class OrigamiDialogSwipeHandle implements OrigamiDialogSwipeHandleOptions
     const offset = gesture.sign * gesture.offset;
 
     if (gesture.horizontal) {
-      this.#session.moveSwipe(gesture.binding, offset, 0);
+      this.#session.moveSwipe(offset, 0);
     } else {
-      this.#session.moveSwipe(gesture.binding, 0, offset);
+      this.#session.moveSwipe(0, offset);
     }
   }
 
