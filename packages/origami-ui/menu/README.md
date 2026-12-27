@@ -285,7 +285,7 @@ The Trigger's `aria-expanded` is true while the menu is in the browser's top lay
 
 - Name the Trigger: its text, or `aria-label` on an icon button. The menu takes the Trigger's name.
 - Give items readable text and, where the text starts with an icon or a shortcut, a `label` for typeahead.
-- In recorded runs with keys sent to the page, NVDA in Chromium and Firefox read each item's name, its disabled state, and whether a checkbox or radio item is checked when focus lands on it. VoiceOver in WebKit does too, but says nothing of an unchecked state and once skipped the name of the item after an open submenu's sub-trigger. NVDA's browse mode and VoiceOver on iOS haven't been tried.
+- In recorded runs with keys sent to the page, NVDA in Chromium and Firefox read each item's name, its disabled state, and whether a checkbox or radio item is checked when focus lands on it. VoiceOver in WebKit does too, but says nothing of an unchecked state and often misses the name of the item after an open submenu's sub-trigger. NVDA's browse mode and VoiceOver on iOS haven't been tried.
 - VoiceOver moves the real pointer onto the focused item, so a submenu can open by itself when focus reaches its sub-trigger, and open again when ArrowLeft or Escape closes it and returns focus there.
 - After Space on a checkbox or radio item, VoiceOver repeats the old state; the new one is read when focus returns to the item.
 
