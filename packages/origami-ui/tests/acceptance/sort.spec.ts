@@ -628,6 +628,8 @@ test("SH7 a disabled root's Sort Buttons stay focusable and write nothing, the g
       return rendered;
     }),
   ).toBeNull();
+  // The consumer's own listener still gets the click.
+  await expect(out(page, "composer-name-delivered")).toHaveText("null");
   await expect(composerName).toHaveAttribute("aria-disabled", "true");
   await expect(out(page, "composer-writes")).toHaveText("");
   await expect(out(page, "composer-sort")).toHaveText("submitted ascending");
