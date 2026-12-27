@@ -1,5 +1,4 @@
 import {
-  DestroyRef,
   Directive,
   ErrorHandler,
   Injector,
@@ -8,7 +7,7 @@ import {
   computed,
   inject,
 } from "@angular/core";
-import type { Provider, Signal, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal, DestroyRef } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import {
   ɵOrigamiRovingFocusContext,
@@ -111,7 +110,6 @@ export class TreeContext {
   readonly #errorHandler = inject(ErrorHandler);
   /** Input waiting for its parts to register, in arrival order, until the next render. */
   readonly #pending: (() => void)[] = [];
-  #destroyed = false;
 
   readonly disabled = computed(() => this.#options().disabled());
   readonly expanded = computed(() => this.#options().expanded());
@@ -123,12 +121,6 @@ export class TreeContext {
    * Context, never by injecting the roving token, so an item always joins its own root's.
    */
   readonly roving = inject(ɵOrigamiRovingFocusContext, { self: true });
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /**
    * @internal Records one of this root's own items until `destroyRef` runs; called from the
@@ -160,10 +152,6 @@ export class TreeContext {
    * each entry only if its `ready()` holds by then (`deferred` is true).
    */
   whenReady(ready: () => boolean, handle: (deferred: boolean) => void): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const waiting = this.#pending.length > 0;
 
     if (!waiting && ready()) {
@@ -194,16 +182,16 @@ export class TreeContext {
   writable(): boolean {
     const formReadonly = this.#binding?.state().readonly() ?? false;
 
-    return !this.#destroyed && !this.disabled() && !formReadonly;
+    return !this.disabled() && !formReadonly;
   }
 
   /**
    * Adds or removes one branch's value in the expanded set, reading the current array; writes
-   * nothing when it wouldn't change, after destruction or while the root is disabled. The caller
-   * has applied the item's own policy.
+   * nothing when it wouldn't change or while the root is disabled. The caller has applied the
+   * item's own policy.
    */
   requestExpansion(value: string, expanded: boolean): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -223,10 +211,6 @@ export class TreeContext {
    * eligibility is read again after the focus.
    */
   activate(record: TreeItemRecord, range: boolean): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     if (!this.registered(record) || !eligible(record)) {
       if (reachable(record)) {
         record.element.focus();
@@ -269,7 +253,7 @@ export class TreeContext {
    * move disabled it. A leaf's or a disabled item's only focuses it, if it can.
    */
   toggle(record: TreeItemRecord): void {
-    if (this.#destroyed || !this.registered(record)) {
+    if (!this.registered(record)) {
       return;
     }
 
@@ -421,7 +405,7 @@ export class TreeContext {
    * causes waits behind the older entries; one that throws is reported and the rest still run.
    */
   #flushPending(): void {
-    while (this.#pending.length > 0 && !this.#destroyed) {
+    while (this.#pending.length > 0) {
       const run = this.#pending[0];
 
       try {
@@ -498,7 +482,7 @@ export class TreeContext {
    * one write.
    */
   #expandSiblings(record: TreeItemRecord): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 

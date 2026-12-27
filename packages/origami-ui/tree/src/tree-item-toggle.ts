@@ -74,9 +74,7 @@ export class OrigamiTreeItemToggle {
     tree.whenReady(
       () => tree.registered(this.#item) && this.#item.hasToggle(this.#element),
       () => {
-        if (!this.#destroyRef.destroyed) {
-          tree.toggle(this.#item);
-        }
+        tree.toggle(this.#item);
       },
     );
   }

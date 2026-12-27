@@ -91,11 +91,11 @@ export class TreeItemContext implements TreeItemRecord {
   /** The item's root. */
   readonly tree = inject(TreeContext);
   readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  readonly #destroyRef = inject(DestroyRef);
   /** The registered Group's element, which makes the item a branch. */
   readonly #group = signal<HTMLElement | null>(null);
   /** The registered Toggle's element. */
   #toggle: HTMLElement | null = null;
-  #destroyed = false;
 
   /**
    * The nearest item of the same root, or null at level 1. An item of another root, such as an
@@ -118,7 +118,7 @@ export class TreeItemContext implements TreeItemRecord {
    */
   readonly collapsibleExpanded = linkedSignal(() => this.expanded(), {
     set: (expanded) => {
-      if (!this.#destroyed && this.branch() && !this.disabled()) {
+      if (!this.#destroyRef.destroyed && this.branch() && !this.disabled()) {
         this.tree.requestExpansion(this.value(), expanded);
       }
     },
@@ -145,10 +145,6 @@ export class TreeItemContext implements TreeItemRecord {
       }
 
       return parent.expanded() && parent.visible();
-    });
-
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
     });
   }
 
