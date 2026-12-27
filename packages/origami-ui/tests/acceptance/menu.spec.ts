@@ -1376,8 +1376,10 @@ test("MN24: Space and a click toggle a checkbox item and select a radio item, le
   await expectOpen(trigger, content);
   await expect(item("comfortable")).toBeFocused();
   await expectChecked(item("due"), true);
-  await expect(selected).toHaveText(/,due@view-comfortable@true$/);
-  await expect(changes).toHaveText(/,due@view-comfortable@true$/);
+  await expect(selected).toHaveText(
+    /,comfortable@view-comfortable@true,due@view-comfortable@true$/,
+  );
+  await expect(changes).toHaveText(/,density@view-comfortable@true,due@view-comfortable@true$/);
 
   await page.keyboard.press("End");
   await expect(item("reset")).toBeFocused();
