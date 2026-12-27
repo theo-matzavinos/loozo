@@ -28,8 +28,19 @@ type Services<Runtime> = [Runtime] extends [never]
 // including Promise<Effect>, which Launch would otherwise take as context.
 type Context = object &
   ({ readonly [Key in Effect.TypeId]?: never } | { readonly [Symbol.iterator]?: never });
+// A data property named then does not make a context a promise. Functions
+// have Symbol.hasInstance, so a then method must satisfy the PromiseLike arm.
+type ThenData =
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  | (object & { readonly [Symbol.hasInstance]?: never });
 type Stage<Runtime> =
-  | (Context & { readonly then?: never })
+  | (Context & { readonly then?: ThenData })
   | PromiseLike<Context>
   | ([Runtime] extends [never] ? never : Effect.Effect<Context, OutcomeError, Services<Runtime>>);
 type Success<Value> = Value extends Effect.Effect<infer Result, unknown, unknown> ? Result : Value;

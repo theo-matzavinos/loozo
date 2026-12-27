@@ -131,3 +131,18 @@ const chosen = usePrimary ? fromSession : fromCache;
 // @ts-expect-error The selected route might need Cache.
 await callProcedure(chosen, "lookup", "read", { context: {}, runtime });
 await callProcedure(chosen, "lookup", "read", { context: {}, runtime: both });
+
+declare const ordinaryContext: { then: string; user: string };
+declare const schedule: { then: { at: number } };
+defineRoute("", {}).context(() => ordinaryContext);
+root("", {})
+  .effect(runtime)
+  .context(() => schedule);
+// @ts-expect-error An unbound stage cannot execute a program.
+defineRoute("", {}).context(() => Effect.succeed({ user: "alice" }));
+// @ts-expect-error A promise cannot supply an Effect as the context.
+defineRoute("", {}).context(async () => Effect.succeed({ user: "alice" }));
+root("", {})
+  .effect(runtime)
+  // @ts-expect-error Binding does not make a promise of an Effect a stage.
+  .context(async () => Effect.succeed({ user: "alice" }));

@@ -138,7 +138,22 @@ export function executionFor(
             const context = yield* Effect.context<unknown>();
             const downstream = execution(Effect.runPromiseExitWith(context));
             return yield* Effect.tryPromise({
-              try: () => next(downstream),
+              try: async () => {
+                try {
+                  return await next(downstream);
+                } catch (error) {
+                  // The same abort can interrupt this wrapper before its handler
+                  // finishes unwinding. Only a pure interruption is accounted for.
+                  if (
+                    signal?.aborted &&
+                    error instanceof ExecutionFailure &&
+                    Cause.hasInterruptsOnly(error.failure)
+                  ) {
+                    carried(error);
+                  }
+                  throw error;
+                }
+              },
               catch: (error) => error,
             }).pipe(Effect.catch(reject));
           });

@@ -146,7 +146,7 @@ function procedures(runtime, build, ...use) {
   };
 }
 
-function postRead(app, signal) {
+function postRead(app, signal, waitUntil) {
   return handleRpc(
     app,
     new Request("https://test/_rpc/todos/read", {
@@ -155,7 +155,7 @@ function postRead(app, signal) {
       body: '{"input":null}',
       signal,
     }),
-    { allowedHosts: ["test"] },
+    { allowedHosts: ["test"], waitUntil },
   );
 }
 
@@ -616,3 +616,55 @@ test("callProcedure selects services before a caller can reuse its options", asy
     ["alice", "bob"],
   );
 });
+
+test(
+  "query disconnect during next reports only a real downstream cleanup failure",
+  { timeout: 5000 },
+  async (t) => {
+    const runtime = ManagedRuntime.make(Layer.empty);
+    t.after(() => runtime.dispose());
+    const log = t.mock.method(console, "error", () => {});
+    for (const fail of [false, true]) {
+      const started = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const cleanup = new Error("cleanup failed");
+      const app = application(
+        runtime,
+        ({ query }) => ({
+          read: query({
+            handler: () =>
+              Effect.gen(function* () {
+                started.resolve();
+                yield* Effect.never;
+              }).pipe(
+                Effect.onInterrupt(() =>
+                  Effect.andThen(
+                    Effect.promise(() => release.promise),
+                    fail ? Effect.die(cleanup) : Effect.void,
+                  ),
+                ),
+              ),
+          }),
+        }),
+        effectMiddleware(({ next }) => next().pipe(Effect.withSpan("read"))),
+      );
+      const controller = new AbortController();
+      const settled = Promise.withResolvers();
+      const pending = postRead(app, controller.signal, settled.resolve);
+      await started.promise;
+      controller.abort();
+      await pending;
+      release.resolve();
+      await settled.promise;
+      const swallowed = log.mock.calls.filter(({ arguments: [message] }) =>
+        message.includes("didn't rethrow"),
+      );
+      assert.equal(swallowed.length, fail ? 1 : 0);
+      if (fail) {
+        assert.ok(
+          swallowed[0].arguments[1].failure.reasons.some((reason) => reason.defect === cleanup),
+        );
+      }
+    }
+  },
+);
