@@ -159,6 +159,59 @@ function postRead(app, signal, waitUntil) {
   );
 }
 
+for (const phase of ["stage", "query"]) {
+  test(
+    "HTTP " + phase + " logs defects and live interruptions but skips clean disconnects",
+    { timeout: 5000 },
+    async (t) => {
+      const runtime = ManagedRuntime.make(Layer.empty);
+      t.after(() => runtime.dispose());
+      const log = t.mock.method(console, "error", () => {});
+      for (const mode of ["live", "defect", "disconnect"]) {
+        log.mock.resetCalls();
+        const started = Promise.withResolvers();
+        const controller = new AbortController();
+        const cleanup = new Error("cleanup");
+        const program =
+          mode === "live"
+            ? Effect.interrupt
+            : Effect.sync(() => started.resolve()).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => (mode === "defect" ? Effect.die(cleanup) : Effect.void)),
+              );
+        const parent = rootRoute("", {})
+          .effect(runtime)
+          .context(() => (phase === "stage" ? program : {}));
+        const child = defineRoute("todos", { parent }).remote(({ query }) => ({
+          todos: { read: query({ handler: () => program }) },
+        }));
+        const app = bindApplication(
+          "todos",
+          [
+            [parent, "root"],
+            [child, "todos"],
+          ],
+          { createEffectExecution },
+        );
+        const pending = postRead(app, controller.signal);
+        if (mode !== "live") {
+          await started.promise;
+          controller.abort();
+        }
+        assert.equal((await pending).status, 500);
+        assert.equal(log.mock.callCount(), mode === "disconnect" ? 0 : 1, mode);
+        if (mode === "defect") {
+          assert.ok(
+            log.mock.calls[0].arguments[1].failure.reasons.some(
+              (reason) => reason.defect === cleanup,
+            ),
+          );
+        }
+      }
+    },
+  );
+}
+
 test("HTTP Effect middleware preserves a thrown guard but not a defect", async (t) => {
   const runtime = ManagedRuntime.make(Layer.empty);
   t.after(() => runtime.dispose());
@@ -196,7 +249,7 @@ for (const placement of ["route", "procedure"]) {
     async (t) => {
       const runtime = ManagedRuntime.make(Layer.empty);
       t.after(() => runtime.dispose());
-      t.mock.method(console, "error", () => {});
+      const log = t.mock.method(console, "error", () => {});
       const started = Promise.withResolvers();
       const release = Promise.withResolvers();
       let interrupted = false;
@@ -240,6 +293,7 @@ for (const placement of ["route", "procedure"]) {
       }
       assert.equal(interrupted, true);
       assert.equal(handled, false);
+      assert.equal(log.mock.callCount(), 0);
     },
   );
 }
@@ -667,6 +721,7 @@ test(
       await pending;
       await settled.promise;
       assert.deepEqual(order, ["handler", "middleware"]);
+      assert.equal(log.mock.callCount(), fail ? 1 : 0);
       const swallowed = log.mock.calls.filter(({ arguments: [message] }) =>
         message.includes("didn't rethrow"),
       );

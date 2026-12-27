@@ -2,6 +2,7 @@
 export type ExpectedFailure = (error: unknown) => boolean;
 
 export interface EffectExecution {
+  isInterruption(error: unknown): boolean;
   middleware(
     callback: (args: object) => unknown,
     args: object,

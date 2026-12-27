@@ -586,7 +586,9 @@ export async function runProcedure(
           return outcomeReply(outcome, application);
         }
 
-        console.error("Launch context stage failed", staged.error);
+        if (!scope.request.signal.aborted || !staged.failed.effect?.isInterruption(staged.error)) {
+          console.error("Launch context stage failed", staged.error);
+        }
 
         return {
           ...failure("INTERNAL"),
@@ -705,6 +707,10 @@ export async function runProcedure(
         },
       );
     } catch (error) {
+      if (signal.aborted && namespace.effect?.isInterruption(error)) {
+        return failure("INTERNAL");
+      }
+
       const outcome = outcomeOf(error);
 
       if (outcome !== undefined) {

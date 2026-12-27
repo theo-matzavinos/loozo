@@ -74,8 +74,13 @@ export function executionFor(
     throw new ExecutionFailure(Cause.fromReasons(reasons), Cause.squash(exit.cause));
   }
 
+  function isInterruption(error: unknown): boolean {
+    return error instanceof ExecutionFailure && Cause.hasInterruptsOnly(error.failure);
+  }
+
   function execution(run: Runner): EffectExecution {
     return {
+      isInterruption,
       run(value, expected, mode, signal) {
         // Effect.isEffect alone accepts a JSON record with a "~effect/Effect" key.
         if (!Effect.isEffect(value) || typeof value[Symbol.iterator] !== "function") {
@@ -153,10 +158,7 @@ export function executionFor(
                 return Effect.promise(() =>
                   pending.catch((error: unknown) => {
                     // Leave cleanup defects visible to the dispatcher.
-                    if (
-                      error instanceof ExecutionFailure &&
-                      Cause.hasInterruptsOnly(error.failure)
-                    ) {
+                    if (isInterruption(error)) {
                       carried(error);
                     }
                   }),
