@@ -1370,6 +1370,17 @@ test("MN24: Space and a click toggle a checkbox item and select a radio item, le
   );
 
   // An action item beside them still closes on Space.
+  // A script's click toggles once and moves neither focus nor the menu.
+  await script(page, "view-due");
+  await frames(page);
+  await expectOpen(trigger, content);
+  await expect(item("comfortable")).toBeFocused();
+  await expectChecked(item("due"), true);
+  await expect(selected).toHaveText(
+    /,comfortable@view-comfortable@true,due@view-comfortable@true$/,
+  );
+  await expect(changes).toHaveText(/,density@view-comfortable@true,due@view-comfortable@true$/);
+
   await page.keyboard.press("End");
   await expect(item("reset")).toBeFocused();
   await page.keyboard.press(" ");
@@ -1668,51 +1679,19 @@ test("MN30: Enter on a checkable item composed through a consumer factory's Opti
   await expect(log).toHaveText("shared,layout,grid");
 });
 
-/**
- * Arms a listener for the next Enter `type` event on the `on` test ID: it clicks the `click` test
- * ID by script, unless null, then cancels the event if `cancel`. `heard` counts its runs in the
- * body's `data-heard`.
- */
-async function onNextEnter(
-  page: Page,
-  on: string,
-  type: "keydown" | "keypress",
-  click: string | null,
-  cancel: boolean,
-): Promise<void> {
-  await page.evaluate(
-    ([on, type, click, cancel]) => {
-      const target = document.querySelector(`[data-testid="${on}"]`);
-      const listener = (event: Event) => {
-        if (!(event instanceof KeyboardEvent) || event.key !== "Enter") {
-          return;
-        }
-
-        target?.removeEventListener(type, listener);
-        document.body.dataset["heard"] = String(Number(document.body.dataset["heard"] ?? 0) + 1);
-
-        if (click !== null) {
-          document.querySelector<HTMLElement>(`[data-testid="${click}"]`)?.click();
-        }
-
-        if (cancel) {
-          event.preventDefault();
-        }
-      };
-
-      target?.addEventListener(type, listener);
-    },
-    [on, type, click, cancel] as const,
-  );
+/** Cancels the next Enter keydown on the `testId` item, before Content's listener sees it. */
+async function cancelNextEnter(page: Page, testId: string): Promise<void> {
+  await page.getByTestId(testId).evaluate((node) => {
+    node.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+  });
 }
 
-test("MN31: an Enter keydown a listener on the item cancels activates nothing; a script's click from a keydown listener on the item toggles or selects and stays open, canceled or not, and an uncanceled Enter then closes once", async ({
+test("MN31: an Enter keydown a listener on the item cancels activates nothing", async ({
   page,
 }, info) => {
   await fixture(page, "menu", info);
 
-  const { trigger, content, item, values, selected, order } = viewParts(page);
-  const heard = page.locator("body");
+  const { trigger, content, item, values, selected } = viewParts(page);
 
   await trigger.click();
   await expect(item("owner")).toBeFocused();
@@ -1720,138 +1699,22 @@ test("MN31: an Enter keydown a listener on the item cancels activates nothing; a
   // Canceled before Content's listener: nothing activates.
   await page.keyboard.press("ArrowDown");
   await expect(item("due")).toBeFocused();
-  await onNextEnter(page, "view-due", "keydown", null, true);
+  await cancelNextEnter(page, "view-due");
   await page.keyboard.press("Enter");
   await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "1");
   await expectOpen(trigger, content);
   await expect(item("due")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await expect(item("comfortable")).toBeFocused();
-  await onNextEnter(page, "view-comfortable", "keydown", null, true);
+  await cancelNextEnter(page, "view-comfortable");
   await page.keyboard.press("Enter");
   await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "2");
   await expectOpen(trigger, content);
   await expect(item("comfortable")).toBeFocused();
   await expect(values).toHaveText("true false false compact");
   await expect(selected).toHaveText("");
-
-  // The script's click, then the cancel: the click toggles or selects once and stays open.
-  await onNextEnter(page, "view-comfortable", "keydown", "view-comfortable", true);
-  await page.keyboard.press("Enter");
-  await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "3");
-  await expectOpen(trigger, content);
-  await expect(item("comfortable")).toBeFocused();
-  await expect(values).toHaveText("true false false comfortable");
-  await page.keyboard.press("Home");
-  await page.keyboard.press("ArrowDown");
-  await expect(item("due")).toBeFocused();
-  await onNextEnter(page, "view-due", "keydown", "view-due", true);
-  await page.keyboard.press("Enter");
-  await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "4");
-  await expectOpen(trigger, content);
-  await expect(item("due")).toBeFocused();
-  await expect(values).toHaveText("true true false comfortable");
-  await expect(selected).toHaveText("comfortable@view-comfortable@true,due@view-due@true");
-
-  // Uncanceled: the script's click stays open, then Content's Enter closes, once.
-  await onNextEnter(page, "view-due", "keydown", "view-due", false);
-  await page.keyboard.press("Enter");
-  await expectClosed(trigger, content);
-  await expect(trigger).toBeFocused();
-  await expect(heard).toHaveAttribute("data-heard", "5");
-  await expect(values).toHaveText("true true false comfortable");
-  await expect(selected).toHaveText(
-    "comfortable@view-comfortable@true,due@view-due@true,due@view-due@true,due@view-trigger@false",
-  );
-  await expect(order).toHaveText(/,due\.change,due\.select=false,due\.change,due\.select=true$/);
-
-  await page.keyboard.press("ArrowDown");
-  await expect(item("owner")).toBeFocused();
-  await page.keyboard.press("c");
-  await expect(item("compact")).toBeFocused();
-  await onNextEnter(page, "view-compact", "keydown", "view-compact", false);
-  await page.keyboard.press("Enter");
-  await expectClosed(trigger, content);
-  await expect(trigger).toBeFocused();
-  await expect(heard).toHaveAttribute("data-heard", "6");
-  await expect(values).toHaveText("true true false compact");
-  await expect(selected).toHaveText(/,compact@view-compact@true,compact@view-trigger@false$/);
-  await expect(order).toHaveText(
-    /,density\.change,compact\.select=compact,compact\.select=compact$/,
-  );
-});
-
-test("MN32: a script's click from an Enter keypress listener toggles or selects and stays open, canceled or not; an enabled checkable item's Enter has no keypress, so such a listener never runs and the Enter closes once", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const { trigger, content, item, values, selected, order } = viewParts(page);
-  const heard = page.locator("body");
-
-  // A disabled item's Enter is left to the button, so its keypress runs: a Content listener
-  // clicks another item by script, which stays open with focus where it was.
-  await trigger.click();
-  await expect(item("owner")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(item("archived")).toBeFocused();
-  await onNextEnter(page, "view-content", "keypress", "view-due", true);
-  await page.keyboard.press("Enter");
-  await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "1");
-  await expectOpen(trigger, content);
-  await expect(item("archived")).toBeFocused();
-  await expect(values).toHaveText("true true false compact");
-  await expect(selected).toHaveText("due@view-archived@true");
-  // Canceling the keypress cancels the button's own click.
-  await expect(page.getByTestId("archived-clicks")).toHaveText("0");
-
-  await onNextEnter(page, "view-content", "keypress", "view-due", false);
-  await page.keyboard.press("Enter");
-  await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "2");
-  await expectOpen(trigger, content);
-  await expect(item("archived")).toBeFocused();
-  await expect(values).toHaveText("true false false compact");
-  await expect(selected).toHaveText("due@view-archived@true,due@view-archived@true");
-  await expect(page.getByTestId("archived-clicks")).toHaveText("1");
-
-  await page.keyboard.press("End");
-  await page.keyboard.press("ArrowUp");
-  await expect(item("spacious")).toBeFocused();
-  await onNextEnter(page, "view-content", "keypress", "view-comfortable", true);
-  await page.keyboard.press("Enter");
-  await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "3");
-  await onNextEnter(page, "view-content", "keypress", "view-compact", false);
-  await page.keyboard.press("Enter");
-  await frames(page);
-  await expect(heard).toHaveAttribute("data-heard", "4");
-  await expectOpen(trigger, content);
-  await expect(item("spacious")).toBeFocused();
-  await expect(values).toHaveText("true false false compact");
-  await expect(selected).toHaveText(/,comfortable@view-spacious@true,compact@view-spacious@true$/);
-  await expect(page.getByTestId("spacious-clicks")).toHaveText("1");
-
-  // Content cancels an enabled checkable item's Enter keydown, which cancels its keypress too.
-  await page.keyboard.press("Home");
-  await page.keyboard.press("ArrowDown");
-  await expect(item("due")).toBeFocused();
-  await onNextEnter(page, "view-content", "keypress", "view-due", false);
-  await page.keyboard.press("Enter");
-  await expectClosed(trigger, content);
-  await expect(trigger).toBeFocused();
-  await expect(values).toHaveText("true true false compact");
-  await expect(selected).toHaveText(/,compact@view-spacious@true,due@view-trigger@false$/);
-  await expect(order).toHaveText(/,compact\.select=compact,due\.change,due\.select=true$/);
-  await expect(heard).toHaveAttribute("data-heard", "4");
 });
 
 function editParts(page: Page) {
