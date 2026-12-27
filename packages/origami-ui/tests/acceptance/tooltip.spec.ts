@@ -2848,9 +2848,10 @@ test("N13: destroying an application-reopened former current doesn't warm the gr
   expect(warnings).toEqual([]);
 });
 
-test("N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window the group is cold", async ({
-  page,
-}, info) => {
+const n13DestroyedWarmWindow =
+  "N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window the group is cold";
+
+timingTest(n13DestroyedWarmWindow, async ({ page, timerWindow }, info) => {
   const warnings: string[] = [];
 
   page.on("console", (message) => {
@@ -2863,27 +2864,35 @@ test("N13: destroying the current Tooltip starts the warm window and writes noth
   await away(page);
 
   // A is current by hover; its removal reflows the row, leaving no Trigger under the pointer. (A
-  // focused Trigger isn't used: Chromium blurs it on removal, which closes A first.) Within the
-  // window, B opens at once.
+  // focused Trigger isn't used: Chromium blurs it on removal, which closes A first.)
   await groupHoverOpen(page, "a");
 
-  let mark = await groupMark(page);
+  /** Removes A, enters B `after` ms past the removing click, and returns the journal once B can open. */
+  const removeThenEnter = (after: number): Promise<JournalEntry[]> =>
+    timerWindow(async (advance) => {
+      const mark = await groupMark(page);
 
-  await script(page, "group-a-mount");
-  await expect(groupTrigger(page, "a")).toHaveCount(0);
-  await settle(page);
-  expect(await groupJournal(page, mark)).toEqual([]);
+      await script(page, "group-a-mount");
+      // Angular destroys A within these 32 ms, so the window starts 0 to 32 ms after the click.
+      await advance(32);
+      await expect(groupTrigger(page, "a")).toHaveCount(0);
+      expect(await groupJournal(page, mark)).toEqual([]);
 
-  let point = center(await box(groupTrigger(page, "b")));
+      const point = center(await box(groupTrigger(page, "b")));
 
-  await page.mouse.move(point.x, point.y);
-  await expect(groupIntent(page, "b")).toHaveText("true");
+      await advance(after - 32);
+      await page.mouse.move(point.x, point.y);
+      await advance(200 + 32);
 
-  const entries = await groupJournal(page, mark);
+      return await groupJournal(page, mark);
+    });
 
-  expectOpenedAtOnce(entries, "b");
+  // Within the window, B opens at once.
+  const warm = await removeThenEnter(299);
+
+  expectOpenedAtOnce(warm, "b");
   // Nothing was written to the destroyed A. The consumer's enter listener may run after the Trigger's.
-  expect(groupKinds(entries).sort()).toEqual(["b:enter", "b:true"]);
+  expect(groupKinds(warm).sort()).toEqual(["b:enter", "b:true"]);
   await away(page);
   await expect(groupIntent(page, "b")).toHaveText("false");
 
@@ -2891,14 +2900,8 @@ test("N13: destroying the current Tooltip starts the warm window and writes noth
   await script(page, "group-a-mount");
   await cool(page);
   await groupHoverOpen(page, "a");
-  await script(page, "group-a-mount");
-  await expect(groupTrigger(page, "a")).toHaveCount(0);
-  await cool(page);
-  mark = await groupMark(page);
-  point = center(await box(groupTrigger(page, "b")));
-  await page.mouse.move(point.x, point.y);
+  expectOpenedAfterDelay(await removeThenEnter(32 + 300), "b");
   await expect(groupIntent(page, "b")).toHaveText("true");
-  expectOpenedAfterDelay(await groupJournal(page, mark), "b");
   expect(warnings).toEqual([]);
 });
 
