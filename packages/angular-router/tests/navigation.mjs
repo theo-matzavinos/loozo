@@ -3722,16 +3722,21 @@ try {
   // fallbacks instead of failing on the value again. The newer navigation's own write stays, and
   // it restores and retries its own key. An error of the restored attempt also reaches the page
   // as an uncaught error, with or without the listener.
-  async function failListener(listener, controls, target, memory = { "orders.pageSize": "50" }) {
+  async function failListener(
+    listener,
+    controls,
+    target,
+    { memory = { "orders.pageSize": "50" }, entry = "/orders", at = "/orders?pageSize=50" } = {},
+  ) {
     await reset(tab, { memory, controls });
 
     const outcome = await tab.evaluate(
-      async (row) => {
+      async ([row, entry]) => {
         const proof = window.remember;
 
         proof.failReentrant = row;
 
-        const first = await proof.go("/orders");
+        const first = await proof.go(entry);
         const second = await proof.failResult;
 
         proof.failResult = undefined;
@@ -3745,18 +3750,18 @@ try {
           memory: Object.fromEntries(proof.memory),
         };
       },
-      { listener, at: "/orders?pageSize=50", target },
+      [{ listener, at, target }, entry],
     );
-    const next = await tab.evaluate(async () => {
+    const next = await tab.evaluate(async (entry) => {
       const proof = window.remember;
 
       await proof.go("/outside");
 
       const before = proof.ops.length;
-      const result = await proof.go("/orders");
+      const result = await proof.go(entry);
 
       return { result, url: proof.router.url, ops: proof.ops.slice(before) };
-    });
+    }, entry);
 
     return {
       first: outcome.first,
@@ -3783,20 +3788,27 @@ try {
   for (const listener of ["early", "late"]) {
     for (const [name, controls] of Object.entries(failing)) {
       failListeners[`${listener} ${name}`] = await failListener(listener, controls, "/profile");
+      failListeners[`${listener} ${name} to the committed URL`] = await failListener(
+        listener,
+        controls,
+        "/outside",
+      );
     }
 
-    failListeners[`${listener} refusal to the committed URL`] = await failListener(
+    // /recover restores density and its own size at once, and its guard throws on the restored
+    // attempt: the error forgets both.
+    failListeners[`${listener} error of two restored values`] = await failListener(
       listener,
-      failing.refusal,
-      "/outside",
+      { hop: "error-restored" },
+      "/profile",
+      {
+        memory: { density: "compact", "recover.size": "50" },
+        entry: "/recover",
+        at: "/recover?density=compact&size=50",
+      },
     );
   }
 
-  failListeners["early empty to the committed URL"] = await failListener(
-    "early",
-    failing.empty,
-    "/outside",
-  );
   failListeners["early refusal, then a fresh value"] = await failListener(
     "early",
     failing.refusal,
@@ -3806,7 +3818,7 @@ try {
     "early",
     failing.refusal,
     "/recover",
-    { "orders.pageSize": "50", "recover.size": "99" },
+    { memory: { "orders.pageSize": "50", "recover.size": "99" } },
   );
   remembered.failListeners = failListeners;
 
@@ -3829,21 +3841,33 @@ try {
     }
   }
 
-  for (const row of [
-    "early refusal to the committed URL",
-    "late refusal to the committed URL",
-    "early empty to the committed URL",
-  ]) {
-    assert.deepEqual(failListeners[row], {
-      first: false,
-      second: false,
-      url: "/outside",
+  for (const listener of ["early", "late"]) {
+    for (const name of Object.keys(failing)) {
+      assert.deepEqual(failListeners[`${listener} ${name} to the committed URL`], {
+        first: name === "error" ? "error: guard owner" : false,
+        second: false,
+        url: "/outside",
+        memory: {},
+        ops: forgotOnce,
+        duringGuard: false,
+        handled: [],
+        next: bareNext,
+        pageErrors: name === "error" ? ["Error: guard owner"] : [],
+      });
+    }
+
+    const bothKeys = ["read density", "read recover.size", "forget density", "forget recover.size"];
+
+    assert.deepEqual(failListeners[`${listener} error of two restored values`], {
+      first: "error: guard recover",
+      second: true,
+      url: "/profile",
       memory: {},
-      ops: forgotOnce,
+      ops: bothKeys,
       duringGuard: false,
       handled: [],
-      next: bareNext,
-      pageErrors: [],
+      next: { result: true, url: "/recover", ops: bothKeys },
+      pageErrors: ["Error: guard recover"],
     });
   }
 

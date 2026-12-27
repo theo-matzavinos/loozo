@@ -192,11 +192,7 @@ export class SearchStore {
           event.code === NavigationCancellationCode.NoDataFromResolver));
 
     if (failed && this.#ended?.id === event.id) {
-      const { ids } = this.#ended;
-
-      this.#ended = undefined;
-
-      for (const id of ids) {
+      for (const id of this.#ended.ids) {
         this.forget(id);
       }
     }

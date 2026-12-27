@@ -308,6 +308,9 @@ async function runHistory(
   const memory = new Map<StorageId, string>();
   let ops: string[] = [];
   let reported: string[] = [];
+  let inside: string[] = [];
+  // Angular delivers a refusal, empty data or error of a navigation that reenters its cleanup.
+  let reentering = false;
   let fault: Fault = "none";
   let factories = 0;
 
@@ -341,6 +344,7 @@ async function runHistory(
     }),
     forget: subject.fixture((id: string): void => {
       ops.push(`forget ${id}`);
+      reenter(`forget ${id}`);
       operation("forget", id);
       memory.delete(id as StorageId);
     }),
@@ -415,6 +419,7 @@ async function runHistory(
           useValue: {
             handleError: (error: unknown) => {
               reported.push(label(error));
+              reenter(`report ${label(error)}`);
             },
           },
         },
@@ -430,14 +435,47 @@ async function runHistory(
   const views: unknown[] = [];
 
   const step = (kind: StepKind, value: Record<string, unknown>): void => {
-    observe(checkpointOf(navigationIndex, stepIndex, kind), { ...value, ops, reported });
+    observe(checkpointOf(navigationIndex, stepIndex, kind), {
+      ...value,
+      ops,
+      reported,
+      ...(inside.length > 0 ? { inside } : {}),
+    });
     stepIndex += 1;
     ops = [];
     reported = [];
+    inside = [];
   };
 
   const view = (): unknown =>
     subject.call(() => runInInjectionContext(injector, currentSearchRestore));
+
+  // Code inside a failure's cleanup, the adapter's forget or ErrorHandler, reads the retry view
+  // and calls its forget() as a navigation error handler would.
+  const reenter = (where: string): void => {
+    if (!reentering) {
+      return;
+    }
+
+    const seen = view() as { readonly originalUrl: string; forget(): void } | undefined;
+
+    inside.push(`${where}: ${seen === undefined ? "none" : seen.originalUrl}`);
+
+    if (seen !== undefined) {
+      subject.call(() => seen.forget());
+    }
+  };
+
+  // Delivers a refusal, empty data or error, reentering its cleanup when the plan says so.
+  const sendFailure = (event: Event): void => {
+    reentering = ongoing.reenter;
+
+    try {
+      send(event);
+    } finally {
+      reentering = false;
+    }
+  };
 
   const send = (event: Event): void => {
     if (
@@ -534,7 +572,7 @@ async function runHistory(
     kind: "deny" | "empty" | "error" | "abort" | "supersede",
     id: number,
     url: string,
-    trailing = false,
+    trailing: Navigation["trailing"] = "none",
   ): Promise<void> => {
     const codes = {
       deny: NavigationCancellationCode.GuardRejected,
@@ -558,7 +596,12 @@ async function runHistory(
       return;
     }
 
-    send(outcome());
+    if (kind === "abort" || kind === "supersede") {
+      send(outcome());
+    } else {
+      sendFailure(outcome());
+    }
+
     router.currentNavigation.set(null);
 
     if (kind === "supersede") {
@@ -567,8 +610,10 @@ async function runHistory(
       event(kind);
     }
 
-    if (trailing) {
-      send(new NavigationError(0, "/older", new Error("older failure")));
+    if (trailing !== "none") {
+      const other = trailing === "older" ? 0 : 1_000_000;
+
+      send(new NavigationError(other, "/other", new Error("other failure")));
       event("trailing");
     }
   };
@@ -635,9 +680,10 @@ async function runHistory(
    * A subscriber navigates while Angular delivers this chain's first refusal, empty data or error
    * (see `Interrupt`). A late listener's store receives the failure first; a refusal or empty data
    * is then cancelled again as superseded; then the newer navigation starts, or Angular skips it
-   * when its URL is the committed one, and a nested listener starts one more during that start.
-   * An early listener's store receives the failure last, while the navigation that runs, or none,
-   * is current. Then that navigation goes on.
+   * when its URL is the committed one, and a nested listener starts one more during that start,
+   * or Angular skips that one when its URL is the committed one, which still supersedes the newer
+   * navigation. An early listener's store receives the failure last, while the navigation that
+   * runs, or none, is current. Then that navigation goes on.
    */
   const failing = async (
     kind: "deny" | "empty" | "error",
@@ -649,7 +695,7 @@ async function runHistory(
     const newer = failNavigation(interrupt);
     const newerUrl = urlOf(newer, queryOf(newer));
     const fail = (): void => {
-      send(outcome());
+      sendFailure(outcome());
       named(kind, id);
     };
 
@@ -709,7 +755,24 @@ async function runHistory(
         router.currentNavigation.set({ id: displaced, extras: { state: {} } });
       }
 
-      running = { navigation: nested, url: nestedUrl, state, id: start(nestedUrl, state) };
+      if (skips(nestedUrl)) {
+        // Angular skips the nested request and clears the current navigation; the newer one's
+        // start, for an early nested listener, and its supersede cancellation follow with none.
+        attempts += 1;
+        router.currentNavigation.set({ id: attempts, extras: { state: {} } });
+        send(
+          new NavigationSkipped(
+            attempts,
+            nestedUrl,
+            "skipped",
+            NavigationSkippedCode.IgnoredSameUrlNavigation,
+          ),
+        );
+        named("skip", attempts);
+        router.currentNavigation.set(null);
+      } else {
+        running = { navigation: nested, url: nestedUrl, state, id: start(nestedUrl, state) };
+      }
 
       if (interrupt.nested === "early") {
         send(new NavigationStart(displaced, newerUrl));
@@ -1021,7 +1084,7 @@ async function runHistory(
     } else if (effective.kind === "recover") {
       await recover(id, url, effective.then, state, own);
     } else if (effective.kind !== "skip") {
-      await terminal(effective.kind, id, url, own && ongoing.trailing);
+      await terminal(effective.kind, id, url, own ? ongoing.trailing : "none");
     }
   };
 

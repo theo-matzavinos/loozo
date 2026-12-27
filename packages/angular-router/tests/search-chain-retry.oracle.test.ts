@@ -28,8 +28,9 @@
  * restored in restore order and any other outcome forgets nothing; `currentSearchRestore()` returns a
  * frozen view of the first original URL exactly while the chain's current navigation runs, it
  * restored something and hasn't retried; that view's `forget()` forgets the restored ids once while
- * its chain is current and does nothing otherwise; and a failing forget is reported to
- * `ErrorHandler` while the rest go on. (SPEC §7 "Remembered search keys" Redirect chains and Retry;
+ * its chain is current and does nothing otherwise; a failing forget is reported to
+ * `ErrorHandler` while the rest go on; and a failing chain's retry ends before its failure forgets,
+ * so code inside that cleanup, an adapter's forget or `ErrorHandler`, reads no view of it. (SPEC §7 "Remembered search keys" Redirect chains and Retry;
  * ADR 0003; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17:
  * navigation-history rule B.)
  *
@@ -61,7 +62,8 @@
  * `currentSearchRestore()` in the injector's context
  * after every event (and, for the supersede cancellation after a skip, also as it arrives, the read
  * of a subscriber registered before the store), and calls `forget()` as a navigation error handler
- * does, the newer navigation's handler included. The check compares every `start`, cancellation,
+ * does, the newer navigation's handler included. With `reenter`, the adapter's forget and
+ * `ErrorHandler` do the same while Angular delivers a refusal, empty data or error. The check compares every `start`, cancellation,
  * `error`, `skip`, `late`, `peek`, `recover` and `stale` step.
  *
  * Limits: a real handler, Launch's `rpcNavigationErrors` and the browser's history stay with the
@@ -113,6 +115,8 @@ const kinds: ReadonlySet<StepKind> = new Set([
 /** The states this law depends on, from the plan and the model's steps. */
 function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: Step[]): string[] {
   const states = new Set<string>();
+  // The plan navigations whose retry forgot, by checkpoint prefix.
+  const spent = new Set<string>();
 
   for (const step of expected) {
     // The next visit and the final step carry no operations of their own chain.
@@ -120,8 +124,32 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       continue;
     }
 
-    const value = step.value as { ops: string[]; reported: string[]; view?: ViewDescription };
+    const value = step.value as {
+      ops: string[];
+      reported: string[];
+      inside?: string[];
+      view?: ViewDescription;
+    };
     const forgot = value.ops.some((op) => op.startsWith("forget"));
+    const prefix = step.checkpoint.slice(0, step.checkpoint.indexOf("."));
+    const inside = value.inside ?? [];
+
+    // Code inside a failure's cleanup: the adapter's forget, and ErrorHandler for one that throws.
+    if (inside.some((entry) => entry.startsWith("forget "))) {
+      states.add("a failure's cleanup reentered from the adapter");
+    }
+
+    if (inside.some((entry) => entry.startsWith("report "))) {
+      states.add("a failure's cleanup reentered from ErrorHandler");
+    }
+
+    if (inside.length > 0 && spent.has(prefix)) {
+      states.add("a spent retry's own failure reentered");
+    }
+
+    if (step.kind === "recover" && forgot) {
+      spent.add(prefix);
+    }
 
     if ((step.kind === "deny" || step.kind === "empty" || step.kind === "error") && forgot) {
       states.add(`restored values forgotten on ${step.kind}`);
@@ -236,7 +264,11 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       (stepsInclude(expected, index, ["abort", "trailing"]) ||
         stepsInclude(expected, index, ["supersede", "trailing"]))
     ) {
-      states.add("an older navigation's failure right after an abandoned chain ended");
+      states.add(
+        current.trailing === "older"
+          ? "an older navigation's failure right after an abandoned chain ended"
+          : "controlled: a newer navigation's failure right after an abandoned chain ended",
+      );
     }
 
     if (
@@ -341,6 +373,36 @@ function reached(plan: History, _trace: ReadonlyArray<Observation>, expected: St
       states.add("a failure after nested starts by early listeners");
     }
 
+    // A chain that restored several ids: its failure forgets every one of them, whichever of its
+    // end or the newer navigation's start kept them.
+    if (failure.forgot.length > 1) {
+      states.add(
+        failure.newerStarts > 0 || failure.skipped
+          ? "several restored ids forgotten by a failure after a newer start"
+          : "several restored ids forgotten by a failure before a late listener's newer start",
+      );
+    }
+
+    // A nested request back to the committed URL: Angular skips it, and it still supersedes the
+    // newer navigation, before the newer start reaches the store (early) or after (late).
+    if (
+      interrupt.nested === "early" &&
+      stepsInclude(expected, failure.navigation, ["skip", "start", "supersede"])
+    ) {
+      states.add(
+        "a failure around a nested request to the committed URL, skipped before the newer start",
+      );
+    }
+
+    if (
+      interrupt.nested === "late" &&
+      stepsInclude(expected, failure.navigation, ["start", "skip", "supersede"])
+    ) {
+      states.add(
+        "a failure around a nested request to the committed URL, skipped after the newer start",
+      );
+    }
+
     const spent = failure.before.some(
       (earlier) =>
         earlier.kind === "recover" && (earlier.value as { view: ViewDescription }).view !== null,
@@ -441,11 +503,19 @@ oracleProperty({
       "a failure reaching the store before a late listener's newer start",
       "a failure after a newer start that a late listener displaced",
       "a failure after nested starts by early listeners",
+      "a failure around a nested request to the committed URL, skipped before the newer start",
+      "a failure around a nested request to the committed URL, skipped after the newer start",
+      "several restored ids forgotten by a failure after a newer start",
+      "several restored ids forgotten by a failure before a late listener's newer start",
       "a spent retry's failure after a newer start",
       "a forgotten id written again by the newer navigation",
       "a retry of its own by the navigation started during a failure",
       "a superseded chain's failure arriving on a later task",
       "an older navigation's failure right after an abandoned chain ended",
+      "controlled: a newer navigation's failure right after an abandoned chain ended",
+      "a failure's cleanup reentered from the adapter",
+      "a failure's cleanup reentered from ErrorHandler",
+      "a spent retry's own failure reentered",
     ],
     constructed: [
       {
@@ -1295,8 +1365,296 @@ oracleProperty({
           navigations: [
             navigation({
               page: "items",
-              trailing: true,
+              trailing: "older",
               outcome: { kind: "abort", when: "resolved" },
+            }),
+          ],
+        }),
+      },
+      {
+        // Controlled only: the same with a newer navigation's error, which Angular can't deliver
+        // before its recognize step yields. It isn't the aborted chain's own either.
+        name: "controlled: a newer navigation's error right after an aborted restore",
+        enters: [
+          "controlled: a newer navigation's failure right after an abandoned chain ended",
+          "an abandoned chain",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              trailing: "newer",
+              outcome: { kind: "abort", when: "resolved" },
+            }),
+          ],
+        }),
+      },
+      {
+        // /other is committed with extra stored; the refusal's listener asks for /other?extra=next and a nested listener for /other, which Angular skips. Nothing runs: extra stays stored, size is forgotten.
+        name: "an early listener's fresh navigation during a refusal, with an early nested request to the committed URL",
+        enters: [
+          "a failure around a nested request to the committed URL, skipped before the newer start",
+          "a failure reaching the store after a skipped navigation",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "other",
+          memory: { other: "next", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "deny", when: "restored" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "early",
+                nested: "early",
+                fresh: true,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The same, the nested listener registered after the store: the newer start reaches it before the skip.
+        name: "an early listener's fresh navigation during empty data, with a late nested request to the committed URL",
+        enters: [
+          "a failure around a nested request to the committed URL, skipped after the newer start",
+          "a failure reaching the store after a skipped navigation",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "other",
+          memory: { other: "next", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "empty" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "early",
+                nested: "late",
+                fresh: true,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The failure reaches the store first, then the skip and the newer start.
+        name: "a late listener's fresh navigation during an error, with an early nested request to the committed URL",
+        enters: [
+          "a failure around a nested request to the committed URL, skipped before the newer start",
+          "a failure reaching the store before a late listener's newer start",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "other",
+          memory: { other: "next", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "error", when: "resolved" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "late",
+                nested: "early",
+                fresh: true,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The failure reaches the store first, then the newer start and the skip.
+        name: "a late listener's fresh navigation during a refusal, with a late nested request to the committed URL",
+        enters: [
+          "a failure around a nested request to the committed URL, skipped after the newer start",
+          "a failure reaching the store before a late listener's newer start",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "other",
+          memory: { other: "next", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "deny", when: "restored" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "late",
+                nested: "late",
+                fresh: true,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The skip's neighbour: /other#end is committed, so the nested request for /other differs
+        // only by its fragment, starts, and commits the bare URL, which forgets extra.
+        name: "an early listener's fresh navigation during a refusal, with a nested request beside the committed URL",
+        enters: ["a failure after nested starts by early listeners"],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { size: "50" },
+          navigations: [
+            navigation({
+              page: "other",
+              fragment: true,
+              outcome: { kind: "end", variant: "once" },
+            }),
+            navigation({
+              page: "items",
+              outcome: { kind: "deny", when: "restored" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "early",
+                nested: "early",
+                fresh: true,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // /team/1/items restores density and size at once and errors; the newer start reaches the store first and keeps both ids for the error.
+        name: "an early listener's navigation during an error of two restored values",
+        enters: [
+          "several restored ids forgotten by a failure after a newer start",
+          "an error reaching the store after a newer start",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "error", when: "resolved" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "early",
+                nested: "none",
+                fresh: false,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The same refused: the chain's supersede cancellation keeps both ids for the refusal.
+        name: "an early listener's navigation during a refusal of two restored values",
+        enters: [
+          "several restored ids forgotten by a failure after a newer start",
+          "a refusal reaching the store after a newer start",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "deny", when: "restored" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "early",
+                nested: "none",
+                fresh: false,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // The error reaches the store before the newer start: the chain's own end keeps both ids.
+        name: "a late listener's navigation during an error of two restored values",
+        enters: [
+          "several restored ids forgotten by a failure before a late listener's newer start",
+          "a failure reaching the store before a late listener's newer start",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              outcome: { kind: "error", when: "resolved" },
+              interrupt: {
+                kind: "fail",
+                page: "other",
+                outcome: "end",
+                listener: "late",
+                nested: "none",
+                fresh: false,
+              },
+            }),
+          ],
+        }),
+      },
+      {
+        // /team/1/items restores density and size and errors, and forgetting size throws. The
+        // navigation error handler reads the retry just before; inside the cleanup, the adapter's
+        // forget and ErrorHandler read none, so nothing is forgotten twice.
+        name: "a failing forget inside an error of two restored values, reentered",
+        enters: [
+          "a failure's cleanup reentered from the adapter",
+          "a failure's cleanup reentered from ErrorHandler",
+          "restored values forgotten on error",
+          "a forget that throws",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              peek: true,
+              reenter: true,
+              fault: "forget size",
+              outcome: { kind: "error", when: "resolved" },
+            }),
+          ],
+        }),
+      },
+      {
+        // The retry forgets both ids, then fails again without a view: that failure still forgets
+        // both on its own, and its cleanup reads no retry.
+        name: "a spent retry's second failure, reentered",
+        enters: [
+          "a spent retry's own failure reentered",
+          "a retry that forgets",
+          "a failure with no retry",
+        ],
+        build: (): History => ({
+          provider: "one",
+          from: "outside",
+          memory: { density: "compact", size: "50" },
+          navigations: [
+            navigation({
+              page: "items",
+              reenter: true,
+              outcome: { kind: "recover", then: "recover" },
             }),
           ],
         }),
@@ -1361,6 +1719,22 @@ oracleProperty({
           (value) => ({ ...value, view: { originalUrl: "/team/1/items", frozen: true } }),
           4,
         ),
+    },
+    {
+      name: "a failed chain's retry offered inside its own cleanup",
+      law,
+      history: {
+        constructed: "a failing forget inside an error of two restored values, reentered",
+      },
+      corrupt: (trace) =>
+        withStep(trace, "error", (value) => ({
+          ...value,
+          inside: [
+            "forget density: /team/1/items",
+            "forget size: none",
+            "report forget size: none",
+          ],
+        })),
     },
     {
       name: "a second retry offered",

@@ -213,10 +213,19 @@ export function bounce(key: string, target: string) {
   };
 }
 
-// After the not-found handler recovered, sends the retry on to another owner, /orders.
-export function hopAfterRecovery() {
+// After the not-found handler recovered, sends the retry on to another owner, /orders; or fails on
+// an attempt that carries both density and size, as a restored one does.
+export function hopAfterRecovery(_inputs: unknown, snapshot: ActivatedRouteSnapshot) {
   if (proof.controls.hop === 'orders' && proof.handled.length > 0) {
     return new RedirectCommand(inject(Router).parseUrl('/orders'));
+  }
+
+  if (
+    proof.controls.hop === 'error-restored' &&
+    snapshot.queryParamMap.has('density') &&
+    snapshot.queryParamMap.has('size')
+  ) {
+    throw new Error('guard recover');
   }
 
   return true;
