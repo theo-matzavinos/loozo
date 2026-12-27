@@ -1,6 +1,5 @@
-import { DOCUMENT, Service, inject } from "@angular/core";
+import { Service, inject } from "@angular/core";
 import type { DestroyRef, Signal } from "@angular/core";
-import { ɵdeepActiveElement } from "@loozo/origami-ui/utils";
 import { MenuContext } from "./menu-context";
 
 /**
@@ -9,13 +8,11 @@ import { MenuContext } from "./menu-context";
  */
 export abstract class ɵOrigamiMenuBarLink {
   /**
-   * Runs inside every user opening of `menu`, after Menu's focus watch for that opening started and
-   * before its `open` write: closes the bar's other open menus. `live` reports whether the opening
-   * still stands: not cancelled by a focus move elsewhere, its menu not destroyed, its open
-   * decision unchanged since the opening began.
+   * Runs inside every user opening of `menu`, before its `open` write: closes the bar's other open
+   * menus.
    * @returns False abandons the opening: nothing is written and nothing is requested.
    */
-  abstract opening(menu: ɵOrigamiMenuRoot, live: () => boolean): boolean;
+  abstract opening(menu: ɵOrigamiMenuRoot): boolean;
 
   /**
    * An arrow in `menu`'s tree that Menu doesn't use: forward on an item that isn't a sub-trigger,
@@ -38,33 +35,9 @@ export abstract class ɵOrigamiMenuBarLink {
 @Service({ autoProvided: false })
 export class ɵOrigamiMenuRoot {
   readonly #menu = inject(MenuContext);
-  readonly #document = inject(DOCUMENT);
 
   /** The requested `open`, the effective decision, not the menu's participation. */
   readonly open: Signal<boolean> = this.#menu.open;
-  /** The open decision in force, as an opaque identity: a new object for every write that changes `open`. */
-  readonly decision: Signal<object> = this.#menu.intent;
-
-  /** Whether the registered Trigger has focus now: the focused element itself, inside open shadow roots too. */
-  triggerFocused(): boolean {
-    const trigger = this.#menu.openerElement();
-
-    return trigger !== null && ɵdeepActiveElement(this.#document) === trigger;
-  }
-
-  /**
-   * Whether `target` is where this menu holds focus: the registered Trigger, or inside the
-   * registered Content in the flat tree, the places an opening's focus watch keeps.
-   */
-  holds(target: EventTarget | null): boolean {
-    return this.#menu.holds(target);
-  }
-
-  /** Whether this menu holds focus now: `holds` for the focused element itself. */
-  focusHeld(): boolean {
-    return this.#menu.holds(ɵdeepActiveElement(this.#document));
-  }
-
   /**
    * A user's opening, the same transaction as the Trigger's keys: `edge` requests that item, null
    * requests none, so focus stays on the Trigger. `input` first sets the menu's modality, as a key on
@@ -82,12 +55,11 @@ export class ɵOrigamiMenuRoot {
   }
 
   /**
-   * Runs `focus`, then closes the whole tree, innermost first, through the composed Popover's layer,
-   * as an activation does; it stops where a listener changed the tree, or before a write once
-   * `proceed` returns false, as when a switch was cancelled inside the tree.
+   * Closes the whole tree, innermost first, through the composed Popover's layer, without moving
+   * focus.
    */
-  closeTree(focus: () => void, proceed?: () => boolean): void {
-    this.#menu.closeTree(focus, proceed);
+  closeTree(): void {
+    this.#menu.closeTree(() => {});
   }
 
   /** Links this Menu to `bar` until `destroyRef` ends: its openings and arrows then reach the bar. */

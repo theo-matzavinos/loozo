@@ -94,8 +94,6 @@ export class HoverCardIntent {
   #press: Press | null = null;
   #revealed: Revealed | null = null;
   #reconcile: Reconcile | null = null;
-  /** Counts the opens this intent started: only the latest one settles. */
-  #openGeneration = 0;
   #destroyed = false;
 
   constructor(context: HoverCardContext) {
@@ -451,102 +449,28 @@ export class HoverCardIntent {
   }
 
   /**
-   * Writes the open, then settles once its synchronous listeners returned: a lost part closes it,
-   * another decision wins, and otherwise the decision is recorded as the card's own and reconciled
-   * against the holds, so a listener that moved focus away leaves no card up. Only the latest open
-   * settles: one a listener started inside this write supersedes it. The presentation then
-   * synchronizes with the final decision, after the settle, also when a newer open or the settle's
-   * own close already did (a repeat of the same decision does nothing), so an error it throws, such
-   * as invalid Content Options a listener wrote, still leaves the open settled. When the settle
-   * throws, its error is the one rethrown and a different synchronization error after it goes to
-   * the `ErrorHandler`, even when that handler throws; the same error again, such as invalid
-   * Options the settle's own close already threw on, isn't reported twice.
+   * Writes the open, records the decision as the card's own unless replaced Options refused it, then
+   * synchronizes the presentation, which can throw on invalid Content Options.
    */
   #open(): void {
-    const generation = ++this.#openGeneration;
-    const trigger = this.#context.trigger();
-    const content = this.#context.content();
-
     this.#context.write(true);
 
-    let settleFailed = false;
-    let settleError: unknown = null;
+    const decision = this.#context.decision();
 
-    try {
-      this.#settle(generation, trigger, content);
-    } catch (error) {
-      settleFailed = true;
-      settleError = error;
+    if (decision.open) {
+      this.#opened = decision;
+      this.#endTransit();
+      this.#endPress();
+      this.#endReconcile();
+      this.#cancelClose();
     }
 
-    // Always the final decision, whatever a newer open or a request synchronized before it: a
-    // listener can still have written after them. A repeat of the same decision moves nothing.
-    try {
-      this.#context.synchronize();
-    } catch (error) {
-      if (!settleFailed) {
-        throw error;
-      }
-
-      // The settle's own close can have thrown this same error, cached by the configuration read.
-      if (error !== settleError) {
-        this.#reportSecondary(error);
-      }
-    }
-
-    if (settleFailed) {
-      throw settleError;
-    }
-  }
-
-  /**
-   * Reports an error raised after another one is already being thrown. A handler that throws, say
-   * to surface it in development, received it and doesn't replace the first, which is the one
-   * thrown.
-   */
-  #reportSecondary(error: unknown): void {
-    try {
-      this.#errorHandler.handleError(error);
-    } catch {
-      // The first error is the one thrown.
-    }
+    this.#context.synchronize();
   }
 
   /** Writes requested intent and synchronizes the presentation. */
   #request(open: boolean): void {
     this.#context.request(open);
-  }
-
-  #settle(generation: number, trigger: HTMLElement | null, content: HTMLElement | null): void {
-    const superseded = generation !== this.#openGeneration;
-
-    if (this.#destroyed || superseded) {
-      return;
-    }
-
-    const decision = this.#context.decision();
-
-    // A listener closed it: another decision won.
-    if (!decision.open) {
-      return;
-    }
-
-    // Content not yet registered when the open began (a split hydration boundary) isn't lost.
-    const triggerLost = this.#context.trigger() !== trigger;
-    const contentLost = content !== null && this.#context.content() !== content;
-
-    if (triggerLost || contentLost) {
-      this.#request(false);
-
-      return;
-    }
-
-    this.#opened = decision;
-    this.#endTransit();
-    this.#endPress();
-    this.#endReconcile();
-    this.#cancelClose();
-    this.#release();
   }
 
   #blocked(): boolean {

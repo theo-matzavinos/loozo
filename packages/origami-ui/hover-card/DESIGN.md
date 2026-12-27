@@ -7,7 +7,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 - Root Options (`open`, `disabled`, `openDelay`, `closeDelay`): the root directive through `OrigamiHoverCardOptions` (`provideExisting`), or a composer's whole replacement. Read by `HoverCardContext`, deferred with `injectDeferred`.
 - Requested `open`: the effective Option's signal, the only one. The composed Popover's `OrigamiPopoverOptions` factory hands it the same signal, so Escape and outside dismissal write it; the intent writes it through `HoverCardContext.request()`, the application through the model or its replacement. Popover's `disabled` is fixed false and `dismissible` true.
 - The decision: the composed `PopoverContext`'s `intent` object, a new one for every write of `open`, read through the root element's own `ɵOrigamiLayer` (`self`).
-- The Trigger and Content slots (one each, a second registration throws): `HoverCardContext`, set by each part's registration in `ngOnInit`, cleared on destroy (identity-checked). Read by the intent (blocked check, corridor rectangles, part snapshot) and, for the Trigger, by the input owner.
+- The Trigger and Content slots (one each, a second registration throws): `HoverCardContext`, set by each part's registration in `ngOnInit`, cleared on destroy (identity-checked). Read by the intent (blocked check, corridor rectangles) and, for the Trigger, by the input owner.
 - The input owner (`ɵOrigamiPopoverInputOwner` on the root element): `HoverCardContext.inputOwner`, whose `input` is the Trigger slot and whose `restore` is the intent's. The composed Popover reads it lazily with `self`, so the Trigger stands in the Popover Trigger's place and Escape or a script close restores through the intent.
 - The Anchor: the Trigger's composed `ɵOrigamiPopoverElementAnchor`, registered with the Popover on the root's element, which the Trigger names through `ɵOrigamiPopoverAnchorOwner` (the Context's `host`); never the nearest Popover.
 - Content's `id`, `side`, `align`, `gap`: `OrigamiHoverCardContentOptions`, handed whole to the composed `OrigamiPopoverContentOptions` factory.
@@ -19,9 +19,9 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 ## Read timing
 
 - Root Options, from the Context's `computed`s and the intent: render at the latest for `open` and `disabled` (State, Presence, Popover), event and timer time for the delays. Deferred; before the root's bindings arrive its own inputs hold their defaults (false, false, 600, 300).
-- The delays: `openDelay` read and validated once, when an open is scheduled (an event); `closeDelay` validated then too and read again when a close is scheduled (an event, a timer, a document listener or the after-render reconcile). An expiring pending open reads neither; its settle can schedule a close (no hold left), which reads `closeDelay` on that stack.
+- The delays: `openDelay` read and validated once, when an open is scheduled (an event); `closeDelay` validated then too and read again when a close is scheduled (an event, a timer, a document listener or the after-render reconcile). An expiring pending open reads neither.
 - The decision: event and timer time, and in two browser-only effects (reveal loss, transient cleanup), which read it untracked except the cleanup effect, which tracks it.
-- The Trigger slot and its `:disabled` match: event and timer time. The part snapshot: around the opening write.
+- The Trigger slot and its `:disabled` match: event and timer time.
 - Readiness and the reveal epoch: the reveal-loss effect tracks `ready()` and reads `epoch()` untracked, so a reveal lost and regained between two effect runs still counts as lost.
 - `:focus-visible`, the Trigger's root node's `activeElement`, `relatedTarget`: Trigger and Content focus events. The deep active element: after every render while Content claims focus.
 - Trigger and Content `getBoundingClientRect()` and `presentation.ready()`: at a leave, to arm the corridor.
@@ -29,7 +29,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Refresh dependencies
 
-- The composed Popover reacts to `open` through its own effects and render hooks; the intent calls the floating piece's `synchronize()` after each write so participation is current within the same event, after an open's settle, so an error the synchronization throws leaves the open recorded. Only the latest open settles: an open a listener started inside another's write supersedes it (a generation count). Every open ends by synchronizing the final decision, also after a newer open or its settle's own close synchronized, since a listener can write after them; a repeat of the same decision does nothing in the floating piece. A different synchronization error after a settle error goes to `ErrorHandler` and the settle error is rethrown, also when that handler throws; a repeat of the error the settle already threw, such as invalid Options its own close read, isn't reported again.
+- The composed Popover reacts to `open` through its own effects and render hooks; the intent calls the floating piece's `synchronize()` after each write so participation is current within the same event, after an open is recorded as the card's own, so an error the synchronization throws leaves the open recorded.
 - The reveal-loss and cleanup effects depend on Angular running effects after the signals they track change; a close and a new opening edge in one task are told apart by the recorded decision, not by effect order.
 - Removing a part closes the card's own open from a microtask after the part's destroy hook, so a part torn down with its root (Angular destroys embedded views first) writes nothing once the root's destroy has run.
 - Content's focus reconcile depends on Angular running after-render hooks after the render that removed the focused descendant.

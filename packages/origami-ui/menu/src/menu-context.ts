@@ -28,9 +28,6 @@ export type MenuIntent = { readonly open: boolean };
  */
 export type MenuEntry = { readonly edge: MenuEdge; readonly intent: MenuIntent };
 
-/** A user's opening while its `open` write runs: a focus move elsewhere during the write cancels it. */
-type Opening = { cancelled: boolean };
-
 /** A root Menu's link to a menubar: the bar and the root's handle it passes back. */
 export type MenuBarLink = { readonly bar: ɵOrigamiMenuBarLink; readonly root: ɵOrigamiMenuRoot };
 
@@ -121,11 +118,9 @@ export class MenuContext {
   };
   /** The shadow roots `#focusMoved` listens on besides the document. */
   readonly #roots = new Set<ShadowRoot>();
-  /** The openings whose `open` write is running, nested if a listener opens again. */
-  readonly #openings = new Set<Opening>();
   /**
    * A Sub's open decision once it's bound to its parent's: by a user's opening, to the one in force
-   * before its write, else by the Sub's effect, to the one in force when the effect first sees it.
+   * then, else by the Sub's effect, to the one in force when the effect first sees it.
    */
   #bound: Bound | null = null;
 
@@ -312,19 +307,12 @@ export class MenuContext {
 
   /**
    * Every user opening, from the Trigger's keys and its click through Popover: closes a Sub's open
-   * siblings, writes `open` true, binds a Sub's resulting decision to its parent's decision in force
-   * before the write, then binds the request for `edge`, if any, to the open decision in force when
-   * that write returns. The write runs `openChange` listeners synchronously, before the
-   * request exists. One that moves focus elsewhere or destroys the menu ends the opening there: no
-   * request and no focus move. One that closes the menu leaves nothing to request; one that closes
-   * and reopens it keeps the opening, whose request then belongs to the reopened menu. A sibling
-   * whose `openChange` listener reopens it while it closes is the newest decision: the opening ends
-   * before its write.
+   * siblings, writes `open` true, binds a Sub's resulting decision to its parent's, then binds the
+   * request for `edge`, if any, to the open decision. Replaced Options can refuse a sibling's close
+   * or the write itself, which ends the opening there.
    *
-   * A root linked to a menubar lets the bar close its other open menus inside the transaction, after
-   * the focus watch starts and before the write: a focus move elsewhere, the menu's destruction or a
-   * listener's write of its `open` meanwhile ends the opening without writing, as does the bar's
-   * refusal or the root becoming disabled.
+   * A root linked to a menubar lets the bar close its other open menus before the write; the bar's
+   * refusal ends the opening.
    */
   #open(edge: MenuEdge | null): void {
     if (this.#destroyed || this.disabled()) {
@@ -335,68 +323,43 @@ export class MenuContext {
       return;
     }
 
-    if (this.#destroyed) {
+    const bar = this.#bar;
+
+    if (bar !== null && !bar.bar.opening(bar.root)) {
       return;
     }
 
-    const under = this.parent === null ? null : untracked(this.parent.#intent);
-    const root = this.#root();
+    this.#root().open.set(true);
+
+    const intent = this.#intent();
+
+    if (!intent.open) {
+      return;
+    }
+
+    if (this.parent !== null) {
+      this.#bound = { intent, under: untracked(this.parent.#intent) };
+    }
+
+    if (edge === null) {
+      return;
+    }
+
     const opener = this.#openerElement();
 
     if (opener !== null) {
       this.#hold(opener);
     }
 
-    const opening: Opening = { cancelled: false };
-    const bar = this.#bar;
-
-    this.#openings.add(opening);
-
-    try {
-      if (bar !== null) {
-        const decision = untracked(this.#intent);
-        const live = (): boolean => {
-          return !opening.cancelled && !this.#destroyed && untracked(this.#intent) === decision;
-        };
-        const admitted = bar.bar.opening(bar.root, live);
-
-        if (!admitted || !live() || untracked(this.disabled)) {
-          return;
-        }
-      }
-
-      root.open.set(true);
-    } finally {
-      this.#openings.delete(opening);
-    }
-
-    if (this.#destroyed) {
-      return;
-    }
-
-    const intent = this.#intent();
-
-    // A Sub holds under its parent's decision before the write: a listener's close of the parent
-    // during it resets the Sub.
-    if (under !== null && intent.open) {
-      this.#bound = { intent, under };
-    }
-
-    // A listener may also have closed it.
-    if (opening.cancelled || !intent.open || edge === null) {
-      return;
-    }
-
     this.#requested.set({ edge, intent });
 
-    // A clicked Trigger the engine didn't focus (macOS Safari) leaves focus on the body. Its focus
-    // handlers run after the request exists, which a move elsewhere then cancels. An area's opener
-    // may be anywhere on the page, as a field focused before a right-click: focusing it doesn't
-    // scroll there, since the menu opens at the pointer.
+    // A clicked Trigger the engine didn't focus (macOS Safari) leaves focus on the body. An area's
+    // opener may be anywhere on the page, as a field focused before a right-click: focusing it
+    // doesn't scroll there, since the menu opens at the pointer.
     const focused = this.#document.activeElement;
 
     if (focused === null || focused === this.#document.body) {
-      this.#openerElement()?.focus({ preventScroll: untracked(this.areaOpener) !== null });
+      opener?.focus({ preventScroll: untracked(this.areaOpener) !== null });
     }
   }
 
@@ -445,16 +408,8 @@ export class MenuContext {
       return;
     }
 
-    const root = this.#outermost();
-
-    root.closeTree();
-
-    // Focus handlers run inside focus() and `openChange` listeners inside the writes: once one has
-    // destroyed the menu, its `open` may be a replacement's, so nothing was written and nothing is
-    // emitted.
-    if (!this.#destroyed && !root.#destroyed) {
-      emit();
-    }
+    this.#outermost().closeTree();
+    emit();
   }
 
   /**
@@ -468,8 +423,6 @@ export class MenuContext {
     }
 
     const root = this.#outermost();
-    // Read before the close: a close listener that removes the root or its trigger clears the link,
-    // and the bar's other menus still close.
     const bar = root.#bar;
 
     root.closeTree();
@@ -523,26 +476,18 @@ export class MenuContext {
    * The registered opener's element: a Trigger's own, an area's latest invocation's; null until one
    * registers, and for an area before its first invocation.
    */
-  openerElement(): HTMLElement | null {
-    return this.#openerElement();
-  }
-
   #openerElement(): HTMLElement | null {
     return untracked(() => this.#opener()?.element() ?? null);
   }
 
   /**
    * Closes this menu's open Subs other than `keep`, with their own: one Sub is open per menu.
-   * False once an `openChange` listener kept or reopened one, or destroyed this menu.
+   * False if replaced Options kept one open.
    */
   closeSubs(keep: MenuContext | null): boolean {
     for (const sub of this.#subs) {
       if (sub !== keep && untracked(sub.open)) {
         sub.close();
-
-        if (this.#destroyed) {
-          return false;
-        }
       }
     }
 
@@ -596,15 +541,11 @@ export class MenuContext {
 
   /**
    * Runs `focus`, by default focusing this menu's opener, then closes it and its open Subs,
-   * descendants first, through the composed Popover's layer, which stops once a listener changed
-   * the tree or, before a write, `proceed` returns false.
+   * descendants first, through the composed Popover's layer.
    */
-  closeTree(
-    focus: () => void = () => this.#openerElement()?.focus(),
-    proceed?: () => boolean,
-  ): void {
+  closeTree(focus: () => void = () => this.#openerElement()?.focus()): void {
     if (!this.#destroyed) {
-      this.#layer.closeBranch(focus, proceed);
+      this.#layer.closeBranch(focus);
     }
   }
 
@@ -670,12 +611,7 @@ export class MenuContext {
     }
 
     this.closeSubs(null);
-
-    // A Sub's `openChange` listener may have destroyed this menu, whose `open` may then be a
-    // replacement's: it writes nothing.
-    if (!this.#destroyed) {
-      this.#root().open.set(false);
-    }
+    this.#root().open.set(false);
   }
 
   /** A key was pressed on the Trigger or inside the menu. */
@@ -694,35 +630,22 @@ export class MenuContext {
   }
 
   /**
-   * Focus moved to `target`: anywhere but the Trigger, Content or inside it in the flat tree
-   * cancels the pending entry, or the one being requested, for good, even if focus comes back
-   * before it would be fulfilled.
+   * Focus moved to `target`: anywhere but the opener, Content or inside it in the flat tree cancels
+   * the pending entry for good, even if focus comes back before it would be fulfilled.
    */
-  /**
-   * Whether `target` is where this menu holds focus: the registered opener's element, or inside the
-   * registered Content in the flat tree. An opening's focus watch and a menubar's switch read it.
-   */
-  holds(target: EventTarget | null): boolean {
-    const opener = this.#openerElement();
-    const content = untracked(this.#content);
-
-    return (
-      target instanceof Node &&
-      (target === opener || (content !== null && ɵflatTreeContains(content.element, target)))
-    );
-  }
-
   #moved(target: EventTarget | null): void {
-    if (this.#openings.size === 0 && untracked(this.entry) === null) {
+    if (untracked(this.entry) === null) {
       return;
     }
 
-    if (!this.holds(target)) {
-      this.#requested.set(null);
+    const opener = this.#openerElement();
+    const content = untracked(this.#content);
+    const isHeld =
+      target instanceof Node &&
+      (target === opener || (content !== null && ɵflatTreeContains(content.element, target)));
 
-      for (const opening of this.#openings) {
-        opening.cancelled = true;
-      }
+    if (!isHeld) {
+      this.#requested.set(null);
     }
   }
 }
