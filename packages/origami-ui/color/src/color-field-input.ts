@@ -363,18 +363,14 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
   }
 
   #attached(): boolean {
-    return (
-      !this.#destroyRef.destroyed &&
-      this.#draft !== null &&
-      this.#draft.isAttached(this.#attachment)
-    );
+    return this.#draft !== null && this.#draft.isAttached(this.#attachment);
   }
 
   /**
    * Publishes the text once, if the user edited it since the Input last showed the draft.
    */
   #commit(request: CommitRequest): void {
-    if (!this.#attached() || !this.#context.alive) {
+    if (!this.#attached()) {
       return;
     }
 

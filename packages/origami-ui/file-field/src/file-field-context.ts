@@ -30,7 +30,6 @@ export interface FileFieldInputRegistration {
 export class FileFieldContext {
   readonly #options = injectDeferred(OrigamiFileFieldOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
-  readonly #destroyRef = inject(DestroyRef);
   readonly #input = signal<FileFieldInputRegistration | null>(null);
   readonly #touches = new Subject<void>();
   /**
@@ -48,7 +47,7 @@ export class FileFieldContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    this.#destroyRef.onDestroy(() => {
+    inject(DestroyRef).onDestroy(() => {
       this.#touches.complete();
     });
 
@@ -90,10 +89,10 @@ export class FileFieldContext {
   /**
    * A user's selection: a genuine pick, a drop or the first-render adoption. Writes `file` unless
    * it is the value already (`Object.is`), then touches if asked, for as long as the root lives:
-   * the value it reports is the root's. Nothing while disabled or once the root is destroyed.
+   * the value it reports is the root's. Nothing while disabled.
    */
   select(file: File | null, { touch }: { readonly touch: boolean }): void {
-    if (this.#destroyRef.destroyed || untracked(this.disabled)) {
+    if (untracked(this.disabled)) {
       return;
     }
 
@@ -110,13 +109,9 @@ export class FileFieldContext {
 
   /**
    * Requests the root's `touch`. After the root's first browser render it emits at once; before it,
-   * the request is held until that render's read phase. Nothing once the root is destroyed.
+   * the request is held until that render's read phase.
    */
   touch(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     if (!this.#rendered) {
       this.#pending = true;
 

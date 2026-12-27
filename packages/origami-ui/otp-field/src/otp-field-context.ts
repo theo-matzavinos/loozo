@@ -44,7 +44,6 @@ function sameSelection(a: OtpFieldSelection | null, b: OtpFieldSelection | null)
 export class OtpFieldContext {
   readonly #options = injectDeferred(OrigamiOtpFieldOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
-  readonly #destroyRef = inject(DestroyRef);
   readonly #input = signal<OtpFieldInputRegistration | null>(null);
   readonly #touches = new Subject<void>();
   readonly #selection = signal<OtpFieldSelection | null>(null, { equal: sameSelection });
@@ -103,7 +102,7 @@ export class OtpFieldContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    this.#destroyRef.onDestroy(() => {
+    inject(DestroyRef).onDestroy(() => {
       this.#touches.complete();
     });
 
@@ -156,13 +155,9 @@ export class OtpFieldContext {
 
   /**
    * An accepted edit's code: written when it differs from the value, which emits a directive
-   * model's `valueChange` synchronously. Nothing once the root is destroyed.
+   * model's `valueChange` synchronously.
    */
   edit(code: string): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     const options = this.#options();
 
     if (untracked(options.value) === code) {
@@ -180,13 +175,9 @@ export class OtpFieldContext {
 
   /**
    * Focus left the Input: the root's `touch`. Before the root's first render in the browser, it
-   * waits for it. Nothing once the root is destroyed.
+   * waits for it.
    */
   left(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     if (!this.#rendered) {
       this.#pendingTouches++;
 
