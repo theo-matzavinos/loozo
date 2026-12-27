@@ -70,8 +70,7 @@ export class MenuItemContext {
    * A checkable item's activation through the same path, `write` being its state write. Its Enter
    * (`close` true) focuses the Trigger and closes the menu, then runs `write`, then emits; its click,
    * from Space, the pointer or a script, runs `write` and emits, leaving the menu open and focus on
-   * the item. A focus or `openChange` listener that destroys the item, or the write's own listener,
-   * ends it there. The caller checked its disabled state.
+   * the item. The caller checked its disabled state.
    */
   check(write: () => void, close: boolean): void {
     if (this.#destroyed) {
@@ -79,17 +78,8 @@ export class MenuItemContext {
     }
 
     this.#content.activate(() => {
-      // Closing ran focus and `openChange` listeners: with the item gone, its Options may be
-      // shared with a replacement's, so nothing is written or emitted.
-      if (this.#destroyed) {
-        return;
-      }
-
       write();
-
-      if (!this.#destroyed) {
-        this.#selects.next();
-      }
+      this.#selects.next();
     }, close);
   }
 

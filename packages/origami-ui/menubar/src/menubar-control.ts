@@ -122,8 +122,8 @@ export class ɵOrigamiMenubarControl {
       return;
     }
 
-    // While a menu of the bar is open, the bar takes the roving keys itself, so a switch captures the
-    // open menus before any focus move; otherwise the roving focus moves as in any Toolbar.
+    // While a menu of the bar is open, the bar takes the roving keys itself and switches; otherwise
+    // the roving focus moves as in any Toolbar.
     if (this.#bar.keydown(this.#control, event)) {
       return;
     }

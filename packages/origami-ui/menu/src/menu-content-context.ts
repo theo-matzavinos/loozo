@@ -167,34 +167,7 @@ export class MenuContentContext {
       return;
     }
 
-    // Seen in capture, before the item's own focus handlers, which may move focus on at once.
-    let reached = false;
-    const reach = (event: FocusEvent): void => {
-      const [target] = event.composedPath();
-
-      if (target instanceof HTMLElement && this.#items.has(target)) {
-        reached = true;
-      }
-    };
-
-    element.addEventListener("focus", reach, true);
-
-    let focused: boolean;
-
-    try {
-      focused = this.#roving.focusEdge(entry.edge) || reached;
-    } finally {
-      element.removeEventListener("focus", reach, true);
-    }
-
-    // The item's focus handlers ran inside: one may have destroyed this menu, or moved focus
-    // elsewhere, which cancelled the entry.
-    if (this.#destroyed || untracked(this.#menu.entry) !== entry) {
-      return;
-    }
-
-    // Where an item's focus handlers moved focus from there is the consumer's.
-    if (focused) {
+    if (this.#roving.focusEdge(entry.edge)) {
       this.#menu.settle(entry);
 
       return;
@@ -539,11 +512,6 @@ export class MenuContentContext {
 
     if (this.#document.activeElement !== element) {
       element.focus();
-    }
-
-    // Focus handlers ran inside: one may have destroyed this menu, or removed or replaced the item.
-    if (this.#destroyed || this.#items.get(element) !== item) {
-      return;
     }
 
     if (item.sub !== null && !item.disabled() && !untracked(item.sub.open)) {
