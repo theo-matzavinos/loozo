@@ -11,7 +11,6 @@ import {
 import type { Middleware, Placement, Side, VirtualElement } from "@floating-ui/dom";
 
 export interface PositionConfiguration {
-  readonly id: string;
   readonly side: "block-start" | "block-end" | "inline-start" | "inline-end";
   readonly align: "start" | "center" | "end";
   readonly gap: number;
@@ -97,7 +96,7 @@ export function positionContent(
     inlineStart = opposites[inlineStart];
   }
 
-  /** Section 10's placement and fallback candidates for a logical side; throws on an invalid one. */
+  /** Section 10's placement and fallback candidates for a logical side. */
   const candidatesFor = (logical: PositionConfiguration["side"]) => {
     let side: Side;
     let crossStart: Side;
@@ -123,8 +122,6 @@ export function positionContent(
         crossStart = blockStart;
 
         break;
-      default:
-        throw new Error(`Invalid ${names.label} side: ${logical}.`);
     }
 
     let placement: Placement = side;
@@ -145,8 +142,6 @@ export function positionContent(
         } else {
           alignment = "start";
         }
-      } else if (configuration.align !== "start") {
-        throw new Error(`Invalid ${names.label} alignment: ${configuration.align}.`);
       }
 
       let oppositeAlignment: "start" | "end" = "start";

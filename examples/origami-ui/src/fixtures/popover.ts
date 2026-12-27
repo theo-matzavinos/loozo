@@ -246,8 +246,8 @@ export class NativeContent implements OrigamiPopoverContentOptions {
         <button type="button" data-testid="native-trigger-focusable" (click)="triggerFocusable.set(!triggerFocusable())">Keep the disabled trigger focusable</button>
         <button type="button" data-testid="native-trigger-inert" (click)="triggerInert.set(!triggerInert())">Make trigger inert</button>
         <button type="button" data-testid="native-co-locate" (click)="coLocated.set(!coLocated())">Co-locate anchor and trigger</button>
-        <button type="button" data-testid="native-latch-configuration" (click)="latchPositionFailure(root.settings, 'configuration')">Open without ResizeObserver; a later WRITE changes the gap</button>
-        <button type="button" data-testid="native-latch-intent" (click)="latchPositionFailure(root.settings, 'intent')">Open without ResizeObserver; a later WRITE closes and reopens</button>
+        <button type="button" data-testid="native-latch-configuration" (click)="latchPositionFailure(root.settings, 'configuration')">Open in an unsupported writing mode; a later WRITE changes the gap</button>
+        <button type="button" data-testid="native-latch-intent" (click)="latchPositionFailure(root.settings, 'intent')">Open in an unsupported writing mode; a later WRITE closes and reopens</button>
         <button type="button" data-testid="native-supersede-position" (click)="supersedePosition(root.settings)">Change the gap, then the separate anchor's writing mode in the same task</button>
         <label>Layout <select data-testid="native-layout" (change)="setLayout($event)">
           <option value="center">Centered</option><option value="bottom">Near bottom</option><option value="right">Near right</option>
@@ -623,16 +623,17 @@ export class PopoverFixture {
   }
 
   /**
-   * Requests open without ResizeObserver. A WRITE registered now runs after the owner's WRITE,
-   * which shows, and before its READ, which fails tracking acquisition with what that later WRITE
-   * changed: the gap, or open set false then true. The report restores the observer.
+   * Requests open with the separate Anchor in an unsupported writing mode, on the DOM only. A WRITE
+   * registered now runs after the owner's WRITE, which shows, and before its READ, which fails
+   * positioning with what that later WRITE changed: the gap, or open set false then true. The
+   * report restores the writing mode.
    */
   latchPositionFailure(settings: NativeSettings, change: "configuration" | "intent"): void {
-    const resizeObserver = window.ResizeObserver;
+    const anchor = this.#nativeAnchor();
 
-    Reflect.deleteProperty(window, "ResizeObserver");
+    anchor.style.writingMode = "sideways-lr";
     this.#errors.onNextReport(() => {
-      Reflect.set(window, "ResizeObserver", resizeObserver);
+      anchor.style.writingMode = "";
       settings.record("report");
     });
     afterNextRender(
@@ -662,13 +663,7 @@ export class PopoverFixture {
     afterNextRender(
       {
         read: () => {
-          const anchor = this.element.querySelector('[data-testid="native-anchor"]');
-
-          if (!(anchor instanceof HTMLElement)) {
-            throw new Error("Expected the separate native anchor");
-          }
-
-          anchor.style.writingMode = "horizontal-tb";
+          this.#nativeAnchor().style.writingMode = "horizontal-tb";
           this.#changeDetector.markForCheck();
           settings.record("supersede");
         },
@@ -676,6 +671,16 @@ export class PopoverFixture {
       { injector: this.#environment },
     );
     settings.gap.set(12);
+  }
+
+  #nativeAnchor(): HTMLElement {
+    const anchor = this.element.querySelector('[data-testid="native-anchor"]');
+
+    if (!(anchor instanceof HTMLElement)) {
+      throw new Error("Expected the separate native anchor");
+    }
+
+    return anchor;
   }
 
   setAction(event: Event, settings: NativeSettings): void {

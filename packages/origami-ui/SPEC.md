@@ -700,7 +700,7 @@ The approved design is [authored-in-place Content + native manual top layer + pr
 
 The approved details include:
 
-- Content `side`, `align`, `gap` inputs and typed Options members, with explicit migration for ID-only replacement factories.
+- Content `side`, `align`, `gap` inputs and typed Options members; a replacement supplies them all.
 - Logical-axis mapping, exact `offset`/`flip`/`shift` policy and bounded automatic-update guarantees; consumer sizing/animation ownership stays intact.
 - Native activation after owned children render, transparent focus-eligible measurement on the actual promoted host, and guarded coordinate/reveal commits before animation discovery. Initial SSR retained children and `data-present` survive while the native host starts closed.
 - Consumer native autofocus without generic autofocus or source association; authored Tab order, not a replacement focus framework.
