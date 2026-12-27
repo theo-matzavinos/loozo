@@ -4,6 +4,7 @@ import {
   ElementRef,
   HostAttributeToken,
   Injector,
+  PLATFORM_ID,
   afterRenderEffect,
   computed,
   forwardRef,
@@ -13,6 +14,7 @@ import {
   untracked,
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { isPlatformBrowser } from "@angular/common";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
 import { OrigamiPopoverAnchor, OrigamiPopoverAnchorOptions } from "@loozo/origami-ui/popover";
@@ -153,6 +155,7 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
   readonly #destroyRef = inject(DestroyRef);
   readonly #injector = inject(Injector);
   readonly #describedBy = inject(ɵOrigamiDescribedBy, { self: true });
+  readonly #browser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly #membership = new ɵOrigamiFieldMembership(() => this.#options().id(), {
     labelable: true,
     formState: () => null,
@@ -165,7 +168,7 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
    * False until the first render of an input that hydrates (its server element carries a `value`
    * attribute when it's created): its edits before then are taken from its text at that render.
    */
-  #rendered = !this.#element.hasAttribute("value");
+  #rendered = !this.#browser || !this.#element.hasAttribute("value");
   /** `ngOnInit` ran: Angular has set the root's inputs. */
   #initialized = false;
   /** The first render's attach ran. */
