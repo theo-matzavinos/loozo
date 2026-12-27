@@ -74,11 +74,6 @@ export class ColorFieldContext {
     });
   }
 
-  /** Whether the field is still mounted. */
-  get alive(): boolean {
-    return !this.#destroyRef.destroyed;
-  }
-
   /**
    * The Signal Forms state that governs a standalone field's Input: the `[formField]` on the
    * root's element, or null without one. Read only after the Input registered.

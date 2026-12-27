@@ -355,7 +355,6 @@ export class ColorAreaContext {
    */
   keydown(event: KeyboardEvent, axis: ColorAreaAxis): void {
     const isIgnored =
-      this.#destroyRef.destroyed ||
       this.disabled() ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -390,8 +389,7 @@ export class ColorAreaContext {
    * Thumb it keeps the grab offset. A replayed press is applied once, without a drag.
    */
   press(event: PointerEvent): void {
-    const isIgnored =
-      this.#destroyRef.destroyed || this.disabled() || event.button !== 0 || !event.isPrimary;
+    const isIgnored = this.disabled() || event.button !== 0 || !event.isPrimary;
 
     if (isIgnored) {
       return;
