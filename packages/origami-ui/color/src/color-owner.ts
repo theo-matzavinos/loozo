@@ -20,7 +20,7 @@ export class ColorOwner {
   readonly #disabled: () => boolean;
   readonly #readonly: () => boolean;
   readonly #commits = new Subject<OrigamiColor | null>();
-  #destroyed = false;
+  readonly #destroyRef: DestroyRef;
 
   /** The effective value, as it is. */
   readonly color: Signal<OrigamiColor | null> = computed(() => this.#value()());
@@ -57,8 +57,8 @@ export class ColorOwner {
     this.#value = value;
     this.#disabled = disabled;
     this.#readonly = readonly;
+    this.#destroyRef = destroyRef;
     destroyRef.onDestroy(() => {
-      this.#destroyed = true;
       this.#commits.complete();
     });
   }
@@ -69,7 +69,7 @@ export class ColorOwner {
    * @returns Whether it was written.
    */
   write(next: OrigamiColor | null): boolean {
-    const isBlocked = this.#destroyed || this.#disabled() || this.#readonly();
+    const isBlocked = this.#destroyRef.destroyed || this.#disabled() || this.#readonly();
 
     if (isBlocked) {
       return false;
@@ -88,10 +88,6 @@ export class ColorOwner {
 
   /** Emits the current value as a finished edit's commit, read once for every subscriber. */
   commit(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#commits.next(this.#value()());
   }
 }

@@ -33,7 +33,6 @@ export class ColorPickerContext {
   });
   readonly #parts = signal<readonly ColorPickerPart[]>([]);
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   /** The guard and commit route every part inside this picker shares. */
   readonly owner = new ColorOwner({
@@ -73,12 +72,6 @@ export class ColorPickerContext {
   /** Emits synchronously when focus leaves the picker's element. */
   readonly touches = this.#touches.asObservable();
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Joins the nearest Field as a group control; call from the root's `ngOnInit`. */
   registerWithField(destroyRef: DestroyRef): void {
     this.#membership.register(destroyRef);
@@ -109,10 +102,6 @@ export class ColorPickerContext {
    * @param options - Passed to the part's `focus()`.
    */
   focus(options?: FocusOptions): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const parts = this.#parts()
       .filter((part) => !part.disabled())
       .sort((left, right) => {
