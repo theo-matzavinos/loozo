@@ -164,7 +164,7 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
    * The server's `value` attribute, read before any host binding writes it; null for an Input
    * that doesn't hydrate.
    */
-  readonly #serverText: string | null = null;
+  readonly #serverText = this.#element.getAttribute("value");
   /** The owner's draft, from `ngOnInit`; null before. */
   #draft: ColorDraft | null = null;
   /** The draft record the Input last put in the DOM; set at attach, then only by `#show`. */
@@ -238,10 +238,6 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
   protected readonly required = this.#membership.required;
 
   constructor() {
-    if (this.#browser) {
-      this.#serverText = this.#element.getAttribute("value");
-    }
-
     // The first render shows the client draft when it differs from what the Input shows: a
     // colour that changed before a server-rendered Input attached replaces the text typed against
     // the old one, after a composition open then ends.

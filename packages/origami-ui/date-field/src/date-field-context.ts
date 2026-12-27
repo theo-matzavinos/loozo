@@ -1,5 +1,4 @@
 import {
-  DestroyRef,
   ElementRef,
   PLATFORM_ID,
   Service,
@@ -11,7 +10,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import type { Signal } from "@angular/core";
+import type { Signal, DestroyRef } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
@@ -201,10 +200,6 @@ export class DateFieldContext {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#touches.complete();
-    });
-
     // A change of the root's precision or resolved hour cycle shows the value again under the
     // new layout: the draft refreshes, its parse errors clear and the typing session ends. A
     // view effect of the root's view: change detection runs it after that view's template and

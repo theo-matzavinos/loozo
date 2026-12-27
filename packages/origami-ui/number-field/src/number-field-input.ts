@@ -4,7 +4,6 @@ import {
   Directive,
   ElementRef,
   HostAttributeToken,
-  PLATFORM_ID,
   afterNextRender,
   afterEveryRender,
   computed,
@@ -12,7 +11,6 @@ import {
   untracked,
   ɵEVENT_REPLAY_QUEUE as EVENT_REPLAY_QUEUE,
 } from "@angular/core";
-import { isPlatformBrowser } from "@angular/common";
 import {
   EventInfoWrapper,
   EventPhase,
@@ -169,7 +167,7 @@ export class OrigamiNumberFieldInput {
    * edits Angular replays afterwards aren't parsed, but for one that left the server's text
    * unchanged (see `#unchanged`).
    */
-  #rendered = !isPlatformBrowser(inject(PLATFORM_ID)) || !this.#element.hasAttribute("value");
+  #rendered = !this.#element.hasAttribute("value");
   /**
    * The server's text and value a hydrating Input's first render found unchanged, which the first
    * replayed non-composing `input` or `compositionend` takes as an edit that left that text, while

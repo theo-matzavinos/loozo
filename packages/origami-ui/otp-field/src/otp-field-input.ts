@@ -5,14 +5,12 @@ import {
   Directive,
   ElementRef,
   HostAttributeToken,
-  PLATFORM_ID,
   afterEveryRender,
   afterNextRender,
   computed,
   inject,
   ɵEVENT_REPLAY_QUEUE as EVENT_REPLAY_QUEUE,
 } from "@angular/core";
-import { isPlatformBrowser } from "@angular/common";
 import {
   EventInfoWrapper,
   EventPhase,
@@ -185,7 +183,7 @@ export class OrigamiOtpFieldInput {
    * attribute when it is created): `input` events before then aren't checked; the first render
    * takes the element's text instead, unless a composition is open, whose end checks it.
    */
-  #rendered = !isPlatformBrowser(inject(PLATFORM_ID)) || !this.#element.hasAttribute("value");
+  #rendered = !this.#element.hasAttribute("value");
   /** The selection at the edit's `beforeinput`, restored with the text if the edit is undone. */
   #selection: InputSelection | null = null;
   /** The Input is inserting a code with the browser's insertion, whose `beforeinput` stays native. */
@@ -292,7 +290,7 @@ export class OrigamiOtpFieldInput {
   /** @internal Joins the nearest Field and registers with the root once Angular has set its inputs. */
   ngOnInit(): void {
     this.#membership.register(this.#destroyRef);
-    this.#context.registerInput({ element: this.#element }, this.#destroyRef);
+    this.#context.registerInput(this.#element, this.#destroyRef);
   }
 
   /**
