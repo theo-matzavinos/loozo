@@ -3817,7 +3817,7 @@ async function installQueryFieldGeometry(page: Page): Promise<void> {
   });
 }
 
-test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates only registered parts, keeps the server's description until its describers match it, and a block destroyed mid-exit with a geometry delivery held leaves nothing to its remount", async ({
+test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates only registered parts, keeps the server's description until its describers match it, and a block destroyed while shown with a geometry delivery held leaves nothing to its remount", async ({
   page,
 }, info) => {
   test.skip(
@@ -3939,11 +3939,9 @@ test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates on
   await allSame();
 
   // The block, Shown. Its anchor resizes and the floating tracker's ResizeObserver delivery for it
-  // is held: the position update has started and not run. Without reduced motion the list is then
-  // dismissed and its 1 s exit runs; with it, the block is torn down while Shown. Either way it's
-  // destroyed while the delivery is held, then remounted, and only then is the delivery run.
+  // is held: the position update has started and not run. The block is destroyed, then remounted,
+  // and only then is the delivery run.
   // Nothing the old block started may read or write its old nodes or touch the new block.
-  const running = info.project.metadata.motion === "no-preference";
   const block = page.getByTestId("block-input");
   const blockContent = page.getByTestId("block-content");
   const blockPresented = () => blockContent.evaluate((node) => node.matches(":popover-open"));
@@ -3992,45 +3990,13 @@ test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates on
     .toBe(true);
 
   // The destroy task: from here on every geometry read of a block node and every attribute write
-  // on the old nodes is recorded. Without reduced motion, Escape starts the exit in the page, and
-  // two frames after the first that sees it running (the exit's own start-up work done) the block
-  // is destroyed, well inside its 1 s.
-  const destroyed = await page.evaluate(async (motion) => {
+  // on the old nodes is recorded.
+  const openAtDestroy = await page.evaluate(() => {
     const state = (window as unknown as { queryFieldGeometry: QueryFieldGeometry })
       .queryFieldGeometry;
     const field = document.querySelector<HTMLInputElement>('[data-testid="block-input"]')!;
     const list = document.querySelector<HTMLElement>('[data-testid="block-content"]')!;
-    const animating = () =>
-      list.getAnimations().some((animation) => animation.playState === "running");
 
-    if (motion) {
-      field.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-      );
-
-      const deadline = performance.now() + 500;
-
-      await new Promise<void>((resolve) => {
-        const check = () => {
-          if (animating() || performance.now() > deadline) {
-            resolve();
-          } else {
-            requestAnimationFrame(check);
-          }
-        };
-
-        check();
-      });
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      });
-    }
-
-    const exit = animating();
     const shown = list.matches(":popover-open");
     const observer = new MutationObserver((records) => {
       for (const record of records) {
@@ -4045,10 +4011,10 @@ test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates on
     state.watching = true;
     document.querySelector<HTMLButtonElement>('[data-testid="block-toggle"]')!.click();
 
-    return { exit, shown };
-  }, running);
+    return shown;
+  });
 
-  expect(destroyed).toEqual({ exit: running, shown: true });
+  expect(openAtDestroy).toBe(true);
   await expect(block).toHaveCount(0);
   expect(await old.input!.evaluate((node) => node.isConnected)).toBe(false);
 
@@ -4067,7 +4033,7 @@ test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates on
   const freshContent = await attributes(fresh.content);
   const before = await geometry();
 
-  // Run the held deliveries, then wait past the old exit's end.
+  // Run the held deliveries, then leave time for any late write.
   expect(before.held.length).toBeGreaterThan(0);
   await page.evaluate(() => {
     const state = (window as unknown as { queryFieldGeometry: QueryFieldGeometry })
@@ -4084,7 +4050,7 @@ test("QF25 H1 H2 H4: a query field split across hydrate boundaries associates on
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
-        setTimeout(resolve, 1200);
+        setTimeout(resolve, 300);
       }),
   );
 

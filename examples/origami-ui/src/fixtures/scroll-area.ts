@@ -828,10 +828,10 @@ export class ScrollAreaFixture {
   readonly grown = signal(false);
   readonly paddedWide = signal(false);
   readonly thumbHidden = signal(false);
+  readonly rootMounted = signal(true);
   readonly barMounted = signal(true);
   readonly thumbMounted = signal(true);
   readonly viewportB = signal(false);
-  readonly rootMounted = signal(true);
   readonly columns = columns;
   readonly panelLines = range(12);
   readonly manyLines = range(40);

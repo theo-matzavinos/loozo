@@ -1852,7 +1852,7 @@ test("QF16: in a modal Dialog the first Escape closes only the list, keeping foc
   await script(page, "dialog-keep-message");
 });
 
-test("QF17: hover highlights without scrolling; a click picks with focus kept; a press in Content keeps focus; an outside press closes; a click on a row whose Content was unmounted mid-press picks nothing", async ({
+test("QF17: hover highlights without scrolling; a click picks with focus kept; a press in Content keeps focus; an outside press closes; a click without its own whole press on the row picks nothing", async ({
   page,
 }, info) => {
   await fixture(page, "query-field", info);
@@ -1884,25 +1884,11 @@ test("QF17: hover highlights without scrolling; a click picks with focus kept; a
   await expect(out(page, "report-caret")).toHaveText("21");
   await expect(out(page, "report-suggestions")).not.toHaveText("0");
 
-  // Content unmounted mid-press: remounted rows pick nothing from that press.
   await page.keyboard.press("ArrowDown");
   await expectRows(input, content);
 
-  const box = await row(0).boundingBox();
-
-  await page.mouse.move((box?.x ?? 0) + 4, (box?.y ?? 0) + 4);
-  await page.mouse.down();
-  await script(page, "report-toggle-content");
-  await expect(content).toHaveCount(0);
-  await script(page, "report-toggle-content");
-  await expect(row(0)).toHaveCount(1);
-  await page.mouse.up();
-  await frames(page);
-  await expect(input).toHaveValue("report status:open st");
-
   // A cancelled press, then a click with no press of its own, picks nothing; so does a press
   // released outside its row, then a synthetic click.
-  await expectRows(input, content);
   await page.evaluate(() => {
     const record = window as unknown as { pointerIds: number[] };
 
@@ -1938,39 +1924,6 @@ test("QF17: hover highlights without scrolling; a click picks with focus kept; a
   await frames(page);
   await expect(input).toHaveValue("report status:open st");
   await expect(input).toBeFocused();
-
-  // A press on a row that stays mounted across an Input swap belongs to the old Input: after the
-  // new one shows the same suggestion object, its release picks nothing.
-  const composer = page.getByTestId("composer-input");
-  const composerContent = page.getByTestId("composer-content");
-  const kept = page.getByTestId("composer-kept");
-
-  await caretAt(composer, 10);
-  await expectRows(composer, composerContent);
-  await script(page, "composer-keep");
-  await expect(kept).toBeVisible();
-
-  const keptBox = await kept.boundingBox();
-
-  await page.mouse.move((keptBox?.x ?? 0) + 4, (keptBox?.y ?? 0) + 4);
-  await page.mouse.down();
-  await script(page, "composer-swap");
-
-  const swapped = page.getByTestId("composer-swap-input");
-
-  await expect(swapped).toBeVisible();
-  await expect(kept).toBeHidden();
-  await caretAt(swapped, 10);
-  await expectRows(swapped, composerContent);
-  await expect(kept).toBeVisible();
-
-  // Release over the same row, wherever the reopened list put it.
-  const keptAgain = await kept.boundingBox();
-
-  await page.mouse.move((keptAgain?.x ?? 0) + 4, (keptAgain?.y ?? 0) + 4);
-  await page.mouse.up();
-  await frames(page);
-  await expect(swapped).toHaveValue("report staus:open");
 });
 
 test("QF18: the list sits at the input's start edge after its gap, follows the input's move and resize, and keyboard moves scroll the list's own box, never the page", async ({

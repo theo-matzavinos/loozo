@@ -12,8 +12,7 @@ import { reportAnalysis } from "./query-field-report.js";
 
 // QF3, QF25: an invalid report field in its own lazy chunk, which a `@defer (hydrate on
 // interaction)` block loads. `data-query-field-block-rendered` marks the chunk the tests hold and
-// is set once the browser renders the block. Its Content has a 1 s exit animation without reduced motion, so a teardown can land while it
-// runs.
+// is set once the browser renders the block.
 
 @Component({
   selector: "acceptance-query-field-block",
@@ -40,7 +39,7 @@ import { reportAnalysis } from "./query-field-report.js";
       [analysis]="analysis()"
     >
       <input ogQueryFieldInput data-testid="block-input" aria-label="Μπλοκ" />
-      <div ogQueryFieldContent class="list exit" data-testid="block-content">
+      <div ogQueryFieldContent class="list" data-testid="block-content">
         @if (block.state.caretToken()?.error; as error) {
           <p ogQueryFieldMessage>{{ error }}</p>
         }
@@ -63,18 +62,6 @@ import { reportAnalysis } from "./query-field-report.js";
         }
       </div>
     </div>
-  `,
-  styles: `
-    @media (prefers-reduced-motion: no-preference) {
-      .exit[data-leaving] {
-        animation: block-exit 1000ms linear;
-      }
-    }
-    @keyframes block-exit {
-      to {
-        opacity: 0.2;
-      }
-    }
   `,
 })
 export class QueryFieldBlock {

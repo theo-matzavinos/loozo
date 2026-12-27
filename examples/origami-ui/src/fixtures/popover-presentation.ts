@@ -34,11 +34,9 @@ export class PresentationSettings {
   readonly side = signal<OrigamiPopoverSide>("block-end");
   readonly align = signal<OrigamiPopoverAlign>("start");
   readonly gap = signal(8);
-  readonly anchorMounted = signal(true);
   readonly opacity = signal("0.8");
   readonly pointerEvents = signal<string | null>(null);
   readonly cancelOpening = signal(false);
-  readonly scriptEntrance = signal(false);
   readonly showCapture = signal("");
   readonly focusCapture = signal("");
   readonly shows = signal(0);
@@ -88,16 +86,6 @@ export class PresentationRoot {
 
     this.settings.shows.update((value) => value + 1);
     this.settings.showCapture.set(captureCallbackStyles(content, event, this.settings));
-
-    if (this.settings.scriptEntrance()) {
-      this.settings.scriptEntrance.set(false);
-      // Consumer script motion is not tied to the entering marker or the host's display,
-      // so it outlives both when the activation is suppressed.
-      content.animate([{ outlineColor: "#3a3a3a" }, { outlineColor: "#aaaaaa" }], {
-        id: "script-entrance",
-        duration: 800,
-      });
-    }
 
     if (this.settings.cancelOpening()) {
       event.preventDefault();
@@ -168,24 +156,10 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
         </button>
         <button
           type="button"
-          data-testid="presentation-restore-anchor"
-          (click)="root.settings.anchorMounted.set(true)"
-        >
-          Restore Anchor
-        </button>
-        <button
-          type="button"
           data-testid="presentation-cancel-show"
           (click)="root.settings.cancelOpening.set(true)"
         >
           Cancel next show
-        </button>
-        <button
-          type="button"
-          data-testid="presentation-arm-script-entrance"
-          (click)="root.settings.scriptEntrance.set(true)"
-        >
-          Script entrance on next show
         </button>
         <button
           type="button"
@@ -231,11 +205,9 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
       </div>
       <div class="outer" data-testid="presentation-outer">
         <div class="inner" data-testid="presentation-inner">
-          @if (root.settings.anchorMounted()) {
-            <button ogPopoverTrigger ogPopoverAnchor data-testid="presentation-trigger">
-              Presentation Trigger and Anchor
-            </button>
-          }
+          <button ogPopoverTrigger ogPopoverAnchor data-testid="presentation-trigger">
+            Presentation Trigger and Anchor
+          </button>
           <section
             presentationContent
             #content="presentationContent"
@@ -273,13 +245,6 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
                 "
               >
                 Logical placement
-              </button>
-              <button
-                type="button"
-                data-testid="presentation-remove-anchor"
-                (click)="root.settings.anchorMounted.set(false)"
-              >
-                Unmount required Anchor
               </button>
             }
           </section>

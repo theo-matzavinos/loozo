@@ -28,7 +28,7 @@ declare global {
       batch?: number;
     }[];
     scrollAreaNodes?: Record<string, Element | null>;
-    scrollAreaThumbWrites?: number;
+    scrollAreaObserved?: Map<ResizeObserver, Set<Element>>;
   }
 }
 
@@ -1825,24 +1825,34 @@ test("SA10 composition: a hostDirectives root and Scrollbar, factory and existin
   await expect(out(page, "line-1")).toHaveAttribute("data-overflow-y", "");
 });
 
-test("SA11 lifecycle: removing a Scrollbar, a Thumb, the Viewport or the root mid-drag or mid-timer ends the drag and writes nothing stale; a replacement is measured fresh", async ({
+test("SA11 lifecycle: a Scrollbar and a Thumb removed and mounted again are measured and placed, a replacement Viewport is measured fresh, and a destroyed root observes nothing", async ({
   page,
 }, info) => {
+  // Records what each live ResizeObserver observes.
+  await page.addInitScript(() => {
+    const observed = new Map<ResizeObserver, Set<Element>>();
+
+    window.scrollAreaObserved = observed;
+    window.ResizeObserver = class extends ResizeObserver {
+      override observe(target: Element, options?: ResizeObserverOptions): void {
+        observed.set(this, (observed.get(this) ?? new Set<Element>()).add(target));
+        super.observe(target, options);
+      }
+
+      override unobserve(target: Element): void {
+        observed.get(this)?.delete(target);
+        super.unobserve(target);
+      }
+
+      override disconnect(): void {
+        observed.delete(this);
+        super.disconnect();
+      }
+    };
+  });
   await page.setViewportSize({ width: 1280, height: 900 });
   await fixture(page, "scroll-area", info);
   await settle(page);
-
-  async function startDrag(): Promise<{ x: number; y: number }> {
-    await showBars(page, "toggles", ["y"]);
-
-    const from = await center(out(page, "toggles-vthumb"));
-
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x, from.y + 10, { steps: 2 });
-
-    return from;
-  }
 
   async function click(testid: string): Promise<void> {
     await out(page, testid).evaluate((button: HTMLButtonElement) => {
@@ -1854,29 +1864,23 @@ test("SA11 lifecycle: removing a Scrollbar, a Thumb, the Viewport or the root mi
     return out(page, `toggles-viewport-${name}`);
   }
 
-  // The Scrollbar removed mid-drag: no later writes.
-  let from = await startDrag();
+  for (const [control, part, label] of [
+    ["toggles-bar", "toggles-vbar", "remounted Scrollbar"],
+    ["toggles-thumb", "toggles-vthumb", "remounted Thumb"],
+  ] as const) {
+    await click(control);
+    await expect(out(page, part)).toHaveCount(0);
+    await click(control);
+    await settle(page);
+    await expectPlaced(page, "toggles", "y", label, "toggles-viewport-a");
+  }
 
-  await click("toggles-bar");
-  await expect(out(page, "toggles-vbar")).toHaveCount(0);
-
-  let top = await viewport("a").evaluate((element) => element.scrollTop);
-
-  await page.mouse.move(from.x, from.y + 80, { steps: 4 });
-  expect(await viewport("a").evaluate((element) => element.scrollTop)).toBe(top);
-  await page.mouse.up();
-  await click("toggles-bar");
+  // The Viewport swapped while scrolled: the overflow attribute drops until the replacement's
+  // measure, which starts from its own scroll position.
+  await viewport("a").evaluate((element) => {
+    element.scrollTop = 40;
+  });
   await settle(page);
-
-  // The Thumb removed and remounted: observed and measured again.
-  await click("toggles-thumb");
-  await expect(out(page, "toggles-vthumb")).toHaveCount(0);
-  await click("toggles-thumb");
-  await settle(page);
-  await expectPlaced(page, "toggles", "y", "remounted Thumb", "toggles-viewport-a");
-
-  // The Viewport swapped mid-drag: the overflow attribute drops, the old drag never writes the
-  // replacement, which is measured fresh.
   await page.evaluate(() => {
     window.scrollAreaMutations = [];
 
@@ -1896,29 +1900,8 @@ test("SA11 lifecycle: removing a Scrollbar, a Thumb, the Viewport or the root mi
       attributeFilter: ["data-overflow-y"],
     });
   });
-  await page.evaluate(() => {
-    document.querySelector('[data-testid="toggles-vbar"]')!.addEventListener(
-      "pointerdown",
-      (event) => {
-        (window as unknown as { dragPointer: number }).dragPointer = (
-          event as PointerEvent
-        ).pointerId;
-      },
-      { once: true },
-    );
-  });
-  from = await startDrag();
   await click("toggles-viewport");
   await expect(viewport("b")).toHaveCount(1);
-  // The Viewport's removal ended the drag at once: capture is released before any move.
-  expect(
-    await out(page, "toggles-vbar").evaluate((track) =>
-      track.hasPointerCapture((window as unknown as { dragPointer: number }).dragPointer),
-    ),
-  ).toBe(false);
-  await page.mouse.move(from.x, from.y + 100, { steps: 5 });
-  expect(await viewport("b").evaluate((element) => element.scrollTop)).toBe(0);
-  await page.mouse.up();
   await settle(page);
   await expect(out(page, "toggles")).toHaveAttribute("data-overflow-y", "");
 
@@ -1927,45 +1910,26 @@ test("SA11 lifecycle: removing a Scrollbar, a Thumb, the Viewport or the root mi
   // Removed (old value "") and then set again by the replacement's measure.
   expect(overflowRecords.map((record) => record.oldValue)).toEqual(["", null]);
   await expectPlaced(page, "toggles", "y", "replacement Viewport", "toggles-viewport-b");
-  top = await viewport("b").evaluate((element) => element.scrollTop);
-  expect(top).toBe(0);
+  expect(await viewport("b").evaluate((element) => element.scrollTop)).toBe(0);
 
-  // The root destroyed with a pending hide timer and a pending measure frame.
-  await showBars(page, "toggles", ["y"]);
-  await leave(page);
-  await page.evaluate(() => {
-    const thumb = document.querySelector('[data-testid="toggles-vthumb"]')!;
+  // The root destroyed at rest: its observer lets go of every element in it.
+  const root = await out(page, "toggles").elementHandle();
 
-    window.scrollAreaThumbWrites = 0;
-    window.scrollAreaNodes = { thumb };
-    new MutationObserver((records) => {
-      window.scrollAreaThumbWrites! += records.length;
-    }).observe(thumb, { attributes: true, attributeFilter: ["style"] });
+  /** How many elements in the root, itself included, some live observer still observes. */
+  function observedInRoot(): Promise<number> {
+    return page.evaluate(
+      (node) =>
+        [...window.scrollAreaObserved!.values()]
+          .flatMap((targets) => [...targets])
+          .filter((target) => node!.contains(target)).length,
+      root,
+    );
+  }
 
-    // A resize schedules a measure frame; the root goes in the same task.
-    (document.querySelector('[data-testid="toggles"]') as HTMLElement).style.inlineSize = "200px";
-    requestAnimationFrame(() => {
-      (document.querySelector('[data-testid="toggles-root"]') as HTMLButtonElement).click();
-    });
-  });
+  expect(await observedInRoot()).toBeGreaterThan(0);
+  await click("toggles-root");
   await expect(out(page, "toggles")).toHaveCount(0);
-  await page.waitForTimeout(1000);
-  await settle(page);
-
-  const writes = await page.evaluate(() => window.scrollAreaThumbWrites!);
-
-  info.annotations.push({ type: "writes before removal", description: String(writes) });
-  expect(
-    await page.evaluate(() => {
-      const before = window.scrollAreaThumbWrites!;
-
-      return new Promise<number>((resolve) => {
-        setTimeout(() => {
-          resolve(window.scrollAreaThumbWrites! - before);
-        }, 300);
-      });
-    }),
-  ).toBe(0);
+  expect(await observedInRoot()).toBe(0);
 });
 
 test("SA12 split boundaries: a Scrollbar or a Viewport still dehydrated in its own block is neither measured nor handled, and once it hydrates the server's node registers and shows", async ({

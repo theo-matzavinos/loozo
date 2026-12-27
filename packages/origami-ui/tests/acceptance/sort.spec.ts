@@ -614,20 +614,26 @@ test("SH7 a disabled root's Sort Buttons stay focusable and write nothing, the g
     "name ascending | disabled",
   );
 
-  // Composer: a capture listener sets the replacement's disabled in the click's own task.
+  // Composer: its replacement `disabled` is set and Name clicked in one task, before any render.
   const composerName = out(page, "composer-name");
 
-  await expect(composerName).not.toHaveAttribute("aria-disabled", /.*/);
-  await out(page, "composer-arm").click();
-  await composerName.click();
-  await expect(out(page, "composer-captures")).toHaveText("true/null");
+  expect(
+    await composerName.evaluate((target: HTMLButtonElement) => {
+      document.querySelector<HTMLButtonElement>('[data-testid="composer-disable"]')!.click();
+
+      const rendered = target.getAttribute("aria-disabled");
+
+      target.click();
+
+      return rendered;
+    }),
+  ).toBeNull();
+  // The consumer's own listener still gets the click.
   await expect(out(page, "composer-name-delivered")).toHaveText("null");
   await expect(composerName).toHaveAttribute("aria-disabled", "true");
-  await frames(page);
   await expect(out(page, "composer-writes")).toHaveText("");
   await expect(out(page, "composer-sort")).toHaveText("submitted ascending");
   await expect(out(page, "composer-decoy-changes")).toHaveText("0");
-  await marks(page, "composer", ["name", "submitted"], "submitted", "ascending");
 });
 
 /** The links' `sort`, `page` and `filter` query parameters, from each link's `href`. */

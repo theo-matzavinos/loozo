@@ -1,15 +1,5 @@
 import { isPlatformBrowser } from "@angular/common";
-import {
-  Component,
-  DestroyRef,
-  Directive,
-  ElementRef,
-  PLATFORM_ID,
-  computed,
-  inject,
-  input,
-  signal,
-} from "@angular/core";
+import { Component, Directive, PLATFORM_ID, computed, inject, input, signal } from "@angular/core";
 import type { WritableSignal } from "@angular/core";
 import {
   OrigamiSort,
@@ -159,41 +149,10 @@ export class SortAppColumn {
   `,
 })
 export class SortAppTable {
-  readonly #element = inject<ElementRef<HTMLTableElement>>(ElementRef).nativeElement;
-  readonly #destroyRef = inject(DestroyRef);
-
   /** Every write to the replacement sort. */
   readonly writes = signal<string[]>([]);
-  /** What each armed capture listener saw: `<effective disabled>/<aria-disabled at capture>`. */
-  readonly captures = signal<string[]>([]);
   readonly sort = recorded({ column: "submitted", direction: "ascending" }, this.writes);
   readonly disabled = signal(false);
-
-  /**
-   * Arms a capture listener that sets this table's replacement `disabled` on the next button click,
-   * in the same task and before the Sort Button's own listener reads it.
-   */
-  armCapture(): void {
-    const disable = (event: MouseEvent) => {
-      const target = event.target;
-
-      if (!(target instanceof HTMLButtonElement)) {
-        return;
-      }
-
-      this.disabled.set(true);
-      this.captures.update((values) => [
-        ...values,
-        `${this.disabled()}/${String(target.getAttribute("aria-disabled"))}`,
-      ]);
-      this.#element.removeEventListener("click", disable, { capture: true });
-    };
-
-    this.#element.addEventListener("click", disable, { capture: true });
-    this.#destroyRef.onDestroy(() =>
-      this.#element.removeEventListener("click", disable, { capture: true }),
-    );
-  }
 }
 
 /** An application column record, the object a header composer binds as its own `column`. */
@@ -482,10 +441,9 @@ const rows = [
       ></table>
       <output data-testid="composer-sort">{{ format(composer.sort()) }}</output>
       <output data-testid="composer-writes">{{ composer.writes().join(",") }}</output>
-      <output data-testid="composer-captures">{{ composer.captures().join(",") }}</output>
       <output data-testid="composer-decoy-changes">{{ decoyChanges() }}</output>
-      <button type="button" data-testid="composer-arm" (click)="composer.armCapture()">
-        Disable on the next click's capture
+      <button type="button" data-testid="composer-disable" (click)="composer.disabled.set(true)">
+        Disable
       </button>
     </section>
 
