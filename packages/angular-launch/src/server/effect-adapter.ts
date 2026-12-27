@@ -137,25 +137,32 @@ export function executionFor(
             // middleware between this point and the handler forwards the runner.
             const context = yield* Effect.context<unknown>();
             const downstream = execution(Effect.runPromiseExitWith(context));
+            const pending = next(downstream);
             return yield* Effect.tryPromise({
-              try: async () => {
-                try {
-                  return await next(downstream);
-                } catch (error) {
-                  // The same abort can interrupt this wrapper before its handler
-                  // finishes unwinding. Only a pure interruption is accounted for.
-                  if (
-                    signal?.aborted &&
-                    error instanceof ExecutionFailure &&
-                    Cause.hasInterruptsOnly(error.failure)
-                  ) {
-                    carried(error);
-                  }
-                  throw error;
-                }
-              },
+              try: () => pending,
               catch: (error) => error,
-            }).pipe(Effect.catch(reject));
+            }).pipe(
+              Effect.catch(reject),
+              Effect.onInterrupt(() => {
+                // Both fibers receive the disconnect. Keep this scope alive until
+                // downstream finalizers finish using its resources. A middleware's
+                // own timeout still controls how long it waits on a live request.
+                if (!signal?.aborted) {
+                  return Effect.void;
+                }
+                return Effect.promise(() =>
+                  pending.catch((error: unknown) => {
+                    // Leave cleanup defects visible to the dispatcher.
+                    if (
+                      error instanceof ExecutionFailure &&
+                      Cause.hasInterruptsOnly(error.failure)
+                    ) {
+                      carried(error);
+                    }
+                  }),
+                );
+              }),
+            );
           });
         const program = Effect.suspend(() => {
           try {

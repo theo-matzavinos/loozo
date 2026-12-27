@@ -618,7 +618,7 @@ test("callProcedure selects services before a caller can reuse its options", asy
 });
 
 test(
-  "query disconnect during next reports only a real downstream cleanup failure",
+  "query disconnect keeps middleware open through cleanup and reports only real failures",
   { timeout: 5000 },
   async (t) => {
     const runtime = ManagedRuntime.make(Layer.empty);
@@ -627,6 +627,7 @@ test(
     for (const fail of [false, true]) {
       const started = Promise.withResolvers();
       const release = Promise.withResolvers();
+      const order = [];
       const cleanup = new Error("cleanup failed");
       const app = application(
         runtime,
@@ -639,23 +640,33 @@ test(
               }).pipe(
                 Effect.onInterrupt(() =>
                   Effect.andThen(
-                    Effect.promise(() => release.promise),
+                    Effect.promise(async () => {
+                      await release.promise;
+                      order.push("handler");
+                    }),
                     fail ? Effect.die(cleanup) : Effect.void,
                   ),
                 ),
               ),
           }),
         }),
-        effectMiddleware(({ next }) => next().pipe(Effect.withSpan("read"))),
+        effectMiddleware(({ next }) =>
+          next().pipe(
+            Effect.withSpan("read"),
+            Effect.ensuring(Effect.sync(() => order.push("middleware"))),
+          ),
+        ),
       );
       const controller = new AbortController();
       const settled = Promise.withResolvers();
       const pending = postRead(app, controller.signal, settled.resolve);
       await started.promise;
       controller.abort();
-      await pending;
+      await new Promise((resolve) => setImmediate(resolve));
       release.resolve();
+      await pending;
       await settled.promise;
+      assert.deepEqual(order, ["handler", "middleware"]);
       const swallowed = log.mock.calls.filter(({ arguments: [message] }) =>
         message.includes("didn't rethrow"),
       );
