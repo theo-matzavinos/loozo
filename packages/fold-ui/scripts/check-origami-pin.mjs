@@ -41,7 +41,8 @@ if (!response.ok) {
   throw new Error(`fold-ui: the npm registry answered HTTP ${response.status}. Retry the run.`);
 }
 
-const { exports = {} } = await response.json();
+const manifest = await response.json();
+const exports = manifest.exports ?? {};
 const missing = [];
 
 for (const [subpath, file] of needed) {
