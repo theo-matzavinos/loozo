@@ -3132,7 +3132,7 @@ export const defineRoute: RouteFactory<FixtureSpec> = (() => ({ forged: true }))
     write,
     // Writes the routes (directory → route.ts text, each with a page), then discovers and
     // validates them without publishing.
-    async analyze(routes, paths, compilerOptions = {}) {
+    async analyze(routes, paths, compilerOptions = {}, launch = false) {
       await rm(resolve(root, "src/routes"), { recursive: true, force: true });
 
       for (const [directory, text] of Object.entries(routes)) {
@@ -3170,6 +3170,7 @@ export const defineRoute: RouteFactory<FixtureSpec> = (() => ({ forged: true }))
         undefined,
         new Map(),
         false,
+        launch,
       );
       const desired = emit(sources, selections(sources));
 
@@ -3537,6 +3538,49 @@ const y = () => ({ account: { me: () => "u" } });`;
     // Only router steps feed the flattened config.
     assert.equal(declaration.config.has("context"), false, testCase.name);
   }
+});
+
+test("only Launch discovery accepts its Effect root with ordinary Launch descendants", async () => {
+  const project = await extensionProject();
+  const name = "@loozo/angular-launch";
+  const [index, effect] = await Promise.all([extensionSource(), extensionSource("annotated.ts")]);
+  await emitPackage(project.root, name, { "index.ts": index, "effect.ts": effect });
+  const manifest = resolve(project.root, "node_modules", name, "package.json");
+  const contents = await readFile(manifest, "utf8");
+  const pkg = JSON.parse(contents);
+  pkg.exports["./effect"] = { types: "./dist/effect.d.ts", default: "./dist/effect.js" };
+  pkg.exports["./other"] = pkg.exports["./effect"];
+  await writeFile(manifest, JSON.stringify(pkg));
+
+  const parent =
+    'import { defineRoute } from "@loozo/angular-launch/effect"; export default defineRoute("app", {});';
+  const child =
+    'import { defineRoute } from "@loozo/angular-launch"; import parent from "../route.js"; export default defineRoute("todos", { parent });';
+  const routes = { app: parent, "app/todos": child };
+  const launch = (tree) =>
+    project.analyze(tree, undefined, { module: "ESNext", moduleResolution: "Bundler" }, true);
+  await launch(routes);
+  await assert.rejects(
+    launch({
+      app: 'import { defineRoute } from "@loozo/angular-router"; export default defineRoute("app", {});',
+      "app/account":
+        'import { defineRoute } from "@loozo/angular-launch/effect"; import parent from "../route.js"; export default defineRoute("account", { parent });',
+      "app/account/todos": child,
+    }),
+    /ancestry mixes/,
+  );
+  await assert.rejects(project.analyze({ app: parent }), /concrete package public entry/);
+  await assert.rejects(
+    launch({ app: parent.replace("/effect", "/other") }),
+    /concrete package public entry/,
+  );
+  await assert.rejects(
+    launch({
+      app: parent,
+      "app/todos": child.replace("@loozo/angular-launch", "@fixture/route-extension"),
+    }),
+    /ancestry mixes/,
+  );
 });
 
 test("extension routes: ancestry, copies, emitted projection and a linked router alias", async () => {

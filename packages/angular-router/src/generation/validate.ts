@@ -760,7 +760,8 @@ async function authenticateExtension(
   const options = sources.parsed.options;
   const canonicalOptions = { ...options, paths: undefined, baseUrl: undefined };
 
-  if (!isPackageRoot(specifier)) {
+  const effectFactory = sources.launch && specifier === "@loozo/angular-launch/effect";
+  if (!effectFactory && !isPackageRoot(specifier)) {
     fail(imported, "Factory import must name a concrete package public entry");
   }
 
