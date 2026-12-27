@@ -102,7 +102,6 @@ export class DatePickerContext {
   readonly #focusRequested = signal(false);
   /** An open's reset waits for a Calendar that registers after it, such as one gated by Content. */
   #resetPending = false;
-  #destroyed = false;
 
   readonly mode = computed(() => this.#root().mode);
   readonly value = computed(() => this.#root().value);
@@ -123,7 +122,6 @@ export class DatePickerContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#touches.complete();
     });
 
@@ -227,10 +225,6 @@ export class DatePickerContext {
    * field's focus move, made right after the close, takes it elsewhere.
    */
   chosen(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const field = this.#root().field;
     let focusMove: (() => void) | null = null;
 

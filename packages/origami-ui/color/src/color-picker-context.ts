@@ -28,19 +28,19 @@ export class ColorPickerContext {
   readonly #options = injectDeferred(OrigamiColorPickerOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  readonly #destroyRef = inject(DestroyRef);
   readonly #membership = new ɵOrigamiFieldMembership(() => this.#element.id, {
     labelable: false,
   });
   readonly #parts = signal<readonly ColorPickerPart[]>([]);
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   /** The guard and commit route every part inside this picker shares. */
   readonly owner = new ColorOwner({
     value: () => this.#options().value,
     disabled: () => this.#options().disabled(),
     readonly: () => this.#binding?.state().readonly() ?? false,
-    destroyRef: inject(DestroyRef),
+    destroyRef: this.#destroyRef,
   });
   /** Whether the Field shows errors while the picker is its control; false otherwise. */
   readonly invalid = computed(() => {
@@ -73,12 +73,6 @@ export class ColorPickerContext {
   /** Emits synchronously when focus leaves the picker's element. */
   readonly touches = this.#touches.asObservable();
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Joins the nearest Field as a group control; call from the root's `ngOnInit`. */
   registerWithField(destroyRef: DestroyRef): void {
     this.#membership.register(destroyRef);
@@ -109,7 +103,7 @@ export class ColorPickerContext {
    * @param options - Passed to the part's `focus()`.
    */
   focus(options?: FocusOptions): void {
-    if (this.#destroyed) {
+    if (this.#destroyRef.destroyed) {
       return;
     }
 

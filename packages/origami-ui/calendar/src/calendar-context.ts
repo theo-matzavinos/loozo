@@ -152,6 +152,7 @@ export class CalendarContext {
   readonly #seed = inject(CalendarSeed);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #document = inject(DOCUMENT);
+  readonly #destroyRef = inject(DestroyRef);
   readonly #touches = new Subject<void>();
   readonly #cells = signal<readonly CalendarCellRegistration[]>([]);
   readonly #heading = signal<Signal<string> | null>(null);
@@ -190,7 +191,6 @@ export class CalendarContext {
     source: () => this.view(),
     computation: () => null,
   });
-  #destroyed = false;
 
   readonly disabled = computed(() => this.#root().disabled());
   readonly readonly = computed(() => this.#root().readonly());
@@ -447,8 +447,7 @@ export class CalendarContext {
     };
 
     this.#document.addEventListener("focusin", focusMoved, true);
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
+    this.#destroyRef.onDestroy(() => {
       this.#document.removeEventListener("focusin", focusMoved, true);
       this.#touches.complete();
     });
@@ -665,9 +664,13 @@ export class CalendarContext {
    * while the root is disabled.
    */
   focus(options?: FocusOptions): void {
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
+
     const date = this.tabStop();
 
-    if (this.#destroyed || date === null) {
+    if (date === null) {
       return;
     }
 
@@ -680,10 +683,6 @@ export class CalendarContext {
    * forgotten, so the tab stop is the selection's day again, else today's.
    */
   reset(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const root = this.#root();
 
     root.month.set(null);
@@ -709,7 +708,6 @@ export class CalendarContext {
    */
   keydown(cellDate: string, element: HTMLElement, event: KeyboardEvent): void {
     if (
-      this.#destroyed ||
       this.disabled() ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -768,7 +766,6 @@ export class CalendarContext {
    */
   escape(event: KeyboardEvent): void {
     if (
-      this.#destroyed ||
       event.key !== "Escape" ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -821,7 +818,7 @@ export class CalendarContext {
    * keeps focus.
    */
   choose(date: string): void {
-    if (this.#destroyed || this.disabled() || this.isCellDisabled(date)) {
+    if (this.disabled() || this.isCellDisabled(date)) {
       return;
     }
 
@@ -868,7 +865,7 @@ export class CalendarContext {
    * focus stays where it is, so a pending focus request is dropped.
    */
   step(direction: -1 | 1): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
