@@ -25,7 +25,7 @@ import {
 import type { SliderGrid, SliderRun } from "./slider-math";
 import { SliderModel } from "./slider-model";
 import type { OrigamiSliderOrientation } from "./slider-options";
-import type { SliderHandoff, SliderPending, SliderPress, SliderSlots } from "./slider-slots";
+import type { SliderPending, SliderPress, SliderSlots } from "./slider-slots";
 
 /**
  * @internal Package-private: provided on an `ogSlider`'s element by an Origami widget that
@@ -50,8 +50,6 @@ export interface SliderPart {
 
 /** A live pointer drag, captured on the Track that took the press. Replaced, never mutated. */
 interface SliderGesture {
-  /** Distinguishes this gesture from one started later, also during a focus. */
-  readonly id: number;
   readonly track: SliderPart;
   readonly pointerId: number;
   /** The Thumb it moves; null for a single value pressed without a Thumb. */
@@ -209,15 +207,9 @@ export class SliderContext {
   readonly #track = signal<SliderPart | null>(null);
   readonly #registrations = signal<readonly SliderPart[]>([]);
   readonly #gesture = signal<SliderGesture | null>(null);
-  /** The last gesture's ID; a press that sees it change during its focus stops. */
-  #lastGesture = 0;
   #destroyed = false;
-  /** Whether the live drag made a user write; marked before the write's handlers run. */
+  /** Whether the live drag made a user write. */
   #gestureWrote = false;
-  /** How many user writes are running their `valueChange` handlers, nested ones included. */
-  #writeDepth = 0;
-  /** A drag that wrote ended inside a write's handlers; the outermost write commits it. */
-  #endedInWrite = false;
 
   readonly kind = this.#model.kind;
   readonly values = this.#model.values;
@@ -287,7 +279,6 @@ export class SliderContext {
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       this.#end(false);
-      // Stops a delivery already under way, such as one whose handler destroyed the root.
       this.#model.complete();
     });
     // Becoming disabled, readonly or invalid, changing orientation, or the moved Thumb losing its
@@ -466,7 +457,7 @@ export class SliderContext {
     const target = this.#keyValue(action, grid, index);
 
     if (target !== null && this.#write(index, target, false)) {
-      this.#commit();
+      this.#model.commit();
     }
   }
 
@@ -550,18 +541,11 @@ export class SliderContext {
       return;
     }
 
-    const lastGesture = this.#lastGesture;
-
     choice.thumb?.element.focus({ preventScroll: true });
 
-    // Focus listeners run synchronously: Options signals and form state they write are read here,
-    // while bindings and views they change apply only at the next change detection.
-    if (
-      this.#destroyed ||
-      this.#track() !== track ||
-      !this.#writable() ||
-      this.#lastGesture !== lastGesture
-    ) {
+    // Read after the focus: the control that lost it may have committed form state that this
+    // slider's `disabled` or `readonly` follows.
+    if (!this.#writable()) {
       return;
     }
 
@@ -593,7 +577,7 @@ export class SliderContext {
     if (!live) {
       // The replayed press is the whole gesture: its write is a finished edit.
       if (value !== null && this.#write(index, value, false)) {
-        this.#commit();
+        this.#model.commit();
       }
 
       return;
@@ -607,9 +591,7 @@ export class SliderContext {
 
     track.element.setPointerCapture(event.pointerId);
     this.#gestureWrote = false;
-    this.#lastGesture += 1;
     this.#gesture.set({
-      id: this.#lastGesture,
       track,
       pointerId: event.pointerId,
       thumb: choice.thumb,
@@ -681,8 +663,7 @@ export class SliderContext {
    * A move while pending: once the focused Thumb's value leaves the stack the press is an ordinary
    * drag of it; otherwise a move whose raw value and snapped value both lie on one side of the
    * stack hands the gesture to the stack's end Thumb on that side, focusing it first, if it can
-   * write there. After that focus the move goes on only while the gesture and its pending press
-   * are the ones it read, and re-applies these rules.
+   * write there.
    */
   #movePending(gesture: SliderGesture, pending: SliderPending, at: number): void {
     if (this.now(this.#index(pending.thumb)) !== pending.position) {
@@ -691,50 +672,29 @@ export class SliderContext {
       return;
     }
 
-    let handoff = this.#handoff(gesture, pending, at);
+    const thumb = this.#handoff(gesture, pending, at);
 
-    if (handoff === null) {
+    if (thumb === null) {
       return;
     }
 
-    let owner = gesture;
-    const element = handoff.thumb.element;
+    const element = thumb.element;
 
     if (element.ownerDocument.activeElement !== element) {
       element.focus({ preventScroll: true });
 
-      const current = this.#gesture();
-
-      if (current === null || current.id !== gesture.id || current.pending !== pending) {
+      // The focus's styles may resize the Track, and the control that lost it may have committed
+      // form state that the Options follow.
+      if (!this.#continues(gesture) || this.#handoff(gesture, pending, at) !== thumb) {
         return;
       }
-
-      if (!this.#continues(current)) {
-        return;
-      }
-
-      if (this.now(this.#index(pending.thumb)) !== pending.position) {
-        this.#dragAsIs(current, at);
-
-        return;
-      }
-
-      const again = this.#handoff(current, pending, at);
-
-      if (again === null || again.thumb !== handoff.thumb) {
-        return;
-      }
-
-      handoff = again;
-      owner = current;
     }
 
-    this.#gesture.set({ ...owner, thumb: handoff.thumb, pending: null });
-    this.#write(handoff.index, handoff.value, true);
+    this.#dragAsIs({ ...gesture, thumb }, at);
   }
 
-  /** The write a pending press resolves to at `at`, by the root's slots, or null. */
-  #handoff(gesture: SliderGesture, pending: SliderPending, at: number): SliderHandoff | null {
+  /** The Thumb a pending press hands off to at `at`, by the root's slots, or null. */
+  #handoff(gesture: SliderGesture, pending: SliderPending, at: number): SliderPart | null {
     const position = this.#pointerPosition(at, gesture.track, gesture);
 
     if (position === null) {
@@ -744,7 +704,7 @@ export class SliderContext {
     return this.#slots.handoff(pending, position);
   }
 
-  /** Ends a pending press as an ordinary drag of the Thumb it focused. */
+  /** Ends a pending press as an ordinary drag of the gesture's Thumb. */
   #dragAsIs(gesture: SliderGesture, at: number): void {
     const drag = { ...gesture, pending: null };
 
@@ -803,10 +763,7 @@ export class SliderContext {
     this.#end(true);
   }
 
-  /**
-   * Ends the live drag; with `commit`, a drag that wrote commits, after the handlers of a write in
-   * progress if it ends inside them. Destruction ends it without a commit.
-   */
+  /** Ends the live drag; with `commit`, a drag that wrote commits. Destruction ends it without one. */
   #end(commit: boolean): void {
     const gesture = this.#gesture();
 
@@ -823,20 +780,7 @@ export class SliderContext {
       gesture.track.element.releasePointerCapture(gesture.pointerId);
     }
 
-    if (!commit || !wrote) {
-      return;
-    }
-
-    if (this.#writeDepth > 0) {
-      this.#endedInWrite = true;
-    } else {
-      this.#commit();
-    }
-  }
-
-  /** Emits the effective value as it is, read once for every subscriber, unless the root is destroyed. */
-  #commit(): void {
-    if (!this.#destroyed) {
+    if (commit && wrote) {
       this.#model.commit();
     }
   }
@@ -927,9 +871,7 @@ export class SliderContext {
   /**
    * A user write to one slot: dropped after destruction, while disabled, while the root's
    * `[formField]` is readonly and under an invalid configuration, and when it equals the slot's
-   * value. Returns whether it was admitted. A pointer write marks the drag as written before the
-   * write's synchronous `valueChange` handlers run, so a drag they end still commits, once they
-   * return. A write whose handlers throw out of the set drops that deferred commit.
+   * value. Returns whether it was admitted. A pointer write marks the drag as written.
    */
   #write(index: number, value: number, pointer: boolean): boolean {
     if (this.#destroyed || !this.#writable()) {
@@ -944,26 +886,7 @@ export class SliderContext {
       this.#gestureWrote = true;
     }
 
-    let returned = false;
-
-    this.#writeDepth++;
-
-    try {
-      this.#model.write(index, value);
-      returned = true;
-    } finally {
-      this.#writeDepth--;
-
-      const outermost = this.#writeDepth === 0;
-
-      if (outermost && this.#endedInWrite) {
-        this.#endedInWrite = false;
-
-        if (returned) {
-          this.#commit();
-        }
-      }
-    }
+    this.#model.write(index, value);
 
     return true;
   }

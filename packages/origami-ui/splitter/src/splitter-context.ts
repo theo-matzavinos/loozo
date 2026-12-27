@@ -78,8 +78,6 @@ export interface SplitterSides {
 /** A Handle, as its root's input handling reads it. */
 export interface SplitterHandleRecord {
   readonly element: HTMLElement;
-  /** Whether the Handle's view is destroyed. */
-  readonly destroyed: boolean;
   readonly disabled: Signal<boolean>;
   /** Whether the primary panel is the one after the Handle. */
   readonly primaryAfter: Signal<boolean>;
@@ -256,10 +254,6 @@ export class SplitterContext {
   readonly #drag = signal<SplitterDrag | null>(null);
   readonly #commits = new Subject<OrigamiSplitterLayout>();
   #destroyed = false;
-  /** How many user writes are running their `layoutChange` handlers, nested ones included. */
-  #writeDepth = 0;
-  /** The drags that wrote and ended inside a write's handlers; the outermost write commits each. */
-  readonly #endedInWrite: SplitterDrag[] = [];
 
   /** Whether a pointer drag is live. */
   readonly dragging = computed(() => this.#drag() !== null);
@@ -276,7 +270,6 @@ export class SplitterContext {
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       this.#end(false);
-      // Stops a delivery already under way, such as one whose handler destroyed the root.
       this.#commits.complete();
     });
     // A drag ends at the first change detection once its Handle is disabled or unpaired, the
@@ -391,27 +384,10 @@ export class SplitterContext {
   }
 
   /**
-   * Whether a press on `handle` may start a drag: the root and the Handle are alive, the Handle's
-   * element is connected, enabled and paired, and no drag is live.
-   */
-  #pressable(handle: SplitterHandleRecord): boolean {
-    return (
-      !this.#destroyed &&
-      !handle.destroyed &&
-      handle.element.isConnected &&
-      !handle.disabled() &&
-      handle.pair() !== null &&
-      this.#drag() === null
-    );
-  }
-
-  /**
    * A press on a Handle. A live primary press of a paired, enabled Handle focuses it, captures
    * the pointer and starts a drag, measured now; it writes nothing yet. While another pointer's
    * drag still holds its capture, a press is ignored; a drag whose capture is already gone ends
-   * first. A replayed press does nothing. The old drag's commit and the focus run listeners
-   * synchronously, which may destroy, disable or unpair the Handle, destroy the root or start
-   * another drag, so the press is checked again after each.
+   * first. A replayed press does nothing.
    */
   press(event: PointerEvent, handle: SplitterHandleRecord): void {
     if (replayed(event) || event.button !== 0 || !event.isPrimary) {
@@ -430,20 +406,18 @@ export class SplitterContext {
       this.#end(true);
     }
 
-    if (!this.#pressable(handle)) {
+    const pair = handle.pair();
+
+    if (this.#destroyed || handle.disabled() || pair === null) {
       return;
     }
 
     event.preventDefault();
     handle.element.focus({ preventScroll: true });
 
-    if (!this.#pressable(handle)) {
-      return;
-    }
-
-    const pair = handle.pair();
-
-    if (pair === null) {
+    // Read again after the focus: the control that lost it may have committed form state that
+    // the Handle's `disabled` follows.
+    if (handle.disabled()) {
       return;
     }
 
@@ -575,10 +549,7 @@ export class SplitterContext {
     );
   }
 
-  /**
-   * Ends the live drag; with `commit`, a drag that wrote commits, after the handlers of a write in
-   * progress if it ends inside them. Destruction ends it without a commit.
-   */
+  /** Ends the live drag; with `commit`, a drag that wrote commits. Destruction ends it without one. */
   #end(commit: boolean): void {
     const drag = this.#drag();
 
@@ -593,22 +564,14 @@ export class SplitterContext {
       drag.handle.element.releasePointerCapture(drag.pointerId);
     }
 
-    if (!commit || !drag.wrote) {
-      return;
-    }
-
-    if (this.#writeDepth > 0) {
-      this.#endedInWrite.push(drag);
-    } else {
+    if (commit && drag.wrote) {
       this.#commit();
     }
   }
 
-  /** Emits the effective layout as it is, unless the root is destroyed. */
+  /** Emits the effective layout as it is. */
   #commit(): void {
-    if (!this.#destroyed) {
-      this.#commits.next(this.effectiveLayout());
-    }
+    this.#commits.next(this.effectiveLayout());
   }
 
   /**
@@ -685,24 +648,16 @@ export class SplitterContext {
         drag.lastAfter = priorAfter;
       }
     };
-    let returned = false;
-    let failed = false;
-
-    this.#writeDepth++;
-
     try {
       this.#options().layout.set(layout);
-      returned = true;
 
       if (this.layout() === prior) {
         keepPrior();
       }
     } catch (error) {
       // A set that throws before replacing the layout, such as from a replacement signal's
-      // `equal`, wrote nothing: the drag hasn't written by it either, and an end during it still
-      // owes the commit of what the drag wrote before.
+      // `equal`, wrote nothing, so the drag hasn't written by it either.
       if (this.layout() === prior) {
-        failed = true;
         keepPrior();
 
         if (drag !== null) {
@@ -711,21 +666,6 @@ export class SplitterContext {
       }
 
       throw error;
-    } finally {
-      this.#writeDepth--;
-
-      if (this.#writeDepth === 0) {
-        const ended = this.#endedInWrite.splice(0);
-
-        // Each ended drag owes what it still has written once the set settles: a nested write of
-        // its own that threw with the layout as it was took its mark back, and a set that threw
-        // with the layout as it was, a key write's included, leaves what it wrote before.
-        for (const endedDrag of ended) {
-          if ((returned || failed) && endedDrag.wrote) {
-            this.#commit();
-          }
-        }
-      }
     }
 
     return true;

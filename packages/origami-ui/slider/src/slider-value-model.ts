@@ -13,13 +13,7 @@ import {
 import type { SliderGrid, SliderRun } from "./slider-math";
 import { SliderModel } from "./slider-model";
 import { OrigamiSliderOptions } from "./slider-options";
-import type {
-  SliderHandoff,
-  SliderPending,
-  SliderPress,
-  SliderSlots,
-  SliderSlotsHost,
-} from "./slider-slots";
+import type { SliderPending, SliderPress, SliderSlots, SliderSlotsHost } from "./slider-slots";
 
 /**
  * @internal `ogSlider`'s slot: its one Thumb, which may take every allowed value, bounded in ARIA
@@ -62,7 +56,7 @@ class SliderSingleSlot implements SliderSlots {
     return null;
   }
 
-  handoff(): SliderHandoff | null {
+  handoff(): SliderPart | null {
     return null;
   }
 

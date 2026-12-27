@@ -20,13 +20,6 @@ export interface SliderPress {
   readonly pending: SliderPending | null;
 }
 
-/** A pending press's resolution: the Thumb that moves and its admitted write. */
-export interface SliderHandoff {
-  readonly thumb: SliderPart;
-  readonly index: number;
-  readonly value: number;
-}
-
 /** What the Context lends a root's slots: its Thumbs that have a value, and each slot's rendered value. */
 export interface SliderSlotsHost {
   /** The registered Thumbs with a value, in slot order. */
@@ -65,8 +58,8 @@ export interface SliderSlots {
    */
   stuck(thumb: SliderPart, index: number): SliderPending | null;
 
-  /** The write a pending press resolves to at the pointer's position, or null to keep waiting. */
-  handoff(pending: SliderPending, position: number): SliderHandoff | null;
+  /** The Thumb a pending press moves at the pointer's position, or null to keep waiting. */
+  handoff(pending: SliderPending, position: number): SliderPart | null;
 
   /**
    * The allowed value next to a rendered value, above it for `up` and below otherwise, or null

@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, ElementRef, computed, inject } from "@angular/core";
+import { Directive, ElementRef, computed, inject } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { StepperContext } from "./stepper-context";
 
@@ -39,12 +39,11 @@ import { StepperContext } from "./stepper-context";
 export class OrigamiStepperNext {
   readonly #context = inject(StepperContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  readonly #destroyRef = inject(DestroyRef);
 
   /**
    * @internal Focuses the button first, so it is the active element even when a consumer
-   * prevents `mousedown`'s default. Its focus handlers may remove it, so it re-checks that it is
-   * still mounted; the Context's move re-checks the root and the target.
+   * prevents `mousedown`'s default. The control that loses focus may flush a draft that disables
+   * the root, so the Context's move checks the root and the target again.
    */
   protected activate(): void {
     if (!this.#context.canMove() || !this.#context.hasNext()) {
@@ -52,10 +51,6 @@ export class OrigamiStepperNext {
     }
 
     this.#element.focus();
-
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
 
     this.#context.next(this.#element);
   }

@@ -26,7 +26,6 @@ export interface StepperStepRecord {
 type FocusIntent = "step" | "error";
 
 interface FocusRequest {
-  readonly sequence: number;
   readonly record: StepperStepRecord;
   readonly intent: FocusIntent;
   /** The button whose activation made the request. */
@@ -45,7 +44,6 @@ export class StepperContext {
   readonly #registeredSteps = signal<readonly StepperStepRecord[]>([]);
   readonly #triggers = signal<readonly (() => OrigamiStepperTriggerOptions)[]>([]);
   #destroyed = false;
-  #focusSequence = 0;
   #pendingFocus: FocusRequest | null = null;
 
   readonly linear = computed(() => this.#options().linear());
@@ -380,10 +378,7 @@ export class StepperContext {
     }
   }
 
-  /**
-   * Reserves the focus request before the model write, so a nested move made by a synchronous
-   * `valueChange` listener reserves a later one and wins, then writes the target's value.
-   */
+  /** Queues the focus request, if any, and writes the target's value. */
   #commit(target: StepperStepRecord, intent: FocusIntent | null, origin: HTMLElement): void {
     if (intent !== null) {
       this.#requestFocus(target, intent, origin);
@@ -404,8 +399,7 @@ export class StepperContext {
   #requestFocus(record: StepperStepRecord, intent: FocusIntent, origin: HTMLElement): void {
     const isScheduled = this.#pendingFocus !== null;
 
-    this.#focusSequence++;
-    this.#pendingFocus = { sequence: this.#focusSequence, record, intent, origin };
+    this.#pendingFocus = { record, intent, origin };
 
     if (isScheduled) {
       return;
@@ -417,7 +411,7 @@ export class StepperContext {
 
         this.#pendingFocus = null;
 
-        if (request !== null && request.sequence === this.#focusSequence) {
+        if (request !== null) {
           this.#runFocus(request);
         }
       },
@@ -467,15 +461,13 @@ export class StepperContext {
 
   /**
    * Tries each bound control of the Step's errors inside the Step, in live DOM order. An attempt
-   * that fires no `focusin` and leaves the active element unchanged (a hidden duplicate, a control that can't take focus)
+   * that leaves the active element unchanged (a hidden duplicate, a control that can't take focus)
    * falls through to the next one. An attempt that moves focus ends the request, with no fallback
-   * to the Step: into the candidate, it succeeded; anywhere else, the application's focus handlers
-   * handed focus off, and the request never takes it back. It also ends, as handled, when an
-   * attempt's handlers changed the current Step or reserved a later request.
+   * to the Step.
    * @returns Whether the request is done; false falls back to focusing the Step.
    */
   #focusFirstError(request: FocusRequest): boolean {
-    const { record, sequence } = request;
+    const { record } = request;
     const field = record.options().field();
 
     if (field === undefined) {
@@ -498,31 +490,10 @@ export class StepperContext {
 
     for (const binding of candidates) {
       const before = this.#document.activeElement;
-      // Any focus transition during the attempt counts, also one that ends back on the activating
-      // button: the application's handlers took focus and keep it.
-      let hasFocusMoved = false;
-      const onFocusIn = (): void => {
-        hasFocusMoved = true;
-      };
 
-      this.#document.addEventListener("focusin", onFocusIn, true);
+      binding.focus();
 
-      try {
-        binding.focus();
-      } finally {
-        this.#document.removeEventListener("focusin", onFocusIn, true);
-      }
-
-      const isSuperseded =
-        this.#destroyed || this.current() !== record || sequence !== this.#focusSequence;
-
-      if (isSuperseded) {
-        return true;
-      }
-
-      const isUnchanged = !hasFocusMoved && this.#document.activeElement === before;
-
-      if (!isUnchanged) {
+      if (this.#document.activeElement !== before) {
         return true;
       }
     }

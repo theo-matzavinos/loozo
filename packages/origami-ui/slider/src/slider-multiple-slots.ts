@@ -17,13 +17,7 @@ import {
   valueBelow,
 } from "./slider-math";
 import type { SliderGrid, SliderRun } from "./slider-math";
-import type {
-  SliderHandoff,
-  SliderPending,
-  SliderPress,
-  SliderSlots,
-  SliderSlotsHost,
-} from "./slider-slots";
+import type { SliderPending, SliderPress, SliderSlots, SliderSlotsHost } from "./slider-slots";
 
 /** What the several-thumbs rules read from their model. */
 export interface SliderMultipleSlotsSource {
@@ -177,11 +171,10 @@ export class SliderMultipleSlots implements SliderSlots {
   }
 
   /**
-   * The raw value's side of the stack, the snapped value strictly on that side, the stack's end
-   * Thumb on that side and its run's clamp of the snapped value, which must change the value and
-   * stay strictly on that side.
+   * The stack's end Thumb on the raw value's side of the stack, while the snapped value lies
+   * strictly on that side and its clamp into the Thumb's run changes the value and stays there.
    */
-  handoff(pending: SliderPending, position: number): SliderHandoff | null {
+  handoff(pending: SliderPending, position: number): SliderPart | null {
     const grid = this.#source.grid();
 
     if (grid === null) {
@@ -223,7 +216,7 @@ export class SliderMultipleSlots implements SliderSlots {
       return null;
     }
 
-    return { thumb, index, value };
+    return thumb;
   }
 
   /** Exact at either end of the Track and at the top allowed value. */
