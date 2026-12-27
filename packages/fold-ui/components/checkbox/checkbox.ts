@@ -51,7 +51,7 @@ export class Checkbox {
       "[&>svg]:col-start-1 [&>svg]:row-start-1 [&>svg]:size-3 [&>svg]:opacity-0",
       "data-checked:[&>[data-slot=checkbox-indicator]]:opacity-100 data-mixed:[&>[data-slot=checkbox-mixed-indicator]]:opacity-100",
       "transition-[background-color,border-color] duration-120 ease-out [&>svg]:transition-opacity [&>svg]:duration-120 [&>svg]:ease-out",
-      "motion-reduce:transition-none motion-reduce:duration-0 motion-reduce:[&>svg]:transition-none motion-reduce:[&>svg]:duration-0",
+      "motion-reduce:transition-none motion-reduce:[&>svg]:transition-none",
       "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
       // Aria variants sort before data ones, so the checked and mixed borders yield to the invalid one.
       "data-checked:bg-foreground not-aria-invalid:data-checked:border-foreground",

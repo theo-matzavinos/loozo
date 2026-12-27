@@ -26,7 +26,7 @@ export class SelectTrigger {
   protected readonly classes = computed(() =>
     cn(
       "flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-2.5 text-start text-body text-foreground shadow-edge",
-      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none",
       "hover:border-[color-mix(in_oklab,var(--input),var(--foreground)_35%)]",
       // No base outline-none, so the ring's outline-style stays solid.
       "focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",

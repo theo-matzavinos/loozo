@@ -16,8 +16,7 @@ const badgeVariants = tv({
   variants: {
     tone: {
       neutral: "[--badge-tone:var(--muted-foreground)]",
-      // A theme copied before --info existed shows the neutral look, still readable.
-      info: "[--badge-tone:var(--info,var(--muted-foreground))]",
+      info: "[--badge-tone:var(--info)]",
       success: "[--badge-tone:var(--success)]",
       warning: "[--badge-tone:var(--warning)]",
       danger: "[--badge-tone:var(--destructive-text)]",

@@ -1313,9 +1313,9 @@ try {
         "#renew > [data-slot=switch-thumb]",
         "#cycle-monthly > [data-slot=radio-group-indicator]",
         "#cycle-monthly > [data-slot=radio-group-indicator] > span",
-      ].map((selector) => getComputedStyle(document.querySelector(selector)).transitionDuration),
+      ].map((selector) => getComputedStyle(document.querySelector(selector)).transitionProperty),
     ),
-    ["0s", "0s", "0s", "0s", "0s", "0s", "0s"],
+    ["none", "none", "none", "none", "none", "none", "none"],
   );
 
   // Forced colors, from a fresh page: the radio's dot and the switch's thumb keep the system button
@@ -1984,10 +1984,10 @@ try {
   assert.deepEqual(
     await page.evaluate(() =>
       ["#amount", "#amount-inc", "#zoom-thumb"].map(
-        (selector) => getComputedStyle(document.querySelector(selector)).transitionDuration,
+        (selector) => getComputedStyle(document.querySelector(selector)).transitionProperty,
       ),
     ),
-    ["0s", "0s", "0s"],
+    ["none", "none", "none"],
   );
 
   // Forced colors, from a fresh page: the rail and fill keep system colors, the thumb is a Canvas
@@ -2687,12 +2687,15 @@ try {
   assert.equal((await otpCells("otp-light")).find((cell) => cell.caret)?.border, lightRing);
 
   // Reduced motion removes the cells' transitions.
-  const cellTransition = async () =>
-    (await styleOf("#otp > [data-slot=otp-field-cell]", ["transitionDuration"])).transitionDuration;
+  const cellTransition = () =>
+    styleOf("#otp > [data-slot=otp-field-cell]", ["transitionProperty", "transitionDuration"]);
 
-  assert.equal(await cellTransition(), "0s");
+  assert.equal((await cellTransition()).transitionProperty, "none");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  assert.equal(await cellTransition(), "0.12s");
+  assert.deepEqual(await cellTransition(), {
+    transitionProperty: "border-color, background-color",
+    transitionDuration: "0.12s",
+  });
   await page.emulateMedia({ reducedMotion: "reduce" });
 
   // Forced colors, from a fresh page: cells are Canvas with CanvasText borders and text at rest,
@@ -3454,7 +3457,10 @@ try {
     true,
   );
   assert.equal(await page.evaluate(() => window.hiddenAtClose), true, "hidden at the close render");
-  assert.equal((await styleOf("#status-trigger", ["transitionDuration"])).transitionDuration, "0s");
+  assert.equal(
+    (await styleOf("#status-trigger", ["transitionProperty"])).transitionProperty,
+    "none",
+  );
 
   // Touch, per Field, from a fresh page: opening, browsing and Escape leave a field untouched;
   // leaving it marks it touched and shows its error, with the Trigger or input invalid and
@@ -4174,8 +4180,8 @@ try {
   assert.ok(wide.valueRight <= 0.5, `the value ends ${wide.valueRight}px past the root`);
   assert.equal(wide.rootOverflow, 0);
 
-  // Only Latin, Greek and Cyrillic names without direction marks are split. Any other, such as
-  // `تقرير-final.pdf`, a Yezidi one or one starting with a right-to-left mark, is one run the browser orders in its own direction, so `final.pdf` stays together.
+  // A name with right-to-left characters or direction marks is one run the browser orders in its
+  // own direction, so `final.pdf` in `تقرير-final.pdf` stays together.
   for (const [otherName, size, shown] of [
     ["تقرير-final.pdf", 4096, "4\u00a0KB"],
     ["\u{10E80}\u{10E81}.pdf", 5120, "5\u00a0KB"],
@@ -14030,7 +14036,7 @@ try {
 
     // Badge: every tone's text and tint equal probes painted with the literal theme values, and
     // the text reads at 4.5:1 or more over its tint on its backdrop, in the document's theme and in
-    // a light subtree; without --info, info looks like neutral.
+    // a light subtree.
     const tones = ["neutral", "info", "success", "warning", "danger"];
     const palettes = {
       dark: {
@@ -14050,9 +14056,9 @@ try {
         danger: "#b8421a",
       },
     };
-    const badgeColors = (id, palette, sampleTones, missingInfo) =>
+    const badgeColors = (id, palette) =>
       page.locator(`#${id}`).evaluate(
-        (sample, { palette, sampleTones, missingInfo }) => {
+        (sample, { palette, tones }) => {
           const context = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
           const rgba = (color) => {
             context.clearRect(0, 0, 1, 1);
@@ -14063,7 +14069,7 @@ try {
           };
           const result = [];
 
-          for (const tone of sampleTones) {
+          for (const tone of tones) {
             const badge = sample.querySelector(`[data-tone="${tone}"]`);
 
             if (!badge) {
@@ -14082,12 +14088,7 @@ try {
               }
             }
 
-            let token = palette[tone];
-
-            if (missingInfo && tone === "info") {
-              token = palette.neutral;
-            }
-
+            const token = palette[tone];
             const probe = document.createElement("span");
 
             probe.style.color = `color-mix(in oklab, ${token} 80%, ${palette.foreground})`;
@@ -14110,7 +14111,7 @@ try {
 
           return result;
         },
-        { palette, sampleTones, missingInfo },
+        { palette, tones },
       );
     const assertBadges = async (theme) => {
       for (const [id, palette] of [
@@ -14118,16 +14119,8 @@ try {
         ["badges-surface", palettes[theme]],
         ["badges-light-background", palettes.light],
         ["badges-light-surface", palettes.light],
-        ["badges-no-info", palettes[theme]],
       ]) {
-        const missingInfo = id === "badges-no-info";
-        let sampleTones = tones;
-
-        if (missingInfo) {
-          sampleTones = ["neutral", "info"];
-        }
-
-        const entries = await badgeColors(id, palette, sampleTones, missingInfo);
+        const entries = await badgeColors(id, palette);
 
         for (const entry of entries) {
           const label = `${theme} ${id} ${entry.tone}`;
@@ -14145,22 +14138,9 @@ try {
 
           assert.ok(ratio >= 4.5, `${label} contrast ${ratio.toFixed(2)}`);
         }
-
-        if (missingInfo) {
-          assert.deepEqual(
-            [entries[1].color, entries[1].tint],
-            [entries[0].color, entries[0].tint],
-            `${theme} info without --info looks neutral`,
-          );
-        }
       }
     };
 
-    assert.equal(
-      await page.locator("#badges-no-info [data-tone=info]").count(),
-      1,
-      "the info Badge keeps its tone without --info",
-    );
     await assertBadges("dark");
     await page.evaluate(() => document.documentElement.classList.add("light"));
     await assertBadges("light");

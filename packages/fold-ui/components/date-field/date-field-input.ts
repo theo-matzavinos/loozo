@@ -8,32 +8,15 @@ import {
 import { cn } from "../cn";
 import { DATE_FIELD_PLACEHOLDERS } from "./date-field-placeholders";
 
-const segmentTypes: readonly OrigamiDateFieldSegmentType[] = [
-  "year",
-  "month",
-  "day",
-  "hour",
-  "minute",
-  "second",
-  "dayPeriod",
-];
-
 /**
  * The box of a DateField, TimeField or DateTimeField, or a DatePicker's field shape: Input's
  * 32px control drawn round the typed segments, which it renders in the locale's order with their
  * separators. Each segment sits in a cell as wide as its widest state, so nothing moves while you
  * type. The cells and separators sit in a row that scrolls sideways when the box is narrower than
- * them, with its scrollbar hidden. Focusing a segment scrolls it wholly into view. Browsers leave
- * a partly shown segment where it is unless it lies outside the row's scroll padding (2.5rem
- * each side, less in a row under 108px, so that 1.75rem is always left between them). In a row
- * under 108px that padding can be narrower than a segment, so the row snaps, mandatory, to each
- * cell's start and to its own end: a wheel or swipe rests with a cell starting at the padding
- * instead of anywhere a partly shown segment could reach into it, and never pulls back to the
- * focused segment. After a manual scroll, a segment wider than 2.5rem, or one in a row under
- * about 70px (seen in Firefox), can stay partly shown when keyboard focus reaches it; in Firefox,
- * in a row under about 90px, the focused chip's edge can be cut by up to 2px, with its text whole.
- * The row itself is out of the Tab order, which browsers would otherwise give a scroller. A
- * DatePickerTrigger written inside the box sits at its end, outside that row.
+ * them, with its scrollbar hidden. The row snaps to each cell's start and to its own end, because
+ * browsers leave a partly shown segment where it is when it takes focus. The row itself is out of
+ * the Tab order, which browsers would otherwise give a scroller. A DatePickerTrigger written inside
+ * the box sits at its end, outside that row.
  *
  * It's the root's one Input: Origami gives it `role="group"` and, in a Field, the label's name.
  * Standalone, give it an `aria-label`.
@@ -90,37 +73,30 @@ export class DateFieldInput {
    * its token's width.
    */
   protected readonly sizerLines = computed(() => {
-    const pairs: string[] = [];
+    const pairs = new Set<string>();
+    const years = new Set<string>();
 
     for (const part of this.field.segments()) {
       if (part.type !== "literal" && part.type !== "year" && part.type !== "dayPeriod") {
-        pairs.push(this.placeholders[part.type]);
+        const token = this.placeholders[part.type];
+
+        pairs.add(token);
+        years.add(`${token}00`);
       }
     }
 
-    const years: string[] = [];
+    pairs.add("00");
+    years.add(this.placeholders.year).add("0000");
 
-    for (const pair of pairs) {
-      years.push(`${pair}00`);
-    }
-
-    const lines = {} as Record<OrigamiDateFieldSegmentType, readonly string[]>;
-
-    for (const type of segmentTypes) {
-      let candidates = [...pairs, "00"];
-
-      if (type === "year") {
-        candidates = [...years, this.placeholders.year, "0000"];
-      }
-
-      if (type === "dayPeriod") {
-        candidates = [this.placeholders.dayPeriod];
-      }
-
-      lines[type] = [...new Set(candidates)];
-    }
-
-    return lines;
+    return {
+      year: years,
+      month: pairs,
+      day: pairs,
+      hour: pairs,
+      minute: pairs,
+      second: pairs,
+      dayPeriod: [this.placeholders.dayPeriod],
+    };
   });
 
   protected segmentClasses(type: OrigamiDateFieldSegmentType) {

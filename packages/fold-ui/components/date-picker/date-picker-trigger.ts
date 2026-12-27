@@ -72,7 +72,7 @@ export class DatePickerTrigger {
     if (this.fieldShape) {
       return cn(
         "ms-auto inline-grid size-7 shrink-0 cursor-pointer place-items-center rounded-control-sm text-muted-foreground",
-        "transition-[background-color,color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+        "transition-[background-color,color] duration-120 ease-out motion-reduce:transition-none",
         "not-data-disabled:hover:bg-foreground/8 not-data-disabled:hover:text-foreground not-data-disabled:active:bg-foreground/14",
         // Inset, so the ring stays inside the box's border.
         "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
@@ -85,7 +85,7 @@ export class DatePickerTrigger {
 
     return cn(
       "flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-2.5 text-start text-body text-foreground shadow-edge",
-      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none",
       "hover:border-[color-mix(in_oklab,var(--input),var(--foreground)_35%)]",
       // No base outline-none, so the ring's outline-style stays solid.
       "focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",

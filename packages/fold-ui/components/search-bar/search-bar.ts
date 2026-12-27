@@ -1,12 +1,12 @@
 import {
   Component,
-  ElementRef,
   afterRenderEffect,
   booleanAttribute,
   computed,
   inject,
   input,
   model,
+  viewChild,
 } from "@angular/core";
 import {
   OrigamiQueryField,
@@ -144,7 +144,8 @@ export class SearchBar implements OrigamiQueryFieldOptions<SearchBarSuggestion> 
   readonly class = input("");
 
   readonly #field = inject(OrigamiQueryField);
-  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  // TypeScript-private: Angular rejects ES-private query fields (NG1053).
+  private readonly scrollArea = viewChild.required(ScrollArea);
 
   /**
    * Origami's readonly observation: `query`, `caret`, `tokens`, `segments`, `caretToken`,
@@ -163,23 +164,10 @@ export class SearchBar implements OrigamiQueryFieldOptions<SearchBarSuggestion> 
     // The message scrolls with the fixes, so a list kept open for another token would keep the
     // last token's offset and could hide the new message above it: start it from the top. A move
     // within the same token keeps your scrolling and the highlight's reveal.
-    let previous: string | null = null;
-
     afterRenderEffect({
       write: () => {
-        const token = this.#caretToken();
-
-        if (token !== previous) {
-          previous = token;
-
-          const viewport = this.#host.querySelector<HTMLElement>(
-            "[data-slot=search-bar-content] [data-slot=scroll-area-viewport]",
-          );
-
-          if (viewport !== null && viewport.scrollTop !== 0) {
-            viewport.scrollTop = 0;
-          }
-        }
+        this.#caretToken();
+        this.scrollArea().viewport().scrollTop = 0;
       },
     });
   }

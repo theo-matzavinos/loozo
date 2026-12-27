@@ -25,7 +25,7 @@ export class FileFieldDropZone {
   protected readonly classes = computed(() =>
     cn(
       "relative flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-control border border-dashed border-input bg-surface px-4 py-6 text-center text-body text-muted-foreground",
-      "transition-[border-color,background-color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[border-color,background-color] duration-120 ease-out motion-reduce:transition-none",
       // Every state border color is off in forced colors, so the Highlight drag-over border wins
       // there over focus, invalid and disabled.
       "not-forced-colors:hover:border-[color-mix(in_oklab,var(--input),var(--foreground)_35%)]",

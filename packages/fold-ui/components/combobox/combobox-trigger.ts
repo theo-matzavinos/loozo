@@ -21,7 +21,7 @@ export class ComboboxTrigger {
     cn(
       // Never focused (tabindex="-1"), so no outline; a click leaves focus in the input.
       "absolute inset-y-0 end-0 grid w-8 cursor-pointer place-items-center rounded-e-control text-muted-foreground outline-none",
-      "transition-[color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[color] duration-120 ease-out motion-reduce:transition-none",
       "not-data-disabled:hover:text-foreground",
       "data-disabled:cursor-not-allowed data-disabled:opacity-50",
       "[&>svg]:size-4",

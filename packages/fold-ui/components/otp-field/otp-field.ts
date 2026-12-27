@@ -90,7 +90,7 @@ export class OtpField {
   protected readonly cellClasses = [
     "group/otp-cell grid aspect-square w-(--otp-field-cell-size) min-w-0 shrink place-items-center rounded-control border border-input bg-surface",
     "text-[18px] leading-none font-semibold tabular-nums text-foreground",
-    "transition-[border-color,background-color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+    "transition-[border-color,background-color] duration-120 ease-out motion-reduce:transition-none",
     "group-has-[input[readonly]]/otp-field:border-dashed",
     "not-forced-colors:group-hover/otp-field:border-[color-mix(in_oklab,var(--input),var(--foreground)_35%)]",
     "not-forced-colors:group-has-[input:disabled]/otp-field:border-input",
