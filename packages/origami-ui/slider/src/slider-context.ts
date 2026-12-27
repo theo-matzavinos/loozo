@@ -663,7 +663,7 @@ export class SliderContext {
    * A move while pending: once the focused Thumb's value leaves the stack the press is an ordinary
    * drag of it; otherwise a move whose raw value and snapped value both lie on one side of the
    * stack hands the gesture to the stack's end Thumb on that side, focusing it first, if it can
-   * write there. The write measures after that focus, whose styles may resize the Track.
+   * write there.
    */
   #movePending(gesture: SliderGesture, pending: SliderPending, at: number): void {
     if (this.now(this.#index(pending.thumb)) !== pending.position) {
@@ -682,6 +682,12 @@ export class SliderContext {
 
     if (element.ownerDocument.activeElement !== element) {
       element.focus({ preventScroll: true });
+
+      // The focus's styles may resize the Track, and the control that lost it may have committed
+      // form state that the Options follow.
+      if (!this.#continues(gesture) || this.#handoff(gesture, pending, at) !== thumb) {
+        return;
+      }
     }
 
     this.#dragAsIs({ ...gesture, thumb }, at);
