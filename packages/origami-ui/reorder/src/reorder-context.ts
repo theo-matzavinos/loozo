@@ -754,17 +754,8 @@ export class ReorderContext {
       scrolledAt: null,
       owed: 0,
     };
-    // A dispatched press can name a pointer the engine doesn't have (capture throws) or one whose buttons are
-    // all up (capture is refused silently); either way nothing starts.
-    try {
-      grip.setPointerCapture(event.pointerId);
-    } catch {
-      return;
-    }
-    if (!grip.hasPointerCapture(event.pointerId)) {
-      return;
-    }
 
+    grip.setPointerCapture(event.pointerId);
     grip.addEventListener("pointermove", (moved) => this.#move(moved, drag), options);
     grip.addEventListener("pointerup", (up) => this.#up(up, drag), options);
     grip.addEventListener(
