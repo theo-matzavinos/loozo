@@ -173,7 +173,13 @@ export async function localization(
       files = translationFiles(value, code);
     }
 
-    locales.push({ code, files: files.map((file) => join(context.workspaceRoot, file)) });
+    const absolute: string[] = [];
+
+    for (const file of files) {
+      absolute.push(join(context.workspaceRoot, file));
+    }
+
+    locales.push({ code, files: absolute });
   }
 
   let list: string[] = [];
