@@ -204,10 +204,10 @@ export class SliderContext {
   /** The composing widget's form policy, or null for an application's own Slider. */
   readonly part = inject(ɵOrigamiSliderPart, { self: true, optional: true });
   readonly #touches = new Subject<void>();
+  readonly #destroyRef = inject(DestroyRef);
   readonly #track = signal<SliderPart | null>(null);
   readonly #registrations = signal<readonly SliderPart[]>([]);
   readonly #gesture = signal<SliderGesture | null>(null);
-  #destroyed = false;
   /** Whether the live drag made a user write. */
   #gestureWrote = false;
 
@@ -276,8 +276,7 @@ export class SliderContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
+    this.#destroyRef.onDestroy(() => {
       this.#end(false);
       this.#model.complete();
     });
@@ -403,7 +402,7 @@ export class SliderContext {
    * order that has a value and takes focus. Nothing while disabled or destroyed.
    */
   focus(options?: FocusOptions): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.#destroyRef.destroyed || this.disabled()) {
       return;
     }
 
@@ -422,7 +421,6 @@ export class SliderContext {
    */
   keydown(event: KeyboardEvent, thumb: SliderPart): void {
     if (
-      this.#destroyed ||
       this.disabled() ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -506,13 +504,7 @@ export class SliderContext {
    * A single Thumb that can't move isn't pending.
    */
   press(event: PointerEvent, track: SliderPart): void {
-    if (
-      this.#destroyed ||
-      this.#track() !== track ||
-      this.disabled() ||
-      event.button !== 0 ||
-      !event.isPrimary
-    ) {
+    if (this.#track() !== track || this.disabled() || event.button !== 0 || !event.isPrimary) {
       return;
     }
 
@@ -723,12 +715,12 @@ export class SliderContext {
   }
 
   /**
-   * Whether a gesture's move may go on: it ends, committing if it wrote, after destruction,
-   * without its Track, and once it is no longer live.
+   * Whether a gesture's move may go on: it ends, committing if it wrote, without its Track and
+   * once it is no longer live.
    */
   #continues(gesture: SliderGesture): boolean {
     // A new orientation usually resizes the Track: the press's offset and axis no longer apply.
-    if (this.#destroyed || this.#track() !== gesture.track || !this.#live(gesture)) {
+    if (this.#track() !== gesture.track || !this.#live(gesture)) {
       this.#end(true);
 
       return false;
@@ -869,12 +861,12 @@ export class SliderContext {
   }
 
   /**
-   * A user write to one slot: dropped after destruction, while disabled, while the root's
-   * `[formField]` is readonly and under an invalid configuration, and when it equals the slot's
-   * value. Returns whether it was admitted. A pointer write marks the drag as written.
+   * A user write to one slot: dropped while disabled, while the root's `[formField]` is readonly
+   * and under an invalid configuration, and when it equals the slot's value. Returns whether it
+   * was admitted. A pointer write marks the drag as written.
    */
   #write(index: number, value: number, pointer: boolean): boolean {
-    if (this.#destroyed || !this.#writable()) {
+    if (!this.#writable()) {
       return false;
     }
 

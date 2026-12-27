@@ -72,11 +72,9 @@ export class OrigamiReorderGrip {
   readonly #describedBy = inject(ɵOrigamiDescribedBy, { self: true });
   readonly #element = inject<ElementRef<HTMLButtonElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   constructor() {
     this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
       this.#root.releaseGrip(this.#element);
     });
   }
@@ -159,7 +157,7 @@ export class OrigamiReorderGrip {
 
   /** @internal */
   protected keydown(event: KeyboardEvent): void {
-    if (replayed(event) || this.#destroyed) {
+    if (replayed(event)) {
       return;
     }
 
@@ -219,9 +217,9 @@ export class OrigamiReorderGrip {
     this.#root.step(record, step);
   }
 
-  /** Whether this Grip is alive and is its item's registered Grip. */
+  /** Whether this Grip is its item's registered Grip. */
   #holds(): boolean {
-    return !this.#destroyed && this.#item.record()?.grip() === this.#element;
+    return this.#item.record()?.grip() === this.#element;
   }
 
   /**
@@ -234,7 +232,7 @@ export class OrigamiReorderGrip {
     const record = this.#item.record();
     const session = this.#root.session();
 
-    if (this.#destroyed || record === null || session === null || session.item !== record) {
+    if (record === null || session === null || session.item !== record) {
       return;
     }
 
@@ -247,7 +245,7 @@ export class OrigamiReorderGrip {
     queueMicrotask(() => {
       const isFocused = this.#element.ownerDocument.activeElement === this.#element;
 
-      if (this.#root.session() !== session || (isFocused && !this.#destroyed)) {
+      if (this.#root.session() !== session || isFocused) {
         return;
       }
 
