@@ -346,6 +346,11 @@ export class ComboboxContext {
     this.#chips.update((chips) => [...chips, chip]);
   }
 
+  /** Whether `chip` is registered: a chip's keys stay native until it is. */
+  isChipRegistered(chip: ComboboxChipRegistration): boolean {
+    return this.#chips().includes(chip);
+  }
+
   /**
    * Whether the chips' start is on the right: the registered Chips element's computed
    * `direction`, read at the event; false without Chips.

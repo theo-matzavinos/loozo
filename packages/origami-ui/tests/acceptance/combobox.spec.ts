@@ -2633,6 +2633,56 @@ test("CB42: replaced root Options whose properties are getters keep their read t
   );
 });
 
+test("CB43 H3: a chip's keys before its ngOnInit, while it isn't registered, stay native: Delete and ArrowLeft dispatched when Angular attaches its keydown listener aren't prevented and change nothing", async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => {
+    const add = EventTarget.prototype.addEventListener;
+    const marked = window as unknown as { cb43?: Record<string, boolean> };
+
+    EventTarget.prototype.addEventListener = function (
+      this: EventTarget,
+      ...args: Parameters<EventTarget["addEventListener"]>
+    ): void {
+      add.apply(this, args);
+
+      if (
+        args[0] === "keydown" &&
+        marked.cb43 === undefined &&
+        this instanceof HTMLElement &&
+        this.dataset["testid"] === "chip-c02"
+      ) {
+        const results: Record<string, boolean> = {};
+
+        for (const key of ["Delete", "ArrowLeft"]) {
+          const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+
+          results[key] = this.dispatchEvent(event);
+        }
+
+        marked.cb43 = results;
+      }
+    };
+  });
+
+  const ui = countriesParts(page);
+  const release = await bootstrapHeld(page, "/combobox-multiple", info);
+
+  release();
+  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+
+  if (info.project.metadata.hydration === "incremental") {
+    await page.getByTestId("outside").click();
+  }
+
+  await expect
+    .poll(() => page.evaluate(() => (window as { cb43?: Record<string, boolean> }).cb43))
+    .toEqual({ Delete: true, ArrowLeft: true });
+  await frames(page);
+  await expect(ui.value).toHaveText("c03,c02,c01");
+  await expect(ui.chip("c02")).toBeAttached();
+});
+
 /** Whether `option` lies inside `list`'s scrollport, within a pixel. */
 function insideList(list: Locator, option: Locator): () => Promise<boolean> {
   return async () => {

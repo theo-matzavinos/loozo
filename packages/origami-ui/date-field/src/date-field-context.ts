@@ -327,6 +327,10 @@ export class DateFieldContext {
       }
 
       this.#segments.set(remaining);
+
+      if (this.#typing?.segment === segment) {
+        this.#typing = null;
+      }
     });
     this.#segments.update((segments) => [...segments, segment]);
   }
