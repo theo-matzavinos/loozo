@@ -26,7 +26,7 @@ function createRunner() {
   return { runner, warnings };
 }
 
-async function createWorkspace(runner, { style = "tailwind", name = "shop", newProjectRoot } = {}) {
+async function createWorkspace(runner, { style = "tailwind", newProjectRoot } = {}) {
   let tree = await runner.runExternalSchematic("@schematics/angular", "workspace", {
     name: "workspace",
     version: "22.3.0",
@@ -36,7 +36,12 @@ async function createWorkspace(runner, { style = "tailwind", name = "shop", newP
   tree = await runner.runExternalSchematic(
     "@schematics/angular",
     "application",
-    { name, style, projectRoot: newProjectRoot === undefined ? "" : undefined, skipTests: true },
+    {
+      name: "shop",
+      style,
+      projectRoot: newProjectRoot === undefined ? "" : undefined,
+      skipTests: true,
+    },
     tree,
   );
 
@@ -49,8 +54,21 @@ async function setUp(runner, options = {}) {
   return runner.runSchematic("ng-add", { project: "shop", prefix: "zz", ...options.ngAdd }, tree);
 }
 
-function readText(tree, path) {
-  return tree.readText(path);
+/**
+ * Fails when a copied file names one of fold's own parts without the prefix: in a selector, an
+ * exportAs or a projection select, or as an attribute that attaches an imported part inside a
+ * template, which Angular accepts as a plain attribute.
+ */
+function assertPrefixed(copy, file) {
+  for (const [match, name] of copy.matchAll(/(?:selector: |exportAs: |select=)"([^"]+)"/g)) {
+    assert.match(name, /\bzz[A-Z]/, `${file}: ${match}`);
+  }
+
+  for (const [, names] of copy.matchAll(/^  imports: \[([^\]]*)\]/gm)) {
+    for (const [name] of names.matchAll(/\b(?!Lucide|Origami)\w+/g)) {
+      assert.match(copy, new RegExp(`\\szz${name}\\b`), `${file}: ${name} in its template`);
+    }
+  }
 }
 
 function editAngularJson(tree, edit) {
@@ -126,14 +144,14 @@ describe("ng-add", () => {
 
     const result = await runner.runSchematic("ng-add", { project: "shop" }, tree);
 
-    assert.match(readText(result, "src/styles.css"), /@import "\.\/ui\/theme\.css";/);
+    assert.match(result.readText("src/styles.css"), /@import "\.\/ui\/theme\.css";/);
   });
 
   test("writes fold.json with the prefix and <sourceRoot>/ui", async () => {
     const { runner } = createRunner();
     const tree = await setUp(runner);
 
-    assert.deepEqual(JSON.parse(readText(tree, "fold.json")), {
+    assert.deepEqual(JSON.parse(tree.readText("fold.json")), {
       $schema: "./node_modules/@loozo/fold-ui/schematics/fold.schema.json",
       prefix: "zz",
       path: "src/ui",
@@ -144,11 +162,11 @@ describe("ng-add", () => {
     const { runner } = createRunner();
     const tree = await setUp(runner, { workspace: { newProjectRoot: "projects" } });
 
-    assert.equal(JSON.parse(readText(tree, "fold.json")).path, "projects/shop/src/ui");
+    assert.equal(JSON.parse(tree.readText("fold.json")).path, "projects/shop/src/ui");
     assert.ok(tree.exists("projects/shop/src/ui/theme.css"));
-    assert.match(readText(tree, "projects/shop/src/styles.css"), /@import "\.\/ui\/theme\.css";/);
+    assert.match(tree.readText("projects/shop/src/styles.css"), /@import "\.\/ui\/theme\.css";/);
     assert.equal(
-      JSON.parse(readText(tree, "package.json")).imports["#ui/*"],
+      JSON.parse(tree.readText("package.json")).imports["#ui/*"],
       "./projects/shop/src/ui/*/index.ts",
     );
   });
@@ -162,11 +180,11 @@ describe("ng-add", () => {
 
     const result = await runner.runSchematic("ng-add", { project: "shop", prefix: "zz" }, tree);
 
-    assert.equal(readText(result, "fold.json"), existing);
+    assert.equal(result.readText("fold.json"), existing);
     assert.ok(result.exists("src/app/kit/theme.css"));
-    assert.match(readText(result, "src/styles.css"), /@import "\.\/app\/kit\/theme\.css";/);
+    assert.match(result.readText("src/styles.css"), /@import "\.\/app\/kit\/theme\.css";/);
     assert.equal(
-      JSON.parse(readText(result, "package.json")).imports["#ui/*"],
+      JSON.parse(result.readText("package.json")).imports["#ui/*"],
       "./src/app/kit/*/index.ts",
     );
   });
@@ -187,13 +205,13 @@ describe("ng-add", () => {
     const tree = await setUp(runner);
     const theme = await readFile(new URL("components/theme.css", dist), "utf8");
 
-    assert.equal(readText(tree, "src/ui/theme.css"), theme);
+    assert.equal(tree.readText("src/ui/theme.css"), theme);
 
     tree.overwrite("src/ui/theme.css", ":root { --primary: #000; }\n");
 
     const again = await runner.runSchematic("ng-add", { project: "shop" }, tree);
 
-    assert.equal(readText(again, "src/ui/theme.css"), ":root { --primary: #000; }\n");
+    assert.equal(again.readText("src/ui/theme.css"), ":root { --primary: #000; }\n");
   });
 
   test("imports the theme right after Tailwind, once", async () => {
@@ -209,11 +227,11 @@ describe("ng-add", () => {
     const expected =
       "/* Global styles */\n@import 'tailwindcss';\n@import \"./ui/theme.css\";\n\nbody { margin: 0; }\n";
 
-    assert.equal(readText(result, "src/styles.css"), expected);
+    assert.equal(result.readText("src/styles.css"), expected);
 
     const again = await runner.runSchematic("ng-add", { project: "shop" }, result);
 
-    assert.equal(readText(again, "src/styles.css"), expected);
+    assert.equal(again.readText("src/styles.css"), expected);
   });
 
   test("imports the theme relative to a nested stylesheet", async () => {
@@ -228,7 +246,7 @@ describe("ng-add", () => {
     const result = await runner.runSchematic("ng-add", { project: "shop" }, tree);
 
     assert.equal(
-      readText(result, "src/styles/global.css"),
+      result.readText("src/styles/global.css"),
       '@import "tailwindcss";\n@import "../ui/theme.css";\n',
     );
   });
@@ -254,7 +272,7 @@ describe("ng-add", () => {
     const result = await runner.runSchematic("ng-add", { project: "shop" }, tree);
 
     assert.equal(
-      readText(result, "src/styles.css"),
+      result.readText("src/styles.css"),
       `${previous}@import "tailwindcss";\n@import "./ui/theme.css";\n`,
     );
   });
@@ -268,7 +286,7 @@ describe("ng-add", () => {
     const result = await runner.runSchematic("ng-add", { project: "shop" }, tree);
 
     assert.equal(
-      readText(result, "src/styles.css"),
+      result.readText("src/styles.css"),
       '@import "tailwindcss";\n@import "./ui/theme.css";\n/* @import "./ui/theme.css"; */\n',
     );
   });
@@ -296,7 +314,7 @@ describe("ng-add", () => {
     const result = await runner.runSchematic("ng-add", { project: "shop" }, tree);
 
     assert.equal(
-      readText(result, "src/styles.css"),
+      result.readText("src/styles.css"),
       '@import "tailwindcss";\n@import "./ui/theme.css";\n@import "./fonts.css";\n',
     );
   });
@@ -305,7 +323,7 @@ describe("ng-add", () => {
     const { runner } = createRunner();
     const tree = await setUp(runner);
 
-    assert.deepEqual(JSON.parse(readText(tree, "package.json")).imports, {
+    assert.deepEqual(JSON.parse(tree.readText("package.json")).imports, {
       "#ui/*": "./src/ui/*/index.ts",
     });
 
@@ -316,7 +334,7 @@ describe("ng-add", () => {
   test("rejects a different #ui/* mapping", async () => {
     const { runner } = createRunner();
     const tree = await createWorkspace(runner);
-    const packageJson = JSON.parse(readText(tree, "package.json"));
+    const packageJson = JSON.parse(tree.readText("package.json"));
 
     packageJson.imports = { "#ui/*": "./src/lib/*.ts" };
     tree.overwrite("package.json", JSON.stringify(packageJson, null, 2));
@@ -329,14 +347,14 @@ describe("ng-add", () => {
   test("adds the runtime dependencies, keeps ones declared in any section and installs", async () => {
     const { runner } = createRunner();
     const tree = await createWorkspace(runner);
-    const packageJson = JSON.parse(readText(tree, "package.json"));
+    const packageJson = JSON.parse(tree.readText("package.json"));
 
     packageJson.dependencies["tailwind-variants"] = "^3.0.0";
     packageJson.devDependencies["@loozo/origami-ui"] = "file:../custom-origami";
     tree.overwrite("package.json", JSON.stringify(packageJson, null, 2));
 
     const result = await runner.runSchematic("ng-add", { project: "shop" }, tree);
-    const written = JSON.parse(readText(result, "package.json"));
+    const written = JSON.parse(result.readText("package.json"));
     const dependencies = written.dependencies;
 
     assert.equal(dependencies["tailwind-variants"], "^3.0.0");
@@ -395,44 +413,16 @@ describe("add", () => {
     );
   });
 
-  test("copies every file of a component with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["button"] }, await setUp(runner));
-    const files = await readdir(new URL("components/button/", dist));
-
-    for (const file of files) {
-      const source = await readFile(new URL(`components/button/${file}`, dist), "utf8");
-
-      assert.equal(readText(tree, `src/ui/button/${file}`), source.replaceAll("fold__", "zz"));
-    }
-
-    assert.match(readText(tree, "src/ui/button/button.ts"), /selector: "button\[zzButton\]"/);
-    assert.ok(tree.exists("src/ui/cn/index.ts"));
-    assert.equal(tree.exists("src/ui/alert-dialog/index.ts"), false);
-  });
-
-  test("copies the components a component imports", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["alert-dialog"] }, await setUp(runner));
-
-    assert.ok(tree.exists("src/ui/alert-dialog/alert-dialog-trigger.ts"));
-    assert.ok(tree.exists("src/ui/button/button-style.ts"));
-    assert.ok(tree.exists("src/ui/cn/cn.ts"));
-
-    for (const path of tree.files) {
-      if (path.startsWith("/src/ui/")) {
-        assert.equal(readText(tree, path).includes("fold__"), false, path);
-      }
-    }
-  });
-
-  test("copies the form controls, the lists, the floating layers, Tabs, the disclosures, Dialog, Sheet and the display components with only what they import", async () => {
+  test("copies every component with the prefix, and only what it imports", async () => {
     const cases = {
       accordion: ["accordion", "cn", "disclosure"],
+      "alert-dialog": ["alert-dialog", "button", "cn"],
       avatar: ["avatar", "cn"],
       badge: ["badge", "cn"],
+      button: ["button", "cn"],
       calendar: ["button", "calendar", "cn"],
       checkbox: ["checkbox", "cn"],
+      cn: ["cn"],
       collapsible: ["button", "cn", "collapsible", "disclosure"],
       combobox: ["cn", "combobox", "input", "popup", "scroll-area"],
       "date-field": ["cn", "date-field"],
@@ -478,317 +468,13 @@ describe("add", () => {
       for (const folder of expected) {
         for (const file of await readdir(new URL(`components/${folder}/`, dist))) {
           const source = await readFile(new URL(`components/${folder}/${file}`, dist), "utf8");
+          const copy = tree.readText(`src/ui/${folder}/${file}`);
 
-          assert.equal(
-            readText(tree, `src/ui/${folder}/${file}`),
-            source.replaceAll("fold__", "zz"),
-            `${folder}/${file}`,
-          );
+          assert.equal(copy, source.replaceAll("fold__", "zz"), `${folder}/${file}`);
+          assertPrefixed(copy, `${folder}/${file}`);
         }
       }
     }
-  });
-
-  test("renames Field's exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["field"] }, await setUp(runner));
-    const field = readText(tree, "src/ui/field/field.ts");
-
-    assert.match(field, /selector: "\[zzField\]"/);
-    assert.match(field, /exportAs: "zzField"/);
-  });
-
-  test("renames FileField's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["file-field"] }, await setUp(runner));
-
-    assert.match(readText(tree, "src/ui/file-field/file-field.ts"), /exportAs: "zzFileField"/);
-    assert.match(
-      readText(tree, "src/ui/file-field/file-field-button.ts"),
-      /selector: "label\[zzFileFieldButton\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/file-field/file-field-drop-zone.ts"),
-      /selector: "label\[zzFileFieldDropZone\]"/,
-    );
-  });
-
-  test("renames RadioGroupItem's selector with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["radio-group"] }, await setUp(runner));
-
-    assert.match(
-      readText(tree, "src/ui/radio-group/radio-group-item.ts"),
-      /selector: "button\[zzRadioGroupItem\]"/,
-    );
-  });
-
-  test("renames NumberField's parts and Slider's exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["number-field", "slider"] },
-      await setUp(runner),
-    );
-
-    assert.match(
-      readText(tree, "src/ui/number-field/number-field-increment.ts"),
-      /selector: "button\[zzNumberFieldIncrement\]"/,
-    );
-    assert.match(readText(tree, "src/ui/slider/slider.ts"), /exportAs: "zzSlider"/);
-  });
-
-  test("renames OtpField's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["otp-field"] }, await setUp(runner));
-    const field = readText(tree, "src/ui/otp-field/otp-field.ts");
-
-    assert.match(field, /selector: "\[zzOtpField\]"/);
-    assert.match(field, /exportAs: "zzOtpField"/);
-    assert.match(
-      readText(tree, "src/ui/otp-field/otp-field-input.ts"),
-      /selector: "input\[zzOtpFieldInput\]"/,
-    );
-  });
-
-  test("renames Select's and Combobox's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["select", "combobox"] },
-      await setUp(runner),
-    );
-
-    assert.match(
-      readText(tree, "src/ui/select/select-trigger.ts"),
-      /selector: "button\[zzSelectTrigger\]"/,
-    );
-    assert.match(readText(tree, "src/ui/combobox/combobox.ts"), /exportAs: "zzCombobox"/);
-    assert.match(
-      readText(tree, "src/ui/combobox/combobox-empty.ts"),
-      /selector: "\[zzComboboxEmpty\]"/,
-    );
-  });
-
-  test("renames Tabs', Tooltip's and Popover's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["tabs", "tooltip", "popover"] },
-      await setUp(runner),
-    );
-
-    assert.match(readText(tree, "src/ui/tabs/tabs.ts"), /exportAs: "zzTabs"/);
-    assert.match(
-      readText(tree, "src/ui/tabs/tabs-trigger.ts"),
-      /selector: "button\[zzTabsTrigger\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/tooltip/tooltip-trigger.ts"),
-      /selector: "\[zzTooltipTrigger\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/popover/popover-content.ts"),
-      /exportAs: "zzPopoverContent"/,
-    );
-  });
-
-  test("renames Accordion's and Collapsible's parts, exportAs and the indicator slot with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["accordion", "collapsible"] },
-      await setUp(runner),
-    );
-    const trigger = readText(tree, "src/ui/accordion/accordion-trigger.ts");
-
-    assert.match(
-      readText(tree, "src/ui/accordion/accordion-item.ts"),
-      /exportAs: "zzAccordionItem"/,
-    );
-    assert.match(trigger, /selector: "button\[zzAccordionTrigger\]"/);
-    // The fallback chevron and a consumer's replacement meet in this slot: both must carry the prefix.
-    assert.match(trigger, /select="\[zzAccordionIndicator\]"/);
-    assert.match(trigger, /<svg\s+lucideChevronDown\s+zzAccordionIndicator\b/);
-    assert.match(
-      readText(tree, "src/ui/collapsible/collapsible-panel.ts"),
-      /exportAs: "zzCollapsiblePanel"/,
-    );
-  });
-
-  test("renames Menu's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["menu"] }, await setUp(runner));
-
-    assert.match(readText(tree, "src/ui/menu/menu-item.ts"), /selector: "button\[zzMenuItem\]"/);
-    assert.match(readText(tree, "src/ui/menu/menu-content.ts"), /exportAs: "zzMenuContent"/);
-    assert.match(readText(tree, "src/ui/menu/menu-shortcut.ts"), /selector: "\[zzMenuShortcut\]"/);
-  });
-
-  test("renames Toast's region and close with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["toast"] }, await setUp(runner));
-
-    assert.match(readText(tree, "src/ui/toast/toast-region.ts"), /selector: "\[zzToastRegion\]"/);
-    assert.match(
-      readText(tree, "src/ui/toast/toast-close.ts"),
-      /selector: "button\[zzToastClose\]"/,
-    );
-  });
-
-  test("renames Toggle's, ToggleGroup's and Toolbar's parts with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["toggle", "toggle-group", "toolbar"] },
-      await setUp(runner),
-    );
-
-    assert.match(readText(tree, "src/ui/toggle/toggle.ts"), /selector: "button\[zzToggle\]"/);
-    assert.match(
-      readText(tree, "src/ui/toggle-group/toggle-group-single.ts"),
-      /selector: "\[zzToggleGroupSingle\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/toggle-group/toggle-group-item.ts"),
-      /selector: "button\[zzToggleGroupItem\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/toolbar/toolbar-separator.ts"),
-      /selector: "\[zzToolbarSeparator\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/toolbar/toolbar-menu-trigger.ts"),
-      /selector: "button\[zzToolbarMenuTrigger\]"/,
-    );
-  });
-
-  test("renames ScrollArea's, Avatar's and Progress's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["scroll-area", "avatar", "progress"] },
-      await setUp(runner),
-    );
-
-    assert.match(readText(tree, "src/ui/scroll-area/scroll-area.ts"), /exportAs: "zzScrollArea"/);
-    assert.match(
-      readText(tree, "src/ui/avatar/avatar-image.ts"),
-      /selector: "img\[zzAvatarImage\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/avatar/avatar-fallback.ts"),
-      /selector: "\[zzAvatarFallback\]"/,
-    );
-    assert.match(readText(tree, "src/ui/progress/progress.ts"), /exportAs: "zzProgress"/);
-  });
-
-  test("renames Meter's and MeterRing's selectors and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["meter"] }, await setUp(runner));
-    const meter = readText(tree, "src/ui/meter/meter.ts");
-    const ring = readText(tree, "src/ui/meter/meter-ring.ts");
-
-    assert.match(meter, /selector: "\[zzMeter\]"/);
-    assert.match(meter, /exportAs: "zzMeter"/);
-    assert.match(ring, /selector: "\[zzMeterRing\]"/);
-    assert.match(ring, /exportAs: "zzMeterRing"/);
-  });
-
-  test("renames SearchBar's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["search-bar"] }, await setUp(runner));
-    const bar = readText(tree, "src/ui/search-bar/search-bar.ts");
-
-    assert.match(bar, /selector: "\[zzSearchBar\]"/);
-    assert.match(bar, /exportAs: "zzSearchBar"/);
-    assert.match(bar, /<div\s+zzScrollArea\b/);
-    assert.match(
-      readText(tree, "src/ui/search-bar/search-bar-input.ts"),
-      /selector: "input\[zzSearchBarInput\]"/,
-    );
-  });
-
-  test("renames Table's, Badge's, Page's and Empty's parts with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic(
-      "add",
-      { names: ["table", "badge", "page", "empty"] },
-      await setUp(runner),
-    );
-    const frame = readText(tree, "src/ui/table/table-frame.ts");
-
-    assert.match(readText(tree, "src/ui/table/table.ts"), /selector: "table\[zzTable\]"/);
-    assert.match(
-      readText(tree, "src/ui/table/table-column-header.ts"),
-      /selector: "th\[zzTableColumnHeader\]"/,
-    );
-    assert.match(readText(tree, "src/ui/table/table-cell.ts"), /selector: "td\[zzTableCell\]"/);
-    assert.match(
-      readText(tree, "src/ui/table/table-sort-button.ts"),
-      /selector: "button\[zzTableSortButton\]"/,
-    );
-    assert.match(readText(tree, "src/ui/table/table-pager.ts"), /selector: "nav\[zzTablePager\]"/);
-    assert.match(frame, /select="\[zzTablePager\]"/);
-    assert.match(frame, /zzScrollArea/);
-    assert.match(readText(tree, "src/ui/badge/badge.ts"), /selector: "\[zzBadge\]"/);
-    assert.match(readText(tree, "src/ui/page/page-title.ts"), /selector: "\[zzPageTitle\]"/);
-    assert.match(readText(tree, "src/ui/empty/empty.ts"), /selector: "\[zzEmpty\]"/);
-  });
-
-  test("renames Calendar's roots, exportAs and internal parts with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["calendar"] }, await setUp(runner));
-
-    assert.match(
-      readText(tree, "src/ui/calendar/calendar-range.ts"),
-      /selector: "\[zzCalendarRange\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/calendar/month-calendar.ts"),
-      /exportAs: "zzMonthCalendar"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/calendar/calendar-grid.ts"),
-      /selector: "table\[zzCalendarGrid\]"/,
-    );
-    assert.match(readText(tree, "src/ui/calendar/calendar.ts"), /<table zzCalendarGrid>/);
-  });
-
-  test("renames the date fields' and DatePicker's parts and exportAs with the prefix", async () => {
-    const { runner } = createRunner();
-    const tree = await runner.runSchematic("add", { names: ["date-picker"] }, await setUp(runner));
-
-    assert.match(
-      readText(tree, "src/ui/date-picker/date-picker.ts"),
-      /selector: "\[zzDatePicker\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/date-picker/date-picker-trigger.ts"),
-      /selector: "button\[zzDatePickerTrigger\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/date-picker/date-picker-multiple.ts"),
-      /selector: "\[zzDatePickerMultiple\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/date-picker/date-picker-range.ts"),
-      /selector: "\[zzDatePickerRange\]"/,
-    );
-    assert.match(readText(tree, "src/ui/date-picker/month-picker.ts"), /exportAs: "zzMonthPicker"/);
-    assert.match(
-      readText(tree, "src/ui/date-picker/date-time-picker.ts"),
-      /selector: "\[zzDateTimePicker\]"/,
-    );
-    assert.match(
-      readText(tree, "src/ui/date-picker/date-picker-footer.ts"),
-      /selector: "\[zzDatePickerFooter\]"/,
-    );
-    assert.match(readText(tree, "src/ui/date-field/date-field.ts"), /exportAs: "zzDateField"/);
-    assert.match(
-      readText(tree, "src/ui/date-field/date-field-input.ts"),
-      /selector: "\[zzDateFieldInput\]"/,
-    );
   });
 
   test("skips an existing named component by default, with a warning", async () => {
@@ -799,7 +485,7 @@ describe("add", () => {
 
     const result = await runner.runSchematic("add", { names: ["button"] }, tree);
 
-    assert.equal(readText(result, "src/ui/button/button.ts"), "// mine\n");
+    assert.equal(result.readText("src/ui/button/button.ts"), "// mine\n");
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /Kept your existing src\/ui\/button, src\/ui\/cn\./);
   });
@@ -807,7 +493,7 @@ describe("add", () => {
   test("overwrites fold's files of a named component and leaves the consumer's", async () => {
     const { runner } = createRunner();
     const tree = await runner.runSchematic("add", { names: ["button"] }, await setUp(runner));
-    const fresh = readText(tree, "src/ui/button/button.ts");
+    const fresh = tree.readText("src/ui/button/button.ts");
 
     tree.overwrite("src/ui/button/button.ts", "// mine\n");
     tree.create("src/ui/button/button-group.ts", "// mine too\n");
@@ -818,8 +504,8 @@ describe("add", () => {
       tree,
     );
 
-    assert.equal(readText(result, "src/ui/button/button.ts"), fresh);
-    assert.equal(readText(result, "src/ui/button/button-group.ts"), "// mine too\n");
+    assert.equal(result.readText("src/ui/button/button.ts"), fresh);
+    assert.equal(result.readText("src/ui/button/button-group.ts"), "// mine too\n");
   });
 
   test("fails on an existing named component without writing anything", async () => {
@@ -847,7 +533,7 @@ describe("add", () => {
       tree,
     );
 
-    assert.equal(readText(result, "src/ui/button/button-style.ts"), "// mine\n");
+    assert.equal(result.readText("src/ui/button/button-style.ts"), "// mine\n");
     assert.ok(result.exists("src/ui/alert-dialog/index.ts"));
   });
 
@@ -872,7 +558,7 @@ describe("add", () => {
     const result = await runner.runSchematic("add", { names: ["alert-dialog"] }, tree);
 
     assert.match(
-      readText(result, "src/app/kit/alert-dialog/alert-dialog-cancel.ts"),
+      result.readText("src/app/kit/alert-dialog/alert-dialog-cancel.ts"),
       /selector: "button\[acmeAlertDialogCancel\]"/,
     );
     assert.ok(result.exists("src/app/kit/button/index.ts"));

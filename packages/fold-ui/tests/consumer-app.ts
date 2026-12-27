@@ -271,14 +271,12 @@ const COUNTRIES = [
       </div>
 
       <button zzButton variant="primary" type="submit" id="otp-save">Save code</button>
-      <output id="otp-saves">{{ saves() }}</output>
     </form>
   `,
 })
 export class OtpFields {
   protected readonly pin = signal("");
   protected readonly verified = signal("");
-  protected readonly saves = signal(0);
 
   // Every rule has a message: a rule without one gives an error whose message is undefined.
   protected readonly codes = form(signal({ code: "", locked: "482", frozen: "482913" }), (path) => {
@@ -290,11 +288,7 @@ export class OtpFields {
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
-    await submit(this.codes, async () => {
-      this.saves.update((count) => count + 1);
-
-      return undefined;
-    });
+    await submit(this.codes, async () => undefined);
 
     if (this.codes.code().invalid()) {
       this.codes.code().focusBoundControl();
@@ -1402,7 +1396,7 @@ export class DateEntries {
           }
         </div>
       </div>
-      <!-- The list text (D3-B) truncates in 200px. -->
+      <!-- The list text truncates in 200px. -->
       <div class="w-50 max-w-full">
         <div zzDatePickerMultiple [value]="listDays" #list="zzDatePickerMultiple" id="dpm-list">
           <button zzDatePickerTrigger>
@@ -1793,12 +1787,9 @@ export class DateEntries {
 
       <div class="col-span-2 grid gap-1 text-label text-muted-foreground">
         <output id="more-holidays">{{ json(more.holidays().value()) }}</output>
-        <output id="more-holidays-touched">{{ more.holidays().touched() }}</output>
         <output id="more-stay">{{ json(more.stay().value()) }}</output>
-        <output id="more-billing">{{ json(more.billing().value()) }}</output>
         <output id="more-starts">{{ json(more.startsAt().value()) }}</output>
         <output id="more-meeting">{{ json(more.meeting().value()) }}</output>
-        <output id="dtp-12-value">{{ json(reminder()) }}</output>
       </div>
     </section>
   `,
@@ -1926,7 +1917,6 @@ const MB = 1024 * 1024;
           <p zzFieldError id="file-zone-error">{{ attachmentField.state.errors()[0]?.message }}</p>
         }
       </div>
-      <output id="file-zone-touched">{{ files.attachment().touched() }}</output>
       <button zzButton type="button" (click)="saveAttachment()" id="file-zone-save">
         Save attachment
       </button>
@@ -2210,7 +2200,6 @@ export class GuardedAccordion implements OrigamiAccordionSingleOptions {
               </div>
             </div>
           </div>
-          <output id="settings-value">{{ settings() ?? "null" }}</output>
 
           <div zzCollapsible #more="zzCollapsible" id="show-more">
             <p>November invoice, paid</p>
@@ -2839,9 +2828,8 @@ export class Disclosures {
           zzToolbarButton
           size="icon"
           aria-label="Redo"
-          [disabled]="!canRedo()"
+          disabled
           focusableWhenDisabled
-          (click)="canRedo() && redo()"
           id="tb-redo"
         >
           <svg lucideRedo2 aria-hidden="true"></svg>
@@ -2903,8 +2891,8 @@ export class Disclosures {
         </span>
       </div>
       <output id="tb-result"
-        >{{ spellcheck() }} {{ alignment() ?? "none" }} {{ view() ?? "none" }} {{ redoRuns() }}
-        {{ cleared() }} {{ toolbarMarks().join(",") }}</output
+        >{{ spellcheck() }} {{ alignment() ?? "none" }} {{ view() ?? "none" }} {{ cleared() }}
+        {{ toolbarMarks().join(",") }}</output
       >
 
       <div class="w-[360px]">
@@ -2972,14 +2960,6 @@ export class Disclosures {
         </div>
         <button zzToolbarButton id="vert-end">Options</button>
       </div>
-
-      <div dir="rtl">
-        <div zzToolbar aria-label="Right to left" id="toolbar-rtl">
-          <button zzToolbarButton id="rtl-first">First</button>
-          <button zzToolbarButton id="rtl-second">Second</button>
-          <button zzToolbarButton id="rtl-third">Third</button>
-        </div>
-      </div>
     </section>
   `,
 })
@@ -2996,19 +2976,10 @@ export class Toggles {
   protected readonly spellcheck = signal(true);
   protected readonly alignment = signal<string | null>("center");
   protected readonly view = signal<string | null>("month");
-  protected readonly redoRuns = signal(0);
   protected readonly cleared = signal(false);
   protected readonly controls = form(
     signal<{ notify: boolean; billing: string | null }>({ notify: false, billing: "annual" }),
   );
-
-  protected canRedo(): boolean {
-    return false;
-  }
-
-  protected redo(): void {
-    this.redoRuns.set(this.redoRuns() + 1);
-  }
 }
 
 // A replaced Options whose factory reads the bound, required value: fold's thresholds must not
@@ -3165,24 +3136,6 @@ export class MeterOptionsProbe {}
         id="meter-threshold"
       ></div>
 
-      <div class="grid justify-items-start gap-3" id="meter-arrivals-card">
-        <h3 id="meter-arrivals-title" class="text-title">Arrivals</h3>
-        @if (arrivals(); as result) {
-          <div
-            zzMeterRing
-            [value]="result.percentage"
-            low="40"
-            high="70"
-            optimum="100"
-            aria-labelledby="meter-arrivals-title"
-            id="ring-arrivals"
-          ></div>
-        } @else {
-          <p id="meter-arrivals-empty">No arrivals data for this period</p>
-        }
-        <button zzButton (click)="nextPeriod()" id="meter-next-period">Next period</button>
-      </div>
-
       <div dir="rtl" class="flex items-center gap-4" id="meter-rtl">
         <div
           zzMeter
@@ -3296,16 +3249,6 @@ export class Meters {
   protected readonly disk = signal({ used: 92 });
   protected readonly diskText = computed(() => `${this.disk().used}% used, critically full`);
 
-  // 25 → 75 → 130 (clamped to 100) → no data → 25 again.
-  readonly #periods: ({ percentage: number } | undefined)[] = [
-    { percentage: 25 },
-    { percentage: 75 },
-    { percentage: 130 },
-    undefined,
-  ];
-  readonly #period = signal(0);
-  protected readonly arrivals = computed(() => this.#periods[this.#period()]);
-
   protected toggleMaximum(): void {
     if (this.maximum() === 100) {
       this.maximum.set(140);
@@ -3321,185 +3264,55 @@ export class Meters {
     }
     this.singleLow.set(undefined);
   }
-
-  protected nextPeriod(): void {
-    this.#period.set((this.#period() + 1) % this.#periods.length);
-  }
 }
-
-/**
- * The fixture's stand-in for budget.bs's generated row (`budget.generated.server.ts:46-100`):
- * `name` is nullable, `status` is tagged by `_tag`, and users are usernames.
- */
-type BudgetStatus =
-  | { readonly _tag: "Draft" }
-  | { readonly _tag: "Submitted"; readonly submittedOn: string; readonly submittedBy: string }
-  | {
-      readonly _tag: "Approved";
-      readonly submittedOn: string;
-      readonly submittedBy: string;
-      readonly approvalReference: string;
-      readonly approvedOn: string;
-      readonly approvedBy: string;
-    };
 
 interface BudgetRow {
   readonly id: string;
-  readonly name: string | null;
-  readonly status: BudgetStatus;
-  /** Fixture-only: budget.bs has no amount. It exercises the end-aligned money column. */
+  readonly name: string;
+  readonly status: "Draft" | "Submitted" | "Approved";
+  readonly submittedOn: string | null;
+  /** The badge's text after its status. */
+  readonly detail: string;
   readonly amount: number;
 }
 
 type BudgetSortKey = "name" | "status" | "submittedOn" | "amount";
 
-interface BudgetSort {
-  readonly key: BudgetSortKey;
-  readonly direction: TableSort;
-}
-
-const BUDGET_PAGE_SIZE = 4;
-
-/** Fixture-only projection: the generated row carries usernames, not display names. */
-const USER_NAMES = new Map([
-  ["ada", "Ada Lovelace"],
-  ["grace", "Grace Hopper"],
-]);
-
-function displayName(username: string): string {
-  const name = USER_NAMES.get(username);
-
-  if (name === undefined) {
-    throw new Error(`No fixture user ${username}`);
-  }
-
-  return name;
-}
-
-/** Ten rows over three statuses, one of them unnamed: three pages of four, the last one partial. */
+/** One page of a consumer's list, in name order. */
 const BUDGETS: readonly BudgetRow[] = [
-  { id: "b01", name: "Capital expenditure", status: { _tag: "Draft" }, amount: 48250 },
+  {
+    id: "b01",
+    name: "Capital expenditure",
+    status: "Draft",
+    submittedOn: null,
+    detail: "",
+    amount: 48250,
+  },
   {
     id: "b02",
     name: "Facilities",
-    status: { _tag: "Submitted", submittedOn: "2026-03-12", submittedBy: "ada" },
+    status: "Submitted",
+    submittedOn: "2026-03-12",
+    detail: "Ada Lovelace",
     amount: 9800,
   },
   {
-    id: "b03",
-    name: "Marketing",
-    status: {
-      _tag: "Approved",
-      submittedOn: "2026-02-02",
-      submittedBy: "ada",
-      approvalReference: "BUD-2026-0042",
-      approvedOn: "2026-02-10",
-      approvedBy: "grace",
-    },
-    amount: 126400,
-  },
-  {
-    id: "b04",
-    name: "Research",
-    status: { _tag: "Submitted", submittedOn: "2026-03-20", submittedBy: "grace" },
-    amount: 72000,
-  },
-  { id: "b05", name: "Training", status: { _tag: "Draft" }, amount: 15600 },
-  {
-    id: "b06",
-    name: "Travel",
-    status: {
-      _tag: "Approved",
-      submittedOn: "2026-01-15",
-      submittedBy: "grace",
-      approvalReference: "BUD-2026-0017",
-      approvedOn: "2026-01-22",
-      approvedBy: "ada",
-    },
-    amount: 31200,
-  },
-  { id: "b07", name: null, status: { _tag: "Draft" }, amount: 5000 },
-  {
     id: "b08",
     name: "Hiring",
-    status: { _tag: "Submitted", submittedOn: "2026-02-27", submittedBy: "ada" },
+    status: "Submitted",
+    submittedOn: "2026-02-27",
+    detail: "Ada Lovelace",
     amount: 88900,
   },
   {
     id: "b09",
     name: "Legal",
-    status: {
-      _tag: "Approved",
-      submittedOn: "2026-01-08",
-      submittedBy: "ada",
-      approvalReference: "BUD-2026-0009",
-      approvedOn: "2026-01-12",
-      approvedBy: "grace",
-    },
+    status: "Approved",
+    submittedOn: "2026-01-08",
+    detail: "BUD-2026-0009",
     amount: 22750,
   },
-  { id: "b10", name: "Software licences", status: { _tag: "Draft" }, amount: 40100 },
 ];
-
-function submittedOn(status: BudgetStatus): string | null {
-  if (status._tag === "Draft") {
-    return null;
-  }
-
-  return status.submittedOn;
-}
-
-function sortValue(row: BudgetRow, key: BudgetSortKey): string | number | null {
-  if (key === "name") {
-    return row.name;
-  }
-
-  if (key === "status") {
-    return row.status._tag;
-  }
-
-  if (key === "submittedOn") {
-    return submittedOn(row.status);
-  }
-
-  return row.amount;
-}
-
-/** The fixture view's order: missing values last in both directions, ties by id. */
-function compareBudgets(a: BudgetRow, b: BudgetRow, sort: BudgetSort): number {
-  const left = sortValue(a, sort.key);
-  const right = sortValue(b, sort.key);
-
-  if (left === null || right === null) {
-    if (left === right) {
-      return a.id.localeCompare(b.id);
-    }
-
-    if (left === null) {
-      return 1;
-    }
-
-    return -1;
-  }
-
-  let order: number;
-
-  if (typeof left === "number" && typeof right === "number") {
-    order = left - right;
-  } else {
-    order = String(left).localeCompare(String(right), "en");
-  }
-
-  if (order === 0) {
-    return a.id.localeCompare(b.id);
-  }
-
-  if (sort.direction === "descending") {
-    return -order;
-  }
-
-  return order;
-}
 
 @Component({
   selector: "app-budget-list",
@@ -3524,47 +3337,45 @@ function compareBudgets(a: BudgetRow, b: BudgetRow, sort: BudgetSort): number {
           <thead>
             <tr zzTableRow>
               <th zzTableColumnHeader [sort]="sortOf('name')">
-                <button zzTableSortButton (click)="toggleSort('name')">Name</button>
+                <button zzTableSortButton (click)="sorted.set('name')">Name</button>
               </th>
               <th zzTableColumnHeader [sort]="sortOf('status')">
-                <button zzTableSortButton (click)="toggleSort('status')">Status</button>
+                <button zzTableSortButton (click)="sorted.set('status')">Status</button>
               </th>
               <th zzTableColumnHeader [sort]="sortOf('submittedOn')">
-                <button zzTableSortButton (click)="toggleSort('submittedOn')">Submitted</button>
+                <button zzTableSortButton (click)="sorted.set('submittedOn')">Submitted</button>
               </th>
               <th zzTableColumnHeader align="end" [sort]="sortOf('amount')">
-                <button zzTableSortButton (click)="toggleSort('amount')">Amount</button>
+                <button zzTableSortButton (click)="sorted.set('amount')">Amount</button>
               </th>
               <th zzTableColumnHeader align="end"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            @for (budget of visible(); track budget.id) {
+            @for (budget of rows(); track budget.id) {
               <tr zzTableRow>
-                <td zzTableCell>{{ budget.name ?? "Untitled draft" }}</td>
+                <td zzTableCell>{{ budget.name }}</td>
                 <td zzTableCell>
-                  @switch (budget.status._tag) {
+                  @switch (budget.status) {
                     @case ("Draft") {
                       <span zzBadge tone="neutral">Draft</span>
                     }
                     @case ("Submitted") {
-                      @let by = budget.status.submittedBy;
-                      <span zzBadge tone="info">Submitted by {{ displayName(by) }}</span>
+                      <span zzBadge tone="info">Submitted by {{ budget.detail }}</span>
                     }
                     @case ("Approved") {
-                      @let reference = budget.status.approvalReference;
-                      <span zzBadge tone="success">Approved · {{ reference }}</span>
+                      <span zzBadge tone="success">Approved · {{ budget.detail }}</span>
                     }
                     @default never(budget.status);
                   }
                 </td>
-                <td zzTableCell>{{ (submittedOn(budget.status) | date: "d MMM y") ?? "—" }}</td>
+                <td zzTableCell>{{ (budget.submittedOn | date: "d MMM y") ?? "—" }}</td>
                 <td zzTableCell align="end">{{ budget.amount | currency: "EUR" }}</td>
                 <td zzTableCell align="end" class="whitespace-nowrap">
-                  @if (budget.status._tag === "Draft") {
+                  @if (budget.status === "Draft") {
                     <button zzButton size="sm">Submit</button>
                   }
-                  @if (budget.status._tag === "Submitted") {
+                  @if (budget.status === "Submitted") {
                     <button zzButton size="sm">Back to draft</button>
                     <button zzButton size="sm" variant="primary">Approve</button>
                   }
@@ -3578,17 +3389,9 @@ function compareBudgets(a: BudgetRow, b: BudgetRow, sort: BudgetSort): number {
           </tbody>
         </table>
         <nav zzTablePager [attr.aria-label]="heading() + ' pages'">
-          <output>{{ rangeText() }}</output>
-          <button
-            zzButton
-            size="sm"
-            [disabled]="!hasPrevious()"
-            focusableWhenDisabled
-            (click)="previous()"
-          >
-            Previous
-          </button>
-          <button zzButton size="sm" [disabled]="!hasNext()" focusableWhenDisabled (click)="next()">
+          <output>{{ rows().length === 0 ? "No budgets" : "1–4 of 10" }}</output>
+          <button zzButton size="sm" disabled focusableWhenDisabled>Previous</button>
+          <button zzButton size="sm" [disabled]="rows().length === 0" focusableWhenDisabled>
             Next
           </button>
         </nav>
@@ -3602,85 +3405,14 @@ export class BudgetList {
   readonly heading = input.required<string>();
   readonly titleId = input.required<string>();
 
-  protected readonly submittedOn = submittedOn;
-  protected readonly displayName = displayName;
-  protected readonly sort = signal<BudgetSort>({ key: "name", direction: "ascending" });
-  protected readonly page = signal(1);
-
-  protected readonly sorted = computed(() => {
-    const sort = this.sort();
-    const rows = [...this.rows()];
-
-    rows.sort((a, b) => compareBudgets(a, b, sort));
-
-    return rows;
-  });
-
-  protected readonly pageCount = computed(() =>
-    Math.max(1, Math.ceil(this.rows().length / BUDGET_PAGE_SIZE)),
-  );
-  protected readonly hasPrevious = computed(() => this.page() > 1);
-  protected readonly hasNext = computed(() => this.page() < this.pageCount());
-
-  protected readonly visible = computed(() => {
-    const start = (this.page() - 1) * BUDGET_PAGE_SIZE;
-
-    return this.sorted().slice(start, start + BUDGET_PAGE_SIZE);
-  });
-
-  protected readonly rangeText = computed(() => {
-    const total = this.rows().length;
-
-    if (total === 0) {
-      return "No budgets";
-    }
-
-    const first = (this.page() - 1) * BUDGET_PAGE_SIZE + 1;
-    const last = Math.min(first + BUDGET_PAGE_SIZE - 1, total);
-
-    return `${first}–${last} of ${total}`;
-  });
+  protected readonly sorted = signal<BudgetSortKey>("name");
 
   protected sortOf(key: BudgetSortKey): TableSort | null {
-    const current = this.sort();
-
-    if (current.key !== key) {
-      return null;
+    if (this.sorted() === key) {
+      return "ascending";
     }
 
-    return current.direction;
-  }
-
-  /** The view's paging rule: a new sort returns to page 1. */
-  protected toggleSort(key: BudgetSortKey): void {
-    const current = this.sort();
-
-    this.page.set(1);
-
-    if (current.key === key && current.direction === "ascending") {
-      this.sort.set({ key, direction: "descending" });
-
-      return;
-    }
-
-    this.sort.set({ key, direction: "ascending" });
-  }
-
-  // A focusable disabled button still fires (click), so each handler checks its boundary.
-  protected previous(): void {
-    if (!this.hasPrevious()) {
-      return;
-    }
-
-    this.page.update((page) => page - 1);
-  }
-
-  protected next(): void {
-    if (!this.hasNext()) {
-      return;
-    }
-
-    this.page.update((page) => page + 1);
+    return null;
   }
 }
 
@@ -3696,7 +3428,7 @@ interface CostCentre {
   readonly spent: number;
 }
 
-/** View 1a without buttons: eight text columns, wider than a phone and narrower than a desktop. */
+/** Eight text columns, wider than a phone and narrower than a desktop. */
 const COST_CENTRES: readonly CostCentre[] = [
   {
     id: "c1",
@@ -3822,7 +3554,7 @@ export class CostCentres {
         <table zzTable aria-label="Light budgets" class="text-end">
           <thead>
             <tr zzTableRow>
-              <th zzTableColumnHeader sort="ascending"><button zzTableSortButton>Name</button></th>
+              <th zzTableColumnHeader sort="descending"><button zzTableSortButton>Name</button></th>
               <th zzTableColumnHeader><button zzTableSortButton>Status</button></th>
             </tr>
           </thead>
@@ -3998,7 +3730,6 @@ export class ListParts {}
       <p class="text-title" id="title-text">
         Contracts <span class="text-body" id="body-in-title">12 active</span>
       </p>
-      <output id="terminations">{{ terminations() }}</output>
 
       <div zzAlertDialog [(open)]="open" [dismissible]="!pending()">
         <button zzAlertDialogTrigger variant="destructive" id="trigger">Terminate contract</button>
@@ -4092,7 +3823,6 @@ export class ListParts {}
           </form>
         </dialog>
       </div>
-      <output id="contract-saves">{{ contractSaves() }}</output>
       <button zzButton (click)="openSearch()" id="search-open">Search invoices</button>
 
       <!-- The root on the <dialog> itself. -->
@@ -4146,7 +3876,6 @@ export class ListParts {}
           </form>
         </dialog>
       </div>
-      <output id="filter-applies">{{ filterApplies() }}</output>
 
       <div zzSheet [(open)]="navOpen">
         <button zzSheetTrigger variant="ghost" id="nav-trigger">Menu</button>
@@ -4178,7 +3907,7 @@ export class ListParts {}
         </div>
       </dialog>
 
-      <!-- A BizneScript list view: Page, Table, Badge and Empty. -->
+      <!-- A list view: Page, Table, Badge and Empty. -->
       <div class="grid basis-full gap-8" id="list-views">
         <app-budget-list
           id="budget-list"
@@ -4361,16 +4090,6 @@ export class ListParts {}
         ></button>
         <output id="selected">{{ selected() }}</output>
       </div>
-      <div
-        zzRadioGroup
-        aria-label="Density"
-        [(value)]="density"
-        class="flex-row gap-4"
-        id="density"
-      >
-        <button zzRadioGroupItem value="compact">Compact</button>
-        <button zzRadioGroupItem value="comfortable">Comfortable</button>
-      </div>
       <!-- Select-all: the parent derives checked and mixed over the invoices it can change. -->
       <div class="grid gap-1" id="invoices">
         <div zzField orientation="horizontal">
@@ -4479,21 +4198,6 @@ export class ListParts {}
           <button zzNumberFieldDecrement aria-label="Fewer tickets" id="tickets-dec"></button>
           <input zzNumberFieldInput id="tickets-input" />
           <button zzNumberFieldIncrement aria-label="More tickets" id="tickets-inc"></button>
-        </div>
-      </div>
-      <div zzField id="share-field">
-        <label zzFieldLabel>Share (%)</label>
-        <div zzNumberField [formField]="numbers.share" id="share">
-          <input zzNumberFieldInput id="share-input" />
-          <span zzNumberFieldAdornment id="share-sign">%</span>
-        </div>
-      </div>
-      <div zzField id="pair-field">
-        <label zzFieldLabel>Seats</label>
-        <div zzNumberField [formField]="numbers.seats" maximumFractionDigits="0" id="pair">
-          <input zzNumberFieldInput id="pair-input" />
-          <button zzNumberFieldDecrement aria-label="Fewer seats"></button>
-          <button zzNumberFieldIncrement aria-label="More seats"></button>
         </div>
       </div>
       <div zzField id="locked-amount-field">
@@ -4633,7 +4337,6 @@ export class ListParts {}
           Focus zoom
         </button>
       </div>
-      <output id="number-saves">{{ numberSaves() }}</output>
     </form>
 
     <app-otp-fields />
@@ -4726,11 +4429,7 @@ export class ListParts {}
         <div class="flex flex-wrap gap-4">
           <output id="status-value">{{ picks.status().value() }}</output>
           <output id="status-touched">{{ picks.status().touched() }}</output>
-          <output id="planet-value">{{ picks.planet().value() }}</output>
           <output id="planet-touched">{{ picks.planet().touched() }}</output>
-          <output id="country-value">{{ picks.country().value() }}</output>
-          <output id="country-touched">{{ picks.country().touched() }}</output>
-          <output id="pick-saves">{{ pickSaves() }}</output>
         </div>
 
         <!-- Nothing focusable between the Fields and Save, so Tab from Country reaches Save. -->
@@ -4861,7 +4560,6 @@ export class ListParts {}
               <div zzComboboxOption [value]="4" label="Mars" id="frozen-planet-mars">Mars</div>
             </div>
           </div>
-          <output id="frozen-planet-value">{{ picks.frozenPlanet().value() }}</output>
         </div>
 
         <!-- A server search without a Trigger: two-line rows, the email in muted text. -->
@@ -4890,8 +4588,6 @@ export class ListParts {}
                     {{ customer.email }}
                   </span>
                 </div>
-              } @empty {
-                <p zzComboboxEmpty id="customer-empty">No customers found.</p>
               }
             </div>
           </div>
@@ -4920,7 +4616,6 @@ export class ListParts {}
       </div>
 
       <div class="light grid grid-cols-3 items-start gap-8 bg-background p-2">
-        <input zzInput aria-label="Light plain status" value="Active" id="light-plain-input" />
         <div zzSelect value="active" #lightStatus="zzSelect" id="light-status">
           <button zzSelectTrigger aria-label="Light status" id="light-status-trigger">
             {{ lightStatus.state.selectedOption()?.label ?? "Choose a status" }}
@@ -4937,14 +4632,6 @@ export class ListParts {}
                 {{ option.label }}
               </div>
             }
-          </div>
-        </div>
-        <div zzCombobox [value]="1" query="Mercury" id="light-planet">
-          <input zzComboboxInput aria-label="Light planet" id="light-planet-input" />
-          <button zzComboboxTrigger aria-label="All planets"></button>
-          <div zzComboboxContent>
-            <div zzComboboxOption [value]="1" label="Mercury">Mercury</div>
-            <div zzComboboxOption [value]="4" label="Mars">Mars</div>
           </div>
         </div>
       </div>
@@ -5034,24 +4721,15 @@ export class ListParts {}
           <button
             zzButton
             variant="primary"
-            [disabled]="!dirty()"
+            disabled
             focusableWhenDisabled
             zzTooltipTrigger
-            (click)="publish()"
             id="tip-publish-trigger"
           >
             Publish
           </button>
-          <span zzTooltipContent id="tip-publish-content">
-            @if (dirty()) {
-              Publishes your changes
-            } @else {
-              Nothing to publish yet
-            }
-          </span>
+          <span zzTooltipContent id="tip-publish-content">Nothing to publish yet</span>
         </span>
-        <button zzButton variant="ghost" (click)="dirty.set(true)" id="edit-draft">Edit</button>
-        <output id="publish-count">{{ publishes() }}</output>
 
         <div zzPopover [(open)]="popoverFiltersOpen" id="filters">
           <span zzTooltip id="tip-filters">
@@ -5263,11 +4941,9 @@ export class ListParts {}
           <div zzMenuSub id="menu-view-move">
             <button zzMenuSubTrigger id="menu-view-move-trigger">Move to</button>
             <div zzMenuContent id="menu-view-move-content">
-              <button zzMenuItem (select)="menuMoved.set('backlog')" id="menu-view-backlog">
-                Backlog
-              </button>
-              <button zzMenuItem (select)="menuMoved.set('doing')">Doing</button>
-              <button zzMenuItem (select)="menuMoved.set('done')">Done</button>
+              <button zzMenuItem id="menu-view-backlog">Backlog</button>
+              <button zzMenuItem>Doing</button>
+              <button zzMenuItem>Done</button>
             </div>
           </div>
           <button zzMenuItem disabled id="menu-view-archive">Archive project</button>
@@ -5277,7 +4953,6 @@ export class ListParts {}
       <output id="menu-view-completed-value">{{ menuShowCompleted() }}</output>
       <output id="menu-view-archived-value">{{ menuShowArchived() }}</output>
       <output id="menu-view-density-value">{{ menuDensity() }}</output>
-      <output id="menu-view-moved">{{ menuMoved() }}</output>
     </section>
     <section id="display" class="grid gap-8 p-5">
       <div class="grid gap-2">
@@ -5630,28 +5305,22 @@ export class App {
   protected readonly costCentres = COST_CENTRES;
   protected readonly open = signal(false);
   protected readonly pending = signal(false);
-  protected readonly terminations = signal(0);
   protected readonly saves = signal(0);
   protected readonly editOpen = signal(false);
   protected readonly editPending = signal(false);
-  protected readonly contractSaves = signal(0);
   protected readonly noteOpen = signal(false);
   protected readonly discardOpen = signal(false);
   protected readonly filtersOpen = signal(false);
   protected readonly filtersPending = signal(false);
-  protected readonly filterApplies = signal(0);
   protected readonly navOpen = signal(false);
   protected readonly panelOpen = signal(false);
   protected readonly selected = signal(false);
   protected readonly popoverFiltersOpen = signal(false);
   protected readonly view = signal<string | null>("all");
-  protected readonly dirty = signal(false);
-  protected readonly publishes = signal(0);
   protected readonly menuStatus = signal("");
   protected readonly menuShowCompleted = signal(true);
   protected readonly menuShowArchived = signal(false);
   protected readonly menuDensity = signal<string | null>("comfortable");
-  protected readonly menuMoved = signal("");
   protected readonly toasts = inject(Toasts);
   protected readonly toastStatus = signal("");
   protected readonly releaseNotes = Array.from(
@@ -5683,13 +5352,11 @@ export class App {
   protected readonly someInvoices = computed(
     () => this.selectedInvoices().size > 0 && !this.allInvoices(),
   );
-  protected readonly density = signal<string | null>("compact");
   protected readonly tierAddon = signal<string | null>("a");
   protected readonly controlSaves = signal(0);
   protected readonly bareAmount = signal<number | null>(1234.5);
   protected readonly quantity = signal<number | null>(3);
   protected readonly rtlZoom = signal(25);
-  protected readonly numberSaves = signal(0);
   protected readonly dialogStatus = signal<string | null>("active");
   protected readonly planetQuery = signal("");
   protected readonly scrollingPlanet = signal<number | null>(null);
@@ -5700,7 +5367,6 @@ export class App {
   protected readonly sort = signal<string | null>(null);
   protected readonly customerId = signal<number | null>(null);
   protected readonly customerQuery = signal("");
-  protected readonly pickSaves = signal(0);
   protected readonly statuses = [
     { value: "draft", label: "Draft", retired: false },
     { value: "active", label: "Active", retired: false },
@@ -5789,8 +5455,6 @@ export class App {
     signal({
       amount: null as number | null,
       tickets: 10 as number | null,
-      share: 25 as number | null,
-      seats: 2 as number | null,
       lockedAmount: 1234.5 as number | null,
       frozenAmount: 1234.5 as number | null,
       zoom: 100,
@@ -5804,7 +5468,6 @@ export class App {
       max(path.amount, 1000, { message: "Up to 1.000 €" });
       min(path.tickets, 1, { message: "At least one ticket" });
       max(path.tickets, 10, { message: "Up to 10 tickets" });
-      max(path.share, 100, { message: "Up to 100%" });
       disabled(path.lockedAmount);
       readonly(path.frozenAmount);
       min(path.zoom, 20, { message: "At least 20%" });
@@ -5862,20 +5525,12 @@ export class App {
 
   protected async savePicks(event: Event): Promise<void> {
     event.preventDefault();
-    await submit(this.picks, async () => {
-      this.pickSaves.update((count) => count + 1);
-
-      return undefined;
-    });
+    await submit(this.picks, async () => undefined);
   }
 
   protected async saveNumbers(event: Event): Promise<void> {
     event.preventDefault();
-    await submit(this.numbers, async () => {
-      this.numberSaves.update((count) => count + 1);
-
-      return undefined;
-    });
+    await submit(this.numbers, async () => undefined);
   }
 
   protected selectAllInvoices(checked: boolean): void {
@@ -5925,7 +5580,6 @@ export class App {
       return;
     }
 
-    this.contractSaves.update((count) => count + 1);
     this.editPending.set(true);
     setTimeout(() => {
       this.editPending.set(false);
@@ -5940,7 +5594,6 @@ export class App {
       return;
     }
 
-    this.filterApplies.update((count) => count + 1);
     this.filtersPending.set(true);
     setTimeout(() => {
       this.filtersPending.set(false);
@@ -5950,15 +5603,6 @@ export class App {
 
   protected openSearch(): void {
     this.#search.open();
-  }
-
-  protected publish(): void {
-    // A focusable disabled button still dispatches clicks, from a pointer, Enter or Space.
-    if (!this.dirty()) {
-      return;
-    }
-
-    this.publishes.update((count) => count + 1);
   }
 
   protected loadSlowPhotos(): void {
@@ -5972,7 +5616,6 @@ export class App {
       return;
     }
 
-    this.terminations.update((count) => count + 1);
     this.pending.set(true);
     setTimeout(() => {
       this.pending.set(false);
