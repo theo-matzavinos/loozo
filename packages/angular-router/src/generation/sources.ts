@@ -1397,7 +1397,18 @@ export async function discover(
     }
 
     for (let ancestor = declaration.parent; ancestor; ancestor = ancestor.parent) {
-      if (ancestor.extension && ancestor.extension.entry !== declaration.extension.entry) {
+      // Launch verifies both entries against its installed package before emission.
+      const inheritsEffectRoot =
+        launch &&
+        !ancestor.parent &&
+        ancestor.extension?.specifier === "@loozo/angular-launch/effect" &&
+        declaration.extension.specifier === "@loozo/angular-launch";
+
+      if (
+        ancestor.extension &&
+        ancestor.extension.entry !== declaration.extension.entry &&
+        !inheritsEffectRoot
+      ) {
         fail(
           declaration.root,
           `Route ancestry mixes route extensions: ${ancestor.extension.specifier}, ${declaration.extension.specifier}`,
