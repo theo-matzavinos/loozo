@@ -129,7 +129,6 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
   readonly #composing = signal(false);
   /** `ngOnInit` ran: Angular has set the root's inputs, so edits may run the text policy. */
   #initialized = false;
-  #destroyed = false;
 
   /**
    * @internal The input's `value`: the root's query, held at the text the input has while a
@@ -156,12 +155,6 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
   protected readonly ariaInvalid = this.#membership.invalid;
   /** @internal The bound field's `required()` inside a Field; otherwise the static value. */
   protected readonly ariaRequired = this.#membership.required;
-
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /**
    * @internal Adopts text typed before hydration, starts reconciling the input's text with the
@@ -200,7 +193,7 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
    * stays in the element for adoption.
    */
   protected edited(): void {
-    if (this.#initialized && !this.#destroyed) {
+    if (this.#initialized) {
       this.#context.edited(this.#element.value);
     }
   }
@@ -210,7 +203,7 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
    * before `ngOnInit`, like an edit: the root's inputs aren't set yet.
    */
   protected blurred(event: FocusEvent): void {
-    if (this.#initialized && !this.#destroyed) {
+    if (this.#initialized) {
       this.#context.left(event.relatedTarget);
     }
   }
@@ -233,7 +226,6 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
   protected keydown(event: KeyboardEvent): void {
     if (
       !this.#initialized ||
-      this.#destroyed ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
@@ -285,7 +277,7 @@ export class OrigamiComboboxInput implements OrigamiComboboxInputOptions {
       () => {
         const query = this.#context.query();
 
-        if (!this.#composing() && !this.#destroyed && this.#element.value !== query) {
+        if (!this.#composing() && this.#element.value !== query) {
           this.#element.value = query;
         }
       },

@@ -1,5 +1,4 @@
 import {
-  DestroyRef,
   Service,
   afterEveryRender,
   computed,
@@ -8,7 +7,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import type { Signal, WritableSignal } from "@angular/core";
+import type { DestroyRef, Signal, WritableSignal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import { ɵOrigamiListbox, ɵmoveActiveOption } from "@loozo/origami-ui/collection";
@@ -75,7 +74,6 @@ export class AutocompleteContext {
   readonly #request = signal(false);
   readonly #list = signal<AutocompleteListRegistration | null>(null);
   readonly #input = signal<AutocompleteInputRegistration | null>(null);
-  #destroyed = false;
   /**
    * `user` once a key or the pointer activated a row: that row stays while it is registered and
    * enabled. `automatic` otherwise: under `autoHighlight` the first enabled row, else nothing.
@@ -124,10 +122,6 @@ export class AutocompleteContext {
   readonly submissions = this.#submissions.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     // A close the composed Popover makes itself (an outside press, its layer's Escape) also ends
     // the popup's highlight; the Context's own closes clear at once. An inline List keeps its row.
     effect(() => {
@@ -224,10 +218,6 @@ export class AutocompleteContext {
 
   /** Text typed before the input hydrated: written as the text without opening. */
   adopt(text: string): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#target = null;
     this.#write(text);
   }
@@ -237,10 +227,6 @@ export class AutocompleteContext {
    * for `""`.
    */
   edited(text: string): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#target = null;
     this.#write(text);
     this.#clearActive();
@@ -254,7 +240,7 @@ export class AutocompleteContext {
    * first row, automatically).
    */
   openAt(target: AutocompleteOpeningTarget | null): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -289,7 +275,7 @@ export class AutocompleteContext {
    *   move.
    */
   move(move: ɵActiveOptionMove, requests: boolean): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -309,7 +295,7 @@ export class AutocompleteContext {
 
   /** A pointer moved over an item: it becomes active while the list participates. */
   point(item: AutocompleteItemRegistration): void {
-    if (this.#destroyed || !this.participating() || item.disabled()) {
+    if (!this.participating() || item.disabled()) {
       return;
     }
 
@@ -394,7 +380,6 @@ export class AutocompleteContext {
    */
   choose(item: AutocompleteItemRegistration): void {
     if (
-      this.#destroyed ||
       this.disabled() ||
       this.readonly() ||
       item.disabled() ||
@@ -456,10 +441,6 @@ export class AutocompleteContext {
   }
 
   #afterRender(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     if (!this.#request()) {
       this.#target = null;
     }

@@ -173,7 +173,6 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
   #initialized = false;
   /** The first render's attach ran. */
   #attached = false;
-  #destroyed = false;
   /** The text at the open composition's start. */
   #base = "";
   /**
@@ -218,12 +217,6 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
 
     return null;
   });
-
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /**
    * @internal Joins the nearest Field, names the token errors in the description while a token
@@ -403,7 +396,7 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
 
   /** @internal The input scrolled horizontally. */
   protected scrolled(): void {
-    if (this.#initialized && !this.#destroyed) {
+    if (this.#initialized) {
       this.#context.scrolled(this.#element.scrollLeft);
     }
   }
@@ -654,9 +647,9 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
     }
   }
 
-  /** Whether the event is genuine and the input is registered and alive. */
+  /** Whether the event is genuine and the input is initialized. */
   #live(event: Event): boolean {
-    return this.#initialized && !this.#destroyed && !replayed(event);
+    return this.#initialized && !replayed(event);
   }
 
   #composingEvent(event: Event): boolean {
@@ -692,7 +685,7 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
 
     if (
       unsettled === null ||
-      this.#destroyed ||
+      this.#destroyRef.destroyed ||
       this.#context.composing() ||
       !this.#element.matches(":focus")
     ) {
@@ -737,10 +730,6 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
    * end.
    */
   #afterRender(query: string, composing: boolean): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     if (!this.#attached) {
       this.#attached = true;
       this.#attach(query, composing);
@@ -797,10 +786,6 @@ export class OrigamiQueryFieldInput implements OrigamiQueryFieldInputOptions {
 
   /** Applies a pick that passed activation; reveals the caret after a successful insertion. */
   #pick(suggestion: OrigamiQuerySuggestion, analysis: OrigamiQueryAnalysis): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const outcome = applyPick(
       {
         element: this.#element,

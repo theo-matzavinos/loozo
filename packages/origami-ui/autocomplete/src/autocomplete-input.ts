@@ -130,7 +130,6 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
   readonly #composing = signal(false);
   /** `ngOnInit` ran: Angular has set the root's inputs, so edits may run the text policy. */
   #initialized = false;
-  #destroyed = false;
 
   /**
    * @internal The input's `value`: the root's text, held at the text the input has while a
@@ -157,12 +156,6 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
   protected readonly ariaInvalid = this.#membership.invalid;
   /** @internal The bound field's `required()` inside a Field; otherwise the static value. */
   protected readonly ariaRequired = this.#membership.required;
-
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /**
    * @internal Adopts text typed before hydration, starts reconciling the input's text with the value,
@@ -200,14 +193,14 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
    * adopted that text already.
    */
   protected edited(event: Event): void {
-    if (this.#initialized && !this.#destroyed && !replayed(event)) {
+    if (this.#initialized && !replayed(event)) {
       this.#context.edited(this.#element.value);
     }
   }
 
   /** @internal Focus left the input. Ignored before `ngOnInit` and when replayed, like an edit. */
   protected blurred(event: FocusEvent): void {
-    if (this.#initialized && !this.#destroyed && !replayed(event)) {
+    if (this.#initialized && !replayed(event)) {
       this.#context.left(event.relatedTarget);
     }
   }
@@ -219,7 +212,7 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
    * Angular replays after a live end would hold the input in a composition that already ended.
    */
   protected composition(composing: boolean, event: Event): void {
-    if (!this.#destroyed && !replayed(event)) {
+    if (!replayed(event)) {
       this.#composing.set(composing);
     }
   }
@@ -233,7 +226,6 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
   protected keydown(event: KeyboardEvent): void {
     if (
       !this.#initialized ||
-      this.#destroyed ||
       replayed(event) ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -323,7 +315,7 @@ export class OrigamiAutocompleteInput implements OrigamiAutocompleteInputOptions
       () => {
         const value = this.#context.value();
 
-        if (!this.#composing() && !this.#destroyed && this.#element.value !== value) {
+        if (!this.#composing() && this.#element.value !== value) {
           this.#element.value = value;
         }
       },

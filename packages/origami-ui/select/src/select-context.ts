@@ -1,5 +1,5 @@
-import { DestroyRef, Service, computed, effect, inject, signal, untracked } from "@angular/core";
-import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
+import type { DestroyRef, Provider, Signal, WritableSignal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import {
@@ -98,7 +98,6 @@ export class SelectContext {
   readonly #content = signal<SelectContentRegistration | null>(null);
   readonly #trigger = signal<SelectTriggerRegistration | null>(null);
   readonly #typeahead = new ɵTypeaheadBuffer();
-  #destroyed = false;
   /** Whether the list participated since the last user open, so losing participation closes. */
   #participated = false;
 
@@ -127,10 +126,6 @@ export class SelectContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     // The active option and the typeahead buffer never survive a close: neither the requested
     // one nor a lost participation, such as an enclosing layer's close, which keeps the request.
     // A user open starts again before participation, as its opening frame sets the active option.
@@ -245,7 +240,7 @@ export class SelectContext {
    * one. Called after the Trigger's click opened it.
    */
   opened(): void {
-    if (!this.#destroyed && this.open()) {
+    if (this.open()) {
       this.#typeahead.reset();
       this.#participated = false;
       this.#listbox.activate(this.#target("selected"));
@@ -303,7 +298,7 @@ export class SelectContext {
    * option to choose, it closes without writing, under either root.
    */
   choose(option: SelectOptionRegistration | null = this.active()): void {
-    if (this.#destroyed || this.disabled() || (this.formState()?.readonly() ?? false)) {
+    if (this.disabled() || (this.formState()?.readonly() ?? false)) {
       return;
     }
 
@@ -320,9 +315,7 @@ export class SelectContext {
 
   /** Closes without writing the value: Tab. */
   close(): void {
-    if (!this.#destroyed) {
-      this.#root().open.set(false);
-    }
+    this.#root().open.set(false);
   }
 
   /**
@@ -330,7 +323,7 @@ export class SelectContext {
    * can't open.
    */
   #request(): boolean {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return false;
     }
 
