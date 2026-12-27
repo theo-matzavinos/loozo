@@ -113,7 +113,6 @@ export class OrigamiCollapsiblePanel implements OrigamiCollapsiblePanelOptions {
   readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #supportsReveal = "onbeforematch" in this.#host;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   readonly #options = injectDeferred(OrigamiCollapsiblePanelOptions);
   readonly #context = inject(CollapsibleContext);
@@ -152,10 +151,7 @@ export class OrigamiCollapsiblePanel implements OrigamiCollapsiblePanelOptions {
       { capture: true },
     );
 
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-      stopInvalid();
-    });
+    this.#destroyRef.onDestroy(stopInvalid);
   }
 
   /** @internal Registers this Panel once Angular has set its inputs; a second mounted Panel fails clearly. */
@@ -165,7 +161,7 @@ export class OrigamiCollapsiblePanel implements OrigamiCollapsiblePanelOptions {
 
   /** @internal Own live native reveal request; bubbled descendant events are not this Panel's request. */
   protected beforeMatch(event: Event): void {
-    if (this.#destroyed || event.target !== this.#host) {
+    if (event.target !== this.#host) {
       return;
     }
 
@@ -185,18 +181,13 @@ export class OrigamiCollapsiblePanel implements OrigamiCollapsiblePanelOptions {
     const isDescendantControl =
       event.isTrusted && control instanceof Element && control !== this.#host;
 
-    if (this.#destroyed || !isDescendantControl || !isFirstInvalidControl(control)) {
+    if (!isDescendantControl || !isFirstInvalidControl(control)) {
       return;
     }
 
     const wasHidden = this.hidden() !== null;
 
     this.#context.reveal();
-
-    // A synchronous expansion output may have destroyed this Panel.
-    if (this.#destroyed) {
-      return;
-    }
 
     // A synchronous output listener or replaced Options may have refused the expansion.
     const isGranted = this.#context.expanded();

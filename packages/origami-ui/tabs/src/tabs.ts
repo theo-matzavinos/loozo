@@ -1,5 +1,4 @@
 import {
-  DestroyRef,
   Directive,
   Service,
   booleanAttribute,
@@ -10,7 +9,14 @@ import {
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type {
+  AbstractType,
+  DestroyRef,
+  Provider,
+  Signal,
+  Type,
+  WritableSignal,
+} from "@angular/core";
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
@@ -71,7 +77,6 @@ export class TabsContext {
   readonly #options = injectDeferred(OrigamiTabsOptions);
   readonly #triggers = signal<readonly (() => PartOptions)[]>([]);
   readonly #panels = signal<readonly (() => PartOptions)[]>([]);
-  #destroyed = false;
 
   readonly value = computed(() => this.#options().value());
   readonly disabled = computed(() => this.#options().disabled());
@@ -89,9 +94,6 @@ export class TabsContext {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
     inject(ɵOrigamiRovingFocusContext).navigations.subscribe((value) => {
       if (this.activation() === "automatic") {
         this.select(value);
@@ -121,7 +123,7 @@ export class TabsContext {
 
   /** A user selection request; the caller has already applied its own disabled policy. */
   select(value: string): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 

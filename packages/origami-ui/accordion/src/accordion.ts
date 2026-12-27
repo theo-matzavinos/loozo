@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, Service, computed, forwardRef, inject } from "@angular/core";
+import { Directive, Service, computed, forwardRef, inject } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 import { OrigamiCollection, OrigamiCollectionState } from "@loozo/origami-ui/collection";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -57,15 +57,8 @@ export abstract class Selection {
 export class AccordionContext {
   readonly #options = injectDeferred(OrigamiAccordionOptions);
   readonly #selection = injectDeferred(Selection);
-  #destroyed = false;
 
   readonly disabled = computed(() => this.#options().disabled());
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   selected(value: string): boolean {
     return this.#selection().selected(value);
@@ -76,7 +69,7 @@ export class AccordionContext {
   }
 
   request(value: string, expanded: boolean): void {
-    if (!this.#destroyed && !this.disabled()) {
+    if (!this.disabled()) {
       this.#selection().request(value, expanded);
     }
   }

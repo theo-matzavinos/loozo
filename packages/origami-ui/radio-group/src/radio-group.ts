@@ -65,7 +65,6 @@ export class RadioGroupContext {
   readonly #options = injectDeferred(OrigamiRadioGroupOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   readonly value = computed(() => this.#options().value());
   readonly disabled = computed(() => this.#options().disabled());
@@ -83,9 +82,6 @@ export class RadioGroupContext {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
     // Only a standalone group provides its own roving focus; there a keyboard move checks.
     inject(ɵOrigamiRovingFocusContext, { self: true, optional: true })?.navigations.subscribe(
       (value) => {
@@ -102,7 +98,7 @@ export class RadioGroupContext {
   select(value: string): void {
     const formReadonly = this.#binding?.state().readonly() ?? false;
 
-    if (!this.#destroyed && !this.disabled() && !formReadonly) {
+    if (!this.disabled() && !formReadonly) {
       ɵrequestSingleSelection(this.#options().value, value, true, false);
     }
   }

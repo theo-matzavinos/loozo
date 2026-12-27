@@ -46,7 +46,7 @@ export class OrigamiStepperNext {
    * the root, so the Context's move checks the root and the target again.
    */
   protected activate(): void {
-    if (!this.#context.canMove() || !this.#context.hasNext()) {
+    if (this.#context.disabled() || !this.#context.hasNext()) {
       return;
     }
 

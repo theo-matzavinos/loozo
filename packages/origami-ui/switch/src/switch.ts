@@ -63,7 +63,6 @@ class SwitchContext {
     labelable: true,
   });
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   readonly checked = computed(() => this.#options().checked());
   readonly disabled = computed(() => this.#options().disabled());
@@ -90,12 +89,6 @@ class SwitchContext {
     return null;
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   register(destroyRef: DestroyRef): void {
     this.#membership.register(destroyRef);
   }
@@ -104,7 +97,7 @@ class SwitchContext {
   toggle(): void {
     const formReadonly = this.#membership.formState()?.readonly() ?? false;
 
-    if (this.#destroyed || this.disabled() || formReadonly) {
+    if (this.disabled() || formReadonly) {
       return;
     }
 

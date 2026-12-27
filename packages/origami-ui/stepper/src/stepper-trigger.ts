@@ -110,7 +110,6 @@ export class OrigamiStepperTrigger implements OrigamiStepperTriggerOptions {
   readonly #context = inject(StepperContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   /** The first registered Step with this Trigger's value, or null. */
   readonly #step = computed(() => this.#context.stepFor(this.#options().value()));
@@ -147,13 +146,6 @@ export class OrigamiStepperTrigger implements OrigamiStepperTriggerOptions {
     return marker(step !== null && this.#context.isInvalid(step));
   });
 
-  /** Resolves the nearest Stepper root synchronously; an orphan fails Angular DI clearly. */
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this Trigger once Angular has set its inputs. */
   ngOnInit(): void {
     this.#context.registerTrigger(this.#options, this.#destroyRef);
@@ -167,10 +159,6 @@ export class OrigamiStepperTrigger implements OrigamiStepperTriggerOptions {
    * move's to handle, not a reason to return.
    */
   protected activate(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const wasEnabled = !this.#disabled();
 
     if (!wasEnabled && !this.#options().focusableWhenDisabled()) {
@@ -179,7 +167,7 @@ export class OrigamiStepperTrigger implements OrigamiStepperTriggerOptions {
 
     this.#element.focus();
 
-    if (!wasEnabled || !this.#context.canMove()) {
+    if (!wasEnabled || this.#context.disabled()) {
       return;
     }
 

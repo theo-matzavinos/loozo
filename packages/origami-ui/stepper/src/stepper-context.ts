@@ -1,6 +1,5 @@
 import {
   DOCUMENT,
-  DestroyRef,
   Injector,
   Service,
   afterNextRender,
@@ -8,7 +7,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import type { WritableSignal } from "@angular/core";
+import type { DestroyRef, WritableSignal } from "@angular/core";
 import type { FormFieldBinding } from "@angular/forms/signals";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -43,7 +42,6 @@ export class StepperContext {
   readonly #document = inject(DOCUMENT);
   readonly #registeredSteps = signal<readonly StepperStepRecord[]>([]);
   readonly #triggers = signal<readonly (() => OrigamiStepperTriggerOptions)[]>([]);
-  #destroyed = false;
   #pendingFocus: FocusRequest | null = null;
 
   readonly linear = computed(() => this.#options().linear());
@@ -162,12 +160,6 @@ export class StepperContext {
     return null;
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Registers a Step from its `ngOnInit`; `destroyRef` removes it. */
   registerStep(record: StepperStepRecord, destroyRef: DestroyRef): void {
     register(this.#registeredSteps, record, destroyRef);
@@ -274,18 +266,13 @@ export class StepperContext {
     return !this.isCurrent(step) && !this.isReachable(step);
   }
 
-  /** Whether a user move may run at all: the root is mounted and its interaction switch is on. */
-  canMove(): boolean {
-    return !this.#destroyed && !this.disabled();
-  }
-
   /**
    * A Trigger's move to its Step, after the Trigger's own guard: the current Step writes
    * nothing, a backward or non-linear move just moves, and a forward move in linear mode takes
    * Next's gated path. A Trigger's successful move queues no focus; focus stays on it.
    */
   goTo(target: StepperStepRecord, origin: HTMLElement): void {
-    if (!this.canMove() || target === this.current()) {
+    if (this.disabled() || target === this.current()) {
       return;
     }
 
@@ -303,7 +290,7 @@ export class StepperContext {
   next(origin: HTMLElement): void {
     const target = this.nextTarget();
 
-    if (!this.canMove() || target === null) {
+    if (this.disabled() || target === null) {
       return;
     }
 
@@ -319,7 +306,7 @@ export class StepperContext {
   previous(origin: HTMLElement): void {
     const target = this.previousTarget();
 
-    if (!this.canMove() || target === null) {
+    if (this.disabled() || target === null) {
       return;
     }
 
@@ -349,7 +336,7 @@ export class StepperContext {
 
     // Touching flushes drafts and changes touched state synchronously, which a consumer's root
     // `disabled` can derive from: the move, the redirect and the error focus all need it still on.
-    if (!this.canMove()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -427,7 +414,7 @@ export class StepperContext {
   #runFocus(request: FocusRequest): void {
     const { record, intent, origin } = request;
 
-    if (this.#destroyed || this.current() !== record) {
+    if (this.current() !== record) {
       return;
     }
 

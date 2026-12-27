@@ -72,7 +72,7 @@ export abstract class OrigamiToggleGroupItemOptions {
 class ToggleGroupItemContext {
   readonly #root = inject(ToggleGroupContext);
   readonly #item = injectDeferred(OrigamiToggleGroupItemOptions);
-  #destroyed = false;
+  readonly #destroyRef = inject(DestroyRef);
 
   readonly value = computed(() => this.#item().value());
   readonly disabled = computed(() => this.#root.disabled() || this.#item().disabled());
@@ -80,18 +80,12 @@ class ToggleGroupItemContext {
   // Toggle writes become group requests; a rejected request writes nothing, so checked state never runs ahead of the group.
   readonly checked = linkedSignal(() => this.#root.selected(this.#item().value()), {
     set: (checked) => {
-      if (!this.#destroyed && !this.disabled()) {
+      if (!this.#destroyRef.destroyed && !this.disabled()) {
         this.#root.request(this.#item().value(), checked);
       }
     },
   });
   readonly id = computed(() => this.#item().id());
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 }
 
 /**

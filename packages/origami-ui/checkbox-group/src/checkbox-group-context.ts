@@ -1,5 +1,5 @@
-import { DestroyRef, ElementRef, Service, computed, inject, signal } from "@angular/core";
-import type { Signal } from "@angular/core";
+import { ElementRef, Service, computed, inject, signal } from "@angular/core";
+import type { DestroyRef, Signal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import { ɵdocumentOrder, ɵrequestMultipleSelection } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
@@ -32,7 +32,6 @@ export class CheckboxGroupContext {
   });
   readonly #members = signal<readonly CheckboxGroupMember[]>([]);
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   readonly value = computed(() => this.#options().value());
   readonly disabled = computed(() => this.#options().disabled());
@@ -88,12 +87,6 @@ export class CheckboxGroupContext {
   /** Emits synchronously when focus leaves the root's element. */
   readonly touches = this.#touches.asObservable();
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Joins the nearest Field; call from the root's `ngOnInit`. */
   registerWithField(destroyRef: DestroyRef): void {
     this.#membership.register(destroyRef);
@@ -117,7 +110,7 @@ export class CheckboxGroupContext {
 
   /**
    * A member's user request; the member has already applied its own disabled policy. Dropped
-   * while the root is destroyed or disabled, or while the bound field is readonly.
+   * while the root is disabled or while the bound field is readonly.
    */
   request(value: string, checked: boolean): void {
     if (this.#blocked()) {
@@ -188,10 +181,6 @@ export class CheckboxGroupContext {
    * @param options - Passed to the member's native `focus()`.
    */
   focus(options?: FocusOptions): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const candidates: CheckboxGroupMember[] = [];
     const fallbacks: CheckboxGroupMember[] = [];
 
@@ -226,6 +215,6 @@ export class CheckboxGroupContext {
   }
 
   #blocked(): boolean {
-    return this.#destroyed || this.disabled() || this.readonly();
+    return this.disabled() || this.readonly();
   }
 }

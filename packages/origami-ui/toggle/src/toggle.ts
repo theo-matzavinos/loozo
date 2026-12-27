@@ -76,7 +76,6 @@ class ToggleContext {
     labelable: true,
   });
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   readonly checked = computed(() => this.#options().checked());
   readonly disabled = computed(() => this.#options().disabled());
@@ -93,12 +92,6 @@ class ToggleContext {
     return null;
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Joins the nearest Field, unless a composing widget made this Toggle one of its parts. */
   register(destroyRef: DestroyRef): void {
     if (this.#formControl) {
@@ -110,7 +103,7 @@ class ToggleContext {
   toggle(): void {
     const formReadonly = this.#membership.formState()?.readonly() ?? false;
 
-    if (this.#destroyed || this.disabled() || formReadonly) {
+    if (this.disabled() || formReadonly) {
       return;
     }
 

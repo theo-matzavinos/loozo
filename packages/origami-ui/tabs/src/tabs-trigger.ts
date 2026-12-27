@@ -123,7 +123,6 @@ export class OrigamiTabsTrigger implements OrigamiTabsTriggerOptions {
   readonly #context = inject(TabsContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   /** @internal The nearest root's effective `data-orientation`. */
   protected readonly orientation = this.#context.orientation;
@@ -159,13 +158,6 @@ export class OrigamiTabsTrigger implements OrigamiTabsTriggerOptions {
     return null;
   });
 
-  /** Resolves the nearest Tabs root synchronously; an orphan fails Angular DI clearly. */
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this Trigger, also for the Indicator, once Angular has set its inputs. */
   ngOnInit(): void {
     this.#context.registerTrigger(this.#options, this.#destroyRef);
@@ -188,7 +180,7 @@ export class OrigamiTabsTrigger implements OrigamiTabsTriggerOptions {
    * control that loses focus may commit a value that disables this Trigger, so the guard runs again.
    */
   protected activate(): void {
-    if (this.#destroyed || (this.#effectiveDisabled() && !this.#focusable())) {
+    if (this.#effectiveDisabled() && !this.#focusable()) {
       return;
     }
 

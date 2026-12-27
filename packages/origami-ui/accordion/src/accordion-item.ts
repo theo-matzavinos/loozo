@@ -61,23 +61,17 @@ export class AccordionItemContext {
   readonly #root = inject(AccordionContext);
   readonly #item = injectDeferred(OrigamiCollectionItemOptions);
   readonly #collapsible = injectDeferred(OrigamiCollapsibleOptions);
-  #destroyed = false;
+  readonly #destroyRef = inject(DestroyRef);
 
   readonly disabled = computed(() => this.#collapsible().disabled());
   readonly locked = computed(() => this.#root.locked(this.#item().value()));
   readonly expanded = linkedSignal(() => this.#root.selected(this.#item().value()), {
     set: (expanded) => {
-      if (!this.#destroyed && !this.disabled()) {
+      if (!this.#destroyRef.destroyed && !this.disabled()) {
         this.#root.request(this.#item().value(), expanded);
       }
     },
   });
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 }
 
 /**

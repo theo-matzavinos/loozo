@@ -101,7 +101,6 @@ class CheckboxContext {
     labelable: true,
   });
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   readonly checked = computed(() => this.#options().checked());
   readonly mixed = computed(() => this.#options().mixed());
@@ -157,12 +156,6 @@ class CheckboxContext {
     return null;
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Joins the nearest Field, unless a composing widget owns the form ARIA. */
   register(destroyRef: DestroyRef): void {
     if (this.#part === null) {
@@ -177,7 +170,7 @@ class CheckboxContext {
   toggle(): void {
     const formReadonly = this.#membership.formState()?.readonly() ?? false;
 
-    if (this.#destroyed || this.disabled() || formReadonly) {
+    if (this.disabled() || formReadonly) {
       return;
     }
 
