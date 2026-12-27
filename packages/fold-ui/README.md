@@ -1223,7 +1223,7 @@ The value is yours: a value with no item, or `null`, opens nothing, and removing
 
 - **Motion.** A panel's height eases between 0 and its content's height, with a fade, in 180ms; a second click turns it from where it is. Under `prefers-reduced-motion: reduce` it opens and closes at once, and the chevron still turns, without a transition. A panel that mounts open in the browser, such as an accordion in a dialog or on a page you navigate to, slides in once; panels open in the server HTML don't. In browsers without `@starting-style` (Safari before 17.5, Firefox before 129), a panel opening from plain `hidden` snaps open; closing still animates.
 - **Tab during motion.** Tab can reach an opening panel's controls before its motion ends, with their focus ring cut off until then. If you Tab into a panel while it's closing, focus returns to the page when it hides; the next Tab continues after the panel.
-- **Forms.** On a native submit, a closed section opens when it holds the form's first invalid control, and the browser focuses that control. With Signal Forms, or content gated on `state.open()`, do it yourself: use `novalidate`, open the sections with errors, then focus the first erroneous control after the next render:
+- **Forms.** On a native submit, a closed section that isn't disabled opens when it holds the form's first invalid control, and the browser focuses that control. With Signal Forms, or content gated on `state.open()`, do it yourself: use `novalidate`, open the sections with errors, then focus the first erroneous control after the next render:
 
   ```ts
   readonly payment = form(signal({ name: "", delivery: null as string | null, email: "" }), (path) => {

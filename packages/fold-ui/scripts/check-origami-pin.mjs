@@ -41,11 +41,11 @@ if (!response.ok) {
   throw new Error(`fold-ui: the npm registry answered HTTP ${response.status}. Retry the run.`);
 }
 
-const manifest = await response.json();
+const { exports = {} } = await response.json();
 const missing = [];
 
 for (const [subpath, file] of needed) {
-  if (!Object.hasOwn(manifest.exports, subpath)) {
+  if (!Object.hasOwn(exports, subpath)) {
     missing.push(`  ${subpath}  (imported in ${file})`);
   }
 }

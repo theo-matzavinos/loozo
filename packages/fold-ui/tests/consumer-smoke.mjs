@@ -2687,12 +2687,15 @@ try {
   assert.equal((await otpCells("otp-light")).find((cell) => cell.caret)?.border, lightRing);
 
   // Reduced motion removes the cells' transitions.
-  const cellTransition = async () =>
-    (await styleOf("#otp > [data-slot=otp-field-cell]", ["transitionProperty"])).transitionProperty;
+  const cellTransition = () =>
+    styleOf("#otp > [data-slot=otp-field-cell]", ["transitionProperty", "transitionDuration"]);
 
-  assert.equal(await cellTransition(), "none");
+  assert.equal((await cellTransition()).transitionProperty, "none");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  assert.equal(await cellTransition(), "border-color, background-color");
+  assert.deepEqual(await cellTransition(), {
+    transitionProperty: "border-color, background-color",
+    transitionDuration: "0.12s",
+  });
   await page.emulateMedia({ reducedMotion: "reduce" });
 
   // Forced colors, from a fresh page: cells are Canvas with CanvasText borders and text at rest,
