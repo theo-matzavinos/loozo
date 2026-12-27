@@ -418,7 +418,12 @@ export interface EffectMiddlewareDefinition<Needs, Input, Services> {
  *
  * @example
  * ```ts
- * const trace = effectMiddleware(({ next }) => next().pipe(Effect.withSpan("todos")));
+ * // Include the type import when compiling separately from the app's Effect root.
+ * import type {} from "@loozo/angular-launch/effect";
+ * import { effectMiddleware } from "@loozo/angular-launch/server";
+ * import { Effect } from "effect";
+ *
+ * export const trace = effectMiddleware(({ next }) => next().pipe(Effect.withSpan("todos")));
  * ```
  */
 export const effectMiddleware = ((runEffect: unknown) => ({ runEffect })) as WithEffect<

@@ -462,6 +462,16 @@ export default defineRoute("todos", { parent })
   .resolve({ todos: ({ remote }) => remote.todos.list() });
 ```
 
+If you compile shared middleware separately from the app’s root route, add the first import below so TypeScript sees the Effect types for `effectMiddleware`. The import disappears from the emitted JavaScript. The root route already brings those types into the app’s compilation.
+
+```ts
+import type {} from "@loozo/angular-launch/effect";
+import { effectMiddleware } from "@loozo/angular-launch/server";
+import { Effect } from "effect";
+
+export const trace = effectMiddleware(({ next }) => next().pipe(Effect.withSpan("todos")));
+```
+
 - **Middleware.** Mix `effectMiddleware` and ordinary middleware in the same lists. Execute the Effect from `next()` once and return its result on success. Spans and log annotations reach downstream Effects through promise middleware. Wait for `next()` to keep the span open through a started write. If middleware times out and replies early, its finalizers can close a span or connection while the write continues. Launch tracks the continuation for the host, so acquire resources needed until commit inside the write itself. The original declared error exposes a read-only `code`. Its data stays private until Launch validates it. Middleware also wraps files, streams and channels, whose handlers keep their usual return types.
 - **Disconnects.** Launch interrupts a query or stage when its signal aborts. Pending I/O stops only if the underlying operation supports cancellation and you pass it Effect's signal. The example's database promise can still finish. A started mutation can finish after disconnect. Put writes inside the Effect because Launch can call the handler to construct it even when it will skip execution.
 - **Lifetime.** The app owns startup, retry and shutdown. A failed layer produces `INTERNAL`. Effect 4.1.5 caches that failure, so even after the database recovers, the next request using that runtime fails too. Retry transient startup failures inside the layer or restart the app with a fresh runtime. Drain calls before `await runtime.dispose()`. A host can still terminate work, so don't rely on disconnect handling for durable delivery.
