@@ -61,7 +61,7 @@ export abstract class OrigamiCheckboxGroupParentOptions {
 class CheckboxGroupParentContext {
   readonly #root = inject(CheckboxGroupContext);
   readonly #parent = injectDeferred(OrigamiCheckboxGroupParentOptions);
-  #destroyed = false;
+  readonly #destroyRef = inject(DestroyRef);
 
   /** What the Parent summarizes: the changeable members, or every member while none is. */
   readonly #shown = computed(() => {
@@ -98,7 +98,7 @@ class CheckboxGroupParentContext {
   // Checkbox's activation writes checked once (after a no-op mixed write from mixed); it becomes one bulk request.
   readonly checked = linkedSignal(() => this.#all(), {
     set: (checked) => {
-      if (!this.#destroyed && !this.disabled()) {
+      if (!this.#destroyRef.destroyed && !this.disabled()) {
         this.#root.setAll(checked);
       }
     },
@@ -119,12 +119,6 @@ class CheckboxGroupParentContext {
 
     return ids.join(" ");
   });
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 }
 
 /**

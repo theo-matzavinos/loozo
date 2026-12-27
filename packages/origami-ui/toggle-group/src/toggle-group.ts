@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, Service, computed, inject } from "@angular/core";
+import { Directive, Service, computed, inject } from "@angular/core";
 import type { Provider, Signal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import {
@@ -38,7 +38,6 @@ export class ToggleGroupContext {
   readonly #options = injectDeferred(ToggleGroupRootOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #touches = new Subject<void>();
-  #destroyed = false;
 
   readonly disabled = computed(() => this.#options().disabled());
   readonly orientation = computed(() => this.#options().orientation());
@@ -56,12 +55,6 @@ export class ToggleGroupContext {
     return null;
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   selected(value: string): boolean {
     return this.values().includes(value);
   }
@@ -73,7 +66,7 @@ export class ToggleGroupContext {
   request(value: string, pressed: boolean): void {
     const formReadonly = this.#binding?.state().readonly() ?? false;
 
-    if (!this.#destroyed && !this.disabled() && !formReadonly) {
+    if (!this.disabled() && !formReadonly) {
       this.#options().request(value, pressed);
     }
   }

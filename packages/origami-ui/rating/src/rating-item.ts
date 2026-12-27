@@ -125,7 +125,6 @@ export class OrigamiRatingItem implements OrigamiRatingItemOptions {
   readonly #destroyRef = inject(DestroyRef);
   /** The effective value, read live: the preview's source while a pointer hovers this item. */
   readonly #own = computed(() => this.#options().value());
-  #destroyed = false;
 
   /** @internal Checked ARIA observation, always `true` or `false`. */
   protected readonly checked = computed(() => this.#context.value() === this.#own());
@@ -162,7 +161,6 @@ export class OrigamiRatingItem implements OrigamiRatingItemOptions {
   /** Resolves the nearest Rating root synchronously; an orphan fails Angular DI clearly. */
   constructor() {
     this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
       this.#context.endPreviewFrom(this.#own);
     });
   }
@@ -183,22 +181,17 @@ export class OrigamiRatingItem implements OrigamiRatingItemOptions {
 
   /**
    * @internal Native activation, live or replayed. Not every engine focuses a clicked button, so
-   * activation focuses this item first, to make it the roving position; its focus handlers may
-   * remove this item, so the mount check runs again before the write. A replayed click on an item
+   * activation focuses this item first, to make it the roving position. A replayed click on an item
    * the browser now disables, such as inside a disabled `<fieldset>`, is dropped as a live one
    * would never fire.
    */
   protected activate(): void {
-    if (this.#destroyed || this.#context.disabled() || this.#element.matches(":disabled")) {
+    if (this.#context.disabled() || this.#element.matches(":disabled")) {
       return;
     }
 
     this.#element.focus();
     this.#context.endPreview();
-
-    if (this.#destroyed) {
-      return;
-    }
 
     this.#context.activate(this.#own());
   }

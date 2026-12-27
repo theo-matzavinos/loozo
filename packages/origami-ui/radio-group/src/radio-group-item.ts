@@ -94,7 +94,6 @@ export class ɵOrigamiRadioGroupItemRoot {
   readonly #context = inject(RadioGroupContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   /** Combined root and own disabled policy. */
   readonly #effectiveDisabled = computed(
@@ -124,13 +123,6 @@ export class ɵOrigamiRadioGroupItemRoot {
     return null;
   });
 
-  /** Resolves the nearest Radio Group root synchronously; an orphan fails Angular DI clearly. */
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this item for roving focus and the Indicator once Angular has set its inputs. */
   ngOnInit(): void {
     this.#context.indicatorItems.register(this.#element, this.checked, this.#destroyRef);
@@ -152,7 +144,7 @@ export class ɵOrigamiRadioGroupItemRoot {
    * control that loses focus may commit a value that disables this item, so the guard runs again.
    */
   protected activate(): void {
-    if (this.#destroyed || (this.#effectiveDisabled() && !this.#focusable())) {
+    if (this.#effectiveDisabled() && !this.#focusable()) {
       return;
     }
 

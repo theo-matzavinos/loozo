@@ -72,7 +72,7 @@ export abstract class OrigamiCheckboxGroupItemOptions {
 class CheckboxGroupItemContext {
   readonly #root = inject(CheckboxGroupContext);
   readonly #item = injectDeferred(OrigamiCheckboxGroupItemOptions);
-  #destroyed = false;
+  readonly #destroyRef = inject(DestroyRef);
 
   readonly value = computed(() => this.#item().value());
   readonly disabled = computed(() => this.#root.disabled() || this.#item().disabled());
@@ -81,19 +81,13 @@ class CheckboxGroupItemContext {
   // Checkbox writes become group requests; a rejected request writes nothing, so checked state never runs ahead of the group.
   readonly checked = linkedSignal(() => this.#root.value().includes(this.#item().value()), {
     set: (checked) => {
-      if (!this.#destroyed && !this.disabled()) {
+      if (!this.#destroyRef.destroyed && !this.disabled()) {
         this.#root.request(this.#item().value(), checked);
       }
     },
   });
   // A member is never mixed; Checkbox writes mixed only to clear it.
   readonly mixed = linkedSignal(() => false, { set: () => {} });
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 }
 
 /**

@@ -95,7 +95,6 @@ export class OrigamiCollapsibleTrigger implements OrigamiCollapsibleTriggerOptio
   readonly #options = injectDeferred(OrigamiCollapsibleTriggerOptions);
   readonly #context = inject(CollapsibleContext);
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   /** @internal Readonly effective host identity. */
   protected readonly effectiveId = computed(() => this.#options().id());
@@ -110,13 +109,6 @@ export class OrigamiCollapsibleTrigger implements OrigamiCollapsibleTriggerOptio
   /** @internal Desired expanded marker. */
   protected readonly expandedAttribute = this.#context.expandedAttribute;
 
-  /** Resolves the nearest Collapsible synchronously; an orphan fails Angular DI clearly. */
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this Trigger once Angular has set its inputs; a second mounted Trigger fails clearly. */
   ngOnInit(): void {
     this.#context.registerTrigger(this.#options, this.#destroyRef);
@@ -124,7 +116,7 @@ export class OrigamiCollapsibleTrigger implements OrigamiCollapsibleTriggerOptio
 
   /** @internal Live native activation request, obeying the root's and own effective disabled Options. */
   protected activate(): void {
-    if (!this.#destroyed && !this.#effectiveDisabled()) {
+    if (!this.#effectiveDisabled()) {
       this.#context.toggle();
     }
   }

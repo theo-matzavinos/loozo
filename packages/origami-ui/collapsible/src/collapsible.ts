@@ -1,5 +1,4 @@
 import {
-  DestroyRef,
   Directive,
   Service,
   booleanAttribute,
@@ -10,7 +9,14 @@ import {
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type {
+  AbstractType,
+  DestroyRef,
+  Provider,
+  Signal,
+  Type,
+  WritableSignal,
+} from "@angular/core";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 
 /** Collapsed hiding: default ordinary `hidden`; `until-found` progressive native find-to-reveal where supported, ordinary `hidden` elsewhere, no polyfill. */
@@ -54,7 +60,6 @@ export class CollapsibleContext {
   readonly #options = injectDeferred(OrigamiCollapsibleOptions);
   readonly #trigger = signal<PartRegistration | null>(null);
   readonly #panel = signal<PartRegistration | null>(null);
-  #destroyed = false;
 
   readonly expanded = computed(() => this.#options().expanded());
   readonly disabled = computed(() => this.#options().disabled());
@@ -78,12 +83,6 @@ export class CollapsibleContext {
     return null;
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Registers the Trigger from its `ngOnInit`; `destroyRef` removes it. */
   registerTrigger(options: () => { readonly id: Signal<string> }, destroyRef: DestroyRef): void {
     this.#register(this.#trigger, options, "trigger", destroyRef);
@@ -95,7 +94,7 @@ export class CollapsibleContext {
   }
 
   toggle(): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -103,7 +102,7 @@ export class CollapsibleContext {
   }
 
   reveal(): void {
-    if (this.#destroyed || this.disabled() || this.expanded()) {
+    if (this.disabled() || this.expanded()) {
       return;
     }
 

@@ -71,7 +71,6 @@ export class RatingContext {
   readonly #source = signal<Signal<number> | null>(null);
   /** This root's own steps, by element, with their live values; foreign roving members aren't. */
   readonly #steps = new Map<HTMLElement, Signal<number>>();
-  #destroyed = false;
 
   readonly value = computed(() => this.#options().value());
   readonly disabled = computed(() => this.#options().disabled());
@@ -117,9 +116,6 @@ export class RatingContext {
   readonly shown = computed(() => this.preview() ?? this.value());
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
     // A keyboard move checks the step it lands on, writing that step's own value. A foreign
     // roving part inside the root, such as a Toolbar control, joins the arrow sequence but isn't
     // a step: a move onto it writes nothing.
@@ -150,7 +146,7 @@ export class RatingContext {
 
   /**
    * An item's activation: an unchecked step writes its value; the checked step writes null when
-   * clearable and nothing otherwise. Dropped after destruction and while user writes don't apply.
+   * clearable and nothing otherwise. Dropped while user writes don't apply.
    */
   activate(own: number): void {
     const checked = this.value() === own;
@@ -198,7 +194,7 @@ export class RatingContext {
   }
 
   #write(own: number, wanted: boolean, clearable: boolean): void {
-    if (this.#destroyed || !this.#writable()) {
+    if (!this.#writable()) {
       return;
     }
 
