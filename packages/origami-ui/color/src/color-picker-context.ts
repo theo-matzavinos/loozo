@@ -28,6 +28,7 @@ export class ColorPickerContext {
   readonly #options = injectDeferred(OrigamiColorPickerOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  readonly #destroyRef = inject(DestroyRef);
   readonly #membership = new ɵOrigamiFieldMembership(() => this.#element.id, {
     labelable: false,
   });
@@ -39,7 +40,7 @@ export class ColorPickerContext {
     value: () => this.#options().value,
     disabled: () => this.#options().disabled(),
     readonly: () => this.#binding?.state().readonly() ?? false,
-    destroyRef: inject(DestroyRef),
+    destroyRef: this.#destroyRef,
   });
   /** Whether the Field shows errors while the picker is its control; false otherwise. */
   readonly invalid = computed(() => {
@@ -102,6 +103,10 @@ export class ColorPickerContext {
    * @param options - Passed to the part's `focus()`.
    */
   focus(options?: FocusOptions): void {
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
+
     const parts = this.#parts()
       .filter((part) => !part.disabled())
       .sort((left, right) => {
