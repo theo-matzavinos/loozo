@@ -44,8 +44,8 @@ export class ColorDraft {
 
   readonly #destroyRef = inject(DestroyRef);
   readonly #attached = signal<ColorDraftAttachment | null>(null);
-  /** The running publish's admission hook; set only while one runs. */
-  #onAdmitted: (() => void) | null = null;
+  /** Whether the running publish wrote the colour; reset by each. */
+  #wrote = false;
   #publishing = false;
   /** True while `refresh()` writes the text: the write parses to nothing. */
   #refreshing = false;
@@ -62,14 +62,14 @@ export class ColorDraft {
   constructor() {
     const owner = this.owner;
     // Angular 22.3's `transformedValue` calls only the model's getter and `set`: the getter reads
-    // the owner's colour and `set` is the owner's guarded write, with the running publish's hook.
+    // the owner's colour and `set` is the owner's guarded write, whose result it keeps.
     // The getter changes with every write, so a write that a handler undoes with the same object
     // in the same task still replaces the text and clears the parse error.
     const proxy = Object.assign(
       computed(() => owner.changes(), { equal: () => false }),
       {
         set: (next: OrigamiColor | null): void => {
-          owner.write(next, this.#onAdmitted ?? undefined);
+          this.#wrote = owner.write(next);
         },
         update: (update: (value: OrigamiColor | null) => OrigamiColor | null): void => {
           proxy.set(update(untracked(owner.color)));
@@ -134,17 +134,15 @@ export class ColorDraft {
    * Parses `raw` and writes it through the owner. After a successful parse the text shows the
    * stored colour in the format current when the write returns, also when it wrote nothing.
    * Not reentrant: a publish from a handler of a running one is dropped.
-   * @param onAdmitted - Runs once if the owner admits the write, before its `valueChange` handlers.
-   * @param by - The publishing Input, which must be attached.
-   * @returns Whether it ran.
+   * @returns Whether it wrote the colour.
    */
-  publish(raw: string, onAdmitted: () => void, by: ColorDraftAttachment): boolean {
-    if (this.#publishing || !this.isAttached(by)) {
+  publish(raw: string): boolean {
+    if (this.#publishing) {
       return false;
     }
 
     this.#publishing = true;
-    this.#onAdmitted = onAdmitted;
+    this.#wrote = false;
 
     try {
       this.#write({ text: raw });
@@ -153,9 +151,8 @@ export class ColorDraft {
         this.refresh();
       }
 
-      return true;
+      return this.#wrote;
     } finally {
-      this.#onAdmitted = null;
       this.#publishing = false;
     }
   }

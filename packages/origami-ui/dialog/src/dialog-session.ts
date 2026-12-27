@@ -330,10 +330,6 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
     this.#setReady(false);
 
     for (const child of this.#children()) {
-      if (this.#destroyed || this.#context.intent() !== intent) {
-        return;
-      }
-
       if (child.desired()) {
         child.suppress();
       }
@@ -407,22 +403,15 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
 
     const session: Session = { order: this.layer.nextOrder() };
 
-    // Participating before `showModal()`, whose synchronous autofocus can dispatch Escape.
     this.#session = session;
     this.#sessions.hold(session);
 
     try {
       this.#element.showModal();
     } catch (error) {
-      if (this.#session === session) {
-        this.#end(session);
-      }
+      this.#end(session);
 
       throw error;
-    }
-
-    if (this.#session !== session) {
-      return;
     }
 
     if (!this.#element.open) {
@@ -433,10 +422,10 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
       return;
     }
 
-    this.#focusPastScroller(session);
+    this.#focusPastScroller();
 
-    // The scroller's or the move's focus listeners may have ended the session or requested close.
-    if (this.#session !== session || !this.#context.desired()) {
+    // Read after the focus: the control that lost it may commit a value that withdraws the request.
+    if (!this.#context.desired()) {
       return;
     }
 
@@ -453,10 +442,9 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
    * focusable only as an overflowing scroll container, where Firefox and WebKit pass over it. Then
    * the first element in the `<dialog>`, in tree order, that takes focus and isn't one gets it, as
    * there; with none, the browser's choice stands. The scroller has already had `focus`. The walk
-   * stops once focus leaves the scroller, to a candidate or wherever a focus listener moved it, and
-   * once the opening is canceled.
+   * stops once focus leaves the scroller.
    */
-  #focusPastScroller(session: Session): void {
+  #focusPastScroller(): void {
     const document = this.#element.ownerDocument;
     // The focused element itself, also in a shadow root or slotted inside. The predicate first, so
     // an ordinary opening walks up nothing.
@@ -487,19 +475,15 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
         continue;
       }
 
-      if (
-        this.#session !== session ||
-        !this.#context.desired() ||
-        ɵdeepActiveElement(document) !== scroller
-      ) {
-        return;
-      }
-
       // Through the prototype: a form's control named `focus` shadows the method.
       if (node instanceof HTMLElement) {
         HTMLElement.prototype.focus.call(node);
       } else {
         SVGElement.prototype.focus.call(node);
+      }
+
+      if (ɵdeepActiveElement(document) !== scroller) {
+        return;
       }
     }
   }

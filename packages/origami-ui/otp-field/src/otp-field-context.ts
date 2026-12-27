@@ -119,11 +119,6 @@ export class OtpFieldContext {
         this.#pendingTouches = 0;
 
         for (; pending > 0; pending--) {
-          // A `touch` listener may destroy the root.
-          if (this.#destroyRef.destroyed) {
-            return;
-          }
-
           this.#touches.next();
         }
       },

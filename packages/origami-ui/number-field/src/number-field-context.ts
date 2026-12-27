@@ -137,12 +137,6 @@ export class NumberFieldContext {
         this.#pending = [];
 
         for (const action of pending) {
-          // A `touch` listener, or a value write's, may destroy the root: what is left would
-          // write into a replacement owner of the value.
-          if (this.#destroyRef.destroyed) {
-            return;
-          }
-
           if (action === "left") {
             this.left();
           } else if (action === "up") {

@@ -112,13 +112,8 @@ export class ColorAreaContext {
   };
   readonly #gesture = signal<ColorAreaGesture | null>(null);
   readonly #touches = new Subject<void>();
-  /** Counts started gestures, so a press can tell whether a focus listener started another. */
-  #gestureCount = 0;
-  /** Whether the live gesture had a write admitted, set before that write's handlers run. */
+  /** Whether the live gesture wrote. */
   #gestureWrote = false;
-  /** How many writes are running, so a gesture ended inside one commits after it returns. */
-  #writeDepth = 0;
-  #endedInWrite = false;
 
   /** The nearest picker, which owns the colour, or null for a standalone area. */
   readonly picker = inject(ColorPickerContext, { optional: true });
@@ -385,7 +380,7 @@ export class ColorAreaContext {
     }
 
     if (this.#write({ ...point, [axis]: target }, axis, false)) {
-      this.#commit();
+      this.owner.commit();
     }
   }
 
@@ -404,7 +399,6 @@ export class ColorAreaContext {
 
     const live = !replayed(event);
     const current = this.#gesture();
-    const count = this.#gestureCount;
 
     if (live && current !== null) {
       const isHeld =
@@ -416,14 +410,10 @@ export class ColorAreaContext {
 
       // The drag's pointer lost its capture without its `lostpointercapture` yet, as Firefox may
       // deliver it only before that pointer's next event, or pressed again without its end being
-      // seen: the drag ends first, removing its listeners. Its commit listeners run synchronously
-      // and may destroy or disable the area or start another press, which this press yields to.
+      // seen: the drag ends first, removing its listeners. Its commit may disable the area.
       this.#end(true);
 
-      const isOverridden =
-        this.#destroyRef.destroyed || this.disabled() || this.#gestureCount !== count;
-
-      if (isOverridden) {
+      if (this.disabled()) {
         return;
       }
     }
@@ -442,17 +432,8 @@ export class ColorAreaContext {
       this.focusTarget()?.focus({ preventScroll: true });
     }
 
-    // Focus listeners run synchronously: Options signals and form state they write are read here,
-    // while bindings and views they change apply only at the next change detection. One that
-    // detaches the area's view leaves it disconnected, where capture would throw.
-    const isStale =
-      this.#destroyRef.destroyed ||
-      !this.#element.isConnected ||
-      !this.#writable() ||
-      this.#gestureCount !== count ||
-      (isOnThumb && this.#thumb() !== thumb);
-
-    if (isStale) {
+    // Read after the focus: the control that lost it may commit a value that disables the area.
+    if (!this.#writable()) {
       return;
     }
 
@@ -469,7 +450,7 @@ export class ColorAreaContext {
     if (!live) {
       // The replayed press is the whole gesture: its write is a finished edit.
       if (!isOnThumb && this.#sample(event, rect, offset, false)) {
-        this.#commit();
+        this.owner.commit();
       }
 
       return;
@@ -482,7 +463,6 @@ export class ColorAreaContext {
 
     this.#element.setPointerCapture(event.pointerId);
     this.#gestureWrote = false;
-    this.#gestureCount += 1;
     this.#gesture.set({ pointerId: event.pointerId, offset, listeners });
     this.#element.addEventListener("pointermove", this.#moved, options);
     this.#element.addEventListener("pointerup", this.#released, options);
@@ -558,15 +538,13 @@ export class ColorAreaContext {
   /**
    * A user write of a position: nothing when it is the rendered position, so null stays null and a
    * colour keeps its space at rest; otherwise one owner write of the colour with the area's
-   * channels set (only the key's axis for a key). A pointer write marks the gesture as written
-   * before the write's `valueChange` handlers run, so a gesture they end still commits, once they
-   * return; a write whose handlers throw drops that deferred commit.
+   * channels set (only the key's axis for a key). A pointer write marks the gesture as written.
    * @returns Whether it was admitted.
    */
   #write(point: ColorAreaPoint, keyAxis: ColorAreaAxis | null, pointer: boolean): boolean {
     const isStill = point.x === this.x() && point.y === this.y();
 
-    if (this.#destroyRef.destroyed || isStill) {
+    if (isStill) {
       return false;
     }
 
@@ -580,38 +558,18 @@ export class ColorAreaContext {
       next = next.with(this.yChannel(), point.y);
     }
 
-    let returned = false;
+    const wrote = this.owner.write(next);
 
-    this.#writeDepth += 1;
-
-    try {
-      const admitted = this.owner.write(next, () => {
-        if (pointer) {
-          this.#gestureWrote = true;
-        }
-      });
-
-      returned = true;
-
-      return admitted;
-    } finally {
-      this.#writeDepth -= 1;
-
-      const isOutermost = this.#writeDepth === 0;
-
-      if (isOutermost && this.#endedInWrite) {
-        this.#endedInWrite = false;
-
-        if (returned) {
-          this.#commit();
-        }
-      }
+    if (wrote && pointer) {
+      this.#gestureWrote = true;
     }
+
+    return wrote;
   }
 
   /**
-   * Ends the live drag and releases its capture; with `commit`, a drag that wrote commits, after
-   * the handlers of a write in progress if it ends inside them. Destruction ends it without one.
+   * Ends the live drag and releases its capture; with `commit`, a drag that wrote commits.
+   * Destruction ends it without one.
    */
   #end(commit: boolean): void {
     const gesture = this.#gesture();
@@ -630,20 +588,7 @@ export class ColorAreaContext {
       this.#element.releasePointerCapture(gesture.pointerId);
     }
 
-    if (!commit || !wrote) {
-      return;
-    }
-
-    if (this.#writeDepth > 0) {
-      this.#endedInWrite = true;
-    } else {
-      this.#commit();
-    }
-  }
-
-  /** Commits the owner once, unless this area is destroyed, also when the picker survives it. */
-  #commit(): void {
-    if (!this.#destroyRef.destroyed) {
+    if (commit && wrote) {
       this.owner.commit();
     }
   }

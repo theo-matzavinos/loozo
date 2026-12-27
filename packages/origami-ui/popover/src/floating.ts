@@ -134,7 +134,6 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   #seenConfiguration: PositionConfiguration | null = null;
   #lastAttempt: Attempt | null = null;
   #activation: Activation | null = null;
-  #showing: Attempt | null = null;
   #hiding = false;
   #interactionClose = false;
   #positionRequest = 0;
@@ -281,7 +280,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
 
   /**
    * Shown and accepted as current, intent open and every presentation ancestor requested.
-   * Synchronizes first; grants participation to an activation still inside `showPopover()`.
+   * Synchronizes first.
    */
   isParticipating(): boolean {
     this.synchronize();
@@ -296,12 +295,6 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       return false;
     }
 
-    // Native autofocus is synchronous inside showPopover. Escape dispatched by
-    // consumer focus callbacks belongs to this actual activation before show returns.
-    if (this.#showing !== null && this.#attemptMatches(this.#showing)) {
-      this.#grantParticipation(activation);
-    }
-
     return this.#participating();
   }
 
@@ -313,7 +306,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
 
     // Native events are observations, never model writers. A queued/coalesced event
     // does not describe current intent, nor necessarily the activation that queued it.
-    if (!element.matches(":popover-open") && !this.#hiding && this.#showing === null) {
+    if (!element.matches(":popover-open") && !this.#hiding) {
       this.#releaseActivation();
       this.#nativeClose.set({});
     }
@@ -362,13 +355,6 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
         this.#host.closed(previous, this.#interactionClose);
 
         for (const child of this.#children()) {
-          if (this.#destroyed || this.#host.intent() !== intent) {
-            this.#interactionClose = false;
-            this.schedule();
-
-            return;
-          }
-
           if (child.desired()) {
             child.suppress();
           }
@@ -440,16 +426,6 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   #requestPosition(): void {
     this.#invalidatePosition();
     this.schedule();
-  }
-
-  #attemptMatches(attempt: Attempt): boolean {
-    return (
-      this.canPresent() &&
-      this.#host.intent() === attempt.intent &&
-      this.#host.parts() === attempt.parts &&
-      this.#configuration() === attempt.configuration &&
-      this.#parentRevision() === attempt.parentRevision
-    );
   }
 
   #sameAttempt(left: Attempt | null, right: Attempt): boolean {
@@ -535,48 +511,11 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
         this.#activation = activation;
         this.#preparation.prepare(content.element);
         content.element.inert = false;
-        this.#showing = attempt;
+        content.element.showPopover();
 
-        try {
-          content.element.showPopover();
-        } catch (error) {
-          const obsoleteLifetime = this.#destroyed || this.#content() !== content;
-
-          // Native validity is rechecked after beforetoggle. Caller-scoped teardown
-          // may have removed this captured lifetime during that synchronous callback.
-          if (
-            obsoleteLifetime &&
-            error instanceof DOMException &&
-            error.name === "InvalidStateError"
-          ) {
-            if (this.#activation === activation) {
-              // Finish deferred non-native teardown after showPopover has unwound.
-              this.#releaseActivation();
-            }
-
-            return;
-          }
-
-          throw error;
-        } finally {
-          this.#showing = null;
-        }
-
-        this.synchronize();
-
-        if (
-          this.#activation !== activation ||
-          !this.#attemptMatches(attempt) ||
-          !content.element.matches(":popover-open")
-        ) {
-          if (this.#activation === activation) {
-            if (!this.#desired() || !this.canPresent() || !this.#ownsActivation(activation)) {
-              this.#hide(activation);
-            } else if (!content.element.matches(":popover-open")) {
-              this.#releaseActivation();
-            }
-          }
-
+        // A `beforetoggle` listener canceled the show.
+        if (!content.element.matches(":popover-open")) {
+          this.#releaseActivation();
           this.schedule();
 
           return;
@@ -825,8 +764,8 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   /** A positioning failure ends its native activation without exit retention; the error is reported, not swallowed. */
   #failPosition(activation: Activation, error: unknown): void {
     if (this.#activation === activation) {
-      // Record the failed attempt itself, captured before hide callbacks can change it.
-      // Unlike other native hides, only a later intent, part, configuration or parent change retries.
+      // Record the failed attempt: unlike other native hides, only a later intent, part,
+      // configuration or parent change retries.
       const attempt: Attempt = {
         intent: this.#host.intent(),
         parts: this.#host.parts(),
@@ -903,8 +842,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       }
     }
 
-    // Hiding cannot be canceled, including reentry from closing beforetoggle.
-    // New intent is reconciled only after the native call returned.
+    // Hidden while still requested, as under a suppressed parent: a later write shows it again.
     if (!this.#destroyed && this.#desired() && this.#content() === content) {
       this.#lastAttempt = null;
       this.schedule();
@@ -944,7 +882,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
       child.suppress();
     }
 
-    if (activation !== null && !this.#hiding && this.#showing === null) {
+    if (activation !== null && !this.#hiding) {
       this.#hide(activation);
     }
   }
