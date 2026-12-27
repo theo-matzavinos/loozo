@@ -85,7 +85,7 @@ export async function buildContent({ root, commit }: ContentOptions): Promise<Bu
 
     for (const located of [...publicEntries.flat(), ...generatedEntries]) {
       const name = located.entry.name;
-      const slug = symbolSlug(name);
+      const slug = symbolSlug(name, located.importPath);
       const existing = slugs.get(slug);
 
       if (existing !== undefined) {
@@ -99,16 +99,21 @@ export async function buildContent({ root, commit }: ContentOptions): Promise<Bu
     }
 
     for (const located of publicEntries.flat()) {
+      // Unqualified references to a root export keep linking to the root.
+      if (symbols.has(located.entry.name) && located.importPath !== workspacePackage.name) {
+        continue;
+      }
+
       symbols.set(
         located.entry.name,
-        `${workspacePackage.slug}/api/${symbolSlug(located.entry.name)}`,
+        `${workspacePackage.slug}/api/${symbolSlug(located.entry.name, located.importPath)}`,
       );
     }
 
     for (const located of generatedEntries) {
       symbols.set(
         located.entry.name,
-        `${workspacePackage.slug}/generated-api#${symbolSlug(located.entry.name)}`,
+        `${workspacePackage.slug}/generated-api#${symbolSlug(located.entry.name, located.importPath)}`,
       );
     }
 

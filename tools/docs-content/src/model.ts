@@ -132,7 +132,7 @@ export type ApiSymbolKind =
 
 export interface ApiSymbol {
   readonly name: string;
-  /** URL segment, unique within the package (kebab-case of the name). */
+  /** URL segment, unique within the package (kebab-case, qualified for the Effect factory). */
   readonly slug: string;
   readonly kind: ApiSymbolKind;
   /** Import specifier of the entry point that exports it. */
