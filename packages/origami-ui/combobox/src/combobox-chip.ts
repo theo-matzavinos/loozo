@@ -152,17 +152,7 @@ export class OrigamiComboboxChip<
     const isOwnKey = event.target === registration.element;
     const isModified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
 
-    // Native until the chip has registered in `ngOnInit`: nothing is handled, so nothing is prevented.
-    const isLive = this.#context.isChipRegistered(registration);
-
-    if (
-      !isOwnKey ||
-      isModified ||
-      replayed(event) ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      !isLive
-    ) {
+    if (!isOwnKey || isModified || replayed(event) || event.defaultPrevented || event.isComposing) {
       return;
     }
 

@@ -47,7 +47,6 @@ export class OrigamiDateFieldInput {
     this.#membership.register(this.#destroyRef);
     this.#context.registerGroup(
       {
-        element: this.#element,
         labelledBy: this.#membership.labelledBy,
         invalid: this.#membership.invalid,
         required: this.#membership.required,

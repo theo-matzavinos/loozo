@@ -17,15 +17,6 @@ export interface ɵOrigamiListboxOption {
   readonly disabled: Signal<boolean>;
 }
 
-/**
- * @internal Package-private, exported for the listbox widgets. A keyboard or opening activation
- * the list scrolls into view; a new object every time, so activating the same option again
- * scrolls again.
- */
-export interface ɵOrigamiListboxReveal<O> {
-  readonly option: O;
-}
-
 /** Whether `element` scrolls its block axis: its content overflows and `overflow-y` clips it. */
 function scrolls(element: HTMLElement): boolean {
   const overflow = getComputedStyle(element).overflowY;
@@ -138,7 +129,11 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
   readonly #participating: () => boolean;
   readonly #options = signal<readonly O[]>([]);
   readonly #active = signal<O | null>(null);
-  readonly #reveal = signal<ɵOrigamiListboxReveal<O> | null>(null);
+  /**
+   * The activation to scroll into view, or null; a new object every time, so activating the same
+   * option again scrolls again.
+   */
+  readonly #reveal = signal<{ readonly option: O } | null>(null);
 
   /** Registered options in registration order. */
   readonly options = this.#options.asReadonly();
@@ -162,8 +157,6 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
   });
   /** The focused element's `aria-activedescendant`: the highlighted option's ID. */
   readonly activeDescendant = computed(() => this.highlighted()?.id() ?? null);
-  /** The latest activation to scroll into view, or null. */
-  readonly reveal = this.#reveal.asReadonly();
 
   /**
    * @param participating - Reads, reactively, whether the list is presented and interactive,

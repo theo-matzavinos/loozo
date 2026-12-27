@@ -60,13 +60,5 @@ export function ɵrequestMultipleSelection<T>(
     return;
   }
 
-  const remaining: T[] = [];
-
-  for (const entry of current) {
-    if (entry !== item) {
-      remaining.push(entry);
-    }
-  }
-
-  selection.set(remaining);
+  selection.set(current.filter((entry) => entry !== item));
 }

@@ -61,7 +61,5 @@ export const dateValue: DateFieldShape = {
 
     return { value };
   },
-  canonical(text: string): string | null {
-    return canonicalDay(text);
-  },
+  canonical: canonicalDay,
 };
