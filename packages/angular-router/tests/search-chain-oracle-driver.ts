@@ -66,6 +66,7 @@ import {
 import {
   bareUrl,
   checkpointOf,
+  failNavigation,
   interruptNavigation,
   queryOf,
   storedTexts,
@@ -75,6 +76,7 @@ import {
   type Fault,
   type GateResult,
   type History,
+  type Interrupt,
   type Key,
   type Listener,
   type Navigation,
@@ -306,6 +308,9 @@ async function runHistory(
   const memory = new Map<StorageId, string>();
   let ops: string[] = [];
   let reported: string[] = [];
+  let inside: string[] = [];
+  // Angular delivers a refusal, empty data or error of a navigation that reenters its cleanup.
+  let reentering = false;
   let fault: Fault = "none";
   let factories = 0;
 
@@ -339,6 +344,7 @@ async function runHistory(
     }),
     forget: subject.fixture((id: string): void => {
       ops.push(`forget ${id}`);
+      reenter(`forget ${id}`);
       operation("forget", id);
       memory.delete(id as StorageId);
     }),
@@ -413,6 +419,7 @@ async function runHistory(
           useValue: {
             handleError: (error: unknown) => {
               reported.push(label(error));
+              reenter(`report ${label(error)}`);
             },
           },
         },
@@ -428,14 +435,47 @@ async function runHistory(
   const views: unknown[] = [];
 
   const step = (kind: StepKind, value: Record<string, unknown>): void => {
-    observe(checkpointOf(navigationIndex, stepIndex, kind), { ...value, ops, reported });
+    observe(checkpointOf(navigationIndex, stepIndex, kind), {
+      ...value,
+      ops,
+      reported,
+      ...(inside.length > 0 ? { inside } : {}),
+    });
     stepIndex += 1;
     ops = [];
     reported = [];
+    inside = [];
   };
 
   const view = (): unknown =>
     subject.call(() => runInInjectionContext(injector, currentSearchRestore));
+
+  // Code inside a failure's cleanup, the adapter's forget or ErrorHandler, reads the retry view
+  // and calls its forget() as a navigation error handler would.
+  const reenter = (where: string): void => {
+    if (!reentering) {
+      return;
+    }
+
+    const seen = view() as { readonly originalUrl: string; forget(): void } | undefined;
+
+    inside.push(`${where}: ${seen === undefined ? "none" : seen.originalUrl}`);
+
+    if (seen !== undefined) {
+      subject.call(() => seen.forget());
+    }
+  };
+
+  // Delivers a refusal, empty data or error, reentering its cleanup when the plan says so.
+  const sendFailure = (event: Event): void => {
+    reentering = ongoing.reenter;
+
+    try {
+      send(event);
+    } finally {
+      reentering = false;
+    }
+  };
 
   const send = (event: Event): void => {
     if (
@@ -528,22 +568,38 @@ async function runHistory(
     return { result: "allow", same };
   };
 
-  const terminal = (
+  const terminal = async (
     kind: "deny" | "empty" | "error" | "abort" | "supersede",
     id: number,
     url: string,
-  ): void => {
+    trailing: Navigation["trailing"] = "none",
+  ): Promise<void> => {
     const codes = {
       deny: NavigationCancellationCode.GuardRejected,
       empty: NavigationCancellationCode.NoDataFromResolver,
       abort: NavigationCancellationCode.Aborted,
       supersede: NavigationCancellationCode.SupersededByNewNavigation,
     } as const;
+    const outcome = (): Event => {
+      if (kind === "error") {
+        return new NavigationError(id, url, new Error("navigation failed"));
+      }
 
-    if (kind === "error") {
-      send(new NavigationError(id, url, new Error("navigation failed")));
+      return new NavigationCancel(id, url, kind, codes[kind]);
+    };
+    const interrupt = ongoing.interrupt;
+
+    if (interrupt.kind === "fail" && kind !== "abort" && kind !== "supersede" && !failFired) {
+      failFired = true;
+      await failing(kind, id, url, outcome, interrupt);
+
+      return;
+    }
+
+    if (kind === "abort" || kind === "supersede") {
+      send(outcome());
     } else {
-      send(new NavigationCancel(id, url, kind, codes[kind]));
+      sendFailure(outcome());
     }
 
     router.currentNavigation.set(null);
@@ -552,6 +608,13 @@ async function runHistory(
       named(kind, id);
     } else {
       event(kind);
+    }
+
+    if (trailing !== "none") {
+      const other = trailing === "older" ? 0 : 1_000_000;
+
+      send(new NavigationError(other, "/other", new Error("other failure")));
+      event("trailing");
     }
   };
 
@@ -607,6 +670,143 @@ async function runHistory(
   };
 
   let ongoing: Navigation = visitNavigation;
+  let failFired = false;
+
+  // Angular's recognize step awaits a promise after every NavigationStart, so the microtasks
+  // queued while a start was delivered run before that navigation's next event.
+  const hop = (): Promise<void> => Promise.resolve();
+
+  /**
+   * A subscriber navigates while Angular delivers this chain's first refusal, empty data or error
+   * (see `Interrupt`). A late listener's store receives the failure first; a refusal or empty data
+   * is then cancelled again as superseded; then the newer navigation starts, or Angular skips it
+   * when its URL is the committed one, and a nested listener starts one more during that start,
+   * or Angular skips that one when its URL is the committed one, which still supersedes the newer
+   * navigation. An early listener's store receives the failure last, while the navigation that
+   * runs, or none, is current. Then that navigation goes on.
+   */
+  const failing = async (
+    kind: "deny" | "empty" | "error",
+    id: number,
+    url: string,
+    outcome: () => Event,
+    interrupt: Extract<Interrupt, { readonly kind: "fail" }>,
+  ): Promise<void> => {
+    const newer = failNavigation(interrupt);
+    const newerUrl = urlOf(newer, queryOf(newer));
+    const fail = (): void => {
+      sendFailure(outcome());
+      named(kind, id);
+    };
+
+    if (interrupt.listener === "late") {
+      fail();
+    }
+
+    if (kind !== "error") {
+      send(
+        new NavigationCancel(
+          id,
+          url,
+          "superseded",
+          NavigationCancellationCode.SupersededByNewNavigation,
+        ),
+      );
+      named("supersede", id);
+    }
+
+    let running:
+      | {
+          readonly navigation: Navigation;
+          readonly url: string;
+          readonly state: object;
+          readonly id: number;
+        }
+      | undefined;
+
+    if (skips(newerUrl)) {
+      attempts += 1;
+      router.currentNavigation.set({ id: attempts, extras: { state: {} } });
+      send(
+        new NavigationSkipped(
+          attempts,
+          newerUrl,
+          "skipped",
+          NavigationSkippedCode.IgnoredSameUrlNavigation,
+        ),
+      );
+      named("skip", attempts);
+      router.currentNavigation.set(null);
+    } else if (interrupt.nested === "none") {
+      const state = {};
+
+      running = { navigation: newer, url: newerUrl, state, id: start(newerUrl, state) };
+    } else {
+      const nested = interruptNavigation(interrupt);
+      const nestedUrl = urlOf(nested, queryOf(nested));
+      const state = {};
+      let displaced: number;
+
+      if (interrupt.nested === "late") {
+        displaced = start(newerUrl, {});
+      } else {
+        attempts += 1;
+        displaced = attempts;
+        router.currentNavigation.set({ id: displaced, extras: { state: {} } });
+      }
+
+      if (skips(nestedUrl)) {
+        // Angular skips the nested request and clears the current navigation; the newer one's
+        // start, for an early nested listener, and its supersede cancellation follow with none.
+        attempts += 1;
+        router.currentNavigation.set({ id: attempts, extras: { state: {} } });
+        send(
+          new NavigationSkipped(
+            attempts,
+            nestedUrl,
+            "skipped",
+            NavigationSkippedCode.IgnoredSameUrlNavigation,
+          ),
+        );
+        named("skip", attempts);
+        router.currentNavigation.set(null);
+      } else {
+        running = { navigation: nested, url: nestedUrl, state, id: start(nestedUrl, state) };
+      }
+
+      if (interrupt.nested === "early") {
+        send(new NavigationStart(displaced, newerUrl));
+        named("start", displaced);
+      }
+
+      send(
+        new NavigationCancel(
+          displaced,
+          newerUrl,
+          "superseded",
+          NavigationCancellationCode.SupersededByNewNavigation,
+        ),
+      );
+      named("supersede", displaced);
+    }
+
+    if (interrupt.listener === "early") {
+      fail();
+    }
+
+    if (running !== undefined) {
+      await proceed(
+        running.navigation,
+        running.url,
+        running.navigation.outcome,
+        false,
+        false,
+        running.state,
+        0,
+        running.id,
+      );
+    }
+  };
 
   /**
    * Angular starts this attempt and a subscriber navigates during its NavigationStart: to
@@ -615,13 +815,13 @@ async function runHistory(
    * or skip first, then this attempt's start, while the newer navigation, or none, is current.
    * Then this attempt's supersede cancellation, and the newer navigation runs.
    */
-  const interrupted = (
+  const interrupted = async (
     url: string,
     state: object,
     listener: Listener,
     newer: { readonly navigation: Navigation; readonly url: string } | undefined,
     skippedUrl: string,
-  ): void => {
+  ): Promise<void> => {
     let id: number;
 
     if (listener === "late") {
@@ -678,7 +878,7 @@ async function runHistory(
 
     send(cancel);
     named("supersede", id);
-    proceed(
+    await proceed(
       newer.navigation,
       newer.url,
       newer.navigation.outcome,
@@ -690,7 +890,7 @@ async function runHistory(
     );
   };
 
-  const attempt = (
+  const attempt = async (
     target: Navigation,
     url: string,
     outcome: Outcome,
@@ -699,7 +899,7 @@ async function runHistory(
     state: object,
     hops = 0,
     retrying = false,
-  ): void => {
+  ): Promise<void> => {
     const interrupt = ongoing.interrupt;
     const at = retrying ? "retry" : own ? (restoredAttempt ? "restored" : "first") : undefined;
 
@@ -707,7 +907,7 @@ async function runHistory(
       const navigation = interruptNavigation(interrupt);
       const newerUrl = urlOf(navigation, queryOf(navigation));
 
-      interrupted(
+      await interrupted(
         url,
         state,
         interrupt.listener,
@@ -731,7 +931,7 @@ async function runHistory(
         throw new Error("Angular skips a navigation to the committed URL once it has navigated");
       }
 
-      interrupted(url, state, interrupt.listener, undefined, currentUrlTree);
+      await interrupted(url, state, interrupt.listener, undefined, currentUrlTree);
 
       return;
     }
@@ -749,12 +949,12 @@ async function runHistory(
       return;
     }
 
-    proceed(target, url, outcome, restoredAttempt, own, state, hops, id);
+    await proceed(target, url, outcome, restoredAttempt, own, state, hops, id);
   };
 
   // The rest of an attempt after its start: Angular's events up to the resolve phase, the gate,
   // then the outcome.
-  const proceed = (
+  const proceed = async (
     target: Navigation,
     url: string,
     outcome: Outcome,
@@ -763,7 +963,9 @@ async function runHistory(
     state: object,
     hops: number,
     id: number,
-  ): void => {
+  ): Promise<void> => {
+    await hop();
+
     // Angular's events between the start and the resolve phase reach the store too; it ignores
     // them. Their router state snapshot isn't read.
     const snapshot = undefined as never;
@@ -783,7 +985,7 @@ async function runHistory(
       step("gate", { result, same });
 
       if (typeof result === "object" && "threw" in result) {
-        terminal("error", id, url);
+        await terminal("error", id, url);
 
         return;
       }
@@ -794,7 +996,7 @@ async function runHistory(
         // A lawful navigation restores once; a gate that keeps redirecting would loop forever,
         // so the driver stops following it after two hops and the steps differ from the model's.
         if (hops < 2) {
-          attempt(target, result.redirect, outcome, true, own, state, hops + 1);
+          await attempt(target, result.redirect, outcome, true, own, state, hops + 1);
         }
 
         return;
@@ -864,31 +1066,40 @@ async function runHistory(
 
         send(new NavigationEnd(id, url, url));
         named("end", id);
-        proceed(navigation!, newerUrl, navigation!.outcome, false, false, newerState, 0, newerId);
+        await proceed(
+          navigation!,
+          newerUrl,
+          navigation!.outcome,
+          false,
+          false,
+          newerState,
+          0,
+          newerId,
+        );
       }
     } else if (effective.kind === "end") {
       end(target.page, id, url, effective.variant);
     } else if (effective.kind === "redirect") {
       redirectCancel(id, url);
     } else if (effective.kind === "recover") {
-      recover(id, url, effective.then, state, own);
+      await recover(id, url, effective.then, state, own);
     } else if (effective.kind !== "skip") {
-      terminal(effective.kind, id, url);
+      await terminal(effective.kind, id, url, own ? ongoing.trailing : "none");
     }
   };
 
-  const recover = (
+  const recover = async (
     id: number,
     url: string,
     then: "end" | "recover" | "redirect",
     state: object,
     own: boolean,
-  ): void => {
+  ): Promise<void> => {
     const restore = view() as { readonly originalUrl: string; forget(): void } | undefined;
 
     if (restore === undefined) {
       step("recover", { view: null, after: null, again: [] });
-      terminal("error", id, url);
+      await terminal("error", id, url);
 
       return;
     }
@@ -920,7 +1131,7 @@ async function runHistory(
       retry = { kind: "recover", then: "end" };
     }
 
-    attempt(
+    await attempt(
       { ...visitNavigation, page: pageOf(originalUrl) },
       originalUrl,
       retry,
@@ -937,6 +1148,10 @@ async function runHistory(
     stepIndex = 0;
     fault = current.fault;
     ongoing = current;
+    failFired = false;
+
+    // Each plan navigation starts on a later task than the previous one's last event.
+    await hop();
 
     if (current.outcome.kind === "skip") {
       attempts += 1;
@@ -953,7 +1168,7 @@ async function runHistory(
     } else {
       const query = queryOf(current);
 
-      attempt(current, urlOf(current, query), current.outcome, false, true, { from: index });
+      await attempt(current, urlOf(current, query), current.outcome, false, true, { from: index });
     }
 
     if (current.stale) {
@@ -966,12 +1181,15 @@ async function runHistory(
   }
 
   fault = "none";
+  ongoing = visitNavigation;
   navigationIndex = plan.navigations.length;
   stepIndex = 0;
 
   // The next visit: commit /outside, then enter each owner's page bare and abort. A visit is one
   // observation: the entry gate's result and every storage operation the visit caused.
   for (const page of ["items", "other"] as const) {
+    await hop();
+
     const visitState = { visit: page };
     const outsideId = (attempts += 1);
 

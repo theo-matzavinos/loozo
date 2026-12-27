@@ -12,7 +12,7 @@ const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repository = resolve(packageDirectory, "../..");
 
 const proof = `import { ErrorHandler, inject, type EnvironmentProviders, makeEnvironmentProviders, provideEnvironmentInitializer } from '@angular/core';
-import { EventType, RedirectCommand, Router, type ActivatedRouteSnapshot, type RouterStateSnapshot } from '@angular/router';
+import { EventType, NavigationCancellationCode, RedirectCommand, Router, type ActivatedRouteSnapshot, type RouterStateSnapshot } from '@angular/router';
 import { EMPTY } from 'rxjs';
 import type { ParamCodec, SearchStorage } from '@loozo/angular-router';
 
@@ -127,6 +127,15 @@ export function guard(label: string) {
       throw new Error('guard ' + label);
     }
 
+    // Refuses, or fails on, the stored page size 50 and accepts every other attempt.
+    if (decision === 'false-50') {
+      return snapshot.queryParamMap.get('pageSize') !== '50';
+    }
+
+    if (decision === 'error-50' && snapshot.queryParamMap.get('pageSize') === '50') {
+      throw new Error('guard ' + label);
+    }
+
     if (decision === 'requires-key') {
       return snapshot.queryParamMap.has('pageSize');
     }
@@ -151,6 +160,11 @@ export function resolver(label: string) {
     }
 
     if (control === 'empty') {
+      return EMPTY;
+    }
+
+    // No data for the page size 50 only.
+    if (control === 'empty-50' && state.url.includes('pageSize=50')) {
       return EMPTY;
     }
 
@@ -199,10 +213,19 @@ export function bounce(key: string, target: string) {
   };
 }
 
-// After the not-found handler recovered, sends the retry on to another owner, /orders.
-export function hopAfterRecovery() {
+// After the not-found handler recovered, sends the retry on to another owner, /orders; or fails on
+// an attempt that carries both density and size, as a restored one does.
+export function hopAfterRecovery(_inputs: unknown, snapshot: ActivatedRouteSnapshot) {
   if (proof.controls.hop === 'orders' && proof.handled.length > 0) {
     return new RedirectCommand(inject(Router).parseUrl('/orders'));
+  }
+
+  if (
+    proof.controls.hop === 'error-restored' &&
+    snapshot.queryParamMap.has('density') &&
+    snapshot.queryParamMap.has('size')
+  ) {
+    throw new Error('guard recover');
   }
 
   return true;
@@ -254,9 +277,44 @@ export function missingWhen(key: string, missing: number) {
 }
 
 /**
+ * Navigates to \`failReentrant.target\` while a refusal, a resolver's missing data or an error of
+ * \`failReentrant.at\` is delivered, from the listener the row names: 'early' runs ahead of the
+ * store and 'late' after it.
+ */
+function failListener(router: Router, event: any, listener: string): void {
+  const row = proof.failReentrant;
+  const failed =
+    event.type === EventType.NavigationError ||
+    (event.type === EventType.NavigationCancel &&
+      (event.code === NavigationCancellationCode.GuardRejected ||
+        event.code === NavigationCancellationCode.NoDataFromResolver));
+
+  if (row?.listener !== listener || !failed || event.url !== row.at) {
+    return;
+  }
+
+  proof.failReentrant = undefined;
+  proof.failResult = router.navigateByUrl(row.target).then(
+    (result) => result,
+    (error) => 'error: ' + error.message,
+  );
+}
+
+/** The 'late' failure listener; main.ts installs it after provideSearchStorage(). */
+export function lateProofProviders(): EnvironmentProviders {
+  return makeEnvironmentProviders([
+    provideEnvironmentInitializer(() => {
+      const router = inject(Router);
+
+      router.events.subscribe((event: any) => failListener(router, event, 'late'));
+    }),
+  ]);
+}
+
+/**
  * Records router events, and navigates again from a NavigationEnd, or from the NavigationStart of
- * \`startReentrant.at\`, when a row asks. main.ts installs it before provideSearchStorage(), so this
- * listener runs ahead of the store.
+ * \`startReentrant.at\`, or as the 'early' failure listener, when a row asks. main.ts installs it
+ * before provideSearchStorage(), so this listener runs ahead of the store.
  */
 export function proofProviders(): EnvironmentProviders {
   return makeEnvironmentProviders([
@@ -276,6 +334,8 @@ export function proofProviders(): EnvironmentProviders {
             (error) => 'error: ' + error.message,
           );
         }
+
+        failListener(router, event, 'early');
 
         if (event.type === EventType.NavigationEnd && proof.reentrant !== undefined) {
           const target = proof.reentrant;
@@ -431,7 +491,7 @@ import { provideRouter, withNavigationErrorHandler, withRouterConfig } from '@an
 import Shell from './shell.js';
 import { provideSearchStorage, routes } from '../generated/routes.generated.js';
 import { notFoundErrors } from './errors.js';
-import { proofProviders, proofStorage } from './proof.js';
+import { lateProofProviders, proofProviders, proofStorage } from './proof.js';
 
 const kind = (window as any).storageKind ?? 'proof';
 const storage = [];
@@ -449,6 +509,7 @@ void bootstrapApplication(Shell, {
     provideRouter(routes, withNavigationErrorHandler(notFoundErrors), withRouterConfig({ urlUpdateStrategy })),
     proofProviders(),
     ...storage,
+    lateProofProviders(),
   ],
 });
 `;

@@ -3714,6 +3714,197 @@ try {
     reported: [],
   });
 
+  // A listener navigates while the restored attempt's refusal, missing data or error is
+  // delivered. One registered before provideSearchStorage() makes Angular supersede the failing
+  // navigation and start the newer one, or skip it on the committed URL, before the failure
+  // reaches the store; one registered after delivers the failure first. Either way the failure
+  // forgets the restored value once, so the next bare entry, refused the same way, commits with
+  // fallbacks instead of failing on the value again. The newer navigation's own write stays, and
+  // it restores and retries its own key. An error of the restored attempt also reaches the page
+  // as an uncaught error, with or without the listener.
+  async function failListener(
+    listener,
+    controls,
+    target,
+    { memory = { "orders.pageSize": "50" }, entry = "/orders", at = "/orders?pageSize=50" } = {},
+  ) {
+    await reset(tab, { memory, controls });
+
+    const outcome = await tab.evaluate(
+      async ([row, entry]) => {
+        const proof = window.remember;
+
+        proof.failReentrant = row;
+
+        const first = await proof.go(entry);
+        const second = await proof.failResult;
+
+        proof.failResult = undefined;
+
+        return {
+          first,
+          second,
+          url: proof.router.url,
+          ops: proof.ops,
+          handled: proof.handled,
+          memory: Object.fromEntries(proof.memory),
+        };
+      },
+      [{ listener, at, target }, entry],
+    );
+    const next = await tab.evaluate(async (entry) => {
+      const proof = window.remember;
+
+      await proof.go("/outside");
+
+      const before = proof.ops.length;
+      const result = await proof.go(entry);
+
+      return { result, url: proof.router.url, ops: proof.ops.slice(before) };
+    }, entry);
+
+    return {
+      first: outcome.first,
+      second: outcome.second,
+      url: outcome.url,
+      memory: outcome.memory,
+      ...summary(outcome.ops),
+      handled: outcome.handled.map(({ restore, forgot }) => ({
+        restore,
+        forgot: summary(forgot ?? []).ops,
+      })),
+      next: { result: next.result, url: next.url, ops: summary(next.ops).ops },
+      pageErrors: errors.splice(0),
+    };
+  }
+
+  const failing = {
+    refusal: { owner: "false-50" },
+    empty: { "resolve:owner:first": "empty-50" },
+    error: { owner: "error-50" },
+  };
+  const failListeners = {};
+
+  for (const listener of ["early", "late"]) {
+    for (const [name, controls] of Object.entries(failing)) {
+      failListeners[`${listener} ${name}`] = await failListener(listener, controls, "/profile");
+      failListeners[`${listener} ${name} to the committed URL`] = await failListener(
+        listener,
+        controls,
+        "/outside",
+      );
+    }
+
+    // /recover restores density and its own size at once, and its guard throws on the restored
+    // attempt: the error forgets both.
+    failListeners[`${listener} error of two restored values`] = await failListener(
+      listener,
+      { hop: "error-restored" },
+      "/profile",
+      {
+        memory: { density: "compact", "recover.size": "50" },
+        entry: "/recover",
+        at: "/recover?density=compact&size=50",
+      },
+    );
+  }
+
+  failListeners["early refusal, then a fresh value"] = await failListener(
+    "early",
+    failing.refusal,
+    "/orders?pageSize=70",
+  );
+  failListeners["early refusal, then a retry of its own"] = await failListener(
+    "early",
+    failing.refusal,
+    "/recover",
+    { memory: { "orders.pageSize": "50", "recover.size": "99" } },
+  );
+  remembered.failListeners = failListeners;
+
+  const forgotOnce = ["read orders.pageSize", "forget orders.pageSize"];
+  const bareNext = { result: true, url: "/orders", ops: forgotOnce };
+
+  for (const listener of ["early", "late"]) {
+    for (const name of Object.keys(failing)) {
+      assert.deepEqual(failListeners[`${listener} ${name}`], {
+        first: name === "error" ? "error: guard owner" : false,
+        second: true,
+        url: "/profile",
+        memory: {},
+        ops: forgotOnce,
+        duringGuard: false,
+        handled: [],
+        next: bareNext,
+        pageErrors: name === "error" ? ["Error: guard owner"] : [],
+      });
+    }
+  }
+
+  for (const listener of ["early", "late"]) {
+    for (const name of Object.keys(failing)) {
+      assert.deepEqual(failListeners[`${listener} ${name} to the committed URL`], {
+        first: name === "error" ? "error: guard owner" : false,
+        second: false,
+        url: "/outside",
+        memory: {},
+        ops: forgotOnce,
+        duringGuard: false,
+        handled: [],
+        next: bareNext,
+        pageErrors: name === "error" ? ["Error: guard owner"] : [],
+      });
+    }
+
+    const bothKeys = ["read density", "read recover.size", "forget density", "forget recover.size"];
+
+    assert.deepEqual(failListeners[`${listener} error of two restored values`], {
+      first: "error: guard recover",
+      second: true,
+      url: "/profile",
+      memory: {},
+      ops: bothKeys,
+      duringGuard: false,
+      handled: [],
+      next: { result: true, url: "/recover", ops: bothKeys },
+      pageErrors: ["Error: guard recover"],
+    });
+  }
+
+  assert.deepEqual(failListeners["early refusal, then a fresh value"], {
+    first: false,
+    second: true,
+    url: "/orders?pageSize=70",
+    memory: { "orders.pageSize": "70" },
+    ops: [...forgotOnce, "write orders.pageSize=70"],
+    duringGuard: false,
+    handled: [],
+    next: {
+      result: true,
+      url: "/orders?pageSize=70",
+      ops: ["read orders.pageSize", "write orders.pageSize=70"],
+    },
+    pageErrors: [],
+  });
+  assert.deepEqual(failListeners["early refusal, then a retry of its own"], {
+    first: false,
+    second: true,
+    url: "/recover",
+    memory: {},
+    ops: [
+      ...forgotOnce,
+      "read density",
+      "read recover.size",
+      "forget recover.size",
+      "forget density",
+      "forget recover.size",
+    ],
+    duringGuard: false,
+    handled: [{ restore: "/recover", forgot: ["forget recover.size"] }],
+    next: bareNext,
+    pageErrors: [],
+  });
+
   // A spelling the codec accepts as an alias is stored as the codec writes it, and comes back
   // that way.
   const alias = await enter("/orders?pageSize=0x32", { memory: {} });

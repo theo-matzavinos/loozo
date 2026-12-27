@@ -181,6 +181,18 @@ export type EndVariant =
  * - `own skip`: controlled only, an order Angular 22.3 never produces (it emits both kinds of
  *   `NavigationSkipped` before that navigation's `NavigationStart`): the restored attempt
  *   ends in `NavigationSkipped` with its own id.
+ * - `fail`: during the first `GuardRejected`, `NoDataFromResolver` or `NavigationError` of this
+ *   navigation's chain, a subscriber navigates to `page`, bare, or with its page's first key when
+ *   `fresh`. Angular cancels a refused or empty navigation once more with
+ *   `SupersededByNewNavigation` while that cancellation is delivered; an error gets none. A `late`
+ *   listener's store receives the failure first, then that cancellation, then the newer start. An
+ *   `early` one's receives the cancellation, then the newer start, and the failure last, while the
+ *   newer navigation (or, once Angular skipped it, none) is current. A newer URL that is the
+ *   committed one gives its `NavigationSkipped` in the newer start's place. `nested` names the
+ *   listener that navigates once more, to `page` bare, during the newer start: an `early` one
+ *   makes the store receive that start first, then the newer one's, then the newer one's
+ *   supersede cancellation; a `late` one gives the newer start, that start, then the cancellation.
+ *   The navigation that runs last goes on to `outcome`.
  */
 export type Interrupt =
   | { readonly kind: "none" }
@@ -198,7 +210,15 @@ export type Interrupt =
     }
   | { readonly kind: "skip"; readonly at: "start"; readonly listener: Listener }
   | { readonly kind: "skip"; readonly at: "end" }
-  | { readonly kind: "own skip" };
+  | { readonly kind: "own skip" }
+  | {
+      readonly kind: "fail";
+      readonly page: Exclude<Page, "outside">;
+      readonly outcome: InterruptOutcome;
+      readonly listener: Listener;
+      readonly nested: "none" | Listener;
+      readonly fresh: boolean;
+    };
 
 /** Where the navigating subscriber was registered: before (`early`) or after the store. */
 export type Listener = "early" | "late";
@@ -254,8 +274,21 @@ export interface Navigation {
   readonly fault: Fault;
   /** An older navigation's `NavigationError` arrives just before the outcome. */
   readonly late: boolean;
+  /**
+   * A `NavigationError` of another navigation arrives right after this navigation's own
+   * cancellation or error, in the same delivery: one older than every navigation in the history,
+   * or, controlled only, one newer than every navigation in it (Angular can't fail a newer
+   * navigation before its recognize step yields).
+   */
+  readonly trailing: "none" | "older" | "newer";
   /** The application keeps the retry view it reads just before the outcome. */
   readonly peek: boolean;
+  /**
+   * While Angular delivers a refusal, empty data or error during this navigation, the storage
+   * adapter's `forget` and Angular's `ErrorHandler` each read the retry view and call its
+   * `forget()`: what code running inside a failing chain's own cleanup sees.
+   */
+  readonly reenter: boolean;
   /** After the outcome, the application calls `forget()` on every view it kept. */
   readonly stale: boolean;
   readonly interrupt: Interrupt;
@@ -367,6 +400,17 @@ const interruptArbitrary: fc.Arbitrary<Interrupt> = fc.oneof(
   }),
   fc.record({ kind: fc.constant("skip"), at: fc.constant("end") }),
   fc.record({ kind: fc.constant("own skip") }),
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("fail"),
+      page: fc.constantFrom("team", "items", "other"),
+      outcome: fc.constantFrom("end", "deny", "recover"),
+      listener: fc.constantFrom("early", "late"),
+      nested: fc.constantFrom("none", "early", "late"),
+      fresh: fc.boolean(),
+    }),
+  },
 ) as fc.Arbitrary<Interrupt>;
 
 const navigationArbitrary: fc.Arbitrary<Navigation> = fc.record({
@@ -386,7 +430,15 @@ const navigationArbitrary: fc.Arbitrary<Navigation> = fc.record({
   fragment: fc.boolean(),
   fault: fc.oneof({ weight: 6, arbitrary: fc.constant<Fault>("none") }, fc.constantFrom(...faults)),
   late: fc.boolean(),
+  // "newer" is controlled only and never drawn. oracleProperty requires the arbitrary to take back
+  // every constructed history, so the unmapper takes "newer" back through "older".
+  trailing: fc.constantFrom<Navigation["trailing"]>("none", "older").map(
+    (trailing) => trailing,
+    (value): Navigation["trailing"] =>
+      value === "newer" ? "older" : (value as Navigation["trailing"]),
+  ),
   peek: fc.boolean(),
+  reenter: fc.boolean(),
   stale: fc.boolean(),
   interrupt: interruptArbitrary,
   outcome: outcomeArbitrary,
@@ -534,6 +586,7 @@ export type StepKind =
   | "supersede"
   | "skip"
   | "late"
+  | "trailing"
   | "peek"
   | "recover"
   | "stale"
@@ -741,6 +794,8 @@ interface ModelState {
   readonly views: number[];
   ops: string[];
   reported: string[];
+  /** What each forget and report inside a failure's cleanup saw (`Navigation.reenter`). */
+  inside: string[];
 }
 
 function idOf(key: Key): StorageId {
@@ -761,6 +816,7 @@ export function expectHistory(plan: History): Step[] {
     views: [],
     ops: [],
     reported: [],
+    inside: [],
   };
   const steps: Step[] = [];
   const store = plan.provider !== "none";
@@ -776,6 +832,10 @@ export function expectHistory(plan: History): Step[] {
   let ongoing: Navigation = visitNavigation;
   // The chain the previous plan navigation's own redirect left for this one to continue.
   let continuation: number | undefined;
+  // Whether the ongoing navigation's `fail` interrupt fired: once, at its chain's first failure.
+  let failFired = false;
+  // A failure's cleanup is under way and the ongoing navigation reenters it.
+  let reentering = false;
   let navigationIndex = 0;
   let stepIndex = 0;
 
@@ -783,20 +843,44 @@ export function expectHistory(plan: History): Step[] {
     steps.push({
       checkpoint: checkpointOf(navigationIndex, stepIndex, kind),
       kind,
-      value: { ...value, ops: state.ops, reported: state.reported },
+      value: {
+        ...value,
+        ops: state.ops,
+        reported: state.reported,
+        ...(state.inside.length > 0 ? { inside: state.inside } : {}),
+      },
     });
     stepIndex += 1;
     state.ops = [];
     state.reported = [];
+    state.inside = [];
+  };
+
+  // SPEC §7 "Retry": a failing chain's retry ends before its cleanup, so code running inside a
+  // forget or a report of that cleanup reads no view, and its forget() can't forget again.
+  const reenter = (where: string): void => {
+    if (!reentering) {
+      return;
+    }
+
+    const seen = view();
+
+    state.inside.push(`${where}: ${seen === null ? "none" : seen.originalUrl}`);
+
+    if (seen !== null) {
+      forgetThrough(chainOf(state.current)!.number);
+    }
   };
 
   // The adapter's operations (SPEC §7 "Storage"): the operation is recorded, then a planned
   // fault throws before memory changes, and the router reports a write or forget failure.
   const forget = (id: StorageId): void => {
     state.ops.push(`forget ${id}`);
+    reenter(`forget ${id}`);
 
     if (fault === `forget ${id}`) {
       state.reported.push(`forget ${id}`);
+      reenter(`report forget ${id}`);
 
       return;
     }
@@ -993,23 +1077,48 @@ export function expectHistory(plan: History): Step[] {
 
   // An outcome of the current attempt that ends its chain (SPEC §7 "Redirect chains"): the
   // chain's own refusal, empty data or error forgets every id it restored, in restore order.
-  const terminal = (kind: "deny" | "empty" | "error" | "abort" | "supersede"): void => {
+  const terminal = (
+    kind: "deny" | "empty" | "error" | "abort" | "supersede",
+    trailing: Navigation["trailing"] = "none",
+  ): void => {
+    const interrupt = ongoing.interrupt;
+    const fails = kind === "deny" || kind === "empty" || kind === "error";
+
+    if (interrupt.kind === "fail" && fails && !failFired) {
+      failFired = true;
+      failing(kind, interrupt);
+
+      return;
+    }
+
     const attemptId = state.current;
     const chain = chainOf(attemptId)!;
 
-    if (kind === "deny" || kind === "empty" || kind === "error") {
+    // The chain ends before its own failure forgets what it restored.
+    chain.live = false;
+
+    if (fails) {
+      reentering = ongoing.reenter;
+
       for (const id of chain.restored) {
         forget(id);
       }
+
+      reentering = false;
     }
 
-    chain.live = false;
     state.current = null;
 
     if (kind === "supersede") {
       named(kind, attemptId);
     } else {
       event(kind);
+    }
+
+    // An outcome of a navigation that no chain holds forgets nothing, even while the chain that
+    // just ended waits for its own (SPEC §7 "Redirect chains").
+    if (trailing !== "none") {
+      event("trailing");
     }
   };
 
@@ -1069,6 +1178,98 @@ export function expectHistory(plan: History): Step[] {
     const query = queryOf(navigation);
 
     proceed(navigation, urlOf(navigation, query), query, navigation.outcome, false, false);
+  };
+
+  /**
+   * A subscriber navigates while Angular delivers the chain's first refusal, empty data or error
+   * (see `Interrupt`). Wherever that failure reaches the store, before or after the newer
+   * navigation's start, it is still the chain's own outcome, so it forgets every id the chain
+   * restored, a chain that already retried included (SPEC §7 "Redirect chains"). The newer
+   * navigation, and the one a nested listener starts during its start, each continue no
+   * `Redirect`: each starts a chain of its own, and the one that runs last goes on. A nested
+   * request to the committed URL is skipped instead, and still supersedes the newer navigation,
+   * so none goes on.
+   */
+  const failing = (
+    kind: "deny" | "empty" | "error",
+    interrupt: Extract<Interrupt, { readonly kind: "fail" }>,
+  ): void => {
+    const older = state.current!;
+    const chain = chainOf(older)!;
+    const newer = failNavigation(interrupt);
+    // A navigation to the committed URL is skipped (Angular's `onSameUrlNavigation: 'ignore'`).
+    const skipped = urlOf(newer, queryOf(newer)) === state.committedUrl;
+    const fail = (): void => {
+      chain.live = false;
+      reentering = ongoing.reenter;
+
+      for (const id of chain.restored) {
+        forget(id);
+      }
+
+      reentering = false;
+      named(kind, older);
+    };
+
+    if (interrupt.listener === "late") {
+      fail();
+    }
+
+    // Angular cancels a refused or empty navigation once more as the newer one supersedes it.
+    if (kind !== "error") {
+      chain.live = false;
+      named("supersede", older);
+    }
+
+    let running: Navigation | undefined;
+
+    if (skipped) {
+      state.attempts += 1;
+      state.current = state.attempts;
+      named("skip", state.attempts);
+      state.current = null;
+    } else if (interrupt.nested === "none") {
+      start(newChain());
+      running = newer;
+    } else {
+      const nested = interruptNavigation(interrupt);
+      const nestedSkipped = urlOf(nested, queryOf(nested)) === state.committedUrl;
+      let displaced: number;
+
+      if (interrupt.nested === "late") {
+        start(newChain());
+        displaced = state.attempts;
+      } else {
+        state.attempts += 1;
+        displaced = state.attempts;
+        state.attemptChain.set(displaced, newChain());
+      }
+
+      if (nestedSkipped) {
+        // Skipped while the newer navigation's start is delivered; it belongs to no chain.
+        state.attempts += 1;
+        state.current = state.attempts;
+        named("skip", state.attempts);
+        state.current = null;
+      } else {
+        start(newChain());
+        running = nested;
+      }
+
+      if (interrupt.nested === "early") {
+        named("start", displaced);
+      }
+
+      named("supersede", displaced);
+    }
+
+    if (interrupt.listener === "early") {
+      fail();
+    }
+
+    if (running !== undefined) {
+      runNewer(running);
+    }
   };
 
   /**
@@ -1274,7 +1475,7 @@ export function expectHistory(plan: History): Step[] {
     } else if (effective.kind === "recover") {
       recover(effective.then, own);
     } else if (effective.kind !== "skip") {
-      terminal(effective.kind);
+      terminal(effective.kind, own ? ongoing.trailing : "none");
     }
   };
 
@@ -1323,6 +1524,7 @@ export function expectHistory(plan: History): Step[] {
     stepIndex = 0;
     fault = navigation.fault;
     ongoing = navigation;
+    failFired = false;
 
     const continues = continuation;
 
@@ -1362,6 +1564,7 @@ export function expectHistory(plan: History): Step[] {
   }
 
   fault = "none";
+  ongoing = visitNavigation;
   navigationIndex = plan.navigations.length;
   stepIndex = 0;
 
@@ -1427,6 +1630,24 @@ export function interruptNavigation(
   };
 }
 
+/**
+ * The navigation a `fail` interrupt starts: its page, bare, or with the page's first remembered
+ * key at its first URL value when `fresh`.
+ */
+export function failNavigation(
+  interrupt: Extract<Interrupt, { readonly kind: "fail" }>,
+): Navigation {
+  const navigation = interruptNavigation(interrupt);
+
+  if (!interrupt.fresh) {
+    return navigation;
+  }
+
+  const key = pageKeys[interrupt.page][0];
+
+  return { ...navigation, query: { [key]: Object.keys(urlValues[key])[0] } };
+}
+
 /** The navigation fields the next-visit probe uses. */
 export const visitNavigation: Navigation = {
   page: "outside",
@@ -1437,7 +1658,9 @@ export const visitNavigation: Navigation = {
   fragment: false,
   fault: "none",
   late: false,
+  trailing: "none",
   peek: false,
+  reenter: false,
   stale: false,
   interrupt: { kind: "none" },
   outcome: { kind: "abort", when: "resolved" },
@@ -1646,4 +1869,69 @@ export function withStep(
 
     return { ...observation, value: change(observation.value as Record<string, unknown>) };
   });
+}
+
+/** A failure step a `fail` interrupt delivered: it names its navigation, unlike other failures. */
+export interface InterruptedFailure {
+  /** The plan navigation whose steps hold it. */
+  readonly navigation: number;
+  readonly kind: "deny" | "empty" | "error";
+  /** Newer starts that reached the store before it: none for a late listener's order. */
+  readonly newerStarts: number;
+  /** Whether Angular skipped the newer navigation before it reached the store. */
+  readonly skipped: boolean;
+  /** The ids it forgot. */
+  readonly forgot: readonly string[];
+  /** The steps before it within its plan navigation. */
+  readonly before: readonly Step[];
+  /** The steps after it within its plan navigation. */
+  readonly after: readonly Step[];
+}
+
+/**
+ * Every refusal, empty data or error step that names its navigation, with the newer starts and
+ * skips that reached the store before it, read from the steps' ids.
+ */
+export function interruptedFailures(expected: readonly Step[]): InterruptedFailure[] {
+  const found: InterruptedFailure[] = [];
+
+  for (const step of expected) {
+    const older = stepId(step);
+
+    if (
+      (step.kind !== "deny" && step.kind !== "empty" && step.kind !== "error") ||
+      older === null ||
+      older === undefined
+    ) {
+      continue;
+    }
+
+    const prefix = step.checkpoint.slice(0, step.checkpoint.indexOf(".") + 1);
+    const own = expected.filter((later) => later.checkpoint.startsWith(prefix));
+    const at = own.indexOf(step);
+    const before = own.slice(0, at);
+    const newer = before.filter((earlier) => {
+      const id = stepId(earlier);
+
+      return (
+        (earlier.kind === "start" || earlier.kind === "skip") &&
+        typeof id === "number" &&
+        id > older
+      );
+    });
+
+    found.push({
+      navigation: Number(prefix.slice(1, -1)),
+      kind: step.kind,
+      newerStarts: newer.filter((earlier) => earlier.kind === "start").length,
+      skipped: newer.some((earlier) => earlier.kind === "skip"),
+      forgot: (step.value as { readonly ops: string[] }).ops
+        .filter((op) => op.startsWith("forget "))
+        .map((op) => op.slice("forget ".length)),
+      before,
+      after: own.slice(at + 1),
+    });
+  }
+
+  return found;
 }

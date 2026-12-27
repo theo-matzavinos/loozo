@@ -44,6 +44,17 @@ export interface RedirectChain {
 }
 
 /**
+ * A chain that ended or that a newer navigation's start displaced, until the next microtask: the
+ * id of its current navigation and the ids it restored. A subscriber that navigates while Angular
+ * delivers that navigation's refusal, empty data or error makes the newer navigation start, and
+ * for one registered before the store also reach it, before the failure does.
+ */
+interface EndedChain {
+  readonly id: number;
+  readonly ids: ReadonlySet<string>;
+}
+
+/**
  * One per application injector, so one per request on the server: the storage adapter, the
  * current redirect chain and the restore decision of the current navigation. It follows the
  * router's events from before the initial navigation, forgets a chain's restored values when
@@ -58,6 +69,7 @@ export class SearchStore {
   readonly #router = inject(Router);
   readonly #errors = inject(ErrorHandler);
   #lastProcessed = 0;
+  #ended: EndedChain | undefined;
 
   constructor(storage: SearchStorage) {
     this.storage = storage;
@@ -117,6 +129,7 @@ export class SearchStore {
         this.chain.active = event.id;
         this.chain.continuation = undefined;
       } else {
+        this.#end(this.chain);
         this.chain = {
           active: event.id,
           ids: new Set(),
@@ -153,37 +166,50 @@ export class SearchStore {
       return;
     }
 
-    // An outcome of a navigation that isn't the chain's current one was superseded already.
-    if (event.id !== this.chain?.active) {
-      return;
-    }
-
-    if (event.type === EventType.NavigationCancel) {
-      if (event.code === NavigationCancellationCode.Redirect) {
+    if (event.id === this.chain?.active) {
+      if (
+        event.type === EventType.NavigationCancel &&
+        event.code === NavigationCancellationCode.Redirect
+      ) {
         this.chain.continuation = event.id + 1;
 
         return;
       }
 
-      if (
-        event.code === NavigationCancellationCode.GuardRejected ||
-        event.code === NavigationCancellationCode.NoDataFromResolver
-      ) {
-        this.#forgetRestored(this.chain);
-      }
-    } else if (event.type === EventType.NavigationError) {
-      this.#forgetRestored(this.chain);
+      this.#end(this.chain);
+      this.chain = undefined;
     }
 
-    this.#retire(event.id);
+    // A chain that fails on its own forgets what it restored, so a value the app now refuses
+    // can't fail every later entry. A subscriber that navigates while Angular delivers the failure
+    // can end or displace the chain before the failure arrives, so the failure is matched with the
+    // chain that just ended. Every other outcome forgets nothing: superseded and aborted chains
+    // keep their values.
+    const failed =
+      event.type === EventType.NavigationError ||
+      (event.type === EventType.NavigationCancel &&
+        (event.code === NavigationCancellationCode.GuardRejected ||
+          event.code === NavigationCancellationCode.NoDataFromResolver));
+
+    if (failed && this.#ended?.id === event.id) {
+      for (const id of this.#ended.ids) {
+        this.forget(id);
+      }
+    }
   }
 
-  // A chain that fails on its own forgets what it restored, so a value the app now refuses
-  // can't fail every later entry. Superseded and aborted chains keep their values.
-  #forgetRestored(chain: RedirectChain): void {
-    for (const id of chain.ids) {
-      this.forget(id);
+  // Keeps an ending or displaced chain's restored ids for the failure Angular may still be
+  // delivering. Angular's recognize step awaits a promise after every start, so no other chain
+  // can restore, and end or be displaced with restored ids, before this microtask runs.
+  #end(chain: RedirectChain | undefined): void {
+    if (chain === undefined || chain.ids.size === 0) {
+      return;
     }
+
+    this.#ended = { id: chain.active, ids: chain.ids };
+    queueMicrotask(() => {
+      this.#ended = undefined;
+    });
   }
 
   // Router events reach no navigation's error path: a codec that can't write a committed value
