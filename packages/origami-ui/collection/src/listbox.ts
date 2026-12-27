@@ -1,5 +1,5 @@
-import { DestroyRef, afterRenderEffect, computed, inject, signal } from "@angular/core";
-import type { Signal } from "@angular/core";
+import { afterRenderEffect, computed, signal } from "@angular/core";
+import type { DestroyRef, Signal } from "@angular/core";
 import { moveActiveOption } from "./active-option";
 import type { ActiveOptionMove } from "./active-option";
 import { documentOrder } from "./document-order";
@@ -139,7 +139,6 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
   readonly #options = signal<readonly O[]>([]);
   readonly #active = signal<O | null>(null);
   readonly #reveal = signal<ɵOrigamiListboxReveal<O> | null>(null);
-  #destroyed = false;
 
   /** Registered options in registration order. */
   readonly options = this.#options.asReadonly();
@@ -167,17 +166,12 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
   readonly reveal = this.#reveal.asReadonly();
 
   /**
-   * Runs in the holding Context's injection context; the core stops answering the pointer when
-   * that context is destroyed.
    * @param participating - Reads, reactively, whether the list is presented and interactive,
    *   such as its composed Popover Content's native participation. Only then is the active option
    *   highlighted and does the pointer activate options.
    */
   constructor(participating: () => boolean) {
     this.#participating = participating;
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
   }
 
   /** Registers an option from its `ngOnInit`; `destroyRef` removes exactly this registration. */
@@ -233,7 +227,7 @@ export class ɵOrigamiListbox<O extends ɵOrigamiListboxOption> {
 
   /** A pointer moved over an option: it becomes active, without scrolling, while the list participates and the option is enabled. */
   point(option: O): void {
-    if (!this.#destroyed && this.#participating() && !option.disabled()) {
+    if (this.#participating() && !option.disabled()) {
       this.#active.set(option);
     }
   }

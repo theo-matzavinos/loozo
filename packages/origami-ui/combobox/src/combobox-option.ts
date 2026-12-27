@@ -147,7 +147,6 @@ export class OrigamiComboboxOption<
   readonly #options = injectDeferred<OrigamiComboboxOptionOptions>(OrigamiComboboxOptionOptions);
   readonly #context = inject(ComboboxContext);
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   readonly #registration: ComboboxOptionRegistration = {
     element: inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
@@ -192,12 +191,6 @@ export class OrigamiComboboxOption<
     return null;
   });
 
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this option once Angular has set its inputs. */
   ngOnInit(): void {
     this.#context.registerOption(this.#registration, this.#destroyRef);
@@ -205,14 +198,12 @@ export class OrigamiComboboxOption<
 
   /** @internal A click chooses this option, unless it or the Combobox is disabled. */
   protected chosen(): void {
-    if (!this.#destroyed) {
-      this.#context.choose(this.#registration, false);
-    }
+    this.#context.choose(this.#registration, false);
   }
 
   /** @internal The pointer highlights an enabled option. */
   protected pointed(): void {
-    if (!this.#destroyed && this.#context.active() !== this.#registration) {
+    if (this.#context.active() !== this.#registration) {
       this.#context.point(this.#registration);
     }
   }

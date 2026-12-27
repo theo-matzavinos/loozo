@@ -113,7 +113,6 @@ export class OrigamiQueryFieldSuggestion<
     readonly interaction: number;
     readonly pointerId: number;
   } | null = null;
-  #destroyed = false;
 
   /** @internal `"true"` on the highlighted row. */
   protected readonly selected = computed(() =>
@@ -151,9 +150,6 @@ export class OrigamiQueryFieldSuggestion<
       suggestion,
       disabled: computed(() => !this.#context.current(suggestion())),
     };
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
   }
 
   /** @internal Registers the row, and names the Message while it shows, once Angular has set its inputs. */
@@ -174,7 +170,7 @@ export class OrigamiQueryFieldSuggestion<
   protected pressed(event: PointerEvent): void {
     this.#press = null;
 
-    if (!this.#destroyed && event.isPrimary && event.button === 0 && this.#context.shown()) {
+    if (event.isPrimary && event.button === 0 && this.#context.shown()) {
       this.#press = {
         suggestion: this.#registration.suggestion(),
         interaction: this.#context.interaction(),
@@ -206,15 +202,13 @@ export class OrigamiQueryFieldSuggestion<
 
     this.#press = null;
 
-    if (!this.#destroyed && press !== null) {
+    if (press !== null) {
       this.#context.clicked(this.#registration, press.suggestion, press.interaction);
     }
   }
 
   /** @internal The pointer highlights the row. */
   protected pointed(): void {
-    if (!this.#destroyed) {
-      this.#context.point(this.#registration);
-    }
+    this.#context.point(this.#registration);
   }
 }

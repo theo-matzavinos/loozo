@@ -1,4 +1,5 @@
 import type { BrowserContext, Locator, Page, TestInfo } from "playwright/test";
+import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
 import { attachFile, bootstrapHeld, fixture } from "./observation.js";
 
@@ -1165,9 +1166,13 @@ test("TR15 an external collapse with focus inside moves focus to the tab stop, t
   await fixture(page, "tree", info);
 
   await out(page, "anim-child").focus();
-  await seedExpanded(page, "animated", []);
-  await expectFocused(out(page, "anim-selected"));
-  await expect(out(page, "anim-group")).not.toHaveAttribute("hidden", /.*/);
+  await retainedExit(out(page, "anim-group"), {
+    act: () => seedExpanded(page, "animated", []),
+    observe: async () => {
+      await expectFocused(out(page, "anim-selected"));
+      await expect(out(page, "anim-group")).not.toHaveAttribute("hidden", /.*/);
+    },
+  });
   await expect(out(page, "anim-group")).toHaveAttribute("hidden", "", { timeout: 3000 });
   await expect(out(page, "animated-value")).toHaveText("anim-selected");
 

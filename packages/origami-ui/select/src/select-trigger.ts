@@ -140,7 +140,6 @@ export class OrigamiSelectTrigger implements OrigamiSelectTriggerOptions {
    * not the element, like Content's static names.
    */
   readonly #staticLabel = inject(new HostAttributeToken("aria-label"), { optional: true });
-  #destroyed = false;
   /** A Space keydown this Trigger handled: its keyup must not click the button. */
   #space = false;
 
@@ -167,12 +166,6 @@ export class OrigamiSelectTrigger implements OrigamiSelectTriggerOptions {
   /** @internal The bound field's `readonly()` inside a Field; otherwise the static value. */
   protected readonly ariaReadonly = this.#membership.readonly;
 
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Joins the nearest Field and registers with the Select once Angular has set its inputs. */
   ngOnInit(): void {
     this.#membership.register(this.#destroyRef);
@@ -193,7 +186,6 @@ export class OrigamiSelectTrigger implements OrigamiSelectTriggerOptions {
    */
   protected keydown(event: KeyboardEvent): void {
     if (
-      this.#destroyed ||
       event.defaultPrevented ||
       event.isComposing ||
       event.altKey ||
@@ -228,7 +220,7 @@ export class OrigamiSelectTrigger implements OrigamiSelectTriggerOptions {
    * a list it opened starts on the selected option.
    */
   protected clicked(): void {
-    if (this.#destroyed || this.#effectiveDisabled()) {
+    if (this.#effectiveDisabled()) {
       return;
     }
 
