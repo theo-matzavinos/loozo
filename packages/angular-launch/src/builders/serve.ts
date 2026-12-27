@@ -572,11 +572,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         releases.push(() => {
           stopping.resolve(undefined);
 
-          const closing: Promise<void>[] = [];
-
-          for (const teardown of devServerTeardowns) {
-            closing.push(Promise.resolve(teardown()));
-          }
+          const closing = devServerTeardowns.map((teardown) => Promise.resolve(teardown()));
 
           // Ending the iteration releases the dev server's generator if it's waiting at a yield.
           // It isn't awaited: a pending step settles only once the teardowns above closed the

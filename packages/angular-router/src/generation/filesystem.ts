@@ -473,20 +473,12 @@ function patchDeclaration(
           }
 
           const name = stringParamBinding(source, imports);
-          const appended: string[] = [];
-
-          for (const param of added) {
-            appended.push(`${JSON.stringify(param)}: ${name}`);
-          }
+          const appended = Array.from(added, (param) => `${JSON.stringify(param)}: ${name}`);
 
           patches.push(addProperty(params as ts.ObjectLiteralExpression, appended.join(", ")));
         } else if (names.size === 0 && !params) {
           const name = stringParamBinding(source, imports);
-          const entries: string[] = [];
-
-          for (const param of added) {
-            entries.push(`${JSON.stringify(param)}: ${name}`);
-          }
+          const entries = Array.from(added, (param) => `${JSON.stringify(param)}: ${name}`);
 
           additions.push(`params: { ${entries.join(", ")} }`);
         } else {
@@ -739,11 +731,7 @@ export async function synchronize(
     }
 
     if (params.size > 0) {
-      const entries: string[] = [];
-
-      for (const name of params) {
-        entries.push(`${JSON.stringify(name)}: stringParam`);
-      }
+      const entries = Array.from(params, (name) => `${JSON.stringify(name)}: stringParam`);
 
       imported.push("stringParam");
       config.push(`params: { ${entries.join(", ")} }`);
