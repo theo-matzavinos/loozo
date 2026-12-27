@@ -591,6 +591,12 @@ export class MenuContext {
    * own, so a menu reopened at once still shows them closed.
    */
   close(): void {
+    // A Dialog removed with this Sub can return focus to an item of the parent, which closes its
+    // Subs before this one has unregistered.
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
+
     this.closeSubs(null);
     this.#root().open.set(false);
   }
