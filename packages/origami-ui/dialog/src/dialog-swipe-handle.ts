@@ -334,7 +334,15 @@ export class OrigamiDialogSwipeHandle implements OrigamiDialogSwipeHandleOptions
       }
 
       gesture.acquired = true;
-      this.#handle.setPointerCapture(event.pointerId);
+
+      try {
+        this.#handle.setPointerCapture(event.pointerId);
+      } catch (error) {
+        this.#retire(gesture);
+        this.#session.endSwipe(gesture.binding, false);
+
+        throw error;
+      }
     }
 
     this.#sample(gesture, event.timeStamp, along);
