@@ -244,14 +244,24 @@ async function installedAngular(source: string): Promise<string> {
 
     if (info) {
       const bytes = await readFile(packageFile, "utf8");
-      const json = JSON.parse(bytes);
-      const entry = json.exports?.["."]?.types;
+      const json: unknown = JSON.parse(bytes);
+      const exports =
+        typeof json === "object" && json !== null && "exports" in json ? json.exports : undefined;
+      const entry =
+        typeof exports === "object" && exports !== null && "." in exports
+          ? exports["."]
+          : undefined;
 
-      if (typeof entry !== "string") {
+      if (
+        typeof entry !== "object" ||
+        entry === null ||
+        !("types" in entry) ||
+        typeof entry.types !== "string"
+      ) {
         throw new Error(`Installed Angular has no types entry: ${packageFile}`);
       }
 
-      return realpath(resolve(dirname(packageFile), entry));
+      return realpath(resolve(dirname(packageFile), entry.types));
     }
 
     const parent = dirname(directory);
@@ -857,7 +867,8 @@ export async function discover(
 
   const packageRoot = fileURLToPath(new URL("../../../", import.meta.url));
   const manifestBytes = await readFile(resolve(packageRoot, "package.json"), "utf8");
-  const manifest = JSON.parse(manifestBytes);
+  const manifest: { exports: Record<"." | "./_core", { types: string }> } =
+    JSON.parse(manifestBytes);
   const factoryEntry = await realpath(resolve(packageRoot, manifest.exports["."].types));
   const coreEntry = await realpath(resolve(packageRoot, manifest.exports["./_core"].types));
   const declarations: Declaration[] = [];

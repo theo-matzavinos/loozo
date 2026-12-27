@@ -67,7 +67,7 @@ export abstract class OrigamiComboboxOptionOptions<
 /** Locally provided readonly facade of one option; descendants of the option inject it. */
 @Service({ autoProvided: false })
 export class OrigamiComboboxOptionState {
-  readonly #options = injectDeferred(OrigamiComboboxOptionOptions);
+  readonly #options = injectDeferred<OrigamiComboboxOptionOptions>(OrigamiComboboxOptionOptions);
   readonly #context = inject(ComboboxContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -144,7 +144,7 @@ export class OrigamiComboboxOption<
   /** This option's readonly State. */
   readonly state = inject(OrigamiComboboxOptionState);
 
-  readonly #options = injectDeferred(OrigamiComboboxOptionOptions);
+  readonly #options = injectDeferred<OrigamiComboboxOptionOptions>(OrigamiComboboxOptionOptions);
   readonly #context = inject(ComboboxContext);
   readonly #destroyRef = inject(DestroyRef);
   #destroyed = false;

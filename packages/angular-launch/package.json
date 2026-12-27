@@ -82,6 +82,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
+    "check": "vp check src",
     "build": "rm -rf dist && node scripts/builder-schemas.mjs && tsc -p tsconfig.json && node ../../scripts/finish-package.mjs . && cp tanstack-query/README.md dist/tanstack-query/README.md && cp -r schemas dist/schemas && sed 's#\"\\./dist/#\"./#' builders.json > dist/builders.json && cp src/schematics/collection.json dist/schematics/ && cp src/schematics/ng-add/schema.json dist/schematics/ng-add/",
     "prepublishOnly": "echo \"Publish from dist/: pnpm build, then pnpm --dir dist publish\" >&2 && exit 1",
     "typecheck": "tsc -p tsconfig.json --noEmit",

@@ -118,11 +118,7 @@ function declaredDependencies(tree: Tree): Set<string> {
 
 /** The first global `.css` stylesheet of the build that imports Tailwind CSS. */
 function findTailwindStylesheet(tree: Tree, styles: unknown): string {
-  const entries: unknown[] = [];
-
-  if (Array.isArray(styles)) {
-    entries.push(...styles);
-  }
+  const entries: readonly unknown[] = Array.isArray(styles) ? styles : [];
 
   for (const entry of entries) {
     let path: unknown = entry;

@@ -33,7 +33,7 @@ function ignore(): void {}
  * with a plain-text 503 and warns once. The middleware itself always calls `next()`.
  */
 export function forwardChannels(logger: BuilderContext["logger"]): DevServerMiddleware {
-  const servers = new WeakSet<EventEmitter>();
+  const servers = new WeakSet<object>();
   let reportedNoServer = false;
   let reportedNoListener = false;
 

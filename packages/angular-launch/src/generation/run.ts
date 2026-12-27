@@ -844,7 +844,9 @@ export async function runGeneration(
 ): Promise<LocaleWords | undefined> {
   // The built package root (dist/ in the workspace, the tarball root when installed).
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+  const manifestBytes = await readFile(resolve(root, "package.json"), "utf8");
+  const manifest: { exports: Record<"." | "./effect", { types: string }> } =
+    JSON.parse(manifestBytes);
   const [launch, effect] = await Promise.all([
     realpath(resolve(root, manifest.exports["."].types)),
     realpath(resolve(root, manifest.exports["./effect"].types)),
@@ -958,9 +960,16 @@ async function generateLocked(
     add(desired, redirects, emitRedirects(sources));
   }
 
-  const appManifest = JSON.parse(await readFile(resolve(application, "package.json"), "utf8"));
+  const appBytes = await readFile(resolve(application, "package.json"), "utf8");
+  const appManifest: unknown = JSON.parse(appBytes);
 
-  if (typeof appManifest.name !== "string" || appManifest.name.length === 0) {
+  if (
+    typeof appManifest !== "object" ||
+    appManifest === null ||
+    !("name" in appManifest) ||
+    typeof appManifest.name !== "string" ||
+    appManifest.name.length === 0
+  ) {
     throw new Error("Launch application package.json requires a name for generated app identity");
   }
 
@@ -1036,11 +1045,11 @@ export function createBuilderSession(
     translateSegments,
     localization,
   };
-  const compiler: GenerationCompilerState = {
+  const compiler = {
     discovery: new CompilerState(),
     overlay: new CompilerState(),
     routerAnchor: new AnchorState(),
-  };
+  } satisfies GenerationCompilerState;
   let closed = false;
   let active: Promise<unknown> | undefined;
 

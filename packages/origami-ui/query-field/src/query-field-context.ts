@@ -87,7 +87,7 @@ export type QueryFieldPresentation = "closed" | "pending" | "opening" | "shown" 
  */
 @Service({ autoProvided: false })
 export class QueryFieldContext {
-  readonly #options = injectDeferred(OrigamiQueryFieldOptions);
+  readonly #options = injectDeferred<OrigamiQueryFieldOptions>(OrigamiQueryFieldOptions);
   readonly #caretChanges = new Subject<number | null>();
   readonly #searches = new Subject<string>();
   readonly #caret = signal<number | null>(null);
