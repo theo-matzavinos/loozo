@@ -160,6 +160,6 @@ export class OrigamiFileFieldInput {
 
   /** @internal Focus left the Input, also in a replayed `blur`: the field is touched. */
   protected left(): void {
-    this.#context.touch(this.#destroyRef);
+    this.#context.touch();
   }
 }

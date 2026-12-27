@@ -39,10 +39,8 @@ export class FileFieldContext {
    * creates the root, fails (NG0950). Touches requested earlier are held until it.
    */
   #rendered = false;
-  /** A held touch that lasts as long as the root: one that came with a value write. */
-  #pendingRoot = false;
-  /** The `DestroyRef`s of the Inputs whose blur is held: each lapses if its Input is destroyed. */
-  #pendingInputs: DestroyRef[] = [];
+  /** A touch requested before that render, held until it. */
+  #pending = false;
 
   readonly value = computed(() => this.#options().value());
   readonly disabled = computed(() => this.#options().disabled());
@@ -56,19 +54,13 @@ export class FileFieldContext {
 
     // Browser-only: render callbacks never run on the server. The read phase runs after every
     // view's default-phase callbacks of the same render, so a hydrating Input's adoption (its
-    // `afterNextRender`) has written its value first. Several held requests collapse into one
-    // touch; a held blur whose Input is gone by now reaches no replacement field.
+    // `afterNextRender`) has written its value first. Several held requests collapse into one touch.
     afterNextRender({
       read: () => {
         this.#rendered = true;
 
-        const root = this.#pendingRoot;
-        const inputs = this.#pendingInputs;
-
-        this.#pendingRoot = false;
-        this.#pendingInputs = [];
-
-        if (root || inputs.some((input) => !input.destroyed)) {
+        if (this.#pending) {
+          this.#pending = false;
           this.#touches.next();
         }
       },
@@ -112,27 +104,21 @@ export class FileFieldContext {
     }
 
     if (touch) {
-      this.touch(null);
+      this.touch();
     }
   }
 
   /**
-   * Requests the root's `touch`. `input` is the requesting Input's `DestroyRef` (its blur), or
-   * null for a request that lasts as long as the root. After the root's first browser render it
-   * emits at once; before it, the request is held until that render's read phase. Nothing once
-   * the root is destroyed.
+   * Requests the root's `touch`. After the root's first browser render it emits at once; before it,
+   * the request is held until that render's read phase. Nothing once the root is destroyed.
    */
-  touch(input: DestroyRef | null): void {
+  touch(): void {
     if (this.#destroyRef.destroyed) {
       return;
     }
 
     if (!this.#rendered) {
-      if (input === null) {
-        this.#pendingRoot = true;
-      } else {
-        this.#pendingInputs.push(input);
-      }
+      this.#pending = true;
 
       return;
     }

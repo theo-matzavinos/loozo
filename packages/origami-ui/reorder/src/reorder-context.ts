@@ -786,20 +786,6 @@ export class ReorderContext {
       },
       options,
     );
-    // A Grip taken out of the document without being destroyed loses capture at the document, not
-    // at the Grip, and its other listeners hear nothing more: the drag ends as a change underneath.
-    grip.ownerDocument.addEventListener(
-      "lostpointercapture",
-      (lost) => {
-        // Only a loss fired at the document itself: another element's loss bubbles here too.
-        const isDetached = lost.target === grip.ownerDocument;
-
-        if (this.#drag === drag && lost.pointerId === drag.pointerId && isDetached) {
-          this.#abandon(drag, false, "changed");
-        }
-      },
-      options,
-    );
     this.#drag = drag;
   }
 
@@ -935,7 +921,7 @@ export class ReorderContext {
   }
 
   /**
-   * One frame of an active drag: a stale session, or a Grip or row out of the document, cancels;
+   * One frame of an active drag: a stale session cancels;
    * otherwise the scroller auto-scrolls
    * while the pointer is in an edge zone, then the offset and slot follow the latest pointer point
    * over live geometry, so they include that scroll, and a slot change announces `moved`. A frame
@@ -950,14 +936,6 @@ export class ReorderContext {
 
     if (this.activeSession() !== session) {
       this.cancel("changed");
-
-      return;
-    }
-
-    // A Grip or row taken out of the document without being destroyed loses capture only at the
-    // next pointer event; a still pointer keeps scheduling frames, so the frame ends the drag.
-    if (!drag.grip.isConnected || !session.item.element.isConnected) {
-      this.#abandon(drag, false, "changed");
 
       return;
     }
@@ -1164,10 +1142,9 @@ export class ReorderContext {
   }
 
   /**
-   * The drag's pointer came up. A pending press ends without a write. An active drag whose Grip or
-   * row left the document cancels as `changed`; one released inside the visible part of the root's
-   * border box (see `isVisiblyInside`) commits at the slot measured at the release point; elsewhere,
-   * as below a pane that clips the list, it cancels.
+   * The drag's pointer came up. A pending press ends without a write. An active drag released inside
+   * the visible part of the root's border box (see `isVisiblyInside`) commits at the slot measured
+   * at the release point; elsewhere, as below a pane that clips the list, it cancels.
    */
   #up(event: PointerEvent, drag: ReorderDrag): void {
     if (this.#drag !== drag || event.pointerId !== drag.pointerId) {
@@ -1182,11 +1159,7 @@ export class ReorderContext {
       return;
     }
 
-    // A listener earlier on the release's own dispatch path may have taken the Grip or the row out
-    // of the document: its capture loss hasn't been processed yet, so the release checks.
-    const isDetached = !drag.grip.isConnected || !session.item.element.isConnected;
-
-    if (this.activeSession() !== session || isDetached) {
+    if (this.activeSession() !== session) {
       this.#release(drag, true);
       this.cancel("changed");
 
