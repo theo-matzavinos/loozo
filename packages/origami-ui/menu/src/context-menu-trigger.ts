@@ -53,26 +53,16 @@ type PressFocus = {
 };
 
 /**
- * The close transaction a repeat waits on: the presentation's native close (`close` is the
- * observation before it), while `content` stays registered and `intent`, the closed decision the
- * area's close made, stays in force. `intent` is null while that close runs: only an accepted
- * close, or an exit already running, makes the invocation wait.
- */
-type Repeat = {
-  readonly content: HTMLElement;
-  intent: MenuIntent | null;
-  readonly close: object | null;
-};
-
-/**
- * An invocation while Content was still presented, one revision of its destination: it opens at
- * `point` once its repeat's native close arrives. A newer invocation replaces the revision and keeps
- * the repeat, so a gesture that found an older revision waiting retires only that one.
+ * An invocation while Content was still presented: it opens at `point` once the presentation's
+ * native close arrives (`close` is the observation before it), while `content` stays registered and
+ * `intent`, the closed decision, stays in force. A newer invocation moves its point.
  */
 type Pending = {
   readonly point: ɵOrigamiFloatingPoint;
   readonly modality: Modality;
-  readonly repeat: Repeat;
+  readonly content: HTMLElement;
+  readonly intent: MenuIntent;
+  readonly close: object | null;
 };
 
 /** The area that claimed each `contextmenu`: an enclosing area's menu treats it as outside. */
@@ -83,11 +73,6 @@ const claimedPresses = new WeakSet<Event>();
 const areas = new Set<OrigamiContextMenuTrigger>();
 /** The `contextmenu`s whose outside dismissal already ran, once for all areas. */
 const dismissedOutside = new WeakSet<Event>();
-/**
- * Every area's pending invocation when each gesture's dispatch began, stamped once at document
- * capture: a gesture retires only those, never one a listener made during its dispatch.
- */
-const gestureStarts = new WeakMap<Event, ReadonlySet<Pending>>();
 
 /** How long a touch press is held before it opens the menu, in milliseconds. */
 const HOLD_DELAY = 500;
@@ -284,9 +269,8 @@ export class OrigamiContextMenuTrigger {
 
     event.preventDefault();
     claimedContextMenus.set(event, this.#area);
-    // The newest gesture wins from its claim: every other area's invocation that was waiting when
-    // this dispatch began retires here; one a listener made during it is newer and stays.
-    this.#retireOthers(event);
+    // The newest gesture wins from its claim.
+    this.#retireOthers();
 
     // The keyboard press already invoked: the engine's own event for it opens nothing.
     if (this.#isKeyGesture(event)) {
@@ -307,7 +291,7 @@ export class OrigamiContextMenuTrigger {
       clearTimeout(this.#timer);
     }
 
-    this.#invoke({ x: event.clientX, y: event.clientY }, "pointer", focus, event);
+    this.#invoke({ x: event.clientX, y: event.clientY }, "pointer", focus);
   }
 
   /** @internal The ContextMenu key, Shift+F10, and Escape during an invocation's opening. */
@@ -350,7 +334,7 @@ export class OrigamiContextMenuTrigger {
     this.#key = event.key;
     this.#keyPointer = false;
     this.#pressFocus = null;
-    this.#invoke(keyboardPoint(target), "keyboard", ɵdeepActiveElement(this.#document), event);
+    this.#invoke(keyboardPoint(target), "keyboard", ɵdeepActiveElement(this.#document));
   }
 
   /**
@@ -409,43 +393,14 @@ export class OrigamiContextMenuTrigger {
 
     press.opened = true;
     this.#pressFocus = null;
-    this.#invoke(press.point, "pointer", press.focus, null);
+    this.#invoke(press.point, "pointer", press.focus);
   }
 
-  /** Records, once per event, every area's pending invocation as its dispatch begins. */
-  #stamp(event: Event): void {
-    if (gestureStarts.has(event)) {
-      return;
-    }
-
-    const existing = new Set<Pending>();
-
-    for (const area of areas) {
-      if (area.#pending !== null) {
-        existing.add(area.#pending);
-      }
-    }
-
-    gestureStarts.set(event, existing);
-  }
-
-  /**
-   * Retires this area's pending invocation if `gesture` found it waiting when its dispatch began;
-   * with no gesture (a hold's timer) or an unstamped one, whatever is pending.
-   */
-  #retire(gesture: Event | null): void {
-    const existing = gesture === null ? undefined : gestureStarts.get(gesture);
-
-    if (this.#pending !== null && (existing === undefined || existing.has(this.#pending))) {
-      this.#pending = null;
-    }
-  }
-
-  /** Retires every other area's pending invocation that `gesture` found waiting. */
-  #retireOthers(gesture: Event | null): void {
+  /** Retires every other area's pending invocation. */
+  #retireOthers(): void {
     for (const area of areas) {
       if (area !== this) {
-        area.#retire(gesture);
+        area.#pending = null;
       }
     }
   }
@@ -474,38 +429,28 @@ export class OrigamiContextMenuTrigger {
   }
 
   /**
-   * One invocation at `point`, made with `focused` before it by `gesture` (null for a hold's timer).
-   * It retires every other area's pending invocation that was waiting when `gesture` began: the
-   * newest gesture wins. While Content is still shown, open or exiting, it closes
+   * One invocation at `point`, made with `focused` before it. It retires every other area's pending
+   * invocation: the newest gesture wins. While Content is still shown, open or exiting, it closes
    * the tree and, once that close is accepted (or an exit already runs), waits for the native close,
-   * keeping the current opener; a refused or superseded close leaves nothing waiting. Otherwise it
-   * opens at once with `focused` as opener.
+   * keeping the current opener; a refused close leaves nothing waiting. Otherwise it opens at once
+   * with `focused` as opener.
    */
-  #invoke(
-    point: ɵOrigamiFloatingPoint,
-    modality: Modality,
-    focused: Element | null,
-    gesture: Event | null,
-  ): void {
-    this.#retireOthers(gesture);
+  #invoke(point: ɵOrigamiFloatingPoint, modality: Modality, focused: Element | null): void {
+    this.#retireOthers();
 
     const pending = this.#pending;
     const content = untracked(this.#menu.contentHost);
 
-    // Reused only while still admitted: inside its own close (no decision yet), or while its
-    // decision and Content hold. A stale one is dropped and this event starts afresh.
+    // Reused only while its decision and Content hold. A stale one is dropped and this event starts
+    // afresh.
     if (pending !== null) {
-      const { repeat } = pending;
-      const isClosing = repeat.intent === null;
       const isCurrent =
-        repeat.intent === untracked(this.#menu.intent) &&
-        repeat.content === content &&
+        pending.intent === untracked(this.#menu.intent) &&
+        pending.content === content &&
         !untracked(this.#menu.disabled);
 
-      // A new revision of the same repeat: a gesture that began before this one retires only the
-      // revision it found.
-      if (isClosing || isCurrent) {
-        this.#pending = { point, modality, repeat };
+      if (isCurrent) {
+        this.#pending = { ...pending, point, modality };
 
         return;
       }
@@ -516,31 +461,18 @@ export class OrigamiContextMenuTrigger {
     const isPresented = content !== null && content.matches(":popover-open");
 
     if (isPresented) {
-      // Stored before the close: an invocation inside it revises this repeat, a retirement inside
-      // it removes it, and either stands.
-      const repeat: Repeat = { content, intent: null, close: untracked(this.#anchor.nativeClose) };
-
-      this.#pending = { point, modality, repeat };
+      const close = untracked(this.#anchor.nativeClose);
 
       if (untracked(this.#menu.open)) {
         // No focus move: the reopen's request takes it.
         this.#menu.closeTree(() => {});
       }
 
-      if (this.#destroyed || this.#pending?.repeat !== repeat) {
-        return;
-      }
-
       const intent = untracked(this.#menu.intent);
-      const isAccepted = !intent.open && untracked(this.#menu.contentHost) === content;
 
-      if (!isAccepted) {
-        this.#pending = null;
-
-        return;
+      if (!intent.open) {
+        this.#pending = { point, modality, content, intent, close };
       }
-
-      repeat.intent = intent;
 
       return;
     }
@@ -575,10 +507,6 @@ export class OrigamiContextMenuTrigger {
 
     this.#menu.enter("first");
 
-    if (this.#destroyed) {
-      return;
-    }
-
     const intent = untracked(this.#menu.intent);
 
     this.#opened = null;
@@ -597,20 +525,17 @@ export class OrigamiContextMenuTrigger {
   ): void {
     const pending = this.#pending;
 
-    // A close in progress settles in `#invoke`.
-    if (pending === null || pending.repeat.intent === null) {
+    if (pending === null) {
       return;
     }
 
-    const { repeat } = pending;
-
-    if (disabled || content !== repeat.content || intent !== repeat.intent) {
+    if (disabled || content !== pending.content || intent !== pending.intent) {
       this.#pending = null;
 
       return;
     }
 
-    if (close === repeat.close) {
+    if (close === pending.close) {
       return;
     }
 
@@ -744,8 +669,6 @@ export class OrigamiContextMenuTrigger {
 
     this.#destroyRef.onDestroy(() => listeners.abort());
 
-    // Capture, before any target or bubble listener: the gesture's start.
-    this.#document.addEventListener("contextmenu", (event) => this.#stamp(event), capture);
     // Bubble, after any area and any Content's own listeners.
     this.#document.addEventListener(
       "contextmenu",
@@ -756,10 +679,8 @@ export class OrigamiContextMenuTrigger {
     this.#document.addEventListener(
       "keydown",
       (event) => {
-        this.#stamp(event);
-
         if (!this.#inArea(event.target)) {
-          this.#retire(event);
+          this.#pending = null;
         }
 
         // A key is no press: its invocation reads focus as it is.
@@ -803,10 +724,8 @@ export class OrigamiContextMenuTrigger {
     this.#document.addEventListener(
       "pointerdown",
       (event) => {
-        this.#stamp(event);
-
         if (!this.#inArea(event.target)) {
-          this.#retire(event);
+          this.#pending = null;
         }
 
         // A new press ends any hold and an opened one's correlation, and keeps its own focus. During
@@ -929,8 +848,6 @@ export class OrigamiContextMenuTrigger {
       return;
     }
 
-    // Another area's claim already retired this area's pending invocation when it claimed; one
-    // made since, by a listener during this event, is newer and stays.
     const claimant = claimedContextMenus.get(event);
     const isOwnGesture =
       claimant !== this.#area &&
