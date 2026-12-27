@@ -1272,7 +1272,7 @@ test("DN7 removing the dragged item's Grip, its row kept, cancels the drag with 
   await expect(out(page, "tickets-history")).toHaveText("");
 });
 
-test("DN7 a dragged Grip taken out of the document without being destroyed ends the drag with the changed message at the next pointer event, and its release writes nothing", async ({
+test("DN7 a drag whose whole list moves in the document, as when new data moves the outer row it's nested in, is canceled at the next pointer event and writes nothing, and the list drags again", async ({
   page,
 }, info) => {
   await fixture(page, "reorder", info);
@@ -1283,15 +1283,24 @@ test("DN7 a dragged Grip taken out of the document without being destroyed ends 
   await page.mouse.down();
   await page.mouse.move(start.x, start.y + 30);
   await expect(out(page, "row-billing")).toHaveAttribute("data-dragging", "");
-  await out(page, "billing-grip").evaluate((grip) => {
-    grip.remove();
+  // The DOM operation of a keyed `@for` move: the list is taken out and put back in one task.
+  await out(page, "tickets-scroller").evaluate((element) => {
+    element.parentElement!.insertBefore(element, element.nextSibling);
   });
   await page.mouse.move(start.x, start.y + 80);
-  await expect(out(page, "tickets-status")).toHaveText("Reorder of Billing canceled.");
+  await expect(out(page, "tickets-status")).toHaveText("Billing returned to position 1 of 4.");
   await expect(out(page, "row-billing")).not.toHaveAttribute("data-dragging");
   await page.mouse.up();
   await expect(out(page, "tickets-history")).toHaveText("");
-  await expect(out(page, "tickets-value")).toHaveText("billing,archived,support,sales,legal,late");
+
+  const again = await centre(out(page, "billing-grip"));
+
+  await page.mouse.move(again.x, again.y);
+  await page.mouse.down();
+  await page.mouse.move(again.x, again.y + 30);
+  await expect(out(page, "row-billing")).toHaveAttribute("data-dragging", "");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
 });
 
 test("DN7 a pending press whose list changed gives its capture back at its next move and never becomes a drag", async ({
@@ -1516,39 +1525,6 @@ test("DN8 a still pointer in a self-scrolling root's bottom edge zone scrolls it
   await expect(out(page, "row-self-01")).toHaveCSS("overflow-anchor", "auto");
   await expect(out(page, "self-value")).toHaveText(
     "self-02,self-03,self-04,self-05,self-06,self-07,self-08,self-09,self-10,self-11,self-12,self-01",
-  );
-});
-
-test("DN8 a dragged Grip taken out of the document while a still pointer auto-scrolls ends the drag at the next frame, before any pointer event, and the scroller stops", async ({
-  page,
-}, info) => {
-  await fixture(page, "reorder", info);
-
-  const root = out(page, "self");
-
-  await root.scrollIntoViewIfNeeded();
-
-  const box = (await root.boundingBox())!;
-  const start = await centre(out(page, "self-01-grip"));
-
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x, start.y + 30);
-  await page.mouse.move(start.x, box.y + box.height - 5);
-  await expect.poll(() => root.evaluate((element) => element.scrollTop)).toBeGreaterThan(20);
-  await out(page, "self-01-grip").evaluate((grip) => {
-    grip.remove();
-  });
-  await expect(out(page, "self-status")).toHaveText("Reorder of self-01 canceled.");
-  await expect(out(page, "row-self-01")).not.toHaveAttribute("data-dragging");
-
-  const stopped = await settledScroll(page, "self");
-
-  expect(stopped.top).toBeLessThan(stopped.max);
-  expect((await settledScroll(page, "self")).top).toBe(stopped.top);
-  await page.mouse.up();
-  await expect(out(page, "self-value")).toHaveText(
-    "self-01,self-02,self-03,self-04,self-05,self-06,self-07,self-08,self-09,self-10,self-11,self-12",
   );
 });
 

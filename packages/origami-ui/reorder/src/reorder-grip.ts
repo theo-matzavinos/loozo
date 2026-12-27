@@ -228,8 +228,7 @@ export class OrigamiReorderGrip {
    * @internal Focus leaving the Grip ends its grab: at once when it moved to another element. When
    * it went nowhere, the grab ends a microtask later, unless the Grip has focus again: an engine
    * that blurs a focused element as it's removed does so while Angular detaches the row, before
-   * the item unregisters, and once it has, or the Grip is out of the document, the cancel reads as
-   * a change, not a return.
+   * the item unregisters, and once it has, the cancel reads as a change, not a return.
    */
   protected blurred(event: FocusEvent): void {
     const record = this.#item.record();
@@ -252,9 +251,7 @@ export class OrigamiReorderGrip {
         return;
       }
 
-      // A Grip taken out of the document, as an engine that blurs on removal reports it, is a
-      // change underneath, not a return.
-      this.#root.cancel(this.#element.isConnected ? "user" : "changed");
+      this.#root.cancel("user");
     });
   }
 }
