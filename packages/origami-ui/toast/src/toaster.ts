@@ -362,9 +362,8 @@ export abstract class OrigamiToaster<T> {
    *   release that isn't held reads both, a shown toast's replacement only `duration` and only
    *   without its own, and a release held by a modal dialog neither. An `add` that throws for an
    *   invalid input or configuration keeps nothing and changes no existing toast; another
-   *   exception during a release, such as one thrown by a Toast's `toast` Options signal that a
-   *   limit close reads, propagates and can leave that release partly done. A focus listener's
-   *   exception doesn't: the browser reports it and the release goes on.
+   *   exception the release itself throws, such as one from a Toast's `toast` Options signal that a
+   *   limit close reads, propagates and can leave that release partly done.
    */
   add(data: T, { id, duration }: OrigamiToastAddOptions = {}): string {
     return this.#store.add(data, duration ?? null, id);

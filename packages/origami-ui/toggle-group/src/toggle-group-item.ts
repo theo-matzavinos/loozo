@@ -169,7 +169,6 @@ export class OrigamiToggleGroupItem implements OrigamiToggleGroupItemOptions {
   readonly #group = inject(ToggleGroupContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   readonly #focus = inject(ɵOrigamiRovingFocusContext);
 
@@ -181,13 +180,6 @@ export class OrigamiToggleGroupItem implements OrigamiToggleGroupItemOptions {
 
     return "-1";
   });
-
-  /** Resolves the nearest Toggle Group root synchronously; an orphan fails Angular DI clearly. */
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /** @internal Registers this item for roving focus and the Indicator once Angular has set its inputs. */
   ngOnInit(): void {
@@ -206,11 +198,11 @@ export class OrigamiToggleGroupItem implements OrigamiToggleGroupItemOptions {
   /**
    * @internal Not every engine focuses a clicked button, so a click focuses this item to make it
    * the roving position, also while it is disabled but focusable. Toggle's click listener has
-   * already requested the press; its output listeners may have removed or disabled this item, so
-   * the guard reads live state.
+   * already requested the press, whose write may have disabled this item, so the guard reads live
+   * state.
    */
   protected clicked(): void {
-    if (this.#destroyed || (this.#context.disabled() && !this.#context.focusableWhenDisabled())) {
+    if (this.#context.disabled() && !this.#context.focusableWhenDisabled()) {
       return;
     }
 

@@ -82,7 +82,8 @@ export class OrigamiReorderMove implements OrigamiReorderMoveOptions {
 
   /**
    * @internal Not every engine focuses a clicked button, so a click focuses this button first;
-   * its focus handlers may change the list, so the slot is read again before the write.
+   * the control that loses focus may commit a value that disables this item, so the slot is read
+   * again before the write.
    */
   protected clicked(event: MouseEvent): void {
     if (replayed(event) || this.#destroyed || this.#slot() === null) {
@@ -96,7 +97,7 @@ export class OrigamiReorderMove implements OrigamiReorderMoveOptions {
     const record = this.#item.record();
     const slot = this.#slot();
 
-    if (this.#destroyed || record === null || slot === null) {
+    if (record === null || slot === null) {
       return;
     }
 

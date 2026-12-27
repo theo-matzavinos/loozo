@@ -217,9 +217,10 @@ export class TreeContext {
 
   /**
    * An activation on an item: a click, or Enter or Space on its host. An item that isn't
-   * eligible only takes focus, if it can. Otherwise it takes focus, then, if it is still
-   * registered, visible and enabled, Single selects it; Multiple toggles it and makes it the
-   * anchor, or with `range` adds every eligible item from the anchor to it.
+   * eligible only takes focus, if it can. Otherwise it takes focus, then Single selects it;
+   * Multiple toggles it and makes it the anchor, or with `range` adds every eligible item from the
+   * anchor to it. The control that loses focus may commit a value that disables the item, so
+   * eligibility is read again after the focus.
    */
   activate(record: TreeItemRecord, range: boolean): void {
     if (this.#destroyed) {
@@ -236,8 +237,7 @@ export class TreeContext {
 
     record.element.focus();
 
-    // Its focus handlers may have removed, hidden or disabled it.
-    if (!this.registered(record) || !eligible(record)) {
+    if (!eligible(record)) {
       return;
     }
 
@@ -265,28 +265,21 @@ export class TreeContext {
   }
 
   /**
-   * A Toggle's click: an eligible branch takes focus, then, if it is still registered, visible,
-   * enabled and a branch, toggles its expansion. A leaf's or a disabled item's only focuses it,
-   * if it can.
+   * A Toggle's click: an eligible branch takes focus, then toggles its expansion unless the focus
+   * move disabled it. A leaf's or a disabled item's only focuses it, if it can.
    */
   toggle(record: TreeItemRecord): void {
-    if (this.#destroyed) {
+    if (this.#destroyed || !this.registered(record)) {
       return;
     }
 
-    const toggles = (): boolean => this.registered(record) && eligible(record) && record.branch();
+    const isBranch = eligible(record) && record.branch();
 
-    if (!toggles()) {
-      if (this.registered(record) && reachable(record)) {
-        record.element.focus();
-      }
-
-      return;
+    if (reachable(record)) {
+      record.element.focus();
     }
 
-    record.element.focus();
-
-    if (toggles()) {
+    if (isBranch && eligible(record)) {
       this.requestExpansion(record.value(), !record.expanded());
     }
   }
@@ -313,9 +306,9 @@ export class TreeContext {
     }
 
     const multiple = this.#options().multiple;
-    // The Tree's own commands start only from an item that can still take focus: a listener that
-    // ran before this one may have collapsed an ancestor, leaving the focused item hidden until
-    // focus repair. The key is still handled, so its default stays prevented.
+    // The Tree's own commands start only from an item that can still take focus: a write may
+    // have collapsed an ancestor, leaving the focused item hidden until the next render repairs
+    // focus. The key is still handled, so its default stays prevented.
     const fromReachable = reachable(record);
 
     if (isVertical && multiple !== null && modifiersAre(event, { shift: true })) {
@@ -529,8 +522,7 @@ export class TreeContext {
 
   /**
    * Shift+Down or Shift+Up in Multiple: focuses the next or previous reachable item without
-   * wrapping, then, only if it took focus and is still registered, visible and enabled, adds its
-   * value. The anchor doesn't move.
+   * wrapping, then, only if it took focus and is enabled, adds its value. The anchor doesn't move.
    */
   #shiftMove(
     multiple: WritableSignal<readonly string[]>,
@@ -561,7 +553,7 @@ export class TreeContext {
 
     target.element.focus();
 
-    const lands = hasFocus(target.element) && this.registered(target) && eligible(target);
+    const lands = hasFocus(target.element) && eligible(target);
 
     if (lands && this.writable()) {
       ɵrequestMultipleSelection(multiple, target.value(), true);

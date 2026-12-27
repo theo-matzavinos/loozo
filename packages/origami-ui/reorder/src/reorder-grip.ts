@@ -102,9 +102,8 @@ export class OrigamiReorderGrip {
 
   /**
    * @internal A keyboard or screen-reader activation (`detail` 0) picks the item up or drops it.
-   * The Grip is focused first; its focus handlers may move focus elsewhere or change the list, so
-   * nothing happens unless this registered Grip still has focus, and the grab or drop checks
-   * eligibility again.
+   * Not every engine focuses a clicked button, so the Grip is focused first; the control that loses
+   * focus may commit a value that disables this item, so the grab or drop checks eligibility again.
    */
   protected clicked(event: MouseEvent): void {
     if (replayed(event) || event.detail !== 0 || !this.#holds()) {
@@ -119,15 +118,13 @@ export class OrigamiReorderGrip {
       return;
     }
 
-    const document = this.#element.ownerDocument;
-
-    if (document.activeElement !== this.#element) {
+    if (this.#element.ownerDocument.activeElement !== this.#element) {
       this.#element.focus();
     }
 
-    const isFocused = document.activeElement === this.#element;
-
-    if (!isFocused || !this.#holds() || this.#item.record() !== record) {
+    // The Grip's blur ends its grab, so one that couldn't take focus, such as a hidden one, starts
+    // none.
+    if (this.#element.ownerDocument.activeElement !== this.#element) {
       return;
     }
 

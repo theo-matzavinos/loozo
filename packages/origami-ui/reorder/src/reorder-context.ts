@@ -301,7 +301,7 @@ export class ReorderContext {
   #restoring: number | null = null;
   /** A focusout with no target seen while restoring, settled by the after-render callback. */
   #deferredTouch = false;
-  /** Incremented per announcement, so a formatter's nested announcement supersedes its caller's. */
+  /** Incremented per announcement, so a move's outcome doesn't replace a newer message. */
   #feedback = 0;
   /** The pressed pointer, pending or dragging; null otherwise. */
   #drag: ReorderDrag | null = null;
@@ -472,17 +472,13 @@ export class ReorderContext {
     };
 
     this.#session.set(next);
-    this.#announce(
-      () => this.messages().grabbed(this.#event(record, from, from)),
-      () => this.#holdsKeyboard(next),
-    );
+    this.#announce(this.messages().grabbed(this.#event(record, from, from)));
   }
 
   /**
    * Moves a keyboard grab's slot one step or to an end, clamped to the mounted order. A change
    * announces `moved` and scrolls the item the slot lands beside into view, or the item itself back
-   * at its own slot; a stale session cancels instead. A `moved` formatter that ends or changes the
-   * session takes over: nothing is announced or scrolled for this step.
+   * at its own slot; a stale session cancels instead.
    */
   step(record: ReorderItemRecord, step: ReorderStep): void {
     const session = this.#session();
@@ -514,18 +510,8 @@ export class ReorderContext {
       return;
     }
 
-    const next: ReorderSession = { ...session, slot };
-
-    this.#session.set(next);
-
-    const published = this.#announce(
-      () => this.messages().moved(this.#event(record, slot, session.from)),
-      () => this.#holdsKeyboard(next),
-    );
-
-    if (!published) {
-      return;
-    }
+    this.#session.set({ ...session, slot });
+    this.#announce(this.messages().moved(this.#event(record, slot, session.from)));
 
     const target = dropNeighbour(session.snapshot.mounted, record, slot)?.item ?? record;
 
@@ -648,7 +634,7 @@ export class ReorderContext {
 
     if (next === null) {
       if (isSessionDrop) {
-        this.#announce(() =>
+        this.#announce(
           this.messages().canceled({ ...this.#event(record, from, from), reason: "user" }),
         );
         // The list may have scrolled away while grabbed; a Grip that still has focus shows again.
@@ -661,8 +647,8 @@ export class ReorderContext {
     this.#moveToken++;
 
     const token = this.#moveToken;
-    // An announcement after this one, from a `valueChange` listener or the render, is newer than
-    // the drop: `dropped` doesn't overwrite it.
+    // An announcement before the render that applies the write is newer than the drop: `dropped`
+    // doesn't overwrite it.
     const feedback = this.#feedback;
 
     this.#restoring = token;
@@ -674,11 +660,6 @@ export class ReorderContext {
       this.#endRestore(token);
 
       throw error;
-    }
-
-    // A `valueChange` listener may destroy the list.
-    if (this.#destroyed) {
-      return;
     }
 
     // `mixedReadWrite` runs after every `write` callback, so where the row rendered and where focus
@@ -704,22 +685,22 @@ export class ReorderContext {
     const effective = this.activeSession() === null ? "changed" : reason;
 
     this.#endSession();
-    this.#announce(() => {
-      const from = session.from;
-      // A removed item's Options may be torn down: name it as it was named when picked up.
-      const isRegistered = this.#items().includes(session.item);
-      const label = isRegistered ? this.#label(session.item) : session.label;
-      const event = this.#event(session.item, from, from, this.mounted().length, label);
 
-      return this.messages().canceled({ ...event, reason: effective });
-    });
+    const from = session.from;
+    // A removed item's Options may be torn down: name it as it was named when picked up.
+    const isRegistered = this.#items().includes(session.item);
+    const label = isRegistered ? this.#label(session.item) : session.label;
+    const event = this.#event(session.item, from, from, this.mounted().length, label);
+
+    this.#announce(this.messages().canceled({ ...event, reason: effective }));
   }
 
   /**
    * A press on a Grip. A live primary press of a registered Grip whose item may move, with no
    * grab or drag in progress, focuses the Grip and captures the pointer: the press is pending, and
-   * becomes a drag once the pointer travels `activationDistance`. The focus runs listeners
-   * synchronously, so the press is checked again after it. A replayed press does nothing.
+   * becomes a drag once the pointer travels `activationDistance`. The control that loses focus may
+   * commit a value that disables this item, so eligibility is checked again after the focus. A
+   * replayed press does nothing.
    */
   press(event: PointerEvent, record: ReorderItemRecord, grip: HTMLElement): void {
     if (replayed(event) || event.button !== 0 || !event.isPrimary) {
@@ -749,7 +730,7 @@ export class ReorderContext {
 
     const isFocused = grip.ownerDocument.activeElement === grip;
 
-    if (!isFocused || !this.#pressable(record, grip)) {
+    if (!isFocused || !this.canMove(record)) {
       return;
     }
 
@@ -931,10 +912,7 @@ export class ReorderContext {
       passive: true,
       signal: drag.listeners.signal,
     });
-    this.#announce(
-      () => this.messages().grabbed(this.#event(record, from, from)),
-      () => this.activeSession() === next,
-    );
+    this.#announce(this.messages().grabbed(this.#event(record, from, from)));
     this.#schedule(drag);
   }
 
@@ -1001,10 +979,7 @@ export class ReorderContext {
     this.#session.set(next);
 
     if (slot !== session.slot) {
-      this.#announce(
-        () => this.messages().moved(this.#event(session.item, slot, session.from)),
-        () => this.activeSession() === next,
-      );
+      this.#announce(this.messages().moved(this.#event(session.item, slot, session.from)));
     }
   }
 
@@ -1351,49 +1326,19 @@ export class ReorderContext {
     latch?.abort();
   }
 
-  /**
-   * Whether a keyboard transition still owns its feedback after a formatter ran: `session` is the
-   * active session, and its item's registered Grip has focus. A formatter that changed the list,
-   * disabled the item or moved focus, even to nowhere, takes over.
-   */
-  #holdsKeyboard(session: ReorderSession): boolean {
-    const grip = session.item.grip();
-
-    if (this.activeSession() !== session || grip === null) {
-      return false;
-    }
-
-    return grip.ownerDocument.activeElement === grip;
-  }
-
-  /** Scrolls `element` into view while it still has focus in a live list. */
+  /** Scrolls `element` into view while it has focus. */
   reveal(element: HTMLElement): void {
     const isFocused = element.ownerDocument.activeElement === element;
 
-    if (!this.#destroyed && element.isConnected && isFocused) {
+    if (isFocused) {
       element.scrollIntoView({ block: "nearest" });
     }
   }
 
-  /**
-   * Builds a message and sets Status, unless building it announced something newer, the list is
-   * gone, or `holds` reads false afterwards: a formatter is consumer code that may cancel, grab
-   * or move.
-   * @returns Whether the message was published.
-   */
-  #announce(build: () => string, holds: () => boolean = () => true): boolean {
+  /** Sets Status, counting the announcement so that an earlier move's outcome doesn't replace it. */
+  #announce(message: string): void {
     this.#feedback++;
-
-    const turn = this.#feedback;
-    const message = build();
-
-    if (this.#destroyed || turn !== this.#feedback || !holds()) {
-      return false;
-    }
-
     this.#status.set(message);
-
-    return true;
   }
 
   #label(record: ReorderItemRecord): string {
@@ -1430,15 +1375,8 @@ export class ReorderContext {
     this.#endDrag();
   }
 
-  /**
-   * The moved item's index among the participating items' elements in DOM order, read now; −1
-   * when it's gone, and null when the commit is no longer the latest or the list is gone.
-   */
-  #renderedIndex(token: number, record: ReorderItemRecord): RenderedIndex | null {
-    if (this.#destroyed || token !== this.#moveToken) {
-      return null;
-    }
-
+  /** The item's index among the participating items' elements in DOM order, or −1. */
+  #renderedIndex(record: ReorderItemRecord): RenderedIndex {
     const elements: HTMLElement[] = [];
 
     for (const participant of this.mounted()) {
@@ -1452,9 +1390,7 @@ export class ReorderContext {
 
   /**
    * The latest commit's announcement and focus restoration. `feedback` is the announcement count
-   * at the commit; a newer announcement keeps Status. The `dropped` formatter is consumer
-   * code that may move focus, destroy the list or commit again, so focus, connection and the
-   * token are read after it, right before focus is restored.
+   * at the commit; a newer announcement keeps Status.
    */
   #settle(
     token: number,
@@ -1464,58 +1400,35 @@ export class ReorderContext {
     actor: HTMLElement,
   ): void {
     try {
-      if (this.#destroyed || token !== this.#moveToken) {
+      // The owner's answer may have removed the row.
+      const isPresent = this.#items().includes(record) && record.element.isConnected;
+
+      if (token !== this.#moveToken || !isPresent) {
         return;
       }
 
-      // Where the row settled: still registered, in the document, at its index in DOM order. The
-      // owner may answer the write with another order, and a `write` callback of this render or
-      // the formatter may remove the row or restore the value.
-      const settled = (): RenderedIndex | null => {
-        const isPresent = this.#items().includes(record) && record.element.isConnected;
-        const rendered = isPresent ? this.#renderedIndex(token, record) : null;
-
-        return rendered !== null && rendered.index !== -1 ? rendered : null;
-      };
-      const rendered = settled();
+      const { index, total } = this.#renderedIndex(record);
 
       // Nothing announced since the commit. Status reports the settled outcome: `dropped` where the
       // row rendered, at `slot` or wherever the owner put it, or `canceled` as `changed` when the
-      // owner put it back at its start. The formatter is consumer code, so the row is read again
-      // before publishing.
-      if (rendered !== null && feedback === this.#feedback) {
-        const { index, total } = rendered;
+      // owner put it back at its start.
+      if (index !== -1 && feedback === this.#feedback) {
         const event = this.#event(record, index, from, total);
 
         this.#announce(
-          () =>
-            index === from
-              ? this.messages().canceled({ ...event, reason: "changed" })
-              : this.messages().dropped(event),
-          // The formatter may also render a changed list: what it was given must still hold.
-          () => {
-            const now = settled();
-
-            return now?.index === index && now.total === total;
-          },
+          index === from
+            ? this.messages().canceled({ ...event, reason: "changed" })
+            : this.messages().dropped(event),
         );
       }
 
-      if (this.#destroyed || token !== this.#moveToken) {
+      if (!actor.isConnected) {
         return;
       }
 
-      const document = actor.ownerDocument;
-      const active = document.activeElement;
-      const focusLost = active === null || active === document.body;
-      const actorAvailable =
-        this.#items().includes(record) && record.element.isConnected && actor.isConnected;
+      const active = actor.ownerDocument.activeElement;
 
-      if (!actorAvailable) {
-        return;
-      }
-
-      if (focusLost) {
+      if (active === null || active === actor.ownerDocument.body) {
         record.element.scrollIntoView({ block: "nearest" });
         actor.focus({ preventScroll: true });
       }

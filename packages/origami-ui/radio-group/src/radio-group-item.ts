@@ -148,8 +148,8 @@ export class ɵOrigamiRadioGroupItemRoot {
   /**
    * @internal Live native activation request, obeying effective disabled Options. Not every
    * engine focuses a clicked button, so activation focuses this item to make it the roving
-   * position, also while it is disabled but focusable; that focus never checks. Its focus
-   * handlers may remove or disable this item, so the guard runs again once focus returns.
+   * position, also while it is disabled but focusable; that focus never checks. The
+   * control that loses focus may commit a value that disables this item, so the guard runs again.
    */
   protected activate(): void {
     if (this.#destroyed || (this.#effectiveDisabled() && !this.#focusable())) {
@@ -158,7 +158,7 @@ export class ɵOrigamiRadioGroupItemRoot {
 
     this.#element.focus();
 
-    if (!this.#selectable()) {
+    if (this.#effectiveDisabled()) {
       return;
     }
 
@@ -178,11 +178,6 @@ export class ɵOrigamiRadioGroupItemRoot {
   /** @internal Focus tracking for the roving tab stop. */
   protected blurred(): void {
     this.#focus.blur(this.#element);
-  }
-
-  /** Live activation guard: mounted and not disabled by the root or its own Options. */
-  #selectable(): boolean {
-    return !this.#destroyed && !this.#effectiveDisabled();
   }
 }
 
