@@ -79,7 +79,7 @@ Content is positioned like [Popover Content](../popover/README.md#positioning), 
 
 ## Server rendering and hydration
 
-The server HTML has the Trigger's `aria-describedby` and Content with its role, ID, `inert` and text, so the description is there before the page hydrates. An initially-open Tooltip appears only once it hydrates, without replaying its entrance. A hover before hydration isn't replayed: the pointer has to leave and enter again. A keyboard focus before hydration opens the Tooltip once it hydrates, if the Trigger still has focus, except in Safari when it came while a mouse button was held on the Trigger.
+The description is in the server HTML, so it's there before the page hydrates. An initially-open Tooltip appears only once it hydrates, without replaying its entrance. A hover before hydration isn't replayed: the pointer has to leave and enter again. A keyboard focus before hydration opens the Tooltip once it hydrates, if the Trigger still has focus, except in Safari when it came while a mouse button was held on the Trigger.
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 

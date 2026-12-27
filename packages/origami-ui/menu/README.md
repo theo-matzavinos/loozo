@@ -285,11 +285,13 @@ The Trigger's `aria-expanded` is true while the menu is in the browser's top lay
 
 - Name the Trigger: its text, or `aria-label` on an icon button. The menu takes the Trigger's name.
 - Give items readable text and, where the text starts with an icon or a shortcut, a `label` for typeahead.
-- No screen reader session has been run yet: how NVDA and VoiceOver announce the menu hasn't been verified.
+- In recorded runs with keys sent to the page, NVDA in Chromium and Firefox and VoiceOver in WebKit read each item's name, its disabled state, and whether a checkbox or radio item is checked when focus lands on it. NVDA's browse mode and VoiceOver on iOS haven't been tried.
+- VoiceOver moves the real pointer onto the focused item, so a submenu can open by itself when focus reaches its sub-trigger.
+- After Space on a checkbox or radio item, VoiceOver repeats the old state; the new one is read when focus returns to the item.
 
 ## Server rendering and hydration
 
-Server HTML has the menu closed: the Trigger's `aria-haspopup`, `aria-expanded="false"` and `aria-controls`, Content's `role`, `tabindex` and `aria-labelledby`, and the items' roles, `tabindex="-1"`, disabled attributes and, for checkbox and radio items, `aria-checked` and `data-checked` from your values; submenus are closed, their sub-triggers with `aria-haspopup`, `aria-expanded="false"` and `aria-controls`. Hydration keeps the nodes and IDs. A click on the Trigger replayed after incremental hydration opens the menu once on its first item, and a click on a sub-trigger after hydration opens its submenu. Keyboard interaction before hydration isn't promised. A context-menu area renders nothing of its own; a right-click before it hydrates shows the browser's menu, and the next one after hydration opens yours.
+The menu is closed in the server HTML. A click on the Trigger replayed after incremental hydration opens the menu once on its first item, and a click on a sub-trigger after hydration opens its submenu. Keyboard interaction before hydration isn't promised. A context-menu area renders nothing of its own; a right-click before it hydrates shows the browser's menu, and the next one after hydration opens yours.
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 

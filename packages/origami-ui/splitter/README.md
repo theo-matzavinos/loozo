@@ -59,31 +59,7 @@ protected save(layout: OrigamiSplitterLayout): void {
 
 ## Styling
 
-Splitter writes no styles. Each panel carries `--og-splitter-size`, its size as a plain number, never negative: a size of yours below 0 or not a number renders as `0`, though the layout keeps it. Use it as the flex grow factor with a zero basis, so panels share the space in proportion and Handles keep their own size:
-
-```css
-.splitter {
-  display: flex;
-}
-.splitter[data-orientation="vertical"] {
-  flex-direction: column;
-}
-.panel {
-  flex: var(--og-splitter-size) 1 0px;
-  min-inline-size: 0;
-  min-block-size: 0;
-  overflow: auto;
-}
-.handle {
-  flex: none;
-  inline-size: 6px;
-  touch-action: none;
-}
-.splitter[data-orientation="vertical"] > .handle {
-  inline-size: auto;
-  block-size: 6px;
-}
-```
+Splitter writes no styles. Each panel carries `--og-splitter-size`, its size as a plain number, never negative: a size of yours below 0 or not a number renders as `0`, though the layout keeps it. Use it as the flex grow factor with a zero basis, so panels share the space in proportion and Handles keep their own size. The example's `styles` do this for both orientations.
 
 - Put padding, borders and minimum sizes on a child of the panel, not on the panel element. A drag converts the pointer's distance with the panels' border boxes, while flex shares only the space left after the panels' own padding, so on a padded panel the Handle lags the pointer, and a panel can't shrink below its padding.
 - Give a vertical root a definite block size, such as a `height`, or stretch it in a sized parent. A column has no height of its own, so the panels' zero basis would leave them no height and a drag nothing to measure. A vertical Splitter on a horizontal one's panel element takes its height from that row, as the panel stretches across it. One nested inside a panel's content needs a definite block size of its own, such as `block-size: 100%` while every element between it and the panel has one.
@@ -217,8 +193,6 @@ The root, the panel and the Handle each have their own Options: `OrigamiSplitter
 - Unsupported, not guarded: a root or Handle on an element with `ogSlider`, `ogSliderMultiple`, `ogColorSlider` or `ogColorArea`, or an `ogSplitter` on an `ogSplitterHandle`'s element, which both write `data-dragging` (nest a Splitter on or inside a panel instead); a root on an element with another part that writes `data-orientation`, such as `ogTabs` or `ogToolbar`; a panel on an element with another part that writes `id` or `inert`, or with a Handle; and a Handle on an element with another part that writes `role`, `tabindex`, `aria-orientation`, `aria-controls`, `aria-disabled` or `data-disabled`, such as a slider Thumb or a button part.
 
 ## Server rendering and hydration
-
-Every panel's `id`, `--og-splitter-size`, `data-collapsed` and `inert`, every Handle's role, tab stop and values, and the root's `data-orientation` are in the server HTML from the bound layout, and hydration doesn't change them.
 
 - A key pressed before hydration applies once, from the sizes at that time, when the Handle hydrates. A press before hydration starts no drag.
 - Keep a Handle and both of its panels inside one hydrate boundary. A Handle whose panel is still dehydrated in a separate `@defer` block isn't paired: it loses its tab stop and values until that panel hydrates, and a key pressed on it meanwhile is dropped. A commit meanwhile carries the mounted panels' sizes and keeps the absent panel's saved entry.

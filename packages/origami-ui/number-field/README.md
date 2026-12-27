@@ -133,4 +133,4 @@ The server renders the text into the Input's `value` attribute, so the page show
 
 ## Not included
 
-No `spinbutton` role, `aria-valuenow` or announcements of steps; no mouse wheel, press-and-hold repeat, Home/End/PageUp/PageDown or modifier steps; no clamping or rounding of typed values; no currency, percent, units or other notations; no `+` sign, exponent or numbers pasted in another locale's format; no `clear()` or stepping from code (write `value`); no hidden native input, `name`, form submission or autofill; no `ControlValueAccessor`; no `bigint` or decimal type. The acceptance checks the accessibility tree, not a screen reader, and simulated touch, not a device.
+No `spinbutton` role, `aria-valuenow` or announcements of steps; no mouse wheel, press-and-hold repeat, Home/End/PageUp/PageDown or modifier steps; no clamping or rounding of typed values; no currency, percent, units or other notations; no `+` sign, exponent or numbers pasted in another locale's format; no `clear()` or stepping from code (write `value`); no hidden native input, `name`, form submission or autofill; no `ControlValueAccessor`; no `bigint` or decimal type.

@@ -287,8 +287,6 @@ One Track per slider, and one Thumb per `ogSlider`; a second one fails with an e
 
 ## Server rendering and hydration
 
-Server HTML carries `--og-slider-percent`, `data-orientation`, `data-disabled` and the Thumb's role, orientation, tab stop, value attributes and, inside a Field, its associations; hydration keeps the elements and those attributes. Nothing reads layout before a pointer event.
-
 Input before the slider hydrates is replayed once when it does. A key moves the value once and commits as a live key does; its default, such as scrolling, already happened. A press on the Track moves the value to the press point once (a press on the Thumb moves nothing) and, when that write is made, commits at once as a finished edit, since its release is ignored; it also focuses the Thumb, but no drag continues: movement before hydration isn't replayed, and holding the button across hydration doesn't drag. Press again to drag.
 
 Under `ogSliderMultiple` server HTML pairs each Thumb with its value in DOM order, also a Thumb in a child component. Replay works the same way; a press on a Thumb, or one that would wait on Thumbs sharing a value, writes nothing. Keep every Thumb in the root's hydrate boundary: a Thumb deferred on its own shifts the later Thumbs' values until it hydrates.

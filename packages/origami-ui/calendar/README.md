@@ -139,15 +139,7 @@ Every root has a `view` model: `"days"`, `"months"` or `"years"`. Choosing a yea
 </div>
 ```
 
-```ts
-readonly view = signal<"days" | "months" | "years">("days");
-readonly labels = {
-  days: { previous: "Previous month", next: "Next month", switch: "Choose a year" },
-  months: { previous: "Previous year", next: "Next year", switch: "Show the days" },
-  years: { previous: "Previous 12 years", next: "Next 12 years", switch: "Show the days" },
-};
-```
-
+- `view` and `labels` are the example's at the top of this page.
 - The view switch is your own control writing `view`; Origami adds no part for it. Keep the Heading outside it, as above, and give it its own name: VoiceOver doesn't speak a live region inside a button, so a Heading inside the switch is never announced, not even after Previous or Next. Writing `view` yourself keeps focus where it is, and the grid's tab stop moves to the displayed month or year.
 - `state.months()` is the displayed year's twelve months and `state.years()` a page of twelve years aligned to a multiple of 12 (2016–2027), both in rows of `columns` (default 3). Each record is `{ date, label }`: `"2026-10"` and `"Oct"`, or `"2026"` and `"2026"`. They're computed whatever the view, so render the current view's from `state.view()`: a cell's `date` must match the view, `YYYY-MM` in the months view and `YYYY` in the years view. A cell that doesn't is reported through Angular's `ErrorHandler` and inert.
 - Choosing a year writes `view` `"months"` and `month` to that year, keeping the month's number; choosing a month writes `"days"` and that month. Focus follows to the new view's tab stop. A readonly Calendar still drills down.
@@ -317,7 +309,7 @@ Each day, month or year is one focusable `gridcell` whose `aria-label` is the fu
 
 Today and the week start change the grid's markup, and the server and the browser can disagree on both: another time zone, midnight, or an engine without `Intl` week data. So the root writes its seed to its host, `data-today` and `data-week-start`. A hydrating root reads them from its server element and keeps them, so the server's month, today and rows survive hydration, eager or incremental, however long after the page it hydrates. A Calendar the browser creates computes both itself. `ogMonthCalendar` writes only `data-today`. A range's anchor exists only in the browser: a hydrating range Calendar starts without one.
 
-Server HTML has the whole grid of the view the Calendar renders with, days, months or years: roles, names, the tab stop, the selection (with a range's markers) and today, the Heading's `id` naming the grid, the root's hidden `<span>` with its `id` and the selected cells' `aria-describedby` and, in a Field, the grid's `aria-labelledby`, `aria-describedby` and `aria-required`. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
+What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
 ## Not included
 

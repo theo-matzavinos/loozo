@@ -173,7 +173,7 @@ The root, input, Trigger, Content and Option each have their own Options, `Origa
 
 ## Server rendering and hydration
 
-Server HTML has the list closed, the input's `role`, `aria-expanded="false"`, `aria-controls` and its text as a `value` attribute, the list's name and the options' `aria-selected`, and no `aria-activedescendant`. Hydration keeps the nodes and IDs. Text typed into the input before it hydrates, before the application starts or before a `@defer` block holding it hydrates, is kept: it becomes the query, the value doesn't change, and the replayed typing opens the list. It isn't committed: closing without a choice restores the server's text. Other keys pressed before hydration aren't promised.
+Text typed into the input before it hydrates, before the application starts or before a `@defer` block holding it hydrates, is kept: it becomes the query, the value doesn't change, and the replayed typing opens the list. It isn't committed: closing without a choice restores the server's text. Other keys pressed before hydration aren't promised.
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 

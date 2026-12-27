@@ -112,7 +112,7 @@ Name the bar with `aria-label` or `aria-labelledby`; each trigger's text names i
 
 ## Server rendering and hydration
 
-The server renders the bar and triggers with their roles, the Menu Trigger's attributes and the one `tabindex="0"`: on the first enabled trigger, else on the first focusable disabled one, and none when every trigger is natively disabled. Hydration keeps them when the bar and its triggers hydrate together. A click on a trigger that hydrates the bar is replayed once and opens its menu on its first item; keyboard interaction before hydration isn't promised. A trigger in its own `@defer` block joins the arrow sequence when it hydrates, and until then the single Tab stop doesn't account for it: the hydrated triggers choose their stop while the deferred one still carries the server's `tabindex`. A menu's Content in its own block is named in its trigger's `aria-controls` only once it hydrates.
+A click on a trigger that hydrates the bar is replayed once and opens its menu on its first item; keyboard interaction before hydration isn't promised. A trigger in its own `@defer` block joins the arrow sequence when it hydrates, and until then the single Tab stop doesn't account for it: the hydrated triggers choose their stop while the deferred one still carries the server's `tabindex`. A menu's Content in its own block is named in its trigger's `aria-controls` only once it hydrates.
 
 ## Not included
 

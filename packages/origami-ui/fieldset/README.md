@@ -112,8 +112,6 @@ The root's Options carry `field`, for example to choose the tree from a composin
 
 ## Server rendering and hydration
 
-Every `id`, the fieldset's `aria-labelledby`, `aria-describedby` and data attributes are in the server HTML, including an Error the form shows from the start, and hydration keeps them. When the parts hydrate with the fieldset, a Legend or an Error removed after hydration leaves no ID behind.
-
 Keep the Legend, Descriptions and Errors in the fieldset's own hydrate boundary. A part in a separate `@defer` block that hasn't hydrated yet isn't registered:
 
 - **Legend:** a hydrated Legend keeps naming the group; while no hydrated Legend is registered, the fieldset's `aria-labelledby` is your static value, or absent, until the deferred Legend hydrates; it never keeps the server's ID.

@@ -161,20 +161,7 @@ export class Attachment {
 
 ## Clear
 
-`ogFileFieldClear` is a button that empties the field. Activating it, by click, Enter or Space, writes `null` through the root's `value`, so `[formField]` and `valueChange` get `null`, and empties the native input, so the user can choose the same file again. Then it moves focus to the Input, before the next render removes the Clear, so focus doesn't fall to the page when your `@if` takes it out.
-
-```html
-<div ogFileField [formField]="billing.invoice" #picker="ogFileField">
-  <label ogFieldLabel ogFileFieldDropZone class="zone">
-    <span class="button-look">Choose a file</span> or drag it here
-    <input ogFileFieldInput class="sr-only" />
-  </label>
-  @if (picker.state.value(); as file) {
-  <p>{{ file.name }}</p>
-  <button ogFileFieldClear aria-label="Remove the invoice">×</button>
-  }
-</div>
-```
+`ogFileFieldClear` is a button that empties the field. Activating it, by click, Enter or Space, writes `null` through the root's `value`, so `[formField]` and `valueChange` get `null`, and empties the native input, so the user can choose the same file again. Then it moves focus to the Input, before the next render removes the Clear, so focus doesn't fall to the page when your `@if` takes it out. The example at the top of this page has one.
 
 - **Name it and show it.** It has no name of its own: give it text or `aria-label`. Render it only while a file is chosen: activated while the field is empty, it writes nothing and only moves focus to the Input.
 - **Place it** inside the root and outside any `<label>`. A label holds only its own control: a Clear inside the Input's label could take its name, and its click wouldn't be a pick.
@@ -211,8 +198,6 @@ guard(event: DragEvent): void {
 
 In Firefox, a drag from an element on the page that carries files and is cancelled with Escape can leave `data-drag-over` on until the next drop on that zone or its remount: Firefox sends the zone no `dragleave`. What Escape leaves after a drag of files from the operating system is unmeasured in every browser.
 
-The acceptance drops real files from disk only in Chromium. In Firefox and WebKit it drives the zone with drags made by the page, so it relies on those browsers marking a drag of files from the operating system with `"Files"`, as the HTML standard requires; if one didn't, its drags wouldn't highlight or drop on the zone, and the browser's default would apply.
-
 ## Replacing Options
 
 `OrigamiFileFieldOptions` has `value` and `disabled`. A replacement may hold plain signals: the Input follows writes to them, also from a timer or a request, with nothing in a template reading the value. A replacement owns the value, so `[formField]` doesn't bind it: a directive that replaces the Options and takes `[formField]` declares its own `value` model and forwards `focus()`. See [How the primitives fit together](../README.md#how-the-primitives-fit-together).
@@ -239,11 +224,11 @@ providers: [
 
 ## Accessibility
 
-The picker, the keyboard and the accessible name all stay native: one control, a button named by its label and described by the Field's Descriptions and Errors. The zone has no role or keyboard handling of its own: the Input is the keyboard and single-pointer alternative to dragging. Screen readers announce the chosen file differently, or not at all, so render its name as text. Nothing announces a Clear's removal: the name goes away and focus lands on the Input, which reads its label; add your own live region if you need more. The acceptance checks the accessibility tree, not a screen reader.
+The picker, the keyboard and the accessible name all stay native: one control, a button named by its label and described by the Field's Descriptions and Errors. The zone has no role or keyboard handling of its own: the Input is the keyboard and single-pointer alternative to dragging. Screen readers announce the chosen file differently, or not at all, so render its name as text. Nothing announces a Clear's removal: the name goes away and focus lands on the Input, which reads its label; add your own live region if you need more.
 
 ## Server rendering and hydration
 
-The server renders the Input with its `id`, `disabled` and Field ARIA, and the Label's `for`, never a file; hydration keeps them. A file picked through the server-rendered Input before its block hydrates is kept: it's written once the block has hydrated, as a pick, so the field is touched and its errors show; Angular's replay of the pick doesn't write it again. A file chosen while hydration finishes, with the picker still open, is an ordinary pick. Leaving the Input before hydration touches the field once it hydrates. A drop before the zone hydrates isn't caught, as above: keep a zone out of a `@defer (hydrate on interaction)` block, which a drag never triggers, prefer `hydrate on immediate` or `on viewport`, or add the guard. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
+A file picked through the server-rendered Input before its block hydrates is kept: it's written once the block has hydrated, as a pick, so the field is touched and its errors show; Angular's replay of the pick doesn't write it again. A file chosen while hydration finishes, with the picker still open, is an ordinary pick. Leaving the Input before hydration touches the field once it hydrates. A drop before the zone hydrates isn't caught, as above: keep a zone out of a `@defer (hydrate on interaction)` block, which a drag never triggers, prefer `hydrate on immediate` or `on viewport`, or add the guard. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
 ## Not included
 

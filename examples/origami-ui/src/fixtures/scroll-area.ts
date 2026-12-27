@@ -23,7 +23,7 @@ import {
 import type { OrigamiScrollAreaOrientation } from "@loozo/origami-ui/scroll-area";
 
 /**
- * The README recipe, verbatim apart from the `sa` prefix and the fixture sizes: overlay tracks,
+ * The recipe of the address table snippet, apart from the `sa` prefix and the fixture sizes: overlay tracks,
  * hidden with `visibility` while not `data-visible`, rounded thumbs with an 18 px minimum on the
  * scrolling axis, the forced-colors and reduced-motion rules. Global (no encapsulation), so every
  * fixture component and composer shares it.

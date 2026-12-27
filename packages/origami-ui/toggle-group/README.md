@@ -84,9 +84,3 @@ Before hydration, style the pressed item while the Indicator is hidden, as the s
 ## Inside a Toolbar
 
 `ogToggleGroupSingle` and `ogToggleGroupMultiple` keep their own tab stop inside a [Toolbar](../toolbar/README.md). To share the Toolbar's tab stop, use its [Toolbar groups](../toolbar/README.md#toolbar-groups), `ogToolbarToggleGroupSingle` and `ogToolbarToggleGroupMultiple`, with the same items.
-
-## Server rendering and hydration
-
-ToggleGroup's `role="group"`, item `id`s, `aria-pressed`, disabled attributes and single `tabindex="0"`, and in a Field the root's `aria-labelledby` and `aria-describedby`, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration presses once. The Indicator is hidden in server HTML until the browser measures it ([Indicator](#indicator)).
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).

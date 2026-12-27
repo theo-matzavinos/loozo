@@ -117,7 +117,7 @@ Each part has an Options token, `OrigamiCheckboxGroupOptions`, `OrigamiCheckboxG
 
 ## Server rendering and hydration
 
-The group's `role`, `aria-labelledby` and `aria-describedby`, every checkbox's `id`, `aria-checked`, `data-checked`, `data-mixed` and disabled attributes, and the parent's `aria-controls` are in the server HTML, also for members that come after the parent or live in a child component, and hydration keeps the nodes and ends with the same attributes. A member in a later child component registers after the parent's first client pass, so during that pass the parent briefly shows its state over the members registered so far; it settles before hydration ends. A click on a member or the parent before hydration is replayed once.
+A member in a later child component registers after the parent's first client pass, so during that pass the parent briefly shows its state over the members registered so far; it settles before hydration ends.
 
 Keep the parent and its members in one hydrate boundary. A member still dehydrated in a separate `@defer` block isn't counted yet: the hydrated parent then summarizes and changes only the hydrated members, and catches up once the rest hydrate. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 

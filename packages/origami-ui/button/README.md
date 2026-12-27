@@ -33,9 +33,3 @@ A Toolbar item uses Button's Options too.
 ## One button primitive per element
 
 Every Origami button part, any Origami directive on a `<button>` with a disabled state of its own, composes Button: for example Toggle, ToggleGroup items, the Collapsible, Accordion, Popover and Tabs Triggers, RadioGroup items, Checkbox, Switch, the Menu items, Pagination's items and steps, the Stepper's Trigger, Next and Previous, the Rating items, the Tree item Toggles, and the Toolbar's controls (SPEC section 17 lists them all). So don't apply two of them, or `ogButton` and one of them, to the same element: Angular silently shares one Button between them and only one part's disabled state reaches it. For a Toolbar control that is also a Toggle or a Popover Trigger, use [`ogToolbarToggle` or `ogToolbarPopoverTrigger`](../toolbar/README.md).
-
-## Server rendering and hydration
-
-`type` and the disabled attributes are in the server HTML, and hydration doesn't change them.
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).

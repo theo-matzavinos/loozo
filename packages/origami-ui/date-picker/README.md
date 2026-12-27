@@ -227,12 +227,6 @@ Here the picker sits in a Dialog: open it, open the picker, and press Escape twi
 - Content's name, unless you write an `aria-label` or `aria-labelledby` in its template: the Field's Labels, or outside a Field and in the field shape the Trigger's static `aria-labelledby`; else the Trigger's static `aria-label`, such as the field shape's "Choose date"; else the Trigger itself, so its text names the dialog. A bound `[attr.aria-label]` on the Trigger isn't copied: name Content yourself then.
 - Origami ships no strings: name Previous and Next, the Trigger outside a Field and the field shape's Trigger yourself.
 
-## Server rendering and hydration
-
-Server HTML has the picker closed: the Trigger's `aria-haspopup`, `aria-expanded="false"`, `aria-controls` and, in a Field, its `aria-labelledby` and Field attributes, or in the field shape the segments and the Input's Field attributes; Content with `role="dialog"`, `inert` and its name; the root's `data-layout`; and a Calendar written without `@if`, hidden, with its own seed. Hydration keeps the nodes and IDs.
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
-
 ## Not included
 
 No typed plain text (the field shape types into the date field's segments), no several-days, range or month field shape, no popup anchored to the segments and no focus return to a segment, no cross-bound pairs (two pickers constraining each other: use the Calendar's `minDate` and `maxDate` yourself), no time chosen in the popup (type it into the segments), no default time filled in on a choice, no date-time button shape, range or time zone, no modal or full-screen variant, no Alt+ArrowDown, no preset, Clear or Today parts (your own buttons in Content write `value` or `open`), and no built-in strings or date formatting.
