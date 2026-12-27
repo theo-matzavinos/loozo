@@ -41,7 +41,7 @@ Drive the checked state from application state instead of the directive's own mo
 
 ## Server rendering and hydration
 
-A Toggle's `id`, `aria-pressed`, `data-pressed`, disabled attributes, the Label's `for` and its `aria-describedby` are in the server HTML, and hydration keeps them. If the server can't know the checked state, for example a theme stored in the browser, render the Toggle disabled until the browser has it.
+If the server can't know the checked state, for example a theme stored in the browser, render the Toggle disabled until the browser has it.
 
 What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 

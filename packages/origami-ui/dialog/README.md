@@ -125,51 +125,11 @@ You style Content and its `::backdrop`. Presence's `data-entering`, `data-presen
 
 ### Sheet
 
-A sheet is a Dialog styled against an edge, with no option of its own. Remove the browser's centering and size it to the edge, then slide it in from that edge and back out with Presence's attributes. `--edge` is the sheet's own size toward its edge, signed, so the same rules serve a right-to-left page:
-
-```css
-.sheet {
-  --edge: 100%;
-  box-sizing: border-box;
-  margin-inline: auto 0;
-  margin-block: 0;
-  block-size: 100dvh;
-  max-block-size: none;
-  inline-size: min(20rem, 100vw);
-  max-inline-size: none;
-  translate: var(--og-dialog-swipe-x, 0px) 0;
-  transition: translate 200ms ease-out;
-}
-
-.sheet:dir(rtl) {
-  --edge: -100%;
-}
-
-@starting-style {
-  .sheet[open][data-entering] {
-    translate: var(--edge) 0;
-  }
-}
-
-.sheet[data-leaving] {
-  translate: var(--edge) 0;
-  transition-timing-function: ease-in;
-}
-
-.sheet[data-swiping] {
-  transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sheet {
-    transition: none;
-  }
-}
-```
+A sheet is a Dialog styled against an edge, with no option of its own. Remove the browser's centering and size it to the edge, then slide it in from that edge and back out with Presence's attributes. `--edge` is the sheet's own size toward its edge, signed, so the same rules serve a right-to-left page. The `styles` of [the filters example](../snippets/src/dialog/filters-sheet.ts) do this.
 
 The entrance starts from `data-entering`, so a sheet open from the server shows after hydration without one. The margins are logical, so in a right-to-left page the sheet sits against the left edge, and `:dir(rtl)` flips the physical `translate`. `:dir()` follows the `dir` attribute only, while the handle follows the computed `direction`: if you set `direction: rtl` in CSS instead, set `--edge: -100%` in the same rule. For a sheet against the bottom edge, swap the axes: `margin-block: auto 0`, `margin-inline: 0`, a `block-size` of your choice with `inline-size: 100vw`, `translate: 0 var(--og-dialog-swipe-y, 0px)`, and `0 100%` where the inline sheet uses `var(--edge) 0`.
 
-The exit can also be a keyframe animation with only a `to` frame, which starts from wherever the sheet is. It replaces the `.sheet[data-leaving]` rule above, and reduced motion turns it off too:
+The exit can also be a keyframe animation with only a `to` frame, which starts from wherever the sheet is. It replaces the example's `.sheet[data-leaving]` rule, and reduced motion turns it off too:
 
 ```css
 .sheet[data-leaving] {
@@ -238,7 +198,7 @@ Every part has its own Options: `OrigamiDialogOptions` (`open`, `dismissible`), 
 
 ## Server rendering and hydration
 
-The server renders Content without `open`, so it's hidden, with its IDs, names and, while requested open, `data-present` and the children you gate on its State. After hydration a requested-open Dialog opens modally, without replaying its entrance; under incremental hydration, only once its `@defer` block hydrates. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
+The server renders Content without `open`, so it's hidden. After hydration a requested-open Dialog opens modally, without replaying its entrance; under incremental hydration, only once its `@defer` block hydrates. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
 ## Not included
 

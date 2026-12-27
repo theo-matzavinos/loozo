@@ -75,9 +75,3 @@ A Tabs root inside a Panel has its own Indicator. The Indicator needs a Tabs roo
 - A Panel is a tab stop (`tabindex="0"`), so its content is reachable even when it has nothing focusable. Write a static `tabindex="-1"` on a Panel whose content starts with a focusable element.
 - A disabled Trigger is natively disabled, so it can't be focused, unless it's `focusableWhenDisabled`: then arrows and clicks focus it without selecting it, and your own `(click)` listeners on it still run. A disabled selected Trigger stays `aria-selected="true"` and shows its Panel.
 - There's no typeahead, `aria-activedescendant` or enter/exit animation on Panels, and Tabs isn't a form control. A Tabs inside a Panel is independent of the outer one.
-
-## Server rendering and hydration
-
-Tabs' selection, roles, associations, hidden Panels, `data-orientation` on the root, Triggers and Panels, and single `tabindex="0"` are in the server HTML, also when Triggers and Panels repeat in `@for`, and hydration doesn't change them. The Indicator is hidden in server HTML until the browser measures it ([Indicator](#indicator)).
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).

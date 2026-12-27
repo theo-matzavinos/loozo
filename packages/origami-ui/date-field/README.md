@@ -265,7 +265,7 @@ The group is named by its label and each segment by its unit, announced with its
 
 The order of the segments, their separators, their names and their digits come from `Intl`, and the server's and the browser's can differ. So the root writes its layout to its host as `data-layout`. A hydrating root reads it from its server element and keeps it until `locale` changes, or a time or date-time field's `precision` or hour cycle, so the server's markup survives hydration, eager or incremental, whatever the browser's `Intl` says; it also keeps the server's unit names. A date field the browser creates lays out from its own `Intl`, as does one whose `data-layout` isn't a layout for its units, such as a tampered one. A digit typed into a segment before its `@defer` block hydrates is replayed into it once the block does.
 
-Server HTML has the whole field: the group's role and, in a Field, its labels and description, and every segment's role, ID, names, values and text. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
+What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
 ## Not included
 

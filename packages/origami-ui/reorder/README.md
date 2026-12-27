@@ -96,63 +96,13 @@ Give the Grip `touch-action: none`, so a touch drag isn't a page scroll. Accepta
 
 ## Styling
 
-The list moves nothing itself. While dragged, an item carries `data-dragging` and `--og-reorder-offset`, its distance from where it sits in pixels; translate the item by exactly that, with no transition and no scaled ancestor, because the drag measures the item's layout as its box less the offset:
-
-```css
-.grip {
-  touch-action: none;
-}
-
-.row {
-  position: relative;
-  background: Canvas;
-}
-
-.row[data-dragging] {
-  z-index: 1;
-  translate: 0 var(--og-reorder-offset);
-}
-
-.row[data-drop]::after {
-  content: "";
-  position: absolute;
-  z-index: 2;
-  inset-inline: 0;
-  border-block-start: 3px solid currentColor;
-  pointer-events: none;
-}
-
-.row[data-drop="before"]::after {
-  inset-block-start: -1.5px;
-}
-
-.row[data-drop="after"]::after {
-  inset-block-end: -1.5px;
-}
-
-@media (forced-colors: active) {
-  .row[data-drop]::after {
-    border-color: Highlight;
-  }
-}
-```
+The list moves nothing itself. While dragged, an item carries `data-dragging` and `--og-reorder-offset`, its distance from where it sits in pixels; translate the item by exactly that, with no transition and no scaled ancestor, because the drag measures the item's layout as its box less the offset. The example's `styles` do this.
 
 Give the row an opaque background, so the dragged row covers the rows it passes. The other rows stay put; the row the item would land beside carries `data-drop="before"` or `"after"` to draw the insertion line. The line is a border on a positioned pseudo-element, which leaves the rows' geometry as it is, stacks above the dragged row where the two overlap (2 over its 1), and survives forced colors, which drop `box-shadow`; there it takes `Highlight`. While dragged, the item also sets its own `overflow-anchor: none`, so the browser's scroll anchoring doesn't scroll the page to follow the translation. An item picked up with the keyboard carries `data-grabbed` (a pointer drag marks `data-dragging` instead), a disabled item or list `data-disabled`, and the list `data-dragging` during a drag.
 
 ## Instructions and Status
 
-`ogReorderInstructions` shows how to move an item with the keyboard, and every Grip names it in `aria-describedby`, keeping an authored description too. `ogReorderStatus` announces each pick-up, step, drop and cancel. Hide both visually, not with `hidden` or `display: none`, so they're still read:
-
-```css
-.sr-only {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-```
+`ogReorderInstructions` shows how to move an item with the keyboard, and every Grip names it in `aria-describedby`, keeping an authored description too. `ogReorderStatus` announces each pick-up, step, drop and cancel. Hide both visually, not with `hidden` or `display: none`, so they're still read, as the example's `.sr-only` does.
 
 Status's text is the latest message; the same text twice in a row leaves it unchanged, so a screen reader may not repeat it. It says "Picked up Billing, position 2 of 4.", "Billing, position 3 of 4.", "Moved Billing to position 3 of 4." and "Billing returned to position 2 of 4." An item's name in them is its `label`, or its trimmed text when `label` is null. That text is every descendant's text, button text included, but not an input's current value or an `aria-label`, so pass `label` whenever a row holds more than its name.
 
@@ -217,7 +167,7 @@ Composers can replace `OrigamiReorderListOptions` (`value`, `disabled`, `message
 
 ## Server rendering and hydration
 
-The server renders the Instructions' text and ID, every Grip's description and disabled state, the Move buttons' disabled ends and an empty Status, and hydration keeps them. Angular replays a key, click or press made before the list hydrates; the list ignores those replayed events, unlike most Origami buttons, which act once on a replayed press (SPEC section 17). A press held through hydration never becomes a drag, while input after hydration, even later in the same gesture, is live: press again once the page is interactive.
+Angular replays a key, click or press made before the list hydrates; the list ignores those replayed events, unlike most Origami buttons, which act once on a replayed press (SPEC section 17). A press held through hydration never becomes a drag, while input after hydration, even later in the same gesture, is live: press again once the page is interactive.
 
 With incremental hydration, a row in a `@defer` block that hasn't hydrated yet isn't registered: positions count only the hydrated rows, and a move writes past the dormant row's value, which keeps its order relative to the others. It isn't offered as a destination until it hydrates, and a row hydrating during a move cancels that move.
 

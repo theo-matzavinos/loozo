@@ -142,7 +142,7 @@ Popup placement is Popover Content's, measured against the input: logical `side`
 
 ## Server rendering and hydration
 
-The server renders the input as a combobox with its `id`, and an always-mounted inline List with its rows, expanded and controlled; a list mounted by the request isn't rendered, as nothing asked for it yet. Hydration keeps every ID. Text typed before hydration becomes the value without opening a list, and the Autocomplete ignores keys, clicks, presses and blur from before hydration, also when Angular replays them: a click on a row that hadn't hydrated does nothing, so click again. With the input and the list in separate hydrate blocks, the popup shows once both have hydrated. A choice from a list that hydrated before its input doesn't show in the input until it hydrates; if you typed into the input meanwhile, your text replaces the choice, as it's what the input showed.
+A list mounted by the request isn't in the server HTML, as nothing asked for it yet; an always-mounted inline List is, with its rows. Text typed before hydration becomes the value without opening a list, and the Autocomplete ignores keys, clicks, presses and blur from before hydration, also when Angular replays them: a click on a row that hadn't hydrated does nothing, so click again. With the input and the list in separate hydrate blocks, the popup shows once both have hydrated. A choice from a list that hydrated before its input doesn't show in the input until it hydrates; if you typed into the input meanwhile, your text replaces the choice, as it's what the input showed.
 
 ## Not included
 

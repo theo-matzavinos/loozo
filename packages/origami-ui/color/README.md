@@ -44,18 +44,6 @@ OrigamiColor.range("alpha"); // { min: 0, max: 1, step: 0.01 }
 
 ## A picker in a form
 
-```ts
-import { FormField, form, required } from "@angular/forms/signals";
-import {
-  OrigamiColor,
-  OrigamiColorPicker,
-  OrigamiColorSlider,
-  OrigamiColorSliderThumb,
-  OrigamiColorSliderTrack,
-} from "@loozo/origami-ui/color";
-import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
-```
-
 ```html
 <div ogField>
   <span ogFieldLabel>Accent</span>

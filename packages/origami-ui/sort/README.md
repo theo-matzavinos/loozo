@@ -195,7 +195,7 @@ Keep column keys unique within a table: two headers with the same key are both m
 
 ## Server rendering and hydration
 
-The server renders `aria-sort`, `data-sort`, `type` and the disabled attributes. Hydration keeps the server's nodes and leaves those attributes as they are while the browser's Options equal the server's: the same sort, `start`, `clearable` and `disabled`, and the same columns. Where they differ, a hydrated part shows the live state on the same node as long as Angular keeps a live part for that server node; a server node the live view no longer has, such as a column you removed before it hydrated, is dropped instead.
+Hydration keeps the server's nodes and leaves `aria-sort`, `data-sort` and the disabled attributes as they are while the browser's Options equal the server's: the same sort, `start`, `clearable` and `disabled`, and the same columns. Where they differ, a hydrated part shows the live state on the same node as long as Angular keeps a live part for that server node; a server node the live view no longer has, such as a column you removed before it hydrated, is dropped instead.
 
 A part in a `@defer` block that hasn't hydrated yet shows the server's state, while a press on it acts on the live one:
 
