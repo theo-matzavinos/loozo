@@ -265,7 +265,7 @@ Inside an [`ogField`](../field/README.md) the Field's Label names the input, and
 
 ## Server rendering and hydration
 
-The server renders the input's query, its ARIA, your marks and errors, and a closed list. Hydration keeps the nodes and IDs. Text typed before the input hydrates becomes the query once, without opening the list, and the caret is read at once, so the first ArrowDown after hydration has suggestions. Keep the input, Content and Errors in one hydrate boundary: while Content is still dehydrated the list can't open and `aria-controls` is absent, and while the Errors are, the input keeps naming the server's Errors element, with its server text, even if the query became valid meanwhile. Once they hydrate, the input keeps naming that element while no error applies, and its text follows your tokens: empty while the query is valid.
+Text typed before the input hydrates becomes the query once, without opening the list, and the caret is read at once, so the first ArrowDown after hydration has suggestions. Keep the input, Content and Errors in one hydrate boundary: while Content is still dehydrated the list can't open and `aria-controls` is absent, and while the Errors are, the input keeps naming the server's Errors element, with its server text, even if the query became valid meanwhile. Once they hydrate, the input keeps naming that element while no error applies, and its text follows your tokens: empty while the query is valid.
 
 ## Sizing and marks
 

@@ -18,16 +18,6 @@ The root owns both facts: `value` is the selection and `expanded` the values of 
 
 The children of an item go in its `ogTreeGroup`, inside the item's element. For data of any depth, render the items with a recursive template. The recursive outlet must pass `injector: 'outlet'`: without it, child items can't find their parent item, with no error. The Groups still hide on screen, since each belongs to the item it sits in, but every child item reports level 1 and Tree treats it as a visible top-level item: Down, Up and typeahead reach items inside a collapsed Group, and Left and Right go wrong. Name the template reference something other than the item variable (`#nodeTemplate`, not `#node let-node`), or the outlet receives the item instead of the template.
 
-```ts
-import { NgTemplateOutlet } from "@angular/common";
-import {
-  OrigamiTreeGroup,
-  OrigamiTreeItem,
-  OrigamiTreeItemToggle,
-  OrigamiTreeSingle,
-} from "@loozo/origami-ui/tree";
-```
-
 ```html
 <ul ogTreeSingle [(value)]="selected" [(expanded)]="open" aria-label="Files">
   <ng-template #nodeTemplate let-node>
@@ -219,8 +209,6 @@ None of these is guarded:
 - an item, its Group and its Toggle split across hydrate boundaries (below).
 
 ## Server rendering and hydration
-
-The roles, levels, `aria-selected`, `aria-expanded` on branches, the collapsed Groups' `hidden`, the disabled attributes, the Toggles' attributes, a Field's ARIA and each tree's single `tabindex="0"` are in the server HTML, and hydration doesn't change their settled values, except an `until-found` Group's `hidden` (above).
 
 - A click before hydration is replayed as a live click once the tree hydrates, once per click, in order: on an item it selects, on a Toggle it expands or collapses. A click or focus the browser delivers while Angular is still setting up a hydrating block (Chromium can, after a focus started the hydration) is applied once the block's first update has registered the tree's parts, with the same checks. Those clicks keep their order across the whole tree, also between rows of different child components, and while one waits, later clicks in that tree wait behind it; only a click still waiting in Angular's own replay queue can end up applying after one made later in that window. If one of them throws, for example from a replacement Options setter, the error reaches Angular's `ErrorHandler` and the clicks after it still apply. A Toggle clicked before it registers waits too, and never selects its row.
 - A key pressed before hydration does nothing: Tree ignores a replayed keydown.

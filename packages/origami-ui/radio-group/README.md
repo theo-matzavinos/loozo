@@ -80,12 +80,6 @@ A root replacement owns the value, so `[formField]` doesn't bind it: a component
 - Items are `<button role="radio">`, not native `<input type="radio">`: RadioGroup owns the tab stop and the keys, which is what lets a group share a Toolbar's tab stop. A disabled checked item stays `aria-checked="true"` and isn't focusable unless it's `focusableWhenDisabled`. A move or click focuses a focusable disabled item without checking it, and your own `(click)` listeners on it still run.
 - There's no typeahead or `aria-activedescendant`. A group inside a non-item descendant of another group is independent of it.
 
-## Server rendering and hydration
-
-RadioGroup's `role="radiogroup"`, `role="radio"`, `aria-checked`, disabled attributes and single `tabindex="0"`, chosen in DOM order, and in a Field its `aria-labelledby`, `aria-describedby` and form ARIA, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration checks once. The Indicator is hidden in server HTML until the browser measures it ([Indicator](#indicator)).
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
-
 ## Not included
 
 No `name`, hidden `<input>`, native form submission or reset.

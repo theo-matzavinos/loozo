@@ -63,10 +63,6 @@ Without a control, or without `[formField]` on it, every signal is `false` and `
 
 Each part has its own Options with just `id`, for example to take IDs from your own records: `OrigamiFieldLabelOptions`, `OrigamiFieldControlOptions`, `OrigamiFieldDescriptionOptions` and `OrigamiFieldErrorOptions`. The root has none. See [How the primitives fit together](../README.md#how-the-primitives-fit-together).
 
-## Server rendering and hydration
-
-Every `id`, the Label's `for` or a group's `aria-labelledby`, and the control's `aria-describedby` and `aria-invalid` are in the server HTML, including an Error the form shows from the start, and hydration keeps them. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
-
 ## Not included
 
 No group or legend part ([Fieldset](../fieldset/README.md) groups Fields), required marker, message text or `aria-errormessage`, and no form value, validation or submission of its own: those are Signal Forms'. Hide fields with `@if` yourself when Signal Forms' `hidden()` applies.
