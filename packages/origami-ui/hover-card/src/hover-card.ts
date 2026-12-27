@@ -80,7 +80,6 @@ export class HoverCardContext {
   readonly #injector = inject(Injector);
   readonly #trigger = signal<HTMLElement | null>(null);
   readonly #content = signal<HTMLElement | null>(null);
-  #destroyed = false;
 
   readonly desired = computed(() => this.#options().open());
   readonly disabled = computed(() => this.#options().disabled());
@@ -101,14 +100,8 @@ export class HoverCardContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.intent.destroyed();
     });
-  }
-
-  /** Whether the root is destroyed; nothing is written afterwards. */
-  isDestroyed(): boolean {
-    return this.#destroyed;
   }
 
   /** The effective `open` Option, which the composed Popover reads and writes as its own. */

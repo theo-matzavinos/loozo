@@ -123,9 +123,9 @@ export class NavigationMenuContext {
   /** The root's element: the nav whose subtree is "inside" for focus and presses. */
   readonly host: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #options = injectDeferred(OrigamiNavigationMenuOptions);
+  readonly #destroyRef = inject(DestroyRef);
   readonly #items = signal<ReadonlySet<NavigationMenuItemContext>>(new Set());
   #decision: NavigationMenuDecision = { value: null, item: undefined, kind: "sticky" };
-  #destroyed = false;
   /** The item whose panel last received focus; cleared only by a real focus target outside it. */
   #focusClaim: NavigationMenuItemContext | null = null;
   /** Set by a trusted primary press inside the nav until the next task. */
@@ -142,8 +142,7 @@ export class NavigationMenuContext {
   readonly value = computed(() => this.#options().value());
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
+    this.#destroyRef.onDestroy(() => {
       this.#focusClaim = null;
       this.#clearInsidePress();
       this.intent.clear();
@@ -192,11 +191,6 @@ export class NavigationMenuContext {
     });
   }
 
-  /** Whether the root is destroyed; nothing is written afterwards. */
-  isDestroyed(): boolean {
-    return this.#destroyed;
-  }
-
   /** The effective delays, unvalidated; their readers validate them. */
   openDelay(): number {
     return this.#options().openDelay();
@@ -218,9 +212,9 @@ export class NavigationMenuContext {
     this.#items.update((items) => new Set(items).add(item));
   }
 
-  /** Whether `item` is registered with this root, not disabled, and the root is alive. */
+  /** Whether `item` is registered with this root and not disabled. */
   enabled(item: NavigationMenuItemContext): boolean {
-    return !this.#destroyed && this.#items().has(item) && !item.disabled();
+    return this.#items().has(item) && !item.disabled();
   }
 
   /** The registered item the effective `value` names, if any. */
@@ -272,9 +266,12 @@ export class NavigationMenuContext {
     return this.#decision;
   }
 
-  /** Whether `decision` is still the current one and the effective `value` still matches it. */
+  /**
+   * Whether `decision` is still the current one and the effective `value` still matches it; false
+   * once destroyed, since a microtask or timer can ask then.
+   */
   fresh(decision: NavigationMenuDecision): boolean {
-    return !this.#destroyed && this.decision() === decision;
+    return !this.#destroyRef.destroyed && this.decision() === decision;
   }
 
   /**
@@ -296,8 +293,8 @@ export class NavigationMenuContext {
   /**
    * An Item's own expansion request, from its Trigger's activation: `true` opens it as `sticky`;
    * `false`, while `value` still names it, promotes a hover-opened panel (the panel under the
-   * user's click stays) and closes a sticky one. Ignored once destroyed, for an unregistered item
-   * and while the item is disabled.
+   * user's click stays) and closes a sticky one. Ignored for an unregistered
+   * item and while the item is disabled.
    */
   request(item: NavigationMenuItemContext, expanded: boolean): void {
     if (!this.enabled(item)) {
@@ -609,10 +606,6 @@ export class NavigationMenuContext {
    * hover intent of the previous one. A write of the value already in effect changes nothing.
    */
   write(next: NavigationMenuItemContext | null, kind: NavigationMenuKind): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const value = next === null ? null : next.value();
 
     if (value === this.value()) {

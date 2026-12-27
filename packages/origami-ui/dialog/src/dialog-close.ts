@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, booleanAttribute, forwardRef, inject, input } from "@angular/core";
+import { Directive, booleanAttribute, forwardRef, inject, input } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -67,17 +67,10 @@ export class OrigamiDialogClose implements OrigamiDialogCloseOptions {
 
   readonly #options = injectDeferred(OrigamiDialogCloseOptions);
   readonly #context = inject(DialogContext);
-  #destroyed = false;
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /** @internal Live native activation; a disabled button closes nothing. */
   protected activate(): void {
-    if (!this.#destroyed && !this.#options().disabled()) {
+    if (!this.#options().disabled()) {
       this.#context.setOpen(false);
     }
   }

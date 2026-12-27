@@ -62,7 +62,6 @@ class PresenceContext {
   /** Matches no pending work once set; captured transitions after destruction return it. */
   #ended: ɵOrigamiPresenceTransition | null = null;
   #discovered: PresenceCompletion | null = null;
-  #destroyed = false;
 
   /**
    * The current transition toward desired presence. Each new transition is a new object, so its
@@ -148,16 +147,11 @@ class PresenceContext {
     this.#presentation?.attach(() => this.#ended ?? this.#transition());
 
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#ended = { present: false };
     });
 
     afterEveryRender({
       write: () => {
-        if (this.#destroyed) {
-          return null;
-        }
-
         if (this.#settled()) {
           return null;
         }
@@ -231,11 +225,8 @@ class PresenceContext {
   }
 
   #isCurrent(completion: PresenceCompletion): boolean {
-    if (this.#destroyed) {
-      return false;
-    }
-
     return (
+      this.#ended === null &&
       this.#transition() === completion.transition &&
       (this.#presentation?.captureLifetime() ?? 0) === completion.presentationLifetime
     );

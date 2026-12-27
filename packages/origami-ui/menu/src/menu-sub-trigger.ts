@@ -154,7 +154,6 @@ export class OrigamiMenuSubTrigger implements OrigamiMenuSubTriggerOptions {
   readonly #item = inject(MenuItemContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
   /**
    * The last touch press on this sub-trigger, until the next press, click or blur: its Sub's open
    * decision when it began, and whether its `pointerup` came.
@@ -170,10 +169,6 @@ export class OrigamiMenuSubTrigger implements OrigamiMenuSubTriggerOptions {
   );
 
   constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     // Disabling this sub-trigger closes an open submenu; the Sub closes it for its own disabled.
     let wasDisabled: boolean | null = null;
 
@@ -219,7 +214,6 @@ export class OrigamiMenuSubTrigger implements OrigamiMenuSubTriggerOptions {
     }
 
     if (
-      this.#destroyed ||
       event.defaultPrevented ||
       event.isComposing ||
       event.altKey ||
@@ -314,7 +308,6 @@ export class OrigamiMenuSubTrigger implements OrigamiMenuSubTriggerOptions {
       touch.released &&
       touch.intent.open &&
       untracked(this.#context.intent) === touch.intent &&
-      !this.#destroyed &&
       !this.#effectiveDisabled()
     ) {
       this.#context.close();
