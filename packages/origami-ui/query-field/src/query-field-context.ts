@@ -98,7 +98,7 @@ export class QueryFieldContext {
   readonly #message = signal<QueryFieldIdRegistration | null>(null);
   readonly #errors = signal<QueryFieldIdRegistration | null>(null);
   readonly #snapshot = signal<Highlight | null>(null);
-  #destroyed = false;
+  readonly #destroyRef = inject(DestroyRef);
   /**
    * The one-shot Enter guard: a highlight the user saw lost its eligibility since the last key.
    * Two transitions own it: `#lapse()` (eligibility loss: a caret movement, its row replaced, a
@@ -301,10 +301,6 @@ export class QueryFieldContext {
   readonly inputElement = computed(() => this.#input()?.element ?? null);
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     // Known empty: settled `[]` for a caret token that isn't invalid closes the request. An invalid
     // caret token keeps it until a Message registers, or it's dismissed. The reply replaced the
     // rows, so a highlight the user saw lapses, whichever of this and the highlight effect runs
@@ -401,10 +397,6 @@ export class QueryFieldContext {
    * moved focus away ends the edit's transition at its blur.
    */
   edited(text: string, caret: number | null): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const blurs = this.#blurs;
 
     this.#options().query.set(text);
@@ -424,9 +416,7 @@ export class QueryFieldContext {
 
   /** Text typed into the server's input before hydration becomes the query, without opening. */
   adopt(text: string): void {
-    if (!this.#destroyed) {
-      this.#options().query.set(text);
-    }
+    this.#options().query.set(text);
   }
 
   /**
@@ -435,10 +425,6 @@ export class QueryFieldContext {
    * @param caret - The caret after the write, or null while the input isn't focused.
    */
   written(caret: number | null): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.requested.set(false);
     this.#reset();
     this.caretRead(caret, "write");
@@ -459,7 +445,7 @@ export class QueryFieldContext {
   ): void {
     const previous = untracked(this.#caret);
 
-    if (this.#destroyed || caret === previous) {
+    if (caret === previous) {
       return;
     }
 
@@ -477,24 +463,18 @@ export class QueryFieldContext {
 
   /** A composition started: it holds the caret and suppresses presentation until it ends. */
   compositionStarted(): void {
-    if (!this.#destroyed) {
-      this.#composing.set(true);
-      this.#reset();
-    }
+    this.#composing.set(true);
+    this.#reset();
   }
 
   /** A composition ended; the Input then reports its edit, if any, and resamples the caret. */
   compositionEnded(): void {
-    if (!this.#destroyed) {
-      this.#composing.set(false);
-    }
+    this.#composing.set(false);
   }
 
   /** The Input scrolled horizontally. */
   scrolled(left: number): void {
-    if (!this.#destroyed) {
-      this.#scrollLeft.set(left);
-    }
+    this.#scrollLeft.set(left);
   }
 
   /**
@@ -514,10 +494,6 @@ export class QueryFieldContext {
 
   /** Focus left the Input: the caret is null, the request clears and nothing lapses. */
   blurred(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#blurs += 1;
     this.caretRead(null, "baseline");
     this.requested.set(false);
@@ -654,7 +630,7 @@ export class QueryFieldContext {
    * or none; the highlight shows once the list is Shown.
    */
   openAt(target: "first" | "last" | "none"): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -676,7 +652,7 @@ export class QueryFieldContext {
 
   /** The pointer moved over a row of a Shown list: it becomes highlighted, without scrolling. */
   point(row: QueryFieldSuggestionRegistration): void {
-    if (this.#destroyed || !this.shown() || !this.current(row.suggestion())) {
+    if (!this.shown() || !this.current(row.suggestion())) {
       return;
     }
 
@@ -745,7 +721,6 @@ export class QueryFieldContext {
     interaction: number,
   ): void {
     if (
-      this.#destroyed ||
       interaction !== this.#interaction ||
       !this.shown() ||
       row.suggestion() !== pressed ||
@@ -765,7 +740,6 @@ export class QueryFieldContext {
     const analysis = this.analysis();
 
     if (
-      this.#destroyed ||
       input === null ||
       analysis === null ||
       row.suggestion() !== suggestion ||
@@ -867,7 +841,7 @@ export class QueryFieldContext {
 
   /** The Input was destroyed: everything it fed resets, and a later one starts from nothing. */
   #detached(): void {
-    if (this.#destroyed) {
+    if (this.#destroyRef.destroyed) {
       return;
     }
 

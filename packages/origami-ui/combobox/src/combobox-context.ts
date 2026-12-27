@@ -1,14 +1,5 @@
-import {
-  DestroyRef,
-  Service,
-  computed,
-  effect,
-  inject,
-  linkedSignal,
-  signal,
-  untracked,
-} from "@angular/core";
-import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { Service, computed, effect, inject, linkedSignal, signal, untracked } from "@angular/core";
+import type { DestroyRef, Provider, Signal, WritableSignal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import { ɵOrigamiListbox, ɵdocumentOrder, ɵmoveActiveOption } from "@loozo/origami-ui/collection";
@@ -129,7 +120,6 @@ export class ComboboxContext {
   readonly #chipsHost = signal<HTMLElement | null>(null);
   /** The registered chips, in registration order. */
   readonly #chips = signal<readonly ComboboxChipRegistration[]>([]);
-  #destroyed = false;
   /** Whether the list participated since the last user open, so losing participation clears. */
   #participated = false;
   /** The query this Context is writing, so the committed text doesn't take it for an outside write. */
@@ -200,10 +190,6 @@ export class ComboboxContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     // The cleanup runs whenever the requested state is closed while a session is pending, whether
     // or not this effect saw it open; a requested open it sees starts one. The pending session is
     // always read, so clearing it while the list stays open, as a single-root choice the consumer
@@ -447,7 +433,7 @@ export class ComboboxContext {
   removeChip(chip: ComboboxChipRegistration, from: "key" | "button"): void {
     const isRegistered = this.#chips().includes(chip);
 
-    if (this.#destroyed || this.removalDisabled() || !isRegistered) {
+    if (this.removalDisabled() || !isRegistered) {
       return;
     }
 
@@ -458,7 +444,7 @@ export class ComboboxContext {
 
     const focusMoved = document.activeElement !== before;
 
-    if (this.#destroyed || focusMoved) {
+    if (focusMoved) {
       return;
     }
 
@@ -549,10 +535,6 @@ export class ComboboxContext {
    * cancelled at once.
    */
   edited(text: string): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#listbox.activate(null);
     this.#sessionPending.set(true);
 
@@ -587,7 +569,7 @@ export class ComboboxContext {
    * session is pending, so a close, also one the consumer makes at once, clears it again.
    */
   openAt(target: ComboboxOpenTarget): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -648,16 +630,15 @@ export class ComboboxContext {
    *
    * Under the single root: writes its value (only a change) and shows and commits its label, then
    * closes and ends the session at once, so nothing reverts the label. Under the multiple root:
-   * toggles its value, then, unless that write destroyed the Combobox, commits and writes the
-   * query `""` and keeps the list open with the session pending. The option is then active and
-   * revealed, so it stays in view as the cleared query renders a longer list, while it is still
-   * registered (and, after a click, enabled); a click first drops the active option and any reveal
-   * an earlier key left pending, whatever the write did to the clicked option.
+   * toggles its value, then commits and writes the query `""` and keeps the list open with the
+   * session pending. The option is then active and revealed, so it stays in view as the cleared
+   * query renders a longer list, while it is still registered (and, after a click, enabled); a
+   * click first drops the active option and any reveal an earlier key left pending, whatever the
+   * write did to the clicked option.
    * @param byKey - Whether a key chose it, rather than a click.
    */
   choose(option: ComboboxOptionRegistration, byKey: boolean): void {
     if (
-      this.#destroyed ||
       this.disabled() ||
       (this.formState()?.readonly() ?? false) ||
       option.disabled() ||
@@ -688,10 +669,6 @@ export class ComboboxContext {
     // The value first, as the single root writes its label after its value: `valueChange` is the
     // only consumer callback before the Combobox finishes.
     this.#root().choose(option.value());
-
-    if (this.#destroyed) {
-      return;
-    }
 
     this.#committed.set("");
     this.#writeQuery("");
@@ -729,9 +706,7 @@ export class ComboboxContext {
    * cleanup.
    */
   toggled(): void {
-    if (!this.#destroyed) {
-      this.#sessionPending.set(true);
-    }
+    this.#sessionPending.set(true);
   }
 
   /**
@@ -739,10 +714,8 @@ export class ComboboxContext {
    * writes the committed text back and clears the active option.
    */
   close(): void {
-    if (!this.#destroyed) {
-      this.#sessionPending.set(true);
-      this.#root().open.set(false);
-    }
+    this.#sessionPending.set(true);
+    this.#root().open.set(false);
   }
 
   /**

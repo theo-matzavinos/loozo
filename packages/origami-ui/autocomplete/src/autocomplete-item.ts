@@ -129,7 +129,6 @@ export class OrigamiAutocompleteItem implements OrigamiAutocompleteItemOptions {
   readonly #options = injectDeferred(OrigamiAutocompleteItemOptions);
   readonly #destroyRef = inject(DestroyRef);
   readonly #choices = inject(AutocompleteItemChoices);
-  #destroyed = false;
 
   readonly #registration: AutocompleteItemRegistration = {
     element: inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
@@ -148,12 +147,6 @@ export class OrigamiAutocompleteItem implements OrigamiAutocompleteItemOptions {
   /** @internal Disabled host marker. */
   protected readonly disabledAttribute = computed(() => (this.state.disabled() ? "" : null));
 
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this item once Angular has set its inputs. */
   ngOnInit(): void {
     this.#context.registerItem(this.#registration, this.#destroyRef);
@@ -161,14 +154,14 @@ export class OrigamiAutocompleteItem implements OrigamiAutocompleteItemOptions {
 
   /** @internal A live click chooses this item. */
   protected clicked(event: MouseEvent): void {
-    if (!this.#destroyed && !replayed(event)) {
+    if (!replayed(event)) {
       this.#context.choose(this.#registration);
     }
   }
 
   /** @internal A live pointer move highlights an enabled item. */
   protected pointed(event: PointerEvent): void {
-    if (!this.#destroyed && !replayed(event)) {
+    if (!replayed(event)) {
       this.#context.point(this.#registration);
     }
   }
