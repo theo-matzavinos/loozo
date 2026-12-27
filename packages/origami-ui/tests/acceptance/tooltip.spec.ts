@@ -2896,8 +2896,12 @@ timingTest(n13DestroyedWarmWindow, async ({ page, timerWindow }, info) => {
   await away(page);
   await expect(groupIntent(page, "b")).toHaveText("false");
 
-  // After the window, B waits for its delay.
+  // After the window, B waits for its delay. A's bound `open` outlived it, so it mounts opened by the
+  // application; closed again, its hover open makes it the group's current.
   await script(page, "group-a-mount");
+  await expect(groupIntent(page, "a")).toHaveText("true");
+  await script(page, "group-a-close");
+  await expect(groupIntent(page, "a")).toHaveText("false");
   await cool(page);
   await groupHoverOpen(page, "a");
   expectOpenedAfterDelay(await removeThenEnter(32 + 300), "b");
