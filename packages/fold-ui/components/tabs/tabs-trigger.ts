@@ -40,7 +40,7 @@ export class TabsTrigger {
     cn(
       "relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control-sm px-0.5",
       "text-body font-medium text-muted-foreground",
-      "transition-[color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[color] duration-120 ease-out motion-reduce:transition-none",
       "not-data-disabled:hover:text-foreground",
       "aria-selected:font-semibold aria-selected:text-foreground",
       // No base outline-none, so the ring's outline-style stays solid.

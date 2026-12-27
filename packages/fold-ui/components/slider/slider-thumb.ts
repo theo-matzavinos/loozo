@@ -17,7 +17,7 @@ export class SliderThumb {
   protected readonly classes = computed(() =>
     cn(
       "absolute inset-y-0 start-(--og-slider-percent) -ms-2 my-auto size-4 cursor-grab rounded-full border border-foreground bg-surface shadow-edge",
-      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none",
       // No base outline-none, so the ring's outline-style stays solid.
       "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
       "aria-invalid:border-destructive-text",

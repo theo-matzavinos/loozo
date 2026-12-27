@@ -1,10 +1,6 @@
 import { SchematicsException, chain, type Rule, type Tree } from "@angular-devkit/schematics";
-import {
-  DependencyType,
-  ExistingBehavior,
-  addDependency,
-  readWorkspace,
-} from "@schematics/angular/utility";
+import { addDependency, readWorkspace } from "@schematics/angular/utility";
+import { getDependency } from "@schematics/angular/utility/dependency";
 import { JSONFile } from "@schematics/angular/utility/json-file";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -75,45 +71,17 @@ export default function ngAdd(options: NgAddOptions): Rule {
     importTheme(tree, stylesheet, themePath);
     mapImports(tree, config);
 
-    const declared = declaredDependencies(tree);
     const rules: Rule[] = [];
 
     for (const [name, version] of Object.entries(runtimeDependencies)) {
-      if (declared.has(name)) {
-        continue;
+      // Also skips a development or peer declaration, which a second one would shadow.
+      if (getDependency(tree, name) === null) {
+        rules.push(addDependency(name, version));
       }
-
-      rules.push(
-        addDependency(name, version, {
-          type: DependencyType.Default,
-          existing: ExistingBehavior.Skip,
-        }),
-      );
     }
 
     return chain(rules);
   };
-}
-
-/**
- * Every package the workspace's package.json already declares, in any dependency section, so a
- * development or peer declaration isn't shadowed by a second one in `dependencies`.
- */
-function declaredDependencies(tree: Tree): Set<string> {
-  const manifest = new JSONFile(tree, "package.json");
-  const names = new Set<string>();
-
-  for (const section of ["dependencies", "devDependencies", "peerDependencies"]) {
-    const entries = manifest.get([section]);
-
-    if (typeof entries === "object" && entries !== null) {
-      for (const name of Object.keys(entries)) {
-        names.add(name);
-      }
-    }
-  }
-
-  return names;
 }
 
 /** The first global `.css` stylesheet of the build that imports Tailwind CSS. */

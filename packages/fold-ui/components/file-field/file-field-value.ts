@@ -12,15 +12,10 @@ const UNITS = ["B", "KB", "MB", "GB"];
 const EXTENSION = /\.[\p{L}\p{N}]{1,5}$/u;
 
 /**
- * Names in these scripts are split, as they run left to right: Latin, Greek and Cyrillic, with the
- * digits, punctuation and marks every script shares. A name with any other character is laid out
- * by the browser's bidirectional algorithm as one run, because a stem and an extension in separate
- * boxes can't be reordered together: `تقرير-final.pdf` would read `pdf.final`. Shared characters
- * that are right to left, such as the Arabic comma or the Indic Siyaq numbers, and the direction
- * marks and embeddings, aren't split either.
+ * Right-to-left characters and direction marks. A name with one is laid out as one run by the
+ * browser's bidirectional algorithm: a stem and an extension in separate boxes can't be reordered
+ * together, so `تقرير-final.pdf` would read `pdf.final`.
  */
-const SPLITTABLE =
-  /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}\p{Script=Inherited}]*$/u;
 const RIGHT_TO_LEFT_OR_CONTROL =
   /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
@@ -39,11 +34,11 @@ function formatSize(bytes: number, format: Intl.NumberFormat): string {
 
 /**
  * The chosen file's name and size, after a file icon; nothing while no file is chosen. A long name
- * truncates before its extension, with the full name in `title`; a name in a script other than
- * Latin, Greek or Cyrillic truncates as a whole, in its own direction. The size is in 1024-based units,
- * formatted in your app's `LOCALE_ID`: `1.5 KB`, or `1,5 KB` in Greek. Write it inside the
- * FileField, with an optional FileFieldClear inside it, which ends the row 12px after the size. It
- * is at least 160px wide, so beside a button look in a narrow row it wraps under the button with
+ * truncates before its extension, with the full name in `title`; a name with right-to-left
+ * characters or direction marks truncates as a whole, in its own direction. The size is in
+ * 1024-based units, formatted in your app's `LOCALE_ID`: `1.5 KB`, or `1,5 KB` in Greek. Write it
+ * inside the FileField, with an optional FileFieldClear inside it, which ends the row 12px after the
+ * size. It is at least 160px wide, so beside a button look in a narrow row it wraps under the button with
  * its Clear instead of squeezing the name; a FileField narrower than that overflows.
  */
 @Component({
@@ -89,18 +84,13 @@ export class FileFieldValue {
   /**
    * The name split before a short extension, which stays visible while the stem truncates. A name
    * that is only an extension, as `.env`, whose last dot starts something longer or with spaces, as
-   * `notes.final version`, or in another script isn't split: it truncates as a whole.
+   * `notes.final version`, or that has right-to-left characters isn't split: it truncates as a whole.
    */
   protected readonly name = computed(() => {
     const name = this.state.value()?.name ?? "";
     const extension = EXTENSION.exec(name);
 
-    if (
-      extension === null ||
-      extension.index === 0 ||
-      !SPLITTABLE.test(name) ||
-      RIGHT_TO_LEFT_OR_CONTROL.test(name)
-    ) {
+    if (extension === null || extension.index === 0 || RIGHT_TO_LEFT_OR_CONTROL.test(name)) {
       return { stem: name, extension: "" };
     }
 

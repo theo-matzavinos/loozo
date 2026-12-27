@@ -3809,11 +3809,6 @@ export class CostCentres {
       <span zzBadge tone="danger">Rejected</span>
     </div>
 
-    <div class="flex gap-2 [--info:initial]" id="badges-no-info">
-      <span zzBadge>Draft</span>
-      <span zzBadge tone="info">Submitted by Ada Lovelace</span>
-    </div>
-
     <div class="light grid gap-4 bg-background p-5 text-foreground" id="badges-light">
       <div class="flex flex-wrap gap-2" id="badges-light-background">
         <span zzBadge>Draft</span>

@@ -41,14 +41,8 @@ export function meterRegion(
 
   let optimumPoint = optimum;
   if (!Number.isFinite(optimumPoint)) {
-    // Blink's (min + max) / 2, so a midpoint on a fractional threshold lands on it exactly; the
-    // sum of a huge range overflows, and halving each bound first doesn't.
-    const sum = min + max;
-    if (Number.isFinite(sum)) {
-      optimumPoint = sum / 2;
-    } else {
-      optimumPoint = min / 2 + max / 2;
-    }
+    // Computed as in Blink, so a midpoint on a fractional threshold lands on it exactly.
+    optimumPoint = (min + max) / 2;
   }
   optimumPoint = Math.min(max, Math.max(min, optimumPoint));
 

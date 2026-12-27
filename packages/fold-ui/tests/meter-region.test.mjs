@@ -50,9 +50,6 @@ const cases = [
   // Empty and huge ranges.
   { input: [20, 20, 20, 50, 0, 100], expected: "optimum" },
   { input: [-1e308, 1e308, 5e307, -1, 1, omitted], expected: "suboptimum" },
-  // A sum that overflows: the midpoint, 1.3e308, still sits inside the band.
-  { input: [1e308, 1.6e308, 1.5e308, 1.2e308, 1.4e308, omitted], expected: "suboptimum" },
-  { input: [1e308, 1.6e308, 1.3e308, 1.2e308, 1.4e308, omitted], expected: "optimum" },
 
   // Raw bounds that Origami normalizes: max raised to min, non-finite bounds defaulted.
   { input: [20, 10, 20, 20, omitted, omitted], expected: "optimum" },

@@ -55,7 +55,7 @@ export class NumberField {
   protected readonly classes = computed(() =>
     cn(
       "flex h-8 w-full min-w-0 items-stretch gap-0 rounded-control border border-input bg-surface p-px text-body text-foreground",
-      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none motion-reduce:duration-0",
+      "transition-[border-color] duration-120 ease-out motion-reduce:transition-none",
       "hover:border-[color-mix(in_oklab,var(--input),var(--foreground)_35%)]",
       // No base outline-none, so the ring's outline-style stays solid.
       "has-[input:focus-visible]:border-ring has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ring",

@@ -3,7 +3,7 @@ import { OrigamiField } from "@loozo/origami-ui/field";
 import type { VariantProps } from "tailwind-variants";
 import { tv } from "../cn";
 
-export const fieldVariants = tv({
+const fieldVariants = tv({
   base: "group/field",
   variants: {
     orientation: {

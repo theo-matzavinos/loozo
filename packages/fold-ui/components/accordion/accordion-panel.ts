@@ -1,9 +1,5 @@
 import { Component, DestroyRef, ElementRef, computed, inject, input } from "@angular/core";
-import {
-  OrigamiAccordionItem,
-  OrigamiAccordionPanel,
-  OrigamiAccordionState,
-} from "@loozo/origami-ui/accordion";
+import { OrigamiAccordionPanel } from "@loozo/origami-ui/accordion";
 import { OrigamiCollapsibleState } from "@loozo/origami-ui/collapsible";
 import { cn } from "../cn";
 import { disclosureClipClasses, disclosurePanelClasses, snapDisclosureReveal } from "../disclosure";
@@ -43,15 +39,7 @@ export class AccordionPanel {
   readonly #followed = inject(OrigamiCollapsibleState);
 
   constructor() {
-    this.#singlePanels?.register(
-      this.#host,
-      {
-        root: inject(OrigamiAccordionState),
-        item: inject(OrigamiAccordionItem).state,
-        followed: this.#followed,
-      },
-      inject(DestroyRef),
-    );
+    this.#singlePanels?.register(this.#host, this.#followed, inject(DestroyRef));
   }
 
   /**

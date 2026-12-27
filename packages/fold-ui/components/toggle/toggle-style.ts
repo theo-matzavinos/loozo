@@ -1,4 +1,3 @@
-import type { CnOptions } from "tailwind-variants";
 import { buttonVariants, type ButtonSize } from "../button";
 import { cn } from "../cn";
 
@@ -28,6 +27,6 @@ export const pressedClasses = [
 ];
 
 /** Toggle's look: a ghost Button of the given size that takes the pressed segment's body while on. */
-export function toggleClasses(size: ButtonSize, ...classes: CnOptions): string {
-  return cn(buttonVariants({ variant: "ghost", size }), pressedClasses, ...classes) ?? "";
+export function toggleClasses(size: ButtonSize, className: string) {
+  return cn(buttonVariants({ variant: "ghost", size }), pressedClasses, className);
 }

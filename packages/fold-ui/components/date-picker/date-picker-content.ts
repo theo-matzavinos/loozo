@@ -18,9 +18,7 @@ import { popupClasses } from "../popup";
  * this Content's `state.open()`, which stays true through the exit, so focus returns to the
  * Trigger after a choice. In the field shape, write `align="end"` so it lines up with the box's
  * end. While open, it stacks what you write in it 12px apart: the Calendar, then a
- * DatePickerFooter for your own buttons, as wide as the Calendar. When the popup is too short for
- * them, it scrolls the focused cell into view and snaps a manual scroll to the header's top, a
- * row's bottom or the end of anything it stacks, such as the range's prompt or the footer.
+ * DatePickerFooter for your own buttons, as wide as the Calendar.
  */
 @Directive({
   selector: "[fold__DatePickerContent]",

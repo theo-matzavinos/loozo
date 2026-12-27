@@ -5,7 +5,7 @@ export const optionClasses = [
   "data-disabled:cursor-not-allowed data-disabled:opacity-50",
   "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:opacity-0 data-selected:[&>svg]:opacity-100",
   // Opted out of forced colors so the highlight paints; every state then names a system colour,
-  // and projected text follows the row's (D10).
+  // and projected text follows the row's.
   "forced-color-adjust-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] forced-colors:**:text-inherit",
   "forced-colors:data-active:bg-[Highlight] forced-colors:data-active:text-[HighlightText]",
   "forced-colors:data-disabled:text-[GrayText]",
