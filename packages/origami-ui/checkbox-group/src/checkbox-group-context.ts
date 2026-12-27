@@ -1,5 +1,5 @@
-import { ElementRef, Service, computed, inject, signal } from "@angular/core";
-import type { DestroyRef, Signal } from "@angular/core";
+import { DestroyRef, ElementRef, Service, computed, inject, signal } from "@angular/core";
+import type { Signal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import { ɵdocumentOrder, ɵrequestMultipleSelection } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
@@ -30,6 +30,7 @@ export class CheckboxGroupContext {
   readonly #membership = new ɵOrigamiFieldMembership(() => this.#element.id, {
     labelable: false,
   });
+  readonly #destroyRef = inject(DestroyRef);
   readonly #members = signal<readonly CheckboxGroupMember[]>([]);
   readonly #touches = new Subject<void>();
 
@@ -181,6 +182,10 @@ export class CheckboxGroupContext {
    * @param options - Passed to the member's native `focus()`.
    */
   focus(options?: FocusOptions): void {
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
+
     const candidates: CheckboxGroupMember[] = [];
     const fallbacks: CheckboxGroupMember[] = [];
 
