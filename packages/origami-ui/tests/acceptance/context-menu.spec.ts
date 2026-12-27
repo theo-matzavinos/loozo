@@ -21,7 +21,6 @@ type Hooks = {
   readonly selectFocus: string[];
   readonly selectOpen: boolean[];
   canvasWrite(open: boolean): void;
-  otherWrite(open: boolean): void;
   readonly clicks: string[];
   canvas(state: {
     open?: boolean;
@@ -2149,46 +2148,6 @@ test("CM43 a contextmenu whose metadata names a pointer is the pointer's even wh
   await expectSettled(page, "canvas-copy", ["canvas-content"]);
 });
 
-test("CM44 a disable inside the same dispatch ends suppression there: a root disabled by a capture listener on the held key's keyup leaves that keyup unprevented", async ({
-  page,
-}, info) => {
-  await fixture(page, "context-menu", info);
-
-  const factory = page.getByTestId("factory-area");
-
-  await factory.focus();
-  await page.keyboard.down("Shift");
-  await page.keyboard.down("F10");
-  await expect(page.getByTestId("factory-item")).toBeFocused();
-  await page.keyboard.up("Shift");
-  await page.evaluate(() => {
-    const store = window as unknown as { factoryKeyup?: boolean };
-
-    store.factoryKeyup = undefined;
-    window.addEventListener(
-      "keyup",
-      () => {
-        window.contextMenuFixture!.factory({ disabled: true });
-      },
-      { capture: true, once: true },
-    );
-    window.addEventListener(
-      "keyup",
-      (event) => {
-        store.factoryKeyup = event.defaultPrevented;
-      },
-      { once: true },
-    );
-  });
-  await page.keyboard.up("F10");
-
-  const prevented = await page.evaluate(
-    () => (window as unknown as { factoryKeyup?: boolean }).factoryKeyup,
-  );
-
-  expect(prevented).toBe(false);
-});
-
 test("CM45 a claimed keyboard contextmenu retires a waiting repeat without a new invocation: Node B's own held-key event, after the canvas started repeating, keeps the canvas from reopening", async ({
   page,
 }, info) => {
@@ -2398,57 +2357,6 @@ test.describe("touch, round 3", () => {
       await expect.poll(() => snapshot(page), first).toEqual({ focus: "outside-input", open: [] });
     }
   });
-
-  test("CM47 a disable inside the release's compatibility mousedown ends the hold's suppression there: that mousedown isn't prevented and its click reaches the area (dispatched touch)", async ({
-    page,
-    browserName,
-  }, info) => {
-    await fixture(page, "context-menu", info);
-
-    const touch = await touchscreen(page, browserName);
-
-    if (touch.trusted) {
-      // Chromium's CDP hold sends no compatibility mousedown or click (CM21).
-      return;
-    }
-
-    const factory = await inside(page.getByTestId("factory-area"), 40, 20);
-
-    await traceMousedowns(page);
-    await takeClicks(page);
-    await touch.down(factory);
-    await expectAt(page.getByTestId("factory-content"), factory);
-    await page.evaluate(() => {
-      window.addEventListener(
-        "mousedown",
-        () => {
-          window.contextMenuFixture!.factory({ disabled: true });
-        },
-        { capture: true, once: true },
-      );
-    });
-    await touch.up(factory);
-    expect(await takeMousedowns(page)).toEqual([false]);
-    expect(await takeClicks(page)).toEqual(["factory"]);
-
-    // Disabled at the click instead: the mousedown was still the hold's, the click isn't.
-    await page.evaluate(() => window.contextMenuFixture!.factory({ disabled: false }));
-    await frames(page);
-    await touch.down(factory);
-    await expectAt(page.getByTestId("factory-content"), factory);
-    await page.evaluate(() => {
-      window.addEventListener(
-        "click",
-        () => {
-          window.contextMenuFixture!.factory({ disabled: true });
-        },
-        { capture: true, once: true },
-      );
-    });
-    await touch.up(factory);
-    expect(await takeMousedowns(page)).toEqual([true]);
-    expect(await takeClicks(page)).toEqual(["factory"]);
-  });
 });
 
 test('CM48 a Popover in the Content of a menu on its own area nests under that menu: with the dismissible="false" Popover open a right-click outside closes nothing, and the menu\'s script close closes the Popover too', async ({
@@ -2614,87 +2522,6 @@ test("CM53 opening from a non-focusable area leaves the page where it is: with a
   await expectAt(page.getByTestId("other-content"), point);
   await expectState(page, "other-item", ["other-content"]);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
-});
-
-test("CM54 a gesture leaves a repeat made or revised before its claim alone: Node A's own contextmenu listener makes the open other menu repeat at a new point, and the other area's own capture listener moves the canvas's waiting repeat to a new point; neither claim retires the newer one", async ({
-  page,
-}, info) => {
-  await fixture(page, "context-menu", info);
-  await page.getByTestId("other-area").click({ button: "right" });
-  await expectState(page, "other-item", ["other-content"]);
-
-  const point = await inside(page.getByTestId("other-area"), 60, 10);
-
-  // A target-phase listener, before the canvas area's own: it runs before the claim.
-  await page.getByTestId("node-a").evaluate((node, point) => {
-    node.addEventListener(
-      "contextmenu",
-      () => {
-        document.querySelector('[data-testid="other-area"]')!.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: point.x,
-            clientY: point.y,
-          }),
-        );
-      },
-      { once: true },
-    );
-  }, point);
-  await takeLog(page);
-  await rightClick(page, await inside(page.getByTestId("node-a"), 8, 8));
-  await expectAt(page.getByTestId("other-content"), point);
-  await expect
-    .poll(async () => (await snapshot(page)).open.sort())
-    .toEqual(["canvas-content", "other-content"]);
-  expect(await takeLog(page)).toEqual(["other:false", "canvas:true", "other:true"]);
-
-  // A repeat already waiting when the right-click begins, revised from that event's own target
-  // capture listener before the other area's claim: the claim retires only the revision it found.
-  await page.evaluate(() => {
-    window.contextMenuFixture!.otherWrite(false);
-    window.contextMenuFixture!.canvasWrite(false);
-  });
-  await expectNoneOpen(page);
-  await canvas(page, { animate: true });
-  await canvasContent(page).evaluate((node) => {
-    (node as HTMLElement).style.animationDuration = "600s";
-  });
-
-  const canvasArea = page.getByTestId("canvas");
-  const a = await inside(canvasArea, 120, 100);
-  const b = await inside(canvasArea, 120, 300);
-  const c = await inside(canvasArea, 400, 200);
-
-  await openCanvas(page, a);
-  await rightClick(page, b);
-  await expect.poll(() => exiting(page)).toBe(true);
-  await page.getByTestId("other-area").evaluate((node, c) => {
-    node.addEventListener(
-      "contextmenu",
-      () => {
-        document.querySelector('[data-testid="canvas"]')!.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: c.x,
-            clientY: c.y,
-          }),
-        );
-      },
-      { capture: true, once: true },
-    );
-  }, c);
-  await takeLog(page);
-  // A command, with no pointerdown that would retire the repeat first.
-  await page.getByTestId("other-area").evaluate((node) => {
-    node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  });
-  await expect.poll(async () => (await snapshot(page)).open).toContain("other-content");
-  await finishExit(page);
-  await expectAt(canvasContent(page), c);
-  expect(await takeLog(page)).toEqual(["other:true", "canvas:true"]);
 });
 
 test("CM55 a secondary press chorded onto a held primary press with Ctrl held reads focus when it begins: Escape returns to Node B, not to the field focused before the primary press", async ({

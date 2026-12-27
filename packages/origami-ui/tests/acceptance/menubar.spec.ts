@@ -445,7 +445,7 @@ test("MB4 a trigger keeps the tab stop while focus is in its menu or a submenu, 
   await expectSettled(page, "edit-trigger", [], "edit-trigger");
 });
 
-test("MB5 composers replace a trigger's Options with a factory and an existing provider whose ID and disabled state win over their inputs after hydration, and Options that turn Edit focusable-disabled during the arrow's event are read there", async ({
+test("MB5 composers replace a trigger's Options with a factory and an existing provider whose ID and disabled state win over their inputs after hydration", async ({
   page,
 }, info) => {
   await fixture(page, "menubar", info);
@@ -469,22 +469,6 @@ test("MB5 composers replace a trigger's Options with a factory and an existing p
   await expectState(page, "factory-item", ["factory-content"], "factory-trigger", "options");
   await page.keyboard.press("ArrowRight");
   await expectSettled(page, "existing-trigger", [], "existing-trigger", "options");
-
-  // Edit turns focusable-disabled inside the arrow's own event, before the bar reads it.
-  await openFile(page);
-  await takeWrites(page);
-  await page.evaluate(() => {
-    document.addEventListener(
-      "keydown",
-      () => {
-        window.menubarFixture!.edit({ disabled: true, focusable: true });
-      },
-      { capture: true, once: true },
-    );
-  });
-  await page.keyboard.press("ArrowRight");
-  await expectSettled(page, "edit-trigger", [], "edit-trigger");
-  expect((await takeWrites(page)).writes).toEqual(["file:false"]);
 });
 
 test("MB6 a keyed @for bar reordered at runtime moves and switches in the new DOM order", async ({

@@ -52,8 +52,6 @@ export interface ContextMenuHooks {
   readonly selectOpen: boolean[];
   /** Writes the canvas menu's own `open` model, in force at once. */
   canvasWrite(open: boolean): void;
-  /** Writes the other area's menu's own `open` model, in force at once. */
-  otherWrite(open: boolean): void;
   readonly clicks: string[];
   canvas(state: {
     open?: boolean;
@@ -233,7 +231,7 @@ const suggestions: OrigamiQueryAnalysis = {
       </div>
     </div>
 
-    <div ogMenu #otherMenu="ogMenu" (openChange)="record('other', $event)">
+    <div ogMenu (openChange)="record('other', $event)">
       <div ogContextMenuTrigger class="other" data-testid="other-area">Other area</div>
       <div ogMenuContent class="menu" data-testid="other-content" aria-label="Other actions">
         <button ogMenuItem data-testid="other-item">Other action</button>
@@ -531,7 +529,6 @@ export class ContextMenuFixture {
   readonly analysis = suggestions;
   readonly dialogMenu = viewChild.required<OrigamiMenu>("dialogMenu");
   readonly canvasMenu = viewChild.required<OrigamiMenu>("canvasMenu");
-  readonly otherMenu = viewChild.required<OrigamiMenu>("otherMenu");
   readonly protectedOpen = signal(false);
   readonly nestOuter = signal(false);
   readonly nestGuard = signal(false);
@@ -622,9 +619,6 @@ export class ContextMenuFixture {
     canvasOpen: () => this.canvasOpen(),
     canvasWrite: (open) => {
       this.canvasMenu().open.set(open);
-    },
-    otherWrite: (open) => {
-      this.otherMenu().open.set(open);
     },
   };
 
