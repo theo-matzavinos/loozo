@@ -24,12 +24,15 @@ export type Outcome =
       readonly words: readonly number[];
     };
 
-function outcomeError(message: string, outcome: Outcome): Error {
+/** An outcome created by Launch, usable in an Effect failure channel. */
+export type OutcomeError = Error & { readonly [outcomeKey]: Outcome };
+
+function outcomeError(message: string, outcome: Outcome): OutcomeError {
   const error = new Error(message);
 
   Object.defineProperty(error, outcomeKey, { value: outcome });
 
-  return error;
+  return error as OutcomeError;
 }
 
 /**
@@ -45,7 +48,7 @@ function outcomeError(message: string, outcome: Outcome): Error {
  *
  * @returns The error to `throw`.
  */
-export function forbidden(): Error {
+export function forbidden(): OutcomeError {
   return outcomeError("RPC forbidden", { kind: "forbidden" });
 }
 
@@ -68,7 +71,7 @@ export function forbidden(): Error {
  *
  * @returns The error to `throw`.
  */
-export function notFound(): Error {
+export function notFound(): OutcomeError {
   return outcomeError("RPC not found outcome", { kind: "notFound" });
 }
 
@@ -109,7 +112,7 @@ export function notFound(): Error {
 export function redirect<
   Target extends AnyRoute,
   SearchKeys extends keyof SearchOf<NoInfer<Target>> = never,
->(destination: Destination<Target>, values: UrlValues<NoInfer<Target>, SearchKeys>): Error {
+>(destination: Destination<Target>, values: UrlValues<NoInfer<Target>, SearchKeys>): OutcomeError {
   const record = destinationRecord(destination);
   const to = createUrl(destination, values);
   const params = (values as { readonly params?: Readonly<Record<string, unknown>> }).params;

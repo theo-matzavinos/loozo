@@ -1,8 +1,9 @@
+import type { EffectExecution, ExpectedFailure } from "./effect-execution.js";
 import { frameworkFailures, type FrameworkCode } from "../client.js";
 import { normalizeEnvelope, parseJson, serializeJson } from "../json.js";
 import { inputIssues, type InputIssue } from "../input-issues.js";
 import type { ApplicationBinding, ChainMiddleware, RuntimeProcedure } from "./application.js";
-import { channelMessages, MessageRefused, type ChannelInbox } from "./channel-messages.js";
+import { channelMessages, type ChannelInbox } from "./channel-messages.js";
 import { declaredFailures } from "./errors.js";
 import type { DeclaredFailure } from "./errors.js";
 import { eventStream, settleStopped, type StreamStart } from "./event-stream.js";
@@ -302,11 +303,13 @@ async function runChain(
   context: object,
   args: ChainArgs,
   track: (continuation: Promise<unknown>) => void,
-  last: () => Promise<void>,
+  execution: EffectExecution | undefined,
+  expected: ExpectedFailure,
+  last: (active: EffectExecution | undefined) => Promise<void>,
 ): Promise<void> {
-  async function step(index: number): Promise<void> {
+  async function step(index: number, active: EffectExecution | undefined): Promise<void> {
     if (index === chain.length) {
-      await last();
+      await last(active);
 
       return;
     }
@@ -315,7 +318,7 @@ async function runChain(
     let calls = 0;
     let rest: Promise<object> | undefined;
 
-    function next(): Promise<object> {
+    function next(downstream = active): Promise<object> {
       calls += 1;
 
       let continued: Promise<object>;
@@ -323,7 +326,7 @@ async function runChain(
       if (calls > 1) {
         continued = Promise.reject(new Error("Launch middleware called next() more than once"));
       } else {
-        continued = step(index + 1).then(() => token);
+        continued = step(index + 1, downstream).then(() => token);
         rest = continued;
         track(continued);
       }
@@ -336,20 +339,29 @@ async function runChain(
     }
 
     const entry = chain[index];
-    let run: (args: object) => Promise<unknown>;
-
-    // A bare function is the middleware's `run`.
-    if (typeof entry === "function") {
-      run = entry as (args: object) => Promise<unknown>;
-    } else {
-      run = entry.run as (args: object) => Promise<unknown>;
-    }
-
     let returned: unknown;
     let thrown: { readonly error: unknown } | undefined;
+    let carried: { readonly error: unknown } | undefined;
 
     try {
-      returned = await run({ ...args, context, next });
+      if (typeof entry !== "function" && "runEffect" in entry) {
+        if (!active) {
+          throw new Error("Effect middleware requires a bound runtime");
+        }
+        returned = await active.middleware(
+          entry.runEffect as (args: object) => unknown,
+          { ...args, context },
+          next,
+          expected,
+          (error) => {
+            carried = { error };
+          },
+        );
+      } else {
+        const callback = typeof entry === "function" ? entry : entry.run;
+        const run = callback as (args: object) => Promise<unknown>;
+        returned = await run({ ...args, context, next: () => next() });
+      }
     } catch (error) {
       thrown = { error };
     }
@@ -357,7 +369,10 @@ async function runChain(
     // Whether it already failed or fails later, a failure the middleware didn't rethrow
     // reaches nothing else.
     rest?.catch((error: unknown) => {
-      if (thrown === undefined || error !== thrown.error) {
+      if (
+        (!thrown || !Object.is(error, thrown.error)) &&
+        (!carried || !Object.is(error, carried.error))
+      ) {
         console.error(
           "Launch RPC failed inside next(), and its middleware didn't rethrow it",
           error,
@@ -377,7 +392,7 @@ async function runChain(
     }
   }
 
-  await step(0);
+  await step(0, execution);
 }
 
 async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promise<Reply> {
@@ -580,6 +595,17 @@ export async function runProcedure(
       context = staged.context;
     }
 
+    function expected(error: unknown): boolean {
+      if (outcomeOf(error) !== undefined || inbox?.refusalIssues(error) !== undefined) {
+        return true;
+      }
+      return (
+        typeof error === "object" &&
+        error !== null &&
+        procedure[declaredFailures]?.has(error) === true
+      );
+    }
+
     try {
       // The route's middleware runs before validation, so it never sees the raw input.
       await runChain(
@@ -587,7 +613,9 @@ export async function runProcedure(
         context,
         { input: undefined, request, signal, response },
         track,
-        async () => {
+        namespace.effect,
+        expected,
+        async (routeExecution) => {
           let input: unknown;
 
           if (procedure.input) {
@@ -611,7 +639,9 @@ export async function runProcedure(
             context,
             { input, request, signal, response },
             track,
-            async () => {
+            routeExecution,
+            expected,
+            async (handlerExecution) => {
               const args: Record<string, unknown> = { context, input, request, signal, response };
 
               if (isChannel) {
@@ -630,7 +660,14 @@ export async function runProcedure(
                 args.messages = channelMessages(inbox, procedure.message);
               }
 
-              const output = await procedure.handler(args);
+              const result = procedure.handler(args);
+              let output: unknown;
+              const kind = procedure.kind;
+              if (handlerExecution && (kind === "query" || kind === "mutation")) {
+                output = await handlerExecution.run(result, expected, kind, signal);
+              } else {
+                output = await result;
+              }
 
               if (isFile) {
                 if (!(output instanceof Blob)) {
@@ -670,8 +707,9 @@ export async function runProcedure(
       }
 
       // The caller sent a bad message: its own fault, not an unexpected failure.
-      if (error instanceof MessageRefused) {
-        return invalidInput(error.issues);
+      const issues = inbox?.refusalIssues(error);
+      if (issues !== undefined) {
+        return invalidInput(issues);
       }
 
       return await declaredReply(procedure, error);

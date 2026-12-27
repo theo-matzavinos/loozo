@@ -12,4 +12,5 @@
 export type { ContextStep, LaunchSpec, LaunchStep, RemoteStep, UseStep } from "./route-types.js";
 // `RemoteStep`'s callback returns a namespace map of `ProcedureDefinition`, which an exported
 // helper typed from a route's `.remote` parameter can infer.
-export type { ProcedureDefinition } from "./server/definitions.js";
+export type { EffectMiddlewareDefinition, ProcedureDefinition } from "./server/definitions.js";
+export type { OutcomeError } from "./server/outcomes.js";

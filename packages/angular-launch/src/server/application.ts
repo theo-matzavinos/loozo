@@ -8,6 +8,7 @@ import {
 import { defineRoute } from "../route.js";
 import { builder, type ErrorDefinitions, type ProcedureKind, type Schema } from "./definitions.js";
 import type { declaredFailures, DeclaredFailure } from "./errors.js";
+import type { EffectExecution } from "./effect-execution.js";
 import type { Stage } from "./stages.js";
 
 /**
@@ -34,6 +35,7 @@ export interface RuntimeProcedure {
  * Internal; not exported from a public entry point.
  */
 export type ChainMiddleware =
+  | { readonly runEffect: (args: never) => unknown }
   | { readonly run: (args: never) => Promise<unknown> }
   | ((args: never) => Promise<unknown>);
 
@@ -50,6 +52,8 @@ export interface BoundNamespace {
   readonly use: readonly ChainMiddleware[];
   /** The stages from the root to the declaring route, root first. */
   readonly stages: readonly Stage[];
+  /** Present only under an app-owned Effect runtime. */
+  readonly effect?: EffectExecution;
 }
 
 /**
@@ -99,11 +103,13 @@ export function launchChain(route: AnyRoute): readonly ContributionRecord[] | un
  *
  * @param own - The declaring route's own record, which has a `.remote()` callback.
  * @param stages - The stages a call to one of the namespaces runs, root first.
+ * @param effect - Execution bound to the root runtime, when present.
  * @returns The route's namespaces, keyed by namespace.
  */
 export function bindNamespaces(
   own: ContributionRecord,
   stages: readonly Stage[],
+  effect?: EffectExecution,
 ): Record<string, BoundNamespace> {
   const build = own.remote as (procedures: typeof builder) => Record<string, object>;
   const use = (own.use ?? []) as readonly ChainMiddleware[];
@@ -114,6 +120,7 @@ export function bindNamespaces(
       procedures: procedures as Record<string, RuntimeProcedure>,
       use,
       stages,
+      ...(effect && { effect }),
     };
   }
 
@@ -134,7 +141,7 @@ export function bindNamespaces(
  *
  * @param id - The generated application identity.
  * @param routes - Each authored route with a server-only step, with its workspace-relative file.
- * @param options - `translateSegments`: generation wrote the app with translated segments.
+ * @param options - Generated bindings for translated segments and Effect execution.
  * @returns The application binding.
  * @throws TypeError for a route Launch's `defineRoute` didn't make, or a stage whose route
  * isn't listed.
@@ -142,7 +149,10 @@ export function bindNamespaces(
 export function bindApplication(
   id: string,
   routes: readonly (readonly [route: AnyRoute, file: string])[],
-  options: { readonly translateSegments?: true } = {},
+  options: {
+    readonly translateSegments?: true;
+    readonly createEffectExecution?: (runtime: unknown) => EffectExecution;
+  } = {},
 ): ApplicationBinding {
   const chains: (readonly Readonly<Record<string, unknown>>[])[] = [];
   // Keyed by each route's own record, which its descendants' chains share.
@@ -161,7 +171,7 @@ export function bindApplication(
     labels.set(chain[chain.length - 1], file);
   }
 
-  function stageOf(record: Readonly<Record<string, unknown>>): Stage {
+  function stageOf(record: ContributionRecord, effect?: EffectExecution): Stage {
     let stage = stages.get(record);
 
     if (!stage) {
@@ -171,7 +181,7 @@ export function bindApplication(
         throw new TypeError("Launch stage belongs to a route the application doesn't list");
       }
 
-      stage = { run: record.context as Stage["run"], route };
+      stage = { run: record.context as Stage["run"], route, ...(effect && { effect }) };
       stages.set(record, stage);
     }
 
@@ -186,14 +196,21 @@ export function bindApplication(
     }
 
     const owned: Stage[] = [];
+    let effect: EffectExecution | undefined;
+    if ("effect" in chain[0]) {
+      if (!options.createEffectExecution) {
+        throw new TypeError("An Effect root requires the generated Launch Effect adapter");
+      }
+      effect = options.createEffectExecution(chain[0].effect);
+    }
 
     for (const record of chain) {
       if (typeof record.context === "function") {
-        owned.push(stageOf(record));
+        owned.push(stageOf(record, effect));
       }
     }
 
-    Object.assign(namespaces, bindNamespaces(own, owned));
+    Object.assign(namespaces, bindNamespaces(own, owned, effect));
   }
 
   if (options.translateSegments) {

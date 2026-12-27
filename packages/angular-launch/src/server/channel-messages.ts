@@ -13,7 +13,7 @@ export interface ChannelInbox {
    * Takes the next unread message as received, before validation.
    *
    * @returns The message, or `done` once the caller closed the channel. Rejects with a
-   * {@link MessageRefused} after the caller broke the protocol.
+   * message refusal after the caller broke the protocol.
    */
   next(): Promise<IteratorResult<unknown, undefined>>;
   /**
@@ -21,27 +21,9 @@ export interface ChannelInbox {
    *
    * @param issues - The message schema's issues.
    */
-  refuse(issues: readonly InputIssue[]): void;
-}
-
-/**
- * Why a channel's messages ended: the caller sent a message that failed validation, or broke
- * the protocol. Internal.
- *
- * @remarks
- * `runProcedure` answers it with `INVALID_INPUT` and its issues instead of logging it as an
- * unexpected failure.
- */
-export class MessageRefused extends Error {
-  /**
-   * Creates the refusal.
-   *
-   * @param issues - The message schema's issues; empty for a protocol violation.
-   */
-  constructor(readonly issues: readonly InputIssue[]) {
-    super("Launch channel refused a message");
-    this.name = "MessageRefused";
-  }
+  refuse(issues: readonly InputIssue[]): Error;
+  /** Reads issues only for a refusal issued by this inbox. */
+  refusalIssues(error: unknown): readonly InputIssue[] | undefined;
 }
 
 /**
@@ -50,7 +32,7 @@ export class MessageRefused extends Error {
  *
  * @remarks
  * Internal. One consumer only: a second iterator throws a `TypeError`. A message that fails
- * validation refuses the call through the inbox and throws a {@link MessageRefused}; after
+ * validation refuses the call through the inbox and throws a message refusal; after
  * that, or after `return()`, iteration is done.
  *
  * @param inbox - Where the messages come from.
@@ -89,9 +71,7 @@ export function channelMessages(inbox: ChannelInbox, schema: Schema): AsyncItera
       const issues = inputIssues(parsed.issues);
 
       finished = true;
-      inbox.refuse(issues);
-
-      throw new MessageRefused(issues);
+      throw inbox.refuse(issues);
     }
 
     return { done: false, value: parsed.value };

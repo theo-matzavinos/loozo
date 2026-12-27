@@ -1,5 +1,5 @@
 import { parseJson, serializeJson } from "../json.js";
-import { MessageRefused, type ChannelInbox } from "./channel-messages.js";
+import type { ChannelInbox } from "./channel-messages.js";
 import { invalidInput, type Reply } from "./dispatch.js";
 import { bufferedMark, bufferedPollMs } from "./buffered-mark.js";
 import { failureFrame, settleStopped, type StreamStart } from "./event-stream.js";
@@ -108,7 +108,8 @@ export function createChannelSocket(
     readonly reject: (error: unknown) => void;
   }[] = [];
   let inboxEnded = false;
-  let inboxError: MessageRefused | undefined;
+  let inboxError: Error | undefined;
+  let inboxIssues: readonly InputIssue[] | undefined;
   let messageCredit = messageWindow;
   let readSinceGrant = 0;
   let grantPoll: ReturnType<typeof setTimeout> | undefined;
@@ -199,13 +200,22 @@ export function createChannelSocket(
   }
 
   // Ends the call with `INVALID_INPUT`, whatever the handler and middleware make of it.
-  function refuse(issues: readonly InputIssue[]): void {
+  function refuse(issues: readonly InputIssue[]): Error {
+    if (inboxError) {
+      return inboxError;
+    }
+    const error = new Error("Launch channel refused a message");
+    Object.defineProperties(error, {
+      name: { value: "MessageRefused" },
+      code: { value: "INVALID_INPUT" },
+    });
+    inboxIssues = issues;
+    inboxError = error;
     if (stopped || ending) {
-      return;
+      return error;
     }
 
     refusal = invalidInput(issues);
-    inboxError = new MessageRefused(issues);
     received.length = 0;
 
     for (const reader of readers.splice(0)) {
@@ -219,6 +229,7 @@ export function createChannelSocket(
         socket!.close(1000);
       }
     });
+    return error;
   }
 
   function onMessage(event: MessageEvent): void {
@@ -433,6 +444,12 @@ export function createChannelSocket(
         });
       },
       refuse,
+      refusalIssues(error) {
+        if (error === inboxError) {
+          return inboxIssues;
+        }
+        return undefined;
+      },
     },
     signal: controller.signal,
     start(started, settled) {

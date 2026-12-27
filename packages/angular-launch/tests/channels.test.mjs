@@ -1,4 +1,9 @@
 import "@angular/compiler";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { defineRoute as effectRoot } from "@loozo/angular-launch/effect";
+import { createEffectExecution } from "@loozo/angular-launch/_effect";
+import { bindApplication } from "@loozo/angular-launch/_server";
+import { effectMiddleware } from "@loozo/angular-launch/server";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request as httpRequest } from "node:http";
@@ -2522,4 +2527,78 @@ test("in a translated app, a channel's redirect failure frame reaches the caller
     destroy();
     server.close();
   }
+});
+
+test("only the current channel's refusal is a typed INVALID_INPUT through both middleware styles", async (t) => {
+  const runtime = ManagedRuntime.make(Layer.empty);
+  t.after(() => runtime.dispose());
+  const failures = [];
+  const caught = [];
+  const trace = effectMiddleware(({ next }) =>
+    next().pipe(
+      Effect.tapError((failure) => Effect.sync(() => failures.push(failure))),
+      Effect.withSpan("channel"),
+    ),
+  );
+  const root = effectRoot("", {})
+    .effect(runtime)
+    .use(
+      trace,
+      async ({ next }) => {
+        try {
+          return await next();
+        } catch (error) {
+          caught.push(error);
+          throw error;
+        }
+      },
+      trace,
+    )
+    .remote(({ channel }) => ({
+      chat: {
+        talk: channel({
+          message: textSchema,
+          handler: async function* ({ messages }) {
+            for await (const message of messages) {
+              yield message.text;
+            }
+          },
+        }),
+        replay: channel({
+          message: textSchema,
+          handler: async function* () {
+            yield "ready";
+            throw caught[0];
+          },
+        }),
+      },
+    }));
+  const app = bindApplication("channels", [[root, "root"]], { createEffectExecution });
+  async function connect(name) {
+    const upgrade = await handleChannelUpgrade(app, upgradeRequest("/_rpc/chat/" + name), {
+      allowedHosts: ["test"],
+    });
+    const socket = new FakeSocket();
+    upgrade.accept(socket);
+    return socket;
+  }
+  const socket = await connect("talk");
+  socket.receive({ message: { text: 42 } });
+  await until(() => socket.closedWith !== undefined);
+  const frames = socket.frames();
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].status, 400);
+  assert.equal(frames[0].error.code, "INVALID_INPUT");
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].code, "INVALID_INPUT");
+  assert.equal("issues" in caught[0], false);
+  assert.equal(failures.length, 2);
+  assert.equal(failures[0], caught[0]);
+  assert.equal(failures[1], caught[0]);
+
+  t.mock.method(console, "error", () => {});
+  const second = await connect("replay");
+  await until(() => second.closedWith !== undefined);
+  assert.equal(second.frames().at(-1).status, 500);
+  assert.equal(failures.length, 2);
 });

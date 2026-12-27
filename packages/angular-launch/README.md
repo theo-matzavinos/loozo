@@ -64,7 +64,7 @@ generated/
 └── ssr.generated.ts             provideLaunchServer, finishLaunchRendering
 ```
 
-Import `defineRoute` from `@loozo/angular-launch` instead of the router in every `route.ts`. It's the router's `defineRoute` with three more steps offered first, `.context()`, `.use()` and `.remote()`, each at most once and in that order, before the router's own steps. All three run only on the server: the router writes each route's browser copy, `route.generated.ts`, without them, and Launch adds the route's procedure metadata, its `Remote` and `Context` types and `remote` on its `injectRoute()` handle. `server.generated.ts` imports the routes themselves, so the server runs the steps.
+Import `defineRoute` from `@loozo/angular-launch` in each `route.ts` except an [Effect root](#effect-4). It's the router's `defineRoute` with three more steps offered first, `.context()`, `.use()` and `.remote()`, each at most once and in that order, before the router's own steps. All three run only on the server: the router writes each route's browser copy, `route.generated.ts`, without them, and Launch adds the route's procedure metadata, its `Remote` and `Context` types and `remote` on its `injectRoute()` handle. `server.generated.ts` imports the routes themselves, so the server runs the steps.
 
 A route sees its own namespaces and its ancestors'. App code, server code included, imports a route's `destination` or its `route.generated.ts`, never its `route.ts`.
 
@@ -372,9 +372,136 @@ defineRoute("todos", { parent })
   .resolve({ … });                // router steps follow, typed with `remote`
 ```
 
+### Effect 4
+
+If another caller deletes a todo before Alice clicks **Complete**, the store can fail with `TodoMissing`. Map that failure to the procedure's `NOT_FOUND` error. Middleware sees the code and Angular receives the same typed 404 as it would from a thrown declared error.
+
+Install the optional peer with `pnpm add effect@^4.1.5`. Create the runtime in server code. Here the app wraps the database from Setup in an Effect service. The store scopes both operations to the signed-in user.
+
+```ts
+// src/services.server.ts
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { db } from "./database.server";
+
+export class TodoMissing {
+  constructor(readonly id: string) {}
+}
+
+const store = {
+  list: (user: string) => Effect.promise(() => db.todos.listForUser(user)),
+  complete: (user: string, id: string) =>
+    Effect.gen(function* () {
+      const todo = yield* Effect.promise(() => db.todos.completeForUser(user, id));
+      if (todo === null) {
+        return yield* Effect.fail(new TodoMissing(id));
+      }
+      return todo;
+    }),
+};
+
+export class Todos extends Context.Service<Todos, typeof store>()("Todos") {}
+export const runtime = ManagedRuntime.make(Layer.succeed(Todos, store));
+```
+
+Only the root imports `defineRoute` from `/effect`. Bind the runtime once before the root stage. Keep the signed-in check in Setup's `+authenticated` route.
+
+```ts
+// src/routes/route.ts
+import { defineRoute } from "@loozo/angular-launch/effect";
+import { Effect } from "effect";
+import { runtime } from "../services.server";
+import { sessions } from "../sessions.server";
+
+export default defineRoute("", {})
+  .effect(runtime)
+  .context(({ request }) =>
+    Effect.promise(async () => ({ user: await sessions.authenticate(request) })),
+  );
+```
+
+Return the program directly from a query or mutation. Launch checks its required services, its success value and its typed failures. A context stage can fail with a Launch outcome. A handler can also fail with one of its own declared errors.
+
+```ts
+// src/routes/+authenticated/todos/route.ts
+import { defineRoute } from "@loozo/angular-launch";
+import { effectMiddleware } from "@loozo/angular-launch/server";
+import { Effect } from "effect";
+import { Todos } from "../../../services.server";
+import { idSchema } from "../../../todo-input.server";
+import parent from "../route";
+
+const trace = effectMiddleware(({ next }) =>
+  next().pipe(
+    Effect.tapError((failure) => {
+      if ("code" in failure) {
+        return Effect.logWarning(failure.code);
+      }
+      return Effect.void;
+    }),
+    Effect.withSpan("todos.rpc"),
+  ),
+);
+
+export default defineRoute("todos", { parent })
+  .use(trace)
+  .remote(({ query, mutation }) => ({
+    todos: {
+      list: query({
+        handler: ({ context }) => Effect.flatMap(Todos, (store) => store.list(context.user.id)),
+      }),
+      complete: mutation({
+        input: idSchema,
+        errors: { NOT_FOUND: { status: 404, message: "Todo does not exist", data: idSchema } },
+        handler: ({ context, input, errors }) =>
+          Effect.flatMap(Todos, (store) => store.complete(context.user.id, input.id)).pipe(
+            Effect.mapError((missing) => errors.NOT_FOUND({ id: missing.id })),
+          ),
+      }),
+    },
+  }))
+  .resolve({ todos: ({ remote }) => remote.todos.list() });
+```
+
+- **Middleware.** Mix `effectMiddleware` and ordinary middleware in the same lists. Execute the Effect from `next()` once and return its result on success. Spans and log annotations reach downstream Effects through promise middleware. Wait for `next()` to keep the span open through a started write. If middleware times out and replies early, its finalizers can close a span or connection while the write continues. Launch tracks the continuation for the host, so acquire resources needed until commit inside the write itself. The original declared error exposes a read-only `code`. Its data stays private until Launch validates it. Middleware also wraps files, streams and channels, whose handlers keep their usual return types.
+- **Disconnects.** Launch interrupts a query or stage when its signal aborts. Pending I/O stops only if the underlying operation supports cancellation and you pass it Effect's signal. The example's database promise can still finish. A started mutation can finish after disconnect. Put writes inside the Effect because Launch can call the handler to construct it even when it will skip execution.
+- **Lifetime.** The app owns startup, retry and shutdown. A failed layer produces `INTERNAL`. Effect 4.1.5 caches that failure, so even after the database recovers, the next request using that runtime fails too. Retry transient startup failures inside the layer or restart the app with a fresh runtime. Drain calls before `await runtime.dispose()`. A host can still terminate work, so don't rely on disconnect handling for durable delivery.
+- **Cloudflare Workers.** A shared service can hold a function that opens a database connection. Call it inside the request and close the connection when that work finishes. [TCP sockets belong to one request](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#considerations), so never cache one in a shared layer. Follow the [Worker host setup](#deno-and-cloudflare-workers) to pass `ctx.waitUntil` for work that can outlive a disconnect.
+- **Tests.** Pass a runtime explicitly to [`callProcedure`](#testing-handlers-stages-and-middleware), even for an ordinary handler under this root. For example, a test can supply a store that always reports a missing todo.
+
+```ts
+// src/routes/+authenticated/todos/procedures.spec.ts
+import { callProcedure } from "@loozo/angular-launch/testing";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { expect, test } from "vitest";
+import { TodoMissing, Todos } from "../../../services.server";
+import route from "./route";
+
+test("completing a deleted todo", async () => {
+  const runtime = ManagedRuntime.make(
+    Layer.succeed(Todos, {
+      list: () => Effect.succeed([]),
+      complete: (_, id) => Effect.fail(new TodoMissing(id)),
+    }),
+  );
+  try {
+    const reply = await callProcedure(route, "todos", "complete", {
+      runtime,
+      context: { user: { id: "alice" } },
+      input: { id: "gone" },
+    });
+    expect(reply).toMatchObject({
+      status: 404,
+      error: { code: "NOT_FOUND", data: { id: "gone" } },
+    });
+  } finally {
+    await runtime.dispose();
+  }
+});
+```
+
 ### Context stages
 
-`.context(stage)` derives a route's context. The stage receives `{ context, request, response, signal }`: the context of the stages above it (`{}` at the first), the request scope's request and signal (over HTTP a `POST`'s body is already read, so read its headers, not its body; a file `GET` has none), and the [cookies and headers](#cookies-and-headers) of the call that first needs it. It returns the route's whole context, an object or a promise of one, which the stages and procedures below receive as it is, type included. To add to the context above, spread it: `({ context }) => ({ ...context, user })`.
+`.context(stage)` derives a route's context. The stage receives `{ context, request, response, signal }`: the context of the stages above it (`{}` at the first), the request scope's request and signal (over HTTP a `POST`'s body is already read, so read its headers, not its body; a file `GET` has none), and the [cookies and headers](#cookies-and-headers) of the call that first needs it. It returns the route's whole context, an object, a promise of one or an [Effect](#effect-4) producing one, which the stages and procedures below receive as it is, type included. To add to the context above, spread it: `({ context }) => ({ ...context, user })`.
 
 - **When it runs:** at most once per request scope, and only for an RPC call whose namespace sits at or below it. A call runs the stages from the root down to the route that declared its namespace; a page render that makes no RPC runs none. Its result, failures included, is reused by every later call in the scope, such as every call in one server render.
 - **Refusing:** a stage can `throw forbidden()`, `notFound()` or `redirect(destination, values)`, which answers every call that needs it with that [outcome](#redirects-and-not-found): a signed-out stage on a pathless route refuses its whole subtree. Any other exception fails those calls with `INTERNAL`, logged with the route whose stage threw.
@@ -404,7 +531,7 @@ defineRoute("todos", { parent })
 
 `.remote(build)` declares the route's procedures in namespaces. `build` receives the `query` (a read), `mutation` (a write), `stream` (a read that sends values while it runs), `channel` (a conversation over a websocket) and `file` (a file's bytes, from a URL) builders. The route and its descendants call them as `route.remote.<namespace>.<procedure>`.
 
-The handler receives `{ context, input, errors, request, signal, response }` and returns a value or a promise; a [stream's](#streams) returns an async iterable and a [file's](#files) a `Blob`. `context` is what the stages from the root to this route built. It can also throw a [declared error](#declared-errors) or an [outcome](#redirects-and-not-found). `request` is the request the call runs in: the RPC request over HTTP, whose body Launch already read for a `POST` (the input arrives as `input`; a file `GET` has no body, and its request isn't consumed), the page request during server rendering, or a cookie-less `GET` of the page's URL while Angular [prerenders](#prerendering) it. `signal` aborts when the caller goes away; see [Calling RPCs](#calling-rpcs). `response` sets cookies and headers; see [Cookies and headers](#cookies-and-headers).
+The handler receives `{ context, input, errors, request, signal, response }` and returns a value, a promise or a [query or mutation Effect](#effect-4). A [stream's](#streams) returns an async iterable and a [file's](#files) a `Blob`. `context` is what the stages from the root to this route built. It can also throw a [declared error](#declared-errors) or an [outcome](#redirects-and-not-found). `request` is the request the call runs in: the RPC request over HTTP, whose body Launch already read for a `POST` (the input arrives as `input`; a file `GET` has no body, and its request isn't consumed), the page request during server rendering, or a cookie-less `GET` of the page's URL while Angular [prerenders](#prerendering) it. `signal` aborts when the caller goes away; see [Calling RPCs](#calling-rpcs). `response` sets cookies and headers; see [Cookies and headers](#cookies-and-headers).
 
 - **Namespaces and procedure names** are literal ASCII identifiers. `__proto__` is not allowed; `constructor` and `toString` are fine. A route may declare several namespaces, and each is unique across the app because it names the procedures' URLs.
 - **The callback** is read without running it: an arrow function that destructures any of `query`, `mutation`, `stream`, `channel` and `file` without renaming, returning a parenthesized object literal of namespaces, each an object literal in which each procedure is a direct builder call with inline options.
@@ -1396,11 +1523,12 @@ To test a procedure, call it with `callProcedure` from `@loozo/angular-launch/te
 [src/routes/todos/procedures.spec.ts](snippets/src/routes/todos/procedures.spec.ts)
 
 - The call settles to one of these shapes, which are `callProcedure`'s own and part of the contract even where they match the wire table above: `{ status: 200, result }`, `{ status, error: { code, message, data } }`, `{ status: 303, redirect: { to } }` (never with `words`, even in a [translated](#translated-urls) app: `to` is whatever `createUrl` gives in the graph the test imports) or `{ status: 404, notFound: null }`. It also has `cookies`, the `Set-Cookie` values the call set, and `headers`, the headers it set. Narrow with `"error" in call`, then by `call.error.code`, to reach a declared error's typed data. An unexpected failure is `INTERNAL`, and Launch logs it with `console.error` as the server does.
+- Under an [Effect root](#effect-4), supply `runtime` alongside `context`. Child stages, middleware and the handler use that runtime. Launch never selects the application runtime implicitly.
 - `context`, `input` and the result are typed from the route: `context` as the root route's stage returns it (`{}` without one), so input the schema refuses needs a cast. A mutation's `input` takes [`File`s](#file-inputs) as they are, such as `new File(["hello"], "a.txt", { type: "text/plain" })`; each reaches the schema as a plain `File`, as over HTTP. No body is read, so `maxBodyBytes` doesn't apply.
 - Stages, middleware and the handler receive a `POST` to `http://localhost/_rpc/<namespace>/<procedure>` without a body as their `request` (a `GET` of the file URL for a [file procedure](#files), below). Pass `request` to give them your own, with headers or an abort signal. A body you give it starts unread, and the callbacks share it: the first read uses it up, so read a clone to leave it for the next. Over HTTP Launch has already read a `POST`'s body, so a read that passes here throws `TypeError` there (a file `GET`'s bodyless request isn't consumed: `bodyUsed` stays false and `clone()` works), and the call answers `INTERNAL` unless the code catches it (a stream that already started ends with an error event instead).
 - A [file procedure](#files) settles to `{ status: 200, result }` with the `Blob` the browser would get: a `File` with the same name when the handler returned a named `File`, typed as Launch would serve it, so an empty or invalid type reads `application/octet-stream`. Its default `request` is a `GET` of its URL, and no site or destination check applies. `headers` holds the handler's own, such as its `Cache-Control`.
 - A namespace belongs to the route whose `.remote()` declares it: call an ancestor's namespace through the ancestor's route. Streams and channels can't be called this way.
-- The root route is the topmost route that uses `.context()`, `.use()` or `.remote()`, normally `src/routes/route.ts`.
+- The root route is the topmost route that uses `.effect()`, `.context()`, `.use()` or `.remote()`, normally `src/routes/route.ts`.
 - Specs import `route.ts`, which application code mustn't. That's fine because the application tsconfig excludes them, as above.
 
 `callProcedure` skips what only an HTTP request goes through: the host, origin and method checks, and the root stage. To test those too, call the generated `handleRequest` with a web `Request`, as your server does, and assert on the status and body the browser would get. The body is the wire format of the release you test against, which can change in any release:

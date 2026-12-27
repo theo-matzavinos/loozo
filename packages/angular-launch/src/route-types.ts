@@ -9,9 +9,11 @@ import type {
   InputContribution,
   StepSignature,
 } from "@loozo/angular-router/_core";
+import type { ChainRuntime, WithEffect } from "./effect-types.js";
 import type { Client } from "./client.js";
 import type {
   MiddlewareDefinition,
+  MiddlewareFor,
   ProcedureBuilder,
   ProcedureDefinition,
   StageArgs,
@@ -27,15 +29,15 @@ type NoStage = typeof noStage;
 type StageValue<Own> = Own extends {
   readonly context: (...args: never[]) => infer Value;
 }
-  ? Awaited<Value>
+  ? WithEffect<"success", Awaited<Value>, never, Awaited<Value>>
   : NoStage;
 type Last<Chain, Context> = Chain extends readonly [infer Head, ...infer Rest]
   ? Last<Rest, StageValue<Head> extends NoStage ? Context : StageValue<Head>>
   : Context;
 /**
- * The context a route chain's `.context()` stages build: what its last stage returns, as
- * it is. Each stage returns the route's whole context, so a stage that merges spreads the
- * context it receives itself. `{}` without a stage.
+ * The successful object from the chain's last stage, after awaiting its promise
+ * or running its Effect. Each stage returns the whole context, so a stage that
+ * merges spreads the context it receives itself. `{}` without a stage.
  *
  * @typeParam Chain - A route's contribution chain.
  */
@@ -91,7 +93,9 @@ type InputMembers<Chain> = {
 export interface ContextStep extends StepSignature {
   /** One stage, which receives the context of the stages above it. */
   readonly parameters: [
-    stage: (args: StageArgs<ChainContext<this["chain"]>>) => object | PromiseLike<object>,
+    stage: (
+      args: StageArgs<ChainContext<this["chain"]>>,
+    ) => WithEffect<"stage", object | PromiseLike<object>, ChainRuntime<this["chain"]>>,
   ];
   /** The route's own record keeps the stage under `context`. */
   readonly own: OwnEntry<"context", this["args"]>;
@@ -103,7 +107,7 @@ export interface UseStep extends StepSignature {
    * functions, which receive it typed.
    */
   readonly parameters: readonly (
-    | MiddlewareDefinition<NoInfer<ChainContext<this["chain"]>>>
+    | MiddlewareFor<NoInfer<ChainContext<this["chain"]>>, unknown, ChainRuntime<this["chain"]>>
     | MiddlewareDefinition<NoInfer<ChainContext<this["chain"]>>>["run"]
   )[];
   /** The route's own record keeps the middleware under `use`. */
@@ -114,7 +118,7 @@ export interface RemoteStep extends StepSignature {
   /** A callback returning the route's namespaces, built with the route's context. */
   readonly parameters: [
     build: (
-      procedures: ProcedureBuilder<ChainContext<this["chain"]>>,
+      procedures: ProcedureBuilder<ChainContext<this["chain"]>, ChainRuntime<this["chain"]>>,
     ) => Readonly<Record<string, Readonly<Record<string, ProcedureDefinition>>>>,
   ];
   /** The route's own record keeps the callback under `remote`. */

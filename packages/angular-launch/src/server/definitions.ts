@@ -1,3 +1,5 @@
+import type { WithEffect } from "../effect-types.js";
+import type { OutcomeError } from "./outcomes.js";
 import type { JsonShape } from "../json.js";
 import type { FrameworkCode } from "../client.js";
 import { createErrors, declaredFailures } from "./errors.js";
@@ -161,19 +163,31 @@ export interface ErrorDefinition<Data extends Schema = Schema> {
  * can't be declared.
  */
 export type ErrorDefinitions = Readonly<Record<string, ErrorDefinition>>;
+declare const declaredError: unique symbol;
+
+/** A procedure's declared refusal. Its payload stays private until validation. */
+export interface DeclaredError<Code extends string = string> extends Error {
+  /** Type-only brand. Dispatch verifies the creating procedure by identity. */
+  readonly [declaredError]: true;
+  /** The stable code from the procedure's error declaration. */
+  readonly code: Code;
+}
+
 /**
  * The `errors` a handler receives: one factory per declared error code.
  *
  * @remarks
- * A factory creates an error to `throw` from the handler. The server validates its
+ * A factory creates an error to throw or fail an Effect with. The server validates its
  * data with the declared schema and sends it with the declared status and message;
- * data that fails validation turns the response into `INTERNAL`. Only throwing an
- * error created by the same procedure's factory produces a declared error response.
+ * data that fails validation turns the response into `INTERNAL`. Only errors from
+ * the same procedure's factory can produce a declared error response.
  *
  * @typeParam Definitions - The procedure's declared errors.
  */
 export type ErrorFactories<Definitions extends ErrorDefinitions> = {
-  readonly [Code in keyof Definitions]: (data: InputOf<Definitions[Code]["data"]>) => Error;
+  readonly [Code in keyof Definitions & string]: (
+    data: InputOf<Definitions[Code]["data"]>,
+  ) => DeclaredError<Code>;
 };
 
 type JsonContract<Value> = 0 extends 1 & Value
@@ -390,8 +404,39 @@ export interface MiddlewareDefinition<Needs = {}, Input = unknown> {
   readonly run: (args: MiddlewareArgs<Needs, Input>) => Promise<MiddlewareResult>;
 }
 
-// Any middleware, whatever it needs: a `middleware()` definition or a bare function.
+/** A middleware that runs in the bound runtime and inherits the caller's Effect context. */
+export interface EffectMiddlewareDefinition<Needs, Input, Services> {
+  /** Runs the middleware with a lazy Effect continuation. */
+  readonly runEffect: (
+    args: Omit<MiddlewareArgs<Needs, Input>, "next"> & { readonly next: WithEffect<"next", never> },
+  ) => WithEffect<"middlewareResult", never, never, Services>;
+}
+
+/**
+ * Wraps a call in an Effect. Return the result of `next()` on success.
+ * List it in the same `use` list as promise middleware under an Effect root.
+ *
+ * @example
+ * ```ts
+ * const trace = effectMiddleware(({ next }) => next().pipe(Effect.withSpan("todos")));
+ * ```
+ */
+export const effectMiddleware = ((runEffect: unknown) => ({ runEffect })) as WithEffect<
+  "middleware",
+  never
+>;
+
+type AnyEffectMiddleware = EffectMiddlewareDefinition<never, never, unknown>;
+
+export type MiddlewareFor<ContextValue, Input, Runtime> =
+  | MiddlewareDefinition<ContextValue, Input>
+  | ([Runtime] extends [never]
+      ? never
+      : EffectMiddlewareDefinition<ContextValue, Input, WithEffect<"services", never, Runtime>>);
+
+// The runtime accepts either definition and ordinary bare functions.
 type AnyMiddleware =
+  | AnyEffectMiddleware
   | { readonly run: (args: never) => Promise<MiddlewareResult> }
   | ((args: never) => Promise<MiddlewareResult>);
 
@@ -400,6 +445,7 @@ type AnyMiddleware =
 // Only the function takes the context and input: a union with `(args: never) => …` would
 // type a bare arrow's argument as `never`.
 type ProcedureMiddleware<ContextValue, Input> =
+  | AnyEffectMiddleware
   | { readonly run: (args: never) => Promise<MiddlewareResult> }
   | MiddlewareDefinition<ContextValue, Input>["run"];
 
@@ -459,19 +505,19 @@ export function middleware<Needs = {}, Input = unknown>(
 // `never`, so the error lands on that entry. A bare function passes: `ProcedureMiddleware`
 // already typed it with both. While `Use` is still being inferred it's an array, not a
 // tuple: every entry then fits the context and input, which types a bare arrow's argument.
-type CheckChain<ContextValue, Input, Use> = Use extends readonly []
+type CheckChain<ContextValue, Input, Use, Runtime> = Use extends readonly []
   ? []
   : Use extends readonly [infer First, ...infer Rest]
-    ? First extends MiddlewareDefinition<infer Needs, infer NeedsInput>
+    ? First extends { readonly run: unknown } | AnyEffectMiddleware
       ? [
-          [ContextValue] extends [Needs] ? ([Input] extends [NeedsInput] ? First : never) : never,
-          ...CheckChain<ContextValue, Input, Rest>,
+          First extends MiddlewareFor<ContextValue, Input, Runtime> ? First : never,
+          ...CheckChain<ContextValue, Input, Rest, Runtime>,
         ]
       : First extends (args: never) => Promise<MiddlewareResult>
-        ? [First, ...CheckChain<ContextValue, Input, Rest>]
+        ? [First, ...CheckChain<ContextValue, Input, Rest, Runtime>]
         : [never]
     : readonly (
-        | MiddlewareDefinition<ContextValue, Input>
+        | MiddlewareFor<ContextValue, Input, Runtime>
         | MiddlewareDefinition<ContextValue, Input>["run"]
       )[];
 
@@ -540,6 +586,7 @@ export interface Procedure<
  * @typeParam Use - The procedure's middleware.
  * @typeParam Output - The handler's return type.
  * @typeParam Errors - The declared errors.
+ * @typeParam Runtime - The root runtime, or `never` for ordinary routes.
  */
 export interface ProcedureOptions<
   ContextValue,
@@ -547,6 +594,7 @@ export interface ProcedureOptions<
   Use extends readonly AnyMiddleware[],
   Output,
   Errors extends ErrorDefinitions,
+  Runtime = never,
 > {
   /** The schema the server validates the input with; omit it for a procedure without input. */
   readonly input?: Input & InputContract<NoInfer<Input>>;
@@ -554,21 +602,28 @@ export interface ProcedureOptions<
    * Middleware that runs in order after the route's `.use()` middleware and input validation,
    * with the validated input. Each entry must accept the context and input before it.
    */
-  readonly use?: Use & CheckChain<ContextValue, OutputOf<Input>, NoInfer<Use>>;
+  readonly use?: Use & CheckChain<ContextValue, OutputOf<Input>, NoInfer<Use>, Runtime>;
   /** The declared errors, keyed by error code. */
   readonly errors?: Errors & ErrorContract<NoInfer<Errors>>;
   /**
    * Runs the call and returns its strict JSON result.
    *
    * @param args - The call's arguments and the error factories.
-   * @returns The call's result, or a promise of it.
+   * @returns The call's result, a promise, or an Effect under a bound runtime.
    */
   readonly handler: (
     args: CallArgs<ContextValue, OutputOf<Input>> & {
       /** One factory per declared error code, creating an error to `throw`. */
       readonly errors: ErrorFactories<Errors>;
     },
-  ) => Output & JsonResult<NoInfer<Output>>;
+  ) => Output &
+    WithEffect<
+      "handler",
+      JsonResult<NoInfer<Output>>,
+      Runtime,
+      NoInfer<Output>,
+      OutcomeError | DeclaredError<keyof Errors & string>
+    >;
 }
 
 /**
@@ -588,6 +643,7 @@ export interface ProcedureOptions<
  * @typeParam Use - The procedure's middleware.
  * @typeParam Output - The handler's return type.
  * @typeParam Errors - The declared errors.
+ * @typeParam Runtime - The root runtime, or `never` for ordinary routes.
  */
 export interface MutationOptions<
   ContextValue,
@@ -595,7 +651,8 @@ export interface MutationOptions<
   Use extends readonly AnyMiddleware[],
   Output,
   Errors extends ErrorDefinitions,
-> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors>, "input"> {
+  Runtime = never,
+> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors, Runtime>, "input"> {
   /**
    * The schema the server validates the input with; omit it for a procedure without input.
    * Its caller type may hold `File` values.
@@ -613,7 +670,8 @@ export interface StreamOptions<
   Use extends readonly AnyMiddleware[],
   Output,
   Errors extends ErrorDefinitions,
-> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors>, "handler"> {
+  Runtime = never,
+> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors, Runtime>, "handler"> {
   /**
    * Runs the stream: each value it yields is sent to the caller as strict JSON, until it
    * returns or throws.
@@ -637,7 +695,8 @@ export interface ChannelOptions<
   Use extends readonly AnyMiddleware[],
   Output,
   Errors extends ErrorDefinitions,
-> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors>, "handler"> {
+  Runtime = never,
+> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors, Runtime>, "handler"> {
   /**
    * The schema the server validates each message from the caller with, when the handler
    * reads it. Its caller input type is what the client's `send` takes.
@@ -677,7 +736,8 @@ export interface FileOptions<
   Use extends readonly AnyMiddleware[],
   Output extends Blob,
   Errors extends ErrorDefinitions,
-> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors>, "handler"> {
+  Runtime = never,
+> extends Omit<ProcedureOptions<ContextValue, Input, Use, Output, Errors, Runtime>, "handler"> {
   /**
    * Returns the file: its bytes, and its `type` as the response's `Content-Type`; a `File`'s
    * `name` names it. The `Blob` must stay unchanged until the response ends.
@@ -701,8 +761,9 @@ export interface FileOptions<
  * Function properties rather than methods, so destructuring them is safe.
  *
  * @typeParam ContextValue - The context the declaring route's stages build.
+ * @typeParam Runtime - The root runtime, or `never` for ordinary routes.
  */
-export interface ProcedureBuilder<ContextValue> {
+export interface ProcedureBuilder<ContextValue, Runtime = never> {
   /**
    * Defines a procedure that reads data.
    *
@@ -749,8 +810,8 @@ export interface ProcedureBuilder<ContextValue> {
     Output = unknown,
     const Errors extends ErrorDefinitions = {},
   >(
-    options: ProcedureOptions<ContextValue, Input, Use, Output, Errors>,
-  ) => Procedure<Input, Output, "query", Errors>;
+    options: ProcedureOptions<ContextValue, Input, Use, Output, Errors, Runtime>,
+  ) => Procedure<Input, WithEffect<"success", Output, Runtime, Output>, "query", Errors>;
   /**
    * Defines a procedure that writes data.
    *
@@ -789,8 +850,8 @@ export interface ProcedureBuilder<ContextValue> {
     Output = unknown,
     const Errors extends ErrorDefinitions = {},
   >(
-    options: MutationOptions<ContextValue, Input, Use, Output, Errors>,
-  ) => Procedure<Input, Output, "mutation", Errors>;
+    options: MutationOptions<ContextValue, Input, Use, Output, Errors, Runtime>,
+  ) => Procedure<Input, WithEffect<"success", Output, Runtime, Output>, "mutation", Errors>;
   /**
    * Defines a procedure that sends values while it runs: a stream.
    *
@@ -822,7 +883,7 @@ export interface ProcedureBuilder<ContextValue> {
     Output extends AsyncIterable<unknown> = AsyncIterable<unknown>,
     const Errors extends ErrorDefinitions = {},
   >(
-    options: StreamOptions<ContextValue, Input, Use, Output, Errors>,
+    options: StreamOptions<ContextValue, Input, Use, Output, Errors, Runtime>,
   ) => Procedure<Input, Output, "stream", Errors>;
   /**
    * Defines a procedure that talks both ways over a websocket: a channel.
@@ -865,7 +926,7 @@ export interface ProcedureBuilder<ContextValue> {
     Output extends AsyncIterable<unknown> = AsyncIterable<unknown>,
     const Errors extends ErrorDefinitions = {},
   >(
-    options: ChannelOptions<ContextValue, Input, Message, Use, Output, Errors>,
+    options: ChannelOptions<ContextValue, Input, Message, Use, Output, Errors, Runtime>,
   ) => Procedure<Input, Output, "channel", Errors, Message>;
   /**
    * Defines a procedure that serves a file's bytes from a URL: a file procedure.
@@ -919,7 +980,7 @@ export interface ProcedureBuilder<ContextValue> {
     Output extends Blob = Blob,
     const Errors extends ErrorDefinitions = {},
   >(
-    options: FileOptions<ContextValue, Input, Use, Output, Errors>,
+    options: FileOptions<ContextValue, Input, Use, Output, Errors, Runtime>,
   ) => Procedure<Input, Output, "file", Errors>;
 }
 

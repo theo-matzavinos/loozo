@@ -2983,3 +2983,47 @@ export default defineRoute('detail', {parent}).resolve({value: ({remote}) => rem
     /routegen\$routeOf\(routegen\$clientRoute,/,
   );
 });
+
+test("the Effect root binds only the server and ordinary descendants inherit its context", async () => {
+  const root = await fixture();
+  await generate(root, options);
+  const server = resolve(root, "generated/server.generated.ts");
+  const ordinary = await readFile(server, "utf8");
+  assert.doesNotMatch(ordinary, /_effect|createEffectExecution/);
+
+  await mkdir(resolve(root, "node_modules"), { recursive: true });
+  await symlink(
+    resolve(import.meta.dirname, "../node_modules/effect"),
+    resolve(root, "node_modules/effect"),
+    "junction",
+  );
+  const entry = "import { defineRoute } from '@loozo/angular-launch/effect';";
+  await put(
+    root,
+    "src/runtime.server.ts",
+    `import { ManagedRuntime, Layer } from "effect";
+export const runtime = ManagedRuntime.make(Layer.empty);`,
+  );
+  await put(
+    root,
+    "src/routes/route.ts",
+    `${entry}
+import { runtime } from '../runtime.server';
+import { Effect } from 'effect';
+export default defineRoute('', {}).effect(runtime).context(() => Effect.succeed({ value: 7 }));`,
+  );
+  await generate(root, options);
+  const bound = await readFile(server, "utf8");
+  assert.match(bound, /import .*createEffectExecution.*angular-launch\/_effect/);
+  assert.match(bound, /, \{ createEffectExecution \}\);/);
+  const copy = await readFile(resolve(root, "src/routes/route.generated.ts"), "utf8");
+  assert.doesNotMatch(copy, /runtime\.server|from ['"]effect['"]|\.effect\(/);
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    `${entry}
+import parent from '../route';
+export default defineRoute('left', {parent});`,
+  );
+  await rejectUnchanged(root, /Only a root route can import defineRoute/);
+});

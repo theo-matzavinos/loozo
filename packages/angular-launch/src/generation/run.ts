@@ -312,7 +312,10 @@ function label(workspace: string, file: string): string {
 
 // Reads every route's Launch steps: the procedure metadata its copy carries, and the nodes
 // the validation program checks once it exists.
-async function analyze(sources: Sources, launchEntry: string): Promise<Analysis> {
+async function analyze(
+  sources: Sources,
+  entries: { launch: string; effect: string },
+): Promise<Analysis> {
   const analysis: Analysis = { data: new Map(), schemas: [] };
   const namespaces = new Map<string, Declaration>();
 
@@ -321,7 +324,20 @@ async function analyze(sources: Sources, launchEntry: string): Promise<Analysis>
       continue;
     }
 
-    if ((await realpath(declaration.extension.entry)) !== launchEntry) {
+    const effectRoot = declaration.extension.specifier === "@loozo/angular-launch/effect";
+    if (effectRoot && declaration.parent) {
+      fail(
+        declaration.root,
+        "Only a root route can import defineRoute from @loozo/angular-launch/effect",
+      );
+    }
+
+    const entry = await realpath(declaration.extension.entry);
+    let expected = entries.launch;
+    if (effectRoot) {
+      expected = entries.effect;
+    }
+    if (entry !== expected) {
       fail(declaration.root, "Route uses a route extension that isn't Launch's defineRoute");
     }
 
@@ -486,7 +502,19 @@ function emitServer(
     routes.push(`[${local}, ${JSON.stringify(label(workspace, declaration.file))}]`);
   }
 
-  const binding = translateSegments ? ", { translateSegments: true }" : "";
+  const options: string[] = [];
+  if (translateSegments) {
+    options.push("translateSegments: true");
+  }
+  if (declarations.some(({ steps }) => steps.some(({ name }) => name === "effect"))) {
+    lines.push("import { createEffectExecution } from '@loozo/angular-launch/_effect';");
+    options.push("createEffectExecution");
+  }
+
+  let binding = "";
+  if (options.length) {
+    binding = `, { ${options.join(", ")} }`;
+  }
 
   // Each entry is checked against bindApplication's entry type on its own, so the array's
   // elements share that one type. Inline, the array literal's element type would be the
@@ -817,7 +845,10 @@ export async function runGeneration(
   // The built package root (dist/ in the workspace, the tarball root when installed).
   const root = fileURLToPath(new URL("../", import.meta.url));
   const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
-  const launchEntry = await realpath(resolve(root, manifest.exports["."].types));
+  const [launch, effect] = await Promise.all([
+    realpath(resolve(root, manifest.exports["."].types)),
+    realpath(resolve(root, manifest.exports["./effect"].types)),
+  ]);
   const application = await realpath(workspace);
   const config = resolve(application, options.tsconfig);
   const output = resolve(application, options.outDirectory);
@@ -833,7 +864,7 @@ export async function runGeneration(
   let words: LocaleWords | undefined;
 
   try {
-    words = await generateLocked(application, launchEntry, options, stopped, compiler);
+    words = await generateLocked(application, { launch, effect }, options, stopped, compiler);
   } catch (error) {
     try {
       await release();
@@ -855,7 +886,7 @@ export async function runGeneration(
 // runGeneration's work once it holds the output's lock.
 async function generateLocked(
   application: string,
-  launchEntry: string,
+  entries: { launch: string; effect: string },
   options: GenerationOptions,
   stopped: () => boolean,
   compiler: GenerationCompilerState | undefined,
@@ -904,7 +935,7 @@ async function generateLocked(
     words = await validateLocales(sources, options.localization);
   }
 
-  const analysis = await analyze(sources, launchEntry);
+  const analysis = await analyze(sources, entries);
   const tanstackQuery = options.tanstackQuery === true;
   const copies: LaunchCopies = {
     data: analysis.data,
