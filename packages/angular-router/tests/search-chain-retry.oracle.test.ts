@@ -70,8 +70,11 @@
  * real-application suites. Which chain a navigation started during a `Redirect` cancellation's
  * delivery joins is unspecified (SPEC §15) and not generated. A `NavigationSkipped` after its own
  * navigation's start (`own skip`) is controlled only: Angular 22.3 emits every skip before that
- * navigation's start. A same-URL interrupt at the start fires only once a page's URL is committed:
- * before that, Angular is on its initial URL, which no page here has, and a navigation to it isn't
+ * navigation's start. A newer navigation's `NavigationError` in the same delivery as an older
+ * navigation's own cancellation or error (`trailing: "newer"`) is controlled only and never
+ * generated: Angular 22.3 delivers a newer navigation's error only after its recognize step yields a
+ * microtask. A same-URL interrupt at the start fires only once a page's URL is committed: before
+ * that, Angular is on its initial URL, which no page here has, and a navigation to it isn't
  * generated.
  */
 import { oracleProperty, type Observation } from "@tanstack/oracles";
@@ -459,7 +462,7 @@ oracleProperty({
     authority:
       'SPEC §7 "Remembered search keys" Redirect chains and Retry; docs/adr/0003-launch-recovers-restored-not-founds-through-the-router-internal-hook.md; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 2026-12-17: navigation-history rule B.',
     limits:
-      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). The interrupts generate Angular 22.3's synchronous-subscriber orders, from a subscriber registered after provideSearchStorage() and from one registered before it: a newer start before an older supersede cancellation or NavigationEnd, a newer start before the older attempt's own NavigationStart, at a plain start, a continuation's or a recovery's retry, and a navigation to exactly the committed URL skipped before either; and, while the chain's own GuardRejected, NoDataFromResolver or NavigationError is delivered, a newer start or skip, with Angular's extra supersede cancellation of a refused or empty navigation and a nested start by either listener, before or after that failure. Each plan navigation and every attempt's events after its start come on a later microtask, as Angular's recognize step awaits a promise; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only. Up to six navigations over four pages.",
+      "Real handlers, Launch's rpcNavigationErrors and browser history stay with the real-application suites. A navigation started while a Redirect cancellation is delivered isn't generated (SPEC §15). The interrupts generate Angular 22.3's synchronous-subscriber orders, from a subscriber registered after provideSearchStorage() and from one registered before it: a newer start before an older supersede cancellation or NavigationEnd, a newer start before the older attempt's own NavigationStart, at a plain start, a continuation's or a recovery's retry, and a navigation to exactly the committed URL skipped before either; and, while the chain's own GuardRejected, NoDataFromResolver or NavigationError is delivered, a newer start or skip, with Angular's extra supersede cancellation of a refused or empty navigation and a nested start by either listener, before or after that failure. Each plan navigation and every attempt's events after its start come on a later microtask, as Angular's recognize step awaits a promise; a same-URL interrupt at the start fires only once a page's URL is committed (Angular's initial URL has no page here); a NavigationSkipped after its own start is controlled only, and so is a newer navigation's NavigationError in the same delivery as an older navigation's own cancellation or error: Angular delivers that error only after the newer navigation's recognize step yields, so it is constructed, never generated. Up to six navigations over four pages.",
   },
   owns: ["_generated/src/search-store.ts"],
   histories: {

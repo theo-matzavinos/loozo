@@ -430,7 +430,13 @@ const navigationArbitrary: fc.Arbitrary<Navigation> = fc.record({
   fragment: fc.boolean(),
   fault: fc.oneof({ weight: 6, arbitrary: fc.constant<Fault>("none") }, fc.constantFrom(...faults)),
   late: fc.boolean(),
-  trailing: fc.constantFrom("none", "older", "newer"),
+  // "newer" is controlled only and never drawn. oracleProperty requires the arbitrary to take back
+  // every constructed history, so the unmapper takes "newer" back through "older".
+  trailing: fc.constantFrom<Navigation["trailing"]>("none", "older").map(
+    (trailing) => trailing,
+    (value): Navigation["trailing"] =>
+      value === "newer" ? "older" : (value as Navigation["trailing"]),
+  ),
   peek: fc.boolean(),
   reenter: fc.boolean(),
   stale: fc.boolean(),
