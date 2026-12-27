@@ -53,14 +53,8 @@ export class SplitterHandleContext implements SplitterHandleRecord {
   /** Whether a pointer drag on this Handle is live. */
   readonly dragging = computed(() => this.root.draggingHandle() === this);
 
-  /** Set when the Handle's view is destroyed, before its drag is released. */
-  destroyed = false;
-
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.destroyed = true;
-      this.root.releaseHandle(this);
-    });
+    inject(DestroyRef).onDestroy(() => this.root.releaseHandle(this));
   }
 
   /** The sizes the primary panel can reach; nothing while unpaired or any size isn't finite. */

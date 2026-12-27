@@ -162,9 +162,9 @@ export class OrigamiStepperTrigger implements OrigamiStepperTriggerOptions {
   /**
    * @internal Live native activation request. Not every engine focuses a clicked button, so
    * activation focuses this Trigger first, also while it is disabled but focusable; that focus
-   * never moves. Its focus handlers may remove it, disable the root or the Step, or blur a
-   * control whose flush closes the gate, so the guard runs again once focus returns; a closed
-   * gate is the gated move's to handle, not a reason to return.
+   * never moves. The control that lost focus may flush a draft that disables the root or the Step
+   * or closes the gate, so the guard runs again once focus returns; a closed gate is the gated
+   * move's to handle, not a reason to return.
    */
   protected activate(): void {
     if (this.#destroyed) {
@@ -179,7 +179,7 @@ export class OrigamiStepperTrigger implements OrigamiStepperTriggerOptions {
 
     this.#element.focus();
 
-    if (!wasEnabled || this.#destroyed || !this.#context.canMove()) {
+    if (!wasEnabled || !this.#context.canMove()) {
       return;
     }
 

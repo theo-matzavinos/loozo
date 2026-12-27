@@ -303,11 +303,6 @@ export class CarouselContext {
         // does, before the adoption's write reaches `valueChange` listeners.
         this.#intent.set(false);
         this.#userSettle(null);
-
-        // The adoption's write ran `valueChange` listeners, which can destroy the carousel.
-        if (this.#destroyed) {
-          return;
-        }
       }
     }
 
@@ -564,12 +559,6 @@ export class CarouselContext {
 
     if (owner !== "application") {
       this.#publish(target);
-
-      // A listener that destroyed the carousel or opened a newer move ends this one here, before
-      // it registers anything on a view that may be gone.
-      if (!this.#live(move)) {
-        return;
-      }
     }
 
     this.#render(move);
@@ -613,10 +602,6 @@ export class CarouselContext {
 
     if (outgoing !== null && outgoing.element.contains(this.#document.activeElement)) {
       viewport.focus({ preventScroll: true });
-
-      if (!this.#live(move)) {
-        return;
-      }
     }
 
     this.#parked = this.#document.activeElement === viewport ? move.generation : null;
@@ -789,8 +774,7 @@ export class CarouselContext {
   /**
    * Ends the live move at `slide`: commits it first (move cleared, target and settled, `inert`
    * off the slide), then publishes it when `publish` is set, then hands focus from the outgoing
-   * slide or the parked viewport, and stops if a `valueChange` or focus handler opened a newer
-   * move.
+   * slide or the parked viewport.
    */
   #complete(
     slide: CarouselSlideRecord,
@@ -810,7 +794,6 @@ export class CarouselContext {
       viewport !== null &&
       active === viewport &&
       (fromViewport || (move !== null && this.#parked === move.generation));
-    const generation = this.#generation;
 
     this.#parked = null;
     this.#move.set(null);
@@ -818,44 +801,20 @@ export class CarouselContext {
     this.#owned.set(slide);
     this.#settled.set(slide);
 
-    // After the commit, so a handler's newer move outlives this one and its write stays the latest.
-    // The slide is interactive first, so a listener can focus inside it; the outgoing slide stays
-    // interactive until the handoff below.
-    if (publish) {
-      slide.element.inert = false;
-      this.#publish(slide);
+    // Interactive before it takes focus; the outgoing slide stays interactive until focus left it.
+    slide.element.inert = false;
 
-      if (this.#destroyed) {
-        return;
-      }
+    if (publish) {
+      this.#publish(slide);
     }
 
-    // A listener that moved focus has chosen its destination, unless that is inside a slide about
-    // to become inert; a listener's newer move takes the focus over from the viewport, as its own
-    // render would.
-    const now = this.#document.activeElement;
-    const stranded =
-      now !== active &&
-      now !== null &&
-      !slide.element.contains(now) &&
-      this.slides().some((other) => other !== slide && other.element.contains(now));
-
-    if (((rescue || parked) && now === active) || stranded) {
-      if (generation === this.#generation && slide.element.isConnected) {
-        slide.element.inert = false;
-        slide.element.focus({ preventScroll: true });
-      } else if (viewport !== null && now !== viewport) {
-        // A newer move, or a listener that removed the destination: the viewport holds focus for
-        // the move's render or the removal's fallback to hand on.
-        viewport.focus({ preventScroll: true });
-      }
+    // A `valueChange` listener that moved focus has chosen its destination.
+    if ((rescue || parked) && this.#document.activeElement === active) {
+      slide.element.focus({ preventScroll: true });
     }
 
     this.#syncInert();
-
-    if (generation === this.#generation) {
-      this.#schedule();
-    }
+    this.#schedule();
   }
 
   /** A native scroll's settle, or a takeover's: the nearest slide is committed and published. */
