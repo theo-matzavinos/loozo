@@ -16,7 +16,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 - The root element: `registerRoot()` from the root's constructor, read for `:hover` and keyboard focus at the first browser render.
 - Rotation: `#intent` (seeded once at the first browser render), the registered rotation controls' count (each added in its `ngOnInit`, removed by its `DestroyRef`), `#hovered` and `#ignoreHover`, the timer and its generation `#timerGeneration`, all the Context's. `available` and `rotating` are computed.
 - The slides' `inert`: a host binding from `interactive()`, mirrored to the DOM at once by `#syncInert()` wherever focus order depends on it, so both always agree.
-- `ResizeObserver` on the viewport, created at the first browser render; its notification reads in the next animation frame. A `scrollend` compares `clientWidth` with the last read first, since WebKit ends a scroll for a layout change (`display: none`) before the observer's frame. What each width change does to a move is SPEC section 54, Resize.
+- `ResizeObserver` on the viewport, created at the first browser render; its notification reads in the next animation frame. Unless a removal fallback is pending, a `scrollend` compares `clientWidth` with the last read first, since WebKit ends a scroll for a layout change (`display: none`) before the observer's frame. What each width change does to a move is SPEC section 54, Resize.
 - Names, layout, gap, motion (`scroll-behavior`), the rotation control's label and placement: the consumer.
 
 ## Read timing
@@ -30,7 +30,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Refresh dependencies
 
-- A command writes the model at once; its focus, inert and scroll effects wait for the next render and first reconcile the model themselves, since Angular may skip the reconciliation effect as clean.
+- A command writes the model at once; its focus, inert and scroll effects wait for the next render. When the model then no longer holds what the carousel last wrote or saw, they reconcile it first themselves, since Angular may skip the reconciliation effect as clean.
 - Application writes and registry changes are read in one `afterRenderEffect`, so a write and a removal in one turn reconcile together.
 - A write the model's own equality rejects bumps `#rejected`, which wakes that effect.
 - What moves, completions, stale ends and registry changes then do is SPEC section 54.

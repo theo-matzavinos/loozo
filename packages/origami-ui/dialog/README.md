@@ -129,7 +129,7 @@ A sheet is a Dialog styled against an edge, with no option of its own. Remove th
 
 The entrance starts from `data-entering`, so a sheet open from the server shows after hydration without one. The margins are logical, so in a right-to-left page the sheet sits against the left edge, and `:dir(rtl)` flips the physical `translate`. `:dir()` follows the `dir` attribute only, while the handle follows the computed `direction`: if you set `direction: rtl` in CSS instead, set `--edge: -100%` in the same rule. For a sheet against the bottom edge, swap the axes: `margin-block: auto 0`, `margin-inline: 0`, a `block-size` of your choice with `inline-size: 100vw`, `translate: 0 var(--og-dialog-swipe-y, 0px)`, and `0 100%` where the inline sheet uses `var(--edge) 0`.
 
-The exit can also be a keyframe animation with only a `to` frame, which starts from wherever the sheet is. It replaces the `.sheet[data-leaving]` rule above, and reduced motion turns it off too:
+The exit can also be a keyframe animation with only a `to` frame, which starts from wherever the sheet is. It replaces the example's `.sheet[data-leaving]` rule, and reduced motion turns it off too:
 
 ```css
 .sheet[data-leaving] {
