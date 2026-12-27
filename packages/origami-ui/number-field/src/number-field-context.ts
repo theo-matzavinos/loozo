@@ -37,7 +37,6 @@ export class NumberFieldContext {
   readonly #options = injectDeferred(OrigamiNumberFieldOptions);
   readonly #draftResolver = injectDeferred(NumberFieldDraft);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
-  readonly #destroyRef = inject(DestroyRef);
   readonly #input = signal<NumberFieldInputRegistration | null>(null);
   readonly #touches = new Subject<void>();
   /** A `focus()` made before the Input was mounted; applied after the render that mounts it. */
@@ -98,7 +97,7 @@ export class NumberFieldContext {
   );
 
   constructor() {
-    this.#destroyRef.onDestroy(() => {
+    inject(DestroyRef).onDestroy(() => {
       this.#touches.complete();
     });
 
@@ -211,14 +210,10 @@ export class NumberFieldContext {
   /**
    * Steps up (+1) or down (−1) from the committed value, a draft with a parse error included,
    * whose text the written value replaces; nothing while disabled or readonly, past the bound or
-   * with a step that isn't positive, or once the root is destroyed. Before the root's first render
-   * in the browser, the step waits for it.
+   * with a step that isn't positive. Before the root's first render in the browser, the step waits
+   * for it.
    */
   step(direction: 1 | -1): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     if (!this.#rendered) {
       if (direction === 1) {
         this.#pending.push("up");
@@ -245,14 +240,10 @@ export class NumberFieldContext {
 
   /**
    * Focus left the Input: a text that parses to a number shows in the format (`1234,5` becomes
-   * `1.234,50`) without a write; then the root's `touch`. Nothing once the root is destroyed.
-   * Before the root's first render in the browser, it waits for it with the steps.
+   * `1.234,50`) without a write; then the root's `touch`. Before the root's first render in the
+   * browser, it waits for it with the steps.
    */
   left(): void {
-    if (this.#destroyRef.destroyed) {
-      return;
-    }
-
     if (!this.#rendered) {
       this.#pending.push("left");
 
