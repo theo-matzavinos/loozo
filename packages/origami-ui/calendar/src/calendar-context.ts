@@ -664,9 +664,13 @@ export class CalendarContext {
    * while the root is disabled.
    */
   focus(options?: FocusOptions): void {
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
+
     const date = this.tabStop();
 
-    if (this.#destroyRef.destroyed || date === null) {
+    if (date === null) {
       return;
     }
 
