@@ -936,7 +936,7 @@ Factory provenance is anchored to this router package's concrete public entry. A
 
 Any other `defineRoute` import is a route extension candidate (§2 "Route extensions"). It is admitted only when all of these hold, judged without application `paths`/`baseUrl` redirection where a resolution is called canonical:
 
-- The import is a named value import of `defineRoute` (renaming allowed) from a bare package root, scoped included, that the application and canonical resolution resolve to the same physical file.
+- The import is a named value import of `defineRoute` (renaming allowed) from a bare package root, including scoped packages. In Launch mode only, `@loozo/angular-launch/effect` is also allowed. In every case, application and canonical resolution must resolve the import to the same physical file.
 - The binding is that entry's `defineRoute` export, anchored by declaration identity.
 - The application's `@loozo/angular-router` resolves to this router package's public types entry, whose `defineRoute` export is not redirected.
 - The application's `@loozo/angular-router/_core` resolves to the physical `_core` types entry named by this router package's own `exports` map.
