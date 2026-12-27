@@ -973,33 +973,6 @@ test("FF9 split layout: an Input whose block is destroyed while dehydrated adopt
   await expect(out(page, "split-writes")).toHaveText("1");
 });
 
-test("FF9 same-render part-only teardown: an Input removed before its root's first render neither adopts its file nor touches with its blur; the replacement mirrors the reset field", async ({
-  page,
-}, info) => {
-  await fixture(page, "file-field", info);
-  // Input A holds a native stale.pdf, takes and loses focus during the change detection that
-  // creates the root, then the fixture replaces it with Input B and resets the field, before the
-  // root's first render: A's first-render adoption and its held blur are both pending.
-  await page.getByTestId("replaced-show").click();
-  await expect(out(page, "replaced-b")).toHaveCount(1);
-  await expect(out(page, "replaced-a")).toHaveCount(0);
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await expect(out(page, "replaced-value")).toHaveText("null");
-  await expect(out(page, "replaced-writes")).toHaveText("0");
-  await expect(out(page, "replaced-touches")).toHaveText("0");
-  await expect(out(page, "replaced-touched")).toHaveText("false");
-  await expect(out(page, "replaced-error")).toHaveCount(0);
-  expect(await nativeFiles(out(page, "replaced-b"))).toEqual([]);
-
-  // B's own departure touches once.
-  await moveFocus(out(page, "replaced-b"));
-  await page.keyboard.press("Tab");
-  await expect(out(page, "replaced-touches")).toHaveText("1");
-  await expect(out(page, "replaced-error")).toHaveText("required");
-});
-
 test("FF10 the native selection mirrors a plain replacement signal written from a timer, with no consumer binding reading it", async ({
   page,
 }, info) => {

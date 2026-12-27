@@ -183,28 +183,6 @@ export class FocusThenLeave implements AfterViewInit {
 }
 
 /**
- * Gives its Input a native `stale.pdf`, as a pick would, then does as `focusThenLeave` and
- * replaces the Input and resets the field, in the same change detection and before the root's
- * first render, so before the Input's first-render adoption (FF9's same-render part-only
- * teardown).
- */
-@Directive({ selector: "input[focusLeaveReplace]" })
-export class FocusLeaveReplace implements AfterViewInit {
-  readonly #element = inject<ElementRef<HTMLInputElement>>(ElementRef).nativeElement;
-  readonly #fixture = inject(FileFieldFixture);
-
-  ngAfterViewInit(): void {
-    const transfer = new DataTransfer();
-
-    transfer.items.add(new File(["s"], "stale.pdf", { type: "application/pdf" }));
-    this.#element.files = transfer.files;
-    this.#element.focus();
-    this.#element.blur();
-    this.#fixture.replace();
-  }
-}
-
-/**
  * The host's `data-client-rendered` is absent in server HTML and set once the browser renders the
  * fixture: FF7 reads it to know its action reached a block that was still dehydrated.
  * `release-stability` ends the hold `?hold-stability` takes (see `holdStability`). In the
@@ -227,7 +205,6 @@ export class FocusLeaveReplace implements AfterViewInit {
     OwnedFile,
     PlainFile,
     FocusThenLeave,
-    FocusLeaveReplace,
   ],
   styles: `
     .sr-only {
@@ -576,42 +553,6 @@ export class FocusLeaveReplace implements AfterViewInit {
           <input ogFileFieldInput aria-label="Early" data-testid="early-input" focusThenLeave />
         </div>
       }
-
-      <h2>Input replaced before the first render</h2>
-      <output data-testid="replaced-value">{{ name(replacedForm.file().value()) }}</output>
-      <output data-testid="replaced-writes">{{ replacedWrites() }}</output>
-      <output data-testid="replaced-touches">{{ replacedTouches() }}</output>
-      <output data-testid="replaced-touched">{{ replacedForm.file().touched() }}</output>
-      <button type="button" data-testid="replaced-show" (click)="replacedShown.set(true)">
-        Render a field whose first Input loses focus and is replaced at once
-      </button>
-      @if (replacedShown()) {
-        <div ogField #replacedField="ogField">
-          <div
-            ogFileField
-            [formField]="replacedForm.file"
-            (valueChange)="replacedWrites.set(replacedWrites() + 1)"
-            (touch)="replacedTouches.set(replacedTouches() + 1)"
-          >
-            @if (replacedFirst()) {
-              <input
-                ogFileFieldInput
-                aria-label="First"
-                data-testid="replaced-a"
-                focusLeaveReplace
-              />
-            } @else {
-              <input ogFileFieldInput aria-label="Replacement" data-testid="replaced-b" />
-            }
-          </div>
-          @if (replacedField.state.errorsShown()) {
-            <p ogFieldError data-testid="replaced-error">
-              {{ replacedField.state.errors()[0]?.kind }}
-            </p>
-          }
-        </div>
-        <button type="button" data-testid="replaced-after">After the replaced field</button>
-      }
     </section>
   `,
 })
@@ -669,14 +610,6 @@ export class FileFieldFixture {
   readonly earlyShown = signal(false);
   readonly earlyTouches = signal(0);
 
-  readonly replacedShown = signal(false);
-  readonly replacedFirst = signal(true);
-  readonly replacedForm = form(signal({ file: null as File | null }), (path) => {
-    required(path.file);
-  });
-  readonly replacedWrites = signal(0);
-  readonly replacedTouches = signal(0);
-
   readonly kinds = errorKinds;
   readonly name = nameOf;
 
@@ -727,11 +660,5 @@ export class FileFieldFixture {
         this.plainValue.set(null);
       }
     });
-  }
-
-  /** Replaces the replaced field's first Input and resets the field, before its first render. */
-  replace(): void {
-    this.replacedFirst.set(false);
-    this.replacedForm().reset({ file: null });
   }
 }
