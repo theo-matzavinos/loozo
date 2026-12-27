@@ -131,13 +131,6 @@ export class ColorFieldContext {
     this.#input()?.focus(options);
   }
 
-  /** Commits the owner once, unless this field is destroyed, also when the picker survives it. */
-  commit(): void {
-    if (!this.#destroyRef.destroyed) {
-      this.owner.commit();
-    }
-  }
-
   /** Focus left a standalone field's element. */
   left(event: FocusEvent): void {
     if (this.picker !== null) {

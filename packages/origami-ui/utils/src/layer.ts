@@ -52,13 +52,13 @@ export interface ɵOrigamiLayerHost {
 
 type BranchMember = {
   readonly layer: ɵOrigamiLayer;
-  intent: ɵOrigamiIntent;
+  readonly intent: ɵOrigamiIntent;
   readonly revision: object;
   readonly dismissible: boolean;
   readonly children: ReadonlySet<ɵOrigamiLayer>;
   readonly activation: object | null;
-  presentationEpoch: number;
-  ready: boolean;
+  readonly presentationEpoch: number;
+  readonly ready: boolean;
 };
 type Branch = { readonly owner: ɵOrigamiLayer; readonly members: BranchMember[] };
 type Gesture = { readonly event: PointerEvent; readonly branches: Branch[]; cancelled: boolean };
@@ -126,7 +126,7 @@ export class ɵOrigamiLayer {
 
   /**
    * An outside dismissal of `branch`, captured earlier with `captureBranch` (with other branches of
-   * one gesture, before any of their callbacks ran): only while it's still current, as the
+   * one gesture, before any of them was dismissed): only while it's still current, as the
    * outside-pointer path checks each captured branch, unless a requested-open member vetoes it.
    */
   dismissCapturedOutside(branch: Branch): void {
@@ -135,13 +135,12 @@ export class ɵOrigamiLayer {
 
   /**
    * Closes this layer's current branch from inside it, as an activated menu item closes its menu
-   * tree: runs `focus`, the one focus move, then, while the branch captured before it is still
-   * current and its owner requested open, writes every requested-open member closed, descendants
-   * before ancestor, as an accepted dismissal does. Nothing vetoes it and nothing restores focus
-   * afterwards.
+   * tree: writes every requested-open member closed, descendants before ancestor, as an accepted
+   * dismissal does. `dismissible` doesn't veto it, replaced Options that keep a member open stop it
+   * there, and nothing restores focus afterwards.
    */
-  closeBranch(focus: () => void): void {
-    this.#layers.closeBranch(this.captureBranch(), focus);
+  closeBranch(): void {
+    this.#layers.close(this.captureBranch());
   }
 
   /**
@@ -182,8 +181,7 @@ export class ɵOrigamiLayer {
   /**
    * Whether `member` still describes this owner: its intent, revision, branch children and
    * activation are the captured ones and its presentation hasn't changed readiness since, except
-   * by its opening flip: captured shown but not ready, ready now, one epoch later. Through that
-   * flip the snapshot advances to it, so `acceptCloseEpoch` expects the close flip next.
+   * by its opening flip: captured shown but not ready, ready now, one epoch later.
    */
   matches(member: BranchMember): boolean {
     if (
@@ -202,33 +200,9 @@ export class ɵOrigamiLayer {
       return true;
     }
 
-    const opened =
-      !member.ready && this.#host.presentation.ready() && epoch === member.presentationEpoch + 1;
-
-    if (!opened) {
-      return false;
-    }
-
-    member.presentationEpoch = epoch;
-    member.ready = true;
-
-    return true;
-  }
-
-  acceptCloseEpoch(member: BranchMember): boolean {
-    let expectedEpoch = member.presentationEpoch;
-
-    if (member.ready) {
-      expectedEpoch += 1;
-    }
-
-    if (this.#host.presentation.epoch() !== expectedEpoch) {
-      return false;
-    }
-
-    member.presentationEpoch = expectedEpoch;
-
-    return true;
+    return (
+      !member.ready && this.#host.presentation.ready() && epoch === member.presentationEpoch + 1
+    );
   }
 
   closeFromInteraction(): void {
@@ -590,11 +564,7 @@ export class ɵOrigamiLayers {
         }
 
         for (const branch of gesture.branches) {
-          if (
-            this.#fresh(branch) &&
-            branch.owner.isParticipating() &&
-            !branch.owner.containsPath(path, event)
-          ) {
+          if (branch.owner.isParticipating() && !branch.owner.containsPath(path, event)) {
             this.dismiss(branch, "outside", false);
           }
         }
@@ -771,59 +741,25 @@ export class ɵOrigamiLayers {
 
     const focus = ɵdeepActiveElement(this.document);
 
-    if (!this.#close(branch)) {
-      return;
-    }
-
-    if (
-      reason !== "outside" &&
-      ɵdeepActiveElement(this.document) === focus &&
-      this.#fresh(branch)
-    ) {
+    if (this.close(branch) && reason !== "outside") {
       branch.owner.restoreFocus(focus);
     }
   }
 
-  /** See `ɵOrigamiLayer.closeBranch`. */
-  closeBranch(branch: Branch, focus: () => void): void {
-    focus();
-
-    // Focus handlers ran inside: one may have closed, changed or destroyed a member.
-    if (!this.#fresh(branch) || !branch.owner.intent().open) {
-      return;
-    }
-
-    this.#close(branch);
-  }
-
   /**
-   * Writes every requested-open member of `branch` closed, descendants before ancestor, while it
-   * stays the one captured; false once a listener changed it or kept a member open.
+   * Writes every requested-open member of `branch` closed, descendants before ancestor; false once
+   * replaced Options kept a member open.
    */
-  #close(branch: Branch): boolean {
+  close(branch: Branch): boolean {
     // The snapshot is already postorder: descendants before ancestor.
-    for (const member of branch.members) {
-      if (!this.#fresh(branch)) {
-        return false;
-      }
-
-      if (!member.intent.open) {
+    for (const { layer } of branch.members) {
+      if (!layer.intent().open) {
         continue;
       }
 
-      member.layer.closeFromInteraction();
+      layer.closeFromInteraction();
 
-      if (member.layer.intent().open) {
-        return false;
-      }
-
-      member.intent = member.layer.intent();
-
-      if (!member.layer.acceptCloseEpoch(member)) {
-        return false;
-      }
-
-      if (!this.#fresh(branch)) {
+      if (layer.intent().open) {
         return false;
       }
     }

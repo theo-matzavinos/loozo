@@ -68,10 +68,6 @@ export class FileFieldContext {
         this.#pendingRoot = false;
         this.#pendingInputs = [];
 
-        if (this.#destroyRef.destroyed) {
-          return;
-        }
-
         if (root || inputs.some((input) => !input.destroyed)) {
           this.#touches.next();
         }

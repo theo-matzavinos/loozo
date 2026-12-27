@@ -371,8 +371,7 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
   }
 
   /**
-   * Publishes the text once, if the user edited it since the Input last showed the draft. The
-   * owner's admission is this commit's alone, so a handler's nested commit doesn't add one.
+   * Publishes the text once, if the user edited it since the Input last showed the draft.
    */
   #commit(request: CommitRequest): void {
     if (!this.#attached() || !this.#context.alive) {
@@ -411,25 +410,12 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
       return;
     }
 
-    let admitted = false;
-    const published = draft.publish(
-      raw,
-      () => {
-        admitted = true;
-      },
-      this.#attachment,
-    );
+    const wrote = draft.publish(raw);
 
-    if (!published) {
-      return;
-    }
+    this.#show(draft.text());
 
-    if (this.#attached()) {
-      this.#show(draft.text());
-    }
-
-    if (admitted) {
-      this.#context.commit();
+    if (wrote) {
+      this.#context.owner.commit();
     }
   }
 

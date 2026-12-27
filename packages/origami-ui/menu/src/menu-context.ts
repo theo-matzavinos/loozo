@@ -545,7 +545,8 @@ export class MenuContext {
    */
   closeTree(focus: () => void = () => this.#openerElement()?.focus()): void {
     if (!this.#destroyed) {
-      this.#layer.closeBranch(focus);
+      focus();
+      this.#layer.closeBranch();
     }
   }
 

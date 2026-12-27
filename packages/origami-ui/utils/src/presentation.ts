@@ -15,9 +15,7 @@ export interface ɵOrigamiPresentation {
   activation(): object | null;
   /**
    * Increments by exactly one each time readiness flips, and at no other time. A presentation child
-   * folds it into its attempt revision. The layer's close check relies on it: when the owner's
-   * `closeFromInteraction` closes a ready presentation, readiness is false (one increment) before it
-   * returns. The layer's freshness check relies on it too: the one epoch change it accepts since a
+   * folds it into its attempt revision. The layer's freshness check relies on it: the one epoch change it accepts since a
    * branch snapshot is a single increment from not ready to ready; the snapshot's intent, activation
    * and other facts must still match.
    */

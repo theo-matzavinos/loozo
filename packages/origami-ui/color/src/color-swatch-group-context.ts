@@ -154,7 +154,7 @@ export class ColorSwatchGroupContext {
   /**
    * A user activation of another swatch than the projected one: dropped for a value no swatch has
    * and while the owner is blocked; otherwise the swatch becomes the last activated one and its
-   * colour is written once, committing once when admitted.
+   * colour is written once, committing once when written.
    */
   #activate(id: string | null): void {
     const swatch = untracked(this.#swatches).find((registered) => registered.id === id);
@@ -165,14 +165,9 @@ export class ColorSwatchGroupContext {
       return;
     }
 
-    let admitted = false;
-
     this.#lastActivated.set(swatch.id);
-    this.owner.write(untracked(swatch.color), () => {
-      admitted = true;
-    });
 
-    if (admitted && !this.#destroyRef.destroyed) {
+    if (this.owner.write(untracked(swatch.color))) {
       this.owner.commit();
     }
   }
