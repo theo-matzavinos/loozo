@@ -501,25 +501,13 @@ export function middleware<Needs = {}, Input = unknown>(
   return { run };
 }
 
-// Each `middleware()` entry must accept the context and the input; a misfit becomes
-// `never`, so the error lands on that entry. A bare function passes: `ProcedureMiddleware`
-// already typed it with both. While `Use` is still being inferred it's an array, not a
-// tuple: every entry then fits the context and input, which types a bare arrow's argument.
-type CheckChain<ContextValue, Input, Use, Runtime> = Use extends readonly []
-  ? []
-  : Use extends readonly [infer First, ...infer Rest]
-    ? First extends { readonly run: unknown } | AnyEffectMiddleware
-      ? [
-          First extends MiddlewareFor<ContextValue, Input, Runtime> ? First : never,
-          ...CheckChain<ContextValue, Input, Rest, Runtime>,
-        ]
-      : First extends (args: never) => Promise<MiddlewareResult>
-        ? [First, ...CheckChain<ContextValue, Input, Rest, Runtime>]
-        : [never]
-    : readonly (
-        | MiddlewareFor<ContextValue, Input, Runtime>
-        | MiddlewareDefinition<ContextValue, Input>["run"]
-      )[];
+// Map the inferred tuple once so a mismatch is reported on the offending
+// entry. ProcedureMiddleware supplies the contextual type for bare callbacks.
+type CheckChain<ContextValue, Input, Use, Runtime> = {
+  readonly [Index in keyof Use]:
+    | MiddlewareFor<ContextValue, Input, Runtime>
+    | MiddlewareDefinition<ContextValue, Input>["run"];
+};
 
 /**
  * A procedure created by a `.remote()` builder's `query`, `mutation`, `stream`, `channel`
@@ -602,7 +590,7 @@ export interface ProcedureOptions<
    * Middleware that runs in order after the route's `.use()` middleware and input validation,
    * with the validated input. Each entry must accept the context and input before it.
    */
-  readonly use?: Use & CheckChain<ContextValue, OutputOf<Input>, NoInfer<Use>, Runtime>;
+  readonly use?: Use & NoInfer<CheckChain<ContextValue, OutputOf<Input>, Use, Runtime>>;
   /** The declared errors, keyed by error code. */
   readonly errors?: Errors & ErrorContract<NoInfer<Errors>>;
   /**

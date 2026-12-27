@@ -40,7 +40,7 @@ const packageLocal = [
   "EffectIntegration (effect-types.d.ts) referenced by WithEffect at effect-types.d.ts",
   'EffectRouteTypes (effect.d.ts) referenced by "./effect-types.js" at effect.d.ts',
   "LaunchInput (route-types.d.ts) referenced by LaunchSpec at route-types.d.ts",
-  "MiddlewareFor (server/definitions.d.ts) referenced by UseStep at route-types.d.ts, CheckChain at server/definitions.d.ts, CheckChain at server/definitions.d.ts",
+  "MiddlewareFor (server/definitions.d.ts) referenced by UseStep at route-types.d.ts, CheckChain at server/definitions.d.ts",
   "Outcome (server/outcomes.d.ts) referenced by OutcomeError at server/outcomes.d.ts",
   "RouteTypes (effect-types.d.ts) referenced by WithEffect at effect-types.d.ts, WithEffect at effect-types.d.ts, EffectRouteTypes at effect.d.ts",
   "WithEffect (effect-types.d.ts) referenced by EffectMiddlewareDefinition at server/definitions.d.ts, EffectMiddlewareDefinition at server/definitions.d.ts, StageValue at route-types.d.ts, MiddlewareFor at server/definitions.d.ts, ProcedureBuilder at server/definitions.d.ts, ProcedureBuilder at server/definitions.d.ts, ProcedureOptions at server/definitions.d.ts, ContextStep at route-types.d.ts, CallProcedureOptions at testing/call-procedure.d.ts, FirstStatement at server/definitions.d.ts",

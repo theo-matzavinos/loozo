@@ -88,6 +88,19 @@ const needsSession = effectMiddleware(({ next }) => Effect.andThen(Session, next
 parent.use(trace, needsSession).remote(({ query }) => ({
   wrapped: { read: query({ use: [trace, needsSession], handler: () => readSession }) },
 }));
+const needsCache = effectMiddleware(({ next }) => Effect.andThen(Cache, next()));
+parent.remote(({ query }) => ({
+  guarded: {
+    read: query({
+      use: [
+        trace,
+        // @ts-expect-error Only one possible runtime supplies Cache.
+        needsCache,
+      ],
+      handler: () => readSession,
+    }),
+  },
+}));
 // @ts-expect-error Both possible runtimes must provide Session.
 partial.use(needsSession);
 // @ts-expect-error Effect middleware needs a bound runtime.
