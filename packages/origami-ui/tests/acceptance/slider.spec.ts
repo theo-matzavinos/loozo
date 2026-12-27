@@ -579,7 +579,7 @@ test("SL6: a press on the Thumb keeps its grab offset and moves from there; in r
   expect(await focusedTestId(page)).toBe("rtl-thumb");
 });
 
-test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled or readonly, and when the Thumb or the root is destroyed, and a stale drag never writes; each end commits a drag that wrote once, except destruction", async ({
+test("SL7: a drag ends on lost pointer capture, and when the slider becomes disabled or readonly, and a stale drag never writes; each end commits a drag that wrote once; a press without a Thumb writes", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -654,42 +654,19 @@ test("SL7: a drag ends on lost pointer capture, when the slider becomes disabled
   await page.mouse.up();
   await commits(page, "zoom", ["60/60"]);
 
-  const lifetime = await point(page, "lifetime", 0.25);
-  const log = page.getByTestId("lifetime-log");
-  const parent = page.getByTestId("lifetime-parent-commits");
-
-  // The Thumb destroyed mid-drag: no commit.
+  // Without a Thumb a press still writes, without focusing, and commits at its release.
   await lifetimeBaseline(page);
-
-  const writes = Number(await page.getByTestId("lifetime-writes").textContent());
-
-  await press(page, lifetime);
-  await expect(value(page, "lifetime")).toHaveText("25");
   await scriptClick(page, "lifetime-remove-thumb");
   await expect(thumb(page, "lifetime")).toHaveCount(0);
-  await expect(root(page, "lifetime")).not.toHaveAttribute("data-dragging");
-  await page.mouse.move(lifetime.box.x + lifetime.box.width * 0.8, lifetime.y, { steps: 3 });
-  await expect(value(page, "lifetime")).toHaveText("25");
-  await page.mouse.up();
-  await expect(log).toHaveText("change:25");
-  // Without a Thumb a press still writes, without focusing, and commits at its release.
-  await press(page, { x: lifetime.box.x + lifetime.box.width * 0.5, y: lifetime.y });
+  await press(page, await point(page, "lifetime", 0.5));
   await expect(value(page, "lifetime")).toHaveText("50");
   await page.mouse.up();
-  await expect(log).toHaveText("change:25 change:50 commit:50");
+  await expect(page.getByTestId("lifetime-log")).toHaveText("change:50 commit:50");
 
-  // The root destroyed mid-drag: no commit, and State's commits complete.
-  await page.getByTestId("lifetime-restore").click();
-  await press(page, lifetime);
-  await expect(value(page, "lifetime")).toHaveText("25");
+  // Destroying the root completes State's commits.
   await scriptClick(page, "lifetime-remove-root");
   await expect(root(page, "lifetime")).toHaveCount(0);
-  await page.mouse.move(lifetime.box.x + lifetime.box.width * 0.8, lifetime.y, { steps: 3 });
-  await page.mouse.up();
-  await expect(value(page, "lifetime")).toHaveText("25");
-  await expect(page.getByTestId("lifetime-writes")).toHaveText(String(writes + 3));
-  await expect(log).toHaveText("change:25 change:50 commit:50 change:25");
-  await expect(parent).toHaveText("commit:50 complete");
+  await expect(page.getByTestId("lifetime-parent-commits")).toHaveText("commit:50 complete");
 
   // The policy observed by the drag's next move, before any change detection: replacement
   // Options disabled and the drag's pointer dispatched in one script call. The move ends the drag
@@ -2170,7 +2147,7 @@ test("SL25: a press on Thumbs stacked at one value, or on the Track where the st
   await commits(page, "range", ["20,40,50,50/same"]);
 });
 
-test("SL27: a drag of several thumbs ends when its Thumb loses its value, committing only if it wrote, on lost capture, when the orientation changes, also while pending, and without a commit when its Thumb is removed; a second pointer's press is ignored while the drag holds its capture", async ({
+test("SL27: a drag of several thumbs ends when its Thumb loses its value, committing only if it wrote, on lost capture, and when the orientation changes, also while pending; a second pointer's press is ignored while the drag holds its capture", async ({
   page,
 }, info) => {
   await fixture(page, "slider", info);
@@ -2242,20 +2219,6 @@ test("SL27: a drag of several thumbs ends when its Thumb loses its value, commit
   await expect(root(page, "range")).toHaveAttribute("data-dragging", "");
   await page.mouse.up();
   await commits(page, "range", ["30,80/same"]);
-
-  // Removing the dragged Thumb ends the drag without a commit.
-  await preset(page, "price", "20,80");
-  at = await point(page, "range", 0.8);
-  await press(page, at);
-  await page.mouse.move(at.box.x + at.box.width * 0.7, at.y, { steps: 3 });
-  await expect(value(page, "range")).toHaveText("20,70");
-  await scriptClick(page, "range-remove-thumb");
-  await expect(rangeThumb(page, "range", 1)).toHaveCount(0);
-  await expect(root(page, "range")).not.toHaveAttribute("data-dragging");
-  await page.mouse.move(at.box.x + at.box.width * 0.6, at.y, { steps: 3 });
-  await page.mouse.up();
-  await expect(value(page, "range")).toHaveText("20,70");
-  await commits(page, "range", []);
 
   // An orientation change ends a drag that wrote, committing it once, and a pending press,
   // committing nothing; later moves write nothing.

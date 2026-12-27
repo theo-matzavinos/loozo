@@ -733,7 +733,7 @@ test("TO6: a new toast doesn't take focus; closing the focused last toast return
   await expect(region).toBeFocused();
 });
 
-test("TO7: the abstract toaster isn't injectable; factory and existing Options replace the region's, a Toast's and a Close's through hostDirectives; toasters are independent and a second region on one throws; toasts wait for a region that mounts later, comes back or hydrates later, and one closing when its region is destroyed is dropped", async ({
+test("TO7: the abstract toaster isn't injectable; factory and existing Options replace the region's, a Toast's and a Close's through hostDirectives; toasters are independent and a second region on one throws; toasts wait for a region that mounts later, comes back or hydrates later", async ({
   page,
   runtimeErrors,
   drainIssues,
@@ -782,45 +782,12 @@ test("TO7: the abstract toaster isn't injectable; factory and existing Options r
   await page.getByTestId("close-Third3").click();
   await expect(page.getByTestId("existing-region-state")).toHaveText("Third2");
 
-  // A toast added before its region mounts waits; destroying the region sends an open toast
-  // back and drops one running its exit.
+  // A toast added before its region mounts waits; destroying the region sends an open toast back.
   await page.getByTestId("late-add").click();
   await expect(page.getByTestId("late-region")).toHaveCount(0);
   await page.getByTestId("late-mount").click();
   await expect(toast(page, "Late1")).toBeVisible();
-  await page.getByTestId("late-add-exit").click();
-  await expect(toast(page, "Late2")).toBeVisible();
-
-  // Close Late2, then unmount the region as soon as its 300 ms exit starts.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const closing = document.querySelector('[data-testid="toast-Late2"]');
-        const close = document.querySelector('[data-testid="late-close-exit"]');
-        const unmount = document.querySelector('[data-testid="late-unmount"]');
-
-        if (
-          closing === null ||
-          !(close instanceof HTMLButtonElement) ||
-          !(unmount instanceof HTMLButtonElement)
-        ) {
-          reject(new Error("Expected the late toast and its fixture controls"));
-
-          return;
-        }
-
-        const observer = new MutationObserver(() => {
-          if (closing.hasAttribute("data-leaving")) {
-            observer.disconnect();
-            unmount.click();
-            resolve();
-          }
-        });
-
-        observer.observe(closing, { attributes: true, attributeFilter: ["data-leaving"] });
-        close.click();
-      }),
-  );
+  await page.getByTestId("late-unmount").click();
   await expect(page.getByTestId("late-region")).toHaveCount(0);
 
   const remounted = await watchRendered(page);

@@ -146,9 +146,6 @@ export class ReportContent {}
       <button type="button" data-testid="composer-swap" (click)="swapped.set(!swapped())">
         Swap the Input
       </button>
-      <button type="button" data-testid="composer-keep" (click)="keep()">
-        Keep the first row mounted
-      </button>
       <output data-testid="composer-query">{{ query() }}</output>
       <output data-testid="composer-log">{{ log().join(",") }}</output>
       <output data-testid="composer-state-log">{{ field.log().join(",") }}</output>
@@ -172,16 +169,6 @@ export class ReportContent {}
           <div acceptanceReportContent class="list" data-testid="composer-content">
             @if (field.state.caretToken()?.error; as error) {
               <p ogQueryFieldMessage>{{ error }}</p>
-            }
-            @if (kept(); as kept) {
-              <div
-                ogQueryFieldSuggestion
-                [suggestion]="kept"
-                class="row"
-                data-testid="composer-kept"
-              >
-                Κρατημένο {{ kept.label }}
-              </div>
             }
             @for (suggestion of field.state.suggestions(); track $index) {
               <div
@@ -260,7 +247,6 @@ export class QueryFieldComposer {
   readonly factoryQueryChanges = signal(0);
   readonly factoryCarets = signal<readonly (number | null)[]>([]);
   readonly factorySearches = signal(0);
-  readonly kept = signal<ReportSuggestion | null>(null);
   /** One analysis per query and caret, so a suggestion keeps its identity when its stamp returns. */
   readonly #analyses = new Map<string, ReportAnalysis>();
   readonly analysis = computed(() => {
@@ -279,11 +265,6 @@ export class QueryFieldComposer {
 
     return analysis;
   });
-
-  keep(): void {
-    this.kept.set(this.analysis().suggestions?.[0] ?? null);
-  }
-
   caretChanged(caret: number | null): void {
     this.caret.set(caret);
     this.log.update((log) => [...log, `caret:${caret}`]);

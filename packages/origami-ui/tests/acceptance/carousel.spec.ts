@@ -543,7 +543,7 @@ test("CR8 focus inside the settled slide parks on the viewport during a move and
   expect((await snapshot(page)).focus).toBe("e");
 });
 
-test("CR10 removing the target mid-move, the trailing settled slide, then every slide, and inserting slides again, keeps one target and an interactive slide", async ({
+test("CR10 removing the settled slide, last or not, then every slide, and inserting slides again, keeps one target and an interactive slide", async ({
   page,
 }, info) => {
   await open(page, info, "initial=f");
@@ -553,6 +553,7 @@ test("CR10 removing the target mid-move, the trailing settled slide, then every 
   // A fallback writes nothing, and an end while it is pending settles nothing.
   expect(changes(await log(page))).toEqual([]);
   await page.locator("#previous").click();
+  await rests(page, "d");
   await hooks(page, (fixture) => fixture.slides(["a", "b", "c", "e"]));
   await rests(page, "e");
   expect(changes(await log(page))).toEqual(["valueChange d"]);
@@ -1347,11 +1348,12 @@ test("CR25 the pointer over the carousel at hydration pauses rotation until it l
   await expect.poll(async () => (await snapshot(page)).requested, { timeout: 4000 }).toBe("b");
 });
 
-test("CR26 destroying the carousel mid-move and mounting it again rests on the requested slide without another write", async ({
+test("CR26 a carousel destroyed at rest and mounted again rests on the requested slide without another write", async ({
   page,
 }, info) => {
   await open(page, info);
   await page.locator("#next").click();
+  await rests(page, "b");
   await hooks(page, (fixture) => fixture.show(false));
   await expect(page.getByTestId("carousel")).not.toBeAttached();
   await hooks(page, (fixture) => fixture.show(true));

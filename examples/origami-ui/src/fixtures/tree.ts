@@ -60,7 +60,7 @@ import {
 // `expandedChange` handler adds `extra` to the array before the next request. `lazy` loads a
 // branch's children when its value enters `expanded`, until `resolveLazy()`. `animated` has a Group
 // with a 400 ms exit and a selected sibling. `remount` is a whole tree in its own `@defer (hydrate
-// on interaction)` block under `remountShown`, with a 400 ms Group exit and a Toggle with an
+// on interaction)` block, with a 400 ms Group exit and a Toggle with an
 // authored focus listener; `stealFocus` moves focus outside after its child takes it. `order` is a
 // deferred tree whose two rows come from separate child components. `nested` holds an independent
 // tree inside an item with a toggled `disabled`. `field` binds a Single and a Multiple root with
@@ -82,7 +82,6 @@ type Flag =
   | "multiMounted"
   | "collapseOnKey"
   | "composedFrozen"
-  | "remountShown"
   | "stealFocus"
   | "earlyShown";
 
@@ -395,40 +394,36 @@ const files: readonly Node[] = [
 
     <section>
       <h2>Remount</h2>
-      @if (flags.remountShown()) {
-        @defer (hydrate on interaction) {
-          <ul
-            ogTreeSingle
-            [(value)]="values.remount"
-            [(expanded)]="expanded.remount"
-            aria-label="Remount"
-            data-testid="remount"
-            (valueChange)="record('remount', $event)"
-            (expandedChange)="remountExpansions.update(increment)"
-          >
-            <li ogTreeItem value="rm-branch" aria-label="Remount branch" data-testid="rm-branch">
-              <button
-                ogTreeItemToggle
-                aria-label="Toggle remount branch"
-                data-testid="rm-toggle"
-                (focus)="toggleFocuses.update(increment)"
-              >
-                ▾
-              </button>
-              Remount branch
-              <ul ogTreeGroup class="exiting" data-testid="rm-group">
-                <li ogTreeItem value="rm-child" data-testid="rm-child">Remount child</li>
-              </ul>
-            </li>
-            <li ogTreeItem value="rm-leaf" data-testid="rm-leaf">Remount leaf</li>
-          </ul>
-        } @placeholder {
-          <p>Remount placeholder</p>
-        }
+      @defer (hydrate on interaction) {
+        <ul
+          ogTreeSingle
+          [(value)]="values.remount"
+          [(expanded)]="expanded.remount"
+          aria-label="Remount"
+          data-testid="remount"
+          (valueChange)="record('remount', $event)"
+          (expandedChange)="remountExpansions.update(increment)"
+        >
+          <li ogTreeItem value="rm-branch" aria-label="Remount branch" data-testid="rm-branch">
+            <button
+              ogTreeItemToggle
+              aria-label="Toggle remount branch"
+              data-testid="rm-toggle"
+              (focus)="toggleFocuses.update(increment)"
+            >
+              ▾
+            </button>
+            Remount branch
+            <ul ogTreeGroup class="exiting" data-testid="rm-group">
+              <li ogTreeItem value="rm-child" data-testid="rm-child">Remount child</li>
+            </ul>
+          </li>
+          <li ogTreeItem value="rm-leaf" data-testid="rm-leaf">Remount leaf</li>
+        </ul>
+      } @placeholder {
+        <p>Remount placeholder</p>
       }
       <button type="button" data-testid="rm-outside">Outside the remount tree</button>
-      <output data-testid="remount-value">{{ describe(values.remount()) }}</output>
-      <output data-testid="remount-writes">{{ writes.remount() }}</output>
       <output data-testid="remount-expansions">{{ remountExpansions() }}</output>
       <output data-testid="remount-expanded">{{ describe(expanded.remount()) }}</output>
     </section>
@@ -779,7 +774,6 @@ export class TreeFixture implements ReplacementTree {
     multiMounted: signal(true),
     collapseOnKey: signal(false),
     composedFrozen: signal(false),
-    remountShown: signal(true),
     stealFocus: signal(false),
     earlyShown: signal(false),
   };

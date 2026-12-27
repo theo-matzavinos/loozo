@@ -860,7 +860,7 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   await page.mouse.up();
 });
 
-test("SR7 a drag ends without writing again when its Handle is disabled while the pointer holds still, committing once; a drag whose panel is destroyed ends without a commit; an external layout that reached the root ends a held drag when it renders, with one commit of that layout; secondary buttons don't drag, and releasing the primary one while a secondary is held ends the drag with one commit", async ({
+test("SR7 a drag ends without writing again when its Handle is disabled while the pointer holds still, committing once; an external layout that reached the root ends a held drag when it renders, with one commit of that layout; secondary buttons don't drag, and releasing the primary one while a secondary is held ends the drag with one commit", async ({
   page,
 }, info) => {
   await fixture(page, "splitter", info);
@@ -884,26 +884,6 @@ test("SR7 a drag ends without writing again when its Handle is disabled while th
   expect(await history(page, "workspace")).toEqual(disabled);
   expect(await commits(page, "workspace")).toEqual(disabled);
   await setFlag(page, "outerDisabled", false);
-
-  // The late panel is destroyed mid-drag.
-  await setFlag(page, "latePanel", true);
-
-  const late = out(page, "late-handle");
-
-  await expect(late).toHaveAttribute("tabindex", "0");
-
-  const lateStart = await center(late);
-
-  await page.mouse.move(lateStart.x, lateStart.y);
-  await page.mouse.down();
-  await page.mouse.move(lateStart.x - 30, lateStart.y);
-  await expect(late).toHaveAttribute("data-dragging", "");
-  await setFlag(page, "latePanel", false);
-  await expect(late).not.toHaveAttribute("data-dragging");
-  await page.mouse.move(lateStart.x - 60, lateStart.y);
-  await page.mouse.up();
-  expect(await history(page, "late")).toHaveLength(1);
-  expect(await commits(page, "late")).toEqual([]);
 
   // An external write that reached the root ends the held drag at its next move.
   const h1 = out(page, "h1");

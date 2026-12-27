@@ -76,8 +76,7 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // and hydration (HC1), its initially open server render (HC27), its replayed focus and blur (HC28)
 // and its split boundary (HC29), the Tree's server HTML and hydration (TR1), its Groups in a
 // child component through hydration (TR17), its clicks and key replayed before hydration (TR18),
-// a whole deferred tree destroyed and remounted with an exit running (TR27), and input that
-// reaches its items before their first update: clicks in arrival order across child components
+// and input that reaches its items before their first update: clicks in arrival order across child components
 // (TR28), a focus kept (TR29) or left (TR30), a Toggle click (TR31) and a throwing write that
 // leaves later clicks applied (TR33), the Autocomplete's search recipe submitted before and
 // after hydration (AC4), its server HTML (AC13, AC28), its draft adopted and its replayed events

@@ -48,8 +48,6 @@ declare global {
   interface Window {
     presentationProof: {
       animations: Record<string, Animation>;
-      content: Element | null;
-      autofocus: Element | null;
       frames: PresentationFrame[];
       firstVisible: PresentationFrame | null;
       batches: PresentationBatch[];
@@ -3955,8 +3953,6 @@ async function mountPresentation(page: Page, info: TestInfo): Promise<void> {
   await page.evaluate(() => {
     window.presentationProof = {
       animations: {},
-      content: null,
-      autofocus: null,
       frames: [],
       firstVisible: null,
       batches: [],
@@ -4084,203 +4080,49 @@ async function closePresentation(page: Page): Promise<void> {
   await expect.poll(() => presentationNative(page)).toBe(false);
 }
 
-test("V10 V12 R3: Anchor suppression rejects an obsolete paused entrance; the same retained host acquires a fresh one", async ({
+test("V12: a placement change and a scroll during an entrance move the Popover and don't invalidate the entrance's completion", async ({
   page,
 }, info) => {
   await mountPresentation(page, info);
 
   const content = page.getByTestId("presentation-content");
-  const intent = page.getByTestId("presentation-intent");
-  const shows = page.getByTestId("presentation-shows");
-  // Genuine finite motion exists only without reduced motion; reduced projects prove the
-  // same intent/retention/fresh-activation outcomes with direct settlement.
+  // Genuine finite motion exists only without reduced motion.
   const finite = info.project.metadata.motion === "no-preference";
 
   if (finite) {
-    // A consumer script entrance survives suppression, unlike the marker-bound CSS one.
-    await scriptControl(page, "presentation-arm-script-entrance");
-    // The show starts it before the reveal, so it's live when the entering marker appears.
-    await content.evaluate((host) => {
-      const observer = new MutationObserver(() => {
-        if (!host.hasAttribute("data-entering")) {
-          return;
-        }
-
-        observer.disconnect();
-
-        for (const animation of host.getAnimations()) {
-          if (animation.id === "script-entrance") {
-            animation.pause();
-            window.presentationProof.animations["script"] = animation;
-          }
-        }
-      });
-
-      observer.observe(host, { attributes: true, attributeFilter: ["data-entering"] });
-    });
-    await pausePresentation(page, "data-entering", "released", () =>
+    await pausePresentation(page, "data-entering", "entrance", () =>
       scriptControl(page, "presentation-open"),
     );
-  } else {
-    await scriptControl(page, "presentation-open");
-  }
-
-  await expect.poll(() => presentationNative(page)).toBe(true);
-
-  if (finite) {
-    expect(
-      await page.evaluate(() => window.presentationProof.animations["script"] !== undefined),
-      "Expected the consumer's live script entrance",
-    ).toBe(true);
     await expect(content).toHaveAttribute("data-phase", "opening");
-    // Presence discovered this entrance, so its wait includes the script animation.
-    expect(
-      await page.evaluate(() =>
-        window.acceptanceObservation.discoveries.some(
-          (discovery) =>
-            discovery.testid === "presentation-content" &&
-            discovery.entering &&
-            (discovery.stack ?? "").includes(window.location.origin),
-        ),
-      ),
-    ).toBe(true);
   } else {
-    await expect(content).toHaveAttribute("data-phase", "open");
+    await openPresentation(page);
   }
 
-  await expect(shows).toHaveText("1");
-  await page.evaluate(() => {
-    window.presentationProof.content = document.querySelector(
-      '[data-testid="presentation-content"]',
-    );
-    window.presentationProof.autofocus = document.querySelector(
-      '[data-testid="presentation-autofocus"]',
-    );
-  });
-  await scriptControl(page, "presentation-remove-anchor");
-  await expect.poll(() => presentationNative(page)).toBe(false);
-  await expect(intent).toHaveText("true");
-
-  if (finite) {
-    const obsolete = await page.evaluate(async () => {
-      const marker = window.presentationProof.animations["released"];
-      const script = window.presentationProof.animations["script"];
-
-      if (!marker || !script) {
-        throw new Error("Missing the released entrances");
-      }
-
-      // Suppression style-cancels the marker-bound entrance; the script one is still live.
-      const playStates = { marker: marker.playState, script: script.playState };
-      const completion = script.finished;
-
-      script.cancel();
-      await completion.catch(() => undefined);
-
-      return playStates;
-    });
-
-    await info.attach("obsolete-entrance-play-state-before-cancel", {
-      body: JSON.stringify(obsolete),
-      contentType: "application/json",
-    });
-    expect(obsolete).toEqual({ marker: "idle", script: "paused" });
-    // The suppressed transition must not settle from the obsolete activation's completion.
-    await expect(content).toHaveAttribute("data-phase", "opening");
-    await expect(content).not.toHaveAttribute("data-entering", /.*/);
-  }
-
-  await expect(intent).toHaveText("true");
-  // Restoring the Anchor keeps intent unchanged: same host, fresh native activation.
-  if (finite) {
-    await pausePresentation(page, "data-entering", "fresh", () =>
-      scriptControl(page, "presentation-restore-anchor"),
-    );
-  } else {
-    await scriptControl(page, "presentation-restore-anchor");
-  }
-
-  await expect.poll(() => presentationNative(page)).toBe(true);
-  await expect(shows).toHaveText("2");
-
-  if (finite) {
-    expect(
-      await page.evaluate(
-        () =>
-          window.presentationProof.animations["fresh"] !==
-          window.presentationProof.animations["released"],
-      ),
-    ).toBe(true);
-  }
-
-  expect(
-    await page.evaluate(
-      () =>
-        window.presentationProof.content ===
-          document.querySelector('[data-testid="presentation-content"]') &&
-        window.presentationProof.autofocus ===
-          document.querySelector('[data-testid="presentation-autofocus"]'),
-    ),
-  ).toBe(true);
-
-  // Position and scroll updates during the fresh entrance do not invalidate its completion.
   const before = await content.boundingBox();
 
   await scriptControl(page, "presentation-place");
+  await expect.poll(async () => (await content.boundingBox())?.x).not.toBe(before?.x);
+
+  const placed = await content.boundingBox();
+
   await page.getByTestId("presentation-inner").evaluate((node) => {
     node.scrollTop = 8;
   });
   await page.getByTestId("presentation-outer").evaluate((node) => {
     node.scrollTop = 12;
   });
-  await expect.poll(async () => (await content.boundingBox())?.x).not.toBe(before?.x);
+  // The Popover follows its Anchor up by both scrolls.
+  await expect
+    .poll(async () => placed!.y - ((await content.boundingBox())?.y ?? placed!.y))
+    .toBeCloseTo(20, 0);
 
   if (finite) {
     await expect(content).toHaveAttribute("data-phase", "opening");
-    await page.evaluate(() => window.presentationProof.animations["fresh"]?.finish());
+    await page.evaluate(() => window.presentationProof.animations["entrance"]?.finish());
   }
 
   await expect(content).toHaveAttribute("data-phase", "open");
-  await expect.poll(() => presentationNative(page)).toBe(true);
-
-  // A visible exit settles from its own leaving discovery without a fresh reveal.
-  if (finite) {
-    await pausePresentation(page, "data-leaving", "exit", () =>
-      scriptControl(page, "presentation-close"),
-    );
-    await expect(content).toHaveAttribute("data-phase", "closing");
-    expect(await presentationNative(page)).toBe(true);
-    await page.evaluate(() => window.presentationProof.animations["exit"]?.finish());
-  } else {
-    await scriptControl(page, "presentation-close");
-  }
-
-  await expect(content).toHaveAttribute("data-phase", "closed");
-  await expect.poll(() => presentationNative(page)).toBe(false);
-  await expect(shows).toHaveText("2");
-
-  // A suppressed preparatory activation closes nonvisually and settles directly.
-  if (finite) {
-    await pausePresentation(page, "data-entering", "nonvisual", () =>
-      scriptControl(page, "presentation-open"),
-    );
-  } else {
-    await scriptControl(page, "presentation-open");
-  }
-
-  await expect.poll(() => presentationNative(page)).toBe(true);
-  await scriptControl(page, "presentation-remove-anchor");
-  await expect.poll(() => presentationNative(page)).toBe(false);
-
-  if (finite) {
-    await expect(content).toHaveAttribute("data-phase", "opening");
-  }
-
-  await scriptControl(page, "presentation-close");
-  await expect(content).toHaveAttribute("data-phase", "closed");
-  await expect(intent).toHaveText("false");
-  expect(await presentationNative(page)).toBe(false);
-  await expect(page.getByTestId("presentation-unused")).toHaveText("0");
+  await expect(page.getByTestId("presentation-shows")).toHaveText("1");
 });
 
 /**

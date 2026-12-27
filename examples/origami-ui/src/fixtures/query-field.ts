@@ -312,13 +312,6 @@ export class QueryFieldValidation {
       <button type="button" data-testid="report-clear-stale" (click)="stale.set(null)">
         Drop the kept row
       </button>
-      <button
-        type="button"
-        data-testid="report-toggle-content"
-        (click)="contentMounted.set(!contentMounted())"
-      >
-        Toggle Content
-      </button>
       <button type="button" data-testid="report-stale-analysis" (click)="staleAnalysis()">
         Bind a stale analysis
       </button>
@@ -380,41 +373,39 @@ export class QueryFieldValidation {
             </div>
           </div>
           <input ogQueryFieldInput data-testid="report-input" aria-label="Αναζήτηση αναφορών" />
-          @if (contentMounted()) {
-            <div ogQueryFieldContent class="list" data-testid="report-content" [gap]="4">
-              @if (!messageOff() && !messageHeld()) {
-                @if (messageKept()) {
-                  <p ogQueryFieldMessage data-testid="report-message">
-                    {{ report.state.caretToken()?.error ?? "Κρατημένο μήνυμα" }}
-                  </p>
-                } @else if (report.state.caretToken()?.error; as error) {
-                  <p ogQueryFieldMessage data-testid="report-message">{{ error }}</p>
-                }
+          <div ogQueryFieldContent class="list" data-testid="report-content" [gap]="4">
+            @if (!messageOff() && !messageHeld()) {
+              @if (messageKept()) {
+                <p ogQueryFieldMessage data-testid="report-message">
+                  {{ report.state.caretToken()?.error ?? "Κρατημένο μήνυμα" }}
+                </p>
+              } @else if (report.state.caretToken()?.error; as error) {
+                <p ogQueryFieldMessage data-testid="report-message">{{ error }}</p>
               }
-              @if (stale(); as kept) {
+            }
+            @if (stale(); as kept) {
+              <div
+                ogQueryFieldSuggestion
+                [suggestion]="kept"
+                class="row"
+                data-testid="report-stale"
+              >
+                Παλιά {{ kept.label }}
+              </div>
+            }
+            @if (!rowsHeld()) {
+              @for (suggestion of report.state.suggestions(); track $index) {
                 <div
                   ogQueryFieldSuggestion
-                  [suggestion]="kept"
+                  [suggestion]="suggestion"
                   class="row"
-                  data-testid="report-stale"
+                  [attr.data-testid]="'report-row-' + $index"
                 >
-                  Παλιά {{ kept.label }}
+                  {{ suggestion.label }} <small>{{ suggestion.detail }}</small>
                 </div>
               }
-              @if (!rowsHeld()) {
-                @for (suggestion of report.state.suggestions(); track $index) {
-                  <div
-                    ogQueryFieldSuggestion
-                    [suggestion]="suggestion"
-                    class="row"
-                    [attr.data-testid]="'report-row-' + $index"
-                  >
-                    {{ suggestion.label }} <small>{{ suggestion.detail }}</small>
-                  </div>
-                }
-              }
-            </div>
-          }
+            }
+          </div>
           <div ogQueryFieldErrors hidden data-testid="report-errors">
             @for (token of report.state.tokens(); track token.start) {
               @if (token.error) {
@@ -918,7 +909,6 @@ export class QueryFieldFixture {
   readonly messageHeld = signal(false);
   readonly messageOff = signal(false);
   readonly messageKept = signal(false);
-  readonly contentMounted = signal(true);
   readonly stale = signal<ReportSuggestion | null>(null);
   readonly override = signal<ReportAnalysis | null>(null);
   #separatorQueued = false;

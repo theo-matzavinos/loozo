@@ -394,13 +394,6 @@ export class FactoryRange {}
         <button type="button" data-testid="range-shrink" (click)="shrink()">
           Keep the first value
         </button>
-        <button
-          type="button"
-          data-testid="range-remove-thumb"
-          (click)="rangeThumbs.set(rangeThumbs() - 1)"
-        >
-          Remove the last Thumb
-        </button>
         <button type="button" data-testid="range-disable" (click)="rangeDisabled.update(flip)">
           Toggle disabled
         </button>
@@ -984,7 +977,6 @@ export class SliderRangeFixture {
         </div>
       }
       <output data-testid="lifetime-value">{{ lifetimeValue() }}</output>
-      <output data-testid="lifetime-writes">{{ lifetimeWrites() }}</output>
       <output data-testid="lifetime-log">{{ lifetimeLog().join(" ") }}</output>
       <output data-testid="lifetime-parent-commits">{{ lifetimeParentLog().join(" ") }}</output>
       <button type="button" data-testid="lifetime-remove-thumb" (click)="lifetimeThumb.set(false)">
@@ -992,9 +984,6 @@ export class SliderRangeFixture {
       </button>
       <button type="button" data-testid="lifetime-remove-root" (click)="lifetimeRoot.set(false)">
         Remove the slider
-      </button>
-      <button type="button" data-testid="lifetime-restore" (click)="restoreLifetime()">
-        Restore
       </button>
       <button type="button" data-testid="lifetime-reset" (click)="resetLifetime()">Reset</button>
     </section>
@@ -1349,7 +1338,6 @@ export class SliderFixture {
   readonly lifetimeRoot = signal(true);
   readonly lifetimeThumb = signal(true);
   readonly lifetimeValue = signal(40);
-  readonly lifetimeWrites = signal(0);
   /** `change:<value>` and `commit:<value>` from lifetime's own handlers, in order. */
   readonly lifetimeLog = signal<string[]>([]);
   /** Lifetime's State commits through a subscription the fixture owns, so it outlives the root. */
@@ -1418,7 +1406,6 @@ export class SliderFixture {
   }
 
   lifetimeChanged(value: number): void {
-    this.lifetimeWrites.update((count) => count + 1);
     this.#append(`change:${value}`);
   }
 
@@ -1458,11 +1445,6 @@ export class SliderFixture {
     this.mainMin.set(lowest);
     this.mainMax.set(highest);
     this.mainStep.set(step);
-  }
-
-  restoreLifetime(): void {
-    this.lifetimeRoot.set(true);
-    this.lifetimeThumb.set(true);
   }
 
   writeZoom(value: number): void {

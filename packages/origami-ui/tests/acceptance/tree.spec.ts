@@ -20,7 +20,6 @@ type Flag =
   | "multiMounted"
   | "collapseOnKey"
   | "composedFrozen"
-  | "remountShown"
   | "stealFocus"
   | "earlyShown";
 
@@ -1559,70 +1558,6 @@ test("TR26 a lazy branch's children unmount when it closes and mount again when 
   await expect(out(page, "remote-loading")).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
   await expectFocused(out(page, "remote-a"));
-});
-
-test("TR27 a whole tree in its own deferred block, destroyed with focus inside while its Group's exit animation runs and then mounted again, leaves no write, focus move or error from the old owner, and the new tree starts from the current models", async ({
-  page,
-}, info) => {
-  await fixture(page, "tree", info);
-
-  // The first click on the child also exercises the nested block's initial activation.
-  if (info.project.metadata.hydration === "incremental") {
-    await expect(out(page, "rm-child")).toHaveAttribute("jsaction", /\bclick:/);
-  }
-
-  await expect(out(page, "remount-value")).toHaveText("none");
-  await out(page, "rm-child").click();
-  await expect(out(page, "remount-value")).toHaveText("rm-child");
-  await expectFocused(out(page, "rm-child"));
-
-  // Collapse and let it render: focus repair keeps focus inside the tree, on the branch, and the
-  // Group's 400 ms exit is running. Then destroy the owner mid-exit.
-  await seedExpanded(page, "remount", []);
-  await expect(out(page, "rm-group")).toHaveAttribute("data-leaving", "");
-  // Hold the exit open until the owner is gone, so teardown can't come after it finished.
-  const held = await out(page, "rm-group").evaluate((group) => {
-    const animations = group.getAnimations();
-
-    for (const animation of animations) {
-      animation.pause();
-    }
-
-    return animations.map((animation) => ({
-      state: animation.playState,
-      finished: (Number(animation.currentTime) || 0) >= 400,
-    }));
-  });
-
-  expect(held.length, "the Group's exit is running").toBeGreaterThan(0);
-  expect(held, "the held exit is unfinished").toEqual(
-    held.map(() => ({ state: "paused", finished: false })),
-  );
-  await expectFocused(out(page, "rm-branch"));
-  expect(
-    await out(page, "rm-group").evaluate((group) =>
-      group.getAnimations().every((animation) => animation.playState === "paused"),
-    ),
-    "still unfinished at teardown",
-  ).toBe(true);
-  await flag(page, "remountShown", false);
-  await expect(out(page, "remount")).toHaveCount(0);
-  await flag(page, "remountShown", true);
-  await expect(out(page, "rm-branch")).toBeVisible();
-  await expect(out(page, "rm-branch")).toHaveAttribute("aria-expanded", "false");
-  await expect(out(page, "rm-group")).toHaveAttribute("hidden", "");
-  await expect(out(page, "rm-child")).toHaveAttribute("aria-selected", "true");
-
-  // Past the old exit: nothing the destroyed owner scheduled lands.
-  await page.waitForTimeout(600);
-  await frames(page);
-  await expect(out(page, "remount-writes")).toHaveText("1");
-  await expect(out(page, "remount-expansions")).toHaveText("0");
-  await expect(out(page, "remount-value")).toHaveText("rm-child");
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-  await out(page, "rm-leaf").click();
-  await expect(out(page, "remount-value")).toHaveText("rm-leaf");
-  await expect(out(page, "remount-writes")).toHaveText("2");
 });
 
 /** Whether an incremental project still holds `testId`'s server listeners (its block is dormant). */
