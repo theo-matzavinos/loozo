@@ -1396,7 +1396,7 @@ test("TR6 one * press appends every enabled closed sibling branch in DOM order a
   await expectFocused(out(page, "s-d"));
 });
 
-test("TR20 a key whose earlier listener collapsed the focused item's ancestor acts from no hidden item: Right, * and typeahead change nothing, while the key stays handled", async ({
+test("TR20 a key that comes after a collapse hid the focused item but before it renders acts from no hidden item: Right, * and typeahead change nothing, while the key stays handled", async ({
   page,
 }, info) => {
   await fixture(page, "tree", info);
@@ -1420,6 +1420,7 @@ test("TR20 a key whose earlier listener collapsed the focused item's ancestor ac
   await flag(page, "collapseOnKey", true);
   await page.keyboard.press("z");
   await expectFocused(out(page, "projects"));
+  expect(await prevented(page)).toEqual([true]);
   await expect(out(page, "files-writes")).toHaveText("0");
 });
 

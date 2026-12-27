@@ -256,8 +256,6 @@ export class ToastRegionContext<T> {
 
     const focused = toast.element.contains(this.#document.activeElement);
 
-    // Written before the focus move, whose listeners may destroy or replace the region: nothing
-    // is written after it, and the exit renders only later.
     store.setStatus(id, "closing");
 
     if (focused) {
@@ -279,7 +277,6 @@ export class ToastRegionContext<T> {
     const toast = this.#toast(id);
     const focused = toast !== null && toast.element.contains(this.#document.activeElement);
 
-    // As in `close`: the write comes before the focus move.
     store.drop(id);
 
     if (focused) {
@@ -394,13 +391,14 @@ export class ToastRegionContext<T> {
       return;
     }
 
-    if (oldestWaiting(store) === null || this.#held()) {
+    let entry = oldestWaiting(store);
+
+    if (entry === null || this.#held()) {
       return;
     }
 
-    // Read and validated before any write, also when every waiting record has its own duration:
-    // a record's limit close moves focus, and its listeners may replace a later record with one
-    // that needs the region's duration. No configuration read after this point throws.
+    // Read and validated before any write, also when every waiting record has its own duration, so
+    // an invalid configuration changes nothing.
     const fallback = untracked(() => this.#options().duration());
 
     assertDuration(fallback, "A toast region's");
@@ -409,20 +407,7 @@ export class ToastRegionContext<T> {
 
     assertLimit(limit);
 
-    for (;;) {
-      // A previous record's limit close moves focus, whose listeners may destroy or replace the
-      // region, open a modal dialog, replace a waiting record, or close one and add its id again
-      // as the newest: each turn takes the oldest record waiting now, with its duration.
-      if (this.#destroyed) {
-        return;
-      }
-
-      const entry = oldestWaiting(store);
-
-      if (entry === null || this.#held()) {
-        return;
-      }
-
+    while (entry !== null) {
       const id = entry.record.id;
       const timer: Timer = { remaining: entry.duration ?? fallback, startedAt: 0, handle: null };
 
@@ -434,6 +419,7 @@ export class ToastRegionContext<T> {
       }
 
       this.#enforceLimit(store, limit);
+      entry = oldestWaiting(store);
     }
   }
 
@@ -460,31 +446,12 @@ export class ToastRegionContext<T> {
     return true;
   }
 
-  /**
-   * Closes the oldest open record while more than `limit` are open, counting again before each
-   * close: a close's focus move runs focus listeners, which may close or add records themselves.
-   */
+  /** Closes the oldest open records past `limit`. */
   #enforceLimit(store: ToastStore<T>, limit: number): void {
-    for (;;) {
-      if (this.#destroyed) {
-        return;
-      }
+    const open = store.entries().filter((entry) => entry.status === "shown");
 
-      const open = store.entries().filter((entry) => entry.status === "shown");
-
-      if (open.length <= limit) {
-        return;
-      }
-
-      const oldest = open[0]!;
-
-      this.close(oldest.record.id);
-
-      // No progress only while this very entry is still there: a listener's new record with its
-      // id, added after the close, is progress, and this pass's limit still applies to it.
-      if (store.find(oldest.record.id) === oldest) {
-        return;
-      }
+    for (const entry of open.slice(0, Math.max(0, open.length - limit))) {
+      this.close(entry.record.id);
     }
   }
 
@@ -506,8 +473,7 @@ export class ToastRegionContext<T> {
     if (!othersOpen && target !== null && target.isConnected) {
       target.focus();
 
-      // Its focus listeners may have destroyed the region.
-      if (this.#destroyed || this.#document.activeElement === target) {
+      if (this.#document.activeElement === target) {
         return;
       }
     }

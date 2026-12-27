@@ -38,7 +38,6 @@ export class ɵOrigamiToolbarControl {
   readonly #destroyRef = inject(DestroyRef);
   readonly #focus = inject(ɵOrigamiRovingFocusContext);
   readonly #content = inject(ToolbarControlContent, { optional: true, self: true });
-  #destroyed = false;
 
   readonly #disabled = computed(() => this.#button().disabled());
   readonly #focusable = computed(() => this.#button().focusableWhenDisabled());
@@ -55,9 +54,6 @@ export class ɵOrigamiToolbarControl {
   /** Resolves the nearest Toolbar synchronously; an orphan fails Angular DI clearly. */
   constructor() {
     inject(ToolbarContext);
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
   }
 
   /** @internal Registers this control for roving focus once Angular has set its inputs. */
@@ -85,13 +81,13 @@ export class ɵOrigamiToolbarControl {
 
   /**
    * @internal Not every engine focuses a clicked button, so a click focuses this control to make
-   * it the roving position, also while it is disabled but focusable. Listeners that ran before it,
-   * such as the composed Toggle's and its output listeners, may have removed or disabled it, so
-   * the guard reads live state. `ogToolbarMenuTrigger` composes the control first, so there it runs
+   * it the roving position, also while it is disabled but focusable. The composed Toggle's
+   * listener runs first and its write may have disabled this control, so the guard reads live
+   * state. `ogToolbarMenuTrigger` composes the control first, so there it runs
    * before the Menu Trigger's listeners.
    */
   protected clicked(): void {
-    if (this.#destroyed || (this.#disabled() && !this.#focusable())) {
+    if (this.#disabled() && !this.#focusable()) {
       return;
     }
 
