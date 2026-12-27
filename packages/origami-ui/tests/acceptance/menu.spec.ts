@@ -1370,6 +1370,15 @@ test("MN24: Space and a click toggle a checkbox item and select a radio item, le
   );
 
   // An action item beside them still closes on Space.
+  // A script's click toggles once and moves neither focus nor the menu.
+  await script(page, "view-due");
+  await frames(page);
+  await expectOpen(trigger, content);
+  await expect(item("comfortable")).toBeFocused();
+  await expectChecked(item("due"), true);
+  await expect(selected).toHaveText(/,due@view-comfortable@true$/);
+  await expect(changes).toHaveText(/,due@view-comfortable@true$/);
+
   await page.keyboard.press("End");
   await expect(item("reset")).toBeFocused();
   await page.keyboard.press(" ");
