@@ -523,7 +523,7 @@ try {
   assert.equal(returned, true);
   await page.waitForSelector("#todo-list li");
 
-  await within(5_000, () => requests.length - mark >= 3);
+  assert.notEqual(await within(5_000, () => requests.length - mark >= 3), -1);
   assert.deepEqual(rpcPaths(requests.slice(mark)).sort(), [
     "/_rpc/session/current",
     "/_rpc/todos/filter",
@@ -635,7 +635,10 @@ try {
 
   await page.evaluate(() => globalThis.__launchBeginCancellation());
 
-  await within(5_000, async () => (await stats()).httpQueries > beforeCancellation.httpQueries);
+  assert.notEqual(
+    await within(5_000, async () => (await stats()).httpQueries > beforeCancellation.httpQueries),
+    -1,
+  );
 
   const started = await stats();
 
@@ -644,9 +647,12 @@ try {
   await page.evaluate(() => globalThis.__launchAbort());
   assert.equal(await page.evaluate(() => globalThis.__launchCancelled), "AbortError");
 
-  await within(
-    5_000,
-    async () => (await stats()).finishedQueries > beforeCancellation.finishedQueries,
+  assert.notEqual(
+    await within(
+      5_000,
+      async () => (await stats()).finishedQueries > beforeCancellation.finishedQueries,
+    ),
+    -1,
   );
 
   const finished = await stats();
