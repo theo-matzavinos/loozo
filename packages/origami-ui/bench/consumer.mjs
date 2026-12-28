@@ -1,7 +1,7 @@
-// A scratch consumer for Origami's benches. Angular comes from this package's dependencies and
-// `@loozo/origami-ui` is the built dist/, linked as the router bench links its package. The build
-// bench's consumer is one browser application project, `bench`, that bootstraps a workload, with
-// one build configuration per workload.
+// The build bench's scratch consumer: one browser application project, `bench`, that bootstraps a
+// workload, with one build configuration per workload. Angular comes from this package's
+// dependencies and `@loozo/origami-ui` is the built dist/, linked as the router bench links its
+// package.
 import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

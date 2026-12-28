@@ -251,8 +251,8 @@ jobs:
           overwrite: true
 
   # The commit tier's product matrix. development-eager runs every case, so Playwright splits it by
-  # spec file; the other groups run only the hydration and error cases. A production group builds
-  # and P1-checks its own output, then serves exactly that build.
+  # spec file; the other groups run only the hydration, error and leak (J14) cases. A production
+  # group builds and P1-checks its own output, then serves exactly that build.
   origami-gate-shard:
     needs: affected
     if: ${{ !cancelled() && needs.affected.outputs.origami != 'false' }}

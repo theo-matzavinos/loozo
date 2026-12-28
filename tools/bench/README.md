@@ -83,7 +83,7 @@ await bench(
     conditions: { build: "…" }, // texts describing each phase's setup
     packages: [packageDirectory], // the measured packages; Angular resolves from the first
     prerequisites: async () => {}, // optional: fail before the output directory exists
-    setup: async ({ out, timeoutMs, deterministic }) => shared, // optional, once per run
+    setup: async ({ out, deterministic }) => shared, // optional, once per run
     measure: async (scenario, run) => {}, // once per scenario
   },
   argv,
@@ -92,7 +92,7 @@ await bench(
 
 - `options` adds the runner's own settings to `results.options`. It can't set `scenarios`, `samples` or `timeoutMs`, which the harness records from the flags; a runner that tries fails before anything runs.
 - `validate(key)` throws a usage message for a bad scenario key; it also checks the budgets file's scenario keys. `label(key)` names a scenario in the table and progress lines. `layout` is `"metric-rows"` (a metric per row, a scenario per column) or `"scenario-rows"` (the reverse).
-- `measure` gets `run = { directory, logs, samples, timeoutMs, deterministic, phase, record, result, results, shared }`. `directory` is `<out>/<scenario>`; `logs` is created in it.
+- `measure` gets `run = { directory, logs, samples, timeoutMs, deterministic, phase, record, result, shared }`. `directory` is `<out>/<scenario>`; `logs` is created in it.
 - `run.phase(name, body, { deterministic })` runs `body` and records the load before and after it. Under `--deterministic`, a phase without `deterministic: true` is skipped. `results.json` is saved after every phase, so a failed run keeps its evidence.
 - `run.record(key, values)` stores the raw samples and the key's statistic. It fails the phase on a key the registry doesn't define, on no samples, and on a sample that isn't a finite number.
 - `run.result` is the scenario's object in `results.json`; a runner adds its evidence fields there. It never writes `results.json` itself.

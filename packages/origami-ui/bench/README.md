@@ -1,6 +1,6 @@
-# Origami benches
+# Origami bench
 
-Origami's performance benches run on the shared harness: its flags, `results.json`, budgets and the `record`/`check` CLI are described in [`tools/bench/README.md`](../../../tools/bench/README.md). This file covers what Origami's benches measure.
+Origami's bench runs on the shared harness: its flags, `results.json`, budgets and the `record`/`check` CLI are described in [`tools/bench/README.md`](../../../tools/bench/README.md). This file covers what it measures.
 
 ## Build bench
 
