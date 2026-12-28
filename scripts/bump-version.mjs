@@ -7,12 +7,12 @@
 // release-notes.mjs decides which commits are this package's changes.
 // Launch also pins the router's current version as its exact peer dependency and in
 // its README install command. While Launch is 0.x, moving that pin across a router
-// minor or major needs a Launch minor. From Launch 1.0.0 on, moving it across a router
-// major needs a Launch major and across a router minor a Launch minor, and a
-// @tanstack/angular-query peer range that names a major its range at Launch's last
-// release didn't needs a Launch major; on the 1.x line, the release entering it included,
-// that range must be a || list of ^, ~ or exact versions. Origami also moves the version
-// fold's ng-add installs to the new release.
+// minor or major needs a Launch minor. From Launch 1.0.0 on, the pin is compared with the
+// one in Launch's last release: moving it across a router major needs a Launch major and
+// across a router minor a Launch minor. A @tanstack/angular-query peer range that names a
+// major the last release's range didn't needs a Launch major. From the release that enters
+// 1.0.0 on, that range must be a || list of ^, ~ or exact versions. Origami also moves the
+// version fold's ng-add installs to the new release.
 //
 // Run it from the repository root: its paths and release-notes.mjs's git commands
 // resolve against the working directory.

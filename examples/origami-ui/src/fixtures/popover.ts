@@ -5,7 +5,6 @@ import {
   DestroyRef,
   ElementRef,
   EnvironmentInjector,
-  ErrorHandler,
   Service,
   afterNextRender,
   inject,
@@ -35,25 +34,6 @@ import { PopoverHasPopup } from "./popover-has-popup.js";
 @Service({ autoProvided: false })
 export class BranchJournal {
   readonly writes = signal<readonly string[]>([]);
-}
-
-/** Reports through the application's ErrorHandler, after a callback armed for the next report. */
-@Service({ autoProvided: false })
-export class FixtureErrorHandler implements ErrorHandler {
-  readonly #application = inject(ErrorHandler, { skipSelf: true });
-  #nextReport: (() => void) | null = null;
-
-  onNextReport(callback: () => void): void {
-    this.#nextReport = callback;
-  }
-
-  handleError(error: unknown): void {
-    const callback = this.#nextReport;
-
-    this.#nextReport = null;
-    callback?.();
-    this.#application.handleError(error);
-  }
 }
 
 @Service({ autoProvided: false })
@@ -188,11 +168,7 @@ export class NativeContent implements OrigamiPopoverContentOptions {
     OrigamiPopoverAnchor,
     OrigamiPopoverContent,
   ],
-  providers: [
-    BranchJournal,
-    FixtureErrorHandler,
-    { provide: ErrorHandler, useExisting: FixtureErrorHandler },
-  ],
+  providers: [BranchJournal],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">Attach popover behavior</button>
     <output data-testid="fixture-attached">{{ attached() }}</output>
@@ -232,8 +208,6 @@ export class NativeContent implements OrigamiPopoverContentOptions {
         <button type="button" data-testid="native-trigger-focusable" (click)="triggerFocusable.set(!triggerFocusable())">Keep the disabled trigger focusable</button>
         <button type="button" data-testid="native-trigger-inert" (click)="triggerInert.set(!triggerInert())">Make trigger inert</button>
         <button type="button" data-testid="native-co-locate" (click)="coLocated.set(!coLocated())">Co-locate anchor and trigger</button>
-        <button type="button" data-testid="native-latch-configuration" (click)="latchPositionFailure(root.settings, 'configuration')">Open without ResizeObserver; a later WRITE changes the gap</button>
-        <button type="button" data-testid="native-latch-intent" (click)="latchPositionFailure(root.settings, 'intent')">Open without ResizeObserver; a later WRITE closes and reopens</button>
         <button type="button" data-testid="native-supersede-position" (click)="supersedePosition(root.settings)">Change the gap, then the separate anchor's writing mode in the same task</button>
         <label>Layout <select data-testid="native-layout" (change)="setLayout($event)">
           <option value="center">Centered</option><option value="bottom">Near bottom</option><option value="right">Near right</option>
@@ -564,7 +538,6 @@ export class PopoverFixture {
   readonly journal = inject(BranchJournal);
   readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #environment = inject(EnvironmentInjector);
-  readonly #errors = inject(FixtureErrorHandler);
   readonly #changeDetector = inject(ChangeDetectorRef);
   readonly attached = signal(false);
   readonly motion = signal("finite");
@@ -602,37 +575,6 @@ export class PopoverFixture {
     }
 
     target.set(event.target.value);
-  }
-
-  /**
-   * Requests open without ResizeObserver. A WRITE registered now runs after the owner's WRITE,
-   * which shows, and before its READ, which fails tracking acquisition with what that later WRITE
-   * changed: the gap, or open set false then true. The report restores the observer.
-   */
-  latchPositionFailure(settings: NativeSettings, change: "configuration" | "intent"): void {
-    const resizeObserver = window.ResizeObserver;
-
-    Reflect.deleteProperty(window, "ResizeObserver");
-    this.#errors.onNextReport(() => {
-      Reflect.set(window, "ResizeObserver", resizeObserver);
-      settings.record("report");
-    });
-    afterNextRender(
-      {
-        write: () => {
-          if (change === "configuration") {
-            settings.gap.set(12);
-          } else {
-            settings.open.set(false);
-            settings.open.set(true);
-          }
-
-          settings.record("consumer-write");
-        },
-      },
-      { injector: this.#environment },
-    );
-    settings.open.set(true);
   }
 
   /**
