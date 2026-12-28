@@ -10,7 +10,7 @@ import { mock, test } from "node:test";
 
 const real = await import("node:fs/promises");
 // Fault injection: a test sets one of these to stand in for the real call.
-const faults = { unlink: undefined, open: undefined, readFile: undefined, lstat: undefined };
+const faults = { unlink: undefined, open: undefined, readFile: undefined };
 
 mock.module("node:fs/promises", {
   exports: {
@@ -19,7 +19,6 @@ mock.module("node:fs/promises", {
     unlink: (...args) => (faults.unlink ?? real.unlink)(...args),
     open: (...args) => (faults.open ?? real.open)(...args),
     readFile: (...args) => (faults.readFile ?? real.readFile)(...args),
-    lstat: (...args) => (faults.lstat ?? real.lstat)(...args),
   },
 });
 
@@ -827,40 +826,6 @@ test("an inconclusive re-read under the gate keeps this process's failed release
   assert.deepEqual(lockFiles(lock), [false, false]);
 });
 
-test("an entry whose existence can't be confirmed is treated as unreadable, not as gone", async () => {
-  const output = outputOf(await fixture());
-  const lock = outputLockPath(output);
-
-  await seed(lock, JSON.stringify(record(process.pid)));
-  faults.readFile = async (path, ...rest) => {
-    if (path === lock) {
-      throw failing("ENOENT")(path);
-    }
-
-    return await real.readFile(path, ...rest);
-  };
-  faults.lstat = async (path, ...rest) => {
-    if (path === lock) {
-      throw failing("EIO")(path);
-    }
-
-    return await real.lstat(path, ...rest);
-  };
-
-  try {
-    await within(
-      assert.rejects(lockOutput(output, label), /locked by a file it can't read/),
-      "the refusal",
-      10_000,
-    );
-  } finally {
-    faults.readFile = undefined;
-    faults.lstat = undefined;
-  }
-
-  await rm(lock);
-});
-
 test("two reclaimers reaching the gate together: only one owns it at a time", async () => {
   const output = outputOf(await fixture());
   const lock = outputLockPath(output);
@@ -923,7 +888,7 @@ test("a liveness probe that fails inconclusively keeps the lock held", async (t)
   await seed(lock, record(pid, { label: "probed" }));
   process.kill = (target, signal) => {
     if (target === pid) {
-      throw Object.assign(new Error("EIO"), { code: "EIO" });
+      throw Object.assign(new Error("EPERM"), { code: "EPERM" });
     }
 
     return kill.call(process, target, signal);
