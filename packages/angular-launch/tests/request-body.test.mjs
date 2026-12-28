@@ -46,12 +46,27 @@ function twoChunks() {
   });
 }
 
-// Every callback pushes its name and arguments.
+// Every callback pushes what it finds when it runs: a request can change after it.
 function observedApplication() {
   const log = [];
 
   function record(name, args) {
-    log.push({ name, args });
+    let cloneError;
+
+    try {
+      args.request.clone();
+    } catch (error) {
+      cloneError = error.constructor.name;
+    }
+
+    log.push({
+      name,
+      request: args.request,
+      bodyUsed: args.request.bodyUsed,
+      cloneError,
+      hasInput: Object.hasOwn(args, "input"),
+      input: args.input,
+    });
   }
 
   const app = bind("request-body", {
@@ -101,11 +116,10 @@ test("over HTTP, every callback gets one request with its body read, and only pr
 
   const rows = [];
 
-  for (const { name, args } of log) {
-    assert.equal(args.request, log[0].args.request, name);
-    assert.equal(args.request.bodyUsed, true, name);
-    assert.throws(() => args.request.clone(), TypeError, name);
-    rows.push([name, Object.hasOwn(args, "input"), args.input]);
+  for (const { name, request, bodyUsed, cloneError, hasInput, input } of log) {
+    assert.equal(request, log[0].request, name);
+    assert.deepEqual({ bodyUsed, cloneError }, { bodyUsed: true, cloneError: "TypeError" }, name);
+    rows.push([name, hasInput, input]);
   }
 
   assert.deepEqual(rows, [
