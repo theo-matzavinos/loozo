@@ -8,6 +8,8 @@ import type { AbstractType, Provider, Type } from "@angular/core";
 export abstract class ɵReplaceableOptions {
   /**
    * Replaces these Options with another class on the same element, usually your own directive.
+   * Call it on the Options class itself, not on a subclass or detached from the class: the class it
+   * is called on is the one it replaces.
    * @param type - Returns that class, which must implement these Options; it may be declared later.
    * @returns The provider for that element.
    */
