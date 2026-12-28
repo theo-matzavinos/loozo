@@ -1,13 +1,5 @@
-import type { TemplateRef, WritableSignal } from "@angular/core";
-import {
-  Component,
-  Directive,
-  Service,
-  ViewContainerRef,
-  inject,
-  signal,
-  viewChild,
-} from "@angular/core";
+import type { WritableSignal } from "@angular/core";
+import { Component, Directive, Service, inject, signal } from "@angular/core";
 import {
   OrigamiTooltip,
   OrigamiTooltipContent,
@@ -997,52 +989,6 @@ export class FactoryPlacement {}
       <output data-testid="group-c-intent">{{ groupCOpen() }}</output>
       <output data-testid="group-journal">{{ text(groupJournal) }}</output>
     </section>
-
-    <section data-tooltip-case="group-teardown" class="stage">
-      <h2>N13 delay group: destroying an application-reopened Tooltip</h2>
-      <!-- First, so destroying S never moves Z. -->
-      <span ogTooltip [openDelay]="200" (openChange)="record(teardownJournal, 'z:' + $event)">
-        <button
-          type="button"
-          ogTooltipTrigger
-          class="trigger"
-          data-testid="teardown-z-trigger"
-          (pointerenter)="record(teardownJournal, 'z:enter')"
-        >
-          Z
-        </button>
-        <span ogTooltipContent class="tooltip" data-testid="teardown-z-content"
-          >Teardown hint Z</span
-        >
-      </span>
-      <ng-template #teardownSSlot />
-      <ng-template #teardownS>
-        <span
-          ogTooltip
-          #teardownSRoot="ogTooltip"
-          [openDelay]="0"
-          (openChange)="record(teardownJournal, 's:' + $event)"
-        >
-          <button type="button" ogTooltipTrigger class="trigger" data-testid="teardown-s-trigger">
-            S
-          </button>
-          <span ogTooltipContent class="tooltip" data-testid="teardown-s-content"
-            >Teardown hint S</span
-          >
-        </span>
-        <button type="button" data-testid="teardown-s-redecide" (click)="redecide(teardownSRoot)">
-          Close and reopen S in one task
-        </button>
-      </ng-template>
-      <button type="button" data-testid="teardown-s-mount" (click)="mountTeardownS()">
-        Mount S
-      </button>
-      <button type="button" data-testid="teardown-s-unmount" (click)="unmountTeardownS()">
-        Destroy S
-      </button>
-      <!-- After the Triggers, so its growth never moves them under the pointer. -->
-      <output data-testid="teardown-journal">{{ text(teardownJournal) }}</output>
-    </section>
   `,
   styles: `
     :host {
@@ -1207,10 +1153,6 @@ export class TooltipFixture {
   readonly groupCOpen = signal(false);
   readonly groupJournal = signal<readonly JournalEntry[]>([]);
 
-  readonly teardownSSlot = viewChild.required("teardownSSlot", { read: ViewContainerRef });
-  readonly teardownS = viewChild.required<TemplateRef<unknown>>("teardownS");
-  readonly teardownJournal = signal<readonly JournalEntry[]>([]);
-
   /**
    * Each hover entry and open change with its dispatching event, timed by that event, or by now for
    * a timer: a listener running after the Trigger's would otherwise shorten the measured delay.
@@ -1227,15 +1169,6 @@ export class TooltipFixture {
 
   text(journal: WritableSignal<readonly JournalEntry[]>): string {
     return JSON.stringify(journal());
-  }
-
-  mountTeardownS(): void {
-    this.teardownSSlot().clear();
-    this.teardownSSlot().createEmbeddedView(this.teardownS());
-  }
-
-  unmountTeardownS(): void {
-    this.teardownSSlot().clear();
   }
 
   /** An application decision that replaces the effective intent before any close is observed. */

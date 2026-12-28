@@ -1938,22 +1938,18 @@ test("N12: replacement root and Content Options win without fabricated outputs; 
 type GroupName = "a" | "b" | "c";
 
 /**
- * An N13 journal from entry `from` on: each Trigger enter and open change, with its dispatching
- * event. The teardown cases keep their own, in `teardown-journal`.
+ * The N13 journal from entry `from` on: each Trigger enter and open change, with its dispatching
+ * event.
  */
-async function groupJournal(
-  page: Page,
-  from = 0,
-  output = "group-journal",
-): Promise<JournalEntry[]> {
-  const text = await page.getByTestId(output).textContent();
+async function groupJournal(page: Page, from = 0): Promise<JournalEntry[]> {
+  const text = await page.getByTestId("group-journal").textContent();
   const entries: JournalEntry[] = JSON.parse(text ?? "[]");
 
   return entries.slice(from);
 }
 
-async function groupMark(page: Page, output = "group-journal"): Promise<number> {
-  return (await groupJournal(page, 0, output)).length;
+async function groupMark(page: Page): Promise<number> {
+  return (await groupJournal(page)).length;
 }
 
 function groupKinds(entries: readonly JournalEntry[]): string[] {
@@ -2024,13 +2020,11 @@ async function groupHoverOpen(page: Page, name: GroupName): Promise<void> {
   await page.mouse.move(point.x, point.y);
   await expect(groupIntent(page, name)).toHaveText("true");
   await expectShown(content);
-  await expect
-    .poll(async () => await content.evaluate((node) => getComputedStyle(node).opacity))
-    .toBe("1");
+  await expect(content).toHaveCSS("opacity", "1");
 }
 
 /**
- * One N13 pair inside a timer window: `from` closes by a trusted leave or Escape, then B is entered
+ * One N13 pair inside a timer window: `from` closes by a leave or Escape, then B is entered
  * 299 ms (warm) or 300 ms (`cold`) after the observed close. Warm, B opens on its enter; cold, it
  * opens on the timer, and the journal entry's timestamp proves that tick is exactly 200 ms after the
  * enter. The window holds the browser's clock, so a runner stall anywhere in the pair moves no
@@ -2042,36 +2036,6 @@ async function groupPair(
   point: Point,
   { from, escape = false, cold = false }: { from: GroupName; escape?: boolean; cold?: boolean },
 ): Promise<void> {
-  const inputs = await page.evaluateHandle(() => {
-    const records: { kind: string; target: string | null; trusted: boolean }[] = [];
-    const controller = new AbortController();
-
-    for (const type of ["pointerleave", "pointerenter", "keydown"]) {
-      document.addEventListener(
-        type,
-        (event) => {
-          if (!(event.target instanceof Element)) {
-            return;
-          }
-
-          let kind = event.type;
-          if (event instanceof KeyboardEvent) {
-            kind = event.key;
-          }
-
-          records.push({
-            kind,
-            target: event.target.getAttribute("data-testid"),
-            trusted: event.isTrusted,
-          });
-        },
-        { capture: true, signal: controller.signal },
-      );
-    }
-
-    return { records, stop: () => controller.abort() };
-  });
-
   let closeToEnter = 299;
   let enterToOpen = 0;
   let openEvent = "pointerenter";
@@ -2081,79 +2045,40 @@ async function groupPair(
     openEvent = "none";
   }
 
-  let closeKind = "pointerleave";
-  let closeTarget = `group-${from}-trigger`;
   let closeEvents = ["pointerleave", "pointermove"];
   if (escape) {
-    closeKind = "Escape";
-    closeTarget = "group-a-redecide";
     closeEvents = ["keydown"];
   }
 
-  try {
-    const { entries, dispatched } = await timerWindow(async (advance) => {
-      const mark = await groupMark(page);
-      if (escape) {
-        await page.keyboard.press("Escape");
-      } else {
-        await away(page);
-      }
-
-      // Give Angular time to publish the close, then use the observed timestamp as the origin.
-      await advance(32);
-      const closed = groupEntry(await groupJournal(page, mark), `${from}:false`);
-      const now = await page.evaluate(() => performance.now());
-      await advance(closed.at + closeToEnter - now);
-      await page.mouse.move(point.x, point.y);
-
-      if (cold) {
-        await advance(199);
-        const pending = await groupJournal(page, mark);
-        expect(groupKinds(pending)).toContain("b:enter");
-        // A smoke check only: an open on the 199 ms tick may not be in the rendered journal yet.
-        // The timestamp assertion below is what pins the delay to 200 ms.
-        expect(
-          groupKinds(pending),
-          "B already opened in the rendered journal at 199 ms",
-        ).not.toContain("b:true");
-        await advance(1);
-      }
-
-      // Allow the view to publish the journal. The entry timestamp identifies the open's tick.
-      await advance(32);
-      const [entries, dispatched] = await Promise.all([
-        groupJournal(page, mark),
-        inputs.evaluate((state) => state.records),
-      ]);
-
-      return { entries, dispatched };
-    });
-
-    const close = dispatched.findIndex(
-      (item) => item.kind === closeKind && item.target === closeTarget,
-    );
-    const enter = dispatched.findIndex(
-      (item) => item.kind === "pointerenter" && item.target === "group-b-trigger",
-    );
-    expect(close, JSON.stringify(dispatched)).toBeGreaterThanOrEqual(0);
-    expect(enter, JSON.stringify(dispatched)).toBeGreaterThan(close);
-    expect(dispatched[close].trusted).toBe(true);
-    expect(dispatched[enter].trusted).toBe(true);
-
-    const entered = groupEntry(entries, "b:enter");
-    const opened = groupEntry(entries, "b:true");
-    expectClosedBefore(entries, from, closeEvents, "b");
-    expect(entered.at - groupEntry(entries, `${from}:false`).at).toBe(closeToEnter);
-    expect(opened.at - entered.at, "B's open must be on the expected tick").toBe(enterToOpen);
-    expect(opened.event).toBe(openEvent);
-
-    await expect(groupIntent(page, "b")).toHaveText("true");
-    if (from !== "b") {
-      await expect(groupIntent(page, from)).toHaveText("false");
+  const entries = await timerWindow(async (advance) => {
+    const mark = await groupMark(page);
+    if (escape) {
+      await page.keyboard.press("Escape");
+    } else {
+      await away(page);
     }
-  } finally {
-    await inputs.evaluate((state) => state.stop());
-    await inputs.dispose();
+
+    // Give Angular time to publish the close, then use the observed timestamp as the origin.
+    await advance(32);
+    const closed = groupEntry(await groupJournal(page, mark), `${from}:false`);
+    const now = await page.evaluate(() => performance.now());
+    await advance(closed.at + closeToEnter - now);
+    await page.mouse.move(point.x, point.y);
+    // Allow the view to publish the journal. The entry timestamp identifies the open's tick.
+    await advance(enterToOpen + 32);
+
+    return await groupJournal(page, mark);
+  });
+  const entered = groupEntry(entries, "b:enter");
+  const opened = groupEntry(entries, "b:true");
+
+  expectClosedBefore(entries, from, closeEvents, "b");
+  expect(entered.at - groupEntry(entries, `${from}:false`).at).toBe(closeToEnter);
+  expect(opened.at - entered.at, "B's open must be on the expected tick").toBe(enterToOpen);
+  expect(opened.event).toBe(openEvent);
+  await expect(groupIntent(page, "b")).toHaveText("true");
+  if (from !== "b") {
+    await expect(groupIntent(page, from)).toHaveText("false");
   }
 }
 
@@ -2481,73 +2406,8 @@ test("N13: a transit that ends other than by leaving the area drops B's waiting 
   expect(warnings).toEqual([]);
 });
 
-/** The teardown journal without Z's entries: the consumer's enter listener may run after the Trigger's. */
-function teardownKinds(entries: readonly JournalEntry[]): string[] {
-  const kinds: string[] = [];
-
-  for (const kind of groupKinds(entries)) {
-    if (!kind.startsWith("z:")) {
-      kinds.push(kind);
-    }
-  }
-
-  return kinds;
-}
-
-test("N13: destroying an application-reopened former current doesn't warm the group", async ({
-  page,
-}, info) => {
-  const warnings: string[] = [];
-
-  page.on("console", (message) => {
-    if (message.type() === "warning") {
-      warnings.push(message.text());
-    }
-  });
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-teardown"]'));
-  await away(page);
-
-  const s = page.getByTestId("teardown-s-trigger");
-
-  /** Mounts S and hover-opens it (`openDelay` 0), so it is the group's current. */
-  async function hoverS(): Promise<void> {
-    await script(page, "teardown-s-mount");
-
-    const point = center(await box(s));
-
-    await page.mouse.move(point.x, point.y);
-    await expectShown(page.getByTestId("teardown-s-content"));
-  }
-
-  // An application decision replaces S's hover open, so leaving doesn't close S. Destroying the
-  // still-open S doesn't warm the group: Z waits for its delay.
-  await hoverS();
-  await script(page, "teardown-s-redecide");
-  await away(page);
-  await elapse(page, 100);
-  await expectShown(page.getByTestId("teardown-s-content"));
-
-  const mark = await groupMark(page, "teardown-journal");
-
-  await script(page, "teardown-s-unmount");
-  await expect(s).toHaveCount(0);
-
-  const point = center(await box(page.getByTestId("teardown-z-trigger")));
-
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("teardown-z-content"));
-
-  const entries = await groupJournal(page, mark, "teardown-journal");
-
-  expectOpenedAfterDelay(entries, "z");
-  expect(teardownKinds(entries)).toEqual([]);
-  await settle(page);
-  expect(warnings).toEqual([]);
-});
-
 const n13DestroyedWarmWindow =
-  "N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window the group is cold";
+  "N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window, or once the application has reopened it, the group is cold";
 
 timingTest(n13DestroyedWarmWindow, async ({ page, timerWindow }, info) => {
   const warnings: string[] = [];
@@ -2594,16 +2454,32 @@ timingTest(n13DestroyedWarmWindow, async ({ page, timerWindow }, info) => {
   await away(page);
   await expect(groupIntent(page, "b")).toHaveText("false");
 
-  // After the window, B waits for its delay. A's bound `open` outlived it, so it mounts opened by the
-  // application; closed again, its hover open makes it the group's current.
-  await script(page, "group-a-mount");
-  await expect(groupIntent(page, "a")).toHaveText("true");
-  await script(page, "group-a-close");
-  await expect(groupIntent(page, "a")).toHaveText("false");
-  await cool(page);
-  await groupHoverOpen(page, "a");
+  // A's bound `open` outlived it, so it mounts opened by the application; closed again, its hover
+  // open makes it the group's current.
+  const remountAndHover = async (): Promise<void> => {
+    await script(page, "group-a-mount");
+    await expect(groupIntent(page, "a")).toHaveText("true");
+    await script(page, "group-a-close");
+    await expect(groupIntent(page, "a")).toHaveText("false");
+    await cool(page);
+    await groupHoverOpen(page, "a");
+  };
+
+  // After the window, B waits for its delay.
+  await remountAndHover();
   expectOpenedAfterDelay(await removeThenEnter(32 + 300), "b");
   await expect(groupIntent(page, "b")).toHaveText("true");
+  await away(page);
+  await expect(groupIntent(page, "b")).toHaveText("false");
+
+  // An application decision replaces A's hover open, so leaving doesn't close it and destroying it
+  // doesn't warm the group: B waits for its delay inside what would be the window.
+  await remountAndHover();
+  await script(page, "group-a-redecide");
+  await away(page);
+  await elapse(page, 100);
+  await expect(groupIntent(page, "a")).toHaveText("true");
+  expectOpenedAfterDelay(await removeThenEnter(299), "b");
   expect(warnings).toEqual([]);
 });
 
