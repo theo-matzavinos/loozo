@@ -67,6 +67,7 @@ import { ColorFieldSplitPart } from "./color-field-split-part.js";
       [(value)]="swatchValue"
       aria-label="Split presets"
       data-testid="split-swatches"
+      (valueChange)="swatchChanges.set([...swatchChanges(), describe($event)])"
       (valueCommit)="swatchCommits.set([...swatchCommits(), describe($event)])"
     >
       @defer (on immediate; hydrate when hydrateItems()) {
@@ -88,6 +89,7 @@ import { ColorFieldSplitPart } from "./color-field-split-part.js";
       ></button>
     </div>
     <output data-testid="split-swatches-value">{{ describe(swatchValue()) }}</output>
+    <output data-testid="split-swatches-changes">{{ swatchChanges().join(" ") }}</output>
     <output data-testid="split-swatches-commits">{{ swatchCommits().join(" ") }}</output>
   `,
 })
@@ -100,6 +102,7 @@ export class ColorFieldSplitFixture {
   readonly value = signal<OrigamiColor | null>(OrigamiColor.hsb(210, 70, 40));
   readonly commits = signal<readonly string[]>([]);
   readonly swatchValue = signal<OrigamiColor | null>(OrigamiColor.hsb(0, 100, 100));
+  readonly swatchChanges = signal<readonly string[]>([]);
   readonly swatchCommits = signal<readonly string[]>([]);
   /** Hydrates Pure red's block under incremental hydration. */
   readonly hydrateItems = signal(false);
