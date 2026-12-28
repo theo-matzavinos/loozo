@@ -83,18 +83,9 @@ export function failureFrame(reply: Reply): string {
  * The `text/event-stream` body of a started stream.
  *
  * @remarks
- * Internal. Sends one `value` event per yielded value, then, once the whole call settled
- * (`outcome`, middleware included), one `end` event or one `error` event whose data is
- * the reply's frame with its status: `{ status, error }`, `{ status, redirect }` or
- * `{ status, notFound }`. A comment goes out every {@link keepAliveMs}, unless the reader is
- * behind: one still waiting in the body's queue is enough to keep the connection open.
- *
- * Pull-based, so a slow reader pauses the handler. A yielded value that isn't strict JSON
- * fails the call. The stream stops when `signal` aborts, which it does when the host
- * cancels the body or aborts the request: the body errors, the handler's pending step is
- * awaited and the iterator asked to return, which runs a generator's `finally` blocks once
- * it next yields. The handler's part of the call then ends, with the failure if that step
- * threw, so middleware that wraps the stream never cleans up under a running handler.
+ * Internal. SPEC.md "Streams" has the events. Pull-based, so a slow reader pauses the handler.
+ * When `signal` aborts, the body errors and the handler is stopped as {@link settleStopped}
+ * describes, so middleware that wraps the stream never cleans up under a running handler.
  *
  * @param start - The started stream.
  * @param outcome - The whole call's reply, from `runProcedure`.

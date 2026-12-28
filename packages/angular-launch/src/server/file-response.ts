@@ -16,9 +16,6 @@ const fileVary = "Cookie, Sec-Fetch-Site, Sec-Fetch-Dest";
  * type a browser's MIME extraction would pick) all become `application/octet-stream`. A valid
  * type loses trailing whitespace, as `Headers` normalizes a value, so `image/png; ` is served,
  * and seen by `/testing`, as `image/png;`.
- *
- * @param blob - The handler's result.
- * @returns The served media type.
  */
 export function fileContentType(blob: Blob): string {
   const type = blob.type;
@@ -54,8 +51,6 @@ export interface FileRepresentation {
  * Reads `blob`'s type and name once and builds what its file response sends, for the HTTP
  * response and `/testing` alike.
  *
- * @param blob - The handler's result.
- * @returns The served type, name and disposition.
  * @throws What `blob`'s getters throw, and `URIError` for a name that isn't a well-formed
  * string, such as one a subclass's getter returns with an unpaired surrogate.
  */
@@ -90,9 +85,7 @@ export function fileRepresentation(blob: Blob): FileRepresentation {
  * the call's selectors, if any, then `Cookie, Sec-Fetch-Site, Sec-Fetch-Dest`. The rest follows
  * {@link httpResponseHeaders}.
  *
- * @param blob - The handler's result.
  * @param effects - The call's cookies and headers, already committed.
- * @returns The response.
  * @throws As {@link fileRepresentation}.
  */
 export function fileResponse(blob: Blob, effects: ResponseEffects): Response {

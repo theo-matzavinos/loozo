@@ -39,41 +39,17 @@ const renderFaults = new InjectionToken<{ fault?: Error }>("Launch render faults
  * `provideLaunchServer` in `ssr.generated.ts`; add that to your server application config,
  * after `provideHttpClient()`, instead of calling this.
  *
- * It replaces Angular's `HttpBackend` on the server. Calls from generated clients, and
- * any other request to `/_rpc/` on the page's origin, are intercepted and run in-process
- * in `"rendering"` mode, so mutations and streams are refused with `FORBIDDEN`. All other
- * requests, including ones to `/_rpc/` on another origin that don't come from a generated
- * client, go to Angular's `FetchBackend`.
+ * It replaces Angular's `HttpBackend` on the server. It runs calls from generated clients, and
+ * any other request to `/_rpc/` on the page's origin, without HTTP; mutations and streams are
+ * refused with `FORBIDDEN`. Everything else goes to Angular's `FetchBackend`. SPEC.md describes
+ * the scope a call runs in, cookies and prerender faults under "SSR, hydration and
+ * prerendering" and "Response control".
  *
- * For intercepted calls during server rendering, Angular's `REQUEST_CONTEXT` must be the
- * {@link RequestScope} created for Angular's `REQUEST`, or the calls fail with `INTERNAL`.
- * They run in the copy of the package that created the scope, with the application binding
- * it was created for, usually the server entry's: Angular bundles the server entry apart
- * from the server application, and running there gives a page the same stages, handlers
- * and module state as the server's RPCs.
  * A generated-client call outside `/_rpc/` on the page's origin fails with
  * `INVALID_INPUT` with no issues, as does any intercepted call with a query string,
  * fragment, URL credentials, a method other than `POST`, a non-JSON content type, its own
  * `Authorization`, `Proxy-Authorization` or `Cookie` header, or its own credentials
- * setting. A `FormData` body without an explicit `Content-Type`, as a generated mutation
- * with files sends, is decoded as the multipart form `handleRequest` reads (and is
- * `INVALID_INPUT` when it isn't one), so that mutation is refused with `FORBIDDEN` like any
- * other; with an explicit `Content-Type`, the JSON rule applies.
- *
- * Cookies an intercepted call sets are appended to `RESPONSE_INIT`'s headers when the
- * call settles, whatever its outcome, so they reach the page response; its other headers
- * are dropped. Angular copies those headers into the page response once the app is first
- * stable, so cookies from a call that settles later, such as one awaited in a
- * `BEFORE_APP_SERIALIZED` hook, are lost. Without `RESPONSE_INIT`, a call that set cookies
- * fails with `INTERNAL`.
- *
- * Without `REQUEST`, as when Angular prerenders a page, the first intercepted call creates
- * the render's request scope from a cookie-less `GET` of the page's URL, and every call in
- * the render shares it and runs in this copy, with `application`. Its signal aborts when
- * the application is destroyed. A call that doesn't answer 200, or sets a cookie, records a
- * fault for {@link finishLaunchRendering}, as does a context stage that throws, named by
- * its route.
- * Only faults recorded before the app is first stable fail the build.
+ * setting. A `FormData` body without a `Content-Type` is read as a mutation's files.
  *
  * @param application - The application binding: a live scope must belong to it, and
  * prerendering runs its calls with it.

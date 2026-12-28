@@ -12,7 +12,6 @@ import type { HandleOptions } from "./dispatch.js";
  *
  * @param outcome - The call's reply, from `runProcedure`, which never rejects.
  * @param continuations - The call's continuations, which `runProcedure` keeps adding to.
- * @returns The settlement.
  */
 export async function callSettlement(
   outcome: Promise<unknown>,
@@ -31,7 +30,6 @@ export async function callSettlement(
  * @remarks
  * Internal. A `waitUntil` that throws is logged, and the call goes on unheld.
  *
- * @param waitUntil - The host's `waitUntil`, from {@link HandleOptions}.
  * @param settled - The call's settlement, from {@link callSettlement}.
  */
 export function holdCall(waitUntil: HandleOptions["waitUntil"], settled: Promise<void>): void {
