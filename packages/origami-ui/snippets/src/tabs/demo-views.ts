@@ -21,7 +21,7 @@ import {
       <div ogTabsPanel value="source">
         <pre>save(files);</pre>
       </div>
-      <div ogTabsPanel value="playground">
+      <div ogTabsPanel value="playground" tabindex="-1">
         <!-- Render the heavy view only while its tab is selected. -->
         @if (tabs.state.value() === "playground") {
           <textarea aria-label="Playground source">save(files);</textarea>
