@@ -1,6 +1,6 @@
 import { test, expect } from "./contract-test.js";
 import type { Page, TestInfo } from "playwright/test";
-import { attachFile, bootstrapHeld } from "./observation.js";
+import { bootstrapHeld } from "./observation.js";
 
 // Section 22's Swipe handle, cases SW: `dialog-swipe`, `dialog-swipe-reentry` (SW19) and
 // `dialog-swipe-split` (SW13). Mouse drags run in every engine; trusted touch and pen run in
@@ -336,10 +336,6 @@ async function measured(page: Page): Promise<Probe> {
   });
 }
 
-async function save(info: TestInfo, name: string, row: object): Promise<void> {
-  await attachFile(info, name, JSON.stringify(row, null, 2), "application/json");
-}
-
 /** Closed by the swipe: requested closed, natively closed, focus on its Trigger, vars cleared. */
 async function expectClosed(page: Page, sheet: Sheet): Promise<void> {
   await expect(requested(page, sheet)).toHaveText("false");
@@ -401,7 +397,7 @@ async function touchDrag(
 for (const sheet of ["side", "bottom"] as const) {
   test(`SW1: the ${sheet} sheet follows a drag on its Swipe handle within 1 px, marked data-swiping only while dragging`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.goto("/dialog-swipe");
     await open(page, sheet);
     await expect(content(page, sheet)).not.toHaveAttribute("data-swiping");
@@ -414,8 +410,6 @@ for (const sheet of ["side", "bottom"] as const) {
       await moveTo(page, shift(start, sheet, offset));
       moved.push(await read(page, sheet));
     }
-
-    await save(info, "sw1", { moved });
 
     for (const [index, sample] of moved.entries()) {
       expect(Math.abs(sample.offset - offsets[index]!)).toBeLessThanOrEqual(1);
@@ -502,7 +496,6 @@ for (const sheet of ["side", "bottom"] as const) {
     const unsafe = leaving.filter(
       (frame) => !frame.modal || !frame.open || !frame.blocked || !frame.focusInside,
     );
-    await save(info, "sw2", { dragged, exitStart, leaving: leaving.length, unsafe, release });
 
     expect(dragged.offset).toBe(last);
     expect(probe.closes).toBe(1);
@@ -542,7 +535,6 @@ test("SW3: a short slow release springs back, stays modal, never leaves and clea
   const after = probe.frames.filter((frame) => frame.at >= release.at);
   const between = after.find((frame) => frame.offset > 0 && frame.offset < before.offset);
 
-  await save(info, "sw3", { before, between });
   expect(before.offset).toBe(80);
 
   if (!isReduced(info)) {
@@ -553,11 +545,10 @@ test("SW3: a short slow release springs back, stays modal, never leaves and clea
 });
 
 /**
- * The stroke the handle measured, from the recorded trusted events: the last primary press, its
- * pointer's moves and the matching up; `late` holds any pressed move of it after that up.
+ * The last primary press, its pointer's up and the moves between, in delivery order: a stamped
+ * `timeStamp` (Chromium's CDP stroke) can't hide a move delivered after the up. `late` holds any
+ * pressed move of it after that up.
  */
-/** The last primary press, its pointer's up and the moves between, in delivery order: a stamped
- * `timeStamp` (Chromium's CDP stroke) can't hide a move delivered after the up. */
 function stroke(input: Input[]) {
   const downAt = input.reduce(
     (last, event, index) => (event.type === "pointerdown" && event.buttons & 1 ? index : last),
@@ -577,7 +568,7 @@ function stroke(input: Input[]) {
 
 /** The strict rule: the samples within 100 ms before the up, toward the edge; fewer than two measure 0. */
 function releaseVelocity(input: Input[]): number {
-  const { down, up, samples } = stroke(input);
+  const { up, samples } = stroke(input);
   const window = samples.filter((event) => event.at >= up.at - 100);
   const first = window[0]!;
   const elapsed = up.at - first.at;
@@ -586,13 +577,51 @@ function releaseVelocity(input: Input[]): number {
     return 0;
   }
 
-  return (up.axis - down.axis - (first.axis - down.axis)) / elapsed;
+  return (up.axis - first.axis) / elapsed;
+}
+
+/**
+ * Strokes the side sheet's handle with events that state their own times, through Chromium's CDP
+ * input: it aligns moves to frames, so a loaded runner would stretch a real-time stroke, but it
+ * carries `timestamp` into `timeStamp`. Each step is an offset and its milliseconds after the
+ * press; the first presses and the last releases.
+ */
+async function stampedStroke(
+  page: Page,
+  steps: readonly (readonly [offset: number, ms: number])[],
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const start = await origin(page, "side");
+  const at = Date.now() / 1000;
+
+  for (const [index, [offset, ms]] of steps.entries()) {
+    let type: "mousePressed" | "mouseMoved" | "mouseReleased" = "mouseMoved";
+    let buttons = 1;
+
+    if (index === 0) {
+      type = "mousePressed";
+    } else if (index === steps.length - 1) {
+      type = "mouseReleased";
+      buttons = 0;
+    }
+
+    await cdp.send("Input.dispatchMouseEvent", {
+      type,
+      ...shift(start, "side", offset),
+      button: "left",
+      buttons,
+      clickCount: 1,
+      timestamp: at + ms / 1000,
+    });
+  }
+
+  await cdp.detach();
 }
 
 test("SW4: the same 110 px stroke released at once dismisses as a flick", async ({
   page,
   browserName,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
 
@@ -600,39 +629,16 @@ test("SW4: the same 110 px stroke released at once dismisses as a flick", async 
   // back, and another is driven.
   const attempts: { velocity: number; distance: number; late: number }[] = [];
 
-  // Chromium aligns moves to frames, so a loaded runner spreads them past the 100 ms window; its
-  // CDP input carries the given `timestamp` into `timeStamp`, so the stroke there states its own
-  // 10 ms steps. The others keep the order of a pipelined stroke.
-  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
-
   for (let attempt = 0; attempt < 4; attempt += 1) {
     await arm(page, "side");
 
-    if (cdp) {
-      const start = await origin(page, "side");
-      const at = Date.now() / 1000;
-      const send = (
-        type: "mousePressed" | "mouseMoved" | "mouseReleased",
-        offset: number,
-        step: number,
-      ) => {
-        const point = shift(start, "side", offset);
-
-        return cdp.send("Input.dispatchMouseEvent", {
-          type,
-          x: point.x,
-          y: point.y,
-          button: "left",
-          buttons: type === "mouseReleased" ? 0 : 1,
-          clickCount: 1,
-          timestamp: at + step * 0.01,
-        });
-      };
-
-      await send("mousePressed", 0, 0);
-      await send("mouseMoved", 55, 1);
-      await send("mouseMoved", 110, 2);
-      await send("mouseReleased", 110, 3);
+    if (browserName === "chromium") {
+      await stampedStroke(page, [
+        [0, 0],
+        [55, 10],
+        [110, 20],
+        [110, 30],
+      ]);
     } else {
       const start = await drag(page, "side", []);
 
@@ -658,14 +664,11 @@ test("SW4: the same 110 px stroke released at once dismisses as a flick", async 
     await expectRest(page, "side");
   }
 
-  await save(info, "sw4", { attempts });
   expect(attempts.at(-1)!.velocity).toBeGreaterThanOrEqual(0.5);
   expect(attempts.every((attempt) => attempt.distance === 110 && attempt.late === 0)).toBe(true);
 });
 
-test("SW4: the same 110 px stroke held 200 ms before release springs back", async ({
-  page,
-}, info) => {
+test("SW4: the same 110 px stroke held 200 ms before release springs back", async ({ page }) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
   await arm(page, "side");
@@ -676,7 +679,6 @@ test("SW4: the same 110 px stroke held 200 ms before release springs back", asyn
 
   const probe = await measured(page);
 
-  await save(info, "sw4-held", { velocity: releaseVelocity(probe.input) });
   expect(stroke(probe.input).distance).toBe(110);
   expect(releaseVelocity(probe.input)).toBe(0);
 });
@@ -688,49 +690,21 @@ test("SW4: a 110 px move after a 120 ms pause, released at once, springs back: o
   await page.goto("/dialog-swipe");
   await open(page, "side");
 
-  // The attempt discriminates only when the 10 px move falls outside the window, the final move
-  // inside it, and counting the earlier move would qualify; Chromium's CDP stroke states those
-  // times, elsewhere a slower runner's attempt is driven again.
-  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
-  type Attempt = {
-    anchorAge: number;
-    finalAge: number;
-    anchoredVelocity: number;
-    velocity: number;
-  };
-  const attempts: Attempt[] = [];
-  // Strictly inside the window: at exactly 100 ms the anchored mutant also drops the anchor.
-  const discriminates = (attempt: Attempt) =>
-    attempt.anchorAge > 100 && attempt.finalAge < 100 && attempt.anchoredVelocity >= 0.5;
+  // The 10 px move left the window, the last one is inside it, and counting the whole stroke, the
+  // press included, would close the sheet. Chromium's stroke states those times; elsewhere a runner
+  // can deliver the stroke too slowly to tell, and another is driven.
+  let timed = false;
 
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 4 && !timed; attempt += 1) {
     await arm(page, "side");
 
-    if (cdp) {
-      const start = await origin(page, "side");
-      const at = Date.now() / 1000;
-      const send = (
-        type: "mousePressed" | "mouseMoved" | "mouseReleased",
-        offset: number,
-        ms: number,
-      ) => {
-        const point = shift(start, "side", offset);
-
-        return cdp.send("Input.dispatchMouseEvent", {
-          type,
-          x: point.x,
-          y: point.y,
-          button: "left",
-          buttons: type === "mouseReleased" ? 0 : 1,
-          clickCount: 1,
-          timestamp: at + ms / 1000,
-        });
-      };
-
-      await send("mousePressed", 0, 0);
-      await send("mouseMoved", 10, 10);
-      await send("mouseMoved", 120, 140);
-      await send("mouseReleased", 120, 150);
+    if (browserName === "chromium") {
+      await stampedStroke(page, [
+        [0, 0],
+        [10, 10],
+        [120, 140],
+        [120, 150],
+      ]);
     } else {
       const start = await drag(page, "side", [10]);
 
@@ -740,48 +714,30 @@ test("SW4: a 110 px move after a 120 ms pause, released at once, springs back: o
 
     await expectRest(page, "side");
 
-    const probe = await measured(page);
-    const { up, samples } = stroke(probe.input);
-    const final = samples.at(-2)!;
-    const anchor = samples.at(-3)!;
+    const { up, samples, distance } = stroke((await measured(page)).input);
 
-    attempts.push({
-      anchorAge: up.at - anchor.at,
-      finalAge: up.at - final.at,
-      anchoredVelocity: (up.axis - anchor.axis) / (up.at - anchor.at),
-      velocity: releaseVelocity(probe.input),
-    });
-
-    if (discriminates(attempts.at(-1)!)) {
-      break;
-    }
+    expect(distance).toBe(120);
+    timed =
+      up.at - samples.at(-3)!.at > 100 &&
+      up.at - samples.at(-2)!.at < 100 &&
+      distance / (up.at - samples[0]!.at) >= 0.5;
   }
 
-  await save(info, "sw4-sparse", { attempts });
-  // Every attempt, whatever its timing, rests with no velocity from the stale move.
-  expect(attempts.every((attempt) => attempt.velocity === 0)).toBe(true);
-
-  const last = attempts.at(-1)!;
-
-  // The stamped stroke always discriminates. Real-time input on a busy runner may never reach
-  // the timing; that is recorded, not failed, since it proves nothing either way.
-  if (!cdp && !discriminates(last)) {
+  if (browserName !== "chromium" && !timed) {
     info.annotations.push({
       type: "timing-not-met",
-      description: `no real-time stroke of ${attempts.length} reached the discriminating timing`,
+      description: "no real-time stroke reached the timing that tells the window apart",
     });
 
     return;
   }
 
-  expect(last.anchorAge).toBeGreaterThan(100);
-  expect(last.finalAge).toBeLessThan(100);
-  expect(last.anchoredVelocity).toBeGreaterThanOrEqual(0.5);
+  expect(timed).toBe(true);
 });
 
 test("SW5: a first move that leaves a 16 px grab bar at once acquires and dismisses", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "thin");
   await arm(page, "thin");
@@ -802,7 +758,6 @@ test("SW5: a first move that leaves a 16 px grab bar at once acquires and dismis
   )!;
   const captured = probe.input.find((event) => event.type === "gotpointercapture");
 
-  await save(info, "sw5", { height, firstMove, captured, dragged });
   expect(height).toBe(16);
   expect(firstMove.target).not.toBe("thin-handle");
   expect(dragged).toMatchObject({ offset: 225, swiping: true });
@@ -811,7 +766,7 @@ test("SW5: a first move that leaves a 16 px grab bar at once acquires and dismis
 
 test("SW6: a wrong-way or cross-axis start past 4 px never acquires, nor does a body press moved toward the edge, and the control pressed inside the handle behaves as without a handle", async ({
   page,
-}, info) => {
+}) => {
   async function exercise(bypass: boolean) {
     await page.goto("/dialog-swipe");
     await open(page, "side");
@@ -886,7 +841,6 @@ test("SW6: a wrong-way or cross-axis start past 4 px never acquires, nor does a 
   const bodyProbe = await measured(page);
   const bodyCaptures = bodyProbe.input.filter((event) => event.type === "gotpointercapture");
 
-  await save(info, "sw6", { gesture, control, bodyDrag, bodyCaptures });
   expect(bodyDrag).toMatchObject({ offset: 0, swiping: false });
   expect(bodyCaptures).toEqual([]);
 
@@ -902,7 +856,7 @@ test("SW6: a wrong-way or cross-axis start past 4 px never acquires, nor does a 
 
 test("SW7: a qualifying swipe dismisses the topmost layer as Escape does: the sheet's and a Popover's dismissible veto, a Popover or Tooltip inside closes first and the sheet springs back, a drag's release isn't an outside press while a tap is, and an AlertDialog dismisses unless its dismissible is false", async ({
   page,
-}, info) => {
+}) => {
   const swipe = async (sheet: Sheet) => {
     await drag(page, sheet, [12, 105, isVertical(sheet) ? 225 : 180]);
     await page.mouse.up();
@@ -1002,12 +956,11 @@ test("SW7: a qualifying swipe dismisses the topmost layer as Escape does: the sh
   await open(page, "alert");
   await swipe("alert");
   await expectRest(page, "alert");
-  await save(info, "sw7", { final: await read(page, "alert") });
 });
 
 test("SW8: taps on Close and a checkbox inside the handle work; a drag from the checkbox never toggles it and its click lands on the handle", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
 
@@ -1036,7 +989,6 @@ test("SW8: taps on Close and a checkbox inside the handle work; a drag from the 
   const probe = await measured(page);
   const clicks = probe.input.filter((event) => event.type === "click").map((event) => event.target);
 
-  await save(info, "sw8", { tapped, short, long, clicks });
   expect([tapped, short, long]).toEqual([true, true, true]);
   expect(clicks.length).toBeGreaterThan(0);
   expect(clicks.every((target) => target === "side-handle")).toBe(true);
@@ -1213,7 +1165,6 @@ test.describe("SW9", () => {
 
     const pens = (await measured(page)).input.filter((event) => event.pointerType === "pen");
 
-    await save(info, "sw9", { touches: touches.length, pens: pens.length });
     expect(pens.every((event) => event.trusted)).toBe(true);
     expect(pens.filter((event) => event.type === "pointerdown")).toHaveLength(1);
     expect(pens.filter((event) => event.type === "pointermove").length).toBeGreaterThanOrEqual(3);
@@ -1296,13 +1247,6 @@ test.describe("SW9", () => {
     await barrel("mouseReleased", 180, "right", 0);
     await expectRest(page, "side");
 
-    await save(info, "sw9-implicit", {
-      bare,
-      implicitDragged,
-      implicitCaptures,
-      tipLifted,
-      hovering,
-    });
     expect(implicitDragged).toMatchObject({ x: "180px", swiping: true });
     // One capture, taken at the press before any swipe state: acquisition's request found it held.
     expect(implicitCaptures).toEqual([{ swiping: false }]);
@@ -1332,8 +1276,6 @@ test("SW10: Escape mid-drag closes from rest and the later up does nothing; an i
   await page.locator("#bottom-close").click();
   await expectClosed(page, "bottom");
 
-  const rows = [];
-
   for (const scenario of ["show-inner", "reopen-root"] as const) {
     await open(page, "side");
 
@@ -1356,17 +1298,10 @@ test("SW10: Escape mid-drag closes from rest and the later up does nothing; an i
     }
 
     await expectRest(page, "side");
-    rows.push({ scenario, final: await read(page, "side") });
     await page.locator("#side-close").click();
     await expectClosed(page, "side");
   }
 
-  await save(info, "sw10", {
-    leavingVars: escaped.leavingVars,
-    final,
-    reopened,
-    rows,
-  });
   if (!isReduced(info)) {
     expect(escaped.leavingVars).toBe("");
   }
@@ -1468,16 +1403,6 @@ test("SW11: a handle destroyed by the swipe still exits from the offset; a press
     await expectClosed(page, "side");
   }
 
-  await save(info, "sw11", {
-    first,
-    leavingVars: destroyed.leavingVars,
-    before,
-    captures,
-    afterPress,
-    afterDestroy,
-    activeBefore,
-    activeRemoved,
-  });
   expect(activeBefore).toMatchObject({ offset: 80, swiping: true });
   expect(activeRemoved).toMatchObject({ swiping: false, x: "", y: "" });
   // The handle is gone by the first leaving frame, and the offset was kept for the exit.
@@ -1524,7 +1449,6 @@ for (const sheet of ["rtl", "local"] as const) {
     // report, for a few frames as a transition ends, an interpolated value from earlier in it.
     const behind = leaving.filter((frame) => sign * (frame.offset - dragged.offset) < -1);
 
-    await save(info, "sw12", { rest, dragged, leaving: leaving.map((frame) => frame.offset) });
     expect(rest.direction).toBe(sheet === "rtl" ? "rtl" : "ltr");
     expect(sheet === "rtl" ? rest.left : rest.right).toBe(sheet === "rtl" ? 0 : rest.viewport);
     expect(dragged.offset).toBe(180 * sign);
@@ -1626,7 +1550,6 @@ test("SW13: a Swipe handle keeps its server element through hydration; a press b
 
   await page.mouse.up();
   await expect(sheet).not.toHaveAttribute("open");
-  await save(info, "sw13", { incremental, held, fresh });
   expect(fresh).toMatchObject({ retained: true, swiping: true, y: "225px" });
 });
 
@@ -1673,7 +1596,6 @@ test("SW14: a swipe dismisses an opener-mounted sheet through a hostDirectives c
     present: boolean;
   };
 
-  await save(info, "sw14", { dragged, pending, resolution, finished: probe.finished - up.at });
   expect(dragged).toMatchObject({ offset: 225, swiping: true });
   expect(pending).toBe("false");
   expect(resolution.present).toBe(false);
@@ -1687,7 +1609,7 @@ test("SW14: a swipe dismisses an opener-mounted sheet through a hostDirectives c
 
 test("SW14: Options a composer provides replace the handle's own: its exposed direction is overridden by theirs", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "options");
 
@@ -1711,14 +1633,13 @@ test("SW14: Options a composer provides replace the handle's own: its exposed di
 
   await page.mouse.up();
   await expectClosed(page, "options");
-  await save(info, "sw14-options", { down, across });
   expect(down).toMatchObject({ offset: 0, x: "", y: "", swiping: false });
   expect(across).toMatchObject({ offset: 200, x: "200px", y: "0px", swiping: true });
 });
 
 test("SW15: with the handle on Content, a backdrop press starts no swipe and the backdrop still dismisses, while a press inside drags", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "host");
   await arm(page, "host");
@@ -1746,7 +1667,6 @@ test("SW15: with the handle on Content, a backdrop press starts no swipe and the
 
   await page.mouse.up();
   await expectClosed(page, "host");
-  await save(info, "sw15", { backdropDrag, inside });
   expect(backdropDrag).toMatchObject({ offset: 0, swiping: false, open: true });
   expect(probe.input.filter((event) => event.type === "gotpointercapture")).toEqual([]);
   expect(probe.frames.some((frame) => frame.swiping)).toBe(false);
@@ -1756,7 +1676,7 @@ test("SW15: with the handle on Content, a backdrop press starts no swipe and the
 for (const sheet of ["side", "bottom"] as const) {
   test(`SW16: with reduced motion a dismissing release closes the ${sheet} sheet without an exit and returns focus`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/dialog-swipe");
     await open(page, sheet);
@@ -1770,7 +1690,6 @@ for (const sheet of ["side", "bottom"] as const) {
     const up = probe.input.find((event) => event.type === "pointerup")!;
     const after = probe.frames.filter((frame) => frame.at >= up.at);
 
-    await save(info, "sw16", { closeMs: probe.closed - up.at });
     expect(probe.closes).toBe(1);
     expect(probe.starts).toBe(0);
     expect(after.filter((frame) => frame.animations.length > 0)).toEqual([]);
@@ -1818,12 +1737,11 @@ test("SW17: reopening during a swipe's exit clears the kept offset, and the shee
     .poll(() => page.evaluate(() => Reflect.get(window, "reversedExit")))
     .toMatchObject({ x: "180px", modal: true });
   await expectRest(page, "side");
-  await save(info, "sw17", { rest: await read(page, "side") });
 });
 
 test("SW18: the up's own position counts toward half, and in a mouse chord only the primary button's release ends the drag", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
   await arm(page, "side");
@@ -1883,12 +1801,6 @@ test("SW18: the up's own position counts toward half, and in a mouse chord only 
       event.type === "lostpointercapture" && event.target === "side-handle" && event.at < up.at,
   );
 
-  await save(info, "sw18-secondary-first", {
-    lost,
-    requestedAfterSecondary,
-    afterSecondary,
-    secondaryFirst,
-  });
   // The secondary button's release never dismisses; while the capture holds, the drag goes on.
   expect(requestedAfterSecondary).toBe("true");
   expect(afterSecondary).toMatchObject({ open: true, swiping: !lost });
@@ -1911,12 +1823,11 @@ test("SW18: the up's own position counts toward half, and in a mouse chord only 
   await expect(requested(page, "side")).toHaveText("false");
   await page.mouse.up({ button: "right" });
   await expectClosed(page, "side");
-  await save(info, "sw18", { afterSecondary });
 });
 
 test("SW19: with a Popover open whose close output opens a Dialog nested in the sheet, a swipe closes only the Popover as Escape does, leaving the nested Dialog modal and rendered", async ({
   page,
-}, info) => {
+}) => {
   for (const method of ["swipe", "Escape"] as const) {
     await page.goto("/dialog-swipe-reentry");
     await expect(page.locator("#reentry-outer:modal")).toHaveCount(1);
@@ -1958,7 +1869,6 @@ test("SW19: with a Popover open whose close output opens a Dialog nested in the 
       };
     });
 
-    await save(info, `sw19-${method}`, observed);
     expect(observed).toMatchObject({
       state: "true,false,true",
       outerModal: true,
