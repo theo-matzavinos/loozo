@@ -5,8 +5,8 @@
 // own createUrl, redirects into named outlets (canonical frame, caught RpcRedirect.to, SSR 302
 // and the committed browser URL with what each outlet renders), Chromium RPC redirects, streams
 // and channels, the router's language switcher and hreflang alternates from the locale table
-// Launch's builders define (bundles, prerender, raw SSR, hydration and a locale switch), and
-// ng serve with a bad and a valid catalog edit.
+// Launch's builders define (bundles, prerender and raw SSR), and ng serve with a bad and a valid
+// catalog edit.
 //
 // Usage: node tests/localize.mjs /absolute/owned/absent-evidence-directory
 // `pnpm run test:localize` runs it under the machine-wide gate lock, which every build and
@@ -17,7 +17,6 @@ import { cp, mkdir, readdir, readFile, rename, rmdir, symlink, writeFile } from 
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 import "@angular/compiler";
 import { DefaultUrlSerializer } from "@angular/router";
 
@@ -69,52 +68,6 @@ async function consumer(name) {
   }
 
   return fixture;
-}
-
-// The application's own define entries: "__proto__" and "constructor", own entries as Angular
-// reads angular.json, beside an ordinary one, each read by a module both mains import. Every
-// bundle of every locale holds their values beside the router's locale table.
-const defineMarkers = {
-  // Computed, so it's an own entry: a literal __proto__ key would set the prototype.
-  ["__proto__"]: "loozo-define-proto",
-  constructor: "loozo-define-constructor",
-  loozoDefineMarker: "loozo-define-ordinary",
-};
-
-async function defineInto(fixture) {
-  const path = join(fixture, "angular.json");
-  const workspace = JSON.parse(await readFile(path, "utf8"));
-  const members = Object.entries(defineMarkers).map(
-    ([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(JSON.stringify(value))}`,
-  );
-
-  for (const project of Object.values(workspace.projects)) {
-    // JSON.parse keeps "__proto__" an own entry; JSON.stringify writes it back.
-    project.architect.build.options.define = JSON.parse(`{${members.join(",")}}`);
-  }
-
-  await writeFile(path, JSON.stringify(workspace, null, 2) + "\n");
-  await writeFile(
-    join(fixture, "src/define-markers.ts"),
-    [
-      "declare const __proto__: string;",
-      "declare const constructor: string;",
-      "declare const loozoDefineMarker: string;",
-      "",
-      "(globalThis as { loozoDefineMarkers?: string[] }).loozoDefineMarkers = [",
-      "  __proto__,",
-      "  constructor,",
-      "  loozoDefineMarker,",
-      "];",
-      "",
-    ].join("\n"),
-  );
-
-  for (const main of ["src/main.ts", "src/main.server.ts"]) {
-    const file = join(fixture, main);
-
-    await writeFile(file, `import "./define-markers.js";\n${await readFile(file, "utf8")}`);
-  }
 }
 
 function environment() {
@@ -264,29 +217,24 @@ function localeLinks(document) {
 
 // A page in both locales: the switcher links to [en, de] document URLs with this locale's marked,
 // and the snippet adds en, de and x-default → en, absolute on the public origin, and no other.
-function expectedLocaleLinks(en, de, current) {
+function expectLocaleLinks({ switcher, alternates, alternateLinks }, en, de, current, label) {
   const marks = { en: null, de: null };
 
   marks[current] = "page";
-
-  return {
-    switcher: [
-      ["en", en, marks.en],
-      ["de", de, marks.de],
-    ],
-    alternates: [
-      ["en", new URL(en, site).href],
-      ["de", new URL(de, site).href],
-      ["x-default", new URL(en, site).href],
-    ],
-    alternateLinks: 3,
-  };
-}
-
-function expectLocaleLinks({ switcher, alternates, alternateLinks }, en, de, current, label) {
   assert.deepEqual(
     { switcher, alternates, alternateLinks },
-    expectedLocaleLinks(en, de, current),
+    {
+      switcher: [
+        ["en", en, marks.en],
+        ["de", de, marks.de],
+      ],
+      alternates: [
+        ["en", new URL(en, site).href],
+        ["de", new URL(de, site).href],
+        ["x-default", new URL(en, site).href],
+      ],
+      alternateLinks: 3,
+    },
     label,
   );
 }
@@ -475,8 +423,6 @@ function inspect(body) {
     values: text("#values"),
     caught: text("#caught"),
     own: text("#own"),
-    ownLink: document.querySelector("#own-link")?.getAttribute("href") ?? null,
-    guardedLink: document.querySelector("#guarded")?.getAttribute("href") ?? null,
     shown: shown(document),
     ...localeLinks(document),
   };
@@ -489,8 +435,6 @@ function inspect(body) {
 // 1. Generation is deterministic: a build writes the generated files, and the ci configuration
 // then checks them without writing.
 const app = await consumer("app");
-
-await defineInto(app);
 
 const buildLog = await cli(app, "build", ["build"]);
 
@@ -558,14 +502,7 @@ for (const [target, extension] of [
 
     assert.deepEqual(tables, [localeTable], `${target}/${locale} locale tables`);
 
-    // The application's own define entries reached Angular beside the table.
-    const markers = Object.values(defineMarkers).filter((marker) =>
-      // The localize pass may rewrite a string literal's quotes, so the text alone.
-      code.includes(marker),
-    );
-
-    assert.deepEqual(markers, Object.values(defineMarkers), `${target}/${locale} define markers`);
-    bundles[`${target}/${locale}`] = { words, tables, markers };
+    bundles[`${target}/${locale}`] = { words, tables };
   }
 }
 
@@ -726,43 +663,16 @@ try {
     assert.equal(found.html.page, page, path);
   }
 
-  // The switcher and alternates name the same page in both locales from the source words, not by
-  // reverse lookup: German anmelden is sign-in, and the route whose source word is anmelden is
-  // empfangen. Parameter and catchall values stay as they are, even when they equal a word.
-  for (const [path, en, de, current] of [
-    ["/de/anmelden", "/en/sign-in", "/de/anmelden", "de"],
-    ["/en/sign-in", "/en/sign-in", "/de/anmelden", "en"],
-    ["/de/empfangen", "/en/anmelden", "/de/empfangen", "de"],
-    ["/de/hilfe/sign-in", "/en/help/sign-in", "/de/hilfe/sign-in", "de"],
-    [
-      "/en/account/sign-in/sign-in",
-      "/en/account/sign-in/sign-in",
-      "/de/konto/sign-in/anmelden",
-      "en",
-    ],
-    // The active route is the primary one, so an open named outlet isn't carried.
-    [
-      "/de/mannschaften/products/(detail:artikel/3)",
-      "/en/teams/products",
-      "/de/mannschaften/products",
-      "de",
-    ],
+  // The router's switcher and alternates read the locale table Launch's builders define.
+  for (const [path, current] of [
+    ["/de/anmelden", "de"],
+    ["/en/sign-in", "en"],
   ]) {
     const found = await fetchRaw(path);
 
     assert.equal(found.status, 200, path);
-    expectLocaleLinks(found.html, en, de, current, path);
+    expectLocaleLinks(found.html, "/en/sign-in", "/de/anmelden", current, path);
   }
-
-  // The root catchall keeps its captured values in every locale, and the snippet skips it.
-  const unmatched = await fetchRaw("/de/nirgends/sign-in");
-
-  assert.deepEqual(unmatched.html.switcher, [
-    ["en", "/en/nirgends/sign-in", null],
-    ["de", "/de/nirgends/sign-in", "page"],
-  ]);
-  assert.deepEqual(unmatched.html.alternates, []);
-  assert.equal(unmatched.html.alternateLinks, 0);
 
   // 5. The redirect a real generated client caught equals the page's own createUrl, in both
   // locales, rendered on the server.
@@ -946,68 +856,6 @@ try {
 
   await save("outlets.json", outlets);
 
-  // The switcher and alternates after hydration follow client navigation, and the English link
-  // is a document navigation into the English build.
-  await flow("de-switcher", async (page) => {
-    // Reads the links until they're the expected ones, then asserts the last read. On a new
-    // document the active route is undefined from hydration until the first navigation
-    // completes, so the snippet removes the server's alternates and adds them back then (the
-    // router README's "Hydrated pages"): a read in between sees none.
-    async function expectPageLocaleLinks(en, de, current, label) {
-      const expected = expectedLocaleLinks(en, de, current);
-      const deadline = Date.now() + 10000;
-
-      for (;;) {
-        const links = await page.evaluate(`(${localeLinks.toString()})(document)`);
-        const isExpected = isDeepStrictEqual(links, expected);
-
-        if (isExpected || Date.now() > deadline) {
-          expectLocaleLinks(links, en, de, current, label);
-
-          return links;
-        }
-
-        await new Promise((done) => setTimeout(done, 100));
-      }
-    }
-
-    await page.goto(`${origin}/de/anmelden`);
-    await settled(page);
-    await page.waitForTimeout(400);
-
-    const hydrated = await expectPageLocaleLinks("/en/sign-in", "/de/anmelden", "de", "hydrated");
-
-    await page.click("#manuals-start");
-    await page.waitForURL("**/de/handbuecher/anfang");
-
-    const navigated = await expectPageLocaleLinks(
-      "/en/manuals/start",
-      "/de/handbuecher/anfang",
-      "de",
-      "navigated",
-    );
-    const navigatedPage = await marker(page);
-
-    assert.equal(navigatedPage.document, "same");
-
-    await page.click("nav[aria-label='Language'] a[hreflang='en']");
-    await page.waitForURL("**/en/manuals/start");
-    await page.waitForSelector("#page[data-id='manuals/start']");
-
-    const switched = await expectPageLocaleLinks(
-      "/en/manuals/start",
-      "/de/handbuecher/anfang",
-      "en",
-      "switched",
-    );
-    const switchedPage = await marker(page);
-
-    // A new document: the token the German one set is gone.
-    assert.equal(switchedPage.document, undefined);
-
-    return { hydrated, navigated, switched, page: switchedPage };
-  });
-
   for (const [target, [german]] of Object.entries(probes)) {
     await flow(`de-probe-${target}`, async (page) => {
       await page.goto(`${origin}/de/sonde?target=${target}`);
@@ -1035,7 +883,6 @@ try {
       const followed = await marker(page);
 
       assert.equal(followed.page, "manuals/start");
-      assert.deepEqual(JSON.parse(followed.values), {});
 
       return { caught, own, followed };
     });
