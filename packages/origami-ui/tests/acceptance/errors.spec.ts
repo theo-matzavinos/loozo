@@ -35,9 +35,10 @@ for (const [variant, caseId, message] of [
   ["otp-field-input", "OT13", "OTP field supports only one mounted Input."],
   ["file-field-input", "FF8", "File field supports only one mounted Input."],
   ["avatar-image", "AV12", "Avatar supports only one mounted Image."],
-  ["orphan-tabs-indicator", "SI7", "NG0201: No provider found for `TabsContext`"],
-  ["orphan-toggle-group-indicator", "SI7", "NG0201: No provider found for `ToggleGroupContext`"],
-  ["orphan-radio-group-indicator", "SI7", "NG0201: No provider found for `RadioGroupContext`"],
+  // No closing backtick: a development bundle can number the class, as in `TabsContext2`.
+  ["orphan-tabs-indicator", "SI7", "NG0201: No provider found for `TabsContext"],
+  ["orphan-toggle-group-indicator", "SI7", "NG0201: No provider found for `ToggleGroupContext"],
+  ["orphan-radio-group-indicator", "SI7", "NG0201: No provider found for `RadioGroupContext"],
   ["scroll-area-viewport", "SA13", "ScrollArea supports only one mounted Viewport."],
   ["scroll-area-content", "SA13", "ScrollArea supports only one mounted Content."],
   ["scroll-area-vertical", "SA13", "ScrollArea supports only one vertical Scrollbar."],
