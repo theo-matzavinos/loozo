@@ -229,20 +229,20 @@ async function measure(scenario, run) {
         }
       }
 
-      for (const size of sizes) {
-        record(`bundle.initial.${size}`, [bundle.initial[size]]);
-      }
-
       if (scenario === "baseline") {
         shared.baseline = bundle.initial;
+        record("bundle.initial.brotli", [bundle.initial.brotli]);
 
         return;
       }
 
+      result.added = {};
+
       for (const size of sizes) {
-        record(`bundle.added.${size}`, [bundle.initial[size] - shared.baseline[size]]);
+        result.added[size] = bundle.initial[size] - shared.baseline[size];
       }
 
+      record("bundle.added.brotli", [result.added.brotli]);
       record("bundle.origami.raw", [origami.total]);
     },
     { deterministic: true },
