@@ -49,7 +49,7 @@ const unreachable = (total) => ({ total, expanded: null, points: [] });
 // A reach without the bounds it was solved for.
 const solved = ({ total, expanded, points }) => ({ total, expanded, points });
 
-// An infeasible collapse: the peer can't take the primary's space (copilot-1 #3).
+// An infeasible collapse: the peer can't take the primary's space.
 const blocked = math.splitterReach(panel({ min: 20, collapsible: true }), panel({ max: 80 }), 100);
 
 assert.deepEqual(blocked.points, [], "no collapse point while the peer can't reach 100");
@@ -85,12 +85,12 @@ assert.deepEqual(
 assert.deepEqual(math.dragTarget(collapsible, 9.9), sizes(0, 100), "below halfway collapses");
 assert.deepEqual(math.dragTarget(collapsible, 10.1), sizes(20, 80), "above halfway expands to 20");
 
-// Adjacent pair only: three panels [25, 45, 30], minima [10, 40, 20] (copilot-1 #9).
+// Adjacent pair only: three panels [25, 45, 30], minima [10, 40, 20].
 const first = math.splitterReach(panel({ min: 10 }), panel({ min: 40 }), 70);
 
 assert.deepEqual(math.stepTarget(first, 25, 10, 1), sizes(30, 40), "+10 stops at the middle's 40");
 
-// [30, 20, 50] with the middle panel at its minimum of 20 (research-1): no cascading.
+// [30, 20, 50] with the middle panel at its minimum of 20: no cascading.
 const stopped = math.splitterReach(panel(), panel({ min: 20 }), 50);
 
 assert.equal(math.stepTarget(stopped, 30, 10, 1), null, "the first panel can't grow");
@@ -125,7 +125,7 @@ assert.deepEqual(math.dragTarget(low, 5), sizes(10, 90), "below the open end the
 assert.deepEqual(math.dragTarget(low, 10.5), sizes(10.5, 89.5), "just above it is expanded");
 assert.deepEqual(math.stepTarget(low, 10, 5, 1), sizes(15, 85), "an increase from collapsed");
 
-// A fractional open end and its collapse point agree (copilot-8 #1): 16.01/14 with collapsed size
+// A fractional open end and its collapse point agree: 16.01/14 with collapsed size
 // 16 and the peer's max 14.01; 30.01 − 14.01 is 16, and 30.01 − 16, 14.010000000000002, is within
 // the tolerance of the max, so the peer is written its max exactly.
 const fractional = math.splitterReach(
@@ -145,7 +145,7 @@ const exact = math.splitterReach(panel(), panel({ collapsible: true, collapsedSi
 assert.equal(math.reachLast(exact)?.peer, 0.2, "End gives the peer exactly 0.2");
 assert.equal(math.stepTarget(exact, 99, 5, 1)?.peer, 0.2, "a step to the peer's collapse too");
 
-// Collapsed sizes that fill the pair within the tolerance are both collapsed (copilot-18 #2):
+// Collapsed sizes that fill the pair within the tolerance are both collapsed:
 // 0.2 + 0.7 is 0.8999999999999999, so neither single collapse point is reachable, and both
 // Handles reach only the two collapsed sizes.
 const roundA = panel({ min: 0.3, collapsible: true, collapsedSize: 0.2 });
@@ -163,7 +163,7 @@ assert.deepEqual(
   "B primary reaches both collapsed",
 );
 
-// Bounds within the tolerance of each other are one size (copilot-21 #1): the peer's max 0.01
+// Bounds within the tolerance of each other are one size: the peer's max 0.01
 // is within it of its collapsed size 0.009999999999999998, so the peer has no expanded size and
 // Home collapses it.
 const narrowPeer = panel({
@@ -179,8 +179,8 @@ assert.deepEqual(
   "Home collapses the peer whose expanded range is narrower than the tolerance",
 );
 
-// A size within the tolerance of a collapse is that collapse, with either panel as primary
-// (review-3 F3): 0.9 − 0.2 is exactly B's collapsed size 0.7, and 0.9 − 0.7 is
+// A size within the tolerance of a collapse is that collapse, with either panel as primary:
+// 0.9 − 0.2 is exactly B's collapsed size 0.7, and 0.9 − 0.7 is
 // 0.20000000000000007, A's min by a residue. Enter restores A to 0.2 at B's collapse point.
 const collapseA = panel({ min: 0.2, collapsible: true });
 const collapseB = panel({ min: 0.7, max: 1, collapsible: true, collapsedSize: 0.7 });
@@ -198,7 +198,7 @@ assert.deepEqual(
   "Home with B primary writes the same pair",
 );
 
-// Bounds within the tolerance are one bound (review-3 F4): a min of 0.1 + 0.2,
+// Bounds within the tolerance are one bound: a min of 0.1 + 0.2,
 // 0.30000000000000004, above a max of 0.3, leaves the one size, with either panel as primary.
 const single = panel({ min: 0.1 + 0.2, max: 0.3 });
 
@@ -235,7 +235,7 @@ assert.deepEqual(
   "the peer's collapse point",
 );
 
-// A collapse point judges the snapped size against the same tolerant bounds (copilot-24 #1): A's
+// A collapse point judges the snapped size against the same tolerant bounds: A's
 // min 0.1 + 0.2 above its max 0.3 is one size, and B collapses beside it at the total
 // 0.2 + 0.1, 0.30000000000000004, with either panel as primary.
 const oneSize = panel({ min: 0.1 + 0.2, max: 0.3 });
@@ -252,7 +252,7 @@ assert.deepEqual(
   "End with A primary collapses B",
 );
 
-// An expanded write never snaps onto a size that renders collapsed (copilot-24 #3): a min of
+// An expanded write never snaps onto a size that renders collapsed: a min of
 // 0.75e-9 is within the tolerance of the collapsed size 0, so it renders collapsed and isn't a
 // snap target; a step to 1.5e-9, beyond the tolerance of 0, is written as it is.
 const nearZero = panel({ min: 0.75e-9, collapsible: true });
@@ -276,8 +276,8 @@ assert.deepEqual(
   "beyond: the size as it is",
 );
 
-// A halfway tie within the tolerance takes the expanded size, with either panel as primary
-// (review-4 F1, copilot-25). Targets are computed as a drag computes them: the press size plus
+// A halfway tie within the tolerance takes the expanded size, with either panel as primary.
+// Targets are computed as a drag computes them: the press size plus
 // the pointer's distance times the total over the pair's pixels.
 const dragTo = (press, pixels, total, delta) => press + (delta * total) / pixels;
 const halfSide = panel({ min: 31.8, max: 50, collapsible: true, collapsedSize: 1 });
@@ -325,7 +325,7 @@ assert.deepEqual(
 );
 
 // A bound within the tolerance of the collapsed size isn't a snap target, so an expanded end
-// beside it stays writable (review-4 F3): B's min 30.00000000075 renders collapsed at 30, and
+// beside it stays writable: B's min 30.00000000075 renders collapsed at 30, and
 // the end where B is 30.0000000015 is written as it is.
 const nearMaxA = panel({ min: 10, max: 69.9999999985 });
 const bandB = panel({ min: 30.00000000075, max: 90, collapsible: true, collapsedSize: 30 });
@@ -346,7 +346,7 @@ assert.deepEqual(
   "a drag past the end",
 );
 
-// Both snaps come from one size, so the pair doesn't depend on the primary (review-4 F6).
+// Both snaps come from one size, so the pair doesn't depend on the primary.
 const snapA = panel({ min: 20, max: 40 });
 const snapB = panel({ min: 59.9999999992, max: 90 });
 
@@ -361,7 +361,7 @@ assert.deepEqual(
   "B primary, the same pair",
 );
 
-// The bounds check and the snap compare alike (review-4 F7): 70 is 1.0000036e-9 above A's max
+// The bounds check and the snap compare alike: 70 is 1.0000036e-9 above A's max
 // 69.999999999, beyond the tolerance, so B's collapse point at A = 70 isn't reachable.
 const tightA = panel({ min: 10, max: 69.999999999 });
 const tightB = panel({ min: 35, max: 90, collapsible: true, collapsedSize: 30 });
@@ -390,7 +390,7 @@ assert.deepEqual(
   "a tie between two collapse points takes the lower",
 );
 
-// The same tie in element order with either panel as primary (review-5 F2): A–B both collapse
+// The same tie in element order with either panel as primary: A–B both collapse
 // at 0 with expanded sizes 65–100, so a drag to halfway ties 0/100 with 100/0 and takes A's 0,
 // the smaller panel before the Handle, as A primary or as B primary after the Handle.
 const twin = panel({ min: 65, collapsible: true });
@@ -491,7 +491,6 @@ const hundredths = (bounds) => ({
   collapsedSize: bounds.cs / 100,
 });
 
-/** Checks one primary order of a layout in hundredths against the exact rules. */
 /** Checks one primary order, `primaryAfter` when the primary is the panel after the Handle. */
 function checkOrder(primary, peer, total, primaryAfter) {
   const exact = exactReach(primary, peer, total);
@@ -606,7 +605,7 @@ for (let round = 0; round < 20000; round++) {
 
 // A press whose peer sits just beyond the tolerance below its min while the primary is at its own
 // max: the solver gives the press primary back, snapped at the edge of the tolerance, so only
-// `canonicalSizes` keeps a drag back from restoring the peer below its min (copilot-26).
+// `canonicalSizes` keeps a drag back from restoring the peer below its min.
 const edgePrimary = panel({ max: 16.1 });
 const edgePeer = panel({ min: 83.9 });
 const edgePress = sizes(16.1, 83.899999999);
@@ -620,7 +619,7 @@ assert.equal(
   "the pair at its bounds is",
 );
 
-// A non-collapsible peer never counts at its collapsed size (copilot-6 #2): 3/12, peer min 10.
+// A non-collapsible peer never counts at its collapsed size: 3/12, peer min 10.
 const rigid = math.splitterReach(panel({ collapsible: true }), panel({ min: 10 }), 15);
 
 assert.deepEqual(math.reachLast(rigid), sizes(5, 10), "15/0 isn't reachable");
@@ -638,7 +637,7 @@ assert.deepEqual(
   "collapsing to 15 would leave the rigid peer at 0",
 );
 
-// Nothing reachable: two 60% minima; both collapsed at 10 in a total of 15 (copilot-5 #4).
+// Nothing reachable: two 60% minima; both collapsed at 10 in a total of 15.
 const crowded = math.splitterReach(panel({ min: 60 }), panel({ min: 60 }), 100);
 
 assert.deepEqual(solved(crowded), unreachable(100), "two 60% minima reach nothing");
@@ -653,7 +652,7 @@ const squeezed = math.splitterReach(
 
 assert.deepEqual(solved(squeezed), unreachable(15), "10/5 leaves the peer in between");
 
-// An out-of-range current size (copilot-2 #4): [50, 50] with minima 60 and 10.
+// An out-of-range current size: [50, 50] with minima 60 and 10.
 const outside = math.splitterReach(panel({ min: 60 }), panel({ min: 10 }), 100);
 
 assert.deepEqual(math.reachFirst(outside), sizes(60, 40), "the reach itself starts at 60");
@@ -709,7 +708,7 @@ assert.equal(
   "every candidate at the collapsed size: nothing",
 );
 
-// No size has both expanded, yet the primary expands where its peer collapses (copilot-11).
+// No size has both expanded, yet the primary expands where its peer collapses.
 const crowdedPrimary = panel({ min: 30, collapsible: true });
 const crowdedPeer = panel({ min: 30, collapsible: true });
 const crowdedReach = math.splitterReach(crowdedPrimary, crowdedPeer, 40);

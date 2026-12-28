@@ -469,11 +469,11 @@ export class SelectFixture {
     this.fruitOptions.set(fruits);
   }
 
-  /** A value with its runtime type, so `"1"` and `1` read differently. */
   edgeNearBottom(): void {
     this.edgeTop.set(document.documentElement.clientHeight - 60);
   }
 
+  /** A value with its runtime type, so `"1"` and `1` read differently. */
   describe(value: string | number | boolean | null): string {
     if (value === null) {
       return "null";

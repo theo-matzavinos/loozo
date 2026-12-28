@@ -40,7 +40,6 @@ export class PresentationSettings {
   readonly showCapture = signal("");
   readonly focusCapture = signal("");
   readonly shows = signal(0);
-  readonly hides = signal(0);
   readonly live = signal("initial");
 }
 
@@ -77,8 +76,6 @@ export class PresentationRoot {
     }
 
     if (event.newState !== "open") {
-      this.settings.hides.update((value) => value + 1);
-
       return;
     }
 
@@ -134,7 +131,6 @@ export class PresentationContent implements OrigamiPopoverContentOptions {
       <div class="journal">
         <output data-testid="presentation-intent">{{ root.state.open() }}</output>
         <output data-testid="presentation-shows">{{ root.settings.shows() }}</output>
-        <output data-testid="presentation-hides">{{ root.settings.hides() }}</output>
         <output data-testid="presentation-unused">{{ unused() }}</output>
         <output data-testid="presentation-show-capture">{{ root.settings.showCapture() }}</output>
         <output data-testid="presentation-focus-capture">{{ root.settings.focusCapture() }}</output>

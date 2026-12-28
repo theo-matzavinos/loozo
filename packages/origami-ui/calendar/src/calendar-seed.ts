@@ -26,7 +26,7 @@ function weekdayAttribute(value: string | null): Weekday | null {
 }
 
 /**
- * @internal A Calendar root's SSR seed (D5): the default today and the locale's week start, which
+ * @internal A Calendar root's SSR seed: the default today and the locale's week start, which
  * change the grid's markup and could differ between server and browser (time zone, midnight,
  * `Intl` week data). The root writes both to its host as `data-today` and `data-week-start`. In
  * the browser, a root whose own host already carries them, as a hydrating root's server element

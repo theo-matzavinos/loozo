@@ -43,7 +43,7 @@ export type PopupMode = "mounted" | "suppressed" | "deferred";
 
 // AC8, AC11, AC12, AC14, AC15, AC32, AC34: Autocomplete in layers. `palette` is the README's
 // command palette: a Dialog holding, while its Content is open, an Autocomplete with an inline
-// List under `autoHighlight` and a filter Popover beside the input (D5); opening the Dialog clears
+// List under `autoHighlight` and a filter Popover beside the input; opening the Dialog clears
 // the query, and a choice runs the command and closes the Dialog. `mounted` fades in and out unless motion is reduced.
 // `gated` is a Dialog with a gated inline List. `layered` is a Dialog whose popup Content mounts
 // by the request, is suppressed or waits for a deferred block. `nested` is popup Content inside a
@@ -110,14 +110,13 @@ export type PopupMode = "mounted" | "suppressed" | "deferred";
           }
         </dialog>
       </div>
-      <output data-testid="palette-dialog-open">{{ paletteOpen() }}</output>
       <output data-testid="palette-dialog-ran">{{ ran().join(", ") }}</output>
       <output data-testid="palette-filter-changes">{{ filterChanges().join(", ") }}</output>
     </section>
 
     <section>
       <h2>Gated palette</h2>
-      <div ogDialog [(open)]="gatedOpen">
+      <div ogDialog>
         <button ogDialogTrigger data-testid="gated-dialog-trigger">Open gated palette</button>
         <dialog ogDialogContent aria-label="Gated palette" data-testid="gated-dialog">
           <div ogAutocomplete #gatedAc="ogAutocomplete" [(value)]="gatedQuery">
@@ -136,13 +135,12 @@ export type PopupMode = "mounted" | "suppressed" | "deferred";
           </div>
         </dialog>
       </div>
-      <output data-testid="gated-dialog-open">{{ gatedOpen() }}</output>
       <output data-testid="gated-dialog-request">{{ gatedAc.state.open() }}</output>
     </section>
 
     <section>
       <h2>Popup in a Dialog</h2>
-      <div ogDialog [(open)]="layeredOpen">
+      <div ogDialog>
         <button ogDialogTrigger data-testid="layered-dialog-trigger">Open search dialog</button>
         <dialog ogDialogContent aria-label="Search dialog" data-testid="layered-dialog">
           <div ogAutocomplete #layeredAc="ogAutocomplete" [(value)]="layeredQuery">
@@ -164,7 +162,6 @@ export type PopupMode = "mounted" | "suppressed" | "deferred";
           <button type="button" data-testid="layered-inside">Inside the dialog</button>
         </dialog>
       </div>
-      <output data-testid="layered-dialog-open">{{ layeredOpen() }}</output>
       <output data-testid="layered-request">{{ layeredAc.state.open() }}</output>
     </section>
 
@@ -208,7 +205,6 @@ export type PopupMode = "mounted" | "suppressed" | "deferred";
         </div>
       </div>
       <output data-testid="mounted-request">{{ mountedAc.state.open() }}</output>
-      <output data-testid="mounted-text">{{ mountedQuery() }}</output>
       <output data-testid="mounted-chosen">{{ mountedChosen().join(", ") }}</output>
       <button type="button" data-testid="mounted-outside">Outside the popup</button>
     </section>
@@ -269,9 +265,7 @@ export class AutocompleteLayers {
   readonly append = append;
   readonly paletteOpen = signal(false);
   readonly paletteQuery = signal("");
-  readonly gatedOpen = signal(false);
   readonly gatedQuery = signal("");
-  readonly layeredOpen = signal(false);
   readonly layeredQuery = signal("");
   readonly layeredMode = signal<PopupMode>("mounted");
   readonly nestedOpen = signal(false);

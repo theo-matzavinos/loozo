@@ -72,7 +72,6 @@ export interface NavigationMenuHooks {
     openDelay?: number;
   }): void;
   /** Runs change detection now. */
-  tick(): void;
   /** The errors the fixture's own `ErrorHandler` received, by type and message. */
   readonly errors: { name: string; message: string }[];
 }
@@ -330,12 +329,6 @@ export class FactoryNavigationMenuPanel {}
         </ul>
       </nav>
       <button type="button" data-testid="after">After navigation</button>
-      <button type="button" data-testid="close-by-application" (click)="mainValue.set(null)">
-        Close by the application
-      </button>
-      <button type="button" data-testid="remove-automation" (click)="mainAutomation.set(false)">
-        Remove Automation
-      </button>
     </header>
     <!-- Below the header, so no click aimed through a panel can submit it. -->
     <form id="docs-search-form" (submit)="$event.preventDefault()">
@@ -726,13 +719,8 @@ export class NavigationMenuFixture {
         this.lifeOpenDelay.set(state.openDelay);
       }
 
-      if (state.value !== undefined) {
-        this.lifeValue.set(state.value);
-      }
-
       this.#application.tick();
     },
-    tick: () => this.#application.tick(),
     errors: this.#errors.records,
   };
 

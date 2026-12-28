@@ -29,7 +29,6 @@ type Hooks = {
   show(value: boolean): void;
   interval(value: number | null): void;
   hide(value: boolean): void;
-  factory(value: string | null): void;
   /** Creates a rotation control in an embedded view and reads `rotating` before its first check. */
   lateRotation(): boolean;
 };
@@ -242,7 +241,6 @@ export class FactoryCarousel {
 })
 export class CarouselFixture {
   readonly #query = inject(ActivatedRoute).snapshot.queryParamMap;
-  private readonly factoryCarousel = viewChild.required(FactoryCarousel);
   private readonly carousel = viewChild.required(OrigamiCarousel);
   private readonly lateRotation = viewChild.required<TemplateRef<unknown>>("lateRotation");
   private readonly lateHost = viewChild.required("lateHost", { read: ViewContainerRef });
@@ -276,7 +274,6 @@ export class CarouselFixture {
         show: (value) => this.shown.set(value),
         interval: (value) => this.interval.set(value),
         hide: (value) => this.hidden.set(value),
-        factory: (value) => this.factoryCarousel().value.set(value),
         lateRotation: () => {
           this.lateHost().createEmbeddedView(this.lateRotation());
 

@@ -75,7 +75,6 @@ export class ReplacedMenu {
           </div>
         }
       </div>
-      <output data-testid="replaced-open">{{ replaced.options.open() }}</output>
       <button
         type="button"
         data-testid="reopen-replaced"

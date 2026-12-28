@@ -312,7 +312,6 @@ export class PasswordChildInput {
           aria-label="Show password"
         ></button>
       </div>
-      <output data-testid="owner-visible">{{ owner.state.visible() }}</output>
       <output data-testid="owner-submits">{{ ownerSubmits().join(",") || "none" }}</output>
       <button type="button" data-testid="owner-move" (click)="ownerForm.set('pw-owner-b')">
         Move to form B
@@ -549,7 +548,6 @@ export class PasswordChildInput {
           aria-label="Show password"
         ></button>
       </div>
-      <output data-testid="leave-visible">{{ leaving.state.visible() }}</output>
       <button type="button" data-testid="leave-close" (click)="leaveShown.set(false)">Close</button>
     </section>
 

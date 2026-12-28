@@ -1,4 +1,4 @@
-import type { TemplateRef } from "@angular/core";
+import type { TemplateRef, WritableSignal } from "@angular/core";
 import {
   Component,
   Directive,
@@ -139,14 +139,14 @@ export class FactoryPlacement {}
         [openDelay]="hoverDelay()"
         [disabled]="hoverDisabled()"
         [(open)]="hoverOpen"
-        (openChange)="record('change:' + $event)"
+        (openChange)="record(journal, 'change:' + $event)"
       >
         <button
           type="button"
           ogTooltipTrigger
           class="trigger"
           data-testid="hover-trigger"
-          (pointerenter)="record('enter')"
+          (pointerenter)="record(journal, 'enter')"
         >
           Hover
         </button>
@@ -173,7 +173,7 @@ export class FactoryPlacement {}
       </button>
       <button type="button" data-testid="hover-open" (click)="hoverOpen.set(true)">Open</button>
       <output data-testid="hover-intent">{{ hoverOpen() }}</output>
-      <output data-testid="hover-journal">{{ journalText() }}</output>
+      <output data-testid="hover-journal">{{ text(journal) }}</output>
     </section>
 
     <section data-tooltip-case="grace" class="stage">
@@ -829,7 +829,6 @@ export class FactoryPlacement {}
         Gap + 8
       </button>
       <button type="button" data-testid="place-open" (click)="placeOpen.set(true)">Open</button>
-      <button type="button" data-testid="place-close" (click)="placeOpen.set(false)">Close</button>
       <output data-testid="place-intent">{{ placeOpen() }}</output>
 
       <span ogTooltip [openDelay]="0" [(open)]="factoryOpen">
@@ -870,7 +869,6 @@ export class FactoryPlacement {}
           [attr.data-motion]="lifeMotion()"
           data-testid="life-content"
           (beforetoggle)="lifeBeforeToggle($event)"
-          (toggle)="lifeToggle($event)"
         >
           Life hint
         </span>
@@ -888,7 +886,6 @@ export class FactoryPlacement {}
       <button type="button" data-testid="life-close" (click)="lifeOpen.set(false)">Close</button>
       <output data-testid="life-intent">{{ lifeOpen() }}</output>
       <output data-testid="life-shows">{{ lifeShows() }}</output>
-      <output data-testid="life-toggles">{{ lifeToggles() }}</output>
     </section>
 
     <section data-tooltip-case="composition">
@@ -976,7 +973,7 @@ export class FactoryPlacement {}
             #groupA="ogTooltip"
             [openDelay]="200"
             [(open)]="groupAOpen"
-            (openChange)="groupRecord('a:' + $event)"
+            (openChange)="record(groupJournal, 'a:' + $event)"
           >
             <!-- A child view of A's root: destroying A removes its Trigger before the root. -->
             @if (true) {
@@ -985,7 +982,7 @@ export class FactoryPlacement {}
                 ogTooltipTrigger
                 class="trigger wide"
                 data-testid="group-a-trigger"
-                (pointerenter)="groupRecord('a:enter')"
+                (pointerenter)="record(groupJournal, 'a:enter')"
               >
                 A
               </button>
@@ -1004,15 +1001,14 @@ export class FactoryPlacement {}
         <span
           ogTooltip
           [openDelay]="200"
-          [(open)]="groupBOpen"
-          (openChange)="groupRecord('b:' + $event)"
+          (openChange)="record(groupJournal, 'b:' + $event)"
         >
           <button
             type="button"
             ogTooltipTrigger
             class="trigger wide tall"
             data-testid="group-b-trigger"
-            (pointerenter)="groupRecord('b:enter')"
+            (pointerenter)="record(groupJournal, 'b:enter')"
           >
             B
           </button>
@@ -1024,14 +1020,14 @@ export class FactoryPlacement {}
           ogTooltip
           [openDelay]="200"
           [(open)]="groupCOpen"
-          (openChange)="groupRecord('c:' + $event)"
+          (openChange)="record(groupJournal, 'c:' + $event)"
         >
           <button
             type="button"
             ogTooltipTrigger
             class="trigger wide"
             data-testid="group-c-trigger"
-            (pointerenter)="groupRecord('c:enter')"
+            (pointerenter)="record(groupJournal, 'c:enter')"
           >
             C
           </button>
@@ -1053,22 +1049,19 @@ export class FactoryPlacement {}
       <button type="button" data-testid="group-c-toggle" (click)="groupCOpen.set(!groupCOpen())">
         Open or close C
       </button>
-      <output data-testid="group-a-intent">{{ groupAOpen() }}</output>
-      <output data-testid="group-b-intent">{{ groupBOpen() }}</output>
-      <output data-testid="group-c-intent">{{ groupCOpen() }}</output>
-      <output data-testid="group-journal">{{ groupJournalText() }}</output>
+      <output data-testid="group-journal">{{ text(groupJournal) }}</output>
     </section>
 
     <section data-tooltip-case="group-teardown" class="stage">
       <h2>N13 delay group: destroying an application-reopened Tooltip</h2>
       <!-- First, so destroying S never moves Z. -->
-      <span ogTooltip [openDelay]="200" (openChange)="teardownRecord('z:' + $event)">
+      <span ogTooltip [openDelay]="200" (openChange)="record(teardownJournal, 'z:' + $event)">
         <button
           type="button"
           ogTooltipTrigger
           class="trigger"
           data-testid="teardown-z-trigger"
-          (pointerenter)="teardownRecord('z:enter')"
+          (pointerenter)="record(teardownJournal, 'z:enter')"
         >
           Z
         </button>
@@ -1082,7 +1075,7 @@ export class FactoryPlacement {}
           ogTooltip
           #teardownSRoot="ogTooltip"
           [openDelay]="0"
-          (openChange)="teardownRecord('s:' + $event)"
+          (openChange)="record(teardownJournal, 's:' + $event)"
         >
           <button type="button" ogTooltipTrigger class="trigger" data-testid="teardown-s-trigger">
             S
@@ -1102,7 +1095,7 @@ export class FactoryPlacement {}
         Destroy S
       </button>
       <!-- After the Triggers, so its growth never moves them under the pointer. -->
-      <output data-testid="teardown-journal">{{ teardownJournalText() }}</output>
+      <output data-testid="teardown-journal">{{ text(teardownJournal) }}</output>
     </section>
   `,
   styles: `
@@ -1270,7 +1263,6 @@ export class TooltipFixture {
   readonly lifeMotion = signal("finite");
   readonly lifeCancel = signal(false);
   readonly lifeShows = signal(0);
-  readonly lifeToggles = signal(0);
 
   readonly hintOutputs = signal(0);
   readonly outerOpen = signal(false);
@@ -1278,7 +1270,6 @@ export class TooltipFixture {
 
   readonly groupAMounted = signal(true);
   readonly groupAOpen = signal(false);
-  readonly groupBOpen = signal(false);
   readonly groupCOpen = signal(false);
   readonly groupJournal = signal<readonly JournalEntry[]>([]);
 
@@ -1286,46 +1277,22 @@ export class TooltipFixture {
   readonly teardownS = viewChild.required<TemplateRef<unknown>>("teardownS");
   readonly teardownJournal = signal<readonly JournalEntry[]>([]);
 
-  readonly journalText = (): string => JSON.stringify(this.journal());
-
   /**
    * Each hover entry and open change with its dispatching event, timed by that event, or by now for
    * a timer: a listener running after the Trigger's would otherwise shorten the measured delay.
    */
-  record(kind: string): void {
+  record(journal: WritableSignal<readonly JournalEntry[]>, kind: string): void {
     const entry: JournalEntry = {
       kind,
       at: window.event?.timeStamp ?? performance.now(),
       event: window.event?.type ?? "none",
     };
 
-    this.journal.update((entries) => [...entries, entry]);
+    journal.update((entries) => [...entries, entry]);
   }
 
-  readonly groupJournalText = (): string => JSON.stringify(this.groupJournal());
-
-  /** N13: like `record`, for the delay group's three Tooltips. */
-  groupRecord(kind: string): void {
-    const entry: JournalEntry = {
-      kind,
-      at: window.event?.timeStamp ?? performance.now(),
-      event: window.event?.type ?? "none",
-    };
-
-    this.groupJournal.update((entries) => [...entries, entry]);
-  }
-
-  readonly teardownJournalText = (): string => JSON.stringify(this.teardownJournal());
-
-  /** N13: like `groupRecord`, for the application-reopened S and the Z after it. */
-  teardownRecord(kind: string): void {
-    const entry: JournalEntry = {
-      kind,
-      at: window.event?.timeStamp ?? performance.now(),
-      event: window.event?.type ?? "none",
-    };
-
-    this.teardownJournal.update((entries) => [...entries, entry]);
+  text(journal: WritableSignal<readonly JournalEntry[]>): string {
+    return JSON.stringify(journal());
   }
 
   mountTeardownS(): void {
@@ -1394,9 +1361,4 @@ export class TooltipFixture {
     }
   }
 
-  lifeToggle(event: Event): void {
-    if (event instanceof ToggleEvent) {
-      this.lifeToggles.update(this.increment);
-    }
-  }
 }

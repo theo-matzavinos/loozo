@@ -2,7 +2,6 @@ import { isPlatformBrowser } from "@angular/common";
 import {
   Component,
   PLATFORM_ID,
-  PendingTasks,
   effect,
   inject,
   signal,
@@ -62,9 +61,7 @@ import { ColorLifetimes } from "./color-lifetimes.js";
 // and `aria-invalid`. `part` is a picker whose hue part is toggled and whose saturation part stays;
 // the hue part's State `valueCommit` is logged to `part-events`, the picker's to `part-commits`. `invalid` mounts a hue slider in `rgb` on demand.
 // `factory` and `existing` are color-composer.ts's composers. Commit logs are read inside the
-// handler: `payload/value`. In the browser `window.colorFixture` is this fixture. With
-// `?hold-stability`, a browser-only pending task holds eager replay until
-// `window.colorReleaseStability()`.
+// handler: `payload/value`. In the browser `window.colorFixture` is this fixture.
 
 type Flag =
   | "readonly"
@@ -630,7 +627,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
 })
 export class ColorFixture implements ReplacementColor {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-  readonly #pendingTasks = inject(PendingTasks);
   readonly attached = signal(false);
   protected readonly describe = describeColor;
   protected readonly increment = (count: number): number => count + 1;
@@ -733,14 +729,6 @@ export class ColorFixture implements ReplacementColor {
         });
       });
     });
-
-    const holdsStability = new URLSearchParams(location.search).has("hold-stability");
-
-    if (holdsStability) {
-      const release = this.#pendingTasks.add();
-
-      (window as unknown as { colorReleaseStability: () => void }).colorReleaseStability = release;
-    }
   }
 
   protected toggle(flag: Flag): void {

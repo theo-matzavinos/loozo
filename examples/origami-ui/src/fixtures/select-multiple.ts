@@ -244,7 +244,7 @@ export class SelectMultipleCases {
     return labels.join(",");
   }
 
-  /** The records as `value:label:disabled`, so types and duplicates read precisely. */
+  /** The records as `type:value:label`, so types and duplicates read precisely. */
   records(records: readonly OrigamiSelectOptionRecord[]): string {
     const entries: string[] = [];
 

@@ -120,7 +120,6 @@ export class PasswordBlockMarker {
           aria-label="Show password"
         ></button>
       </div>
-      <output data-testid="dormant-input-visible">{{ dormant.state.visible() }}</output>
       <button type="button" data-testid="dormant-input-unmount" (click)="dormantMounted.set(false)">
         Unmount while dormant
       </button>

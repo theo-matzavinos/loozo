@@ -566,7 +566,6 @@ export class DatePickerLabel {
       <output data-testid="x-clicks">{{ xClicks() }}</output>
       <output data-testid="x-touches">{{ xTouches() }}</output>
       <button type="button" data-testid="x-disable" (click)="xDisabled.set(true)">Disable</button>
-      <button type="button" data-testid="x-enable" (click)="xDisabled.set(false)">Enable</button>
 
       <button type="button" data-testid="xf-before">Before</button>
       <div
@@ -575,7 +574,6 @@ export class DatePickerLabel {
         data-testid="xf-root"
         locale="en-US"
         [(value)]="xfValue"
-        [(open)]="xfOpen"
         [disabled]="xfDisabled()"
         (touch)="xfTouches.update(increment)"
       >
@@ -612,11 +610,9 @@ export class DatePickerLabel {
         </div>
       </div>
       <button type="button" data-testid="xf-after">After</button>
-      <output data-testid="xf-open">{{ xfOpen() }}</output>
       <output data-testid="xf-clicks">{{ xfClicks() }}</output>
       <output data-testid="xf-touches">{{ xfTouches() }}</output>
       <button type="button" data-testid="xf-disable" (click)="xfDisabled.set(true)">Disable</button>
-      <button type="button" data-testid="xf-enable" (click)="xfDisabled.set(false)">Enable</button>
     </section>
 
     <date-picker-precedence-factory />
@@ -715,7 +711,6 @@ export class DatePickerFixture {
   readonly xClicks = signal(0);
   readonly xTouches = signal(0);
   readonly xfValue = signal<string | null>("2026-10-27");
-  readonly xfOpen = signal(false);
   readonly xfDisabled = signal(true);
   readonly xfClicks = signal(0);
   readonly xfTouches = signal(0);

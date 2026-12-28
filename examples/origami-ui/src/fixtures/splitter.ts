@@ -3,7 +3,6 @@ import {
   Component,
   Directive,
   PLATFORM_ID,
-  PendingTasks,
   Service,
   computed,
   inject,
@@ -36,20 +35,9 @@ import type { OrigamiSplitterLayout } from "@loozo/origami-ui/splitter";
 // signal keeps its value through any change under 1 percentage point, and through a collapse of its
 // collapsible `c1` until the fixture allows one, or throws from `equal` when told to; it starts at 50/50. Every
 // layout write and commit is logged per root. In the browser, `window.splitterFixture` is
-// this fixture. With `?hold-stability` in the URL, a browser-only pending task keeps the
-// application unstable until `window.splitterReleaseStability()`, so eager hydration attaches
-// listeners but holds its replay.
+// this fixture.
 
 type Root = "workspace" | "nested" | "three" | "late" | "round" | "twins" | "bare" | "coarse";
-
-type Flag =
-  | "rtl"
-  | "outerDisabled"
-  | "latePanel"
-  | "lateFirstRemoved"
-  | "threeRemoved"
-  | "roundAfter"
-  | "twinsAfter";
 
 /** Whether two layouts hold the same keys, each finite and less than 1 apart. */
 function coarselyEqual(a: OrigamiSplitterLayout, b: OrigamiSplitterLayout): boolean {
@@ -407,12 +395,10 @@ export class CoarseSplitter implements OrigamiSplitterOptions {
       </button>
     </div>
 
-    <output data-testid="workspace-state">{{ describe(workspace.state.layout()) }}</output>
   `,
 })
 export class SplitterFixture {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-  readonly #pendingTasks = inject(PendingTasks);
   protected readonly describe = describeLayout;
   readonly attached = signal(false);
   /** The coarse root's replacement layout and its collapse policy. */
@@ -427,7 +413,7 @@ export class SplitterFixture {
   lastOpen = 25;
   readonly sidebarCollapsed = computed(() => (this.layouts.workspace()["sidebar"] ?? 25) === 0);
 
-  readonly flags: Record<Flag, WritableSignal<boolean>> = {
+  readonly flags = {
     rtl: signal(false),
     outerDisabled: signal(false),
     latePanel: signal(false),
@@ -487,13 +473,6 @@ export class SplitterFixture {
     }
 
     (window as unknown as { splitterFixture: SplitterFixture }).splitterFixture = this;
-
-    if (new URLSearchParams(location.search).has("hold-stability")) {
-      const release = this.#pendingTasks.add();
-
-      (window as unknown as { splitterReleaseStability: () => void }).splitterReleaseStability =
-        release;
-    }
   }
 
   /** The README recipe: the sidebar's keyboard steps, from outside, with the Handle's bounds. */

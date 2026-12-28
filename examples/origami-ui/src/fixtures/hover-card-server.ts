@@ -40,9 +40,7 @@ import {
         ogHoverCard
         [openDelay]="80"
         [closeDelay]="80"
-        (openChange)="
-          replayOpen.set($event); replayChanges.set(replayChanges() + ($event ? '+' : '-'))
-        "
+        (openChange)="replayChanges.set(replayChanges() + ($event ? '+' : '-'))"
       >
         <a
           ogHoverCardTrigger
@@ -62,7 +60,6 @@ import {
       </span>
       <button type="button" data-testid="replay-after">After</button>
     </p>
-    <output data-testid="replay-state">{{ replayOpen() }}</output>
     <output data-testid="replay-changes">{{ replayChanges() }}</output>
   `,
   styles: `
@@ -86,7 +83,6 @@ import {
 export class HoverCardServerFixture {
   readonly attached = signal(false);
   readonly startOpen = signal(true);
-  readonly replayOpen = signal(false);
   readonly replayChanges = signal("");
   /** True once this component rendered in the browser, after its hydration. */
   readonly hydrated = signal(false);
