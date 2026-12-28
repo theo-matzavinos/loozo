@@ -1,5 +1,5 @@
 import type { DestroyRef } from "@angular/core";
-import { Service, afterNextRender, computed, inject, signal, untracked } from "@angular/core";
+import { Service, afterNextRender, computed, inject, signal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -113,7 +113,7 @@ export class OtpFieldContext {
 
   /** Registers the Input from its `ngOnInit`; a second fails. */
   registerInput(input: HTMLInputElement, destroyRef: DestroyRef): void {
-    if (untracked(this.#input) !== null) {
+    if (this.#input() !== null) {
       throw new Error("OTP field supports only one mounted Input.");
     }
 
@@ -138,7 +138,7 @@ export class OtpFieldContext {
   edit(code: string): void {
     const options = this.#options();
 
-    if (untracked(options.value) === code) {
+    if (options.value() === code) {
       return;
     }
 

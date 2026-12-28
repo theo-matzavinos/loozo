@@ -1,4 +1,4 @@
-import { DestroyRef, Service, computed, inject, signal, untracked } from "@angular/core";
+import { DestroyRef, Service, computed, inject, signal } from "@angular/core";
 import type { Signal, WritableSignal } from "@angular/core";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import {
@@ -352,12 +352,12 @@ export class ScrollAreaContext {
     message: string,
     destroyRef: DestroyRef,
   ): void {
-    if (untracked(slot) !== null) {
+    if (slot() !== null) {
       throw new Error(message);
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(slot) === part) {
+      if (slot() === part) {
         slot.set(null);
       }
     });
@@ -380,7 +380,7 @@ export class ScrollAreaContext {
   viewportRendered(part: ScrollAreaPart): void {
     part.rendered = true;
 
-    if (untracked(this.#viewport) !== part) {
+    if (this.#viewport() !== part) {
       return;
     }
 
@@ -469,12 +469,12 @@ export class ScrollAreaContext {
     for (const axis of ["y", "x"] as const) {
       this.#cache[axis] = null;
 
-      let scrollbar = untracked(this.#vertical);
+      let scrollbar = this.#vertical();
       let client = clientHeight;
       let scroll = scrollHeight;
 
       if (axis === "x") {
-        scrollbar = untracked(this.#horizontal);
+        scrollbar = this.#horizontal();
         client = clientWidth;
         scroll = scrollWidth;
       }
@@ -639,7 +639,7 @@ export class ScrollAreaContext {
       clearTimeout(this.#hide);
     }
 
-    const delay = untracked(() => this.#options().hideDelay());
+    const delay = this.#options().hideDelay();
 
     this.#hide = setTimeout(() => {
       this.#hide = null;
@@ -836,18 +836,18 @@ export class ScrollAreaContext {
 
   #registered(scrollbar: ScrollAreaScrollbarPart): boolean {
     if (scrollbar.axis === "x") {
-      return untracked(this.#horizontal) === scrollbar;
+      return this.#horizontal() === scrollbar;
     }
 
-    return untracked(this.#vertical) === scrollbar;
+    return this.#vertical() === scrollbar;
   }
 
   #overflows(axis: ScrollAreaAxis): boolean {
     if (axis === "x") {
-      return untracked(this.#overflowX);
+      return this.#overflowX();
     }
 
-    return untracked(this.#overflowY);
+    return this.#overflowY();
   }
 
   /**

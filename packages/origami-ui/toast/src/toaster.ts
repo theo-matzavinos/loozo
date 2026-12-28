@@ -176,7 +176,7 @@ export class ToastStore<T> {
 
   /** Writes `entry` at `index`, in place of the entry there. */
   #put(index: number, entry: ToastEntry<T>): void {
-    const next = [...untracked(this.#entries)];
+    const next = [...this.#entries()];
 
     next[index] = entry;
     this.#entries.set(next);
@@ -187,7 +187,7 @@ export class ToastStore<T> {
    * identity, keeping every other write made meanwhile.
    */
   #undo(entry: ToastEntry<T>, closing: ToastEntry<T> | null, index: number): void {
-    let entries = untracked(this.#entries);
+    let entries = this.#entries();
 
     // Still this very object: the release never wrote it (`setStatus` replaces it), nor did a swap.
     if (entries.includes(entry)) {
@@ -240,7 +240,7 @@ export class ToastStore<T> {
 
       const kept: ToastEntry<T>[] = [];
 
-      for (const entry of untracked(this.#entries)) {
+      for (const entry of this.#entries()) {
         if (entry.status === "shown") {
           kept.push({ ...entry, status: "waiting" });
         }
@@ -270,7 +270,7 @@ export class ToastStore<T> {
   setStatus(id: string, status: ToastStatus): void {
     const next: ToastEntry<T>[] = [];
 
-    for (const entry of untracked(this.#entries)) {
+    for (const entry of this.#entries()) {
       if (entry.record.id === id) {
         next.push({ ...entry, status });
       } else {
@@ -284,7 +284,7 @@ export class ToastStore<T> {
   drop(id: string): void {
     const next: ToastEntry<T>[] = [];
 
-    for (const entry of untracked(this.#entries)) {
+    for (const entry of this.#entries()) {
       if (entry.record.id !== id) {
         next.push(entry);
       }

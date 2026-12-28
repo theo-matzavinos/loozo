@@ -12,7 +12,6 @@ import {
   inject,
   input,
   signal,
-  untracked,
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
@@ -201,7 +200,7 @@ export class ToastRegionContext<T> {
 
     store.register(this.#region, destroyRef);
     this.#store.set(store);
-    untracked(() => this.#release());
+    this.#release();
   }
 
   /** Whether the record is shown and not closing: a Toast's `open`. Read in render. */
@@ -228,7 +227,7 @@ export class ToastRegionContext<T> {
    * never renders.
    */
   close(id: string): void {
-    const store = untracked(this.#store);
+    const store = this.#store();
 
     if (store === null || store.find(id)?.status !== "shown") {
       return;
@@ -264,7 +263,7 @@ export class ToastRegionContext<T> {
    * still inside the toast moves first, as on close.
    */
   settled(id: string): void {
-    const store = untracked(this.#store);
+    const store = this.#store();
 
     if (store === null || store.find(id)?.status !== "closing") {
       return;
@@ -354,7 +353,7 @@ export class ToastRegionContext<T> {
     let remaining = duration;
 
     if (remaining === null) {
-      remaining = untracked(() => this.#options().duration());
+      remaining = this.#options().duration();
       assertDuration(remaining, "A toast region's");
     }
 
@@ -382,7 +381,7 @@ export class ToastRegionContext<T> {
    * and, while records are held, on every animation frame.
    */
   #release(): void {
-    const store = untracked(this.#store);
+    const store = this.#store();
 
     // A destroy callback can raise a toast while the region goes: it waits for the next region.
     if (!this.#browser || this.#destroyRef.destroyed || store === null) {
@@ -397,11 +396,11 @@ export class ToastRegionContext<T> {
 
     // Read and validated before any write, also when every waiting record has its own duration, so
     // an invalid configuration changes nothing.
-    const fallback = untracked(() => this.#options().duration());
+    const fallback = this.#options().duration();
 
     assertDuration(fallback, "A toast region's");
 
-    const limit = untracked(() => this.#options().limit());
+    const limit = this.#options().limit();
 
     assertLimit(limit);
 

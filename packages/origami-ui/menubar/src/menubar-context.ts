@@ -1,4 +1,4 @@
-import { DOCUMENT, Service, inject, untracked } from "@angular/core";
+import { DOCUMENT, Service, inject } from "@angular/core";
 import type { DestroyRef, Signal } from "@angular/core";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
 import { ɵOrigamiMenuBarLink } from "@loozo/origami-ui/menu";
@@ -18,7 +18,7 @@ export interface MenubarRegistration {
 
 /** Whether a move can reach `control`: enabled, or disabled but focusable, read live. */
 function reachable(control: MenubarRegistration): boolean {
-  return !untracked(control.disabled) || untracked(control.focusable);
+  return !control.disabled() || control.focusable();
 }
 
 /** A point in viewport coordinates. */
@@ -61,7 +61,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
     this.#closeOpen(destination);
 
-    return !this.anyOpen(destination) && !untracked(target.disabled);
+    return !this.anyOpen(destination) && !target.disabled();
   }
 
   /**
@@ -96,7 +96,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
   /** Whether one of the bar's menus but `except` is requested open. */
   anyOpen(except: ɵOrigamiMenuRoot | null = null): boolean {
     for (const { menu } of this.#controls) {
-      if (menu !== except && untracked(menu.open)) {
+      if (menu !== except && menu.open()) {
         return true;
       }
     }
@@ -188,7 +188,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
     this.#pointer = { x: event.clientX, y: event.clientY };
 
-    if (untracked(control.disabled) || untracked(control.menu.open) || !this.anyOpen()) {
+    if (control.disabled() || control.menu.open() || !this.anyOpen()) {
       return;
     }
 
@@ -217,7 +217,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
    * focusable disabled one settles.
    */
   #go(target: MenubarRegistration, edge: "first" | null): void {
-    if (!untracked(target.disabled)) {
+    if (!target.disabled()) {
       target.menu.enter(edge, "keyboard");
 
       return;
@@ -295,7 +295,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
   /** Closes every requested-open menu but `except`'s, without moving focus. */
   #closeOpen(except: ɵOrigamiMenuRoot | null): void {
     for (const { menu } of this.#ordered()) {
-      if (menu !== except && untracked(menu.open)) {
+      if (menu !== except && menu.open()) {
         menu.closeTree();
       }
     }

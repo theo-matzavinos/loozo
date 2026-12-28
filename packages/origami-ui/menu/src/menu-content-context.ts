@@ -188,7 +188,7 @@ export class MenuContentContext {
     this.#roving.focus(element);
 
     const sub = this.#items.get(element)?.sub ?? null;
-    const content = untracked(() => sub?.contentHost() ?? null);
+    const content = sub?.contentHost() ?? null;
 
     if (content !== null && from instanceof Node && ɵflatTreeContains(content, from)) {
       return;
@@ -405,7 +405,7 @@ export class MenuContentContext {
       element.focus();
     }
 
-    if (sub === null || untracked(sub.open)) {
+    if (sub === null || sub.open()) {
       this.#stopResting();
     } else if (!still && this.#resting?.element !== element) {
       this.#rest(element);
@@ -505,7 +505,7 @@ export class MenuContentContext {
       element.focus();
     }
 
-    if (item.sub !== null && !item.disabled() && !untracked(item.sub.open)) {
+    if (item.sub !== null && !item.disabled() && !item.sub.open()) {
       item.sub.enter(null);
     }
   }
@@ -516,7 +516,7 @@ export class MenuContentContext {
    * smallest convex area holding `from` and the Content.
    */
   #toward(from: Point, to: Point, sub: MenuContext): boolean {
-    const content = untracked(sub.contentHost);
+    const content = sub.contentHost();
 
     if (content === null || (from.x === to.x && from.y === to.y)) {
       return false;

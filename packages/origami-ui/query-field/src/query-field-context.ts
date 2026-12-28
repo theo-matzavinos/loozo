@@ -441,9 +441,9 @@ export class QueryFieldContext {
   caretRead(
     caret: number | null,
     cause: QueryFieldCaretCause,
-    origin: number | null = untracked(this.#caret),
+    origin: number | null = this.#caret(),
   ): void {
-    const previous = untracked(this.#caret);
+    const previous = this.#caret();
 
     if (caret === previous) {
       return;
@@ -801,24 +801,24 @@ export class QueryFieldContext {
    * otherwise it clears a request that isn't Shown.
    */
   #moved(caret: number | null, origin: number | null): void {
-    const tokens = untracked(this.tokens);
+    const tokens = this.tokens();
     const next = tokenAt(tokens, caret);
     const opens = next?.error !== undefined && !sameRange(next, tokenAt(tokens, origin));
 
-    if (opens && !untracked(this.disabled)) {
+    if (opens && !this.disabled()) {
       this.requested.set(true);
 
       return;
     }
 
-    if (untracked(this.requested) && !untracked(this.participating)) {
+    if (this.requested() && !this.participating()) {
       this.requested.set(false);
     }
   }
 
   /** Eligibility loss: a highlight the user saw arms the guard; the snapshot retires. */
   #lapse(): void {
-    if (untracked(this.#snapshot)?.exposed === true) {
+    if (this.#snapshot()?.exposed === true) {
       this.#lapsed = true;
     }
 
@@ -832,7 +832,7 @@ export class QueryFieldContext {
   }
 
   #retire(): void {
-    if (untracked(this.#snapshot) !== null) {
+    if (this.#snapshot() !== null) {
       this.#snapshot.set(null);
     }
 
@@ -860,12 +860,12 @@ export class QueryFieldContext {
     destroyRef: DestroyRef,
     role: string,
   ): void {
-    if (untracked(slot) !== null) {
+    if (slot() !== null) {
       throw new Error(`Query field supports only one mounted ${role}.`);
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(slot) === part) {
+      if (slot() === part) {
         slot.set(null);
       }
     });

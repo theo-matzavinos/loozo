@@ -213,7 +213,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   /** Called last in the owner's teardown: leaves the parent and hides without exit retention. */
   destroy(): void {
     this.#destroyed = true;
-    untracked(this.#parent)?.removeChild(this);
+    this.#parent()?.removeChild(this);
     this.suppress();
   }
 

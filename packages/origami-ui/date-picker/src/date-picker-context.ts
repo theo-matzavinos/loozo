@@ -215,7 +215,7 @@ export class DatePickerContext {
     const field = this.#root().field;
     let focusMove: (() => void) | null = null;
 
-    if (untracked(this.fieldShape) && field !== null) {
+    if (this.fieldShape() && field !== null) {
       focusMove = field.chosen();
     }
 
@@ -241,13 +241,13 @@ export class DatePickerContext {
 
     // Focus falling to nothing isn't leaving the picker while the Calendar's focused cell leaves
     // with its month (Chromium drops focus as the cell is removed)…
-    if (next === null && untracked(this.#calendar)?.focusPending() === true) {
+    if (next === null && this.#calendar()?.focusPending() === true) {
       return;
     }
 
     // …or while the picker is disabled: the Calendar's cells stop being focusable, and an engine
     // may drop focus from one before the close turns Content inert…
-    if (next === null && untracked(this.disabled)) {
+    if (next === null && this.disabled()) {
       return;
     }
 
@@ -270,7 +270,7 @@ export class DatePickerContext {
 
   /** Resets the registered Calendar once per open, if the open's reset is still pending. */
   #resetCalendar(): void {
-    const calendar = untracked(this.#calendar);
+    const calendar = this.#calendar();
 
     if (this.#resetPending && calendar !== null) {
       this.#resetPending = false;
@@ -284,12 +284,12 @@ export class DatePickerContext {
     role: string,
     destroyRef: DestroyRef,
   ): void {
-    if (untracked(slot) !== null) {
+    if (slot() !== null) {
       throw new Error(`Date picker supports only one mounted ${role}.`);
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(slot) === part) {
+      if (slot() === part) {
         slot.set(null);
       }
     });

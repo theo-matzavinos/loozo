@@ -587,7 +587,7 @@ export class CalendarContext {
       // focus anymore.
       const active = this.#document.activeElement;
 
-      if (untracked(this.#request) === null && !remaining.some((m) => m.element === active)) {
+      if (this.#request() === null && !remaining.some((m) => m.element === active)) {
         this.#cellFocused.set(false);
       }
     });
@@ -628,14 +628,14 @@ export class CalendarContext {
 
   /** The pointer entered the cell of `date`; only days preview. */
   pointerEntered(date: string): void {
-    if (untracked(this.view) === "days") {
+    if (this.view() === "days") {
       this.#hovered.set(date);
     }
   }
 
   /** The pointer left the cell of `date`. */
   pointerLeft(date: string): void {
-    if (untracked(this.#hovered) === date) {
+    if (this.#hovered() === date) {
       this.#hovered.set(null);
     }
   }
@@ -679,7 +679,7 @@ export class CalendarContext {
    * PageDown; the focused cell leaving with its month drops focus to nothing meanwhile.
    */
   focusPending(): boolean {
-    return untracked(this.#request) !== null;
+    return this.#request() !== null;
   }
 
   /**
