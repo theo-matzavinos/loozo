@@ -5817,8 +5817,8 @@ try {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
-  // Decodes one of Chromium's 8-bit RGB or RGBA screenshots into rows of [r, g, b]. The Calendar
-  // and date entry blocks read pixels with it.
+  // Decodes one of Chromium's 8-bit RGB or RGBA screenshots into rows of [r, g, b]. The Calendar,
+  // date entry and SearchBar blocks read pixels with it.
   const decodePng = (png) => {
     const data = [];
     let offset = 8;
@@ -6376,13 +6376,17 @@ try {
       const forced = await page.evaluate(() => {
         const barRoot = document.getElementById("meter-forced-92");
         const ringRoot = document.getElementById("ring-forced-92");
+        const bar = getComputedStyle(barRoot);
+        const fill = barRoot.querySelector("[data-slot=meter-fill]");
 
         return {
           panel: getComputedStyle(document.getElementById("meter-forced-panel")).backgroundColor,
-          barGround: getComputedStyle(barRoot).backgroundColor,
-          barOutline: getComputedStyle(barRoot).borderTopColor,
-          barFill: getComputedStyle(barRoot.querySelector("[data-slot=meter-fill]"))
-            .backgroundColor,
+          barGround: bar.backgroundColor,
+          barOutline: bar.borderTopColor,
+          barFill: getComputedStyle(fill).backgroundColor,
+          barShare:
+            fill.getBoundingClientRect().width /
+            (barRoot.clientWidth - parseFloat(bar.paddingLeft) - parseFloat(bar.paddingRight)),
           ringGround: getComputedStyle(ringRoot).backgroundColor,
           ringOutline: getComputedStyle(ringRoot).borderTopColor,
           arc: getComputedStyle(ringRoot.querySelector("[data-slot=meter-arc]")).backgroundImage,
@@ -6397,15 +6401,13 @@ try {
         [system.canvas, system.canvasText, system.canvasText],
         `${label} bar`,
       );
+      assert.ok(Math.abs(forced.barShare - 0.92) <= 0.001, `${label} bar: ${forced.barShare}`);
       assert.deepEqual(
         [forced.ringGround, forced.ringOutline, forced.value],
         [system.canvas, system.canvasText, system.canvasText],
         `${label} ring`,
       );
-      assert.ok(
-        forced.arc.startsWith(`conic-gradient(${system.canvasText} 92%`),
-        `${label} arc: ${forced.arc}`,
-      );
+      assert.equal(forced.arc, conic(system.canvasText, 92), `${label} arc`);
       assert.match((await arcStyle("ring-forced-92")).mask, hole, `${label}: the ring's hole`);
     }
 
@@ -8259,6 +8261,14 @@ try {
       const chip = await chipOf(segment(id, index));
 
       assert.ok(Math.abs(chip.width - chip.textWidth - 4) <= 0.5, `forced ${id} ${index} chip`);
+
+      // The rest of the cell keeps the field's ground.
+      const cell = await page.$eval(
+        segment(id, index),
+        (chip) => getComputedStyle(chip.parentElement).backgroundColor,
+      );
+
+      assert.ok(transparent(cell), `forced ${id} ${index} cell: ${cell}`);
     }
 
     assert.equal((await outline(box("df-en-us"))).style, "solid");
@@ -9652,6 +9662,31 @@ try {
 
       return { rest, placeholder, focused, disabled };
     };
+    // How many pixels of a box change when the style is added: the visible ink it removes, which
+    // computed styles can't tell from ink that is clipped, covered or filled with another color.
+    const inkRemovedBy = async (clip, content) => {
+      const read = async () =>
+        decodePng(await page.screenshot({ clip, animations: "disabled", caret: "hide" }));
+      const before = await read();
+      const style = await page.addStyleTag({ content });
+      const after = await read();
+
+      await style.evaluate((element) => element.remove());
+
+      let ink = 0;
+
+      for (let y = 0; y < clip.height; y += 1) {
+        for (let x = 0; x < clip.width; x += 1) {
+          const other = after(x, y);
+
+          if (before(x, y).some((channel, index) => Math.abs(channel - other[index]) > 96)) {
+            ink += 1;
+          }
+        }
+      }
+
+      return ink;
+    };
     const parts = {
       qualifier: "[data-qualified][data-part=qualifier]",
       value: "[data-qualified][data-part=value]",
@@ -9726,6 +9761,29 @@ try {
       assert.deepEqual([qualifier.offset, value.offset], ["-1px", "-1px"], `${label}: offsets`);
       assert.equal(qualifier.underline, `underline wavy 1px ${canvasText}`, `${label}: qualifier`);
       assert.equal(value.underline, `underline wavy 1px ${canvasText}`, `${label}: value`);
+
+      // The query's glyphs and the wave under its invalid value are really there.
+      await page.locator("#search-bar-invalid").scrollIntoViewIfNeeded();
+
+      const mark = await page.$eval(
+        "#search-bar-invalid [data-slot=search-bar-mark][data-part=value][data-invalid]",
+        (element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+
+          return { x: Math.round(left), y: Math.round(top), width: Math.round(width), height };
+        },
+      );
+      const glyphs = await inkRemovedBy(
+        { ...mark, height: Math.round(mark.height) },
+        "#search-bar-invalid-input { -webkit-text-fill-color: transparent !important }",
+      );
+      const wave = await inkRemovedBy(
+        { ...mark, y: mark.y + Math.round(mark.height) - 4, height: 10 },
+        "#search-bar-invalid [data-slot=search-bar-mark] { text-decoration: none !important }",
+      );
+
+      assert.ok(glyphs >= mark.height, `${label}: ${glyphs}px of glyphs`);
+      assert.ok(wave >= mark.width / 2, `${label}: ${wave}px of wave under ${mark.width}px`);
     }
 
     assert.equal(canvases.size, 2, "the light and the dark palette");
