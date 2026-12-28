@@ -164,6 +164,7 @@ export async function verifyRemembered({ base, build, browser, evidence, checks 
     deletion(density),
     deletion(filter),
   ]);
+  assert.ok(recoveredBoth.setCookies.some((cookie) => cookie.startsWith("proof-seen=")));
 
   const afterBoth = await enter("/todos?origin=kept", both);
 
