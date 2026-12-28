@@ -144,7 +144,7 @@ Explicit and static `id` bindings always take precedence over generated ones.
 
 ## Developing this package
 
-Requires Node 24.21.0 and pnpm 12.9.1. From this directory:
+Requires Node 24.24.0 and pnpm 12.9.1. From this directory:
 
 ```sh
 pnpm run build       # ng-packagr into dist/, finished by scripts/finish-package.mjs
