@@ -78,7 +78,7 @@ The phases run in this order: `build` and `bundle` for every scenario, then `ngc
 | `typecheck.ngcMs`          | `all`          | `ngc -p tsconfig.app.json --noEmit`, whole process: every workload's TypeScript and templates under `strictTemplates`. The only number that covers template type-checking.                                                                                                                                                                               |
 | `typecheck.instantiations` | `all`          | `tsc -p tsconfig.app.json --noEmit --extendedDiagnostics --incremental false`'s `Instantiations`: the workloads' TypeScript (imports, `inject*` calls, bindings in class bodies), **not** Angular's template type-check, which ngc runs without reporting statistics.                                                                                    |
 
-Each bundle is measured in seven sizes: initial and added, each raw, gzip and Brotli, and Origami's raw bytes. Only the sizes in the table are metrics, with a budget and a column in the printed table. The others are in `results.json`, under each scenario's `bundle.initial` and `added`: the encodings move together, so budgeting each one reports the same change several times.
+Entries and `all` are measured in seven sizes: initial and added, each raw, gzip and Brotli, and Origami's raw bytes. `baseline` has the three initial ones. Only the sizes in the table are metrics, with a budget and a column in the printed table: Brotli for what a consumer downloads, Origami's raw bytes for growth that compression hides. The others are in `results.json`, under each scenario's `bundle.initial` and `added`, for looking into a change.
 
 Boundaries worth keeping in mind:
 
