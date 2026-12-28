@@ -56,20 +56,20 @@ const lengthSchema = {
   },
 };
 
-test("route and procedure middleware see the stages' context, passed on as the same object", async () => {
+test("route and procedure middleware are bare functions that get the stages' context, passed on as the same object", async () => {
   const seen = [];
   const app = group(
     ({ query }) => ({
       read: query({
         input: lengthSchema,
         use: [
-          middleware(async ({ context, input, next }) => {
+          async ({ context, input, next }) => {
             // Procedure middleware gets the schema's transformed output.
             assert.deepEqual(input, { text: "abc", length: 3 });
             seen.push(context);
 
             return next();
-          }),
+          },
         ],
         handler: ({ context }) => {
           seen.push(context);
@@ -79,13 +79,13 @@ test("route and procedure middleware see the stages' context, passed on as the s
       }),
     }),
     [
-      middleware(async ({ context, input, next }) => {
+      async ({ context, input, next }) => {
         // The route's middleware runs before validation.
         assert.equal(input, undefined);
         seen.push(context);
 
         return next();
-      }),
+      },
     ],
   );
 
@@ -96,49 +96,6 @@ test("route and procedure middleware see the stages' context, passed on as the s
   assert.equal(seen.length, 3);
   assert.equal(seen[1], seen[0]);
   assert.equal(seen[2], seen[0]);
-});
-
-test("a bare function runs as middleware, in a route's .use() and a procedure's use, beside middleware()", async () => {
-  const order = [];
-  const app = group(
-    ({ query }) => ({
-      read: query({
-        input: lengthSchema,
-        use: [
-          async ({ context, input, next }) => {
-            order.push(["procedure arrow", context.user, input]);
-
-            return next();
-          },
-          middleware(async ({ next }) => {
-            order.push(["procedure middleware()"]);
-
-            return next();
-          }),
-        ],
-        handler: () => {
-          order.push(["handler"]);
-
-          return null;
-        },
-      }),
-    }),
-    [
-      async ({ context, input, next }) => {
-        order.push(["route arrow", context.user, input]);
-
-        return next();
-      },
-    ],
-  );
-
-  assert.deepEqual(await call(app, { input: "abc" }), { status: 200, body: null });
-  assert.deepEqual(order, [
-    ["route arrow", "alice", undefined],
-    ["procedure arrow", "alice", { text: "abc", length: 3 }],
-    ["procedure middleware()"],
-    ["handler"],
-  ]);
 });
 
 test("a call runs the stages, the route's middleware, validation, the procedure's middleware, then the handler; a malformed envelope runs none", async () => {

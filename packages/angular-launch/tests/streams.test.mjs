@@ -597,37 +597,7 @@ test("a request aborted before its stream is read stops the stream, also before 
   }
 });
 
-test("an idle stream sends a keep-alive comment every 15 s", async () => {
-  mock.timers.enable({ apis: ["setInterval"] });
-
-  try {
-    const gate = Promise.withResolvers();
-    const namespaces = {
-      live: {
-        build: ({ stream }) => ({
-          idle: stream({
-            handler: async function* () {
-              await gate.promise;
-              yield 1;
-            },
-          }),
-        }),
-      },
-    };
-    const response = await handle(namespaces, post("/_rpc/live/idle", null));
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    const first = reader.read();
-
-    mock.timers.tick(15_000);
-    assert.deepEqual(await first, { done: false, value: ": keep-alive\n\n" });
-    gate.resolve();
-    await reader.cancel();
-  } finally {
-    mock.timers.reset();
-  }
-});
-
-test("a stream skips keep-alive comments while its reader is behind", async () => {
+test("an idle stream sends a keep-alive comment every 15 s, and only one while its reader is behind", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
 
   try {

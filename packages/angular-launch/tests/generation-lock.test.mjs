@@ -923,7 +923,7 @@ test("a liveness probe that fails inconclusively keeps the lock held", async (t)
   await seed(lock, record(pid, { label: "probed" }));
   process.kill = (target, signal) => {
     if (target === pid) {
-      throw Object.assign(new Error("EIO"), { code: "EIO" });
+      throw Object.assign(new Error("EPERM"), { code: "EPERM" });
     }
 
     return kill.call(process, target, signal);
