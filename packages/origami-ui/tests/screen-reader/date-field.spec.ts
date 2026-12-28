@@ -5,16 +5,15 @@ import type { Run } from "./reader-test.js";
 // Records what each reader says while the keyboard drives the date and time fields on
 // /date-field-speech, a page with nothing live: entering a required date field in a Field,
 // typing a date digit by digit, the month's name, the arrow, Home/End, Delete and Backspace keys,
-// the required and invalid-date errors, a 12-hour time field's hour, minute and AM/PM, and what an
-// empty segment announces under each option the probes compare. Same rules as menu.spec.ts:
-// speech is never asserted, every key and focus is its own captured step, a step's action waits
-// only for the first DOM change proving it happened, and state is checked outside the captures.
-// In d1–d5 the keys are Playwright's, sent to the page, which bypasses the reader. d6 and d7 send
+// the required and invalid-date errors, and a 12-hour time field's hour, minute and AM/PM. Same rules
+// as menu.spec.ts: speech is never asserted, every key and focus is its own captured step, a step's
+// action waits only for the first DOM change proving it happened, and state is checked outside the
+// captures. In d1–d4 the keys are Playwright's, sent to the page, which bypasses the reader. d6 and d7 send
 // them through the reader instead, as a person's keys reach it: NVDA switches to focus mode by
 // itself when focus lands on a segment, and each of their steps waits for the key's DOM change, so
-// a key NVDA kept in browse mode (a digit there jumps to a heading) fails its step. d8 is a probe:
-// it sends Home and End through the reader to Origami's segments and to static ones with no key
-// handling, waits for no outcome, and keeps the page's event trace of each key.
+// a key NVDA kept in browse mode (a digit there jumps to a heading) fails its step. d8
+// sends Home and End through the reader and waits for no outcome: the steps record which segment has
+// focus afterwards and its value, the evidence behind the readme's note about them.
 
 type Unit = "month" | "day" | "year" | "hour" | "minute" | "dayPeriod";
 
@@ -113,7 +112,7 @@ async function readerShow(run: Run, key: string, target: Locator, text: string):
 
 /**
  * Focuses `unit` in `group` from code, then sends `key` through the reader and waits for nothing:
- * where the key lands and what it changes is what the step's event trace records.
+ * the step records where focus ended and that segment's value.
  */
 async function probeKey(
   run: Run,
@@ -228,24 +227,6 @@ test("d4-time", async ({ page, run }) => {
   });
 });
 
-test("d5-empty", async ({ page, run }) => {
-  await run.open("/date-field-speech");
-
-  // Focus from code, one segment per step: the static probes have no key handling.
-  for (const [group, unit, name] of [
-    ["probe1-group", "month", "probe one month (default placeholder)"],
-    ["probe1-group", "day", "probe one day (default placeholder)"],
-    ["probe2-group", "month", "probe two month (placeholder mm)"],
-    ["probe3-group", "month", "probe three month (valuetext Empty)"],
-    ["probe3-group", "day", "probe three day (valuetext Empty)"],
-    ["probe4-group", "month", "probe four month (valuetext mm)"],
-    ["probe5-group", "hour", "probe five hour (empty time)"],
-    ["probe5-group", "dayPeriod", "probe five AM/PM (empty time)"],
-  ] as const) {
-    await run.step(`focus ${name}`, () => segment(page, group, unit).focus());
-  }
-});
-
 test("d6-reader-type", async ({ page, run }) => {
   await run.open("/date-field-speech");
   const month = segment(page, "birth-group", "month");
@@ -294,15 +275,9 @@ test("d7-reader-keys", async ({ page, run }) => {
 test("d8-reader-edges", async ({ page, run }) => {
   await run.open("/date-field-speech");
 
-  // Origami's segments: V10 again, then Home and End from each position.
   await probeKey(run, page, "End", "birth-group", "month");
   await probeKey(run, page, "End", "birth-group", "day");
   await probeKey(run, page, "Home", "birth-group", "year");
   await probeKey(run, page, "Home", "birth-group", "day");
   await probeKey(run, page, "End", "opens-group", "hour");
-  // Static segments with no key handling: editable (probe three), then not (probe six).
-  await probeKey(run, page, "End", "probe3-group", "month");
-  await probeKey(run, page, "Home", "probe3-group", "year");
-  await probeKey(run, page, "End", "probe6-group", "month");
-  await probeKey(run, page, "Home", "probe6-group", "year");
 });
