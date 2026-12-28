@@ -577,12 +577,15 @@ describe("the record/check CLI", () => {
         JSON.stringify(results({ 100: { ...measured, "bundle.initial.brotli": Number.NaN } })),
       );
 
-      const refused = spawnSync(process.execPath, [cli, "record", resultsFile, budgetsFile], {
-        encoding: "utf8",
-      });
+      for (const command of ["record", "check"]) {
+        const refused = spawnSync(process.execPath, [cli, command, resultsFile, budgetsFile], {
+          encoding: "utf8",
+        });
 
-      assert.equal(refused.status, 1);
-      assert.match(refused.stderr, /isn't a finite number/);
+        assert.equal(refused.status, 1);
+        assert.match(refused.stdout + refused.stderr, /isn't a finite number/);
+      }
+
       assert.equal(await readFile(budgetsFile, "utf8"), written);
 
       await writeFile(
