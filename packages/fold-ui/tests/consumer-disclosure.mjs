@@ -5,9 +5,9 @@
 // control. Each scenario starts from a fresh hydrated page, and any page or hydration error fails
 // the run.
 //
-// Nothing here depends on how fast the machine draws frames: a panel's transitions are stopped
-// halfway the moment they start, read there and then resumed, and every other step waits for a
-// state.
+// Nothing here depends on how fast the machine draws frames: a panel's transitions are held
+// the moment they start, read at their start and midpoint and then let go, and every other step
+// waits for a state.
 //
 // Usage: node tests/consumer-disclosure.mjs <app directory> <chromium|firefox|webkit>
 import assert from "node:assert/strict";
@@ -16,6 +16,8 @@ import { startServer } from "./consumer-server.mjs";
 
 const VIEWPORT = { width: 1184, height: 768 };
 const CLOSED = { height: 0, opacity: 0 };
+// An ordinary open or close: property, duration and delay.
+const MOTION = ["grid-template-rows 180 0", "opacity 180 0"];
 // Panels that can't be found while closed, because they opt out or their Collapsible is disabled:
 // plain `hidden`. Every other closed panel is `hidden="until-found"`.
 const UNFINDABLE = new Set([
@@ -27,8 +29,8 @@ const UNFINDABLE = new Set([
 
 /**
  * Runs in every page before its own scripts. Records which panels the server HTML holds open and,
- * for every panel, each transition or animation that runs, each `beforematch` and each reveal
- * marker. `holdMotion(ids)` stops those panels' next motion halfway.
+ * for every panel, each transition or animation that runs, each `beforematch`, each reveal marker,
+ * and its box at the moment its `hidden` goes away. `holdMotion(ids)` stops those panels' next motion halfway.
  */
 function installRecorder() {
   const panels = "[data-slot=accordion-panel], [data-slot=collapsible-panel]";
@@ -39,6 +41,7 @@ function installRecorder() {
   recorder.clear = () => {
     recorder.runs = [];
     recorder.matches = [];
+    recorder.unhidden = [];
     recorder["data-revealing"] = [];
     recorder["data-concealing"] = [];
   };
@@ -78,11 +81,25 @@ function installRecorder() {
 
   new MutationObserver((records) => {
     for (const { target, attributeName, oldValue } of records) {
-      if (oldValue === null) {
-        recorder[attributeName].push(target.id);
+      if (attributeName !== "hidden") {
+        if (oldValue === null) {
+          recorder[attributeName].push(target.id);
+        }
+      } else if (target.matches(panels) && !target.hasAttribute("hidden")) {
+        recorder.unhidden.push({
+          id: target.id,
+          ...recorder.layout(target.id),
+          clip: clip(target),
+        });
       }
     }
-  }).observe(document, { subtree: true, attributeFilter: markers, attributeOldValue: true });
+  }).observe(document, {
+    subtree: true,
+    attributeFilter: ["hidden", ...markers],
+    attributeOldValue: true,
+  });
+
+  const clip = (panel) => getComputedStyle(panel.firstElementChild).overflowY;
 
   recorder.layout = (id) => {
     const panel = document.getElementById(id);
@@ -91,6 +108,15 @@ function installRecorder() {
       height: panel.getBoundingClientRect().height,
       opacity: parseFloat(getComputedStyle(panel).opacity),
     };
+  };
+
+  recorder.midpoint = (id) => {
+    const panel = document.getElementById(id);
+    const phases = ["entering", "leaving", "present"].filter((phase) =>
+      panel.hasAttribute(`data-${phase}`),
+    );
+
+    return { ...recorder.layout(id), phases: phases.join(), clip: clip(panel) };
   };
 
   let holding = null;
@@ -120,13 +146,18 @@ function installRecorder() {
         expanded.set(id, now);
 
         const animations = document.getElementById(id).getAnimations();
+        const motion = animations.map((animation) => {
+          const { duration, delay } = animation.effect.getComputedTiming();
+
+          return [animation.transitionProperty, duration, delay].join(" ");
+        });
 
         for (const animation of animations) {
           animation.playbackRate = 1e-6;
           animation.currentTime = 0;
         }
 
-        recorder.moves[id] = { animations: animations.length, start: recorder.layout(id) };
+        recorder.moves[id] = { motion: motion.sort(), start: recorder.layout(id) };
 
         for (const animation of animations) {
           animation.currentTime = animation.effect.getComputedTiming().endTime / 2;
@@ -147,10 +178,15 @@ function between(value, one, other, margin) {
 }
 
 /** A stopped motion started where the panel was, `from`, and is on its way to `to`. */
-function assertMotion({ animations, start, middle }, from, to, label) {
-  const evidence = `${label}: ${JSON.stringify({ animations, from, start, middle, to })}`;
+function assertMotion({ motion, start, middle }, from, to, label) {
+  const evidence = `${label}: ${JSON.stringify({ motion, from, start, middle, to })}`;
+  let phase = "leaving";
 
-  assert.ok(animations > 0, `${evidence} (didn't animate)`);
+  if (to.height > from.height) {
+    phase = "entering";
+  }
+
+  assert.equal(motion.length, 2, `${evidence} (not one track transition and one fade)`);
   assert.ok(Math.abs(start.height - from.height) < 1, `${evidence} (height jumped)`);
   assert.ok(Math.abs(start.opacity - from.opacity) < 0.01, `${evidence} (opacity jumped)`);
   assert.ok(between(middle.height, from.height, to.height, 0.5), `${evidence} (no height between)`);
@@ -158,6 +194,7 @@ function assertMotion({ animations, start, middle }, from, to, label) {
     between(middle.opacity, from.opacity, to.opacity, 0.01),
     `${evidence} (no opacity between)`,
   );
+  assert.deepEqual([middle.phases, middle.clip], [phase, "hidden"], `${evidence} (phase, clip)`);
 }
 
 const layout = (page, id) => page.evaluate((id) => window.__disclosures.layout(id), id);
@@ -165,6 +202,7 @@ const text = (page, id) =>
   page.evaluate((id) => document.getElementById(id).textContent.trim(), id);
 const attribute = (page, id, name) =>
   page.evaluate(([id, name]) => document.getElementById(id).getAttribute(name), [id, name]);
+const byId = (entries) => entries.toSorted((a, b) => a.id.localeCompare(b.id));
 const recorded = (page) => page.evaluate(() => window.__disclosures);
 const clearRecord = (page) => page.evaluate(() => window.__disclosures.clear());
 
@@ -176,9 +214,9 @@ async function stopHalfway(page, ids, action) {
 
   // Read together, after the render that started the motion.
   return page.evaluate((ids) => {
-    const { moves, layout } = window.__disclosures;
+    const { moves, midpoint } = window.__disclosures;
 
-    return Object.fromEntries(ids.map((id) => [id, { ...moves[id], middle: layout(id) }]));
+    return Object.fromEntries(ids.map((id) => [id, { ...moves[id], middle: midpoint(id) }]));
   }, ids);
 }
 
@@ -203,6 +241,11 @@ async function settledOpen(page, id) {
   const open = await layout(page, id);
 
   assert.equal(await attribute(page, id, "hidden"), null, `${id} open`);
+  assert.equal(
+    await page.evaluate((id) => window.__disclosures.midpoint(id).phases, id),
+    "present",
+    `${id} open`,
+  );
   assert.ok(open.height > 1 && open.opacity === 1, `${id} open: ${JSON.stringify(open)}`);
 
   return open;
@@ -240,12 +283,17 @@ async function moves(page, { opening = [], closing = [] }, action) {
 
   await resume(page, ids);
 
+  for (const id of ids) {
+    assert.deepEqual(halfway[id].motion, MOTION, `${id} motion`);
+  }
+
   for (const id of opening) {
     assertMotion(halfway[id], CLOSED, await settledOpen(page, id), `${id} opening`);
   }
 
   for (const id of closing) {
     await settledClosed(page, id);
+    assert.deepEqual(await layout(page, id), CLOSED, `${id} closed`);
     assertMotion(halfway[id], before.get(id), CLOSED, `${id} closing`);
   }
 }
@@ -270,7 +318,7 @@ async function keyboardFocus(page, id) {
   await page.focus(`#${id}`);
 }
 
-/** Long enough for anything the last action started to have run: a few drawn frames. */
+/** Waits for a few rendering opportunities, in which a transition already due would start. */
 function framesDrawn(page) {
   return page.evaluate(async () => {
     for (let frame = 0; frame < 5; frame++) {
@@ -302,8 +350,11 @@ async function assertRevealed(page, { panel, revealed = [panel], closing = [], v
     revealed.length,
   );
 
+  // Each panel was already as it ends up when it showed, which is what the browser scrolled to.
+  const settled = [];
+
   for (const id of revealed) {
-    await settledOpen(page, id);
+    settled.push({ id, ...(await settledOpen(page, id)), clip: "visible" });
   }
 
   for (const id of closing) {
@@ -324,20 +375,13 @@ async function assertRevealed(page, { panel, revealed = [panel], closing = [], v
   const record = await recorded(page);
 
   assert.deepEqual(
-    record.matches.toSorted((a, b) => a.id.localeCompare(b.id)),
+    byId(record.matches),
     revealed.map((id) => ({ id, trusted: true, hydrated: true })),
     "beforematch",
   );
   assert.deepEqual(record["data-concealing"], closing, "panels closed by the reveal");
   assert.deepEqual(record.runs, [], "panels that moved during the reveal");
-  assert.equal(
-    await page.evaluate(
-      (id) => getComputedStyle(document.getElementById(id).firstElementChild).overflow,
-      panel,
-    ),
-    "visible",
-    `${panel} clip`,
-  );
+  assert.deepEqual(byId(record.unhidden), settled, "panels as the reveal showed them");
   await assertInViewport(page, target);
 }
 
@@ -487,7 +531,7 @@ async function run(browser, base, engine) {
       const click = () => page.click(`#${trigger}`);
       const opened = await stopHalfway(page, [panel], click);
 
-      assert.equal(opened[panel].animations, 0, `${panel} opens without motion`);
+      assert.equal(opened[panel].motion.length, 0, `${panel} opens without motion`);
 
       const open = await settledOpen(page, panel);
 
@@ -495,7 +539,7 @@ async function run(browser, base, engine) {
 
       const closed = await stopHalfway(page, [panel], click);
 
-      assert.equal(closed[panel].animations, 0, `${panel} closes without motion`);
+      assert.equal(closed[panel].motion.length, 0, `${panel} closes without motion`);
       await settledClosed(page, panel);
       assert.equal(closed[panel].start.height, 0, `${panel} closes at once`);
     }
@@ -603,7 +647,7 @@ async function run(browser, base, engine) {
 
       await clearRecord(page);
       await page.click("#archived-fragment-link");
-      await page.waitForFunction(() => window.__disclosures.matches.length > 0);
+      await page.waitForFunction(() => window.__disclosures.unhidden.length > 0);
       await framesDrawn(page);
 
       const record = await recorded(page);
@@ -617,6 +661,11 @@ async function run(browser, base, engine) {
         [record.runs, record["data-revealing"], record["data-concealing"]],
         [[], [], []],
         "panels that moved, were revealed or were closed",
+      );
+      assert.deepEqual(
+        record.unhidden,
+        [{ id: "archived-panel", ...CLOSED, clip: "hidden" }],
+        "archived-panel as the browser unhid it",
       );
       assert.equal(await text(page, "guarded-value"), "plan");
       assert.equal(await attribute(page, "plan-trigger", "aria-expanded"), "true");
@@ -635,12 +684,16 @@ async function run(browser, base, engine) {
       );
 
       if (engine === "firefox") {
-        const missed = await page.evaluate(() => window.__disclosures.matches.length === 0);
+        // Read together, so a reveal that comes later can't be half seen.
+        const { matches, value, hidden } = await page.evaluate(() => ({
+          matches: window.__disclosures.matches.length,
+          value: document.getElementById("faq-value").textContent.trim(),
+          hidden: document.getElementById("exports-panel").getAttribute("hidden"),
+        }));
 
-        if (missed) {
-          assert.equal(await text(page, "faq-value"), "null");
-          await settledClosed(page, "exports-panel");
-          console.log("firefox: no beforematch on a fresh page, the documented miss");
+        if (matches === 0) {
+          assert.deepEqual([value, hidden], ["null", "until-found"], "the documented miss");
+          console.log("firefox: no beforematch once hydrated and idle, the documented miss");
 
           return;
         }
