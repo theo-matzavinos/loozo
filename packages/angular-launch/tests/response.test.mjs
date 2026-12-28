@@ -13,6 +13,8 @@ import { forbidden, middleware } from "../dist/server/index.js";
 import { createRequestScope, handleChannelUpgrade, handleRpc } from "../dist/server/generated.js";
 import { provideRenderingBackend } from "../dist/server/backend.js";
 import { application as bind, bound } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
+import { events } from "./fixtures/events.mjs";
 
 const application = {
   id: "launch-response-test-app",
@@ -42,28 +44,6 @@ function post(path, input = null) {
 
 function handle(namespaces, path, input) {
   return handleRpc(bound(application, namespaces), post(path, input), { allowedHosts: ["test"] });
-}
-
-async function events(response) {
-  const text = await response.text();
-
-  return text.split("\n\n").filter((event) => event !== "");
-}
-
-// Runs `run` with console.error captured, returning what it logged.
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 const timing = middleware(async ({ next, response }) => {
@@ -207,7 +187,7 @@ test("an invalid cookie fails the call with INTERNAL, and a cookie set after the
 
   for (let index = 0; index < invalid.length; index += 1) {
     let response;
-    const entries = await logged(async () => {
+    const { entries } = await logged(async () => {
       response = await handle(namespaces, "/_rpc/cookies/set", index);
     });
 
@@ -268,7 +248,7 @@ test("a stream's cookies and headers are the ones set when its handler returned 
   assert.deepEqual(await events(plain), ["event: value\ndata: 1", "event: end\ndata: null"]);
 
   let generator;
-  const entries = await logged(async () => {
+  const { entries } = await logged(async () => {
     generator = await handle(namespaces, "/_rpc/live/generator");
 
     assert.deepEqual(generator.headers.getSetCookie(), [
@@ -388,7 +368,7 @@ test("during server rendering, cookies go on RESPONSE_INIT's headers for every o
 
   try {
     let failed;
-    const entries = await logged(async () => {
+    const { entries } = await logged(async () => {
       failed = await bare.call("/_rpc/page/read");
     });
 

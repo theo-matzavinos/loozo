@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { forbidden, middleware } from "../dist/server/index.js";
 import { handleChannelUpgrade, handleRpc } from "../dist/server/generated.js";
 import { bound } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 // What a host's `waitUntil` receives: each request hands over one promise, which the tests
 // check stays pending until the call's awaited cleanup ran.
@@ -97,21 +98,6 @@ async function pending(promise) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   return !settled;
-}
-
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 // An iterator whose `return()` the test can count; it never yields.
@@ -788,7 +774,7 @@ test("a waitUntil that throws is logged, and the stream still streams and ends",
     },
   };
   let text;
-  const logs = await logged(async () => {
+  const { entries: logs } = await logged(async () => {
     const response = await rpc(namespaces, post("/_rpc/live/ticks"), () => {
       throw new TypeError("Illegal invocation");
     });

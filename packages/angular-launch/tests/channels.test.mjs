@@ -25,6 +25,10 @@ import { createUpgradeHandler } from "../dist/node/index.js";
 import { injectClient } from "../dist/remote-client.js";
 import { REDIRECT_TRANSLATOR } from "../dist/redirect-translation.js";
 import { RpcError, RpcNotFound, RpcRedirect } from "../dist/index.js";
+import { logged } from "./fixtures/console-errors.mjs";
+import { range } from "./fixtures/range.mjs";
+import { schema } from "./fixtures/schema.mjs";
+import { until, within } from "./fixtures/waiting.mjs";
 
 let contexts = 0;
 let failingContext = false;
@@ -40,22 +44,6 @@ const application = {
     return { user: request.headers.get("cookie") };
   },
 };
-
-function schema(check, message) {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: "test",
-      validate: (value) => {
-        if (!check(value)) {
-          return { issues: [{ message }] };
-        }
-
-        return { value };
-      },
-    },
-  };
-}
 
 const nullSchema = schema((value) => value === null, "Expected null");
 const roomSchema = schema(
@@ -188,35 +176,8 @@ async function accepted(namespaces, request, options = {}) {
   return { upgrade, socket };
 }
 
-async function until(check, what = "the condition") {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (check()) {
-      return;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-
-  assert.fail(`Timed out waiting for ${what}`);
-}
-
 function settle() {
   return new Promise((resolve) => setTimeout(resolve, 20));
-}
-
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 const internal = {
@@ -306,7 +267,7 @@ test("pre-context refusals are HTTP responses, in order: host, then shape, then 
   assert.equal(await handle(namespaces, upgradeRequest("/page")), null);
 
   // A foreign host wins over everything else.
-  const host = await logged(async () => {
+  const { entries: host } = await logged(async () => {
     const response = await handle(
       namespaces,
       upgradeRequest("/_rpc/chat/talk", null, { host: "evil", method: "POST", origin: null }),
@@ -344,7 +305,7 @@ test("pre-context refusals are HTTP responses, in order: host, then shape, then 
   }
 
   for (const origin of ["http://evil", null]) {
-    const log = await logged(async () => {
+    const { entries: log } = await logged(async () => {
       const response = await handle(
         namespaces,
         upgradeRequest("/_rpc/chat/talk", null, { origin }),
@@ -379,7 +340,7 @@ test("a cross-origin upgrade is accepted only when allowedOrigins lists its Orig
   };
   const crossOrigin = () =>
     upgradeRequest("/_rpc/chat/talk", null, { origin: "http://public.test" });
-  const log = await logged(async () => {
+  const { entries: log } = await logged(async () => {
     const unlisted = await handle(namespaces, crossOrigin());
     const otherListed = await handle(namespaces, crossOrigin(), {
       allowedOrigins: ["http://other.test"],
@@ -548,7 +509,7 @@ test("failures before the handler returns are frames on the accepted socket, wit
 
   try {
     let socket;
-    const log = await logged(async () => {
+    const { entries: log } = await logged(async () => {
       ({ socket } = await accepted(namespaces, upgradeRequest("/_rpc/chat/talk", { room: "a" })));
     });
 
@@ -2075,19 +2036,6 @@ const iterationRegistry = (seen) => ({
     }),
   },
 });
-
-// A flow-control or read regression stalls instead of failing: fail it after a while.
-function within(promise, what) {
-  const timeout = new Promise((resolve, reject) => {
-    setTimeout(() => reject(new Error(`Timed out waiting for ${what}`)), 5000).unref();
-  });
-
-  return Promise.race([promise, timeout]);
-}
-
-function range(length) {
-  return Array.from({ length }, (_, index) => index);
-}
 
 // The string length a message's frame counts toward the send queue's limit.
 const frameLength = (message) => JSON.stringify({ message }).length;

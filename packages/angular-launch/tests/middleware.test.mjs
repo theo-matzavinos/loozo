@@ -7,6 +7,7 @@ import { forbidden, middleware } from "../dist/server/index.js";
 import { createRequestScope, handleRpc, runProcedure } from "../dist/server/generated.js";
 import { provideRenderingBackend } from "../dist/server/backend.js";
 import { application } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 const id = "todos";
 const path = `/_rpc/${id}/read`;
@@ -24,22 +25,6 @@ async function call(app, { input = null, mode = "http", scope } = {}) {
   const bound = scope ?? createRequestScope(app, page);
 
   return runProcedure(path, { input }, bound, app, bound.request, mode);
-}
-
-// Runs `run` with console.error captured, returning what it logged.
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 const lengthSchema = {
@@ -223,7 +208,7 @@ test("next() rejects with what the rest of the call threw, so a wrapper sees it 
     }),
     [wrapper],
   );
-  const logs = await logged(async () => {
+  const { entries: logs } = await logged(async () => {
     assert.equal((await call(failing)).status, 500);
   });
 
@@ -305,7 +290,7 @@ test("calling next() twice or not returning its result fails the call with INTER
       }),
     }));
     let reply;
-    const logs = await logged(async () => {
+    const { entries: logs } = await logged(async () => {
       reply = await call(app);
     });
 
@@ -355,7 +340,7 @@ test("a next() left unawaited never causes an unhandled rejection, and a failure
       }),
     }));
     let reply;
-    const twiceLogs = await logged(async () => {
+    const { entries: twiceLogs } = await logged(async () => {
       reply = await call(twice);
       await drained();
     });
@@ -383,7 +368,7 @@ test("a next() left unawaited never causes an unhandled rejection, and a failure
         },
       }),
     }));
-    const detachedLogs = await logged(async () => {
+    const { entries: detachedLogs } = await logged(async () => {
       reply = await call(detached);
       // The call ended while its handler still runs; the handler fails afterwards.
       release();
@@ -425,7 +410,7 @@ test("a next() left unawaited never causes an unhandled rejection, and a failure
           },
         }),
       }));
-      const logs = await logged(async () => {
+      const { entries: logs } = await logged(async () => {
         reply = await call(app);
         await drained();
       });
@@ -461,7 +446,7 @@ test("forbidden() from route middleware, procedure middleware or the handler is 
       }),
     })),
   ]) {
-    const logs = await logged(async () => {
+    const { entries: logs } = await logged(async () => {
       assert.deepEqual(await call(app), forbiddenReply);
     });
 
@@ -503,7 +488,7 @@ test("forbidden() from route middleware, procedure middleware or the handler is 
       ],
     );
     let reply;
-    const logs = await logged(async () => {
+    const { entries: logs } = await logged(async () => {
       reply = await call(app);
     });
 

@@ -48,6 +48,7 @@ import { rpcNavigationErrors } from "../dist/angular.js";
 import { RpcNotFound, RpcRedirect } from "../dist/index.js";
 import { createQueries } from "../dist/tanstack-query/create-queries.js";
 import { provideLaunchQueries } from "../dist/tanstack-query/index.js";
+import { post } from "./fixtures/post.mjs";
 
 const application = {
   id: "launch-outcomes-test-app",
@@ -130,20 +131,6 @@ const methods = [
   { name: "lookalikeMissing", input: false, kind: "query", errors: [] },
   { name: "watch", input: true, kind: "stream", errors: [] },
 ];
-
-function post(path, input, { cookie = "alice" } = {}) {
-  const headers = { origin: "http://test", "content-type": "application/json" };
-
-  if (cookie !== null) {
-    headers.cookie = cookie;
-  }
-
-  return new Request(`http://test${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ input }),
-  });
-}
 
 function handle(request) {
   return handleRpc(bound(application, namespaces), request, { allowedHosts: ["test"] });

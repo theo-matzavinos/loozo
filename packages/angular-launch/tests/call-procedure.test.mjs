@@ -6,6 +6,7 @@ import { defineRoute } from "../dist/index.js";
 import { forbidden, notFound, redirect } from "../dist/server/index.js";
 import { callProcedure } from "../dist/testing/index.js";
 import { elsewhere, signIn } from "./fixtures/destinations.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 const idSchema = {
   "~standard": {
@@ -20,20 +21,6 @@ const idSchema = {
     },
   },
 };
-
-// Runs `run` with console.error captured, returning its result and what it logged.
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    return { value: await run(), entries };
-  } finally {
-    console.error = previous;
-  }
-}
 
 const completed = { id: "1", completed: true };
 

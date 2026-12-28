@@ -40,6 +40,8 @@ import {
 } from "../dist/server/generated.js";
 import { application } from "./fixtures/application.mjs";
 import { signIn } from "./fixtures/destinations.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
+import { schema } from "./fixtures/schema.mjs";
 
 const origin = "http://test";
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -62,22 +64,6 @@ const scriptLike = [
   "paintworklet",
   "xslt",
 ];
-
-function schema(check, message) {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: "test",
-      validate: (value) => {
-        if (!check(value)) {
-          return { issues: [{ message }] };
-        }
-
-        return { value };
-      },
-    },
-  };
-}
 
 const idSchema = schema(
   (value) => typeof value === "object" && value !== null && typeof value.id === "string",
@@ -158,23 +144,6 @@ function setup({ handler = () => new File([png], "a.png", { type: "image/png" })
   return { app, seen, get };
 }
 
-async function quietly(run) {
-  const logs = [];
-  const previous = console.error;
-
-  console.error = (...args) => {
-    logs.push(args.map(String).join(" "));
-  };
-
-  try {
-    const result = await run();
-
-    return { result, logs };
-  } finally {
-    console.error = previous;
-  }
-}
-
 function assertSandboxed(response, label) {
   assert.equal(response.headers.get("content-security-policy"), "sandbox", label);
   assert.equal(response.headers.get("x-content-type-options"), "nosniff", label);
@@ -216,7 +185,7 @@ test("every transport refusal answers before any stage, waitUntil or cookie", as
   }
 
   for (const [label, run, status, body] of rows) {
-    const { result: response } = await quietly(run);
+    const { value: response } = await logged(run);
 
     assert.equal(response.status, status, label);
     assertSandboxed(response, label);
@@ -233,17 +202,24 @@ test("every transport refusal answers before any stage, waitUntil or cookie", as
   }
 });
 
+// Each captured console.error call as one line of text.
+function lines(entries) {
+  return entries.map((args) => args.map(String).join(" "));
+}
+
 test("site and destination refusals are logged with the header's value", async () => {
   const { get } = setup();
-  const { logs: site } = await quietly(() =>
+  const { entries: site } = await logged(() =>
     get(undefined, { headers: { "sec-fetch-site": "same-site" } }),
   );
-  const { logs: destination } = await quietly(() =>
+  const { entries: destination } = await logged(() =>
     get(undefined, { headers: { "sec-fetch-site": "same-origin", "sec-fetch-dest": "script" } }),
   );
 
-  assert.deepEqual(site, ["Launch refused a cross-site file request: Sec-Fetch-Site is same-site"]);
-  assert.deepEqual(destination, [
+  assert.deepEqual(lines(site), [
+    "Launch refused a cross-site file request: Sec-Fetch-Site is same-site",
+  ]);
+  assert.deepEqual(lines(destination), [
     "Launch refused a file request for a script-like destination: Sec-Fetch-Dest is script",
   ]);
 });
@@ -282,7 +258,7 @@ test("Sec-Fetch-Site same-origin, none or absent passes; so do non-script destin
 
 test("allowedOrigins and a listed Origin don't open a cross-site GET", async () => {
   const { seen, get } = setup();
-  const { result: response } = await quietly(() =>
+  const { value: response } = await logged(() =>
     get(undefined, {
       headers: { "sec-fetch-site": "cross-site", origin: "https://sibling.test" },
       options: { allowedOrigins: ["https://sibling.test"] },
@@ -523,7 +499,7 @@ test("a Blob whose getters fail while its headers are built is INTERNAL, logged,
     ["name getter throws", () => new Throwing([png], "a.png", { type: "image/png" })],
   ]) {
     const { get } = setup({ handler: make });
-    const { result: response, logs } = await quietly(() => get());
+    const { value: response, entries } = await logged(() => get());
 
     assert.equal(response.status, 500, label);
     assert.deepEqual(await response.json(), internalFrame, label);
@@ -534,7 +510,7 @@ test("a Blob whose getters fail while its headers are built is INTERNAL, logged,
       label,
     );
     assert.ok(
-      logs.some((line) => line.includes("couldn't build a file response")),
+      lines(entries).some((line) => line.includes("couldn't build a file response")),
       label,
     );
   }
@@ -789,7 +765,7 @@ test("handleUpgrade's HTTP refusals carry the sandbox; a 101 carries exactly the
     },
   });
   const upgrade = (request, options = {}) =>
-    quietly(() => handleChannelUpgrade(app, request, { allowedHosts: ["test"], ...options }));
+    logged(() => handleChannelUpgrade(app, request, { allowedHosts: ["test"], ...options }));
 
   for (const [label, request] of [
     ["host", upgradeRequest("/_rpc/live/talk", { host: "evil.test" })],
@@ -797,15 +773,15 @@ test("handleUpgrade's HTTP refusals carry the sandbox; a 101 carries exactly the
     ["query", upgradeRequest("/_rpc/live/talk", { query: "" })],
     ["origin", upgradeRequest("/_rpc/live/talk", { headers: { "sec-fetch-site": "cross-site" } })],
   ]) {
-    const { result: response } = await upgrade(request);
+    const { value: response } = await upgrade(request);
 
     assert.ok(response instanceof Response, label);
     assertSandboxed(response, label);
   }
 
-  const { result: accepted } = await upgrade(upgradeRequest("/_rpc/live/talk"));
+  const { value: accepted } = await upgrade(upgradeRequest("/_rpc/live/talk"));
   // The stage throws for this URL, so the 101's socket would deliver an INTERNAL frame.
-  const { result: stageFailed } = await upgrade(
+  const { value: stageFailed } = await upgrade(
     upgradeRequest("/_rpc/live/talk", { query: "?input=%22fail%22" }),
   );
 
@@ -858,7 +834,7 @@ test("a cookie set after the GET's reply throws, as on POST", async () => {
 test("a handler result that isn't a Blob is INTERNAL, logged, with the call's cookies", async () => {
   for (const value of ["text", {}, null, new Uint8Array(png)]) {
     const { seen, get } = setup({ handler: () => value });
-    const { result: response, logs } = await quietly(() => get());
+    const { value: response, entries } = await logged(() => get());
 
     assert.equal(response.status, 500);
     assert.deepEqual(await response.json(), internalFrame);
@@ -867,8 +843,8 @@ test("a handler result that isn't a Blob is INTERNAL, logged, with the call's co
     ]);
     assert.equal(seen.handler, 1);
     assert.ok(
-      logs.some((line) => line.includes("Launch file procedures must return a Blob")),
-      logs.join("\n"),
+      lines(entries).some((line) => line.includes("Launch file procedures must return a Blob")),
+      lines(entries).join("\n"),
     );
   }
 });
