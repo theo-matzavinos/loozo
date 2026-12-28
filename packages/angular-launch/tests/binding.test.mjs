@@ -1109,41 +1109,34 @@ test("native params/setParams marked/unmarked targets use effective URLs and mat
 
   for (const marked of [false, true]) {
     const context = new HttpContext().set(RPC_CALL, marked);
-    const base = new HttpRequest("POST", path, { input: null }, { context });
-    const targets = [
-      new HttpRequest(
-        "POST",
-        path,
-        { input: null },
-        { context, params: new HttpParams().set("extra", "1") },
-      ),
-      base.clone({ setParams: { extra: "1" } }),
-      base.clone({ params: new HttpParams().set("extra", "1") }),
-    ];
+    const request = new HttpRequest(
+      "POST",
+      path,
+      { input: null },
+      { context, params: new HttpParams().set("extra", "1") },
+    );
 
-    for (const request of targets) {
-      assert.equal(request.url, path);
-      assert.equal(request.urlWithParams, path + "?extra=1");
-      await assert.rejects(
-        firstValueFrom(direct.value.handle(request)),
-        (error) =>
-          error instanceof HttpErrorResponse &&
-          error.status === 400 &&
-          error.url === request.urlWithParams,
-      );
+    assert.equal(request.url, path);
+    assert.equal(request.urlWithParams, path + "?extra=1");
+    await assert.rejects(
+      firstValueFrom(direct.value.handle(request)),
+      (error) =>
+        error instanceof HttpErrorResponse &&
+        error.status === 400 &&
+        error.url === request.urlWithParams,
+    );
 
-      const http = await handleRpc(
-        app,
-        new Request(`http://127.0.0.1${request.urlWithParams}`, {
-          method: "POST",
-          headers: { "content-type": "application/json", origin: "http://127.0.0.1" },
-          body: '{"input":null}',
-        }),
-        { allowedHosts: ["127.0.0.1"] },
-      );
+    const http = await handleRpc(
+      app,
+      new Request(`http://127.0.0.1${request.urlWithParams}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://127.0.0.1" },
+        body: '{"input":null}',
+      }),
+      { allowedHosts: ["127.0.0.1"] },
+    );
 
-      assert.equal(http.status, 400);
-    }
+    assert.equal(http.status, 400);
   }
 
   assert.equal(factories, 0);

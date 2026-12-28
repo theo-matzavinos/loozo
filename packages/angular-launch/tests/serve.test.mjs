@@ -1,4 +1,4 @@
-// Drives the serve builder through a real Architect with a fake watcher, generation session and dev
+// Drives the serve builder through a real Architect with a fake watcher, generation and dev
 // server, and mocked timers for the settle delay, so the lifecycle's interleavings (edits during a
 // pass, stops during startup and teardown) are deterministic. builders.test.mjs covers the real
 // collaborators.
@@ -69,50 +69,35 @@ mock.module("chokidar", {
 
 mock.module(new URL("../dist/generation/run.js", import.meta.url).href, {
   exports: {
-    createBuilderSession(workspace, options, label) {
-      const current = scenario;
-      const session = {
+    createCompilerState: () => ({}),
+    runGeneration(workspace, options, isStopped, label, compiler) {
+      const { promise, resolve, reject } = Promise.withResolvers();
+      const pass = {
         workspace,
         options,
+        isStopped,
         label,
-        disposals: 0,
-        disposal: teardownPromise(current.holdTeardown),
-        generate(generateOptions, isStopped) {
-          const { promise, resolve, reject } = Promise.withResolvers();
-          const pass = {
-            options: generateOptions,
-            isStopped,
-            resolve,
-            reject,
-            settled: false,
-          };
-
-          // The real session rejects a call while another is running; afterEach checks this.
-          for (const earlier of current.passes) {
-            if (!earlier.settled) {
-              current.overlaps++;
-            }
-          }
-
-          current.events.push("generate");
-          void promise.then(
-            () => (pass.settled = true),
-            () => (pass.settled = true),
-          );
-          current.passes.push(pass);
-
-          return promise;
-        },
-        dispose() {
-          session.disposals++;
-
-          return session.disposal.promise;
-        },
+        compiler,
+        resolve,
+        reject,
+        settled: false,
       };
 
-      current.sessions.push(session);
+      // Passes share compiler state, so they mustn't overlap; afterEach checks this.
+      for (const earlier of scenario.passes) {
+        if (!earlier.settled) {
+          scenario.overlaps++;
+        }
+      }
 
-      return session;
+      scenario.events.push("generate");
+      void promise.then(
+        () => (pass.settled = true),
+        () => (pass.settled = true),
+      );
+      scenario.passes.push(pass);
+
+      return promise;
     },
   },
 });
@@ -230,7 +215,6 @@ afterEach(() => {
 function createScenario() {
   return {
     watchers: [],
-    sessions: [],
     passes: [],
     servers: [],
     events: [],
@@ -263,7 +247,7 @@ async function settle() {
 }
 
 // Each gate holds one startup await open until the test resolves it. holdTeardown makes the
-// watchers' close, the dev server's teardown and the session's disposal wait for the test too.
+// watchers' close and the dev server's teardown wait for the test too.
 async function serve({
   workspace = packageDirectory,
   optionsGate,
@@ -409,7 +393,6 @@ async function started(options) {
 
 function released(state) {
   assert.equal(watcherOf(state).closed, true, "The watcher is closed");
-  assert.equal(state.sessions[0].disposals, 1, "The session is disposed once");
 
   for (const server of state.servers) {
     assert.equal(server.teardowns, 1, "The dev server's teardown ran once");
@@ -420,13 +403,14 @@ function released(state) {
 test("serve watches the scan directory and runs the dev server after the initial generation", async () => {
   const { run, scenario: state } = await started();
   const watcher = watcherOf(state);
-  const [session] = state.sessions;
+  const [pass] = state.passes;
   const [server] = state.servers;
 
   assert.deepEqual(watcher.paths, [scanRoot]);
   assert.deepEqual(watcher.options, { ignoreInitial: true, followSymlinks: false });
-  assert.equal(session.workspace, packageDirectory);
-  assert.deepEqual(session.options, {
+  assert.equal(pass.workspace, packageDirectory);
+  assert.equal(pass.label, "Launch serve builder");
+  assert.deepEqual(pass.options, {
     tsconfig: "tsconfig.json",
     scanDirectories: ["src/routes"],
     outDirectory: "generated",
@@ -1418,7 +1402,7 @@ test("a failed later pass is logged and serving continues", async () => {
   assert.equal(state.done, false);
   assert.equal(state.servers[0].stopped, false);
   assert.equal(watcherOf(state).closed, false);
-  assert.equal(state.sessions[0].disposals, 0);
+  assert.equal(state.passes[2].compiler, state.passes[0].compiler, "Passes share compiler state");
 
   await run.stop();
 });
@@ -1503,7 +1487,6 @@ for (const [phase, gate, waiting] of [
     open.resolve();
     await settle();
     assert.equal(state.watchers.length, 0);
-    assert.equal(state.sessions.length, 0);
     assert.equal(state.passes.length, 0);
     assert.equal(state.servers.length, 0);
     assert.deepEqual(state.errors, []);
@@ -1640,12 +1623,9 @@ for (const { ending, end } of [
 
     await until(() => state.watchers.length === 1, "the watcher");
     await end(state);
-    await until(() => state.sessions[0].disposals === 1, "the release");
+    await until(() => watcherOf(state).closes === 1, "the release");
 
-    const settlers = [
-      () => watcherOf(state).closure.resolve(),
-      () => state.sessions[0].disposal.resolve(),
-    ];
+    const settlers = [() => watcherOf(state).closure.resolve()];
 
     for (const server of state.servers) {
       settlers.push(() => server.teardown.resolve());
@@ -1688,14 +1668,13 @@ test("serve watches only the scan directory: there's no other watch to follow", 
   released(state);
 });
 
-// The pass, the watchers' close, the dev server's teardown and the session's disposal settle in
-// turn, each one last once. Overlapping stops share one teardown, which releases each resource once.
-for (const last of ["pass", "watcher", "dev server", "session"]) {
+// The pass, the watchers' close and the dev server's teardown settle in turn, each one last once.
+// Overlapping stops share one teardown, which releases each resource once.
+for (const last of ["pass", "watcher", "dev server"]) {
   test(`stopping waits for the ${last} when it settles last`, async () => {
     const { run, scenario: state } = await started({ holdTeardown: true });
     const watcher = watcherOf(state);
     const [server] = state.servers;
-    const [session] = state.sessions;
 
     await change(state);
     await until(() => state.passes.length === 2, "the second pass");
@@ -1705,7 +1684,6 @@ for (const last of ["pass", "watcher", "dev server", "session"]) {
       pass: () => pass.resolve(),
       watcher: () => watcher.closure.resolve(),
       "dev server": () => server.teardown.resolve(),
-      session: () => session.disposal.resolve(),
     };
     const order = [...Object.keys(settlers).filter((name) => name !== last), last];
     let stops = 0;
@@ -1717,7 +1695,6 @@ for (const last of ["pass", "watcher", "dev server", "session"]) {
     await settle();
     assert.equal(watcher.closes, 1);
     assert.equal(server.teardowns, 1);
-    assert.equal(session.disposals, 1);
 
     for (const [index, name] of order.entries()) {
       settlers[name]();
@@ -1736,7 +1713,6 @@ for (const last of ["pass", "watcher", "dev server", "session"]) {
     assert.equal(watcher.closes, 1);
     assert.equal(server.teardowns, 1);
     assert.equal(server.stopped, true);
-    assert.equal(session.disposals, 1);
     assert.equal(state.passes.length, 2);
   });
 }
@@ -2230,14 +2206,6 @@ function lockedBy(holder) {
     `Launch generation is already running for /app/generated: ${holder}.`,
   );
 }
-
-test("serve passes its label to the session", async () => {
-  const { run, scenario: state } = await started();
-
-  assert.equal(state.sessions[0].label, "Launch serve builder");
-
-  await run.stop();
-});
 
 test("an initial pass refused by the lock waits, logs each distinct refusal once, then starts the dev server", async () => {
   const { run, scenario: state } = await serve();

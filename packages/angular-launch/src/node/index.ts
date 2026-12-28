@@ -32,11 +32,6 @@ function webRequest(incoming: IncomingMessage, signal: AbortSignal): Request {
   const headers = new Headers();
 
   for (const [name, value] of Object.entries(incoming.headers)) {
-    // HTTP/2 pseudo-headers aren't headers.
-    if (name.startsWith(":")) {
-      continue;
-    }
-
     if (typeof value === "string") {
       headers.append(name, value);
     } else if (Array.isArray(value)) {

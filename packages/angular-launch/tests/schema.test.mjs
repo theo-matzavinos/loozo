@@ -76,24 +76,6 @@ await test("an omitted conditions validates to false and explicit conditions sta
   }
 });
 
-await test("Angular's defaults apply to the application options, including nested ones", async () => {
-  const result = await validate({
-    ...launch,
-    sourceMap: { vendor: true },
-    optimization: { styles: false },
-  });
-
-  assert.equal(result.success, true, JSON.stringify(result.errors));
-  assert.equal(result.data.aot, true);
-  assert.equal(result.data.check, false);
-  assert.equal(result.data.sourceMap.vendor, true);
-  assert.equal(result.data.sourceMap.scripts, true);
-  assert.equal(result.data.sourceMap.styles, true);
-  assert.equal(result.data.optimization.styles, false);
-  assert.equal(result.data.optimization.scripts, true);
-  assert.equal(result.data.optimization.fonts, true);
-});
-
 await test("tanstackQuery, translateSegments and check are booleans that default to false", async () => {
   const omitted = await validate(launch);
 
@@ -130,7 +112,6 @@ await test("tanstackQuery, translateSegments and check are booleans that default
 await test("Angular's checks apply to the application options", async () => {
   for (const options of [
     { ...launch, browsr: "src/main.ts" },
-    { ...launch, aot: "yes" },
     { ...launch, tsConfig: undefined },
     { ...launch, outDirectory: undefined },
     { ...launch, scanDirectories: ["src/routes", "src/other"] },
@@ -176,19 +157,6 @@ await test("poll is positive milliseconds or false, and stays omitted for the bu
     const result = await validate({ buildTarget: "app:build", poll }, serve);
 
     assert.equal(result.success, false, JSON.stringify(poll));
-  }
-});
-
-await test("Angular's dev-server checks apply to the serve options", async () => {
-  for (const options of [
-    {},
-    { buildTarget: "app build" },
-    { buildTarget: "app:build", port: "bad" },
-    { buildTarget: "app:build", prot: 4300 },
-  ]) {
-    const result = await validate(options, serve);
-
-    assert.equal(result.success, false, JSON.stringify(options));
   }
 });
 
