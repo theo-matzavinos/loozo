@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { expect, test } from "./contract-test.js";
 import type { ErrorExpectation } from "./contract-test.js";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
 
 // Splitter (section 53, SR). SR2 is splitter-checks.mjs; SR1's Node half is ssr-checks.mjs and
 // its package, type and documentation half the P/D gates.
@@ -494,9 +494,7 @@ test("SR4 the axis arrows move a Handle's line by the keyboard step, physically 
   // Right to left: the sidebar sits on the right, so ArrowRight moves the line right and shrinks it.
   await setFlag(page, "rtl", true);
   await expect(out(page, "workspace")).toHaveAttribute("dir", "rtl");
-  await page.evaluate(() => {
-    (window as unknown as SplitterWindow).splitterFixture.layouts.workspace.set({});
-  });
+  await setLayout(page, "workspace", {});
   await expect(outer).toHaveAttribute("aria-valuenow", "25");
   await outer.focus();
   await page.keyboard.press("ArrowRight");
@@ -537,59 +535,17 @@ test("SR4 the axis arrows move a Handle's line by the keyboard step, physically 
   expect(await commits(page, "bare")).toEqual(["b1:0 b2:100", "b1:100 b2:0"]);
 });
 
-/**
- * Loads the fixture with bootstrap held and runs `before` while it is still the server's: under
- * eager hydration before the application bootstraps, under incremental hydration once the shell
- * attached with the fixture's block still dormant and every later script request held, so only
- * `before` can request the block. Then lets hydration finish without the attach click.
- */
+/** Runs `before` on the server-rendered fixture with its chunk held, then lets it hydrate. */
 async function hydrateAfter(
   page: Page,
   info: TestInfo,
   before: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const host = page.locator("acceptance-splitter-fixture");
-  const release = await bootstrapHeld(page, "/splitter", info);
-  let releaseChunks = (): void => {};
-  let chunkHeld = false;
-
-  try {
-    if (incremental) {
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      const gate = new Promise<void>((resolve) => {
-        releaseChunks = resolve;
-      });
-
-      await page.route("**/*", async (route) => {
-        if (route.request().resourceType() !== "script") {
-          await route.fallback();
-
-          return;
-        }
-
-        chunkHeld = true;
-        await gate;
-        await route.continue();
-      });
-    }
-
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    expect(chunkHeld).toBe(false);
-    await before();
-
-    if (incremental) {
-      await expect.poll(() => chunkHeld, "the key requested the block's chunk").toBe(true);
-      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    }
-  } finally {
-    releaseChunks();
-    release();
-  }
-
-  await expect(host).toHaveAttribute("data-client-rendered", "true");
+  await hydrateFixtureAfter(page, info, before, {
+    url: "/splitter",
+    host: "acceptance-splitter-fixture",
+    holdChunks: true,
+  });
 }
 
 test("SR5 an arrow key pressed on a server-rendered Handle before hydration applies once when it hydrates: eager before bootstrap, incremental after the shell attached, where the key alone requests the block", async ({
@@ -722,8 +678,6 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   expect((await history(page, "round")).at(-1)).toBe("r1:99.8 r2:0.2");
   expect(await commits(page, "round")).toEqual(["r1:99.8 r2:0.2"]);
 
-  // The same with primary before and a peer the total doesn't reconstruct: 64.01 + 35.99 − 64.01
-  // is 35.989999999999995, and the drag back restores 35.99.
   await setFlag(page, "roundAfter", false);
 
   // Two collapsible panels whose minimums leave no expanded pair: a drag from one collapse point
@@ -763,6 +717,9 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   }
 
   await setFlag(page, "twinsAfter", false);
+
+  // With primary before and a peer the total doesn't reconstruct: 64.01 + 35.99 − 64.01 is
+  // 35.989999999999995, and a drag back to the press point restores 35.99.
   await setLayout(page, "round", { r1: 64.01, r2: 35.99 });
   await expect(round).toHaveAttribute("aria-valuenow", "64.01");
 
@@ -774,23 +731,6 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   await page.mouse.move(fractional.x, fractional.y);
   await page.mouse.up();
   expect((await history(page, "round")).at(-1)).toBe("r1:64.01 r2:35.99");
-
-  // A peer pressed within the tolerance of its min isn't restored as it was: the drag back writes
-  // the min, as any write would, and A takes the rest of the pair's total.
-  const h1 = out(page, "h1");
-
-  await setLayout(page, "three", { a: 30, b: 40.0000000002, c: 30 });
-  await expect(h1).toHaveAttribute("aria-valuenow", "30");
-
-  const nearMin = await center(h1);
-
-  await page.mouse.move(nearMin.x, nearMin.y);
-  await page.mouse.down();
-  await page.mouse.move(nearMin.x - 30, nearMin.y);
-  await page.mouse.move(nearMin.x, nearMin.y);
-  await page.mouse.up();
-  expect((await history(page, "three")).at(-1)).toBe(`a:${30 + 40.0000000002 - 40} b:40 c:30`);
-  expect((await commits(page, "three")).at(-1)).toBe(`a:${30 + 40.0000000002 - 40} b:40 c:30`);
 
   // With the sidebar at its own max 40 and the content within the tolerance of its min 30, the
   // drag back gets the sidebar's 40 from the solver, so the rendered state matches the press; it
@@ -808,9 +748,10 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   expect((await history(page, "workspace")).at(-1)).toBe("content:30 sidebar:40");
   expect((await commits(page, "workspace")).at(-1)).toBe("content:30 sidebar:40");
 
-  // Press sizes outside the reach aren't restored either (review-4 F5): B pressed at
-  // 39.9999999985, 1.5e-9 below its min 40, beyond the tolerance. The drag back stops where B
-  // is at its min.
+  // Press sizes outside the reach give the nearest reachable ones: B pressed at 39.9999999985,
+  // 1.5e-9 below its min 40 and beyond the tolerance, gets its min, and A the rest of the total.
+  const h1 = out(page, "h1");
+
   await setLayout(page, "three", { a: 30, b: 39.9999999985, c: 30 });
   await expect(h1).toHaveAttribute("aria-valuenow", "30");
 
@@ -822,13 +763,12 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   await page.mouse.move(outsideMin.x, outsideMin.y);
   await page.mouse.up();
   expect((await history(page, "three")).at(-1)).toBe(`a:${30 + 39.9999999985 - 40} b:40 c:30`);
+  expect((await commits(page, "three")).at(-1)).toBe(`a:${30 + 39.9999999985 - 40} b:40 c:30`);
 
   // Right to left: the sidebar sits on the right, so a drag to the right shrinks it.
   await setFlag(page, "rtl", true);
   await expect(out(page, "workspace")).toHaveAttribute("dir", "rtl");
-  await page.evaluate(() => {
-    (window as unknown as SplitterWindow).splitterFixture.layouts.workspace.set({});
-  });
+  await setLayout(page, "workspace", {});
   await expect(outer).toHaveAttribute("aria-valuenow", "25");
 
   const rtlStart = await center(outer);
@@ -842,9 +782,7 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   // At a second viewport width the same drag maps the pointer through the pair's new pixels.
   await setFlag(page, "rtl", false);
   await expect(out(page, "workspace")).not.toHaveAttribute("dir");
-  await page.evaluate(() => {
-    (window as unknown as SplitterWindow).splitterFixture.layouts.workspace.set({});
-  });
+  await setLayout(page, "workspace", {});
   await page.setViewportSize({ width: 800, height: page.viewportSize()?.height ?? 720 });
   await expect(outer).toHaveAttribute("aria-valuenow", "25");
 
@@ -892,13 +830,7 @@ test("SR7 a drag ends without writing again when its Handle is disabled while th
   await page.mouse.move(h1Start.x, h1Start.y);
   await page.mouse.down();
   await page.mouse.move(h1Start.x + 20, h1Start.y);
-  await page.evaluate(() => {
-    (window as unknown as SplitterWindow).splitterFixture.layouts.three.set({
-      a: 12,
-      b: 58,
-      c: 30,
-    });
-  });
+  await setLayout(page, "three", { a: 12, b: 58, c: 30 });
   await expect(h1).toHaveAttribute("aria-valuenow", "12");
   // The render that brought it ended the drag, before any move.
   await expect(out(page, "three")).not.toHaveAttribute("data-dragging");

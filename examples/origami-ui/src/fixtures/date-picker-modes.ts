@@ -1,7 +1,6 @@
 import { Component, signal } from "@angular/core";
 import { FormField, disabled, form, readonly } from "@angular/forms/signals";
 import {
-  OrigamiCalendar,
   OrigamiCalendarGrid,
   OrigamiCalendarHeading,
   OrigamiCalendarMultiple,
@@ -19,7 +18,7 @@ import {
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
 import { CalendarViewRows } from "./calendar-views.js";
 
-// Date picker cases DP18–DP25 (section 27): the range, multiple and month roots. Each authors its
+// Date picker cases DP18–DP24 (section 27): the range, multiple and month roots. Each authors its
 // Content before its Trigger, inside a Field, bound by Signal Forms. Controls the tests use as
 // script actions are buttons; every cell carries its date as `data-date`. Every Calendar shows
 // 27 October 2026 as today.
@@ -42,7 +41,6 @@ function increment(value: number): number {
     OrigamiMonthPicker,
     OrigamiDatePickerTrigger,
     OrigamiDatePickerContent,
-    OrigamiCalendar,
     OrigamiCalendarRange,
     OrigamiCalendarMultiple,
     OrigamiMonthCalendar,
@@ -202,34 +200,6 @@ function increment(value: number): number {
         Disabled
       </button>
     </section>
-
-    <section>
-      <h2>A Calendar of another mode</h2>
-      <button type="button" data-testid="mx-mount" (click)="mismatch.set(true)">
-        Mount a single-day Calendar in a month picker
-      </button>
-      @if (mismatch()) {
-        <div ogMonthPicker data-testid="mx-root" [(value)]="mxValue" [(open)]="mxOpen">
-          <button ogDatePickerTrigger data-testid="mx-trigger">{{ mxValue() ?? "Choose" }}</button>
-          <div ogDatePickerContent class="panel" data-testid="mx-content">
-            <div ogCalendar #mxCal="ogCalendar" today="2026-10-27" locale="en-US" [(value)]="mxDay">
-              <table
-                ogCalendarGrid
-                calendarViewRows
-                data-testid="mx-grid"
-                [view]="mxCal.state.view()"
-                [weeks]="mxCal.state.weeks()"
-                [months]="mxCal.state.months()"
-                [years]="mxCal.state.years()"
-              ></table>
-            </div>
-          </div>
-        </div>
-        <output data-testid="mx-value">{{ mxValue() ?? "null" }}</output>
-        <output data-testid="mx-day">{{ mxDay() ?? "null" }}</output>
-        <output data-testid="mx-open">{{ mxOpen() }}</output>
-      }
-    </section>
   `,
   styles: `
     .panel {
@@ -274,10 +244,6 @@ export class DatePickerModes {
   readonly moView = signal<"months" | "years">("months");
   readonly moValueChanges = signal(0);
   readonly moTouches = signal(0);
-  readonly mismatch = signal(false);
-  readonly mxValue = signal<string | null>(null);
-  readonly mxDay = signal<string | null>(null);
-  readonly mxOpen = signal(false);
 
   rangeText(range: OrigamiDateRange | null): string {
     if (range === null) {

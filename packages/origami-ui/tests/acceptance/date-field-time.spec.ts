@@ -1,6 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
+import { moveFocus } from "./text-editing.js";
 
 // Time field (section 25, DF from DF23), against the `time-field` fixture.
 
@@ -55,11 +56,6 @@ async function focused(page: Page): Promise<string> {
       active.getAttribute("data-segment") ?? active.getAttribute("data-testid") ?? active.tagName
     );
   });
-}
-
-/** Focuses `target` from script, so focus moves straight to it without touching its field. */
-async function moveFocus(target: Locator): Promise<void> {
-  await target.evaluate((element: HTMLElement) => element.focus());
 }
 
 /** Clicks a button from script, so focus stays where it is. */
