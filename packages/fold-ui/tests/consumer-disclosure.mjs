@@ -110,7 +110,7 @@ function installRecorder() {
     };
   };
 
-  recorder.midpoint = (id) => {
+  recorder.pose = (id) => {
     const panel = document.getElementById(id);
     const phases = ["entering", "leaving", "present"].filter((phase) =>
       panel.hasAttribute(`data-${phase}`),
@@ -214,9 +214,9 @@ async function stopHalfway(page, ids, action) {
 
   // Read together, after the render that started the motion.
   return page.evaluate((ids) => {
-    const { moves, midpoint } = window.__disclosures;
+    const { moves, pose } = window.__disclosures;
 
-    return Object.fromEntries(ids.map((id) => [id, { ...moves[id], middle: midpoint(id) }]));
+    return Object.fromEntries(ids.map((id) => [id, { ...moves[id], middle: pose(id) }]));
   }, ids);
 }
 
@@ -242,7 +242,7 @@ async function settledOpen(page, id) {
 
   assert.equal(await attribute(page, id, "hidden"), null, `${id} open`);
   assert.equal(
-    await page.evaluate((id) => window.__disclosures.midpoint(id).phases, id),
+    await page.evaluate((id) => window.__disclosures.pose(id).phases, id),
     "present",
     `${id} open`,
   );
@@ -270,7 +270,7 @@ async function settledClosed(page, id) {
   assert.equal(closed.height, 0, `${id} closed`);
 }
 
-/** `action` opens and closes the panels at the same time, each through a point in between. */
+/** One `action` opens and closes the panels, each through a point in between. */
 async function moves(page, { opening = [], closing = [] }, action) {
   const ids = [...opening, ...closing];
   const before = new Map();
@@ -350,11 +350,8 @@ async function assertRevealed(page, { panel, revealed = [panel], closing = [], v
     revealed.length,
   );
 
-  // Each panel was already as it ends up when it showed, which is what the browser scrolled to.
-  const settled = [];
-
   for (const id of revealed) {
-    settled.push({ id, ...(await settledOpen(page, id)), clip: "visible" });
+    await settledOpen(page, id);
   }
 
   for (const id of closing) {
@@ -372,6 +369,16 @@ async function assertRevealed(page, { panel, revealed = [panel], closing = [], v
   await page.waitForFunction(() => !document.querySelector("[data-revealing], [data-concealing]"));
   await framesDrawn(page);
 
+  // Each panel was already as it ends up when it showed, which is what the browser scrolled to.
+  const settled = await page.evaluate(
+    (ids) =>
+      ids.map((id) => {
+        const { height, opacity, clip } = window.__disclosures.pose(id);
+
+        return { id, height, opacity, clip };
+      }),
+    revealed,
+  );
   const record = await recorded(page);
 
   assert.deepEqual(
@@ -382,6 +389,11 @@ async function assertRevealed(page, { panel, revealed = [panel], closing = [], v
   assert.deepEqual(record["data-concealing"], closing, "panels closed by the reveal");
   assert.deepEqual(record.runs, [], "panels that moved during the reveal");
   assert.deepEqual(byId(record.unhidden), settled, "panels as the reveal showed them");
+
+  for (const { id, clip } of settled) {
+    assert.equal(clip, "visible", `${id} clip`);
+  }
+
   await assertInViewport(page, target);
 }
 
