@@ -1,5 +1,5 @@
+import type { DestroyRef } from "@angular/core";
 import {
-  DestroyRef,
   Service,
   afterNextRender,
   afterRenderEffect,
@@ -97,10 +97,6 @@ export class NumberFieldContext {
   );
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#touches.complete();
-    });
-
     // A change of the format shows the value again in it: the text refreshes and its parse errors
     // clear; nothing is written. A view effect of the root's view, as the date field's: it tracks
     // only the syntax and writes untracked, so its own write can't rerun it. The first run only
@@ -186,9 +182,7 @@ export class NumberFieldContext {
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#input) === input) {
-        this.#input.set(null);
-      }
+      this.#input.set(null);
     });
 
     this.#input.set(input);

@@ -142,7 +142,7 @@ export class OrigamiFileFieldInput {
   /** @internal Joins the nearest Field and registers with the root once Angular has set its inputs. */
   ngOnInit(): void {
     this.#membership.register(this.#destroyRef);
-    this.#context.registerInput({ element: this.#element, id: this.id }, this.#destroyRef);
+    this.#context.registerInput(this.#element, this.#destroyRef);
   }
 
   /**

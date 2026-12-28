@@ -1,24 +1,10 @@
-import {
-  DestroyRef,
-  Service,
-  afterNextRender,
-  computed,
-  inject,
-  signal,
-  untracked,
-} from "@angular/core";
+import type { DestroyRef } from "@angular/core";
+import { Service, afterNextRender, computed, inject, signal, untracked } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 import { OrigamiFileFieldOptions } from "./file-field-options";
-
-/** The mounted Input, registered from its `ngOnInit`. */
-export interface FileFieldInputRegistration {
-  readonly element: HTMLInputElement;
-  /** Its effective DOM ID. */
-  readonly id: string;
-}
 
 /**
  * @internal A file field root's private behavior: the selection rule (`select`), the touch
@@ -30,7 +16,7 @@ export interface FileFieldInputRegistration {
 export class FileFieldContext {
   readonly #options = injectDeferred(OrigamiFileFieldOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
-  readonly #input = signal<FileFieldInputRegistration | null>(null);
+  readonly #input = signal<HTMLInputElement | null>(null);
   readonly #touches = new Subject<void>();
   /**
    * Whether the root's first render in the browser is done: Signal Forms' binding on the root's
@@ -47,10 +33,6 @@ export class FileFieldContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#touches.complete();
-    });
-
     // Browser-only: render callbacks never run on the server. The read phase runs after every
     // view's default-phase callbacks of the same render, so a hydrating Input's adoption (its
     // `afterNextRender`) has written its value first. Several held requests collapse into one touch.
@@ -72,15 +54,13 @@ export class FileFieldContext {
   }
 
   /** Registers the Input from its `ngOnInit`; a second fails. */
-  registerInput(input: FileFieldInputRegistration, destroyRef: DestroyRef): void {
+  registerInput(input: HTMLInputElement, destroyRef: DestroyRef): void {
     if (untracked(this.#input) !== null) {
       throw new Error("File field supports only one mounted Input.");
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#input) === input) {
-        this.#input.set(null);
-      }
+      this.#input.set(null);
     });
 
     this.#input.set(input);
@@ -132,6 +112,6 @@ export class FileFieldContext {
       return;
     }
 
-    input.element.focus(options);
+    input.focus(options);
   }
 }

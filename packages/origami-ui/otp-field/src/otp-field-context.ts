@@ -1,12 +1,5 @@
-import {
-  DestroyRef,
-  Service,
-  afterNextRender,
-  computed,
-  inject,
-  signal,
-  untracked,
-} from "@angular/core";
+import type { DestroyRef } from "@angular/core";
+import { Service, afterNextRender, computed, inject, signal, untracked } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -14,11 +7,6 @@ import { Subject } from "rxjs";
 import { acceptsCode, isComplete } from "./otp-code";
 import { OrigamiOtpFieldOptions } from "./otp-field-options";
 import type { OrigamiOtpFieldCell } from "./otp-field-state";
-
-/** The mounted Input, registered from its `ngOnInit`. */
-export interface OtpFieldInputRegistration {
-  readonly element: HTMLInputElement;
-}
 
 /** The focused Input's selection, which the cells mirror. */
 export interface OtpFieldSelection {
@@ -44,7 +32,7 @@ function sameSelection(a: OtpFieldSelection | null, b: OtpFieldSelection | null)
 export class OtpFieldContext {
   readonly #options = injectDeferred(OrigamiOtpFieldOptions);
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
-  readonly #input = signal<OtpFieldInputRegistration | null>(null);
+  readonly #input = signal<HTMLInputElement | null>(null);
   readonly #touches = new Subject<void>();
   readonly #selection = signal<OtpFieldSelection | null>(null, { equal: sameSelection });
   readonly #focused = signal(false);
@@ -96,16 +84,10 @@ export class OtpFieldContext {
 
     return cells;
   });
-  /** The mounted Input, or null. */
-  readonly input = this.#input.asReadonly();
   /** Emits synchronously when focus leaves the Input; the root reports it as `touch`. */
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#touches.complete();
-    });
-
     // Browser-only: render callbacks never run on the server. The read phase runs after every
     // view's default-phase callbacks of the same render, so a hydrating Input has adopted the text
     // typed before hydration (its `afterNextRender`) before the departures that waited touch.
@@ -130,16 +112,12 @@ export class OtpFieldContext {
   }
 
   /** Registers the Input from its `ngOnInit`; a second fails. */
-  registerInput(input: OtpFieldInputRegistration, destroyRef: DestroyRef): void {
+  registerInput(input: HTMLInputElement, destroyRef: DestroyRef): void {
     if (untracked(this.#input) !== null) {
       throw new Error("OTP field supports only one mounted Input.");
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#input) !== input) {
-        return;
-      }
-
       this.#input.set(null);
       this.#focused.set(false);
       this.#selection.set(null);
@@ -193,6 +171,6 @@ export class OtpFieldContext {
       return;
     }
 
-    this.#input()?.element.focus(options);
+    this.#input()?.focus(options);
   }
 }

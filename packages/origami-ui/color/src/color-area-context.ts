@@ -51,25 +51,17 @@ function replayed(event: Event): boolean {
   return event.eventPhase === EventPhase.REPLAY || event.eventPhase === Event.NONE;
 }
 
-/** How near a whole value a coordinate counts as on it, as the axis values' snapping reads it. */
-const GRID_TOLERANCE = 1e-9;
-
 function clamp(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
 
 /**
- * The coordinate a key writes from the rendered one, or null for a key the area doesn't handle:
+ * The coordinate a key writes from `value`, or null for a key the area doesn't handle:
  * ArrowRight and ArrowUp the next whole value above, ArrowLeft and ArrowDown the next below, so
  * an off-grid value lands on the grid; PageUp and PageDown a tenth of the range, then to the
- * grid; Home 0 and End 100. A value within 1e-9 of a whole one, as a conversion from another
- * space leaves it, steps from that whole value, so no key spends itself on the residue. The axes
- * are physical, so no key reads the direction.
+ * grid; Home 0 and End 100. The axes are physical, so no key reads the direction.
  */
-function keyCoordinate(key: string, rendered: number): number | null {
-  const whole = Math.round(rendered);
-  const value = Math.abs(rendered - whole) <= GRID_TOLERANCE ? whole : rendered;
-
+function keyCoordinate(key: string, value: number): number | null {
   switch (key) {
     case "ArrowRight":
     case "ArrowUp":
@@ -238,7 +230,6 @@ export class ColorAreaContext {
   constructor() {
     this.#destroyRef.onDestroy(() => {
       this.#end(false);
-      this.#touches.complete();
     });
     // Becoming disabled or readonly ends a drag at the first change detection; moves check the
     // same themselves. A change reverted before either isn't observed.
@@ -368,7 +359,10 @@ export class ColorAreaContext {
     }
 
     const point = this.#point();
-    const target = keyCoordinate(event.key, point[axis]);
+    // Steps from the whole value a conversion's floating residue sits by, so no key spends itself
+    // on the residue.
+    const value = channelOnGrid(point[axis], this.#channel(axis));
+    const target = keyCoordinate(event.key, value);
 
     if (target === null) {
       return;

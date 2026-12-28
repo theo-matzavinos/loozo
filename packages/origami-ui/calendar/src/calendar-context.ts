@@ -292,53 +292,35 @@ export class CalendarContext {
   readonly weeks = computed<readonly (readonly CalendarDayRecord[])[]>(() => {
     const labels = this.#labels();
     const position = this.position();
-    const weeks: CalendarDayRecord[][] = [];
+    const weeks = weeksOf(position, this.weekStart(), this.#root().fixedWeeks());
 
-    for (const week of weeksOf(position, this.weekStart(), this.#root().fixedWeeks())) {
-      const records: CalendarDayRecord[] = [];
-
-      for (const date of week) {
-        records.push({ date, label: labels.day(date), outside: monthOf(date) !== position });
-      }
-
-      weeks.push(records);
-    }
-
-    return weeks;
+    return weeks.map((week) =>
+      week.map((date) => {
+        return { date, label: labels.day(date), outside: monthOf(date) !== position };
+      }),
+    );
   });
   /** The months of the displayed year, in rows of `columns`. */
   readonly months = computed<readonly (readonly CalendarPeriodRecord[])[]>(() => {
     const labels = this.#labels();
-    const rows: CalendarPeriodRecord[][] = [];
+    const rows = monthsOf(this.#year(), this.#columns());
 
-    for (const row of monthsOf(this.#year(), this.#columns())) {
-      const records: CalendarPeriodRecord[] = [];
-
-      for (const date of row) {
-        records.push({ date, label: labels.monthShort(date) });
-      }
-
-      rows.push(records);
-    }
-
-    return rows;
+    return rows.map((row) =>
+      row.map((date) => {
+        return { date, label: labels.monthShort(date) };
+      }),
+    );
   });
   /** The displayed page of twelve years, in rows of `columns`. */
   readonly years = computed<readonly (readonly CalendarPeriodRecord[])[]>(() => {
     const labels = this.#labels();
-    const rows: CalendarPeriodRecord[][] = [];
+    const rows = yearsOf(this.#page(), this.#columns());
 
-    for (const row of yearsOf(this.#page(), this.#columns())) {
-      const records: CalendarPeriodRecord[] = [];
-
-      for (const date of row) {
-        records.push({ date, label: labels.year(date) });
-      }
-
-      rows.push(records);
-    }
-
-    return rows;
+    return rows.map((row) =>
+      row.map((date) => {
+        return { date, label: labels.year(date) };
+      }),
+    );
   });
   /** The committed range, or null. */
   readonly #range = computed(() => this.#root().range());
@@ -449,7 +431,6 @@ export class CalendarContext {
     this.#document.addEventListener("focusin", focusMoved, true);
     this.#destroyRef.onDestroy(() => {
       this.#document.removeEventListener("focusin", focusMoved, true);
-      this.#touches.complete();
     });
 
     // Browser-only: render effects never run on the server. A request waits until a mounted

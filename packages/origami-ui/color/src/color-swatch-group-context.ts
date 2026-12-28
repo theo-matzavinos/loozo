@@ -101,9 +101,6 @@ export class ColorSwatchGroupContext {
     });
 
     this.projection = projection as unknown as WritableSignal<string | null>;
-    this.#destroyRef.onDestroy(() => {
-      this.#touches.complete();
-    });
   }
 
   /**
