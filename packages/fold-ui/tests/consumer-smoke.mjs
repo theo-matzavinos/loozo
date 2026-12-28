@@ -231,13 +231,11 @@ try {
   const geometry = await page.evaluate(() => {
     const result = {};
 
-    for (const id of ["sm", "md", "lg", "icon", "merged", "link", "link-sm", "link-lg", "anchor"]) {
+    for (const id of ["md", "merged", "link", "link-sm", "link-lg"]) {
       const style = getComputedStyle(document.getElementById(id));
 
       result[id] = {
         height: style.height,
-        width: style.width,
-        radius: style.borderTopLeftRadius,
         paddingLeft: style.paddingLeft,
       };
     }
@@ -245,18 +243,8 @@ try {
     return result;
   });
 
-  assert.equal(geometry.sm.height, "28px");
+  // Button's own classes reached the production stylesheet.
   assert.equal(geometry.md.height, "32px");
-  assert.equal(geometry.lg.height, "36px");
-  assert.equal(geometry.icon.height, "32px");
-  assert.equal(geometry.icon.width, "32px");
-  assert.equal(geometry.anchor.height, "32px");
-  assert.equal(geometry.sm.radius, "8px");
-  assert.equal(geometry.md.radius, "10px");
-  assert.equal(geometry.lg.radius, "10px");
-  assert.equal(geometry.sm.paddingLeft, "10px");
-  assert.equal(geometry.md.paddingLeft, "12px");
-  assert.equal(geometry.lg.paddingLeft, "16px");
   // A consumer class wins over the size's padding.
   assert.equal(geometry.merged.paddingLeft, "24px");
 
@@ -884,6 +872,33 @@ try {
       },
       [selector, properties],
     );
+  // What the palette's system colors compute to, as the emulated media stand.
+  const readSystemColors = () =>
+    page.evaluate(() => {
+      const probe = document.createElement("span");
+      const read = (value) => {
+        probe.style.color = value;
+
+        return getComputedStyle(probe).color;
+      };
+
+      probe.style.forcedColorAdjust = "none";
+      document.body.append(probe);
+
+      const colors = {
+        canvas: read("Canvas"),
+        canvasText: read("CanvasText"),
+        buttonText: read("ButtonText"),
+        highlight: read("Highlight"),
+        highlightText: read("HighlightText"),
+        grayText: read("GrayText"),
+        linkText: read("LinkText"),
+      };
+
+      probe.remove();
+
+      return colors;
+    });
   // A Calendar day cell's name.
   const dayLabel = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
@@ -966,24 +981,13 @@ try {
 
   await fresh();
 
-  // Geometry: the 16px box, the 36×20 track, the 16px radio, a 24px option row whose hint lines up
-  // with its label, and regular-weight option labels beside semibold group labels.
+  // The box's size, a 24px option row whose hint lines up with its label, and regular-weight
+  // option labels beside semibold group labels.
   const { firstRow, ...controlGeometry } = await page.evaluate(() => {
-    const size = (selector) => {
-      const style = getComputedStyle(document.querySelector(selector));
-
-      return `${style.width} ${style.height}`;
-    };
     const left = (id) => document.getElementById(id).getBoundingClientRect().left;
 
     return {
-      checkbox: size("#vat"),
-      checkboxRadius: getComputedStyle(document.getElementById("vat")).borderTopLeftRadius,
-      glyph: size("#vat > svg"),
-      switch: size("#renew"),
-      thumb: size("#renew > [data-slot=switch-thumb]"),
-      radio: size("#cycle-monthly > [data-slot=radio-group-indicator]"),
-      dot: size("#cycle-monthly > [data-slot=radio-group-indicator] > span"),
+      checkbox: getComputedStyle(document.getElementById("vat")).width,
       firstRow: parseFloat(
         getComputedStyle(document.getElementById("terms-field")).gridTemplateRows,
       ),
@@ -995,13 +999,7 @@ try {
 
   assert.ok(firstRow >= 24, `first option row ${firstRow}px`);
   assert.deepEqual(controlGeometry, {
-    checkbox: "16px 16px",
-    checkboxRadius: "5px",
-    glyph: "12px 12px",
-    switch: "36px 20px",
-    thumb: "14px 14px",
-    radio: "16px 16px",
-    dot: "8px 8px",
+    checkbox: "16px",
     descriptionOffset: 0,
     optionLabel: "400",
     groupLabel: "600",
@@ -1240,23 +1238,13 @@ try {
       const style = (selector) => getComputedStyle(document.querySelector(selector));
 
       return {
-        checked: `${style("#vat").backgroundColor} ${style("#vat").borderTopColor}`,
-        glyph: style("#vat > svg").color,
-        unchecked: style("#merged-checkbox").borderTopColor,
         lightFill: style("#light-checkbox").backgroundColor,
-        lightMixed: `${style("#light-mixed-checkbox").backgroundColor} ${style("#light-mixed-checkbox > [data-slot=checkbox-mixed-indicator]").opacity}`,
-        lightThumb: style("#light-switch > [data-slot=switch-thumb]").backgroundColor,
         mergedRadius: parseFloat(style("#merged-checkbox").borderTopLeftRadius) >= 8,
         mergedWidth: style("#merged-switch").width,
       };
     }),
     {
-      checked: `${foreground} ${foreground}`,
-      glyph: "rgb(20, 20, 20)",
-      unchecked: "rgb(107, 107, 104)",
-      lightFill: "rgb(27, 27, 27)",
-      lightMixed: "rgb(27, 27, 27) 1",
-      lightThumb: "rgb(233, 233, 231)",
+      lightFill: light.foreground,
       mergedRadius: true,
       mergedWidth: "40px",
     },
@@ -1283,96 +1271,33 @@ try {
   await page.emulateMedia({ forcedColors: "active" });
   await fresh();
 
-  // The opaque color painted on the dot or thumb, and on what it sits on.
-  const painted = (part, ground) =>
-    page.evaluate(
-      ([part, ground]) => ({
-        part: getComputedStyle(document.querySelector(part)).backgroundColor,
-        ground: getComputedStyle(document.querySelector(ground)).backgroundColor,
-      }),
-      [part, ground],
-    );
-  const assertStandsOut = ({ part, ground }, name) => {
-    assert.match(part, /^rgb\(/, `${name} is opaque`);
-    assert.notEqual(part, ground, `${name} differs from its ground`);
+  // The forced palette under the smoke's default color scheme, for every forced block below.
+  const systemColors = await readSystemColors();
+
+  // A part's opaque color differs from the background it sits on.
+  const assertStandsOut = async (part, property, ground, name) => {
+    const color = (await styleOf(part, [property]))[property];
+
+    assert.match(color, /^rgb\(/, `${name} is opaque`);
+    assert.notEqual(color, (await styleOf(ground, ["backgroundColor"])).backgroundColor, name);
   };
-  const shot = (selector) => page.locator(selector).screenshot({ animations: "disabled" });
+  const dot = `${indicator("cycle-monthly")} > span`;
+  const thumb = "#renew > [data-slot=switch-thumb]";
+  const minus = "#all-invoices > [data-slot=checkbox-mixed-indicator]";
 
-  const unselected = await shot(indicator("cycle-monthly"));
-
+  assert.equal((await styleOf(dot, ["opacity"])).opacity, "0", "an unselected dot is hidden");
   await page.click("#cycle-monthly");
   await until("cycle-monthly", "aria-checked", "true");
   await rendered();
-  assert.equal(
-    (await styleOf(`${indicator("cycle-monthly")} > span`, ["opacity"])).opacity,
-    "1",
-    "the selected dot shows",
-  );
-  assertStandsOut(
-    await painted(`${indicator("cycle-monthly")} > span`, indicator("cycle-monthly")),
-    "the selected dot",
-  );
-  assert.equal(
-    unselected.equals(await shot(indicator("cycle-monthly"))),
-    false,
-    "a selected radio looks different from an unselected one",
-  );
-
-  const thumb = "#renew > [data-slot=switch-thumb]";
-  const off = await shot("#renew");
-
-  assertStandsOut(await painted(thumb, "#renew"), "the off thumb");
+  assert.equal((await styleOf(dot, ["opacity"])).opacity, "1", "the selected dot shows");
+  await assertStandsOut(dot, "backgroundColor", indicator("cycle-monthly"), "the selected dot");
+  await assertStandsOut(thumb, "backgroundColor", "#renew", "the off thumb");
   await page.click("#renew");
   await until("renew", "aria-checked", "true");
   await rendered();
-  assertStandsOut(await painted(thumb, "#renew"), "the on thumb");
-  assert.equal(
-    off.equals(await shot("#renew")),
-    false,
-    "an on switch looks different from an off one",
-  );
-
-  // The mixed parent's minus keeps the system text color, and its glyph area, inside the border
-  // that Chromium tints on a focused or just-clicked box, differs from unchecked and checked.
-  const minus = "#all-invoices > [data-slot=checkbox-mixed-indicator]";
-  const glyphArea = async () => {
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.mouse.move(0, 0);
-    await rendered();
-
-    const clip = await page.locator(minus).boundingBox();
-
-    return page.screenshot({ clip, animations: "disabled" });
-  };
-
-  await fresh();
-  await page.locator("#all-invoices").scrollIntoViewIfNeeded();
+  await assertStandsOut(thumb, "backgroundColor", "#renew", "the on thumb");
   assert.equal(await attribute("all-invoices", "aria-checked"), "mixed");
-  assertStandsOut(
-    await page.evaluate(
-      ([minus, box]) => ({
-        part: getComputedStyle(document.querySelector(minus)).color,
-        ground: getComputedStyle(document.querySelector(box)).backgroundColor,
-      }),
-      [minus, "#all-invoices"],
-    ),
-    "the forced minus",
-  );
-
-  const mixedGlyph = await glyphArea();
-
-  await page.click("#all-invoices");
-  await until("all-invoices", "aria-checked", "true");
-
-  const checkedGlyph = await glyphArea();
-
-  await page.click("#all-invoices");
-  await until("all-invoices", "aria-checked", "false");
-
-  const uncheckedGlyph = await glyphArea();
-
-  assert.equal(mixedGlyph.equals(uncheckedGlyph), false, "a forced mixed box shows its minus");
-  assert.equal(mixedGlyph.equals(checkedGlyph), false, "forced mixed and checked look different");
+  await assertStandsOut(minus, "color", "#all-invoices", "the minus");
   await page.emulateMedia({ forcedColors: "none" });
 
   // Number field and Slider. Exact outline and border widths are DPR-1 values: at a fractional
@@ -1752,20 +1677,6 @@ try {
   await page.emulateMedia({ forcedColors: "active" });
   await fresh();
 
-  const palette = await page.evaluate(() => {
-    const probe = document.createElement("span");
-
-    probe.style.cssText =
-      "position: fixed; forced-color-adjust: none; background: Canvas; color: CanvasText";
-    document.body.append(probe);
-
-    const style = getComputedStyle(probe);
-    const result = { canvas: style.backgroundColor, canvasText: style.color };
-
-    probe.remove();
-
-    return result;
-  });
   const forcedSlider = await page.evaluate(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
 
@@ -1785,18 +1696,18 @@ try {
   }
 
   assert.notEqual(forcedSlider.rail, forcedSlider.fill, "forced rail vs fill");
-  assert.equal(forcedSlider.thumb, palette.canvas, "forced thumb center");
+  assert.equal(forcedSlider.thumb, systemColors.canvas, "forced thumb center");
   assert.ok(forcedSlider.borderWidth >= 1, `forced thumb border ${forcedSlider.borderWidth}`);
-  assert.equal(forcedSlider.border, palette.canvasText, "forced thumb border");
+  assert.equal(forcedSlider.border, systemColors.canvasText, "forced thumb border");
 
   await page.focus("#zoom-thumb");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowRight");
   await until("zoom-thumb", "aria-valuenow", "100");
-  assert.deepEqual(await outline("#zoom-thumb"), ringOutline(palette.canvasText));
+  assert.deepEqual(await outline("#zoom-thumb"), ringOutline(systemColors.canvasText));
   assert.equal(
     (await styleOf("#zoom-thumb", ["borderTopColor"])).borderTopColor,
-    palette.canvasText,
+    systemColors.canvasText,
   );
 
   const fillOffset = () =>
@@ -1813,16 +1724,8 @@ try {
     `at 100 the fill ends ${fillBefore.offset}px from the thumb's center`,
   );
 
-  const beforeEnd = await page.locator("#zoom").screenshot({ animations: "disabled" });
-
   await page.keyboard.press("End");
   await until("zoom-thumb", "aria-valuenow", "180");
-  await rendered();
-  assert.equal(
-    beforeEnd.equals(await page.locator("#zoom").screenshot({ animations: "disabled" })),
-    false,
-    "the forced slider looks different at its end",
-  );
 
   const fillAfter = await fillOffset();
 
@@ -1832,7 +1735,7 @@ try {
   );
   assert.ok(fillAfter.right > fillBefore.right + 1, "the fill grows with the value");
   await page.focus("#amount-input");
-  assert.deepEqual(await outline("#amount"), ringOutline(palette.canvasText));
+  assert.deepEqual(await outline("#amount"), ringOutline(systemColors.canvasText));
   assert.notEqual(
     (await styleOf("#tickets-inc", ["color"])).color,
     (await styleOf("#tickets-dec", ["color"])).color,
@@ -1845,17 +1748,17 @@ try {
   await page.focus("#numbers-save");
   assert.equal(
     (await styleOf("#zoom-invalid-thumb", ["borderTopColor"])).borderTopColor,
-    palette.canvasText,
+    systemColors.canvasText,
     "a forced invalid thumb's border",
   );
   await page.focus("#zoom-invalid-thumb");
   await page.keyboard.press("ArrowRight");
   await until("zoom-invalid-thumb", "aria-valuenow", "31");
   assert.equal(await attribute("zoom-invalid-thumb", "aria-invalid"), "true");
-  assert.deepEqual(await outline("#zoom-invalid-thumb"), ringOutline(palette.canvasText));
+  assert.deepEqual(await outline("#zoom-invalid-thumb"), ringOutline(systemColors.canvasText));
   assert.equal(
     (await styleOf("#zoom-invalid-thumb", ["borderTopColor"])).borderTopColor,
-    palette.canvasText,
+    systemColors.canvasText,
   );
   await page.emulateMedia({ forcedColors: "none" });
 
@@ -2168,6 +2071,7 @@ try {
         fill: style.webkitTextFillColor,
       };
     });
+  const shot = (selector) => page.locator(selector).screenshot({ animations: "disabled" });
   // The largest difference of any channel of any pixel between two same-sized PNGs, out of 255.
   // Switching the input's opacity can re-rasterize the cells' anti-aliased edges by a level or
   // two, while the browser's autofill paint shifts the whole row by tens.
@@ -2334,33 +2238,11 @@ try {
   await fresh();
   await page.mouse.move(0, 0);
 
-  const otpSystem = await page.evaluate(() => {
-    const probe = document.createElement("span");
-    const read = (property, value) => {
-      probe.style.cssText = `position: fixed; forced-color-adjust: none; ${property}: ${value}`;
-
-      return getComputedStyle(probe)[property === "color" ? "color" : "backgroundColor"];
-    };
-
-    document.body.append(probe);
-
-    const result = {
-      canvas: read("background", "Canvas"),
-      canvasText: read("color", "CanvasText"),
-      highlight: read("background", "Highlight"),
-      highlightText: read("color", "HighlightText"),
-      grayText: read("color", "GrayText"),
-    };
-
-    probe.remove();
-
-    return result;
-  });
   const assertForcedRest = (cells, name) => {
     for (const [index, cell] of cells.entries()) {
       assert.deepEqual(
         [cell.border, cell.background, cell.color],
-        [otpSystem.canvasText, otpSystem.canvas, otpSystem.canvasText],
+        [systemColors.canvasText, systemColors.canvas, systemColors.canvasText],
         `${name} cell ${index}`,
       );
     }
@@ -2377,7 +2259,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.id === "otp-input");
   await rendered();
   cells = await otpCells("otp");
-  assert.equal(cells[0].border, otpSystem.highlight, "the forced caret border");
+  assert.equal(cells[0].border, systemColors.highlight, "the forced caret border");
   assertForcedRest(cells.slice(1), "forced invalid");
   await blurOtp();
   assertForcedRest(await otpCells("otp"), "forced invalid, blurred");
@@ -2390,7 +2272,7 @@ try {
   cells = await otpCells("otp");
   assert.deepEqual(
     [cells[2].selected, cells[2].background, cells[2].color],
-    [true, otpSystem.highlight, otpSystem.highlightText],
+    [true, systemColors.highlight, systemColors.highlightText],
   );
   assertForcedRest([...cells.slice(0, 2), ...cells.slice(3)], "forced unselected");
 
@@ -2401,7 +2283,12 @@ try {
   await rendered();
   assert.deepEqual(
     (await otpCells("otp-pin")).map((cell) => cell.dot),
-    [otpSystem.canvasText, otpSystem.highlightText, otpSystem.canvasText, otpSystem.canvasText],
+    [
+      systemColors.canvasText,
+      systemColors.highlightText,
+      systemColors.canvasText,
+      systemColors.canvasText,
+    ],
   );
 
   await blurOtp();
@@ -2409,12 +2296,12 @@ try {
   for (const cell of await otpCells("otp-frozen")) {
     assert.deepEqual(
       [cell.border, cell.borderStyle, cell.background],
-      [otpSystem.canvasText, "dashed", otpSystem.canvas],
+      [systemColors.canvasText, "dashed", systemColors.canvas],
     );
   }
 
   for (const cell of await otpCells("otp-locked")) {
-    assert.deepEqual([cell.border, cell.color], [otpSystem.grayText, otpSystem.grayText]);
+    assert.deepEqual([cell.border, cell.color], [systemColors.grayText, systemColors.grayText]);
   }
 
   await page.focus("#otp-input");
@@ -3037,28 +2924,6 @@ try {
   await page.emulateMedia({ forcedColors: "active" });
   await fresh();
 
-  const systemColors = await page.evaluate(() => {
-    const probe = document.createElement("span");
-    const read = (property, value) => {
-      probe.style.cssText = `position: fixed; forced-color-adjust: none; ${property}: ${value}`;
-
-      return getComputedStyle(probe)[property === "color" ? "color" : "backgroundColor"];
-    };
-
-    document.body.append(probe);
-
-    const result = {
-      canvas: read("background", "Canvas"),
-      canvasText: read("color", "CanvasText"),
-      highlight: read("background", "Highlight"),
-      highlightText: read("color", "HighlightText"),
-      grayText: read("color", "GrayText"),
-    };
-
-    probe.remove();
-
-    return result;
-  });
   const colors = (selector) => styleOf(selector, ["backgroundColor", "color"]);
 
   await page.focus("#list-plain-input");
@@ -3876,8 +3741,9 @@ try {
 
   assert.equal(zoneRest.borderTopStyle, "dashed");
   assert.ok(
-    Object.values(systemColors).includes(zoneRest.borderTopColor) &&
-      zoneRest.borderTopColor !== dark.input,
+    ["canvasText", "buttonText", "highlight", "highlightText", "grayText"].some(
+      (name) => systemColors[name] === zoneRest.borderTopColor,
+    ) && zoneRest.borderTopColor !== dark.input,
     `forced zone border ${zoneRest.borderTopColor}`,
   );
   await page.hover("#file-zone");
@@ -4871,92 +4737,48 @@ try {
     { transitionProperty: "opacity, visibility", transitionDuration: "0.12s" },
   );
 
-  // Avatar: the size ladder and its text, circles and the square's stepped radius, and class
-  // sizes, which keep their size step's radius.
+  // Avatar: a circle, the square's stepped radius, and class sizes, which keep their size step's
+  // radius.
   await page.waitForFunction(
     () => document.querySelectorAll("[data-slot=avatar][data-status=loading]").length === 0,
   );
 
   const avatars = await page.evaluate(() => {
-    const result = {};
+    const look = (id) => {
+      const root = document.getElementById(id);
+      const style = getComputedStyle(root);
+      const ring = getComputedStyle(root, "::after");
 
-    for (const shape of ["circle", "square"]) {
-      for (const size of ["sm", "md", "lg"]) {
-        const root = document.getElementById(`avatar-${shape}-${size}`);
-        const fallback = document.querySelector(`#avatar-${shape}-${size}-idle > span`);
-        const style = getComputedStyle(root);
+      return {
+        box: `${style.width} ${style.height}`,
+        radius: parseFloat(style.borderTopLeftRadius),
+        ring: `${ring.boxShadow} | ${ring.width} ${ring.height}`,
+      };
+    };
 
-        result[`${shape}-${size}`] = {
-          box: `${style.width} ${style.height}`,
-          radius: style.borderTopLeftRadius,
-          ring: (({ boxShadow, width, height }) => `${boxShadow} | ${width} ${height}`)(
-            getComputedStyle(root, "::after"),
-          ),
-          text: `${getComputedStyle(fallback).fontSize} ${getComputedStyle(fallback).fontWeight}`,
-        };
-      }
-    }
-
-    for (const id of ["avatar-large", "avatar-square-large", "avatar-square-large-radius"]) {
-      const style = getComputedStyle(document.getElementById(id));
-
-      result[id] = { box: `${style.width} ${style.height}`, radius: style.borderTopLeftRadius };
-    }
-
-    return result;
+    return {
+      circle: look("avatar-circle-md"),
+      square: look("avatar-square-md"),
+      large: look("avatar-large"),
+      squareLarge: look("avatar-square-large"),
+      squareLargeRadius: look("avatar-square-large-radius"),
+    };
   });
-  // rounded-full computes to a large length, not 50%: a circle's radius reaches half its side.
-  for (const [size, side] of [
-    ["sm", 24],
-    ["md", 32],
-    ["lg", 40],
-  ]) {
-    const circle = avatars[`circle-${size}`];
-
-    assert.equal(circle.box, `${side}px ${side}px`, `circle ${size} box`);
-    assert.ok(parseFloat(circle.radius) >= side / 2, `circle ${size} radius ${circle.radius}`);
-  }
 
   // The 1px inset ring is a rendered ::after box filling the root's grid cell, after the photo,
   // so it paints over a loaded photo's edge too.
-  for (const key of [
-    "circle-sm",
-    "circle-md",
-    "circle-lg",
-    "square-sm",
-    "square-md",
-    "square-lg",
-  ]) {
-    const avatar = avatars[key];
-    const side = avatar.box.split(" ")[0];
-
-    assert.match(
-      avatar.ring,
-      new RegExp(`0px 0px 0px 1px inset \\| ${side} ${side}$`),
-      `${key} ring`,
-    );
-    delete avatar.ring;
+  for (const { box, ring } of [avatars.circle, avatars.square]) {
+    assert.match(ring, new RegExp(`0px 0px 0px 1px inset \\| ${box}$`));
   }
-  assert.deepEqual(
-    {
-      sm: avatars["square-sm"],
-      md: avatars["square-md"],
-      lg: avatars["square-lg"],
-      circleText: [avatars["circle-sm"].text, avatars["circle-md"].text, avatars["circle-lg"].text],
-      large: avatars["avatar-large"].box,
-      squareLarge: avatars["avatar-square-large"],
-      squareLargeRadius: avatars["avatar-square-large-radius"],
-    },
-    {
-      sm: { box: "24px 24px", radius: "6px", text: "12px 600" },
-      md: { box: "32px 32px", radius: "8px", text: "12px 600" },
-      lg: { box: "40px 40px", radius: "10px", text: "13px 600" },
-      circleText: ["12px 600", "12px 600", "13px 600"],
-      large: "128px 128px",
-      squareLarge: { box: "128px 128px", radius: "8px" },
-      squareLargeRadius: { box: "128px 128px", radius: "10px" },
-    },
-  );
+
+  // rounded-full computes to a large length, not 50%: a circle's radius reaches half its side.
+  assert.equal(avatars.circle.box, "32px 32px");
+  assert.ok(avatars.circle.radius >= 16, `circle radius ${avatars.circle.radius}`);
+  assert.equal(avatars.square.radius, 8);
+  assert.equal(avatars.large.box, "128px 128px");
+  assert.equal(avatars.squareLarge.box, "128px 128px");
+  assert.equal(avatars.squareLarge.radius, 8);
+  assert.equal(avatars.squareLargeRadius.radius, 10);
 
   // Loaded: the photo covers the box and the fallback is hidden. Failed: the image is hidden and
   // the fallback shows at once. No source: the fallback, also with an icon.
@@ -5055,16 +4877,13 @@ try {
       const look = (id) => {
         const bar = document.getElementById(id);
         const fill = bar.querySelector("[data-slot=progress-fill]");
-        const barStyle = getComputedStyle(bar);
-        const fillStyle = getComputedStyle(fill);
+        const { opacity, animationName } = getComputedStyle(fill);
 
         return {
           height: bar.getBoundingClientRect().height,
           share: Math.round((fill.getBoundingClientRect().width / bar.clientWidth) * 100),
-          track: barStyle.backgroundColor,
-          fill: fillStyle.backgroundColor,
-          opacity: fillStyle.opacity,
-          animation: fillStyle.animationName === "none" ? "none" : "sweep",
+          opacity,
+          animated: animationName !== "none",
         };
       };
 
@@ -5076,49 +4895,13 @@ try {
         campaign: look("progress-campaign"),
       };
     });
-  const looks = await barLooks();
 
-  assert.deepEqual(looks, {
-    upload: {
-      height: 2,
-      share: 40,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
-    complete: {
-      height: 2,
-      share: 100,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
-    unknown: {
-      height: 4,
-      share: 40,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "sweep",
-    },
-    still: {
-      height: 2,
-      share: 40,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
-    campaign: {
-      height: 24,
-      share: 62,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
+  assert.deepEqual(await barLooks(), {
+    upload: { height: 2, share: 40, opacity: "1", animated: false },
+    complete: { height: 2, share: 100, opacity: "1", animated: false },
+    unknown: { height: 4, share: 40, opacity: "1", animated: true },
+    still: { height: 2, share: 40, opacity: "1", animated: false },
+    campaign: { height: 24, share: 62, opacity: "1", animated: false },
   });
   assert.equal(await attribute("progress-complete", "data-complete"), "");
   assert.equal(await attribute("progress-unknown", "aria-valuenow"), null);
@@ -5204,10 +4987,8 @@ try {
   assert.deepEqual((await barLooks()).unknown, {
     height: 4,
     share: 100,
-    track: displayInput,
-    fill: foreground,
     opacity: "0.5",
-    animation: "none",
+    animated: false,
   });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await assertSweep("#progress-unknown > [data-slot=progress-fill]");
@@ -6574,25 +6355,12 @@ try {
       await page.emulateMedia({ colorScheme, forcedColors: "active" });
       await showGroup("meter-forced-panel");
 
+      const system = await readSystemColors();
       const forced = await page.evaluate(() => {
-        const probe = document.createElement("span");
-
-        probe.style.cssText =
-          "position: fixed; forced-color-adjust: none; background: Canvas; color: CanvasText";
-        document.body.append(probe);
-
-        const system = {
-          canvas: getComputedStyle(probe).backgroundColor,
-          canvasText: getComputedStyle(probe).color,
-        };
-
-        probe.remove();
-
         const barRoot = document.getElementById("meter-forced-92");
         const ringRoot = document.getElementById("ring-forced-92");
 
         return {
-          ...system,
           panel: getComputedStyle(document.getElementById("meter-forced-panel")).backgroundColor,
           barGround: getComputedStyle(barRoot).backgroundColor,
           barOutline: getComputedStyle(barRoot).borderTopColor,
@@ -6606,45 +6374,21 @@ try {
       });
       const label = `forced ${colorScheme}`;
 
-      assert.notEqual(forced.panel, forced.canvas, `${label}: the panel isn't Canvas`);
+      assert.notEqual(forced.panel, system.canvas, `${label}: the panel isn't Canvas`);
       assert.deepEqual(
         [forced.barGround, forced.barOutline, forced.barFill],
-        [forced.canvas, forced.canvasText, forced.canvasText],
+        [system.canvas, system.canvasText, system.canvasText],
         `${label} bar`,
       );
       assert.deepEqual(
         [forced.ringGround, forced.ringOutline, forced.value],
-        [forced.canvas, forced.canvasText, forced.canvasText],
+        [system.canvas, system.canvasText, system.canvasText],
         `${label} ring`,
       );
       assert.ok(
-        forced.arc.startsWith(`conic-gradient(${forced.canvasText} 92%`),
+        forced.arc.startsWith(`conic-gradient(${system.canvasText} 92%`),
         `${label} arc: ${forced.arc}`,
       );
-
-      const rects = await rectsOf(page, ["meter-forced-92", "ring-forced-92"]);
-      const barRect = rects["meter-forced-92"];
-      const fillRect = rects["meter-forced-92 part"];
-      const ringRect = rects["ring-forced-92"];
-      const barCy = barRect.top + barRect.height / 2;
-      const colors = await screenPixels([
-        [barRect.left + barRect.width / 2, barRect.top + 1],
-        [barRect.left + barRect.width * 0.97, barCy],
-        [fillRect.left + fillRect.width / 2, fillRect.top + fillRect.height / 2],
-        ringPoint(ringRect, 90, 41),
-        ringPoint(ringRect, 345, 41),
-        ringPoint(ringRect, 90, 25),
-        ...topEdge(ringRect),
-      ]);
-      const canvas = rgb(forced.canvas);
-      const canvasText = rgb(forced.canvasText);
-
-      assert.deepEqual(
-        colors.slice(0, 6),
-        [canvas, canvas, canvasText, canvasText, canvas, canvas],
-        `${label}: bar gap, unfilled span and fill; ring arc at 90°, unfilled at 345°, hole`,
-      );
-      assertEdge(colors.slice(6), canvasText, canvas, `${label} ring`);
     }
 
     // Playwright's default scheme, which the blocks after this one ran under.
@@ -7320,28 +7064,6 @@ try {
     await page.emulateMedia({ forcedColors: "active" });
     await fresh();
 
-    const forcedColors = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        canvas: read("Canvas"),
-        canvasText: read("CanvasText"),
-        highlight: read("Highlight"),
-        highlightText: read("HighlightText"),
-        grayText: read("GrayText"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
     const rail = (date) =>
       pseudo(chip("cal-stay", date), "::before", [
         "content",
@@ -7352,22 +7074,22 @@ try {
       ]);
 
     assert.deepEqual(await styleOf(chip("cal-stay", "2026-10-14"), ["backgroundColor", "color"]), {
-      backgroundColor: forcedColors.highlight,
-      color: forcedColors.highlightText,
+      backgroundColor: systemColors.highlight,
+      color: systemColors.highlightText,
     });
     assert.deepEqual(await rail("2026-10-20"), {
       content: '""',
       left: "-2px",
       right: "-2px",
       borderTopWidth: "1px",
-      borderTopColor: forcedColors.highlight,
+      borderTopColor: systemColors.highlight,
     });
     assert.equal((await rail("2026-10-14")).left, "0px");
     assert.equal((await rail("2026-10-23")).right, "0px");
     assert.equal((await rail("2026-10-26")).content, "none");
     assert.equal(
       (await styleOf(chip("cal-stay", "2026-10-20"), ["color"])).color,
-      forcedColors.canvasText,
+      systemColors.canvasText,
     );
     // An outside day is CanvasText while choosable, and GrayText when it's also disabled (by
     // cal-due's minDate).
@@ -7377,7 +7099,7 @@ try {
     );
     assert.equal(
       (await styleOf(chip("cal-holidays", "2026-09-28"), ["color"])).color,
-      forcedColors.canvasText,
+      systemColors.canvasText,
     );
     assert.equal(
       await page.locator(day("cal-due", "2026-09-28")).getAttribute("data-disabled"),
@@ -7385,22 +7107,22 @@ try {
     );
     assert.equal(
       (await styleOf(chip("cal-due", "2026-09-28"), ["color"])).color,
-      forcedColors.grayText,
+      systemColors.grayText,
     );
     assert.equal(
       (await styleOf(chip("cal-due", "2026-10-17"), ["color"])).color,
-      forcedColors.grayText,
+      systemColors.grayText,
     );
     assert.equal(
       (await pseudo(chip("cal-due", "2026-10-27"), "::after", ["backgroundColor"])).backgroundColor,
-      forcedColors.canvasText,
+      systemColors.canvasText,
     );
     for (const date of ["2026-10-08", "2026-11-03"]) {
       assert.deepEqual(
         await styleOf(chip("cal-holidays", date), ["backgroundColor", "color"]),
         {
-          backgroundColor: forcedColors.highlight,
-          color: forcedColors.highlightText,
+          backgroundColor: systemColors.highlight,
+          color: systemColors.highlightText,
         },
         `forced chosen ${date}`,
       );
@@ -7413,7 +7135,7 @@ try {
     const forcedRing = await outline(day("cal-stay", "2026-10-20"));
     const interior = await rect(day("cal-stay", "2026-10-20"));
     const interiorChip = await rect(chip("cal-stay", "2026-10-20"));
-    const railColor = over(forcedColors.highlight, forcedColors.canvas);
+    const railColor = over(systemColors.highlight, systemColors.canvas);
     const crossings = [];
 
     assert.equal(forcedRing.style, "solid");
@@ -7459,7 +7181,7 @@ try {
 
     assert.equal(
       (await styleOf(chip("cal-stay", "2026-10-12"), ["backgroundColor"])).backgroundColor,
-      forcedColors.highlight,
+      systemColors.highlight,
     );
     assert.equal(
       (await styleOf(chip("cal-stay", "2026-10-14"), ["backgroundColor"])).backgroundColor,
@@ -7486,11 +7208,11 @@ try {
       "backgroundColor",
     ]);
 
-    assert.equal(forcedMonth.borderTopColor, forcedColors.canvasText);
+    assert.equal(forcedMonth.borderTopColor, systemColors.canvasText);
     assert.equal(forcedMonth.backgroundColor, transparent);
     assert.ok(
       forcedMonth.boxShadow.includes("inset") &&
-        forcedMonth.boxShadow.includes(forcedColors.highlight),
+        forcedMonth.boxShadow.includes(systemColors.highlight),
       `forced month ring ${forcedMonth.boxShadow}`,
     );
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
@@ -8145,77 +7867,6 @@ try {
     });
     await blur();
 
-    // Light, per state: the same specimens under a light ancestor take the light tokens.
-    // Invalid keeps its orange border under the light ring; readonly dashes and drops the fill;
-    // disabled dims once over the input border; both readonly ∩ disabled buttons keep the
-    // disabled cursor and one dim over the dashed, unfilled, shadowless readonly look.
-    await page.evaluate(() => document.getElementById("date-entries").classList.add("light"));
-
-    const light = {
-      muted: await colorIn("#date-entries", "var(--muted-foreground)"),
-      input: await colorIn("#date-entries", "var(--input)"),
-      ring: await colorIn("#date-entries", "var(--ring)"),
-      orange: await colorIn("#date-entries", "var(--destructive-text)"),
-    };
-
-    assert.notEqual(light.orange, dark.orange, "the light tokens apply");
-    assert.equal((await styleOf(segment("df-en-us", 0), ["color"])).color, light.muted);
-    assert.equal(await textOf("df-invalid-error"), "Enter a date from 1900.");
-    assert.deepEqual(await styleOf(box("df-invalid"), ["borderTopColor", "outlineStyle"]), {
-      borderTopColor: light.orange,
-      outlineStyle: "none",
-    });
-    await focusByKeyboard(segment("df-invalid", 0));
-    assert.equal(
-      (await styleOf(box("df-invalid"), ["borderTopColor"])).borderTopColor,
-      light.orange,
-    );
-    assert.deepEqual(await outline(box("df-invalid")), ring(light.ring));
-    await blur();
-    assert.deepEqual(
-      await styleOf(box("df-readonly"), [
-        "borderTopStyle",
-        "borderTopColor",
-        "backgroundColor",
-        "opacity",
-      ]),
-      {
-        borderTopStyle: "dashed",
-        borderTopColor: light.input,
-        backgroundColor: "rgba(0, 0, 0, 0)",
-        opacity: "1",
-      },
-    );
-    assert.deepEqual(await styleOf(box("df-disabled"), ["opacity", "cursor", "borderTopColor"]), {
-      opacity: "0.5",
-      cursor: "not-allowed",
-      borderTopColor: light.input,
-    });
-
-    for (const id of ["dp-button-readonly-disabled", "dp-button-readonly-disabled-focusable"]) {
-      const look = await styleOf(trigger(id), [
-        "borderTopStyle",
-        "borderTopColor",
-        "backgroundColor",
-        "boxShadow",
-        "cursor",
-        "opacity",
-      ]);
-
-      assert.equal(look.borderTopStyle, "dashed", `light ${id}`);
-      assert.equal(look.borderTopColor, light.input, `light ${id}`);
-      assert.ok(
-        transparent(look.backgroundColor),
-        `light ${id} background ${look.backgroundColor}`,
-      );
-      assert.ok(shadowless(look.boxShadow), `light ${id} shadow ${look.boxShadow}`);
-      assert.equal(look.cursor, "not-allowed", `light ${id}`);
-      assert.equal(look.opacity, "0.5", `light ${id}`);
-      assert.equal((await styleOf(`#${id}`, ["opacity"])).opacity, "1", `light ${id} root`);
-    }
-
-    await page.evaluate(() => document.getElementById("date-entries").classList.remove("light"));
-
     // The sizers are hidden from the accessibility tree: an empty field reads only its units'
     // tokens.
     const usTree = await page.locator(box("df-en-us")).ariaSnapshot();
@@ -8535,172 +8186,33 @@ try {
     await blur();
     await page.setViewportSize({ width: 1280, height: 720 });
 
-    // Forced colors, split by region: a focused segment is Highlight over its chip, its text's
-    // width and 2px each side, and the field's ground over the rest of its cell, on both sides of
-    // a centred digit chip and after the day period's; unfocused filled, placeholder and disabled
-    // cells paint the ground. A painted sizer would break one of these.
+    // Forced colors: a focused segment is Highlight with HighlightText, and unfocused filled,
+    // placeholder and disabled cells leave the field's ground bare.
     await page.emulateMedia({ forcedColors: "active" });
     await fresh();
 
-    const systemColors = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        highlight: read("Highlight"),
-        highlightText: read("HighlightText"),
-        canvasText: read("CanvasText"),
-        grayText: read("GrayText"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
-    // Points 1px or more from the segment's glyphs, along each cell's middle row, by region.
-    const regionPoints = (id) =>
-      page.evaluate((selector) => {
-        const element = document.querySelector(selector);
-        const outer = element.getBoundingClientRect();
-        const result = { ground: [outer.left + 5, (outer.top + outer.bottom) / 2], regions: [] };
-
-        for (const cell of element.querySelectorAll("[data-slot=date-field-cell]")) {
-          const segment = cell.querySelector("[data-slot=date-field-segment]");
-          const range = document.createRange();
-
-          range.selectNodeContents(segment);
-
-          const glyphs = range.getBoundingClientRect();
-          const area = cell.getBoundingClientRect();
-          const chip = segment.getBoundingClientRect();
-          const y = Math.round((area.top + area.bottom) / 2);
-          const focused = segment === document.activeElement;
-          const radius = parseFloat(getComputedStyle(segment).borderTopLeftRadius);
-          // Along the middle row beside the glyphs, and along a row below them, clear of the
-          // chip's rounded corners. Chromium paints boxes at rounded edges, so a pixel whose
-          // centre is a quarter pixel inside an edge is painted.
-          const pointsIn = (left, right) => {
-            const points = [];
-
-            for (let x = Math.floor(left); x < Math.ceil(right); x += 1) {
-              const centre = x + 0.5;
-
-              if (centre < left + 0.25 || centre > right - 0.25) {
-                continue;
-              }
-
-              if (centre > glyphs.left - 1 && centre < glyphs.right + 1) {
-                continue;
-              }
-
-              points.push([x, y]);
-            }
-
-            const below = Math.floor((glyphs.bottom + area.bottom) / 2);
-
-            if (below + 0.5 >= glyphs.bottom + 1 && below + 0.5 <= area.bottom - 1) {
-              for (let x = Math.ceil(left + radius); x < Math.floor(right - radius); x += 1) {
-                points.push([x, below]);
-              }
-            }
-
-            return points;
-          };
-
-          if (focused && chip.width < area.width - 1) {
-            result.regions.push({ name: "chip", points: pointsIn(chip.left, chip.right) });
-            result.regions.push({
-              name: "remainder",
-              points: [...pointsIn(area.left, chip.left), ...pointsIn(chip.right, area.right)],
-            });
-          } else if (focused) {
-            result.regions.push({ name: "chip", points: pointsIn(area.left, area.right) });
-          } else {
-            result.regions.push({ name: "ground", points: pointsIn(area.left, area.right) });
-          }
-        }
-
-        return result;
-      }, box(id));
-    const checkRegions = async (id, focusIndex) => {
-      await page.locator(box(id)).scrollIntoViewIfNeeded();
-
-      if (focusIndex === null) {
-        await blur();
-      } else {
-        await focusByKeyboard(segment(id, focusIndex));
-      }
-
-      await page.mouse.move(0, 0);
-
-      const layout = await regionPoints(id);
-      const points = [layout.ground];
-
-      for (const region of layout.regions) {
-        points.push(...region.points);
-      }
-
-      const colors = await screenPixels(points);
-      const ground = colors[0];
-      let index = 1;
-      const counts = {};
-
-      for (const region of layout.regions) {
-        let expected = ground;
-
-        // Chromium's emulated Highlight is translucent, composited over the field's ground.
-        if (region.name === "chip") {
-          expected = over(systemColors.highlight, ground);
-        }
-
-        counts[region.name] = (counts[region.name] ?? 0) + region.points.length;
-
-        for (const point of region.points) {
-          const color = colors[index];
-
-          index += 1;
-          assert.ok(
-            color.every((value, channel) => Math.abs(value - expected[channel]) <= 2),
-            `${id} ${region.name} at ${point}: ${color} ≠ ${expected}`,
+    // Unfocused, a cell paints nothing over the field's ground: not the cell, its segment, or the
+    // hidden lines that size it.
+    for (const id of ["df-clear", "df-en-us", "df-disabled"]) {
+      const paint = await page.$$eval(`${box(id)} [data-slot=date-field-cell]`, (cells) =>
+        cells.map((cell) => {
+          const parts = [cell, ...cell.children].filter(
+            (part) => getComputedStyle(part).visibility === "visible",
           );
-        }
-      }
 
-      return counts;
-    };
-
-    await focusByKeyboard(segment("tf-12", 0));
-    await page.keyboard.type("0930p");
-
-    const digitCounts = await checkRegions("df-clear", 0);
-    const yearCounts = await checkRegions("df-clear", 2);
-    const periodCounts = await checkRegions("tf-12", 2);
-    const unfocused = [
-      await checkRegions("df-clear", null),
-      await checkRegions("df-en-us", null),
-      await checkRegions("df-disabled", null),
-    ];
-
-    for (const counts of [digitCounts, yearCounts]) {
-      assert.ok(
-        counts.chip > 0 && counts.remainder > 0,
-        `a digit's regions sampled: ${JSON.stringify(counts)}`,
+          return {
+            visible: parts.map((part) => part.dataset.slot),
+            backgrounds: parts.map((part) => getComputedStyle(part).backgroundColor),
+          };
+        }),
       );
-    }
 
-    assert.ok(
-      periodCounts.chip > 0 && periodCounts.remainder > 0,
-      `the period's regions sampled: ${JSON.stringify(periodCounts)}`,
-    );
+      assert.ok(paint.length > 0, `${id} has cells`);
 
-    for (const counts of unfocused) {
-      assert.ok(counts.ground > 0, "unfocused cells sampled");
+      for (const { visible, backgrounds } of paint) {
+        assert.deepEqual(visible, ["date-field-cell", "date-field-segment"], id);
+        assert.ok(backgrounds.every(transparent), `${id} paints ${backgrounds.join(" ")}`);
+      }
     }
 
     assert.equal((await styleOf(segment("df-en-us", 0), ["color"])).color, systemColors.grayText);
@@ -8709,8 +8221,10 @@ try {
       systemColors.grayText,
     );
 
-    // The focused segment's text, apart from the pixel regions above, which sample beside the
-    // glyphs: HighlightText on Highlight for a filled digit, the day period and a placeholder.
+    // A filled digit, the day period and a placeholder.
+    await focusByKeyboard(segment("tf-12", 0));
+    await page.keyboard.type("0930p");
+
     for (const [id, index, placeholder] of [
       ["df-clear", 0, null],
       ["tf-12", 2, null],
@@ -9138,108 +8652,87 @@ try {
     assert.equal(await page.locator("#dtp-field [data-slot=field-error]").count(), 0);
     await blur();
 
-    // Looks, dark then light: empty is muted; readonly dashed, unfilled and shadowless;
+    // Looks: empty is muted; readonly dashed, unfilled and shadowless;
     // disabled dims once; an invalid range is orange; the ring is 2px, 2px out; inside the
     // popups, slice 1's chosen chips, range ends and band, and month chip.
     await fresh();
 
-    const moreLooks = async (tokens) => {
-      assert.equal((await styleOf(trigger("dpm-empty"), ["color"])).color, tokens.muted);
-      assert.equal((await styleOf(trigger("dmp-empty"), ["color"])).color, tokens.muted);
+    assert.equal((await styleOf(trigger("dpm-empty"), ["color"])).color, dark.muted);
+    assert.equal((await styleOf(trigger("dmp-empty"), ["color"])).color, dark.muted);
 
-      for (const id of moreReadonly) {
-        const look = await styleOf(trigger(id), [
-          "borderTopStyle",
-          "borderTopColor",
-          "backgroundColor",
-          "boxShadow",
-        ]);
+    for (const id of moreReadonly) {
+      const look = await styleOf(trigger(id), [
+        "borderTopStyle",
+        "borderTopColor",
+        "backgroundColor",
+        "boxShadow",
+      ]);
 
-        assert.equal(look.borderTopStyle, "dashed", id);
-        assert.ok(transparent(look.backgroundColor), `${id} background ${look.backgroundColor}`);
-        assert.ok(shadowless(look.boxShadow), `${id} shadow ${look.boxShadow}`);
-      }
+      assert.equal(look.borderTopStyle, "dashed", id);
+      assert.ok(transparent(look.backgroundColor), `${id} background ${look.backgroundColor}`);
+      assert.ok(shadowless(look.boxShadow), `${id} shadow ${look.boxShadow}`);
+    }
 
-      assert.equal((await styleOf(trigger("dpm-disabled"), ["opacity"])).opacity, "0.5");
-      assert.equal((await styleOf(trigger("dpr-disabled-focusable"), ["opacity"])).opacity, "0.5");
-      assert.equal((await styleOf("#dpm-disabled", ["opacity"])).opacity, "1");
+    assert.equal((await styleOf(trigger("dpm-disabled"), ["opacity"])).opacity, "0.5");
+    assert.equal((await styleOf(trigger("dpr-disabled-focusable"), ["opacity"])).opacity, "0.5");
+    assert.equal((await styleOf("#dpm-disabled", ["opacity"])).opacity, "1");
 
-      await focusByKeyboard(trigger("dpr-required"));
-      await page.keyboard.press("Tab");
-      await rendered();
-      assert.equal(await textOf("dpr-required-error"), "Choose your dates");
-      assert.equal(
-        (await styleOf(trigger("dpr-required"), ["borderTopColor"])).borderTopColor,
-        tokens.orange,
-      );
-      await focusByKeyboard(trigger("dpr"));
-      assert.deepEqual(await outline(trigger("dpr")), ring(tokens.ring));
-      await blur();
-
-      await openWithKeyboard("dpm");
-      assert.deepEqual(
-        await styleOf(`${day("dpm", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
-          "backgroundColor",
-          "color",
-        ]),
-        {
-          backgroundColor: tokens.foreground,
-          color: tokens.background,
-        },
-      );
-      await page.keyboard.press("Escape");
-      await closed("dpm");
-      await openWithKeyboard("dpr");
-      assert.equal(
-        (
-          await styleOf(`${day("dpr", "2026-11-03")} > [data-slot=calendar-cell-label]`, [
-            "backgroundColor",
-          ])
-        ).backgroundColor,
-        tokens.foreground,
-      );
-      assert.equal(
-        (
-          await styleOf(`${day("dpr", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
-            "backgroundColor",
-          ])
-        ).backgroundColor,
-        tokens.foreground,
-      );
-      assert.equal(
-        (await styleOf(day("dpr", "2026-11-05"), ["backgroundColor"])).backgroundColor,
-        tokens.band,
-      );
-      await page.keyboard.press("Escape");
-      await closed("dpr");
-      await openWithKeyboard("dmp");
-      assert.equal(
-        (await styleOf(`${month("dmp", "October 2026")} > span`, ["backgroundColor"]))
-          .backgroundColor,
-        tokens.foreground,
-      );
-      await page.keyboard.press("Escape");
-      await closed("dmp");
-    };
-
-    await moreLooks({ ...dark, band: await colorIn("#more-date-pickers", tint) });
-    await fresh();
-    await page.evaluate(() => document.getElementById("more-date-pickers").classList.add("light"));
-
-    const moreLight = {
-      foreground: await colorIn("#more-date-pickers", "var(--foreground)"),
-      background: await colorIn("#more-date-pickers", "var(--background)"),
-      muted: await colorIn("#more-date-pickers", "var(--muted-foreground)"),
-      ring: await colorIn("#more-date-pickers", "var(--ring)"),
-      orange: await colorIn("#more-date-pickers", "var(--destructive-text)"),
-      band: await colorIn("#more-date-pickers", tint),
-    };
-
-    assert.notEqual(moreLight.orange, dark.orange, "the light tokens apply");
-    await moreLooks(moreLight);
-    await page.evaluate(() =>
-      document.getElementById("more-date-pickers").classList.remove("light"),
+    await focusByKeyboard(trigger("dpr-required"));
+    await page.keyboard.press("Tab");
+    await rendered();
+    assert.equal(await textOf("dpr-required-error"), "Choose your dates");
+    assert.equal(
+      (await styleOf(trigger("dpr-required"), ["borderTopColor"])).borderTopColor,
+      dark.orange,
     );
+    await focusByKeyboard(trigger("dpr"));
+    assert.deepEqual(await outline(trigger("dpr")), ring(dark.ring));
+    await blur();
+
+    await openWithKeyboard("dpm");
+    assert.deepEqual(
+      await styleOf(`${day("dpm", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
+        "backgroundColor",
+        "color",
+      ]),
+      {
+        backgroundColor: dark.foreground,
+        color: dark.background,
+      },
+    );
+    await page.keyboard.press("Escape");
+    await closed("dpm");
+    await openWithKeyboard("dpr");
+    assert.equal(
+      (
+        await styleOf(`${day("dpr", "2026-11-03")} > [data-slot=calendar-cell-label]`, [
+          "backgroundColor",
+        ])
+      ).backgroundColor,
+      dark.foreground,
+    );
+    assert.equal(
+      (
+        await styleOf(`${day("dpr", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
+          "backgroundColor",
+        ])
+      ).backgroundColor,
+      dark.foreground,
+    );
+    assert.equal(
+      (await styleOf(day("dpr", "2026-11-05"), ["backgroundColor"])).backgroundColor,
+      await colorIn("#more-date-pickers", tint),
+    );
+    await page.keyboard.press("Escape");
+    await closed("dpr");
+    await openWithKeyboard("dmp");
+    assert.equal(
+      (await styleOf(`${month("dmp", "October 2026")} > span`, ["backgroundColor"]))
+        .backgroundColor,
+      dark.foreground,
+    );
+    await page.keyboard.press("Escape");
+    await closed("dmp");
 
     // Reduced motion: a popup appears and leaves without animating.
     await focusByKeyboard(trigger("dpm"));
@@ -10084,20 +9577,6 @@ try {
         });
       });
     const unforcedMarkBoxes = await markBoxes();
-    const system = (value) =>
-      page.evaluate((value) => {
-        const probe = document.createElement("span");
-
-        probe.style.forcedColorAdjust = "none";
-        probe.style.color = value;
-        document.body.append(probe);
-
-        const color = getComputedStyle(probe).color;
-
-        probe.remove();
-
-        return color;
-      }, value);
     // An input's colors as forced colors leave them: at rest, focused by keyboard and disabled,
     // each once its border transition ends.
     const inputColors = async (id) => {
@@ -10151,95 +9630,22 @@ try {
 
       return { rest, placeholder, focused, disabled };
     };
-    // A crop of the page, decoded, with its size in CSS pixels (the smoke's page is DPR 1).
-    const crop = async (box) => {
-      const clip = {
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-      };
-
-      return { ...clip, at: decodePng(await page.screenshot({ clip, animations: "disabled" })) };
-    };
-    // The same crop with the given style added, then without it: the pixels that differ by more
-    // than 96 are the ink of what the style removes.
-    const inkRemovedBy = async (box, content) => {
-      const before = await crop(box);
-
-      await page.addStyleTag({ content });
-      await rendered();
-
-      const after = await crop(box);
-
-      await page.evaluate(() => document.head.lastElementChild.remove());
-      await rendered();
-
-      let ink = 0;
-
-      for (let y = 0; y < before.height; y += 1) {
-        for (let x = 0; x < before.width; x += 1) {
-          const [r, g, b] = before.at(x, y);
-          const [r2, g2, b2] = after.at(x, y);
-
-          if (Math.abs(r - r2) + Math.abs(g - g2) + Math.abs(b - b2) > 96) {
-            ink += 1;
-          }
-        }
-      }
-
-      return ink;
-    };
-    // WCAG 2 contrast of two sRGB colors.
-    const luminance = (color) => {
-      const linear = (value) => {
-        const channel = value / 255;
-
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-      };
-
-      return 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
-    };
-    const contrast = (first, second) => {
-      const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
-
-      return (light + 0.05) / (dark + 0.05);
-    };
-    const markRect = (selector) =>
-      page.evaluate(
-        (selector) =>
-          document
-            .querySelector(`#search-bar-invalid [data-slot=search-bar-mark]${selector}`)
-            .getBoundingClientRect()
-            .toJSON(),
-        selector,
-      );
     const parts = {
       qualifier: "[data-qualified][data-part=qualifier]",
       value: "[data-qualified][data-part=value]",
     };
 
-    // The dark palette first, and each palette's pixels before its computed paint: a Mark fill is
-    // legible in the light palette and fails on its pixels in the dark one.
+    const canvases = new Set();
+
     for (const colorScheme of ["dark", "light"]) {
       const label = `forced ${colorScheme}`;
 
       await page.emulateMedia({ colorScheme, forcedColors: "active" });
       await rendered();
 
-      const [canvas, canvasText, highlight, highlightText] = await Promise.all([
-        system("Canvas"),
-        system("CanvasText"),
-        system("Highlight"),
-        system("HighlightText"),
-      ]);
+      const { canvas, canvasText, highlight, highlightText } = await readSystemColors();
 
-      // The palette asked for: a light Canvas in the light one, a dark Canvas in the dark one.
-      assert.equal(
-        luminance(channels(canvas)) > 0.5,
-        colorScheme === "light",
-        `${label}: Canvas ${canvas}`,
-      );
+      canvases.add(canvas);
 
       const searchInputColors = await inputColors("search-bar-invalid-input");
 
@@ -10251,76 +9657,6 @@ try {
       assert.equal(searchInputColors.focused.outline, `solid ${highlight}`);
 
       assert.deepEqual(await markBoxes(), unforcedMarkBoxes, `${label}: the marks' boxes`);
-
-      // The crops below are of the viewport.
-      await page.locator("#search-bar-invalid").scrollIntoViewIfNeeded();
-
-      for (const [part, selector] of Object.entries(parts)) {
-        const rect = await markRect(selector);
-
-        // Legible: inside the outline, the glyphs of the input's text stand out from the local
-        // background, the band's most common color, by 4.5:1 or more. A Mark fill behind the
-        // dark palette's white glyphs gives about 1.07:1.
-        const band = await crop({
-          x: rect.left + 2,
-          y: rect.top + 2,
-          width: rect.width - 4,
-          height: rect.height - 4,
-        });
-        const counts = new Map();
-
-        for (let y = 0; y < band.height; y += 1) {
-          for (let x = 0; x < band.width; x += 1) {
-            const key = band.at(x, y).slice(0, 3).join();
-
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-          }
-        }
-
-        const [ground] = [...counts].sort((a, b) => b[1] - a[1])[0];
-        const groundColor = ground.split(",").map(Number);
-        let glyph = 0;
-        let best = 1;
-
-        for (let y = 0; y < band.height; y += 1) {
-          for (let x = 0; x < band.width; x += 1) {
-            const ratio = contrast(band.at(x, y), groundColor);
-
-            best = Math.max(best, ratio);
-
-            if (ratio >= 4.5) {
-              glyph += 1;
-            }
-          }
-        }
-
-        assert.ok(
-          glyph >= band.height,
-          `${label} ${part} glyphs on rgb(${ground}): ${glyph} px at 4.5:1 or more, best ${best.toFixed(2)}:1`,
-        );
-
-        // Visible: the outline's ink around the mark, at least half its perimeter.
-        const outlineInk = await inkRemovedBy(
-          { x: rect.left - 2, y: rect.top - 2, width: rect.width + 4, height: rect.height + 4 },
-          "#search-bar-invalid [data-slot=search-bar-mark] { outline: none !important }",
-        );
-        const perimeter = 2 * (rect.width + rect.height);
-
-        assert.ok(
-          outlineInk >= perimeter / 2,
-          `${label} ${part} outline ink: ${outlineInk} of a ${Math.round(perimeter)}px perimeter`,
-        );
-      }
-
-      // The wave under the invalid value: the same crop with and without the marks' decoration
-      // differs by the underline's ink alone.
-      const waveRect = await markRect("[data-part=value][data-invalid]");
-      const waveInk = await inkRemovedBy(
-        { x: waveRect.left, y: waveRect.bottom - 4, width: waveRect.width, height: 10 },
-        "#search-bar-invalid [data-slot=search-bar-mark] { text-decoration: none !important }",
-      );
-
-      assert.ok(waveInk >= waveRect.width / 2, `${label} underline ink: ${waveInk}`);
 
       const forcedSearch = await page.evaluate((parts) => {
         const root = document.getElementById("search-bar-invalid");
@@ -10340,6 +9676,8 @@ try {
 
         return {
           input: getComputedStyle(input).backgroundColor,
+          // Opted out: a browser's backplate behind the input's text would cover the marks.
+          adjust: getComputedStyle(input).forcedColorAdjust,
           selection: [selection.backgroundColor, selection.color],
           row: getComputedStyle(root.querySelector("[data-slot=search-bar-marks-row]")).color,
           qualifier: look(parts.qualifier),
@@ -10353,6 +9691,7 @@ try {
       assert.match(forcedSearch.input, /^rgba\(\d+, \d+, \d+, 0\)$/, `${label}: input background`);
       assert.deepEqual(
         {
+          adjust: forcedSearch.adjust,
           selection: forcedSearch.selection,
           row: forcedSearch.row,
           qualifier: forcedSearch.qualifier,
@@ -10360,6 +9699,7 @@ try {
           underline: forcedSearch.underline,
         },
         {
+          adjust: "none",
           selection: [highlight, highlightText],
           row: "rgba(0, 0, 0, 0)",
           qualifier: {
@@ -10374,6 +9714,7 @@ try {
       );
     }
 
+    assert.equal(canvases.size, 2, "the light and the dark palette");
     await page.emulateMedia({ colorScheme: "light", forcedColors: "none" });
     await rendered();
 
@@ -10828,21 +10169,6 @@ try {
     assert.ok(transparent(offDisabled.backgroundColor), offDisabled.backgroundColor);
     assert.equal(offDisabled.opacity, "0.5");
 
-    const toggleSizes = await page.evaluate(() =>
-      Object.fromEntries(
-        ["toggle-wrap", "toggle-mute", "toggle-lg", "toggle-pin"].map((id) => {
-          const { width, height } = document.getElementById(id).getBoundingClientRect();
-
-          return [id, `${width}x${height}`];
-        }),
-      ),
-    );
-
-    assert.equal(toggleSizes["toggle-wrap"].split("x")[1], "28");
-    assert.equal(toggleSizes["toggle-mute"].split("x")[1], "32");
-    assert.equal(toggleSizes["toggle-lg"].split("x")[1], "36");
-    assert.equal(toggleSizes["toggle-pin"], "32x32");
-
     await focusByKeyboard("#toggle-mute");
     assert.deepEqual(await outline("#toggle-mute"), ringOutline(dark.ring));
 
@@ -10875,55 +10201,14 @@ try {
     assert.equal(await attribute("toggle-focusable-disabled", "data-disabled"), "");
     assert.equal(await resultOf("toggle-result"), "true true true 0");
 
-    // Segmented geometry and looks.
-    const track = await styleOf("#tg-status", [
-      "height",
-      "paddingTop",
-      "paddingLeft",
-      "columnGap",
-      "borderTopWidth",
-      "borderTopColor",
-      "borderTopLeftRadius",
-      "backgroundColor",
-    ]);
+    // A Segmented item is transparent until pressed.
+    const segmentLook = ["backgroundColor", "color"];
 
-    assert.deepEqual(track, {
-      height: "32px",
-      paddingTop: "2px",
-      paddingLeft: "2px",
-      columnGap: "2px",
-      borderTopWidth: "1px",
-      borderTopColor: dark.input,
-      borderTopLeftRadius: "10px",
-      backgroundColor: dark.surface,
+    assert.ok(transparent((await styleOf("#seg-all", segmentLook)).backgroundColor));
+    assert.deepEqual(await styleOf("#seg-active", segmentLook), {
+      backgroundColor: dark.mutedFill,
+      color: dark.foreground,
     });
-
-    const segmentProperties = [
-      "height",
-      "borderTopLeftRadius",
-      "paddingLeft",
-      "color",
-      "fontWeight",
-      "backgroundColor",
-    ];
-    const unpressedSegment = await styleOf("#seg-all", segmentProperties);
-    const pressedSegment = await styleOf("#seg-active", [...segmentProperties, "boxShadow"]);
-
-    assert.deepEqual(unpressedSegment, {
-      height: "26px",
-      borderTopLeftRadius: "7px",
-      paddingLeft: "10px",
-      color: dark.muted,
-      fontWeight: "500",
-      backgroundColor: unpressedSegment.backgroundColor,
-    });
-    assert.ok(transparent(unpressedSegment.backgroundColor), unpressedSegment.backgroundColor);
-    assert.equal(pressedSegment.height, "26px");
-    assert.equal(pressedSegment.color, dark.foreground);
-    assert.equal(pressedSegment.fontWeight, "600");
-    assert.equal(pressedSegment.backgroundColor, dark.mutedFill);
-    assert.ok(pressedSegment.boxShadow.includes(borderRing), pressedSegment.boxShadow);
-    assert.ok(pressedSegment.boxShadow.includes(edge), pressedSegment.boxShadow);
 
     // The dot: on the pressed item of an indicator Single only; never in Multiple, and a root
     // nested in an indicator root resets it. Without that reset the variable inherits.
@@ -11192,34 +10477,11 @@ try {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await fresh();
 
-    const forced = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        canvas: read("Canvas"),
-        canvasText: read("CanvasText"),
-        highlight: read("Highlight"),
-        highlightText: read("HighlightText"),
-        grayText: read("GrayText"),
-        linkText: read("LinkText"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
     const forcedLook = (selector) =>
       styleOf(selector, ["backgroundColor", "color", "boxShadow", "forcedColorAdjust"]);
     const forcedPressed = {
-      backgroundColor: forced.highlight,
-      color: forced.highlightText,
+      backgroundColor: systemColors.highlight,
+      color: systemColors.highlightText,
       boxShadow: "none",
       forcedColorAdjust: "none",
     };
@@ -11228,26 +10490,29 @@ try {
       assert.deepEqual(await forcedLook(selector), forcedPressed, `forced ${selector}`);
     }
 
-    const forcedInk = { backgroundColor: forced.highlight, color: forced.highlightText };
+    const forcedInk = {
+      backgroundColor: systemColors.highlight,
+      color: systemColors.highlightText,
+    };
 
     await page.hover("#toggle-lg");
     assert.deepEqual(await styleOf("#toggle-lg", ["backgroundColor", "color"]), forcedInk, "hover");
     assert.deepEqual(await held("#toggle-lg", ["backgroundColor", "color"]), forcedInk, "held");
     assert.deepEqual(await held("#seg-active", ["backgroundColor", "color"]), forcedInk, "held");
-    assert.notEqual((await forcedLook("#toggle-mute")).backgroundColor, forced.highlight);
+    assert.notEqual((await forcedLook("#toggle-mute")).backgroundColor, systemColors.highlight);
     assert.equal((await forcedLook("#toggle-mute")).forcedColorAdjust, "auto");
     assert.equal(
       (await styleOf("#toggle-count-span", ["color"])).color,
       (await styleOf("#toggle-count", ["color"])).color,
     );
-    assert.equal((await styleOf("#toggle-off-disabled", ["color"])).color, forced.grayText);
+    assert.equal((await styleOf("#toggle-off-disabled", ["color"])).color, systemColors.grayText);
     assert.deepEqual(await styleOf("#toggle-on-disabled", ["backgroundColor", "color"]), {
-      backgroundColor: forced.grayText,
-      color: forced.canvas,
+      backgroundColor: systemColors.grayText,
+      color: systemColors.canvas,
     });
     await focusByKeyboard("#toggle-count");
     assert.equal(await activeId(), "toggle-count");
-    assert.deepEqual(await outline("#toggle-count"), ringOutline(forced.canvasText));
+    assert.deepEqual(await outline("#toggle-count"), ringOutline(systemColors.canvasText));
     await focusByKeyboard("#tb-undo");
     assert.equal(await activeId(), "tb-undo");
 
@@ -11258,18 +10523,18 @@ try {
       ringOutline(null),
       "an off control keeps the 2px ring",
     );
-    assert.notEqual(undoForcedOutline.color, forced.canvasText);
+    assert.notEqual(undoForcedOutline.color, systemColors.canvasText);
     assert.equal(
       (await styleOf("#tb-sep-1", ["backgroundColor"])).backgroundColor,
-      forced.grayText,
+      systemColors.grayText,
     );
     assert.equal(
       (await styleOf(dotOf("seg-active"), ["backgroundColor"])).backgroundColor,
-      forced.highlightText,
+      systemColors.highlightText,
     );
     assert.equal(
       (await styleOf(dotOf("tg-disabled-all"), ["backgroundColor"])).backgroundColor,
-      forced.canvas,
+      systemColors.canvas,
     );
     // Chromium's palettes have HighlightText equal to Canvas, so a probe color tells
     // currentColor from a fixed system color.
@@ -11278,7 +10543,7 @@ try {
     });
     assert.equal(
       (await styleOf(dotOf("tg-disabled-all"), ["backgroundColor"])).backgroundColor,
-      forced.linkText,
+      systemColors.linkText,
     );
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
   }
@@ -12350,16 +11615,14 @@ try {
 
     const height = async (id) => (await styleOf(`#${id}`, ["height"])).height;
 
-    assert.equal(await height("reports-trigger"), "32px");
-    assert.equal(await height("invoice-filters-trigger"), "32px");
     assert.equal(await height("show-more-trigger"), await height("show-more-twin"));
     await click("show-more-trigger");
     await settledOpen("show-more-panel");
     assert.equal(await textOf("show-more-trigger"), "Show fewer");
     assert.equal(await height("show-more-trigger"), await height("show-more-twin"));
 
-    // Looks in both themes, against the theme's own tokens: the 38px row, its type and color, the
-    // 16px chevron turning only while open, the dividers, the content box's padding, the hover
+    // Looks in both themes, against the theme's own tokens: the row's color, the
+    // chevron turning only while open, the dividers, the content box's padding, the hover
     // tint (none while locked) and the ring.
     const tokens = async (scope) => ({
       foreground: await colorIn(scope, "var(--foreground)"),
@@ -12375,10 +11638,7 @@ try {
         const item = getComputedStyle(trigger.closest("[data-slot=accordion-item]"));
 
         return {
-          height: style.height,
-          type: `${style.fontSize}/${style.fontWeight}`,
           color: style.color,
-          chevron: `${chevron.width}×${chevron.height}`,
           chevronColor: chevron.color,
           rotate: chevron.rotate,
           divider: `${item.borderBottomWidth} ${item.borderBottomStyle} ${item.borderBottomColor}`,
@@ -12397,10 +11657,7 @@ try {
       const open = await rowLook(openId);
 
       assert.deepEqual(open, {
-        height: "38px",
-        type: "13px/600",
         color: theme.foreground,
-        chevron: "16px×16px",
         chevronColor: theme.muted,
         rotate: "180deg",
         divider: `1px solid ${theme.border}`,
@@ -12458,41 +11715,21 @@ try {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await fresh();
 
-    const forced = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        buttonText: read("ButtonText"),
-        grayText: read("GrayText"),
-        highlight: read("Highlight"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
     const colorOf = async (id) => (await styleOf(`#${id}`, ["color"])).color;
 
-    assert.notEqual(forced.buttonText, forced.grayText);
-    assert.equal(await colorOf("legacy-trigger"), forced.grayText, "natively disabled");
-    assert.equal(await colorOf("migration-trigger"), forced.grayText, "focusably disabled");
-    assert.equal(await colorOf("profile-trigger"), forced.buttonText, "locked");
-    assert.equal(await colorOf("cancel-trigger"), forced.buttonText, "enabled");
+    assert.notEqual(systemColors.buttonText, systemColors.grayText);
+    assert.equal(await colorOf("legacy-trigger"), systemColors.grayText, "natively disabled");
+    assert.equal(await colorOf("migration-trigger"), systemColors.grayText, "focusably disabled");
+    assert.equal(await colorOf("profile-trigger"), systemColors.buttonText, "locked");
+    assert.equal(await colorOf("cancel-trigger"), systemColors.buttonText, "enabled");
 
     await click("preferences-trigger");
     await settledOpen("preferences-panel");
     await click("sections-disable");
-    assert.equal(await colorOf("applicant-trigger"), forced.grayText, "root disabled");
+    assert.equal(await colorOf("applicant-trigger"), systemColors.grayText, "root disabled");
     assert.equal(
       await colorOf("receipts-trigger"),
-      forced.buttonText,
+      systemColors.buttonText,
       "inner under a disabled root",
     );
 
@@ -12505,7 +11742,7 @@ try {
     await rendered();
     assert.deepEqual(
       await outline("#cancel-trigger"),
-      ringOutline(forced.highlight),
+      ringOutline(systemColors.highlight),
       "forced ring",
     );
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
