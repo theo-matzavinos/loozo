@@ -174,20 +174,15 @@ interface NativeGestureEvent {
   trusted: boolean;
   target: string | null;
   path: (string | null)[];
-  time: number;
   preventedAtCapture: boolean;
   preventedAtWindowBubble?: boolean;
   pointerId?: number;
   button?: number;
-  buttons?: number;
   primary?: boolean;
-  pointerType?: string;
-  x?: number;
-  y?: number;
   types?: string[];
 }
 
-/** Passive full native gesture journal; no dispatch, capture setters or library/framework hooks. */
+/** Passive native gesture journal; no dispatch, capture setters or library/framework hooks. */
 async function nativeGestureJournal(page: Page) {
   return page.evaluateHandle(() => {
     const events: NativeGestureEvent[] = [];
@@ -205,7 +200,6 @@ async function nativeGestureJournal(page: Page) {
       "gotpointercapture",
       "lostpointercapture",
       "dragstart",
-      "dragover",
       "drop",
       "dragend",
     ]) {
@@ -213,7 +207,6 @@ async function nativeGestureJournal(page: Page) {
         const record: (typeof events)[number] = {
           type,
           trusted: event.isTrusted,
-          time: event.timeStamp,
           target: null,
           path: [],
           preventedAtCapture: event.defaultPrevented,
@@ -234,11 +227,7 @@ async function nativeGestureJournal(page: Page) {
         if (event instanceof PointerEvent) {
           record.pointerId = event.pointerId;
           record.button = event.button;
-          record.buttons = event.buttons;
           record.primary = event.isPrimary;
-          record.pointerType = event.pointerType;
-          record.x = event.clientX;
-          record.y = event.clientY;
         }
 
         if (event instanceof DragEvent && event.dataTransfer) {
@@ -920,7 +909,6 @@ interface SideBox {
 interface SideBatch {
   index: number;
   sideChanged: boolean;
-  oldSide: string | null;
   side: string | null;
   coordinatesChanged: boolean;
   before: string;
@@ -928,10 +916,7 @@ interface SideBatch {
   native: boolean;
   opacity: string;
   preparing: boolean;
-  entering: boolean;
   leaving: boolean;
-  present: boolean;
-  openings: string;
   content: SideBox;
   anchor: SideBox;
   writingMode: string;
@@ -942,19 +927,19 @@ declare global {
   interface Window {
     sideJournal: {
       batches: SideBatch[];
-      toggles: { newState: string; side: string | null }[];
+      toggles: number;
     };
   }
 }
 
-/** Journals every attribute batch on native Content; attached as evidence by the caller. */
+/** Journals every attribute batch on native Content. */
 async function journalSides(page: Page): Promise<void> {
   await page.getByTestId("native-content").evaluate((content) => {
     if (!(content instanceof HTMLElement)) {
       throw new Error("Expected the native Content host");
     }
 
-    const journal: Window["sideJournal"] = { batches: [], toggles: [] };
+    const journal: Window["sideJournal"] = { batches: [], toggles: 0 };
     const rectangle = (node: Element) => {
       const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
 
@@ -985,7 +970,6 @@ async function journalSides(page: Page): Promise<void> {
       journal.batches.push({
         index: journal.batches.length,
         sideChanged: sideChanged && oldSide !== side,
-        oldSide,
         side,
         coordinatesChanged: after !== coordinates,
         before: coordinates,
@@ -993,10 +977,7 @@ async function journalSides(page: Page): Promise<void> {
         native: content.matches(":popover-open"),
         opacity: getComputedStyle(content).opacity,
         preparing: content.style.getPropertyValue("opacity").startsWith("var("),
-        entering: content.hasAttribute("data-entering"),
         leaving: content.hasAttribute("data-leaving"),
-        present: content.hasAttribute("data-present"),
-        openings: document.querySelector('[data-testid="native-openings"]')?.textContent ?? "",
         content: rectangle(content),
         anchor: rectangle(anchor),
         writingMode: anchorStyle.writingMode,
@@ -1006,10 +987,8 @@ async function journalSides(page: Page): Promise<void> {
     });
 
     observer.observe(content, { attributes: true, attributeOldValue: true });
-    content.addEventListener("toggle", (event) => {
-      if (event instanceof ToggleEvent) {
-        journal.toggles.push({ newState: event.newState, side: content.getAttribute("data-side") });
-      }
+    content.addEventListener("toggle", () => {
+      journal.toggles += 1;
     });
     window.sideJournal = journal;
   });
@@ -1038,7 +1017,7 @@ function assertFreshActivation(
   previous: string | null,
   side: string,
   gap = 8,
-): SideBatch {
+): void {
   const activation = batches.slice(from);
   const reveal = activation.find(
     (batch) => batch.native && !batch.preparing && batch.opacity !== "0",
@@ -1064,8 +1043,6 @@ function assertFreshActivation(
   );
   expect(reveal.side).toBe(side);
   expect(placedSide(reveal.anchor, reveal.content, gap, reveal)).toBe(side);
-
-  return reveal;
 }
 
 /** R4: after a controlled move settles, Content sits on its `data-side` at the gap. */
@@ -1235,7 +1212,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     await expect(content).toHaveAttribute("data-leaving", "");
 
     const openings = await page.getByTestId("native-openings").textContent();
-    const toggles = await page.evaluate(() => window.sideJournal.toggles.length);
+    const toggles = await page.evaluate(() => window.sideJournal.toggles);
     const pair = await content.evaluate((node) => {
       if (!(node instanceof HTMLElement)) {
         throw new Error("Expected the native Content host");
@@ -1271,7 +1248,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     expect(moved.side).toBe("block-start");
     assertPaired(reversal);
     await expect(page.getByTestId("native-openings")).toHaveText(openings ?? "");
-    expect(await page.evaluate(() => window.sideJournal.toggles.length)).toBe(toggles);
+    expect(await page.evaluate(() => window.sideJournal.toggles)).toBe(toggles);
   } else {
     // 8r. Reduced motion: no exit is retained; native hide follows at once, side kept.
     committed = await committedPair(page);
