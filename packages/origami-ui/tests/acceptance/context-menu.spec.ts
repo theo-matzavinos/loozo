@@ -30,18 +30,11 @@ type Hooks = {
     nodeBDisabled?: boolean;
     protectedOpen?: boolean;
   }): void;
-  dialog(state: { open?: boolean; menuOpen?: boolean }): void;
+  dialog(state: { open?: boolean }): void;
   dialogMenuWrite(open: boolean): void;
-  life(state: {
-    area?: boolean;
-    content?: boolean;
-    replaceContent?: boolean;
-    open?: boolean;
-    disabled?: boolean;
-  }): void;
+  life(state: { area?: boolean; replaceContent?: boolean }): void;
   factory(state: { open?: boolean; disabled?: boolean }): void;
   nest(state: { outer?: boolean; guard?: boolean }): void;
-  canvasOpen(): boolean;
 };
 
 type Trace = { type: string; target: string; prevented: boolean; key?: string };

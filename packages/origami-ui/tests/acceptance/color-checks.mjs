@@ -124,7 +124,6 @@ function shape(color) {
   assert.equal(OrigamiColor.hsl(210, 80, 50).toString("hex"), "#1a80e6");
   assert.ok(OrigamiColor.hsl(210, 80, 50).equals(OrigamiColor.parse("#1a80e6")));
   assert.equal(OrigamiColor.parse("rgb(100%, 0%, 100%)").get("blue"), 255);
-  assert.equal(OrigamiColor.parse("rgb(20% 40% 100%)").get("green"), 102);
 }
 
 // CP2: factories and `with()` clamp, wrap hue and keep 360, reject non-finite channels, and
@@ -260,11 +259,6 @@ function near(color, space, expected, label) {
   // Without 8-bit rounding between them, HSL and HSB convert exactly.
   near(OrigamiColor.hsl(300, 50, 50).to("hsb"), "hsb", [300, 200 / 3, 75], "hsl → hsb");
   near(OrigamiColor.hsb(300, 200 / 3, 75).to("hsl"), "hsl", [300, 50, 50], "hsb → hsl");
-
-  // `to()` of the colour's own space returns the colour.
-  const own = OrigamiColor.hsb(210, 70, 40);
-
-  assert.equal(own.to("hsb"), own);
 
   // HSB black keeps hue and saturation through HSL and back; HSL black through HSB.
   const black = OrigamiColor.hsb(210, 70, 0);

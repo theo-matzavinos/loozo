@@ -16,7 +16,7 @@ async function open(page: Page, info: TestInfo): Promise<void> {
   await fixture(page, "autocomplete", info);
 }
 
-function parts(page: Page, name: "commands" | "search" | "palette"): Parts {
+function parts(page: Page, name: "commands" | "search" | "palette" | "mounted"): Parts {
   const list = page.getByTestId(`${name}-list`);
 
   return {
@@ -172,13 +172,7 @@ test("AC33 an opening key on a closed gated list lands its target once the rows 
 
   const commands = parts(page, "commands");
 
-  await page.evaluate(() =>
-    (
-      window as unknown as {
-        autocompleteFixture: { commandsAutoHighlight: { set(value: boolean): void } };
-      }
-    ).autocompleteFixture.commandsAutoHighlight.set(false),
-  );
+  await onFixture(page, (fixture) => fixture.commandsAutoHighlight.set(false));
   await commands.input.focus();
   await page.keyboard.press("ArrowDown");
   await expect(commands.list).toBeVisible();
@@ -503,16 +497,6 @@ function dispatchKey(
   }, init);
 }
 
-function mounted(page: Page): Parts {
-  const list = page.getByTestId("mounted-list");
-
-  return {
-    input: page.getByTestId("mounted-input"),
-    list,
-    item: (title) => list.getByRole("option", { name: title, exact: true }),
-  };
-}
-
 test("AC2 Escape, Tab, an outside press and a blur to an element or to nothing keep the text; Escape, Tab and the press end the request; an inline List keeps its highlight across a blur", async ({
   page,
 }, info) => {
@@ -652,7 +636,7 @@ test("AC5 an item without a value keeps the text, ends the request and closes mo
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
 
   await popup.input.focus();
   await popup.input.pressSequentially("ap");
@@ -780,7 +764,7 @@ test("AC12 and AC34 an outside press closes mounted popup Content and ends the r
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
   const request = page.getByTestId("mounted-request");
 
   await popup.input.focus();
@@ -1863,7 +1847,7 @@ test("AC33 an edit before the gated list mounts drops the opening target; mounte
   await settle(page);
   await expect(commands.input).not.toHaveAttribute("aria-activedescendant");
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
 
   await popup.input.focus();
   await page.keyboard.press("ArrowUp");
@@ -1972,7 +1956,7 @@ test("AC8 AC12 a cancelled native opening leaves mounted Content registered and 
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
   const request = page.getByTestId("mounted-request");
 
   await popup.list.evaluate((node) => {
@@ -2008,7 +1992,7 @@ test("AC12 mounted popup Content with a finite exit stays retained and inert whi
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
   const phase = () =>
     popup.list.evaluate((node) => ({
       native: node.matches(":popover-open"),
@@ -2039,7 +2023,7 @@ test("AC12 mounted popup Content with a finite exit hides at once with reduced m
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
 
   await popup.input.focus();
   await popup.input.pressSequentially("b");

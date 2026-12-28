@@ -7,7 +7,7 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
-import { type Attributes, attributes, out } from "./page.js";
+import { type Attributes, attributes, out, box } from "./page.js";
 
 // Checkbox group (section 45, CG). CG1's Node half is ssr-checks.mjs; its package, type and
 // documentation half is the P/D gates.
@@ -162,13 +162,9 @@ async function expectEnabled(locator: Locator): Promise<void> {
 async function clickCenter(page: Page, locator: Locator): Promise<void> {
   await locator.scrollIntoViewIfNeeded();
 
-  const box = await locator.boundingBox();
+  const bounds = await box(locator);
 
-  expect(box).not.toBeNull();
-  await page.mouse.click(
-    (box?.x ?? 0) + (box?.width ?? 0) / 2,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2,
-  );
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 }
 
 /**
@@ -177,10 +173,9 @@ async function clickCenter(page: Page, locator: Locator): Promise<void> {
  */
 async function clickLabelText(page: Page, text: string): Promise<void> {
   const label = page.getByText(text, { exact: true });
-  const box = await label.boundingBox();
+  const bounds = await box(label);
 
-  expect(box).not.toBeNull();
-  await label.click({ position: { x: (box?.width ?? 0) - 2, y: (box?.height ?? 0) / 2 } });
+  await label.click({ position: { x: bounds.width - 2, y: bounds.height / 2 } });
 }
 
 /**

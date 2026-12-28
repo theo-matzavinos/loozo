@@ -8,7 +8,6 @@ import {
 } from "./observation.js";
 import { type Attributes, out } from "./page.js";
 
-/** The fixture's browser handle, `window.colorFieldFixture`. */
 /** A colour as the fixture's models hold it, read in the page. */
 interface PageColor {
   readonly space: string;
@@ -549,7 +548,7 @@ test("CP45: readonly makes the Input natively readonly and a commit writes nothi
   await commits(page, "picker", []);
 });
 
-test("CP46: replacement Options win: a factory field edits its replacement in its format, ignoring its decoy inputs, and a replacement Input ID is the one the Field's Label names", async ({
+test("CP46: replacement Options win: a factory field edits its replacement in its format, ignoring its decoy inputs", async ({
   page,
 }, info) => {
   await fixture(page, "color-field", info);
@@ -1034,7 +1033,7 @@ test("CP52: a click or an arrow move checks a swatch, writing its colour and com
   }
 });
 
-test("CP53: the checked swatch is the last activated one while its colour renders as the value, else the first in DOM order that does: activating an identical preset moves the check without a write, another rendering of the same colour writes it, and a reordered list re-projects", async ({
+test("CP53: the checked swatch is the last activated one while its colour renders as the value, else the first in DOM order that does: activating an identical preset moves the check without a write, and another rendering of the same colour writes it", async ({
   page,
 }, info) => {
   await fixture(page, "color-field", info);

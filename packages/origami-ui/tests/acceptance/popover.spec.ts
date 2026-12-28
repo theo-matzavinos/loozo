@@ -9,7 +9,7 @@ import {
 } from "./observation.js";
 import { geometry, expectPreferred, placedSide, selected, settled, shifted } from "./geometry.js";
 import { pauseExitOnStart, retainedExit } from "./animations.js";
-import { script, settle } from "./page.js";
+import { script, settle, box } from "./page.js";
 
 const unsupportedWritingMode = "Unsupported Popover Anchor writing mode: sideways-lr.";
 
@@ -376,10 +376,9 @@ test("V2 V13: authored transformed/clipped hosts, independent coordinates, neste
   expect(scrolled.zIndex).toBe("42");
   expect(scrolled.transform).toBe("matrix(1, 0, 0, 1, 0, 0)");
 
-  const clipping = await page.getByTestId("native-scroll-one").boundingBox();
+  const clipping = await box(page.getByTestId("native-scroll-one"));
 
-  expect(clipping).not.toBeNull();
-  expect(scrolled.content.bottom).toBeGreaterThan((clipping?.y ?? 0) + (clipping?.height ?? 0));
+  expect(scrolled.content.bottom).toBeGreaterThan(clipping.y + clipping.height);
 
   const paintsOutside = await page.evaluate(() => {
     const content = document.querySelector('[data-testid="native-content"]');
@@ -3144,12 +3143,12 @@ test("V12: a placement change and a scroll during an entrance move the Popover a
     await openPresentation(page);
   }
 
-  const before = await content.boundingBox();
+  const before = await box(content);
 
   await script(page, "presentation-place");
-  await expect.poll(async () => (await content.boundingBox())?.x).not.toBe(before?.x);
+  await expect.poll(async () => (await box(content)).x).not.toBe(before.x);
 
-  const placed = await content.boundingBox();
+  const placed = await box(content);
 
   await page.getByTestId("presentation-inner").evaluate((node) => {
     node.scrollTop = 8;
@@ -3158,9 +3157,7 @@ test("V12: a placement change and a scroll during an entrance move the Popover a
     node.scrollTop = 12;
   });
   // The Popover follows its Anchor up by both scrolls.
-  await expect
-    .poll(async () => placed!.y - ((await content.boundingBox())?.y ?? placed!.y))
-    .toBeCloseTo(20, 0);
+  await expect.poll(async () => placed.y - (await box(content)).y).toBeCloseTo(20, 0);
 
   if (finite) {
     await expect(content).toHaveAttribute("data-phase", "opening");

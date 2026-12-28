@@ -7,7 +7,7 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
-import { type Attributes, attributes, out, frames } from "./page.js";
+import { type Attributes, attributes, out, frames, box } from "./page.js";
 
 // Rating (section 47, RT). RT1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
@@ -173,22 +173,16 @@ async function expectFocused(locator: Locator): Promise<void> {
 async function center(locator: Locator): Promise<{ x: number; y: number }> {
   await locator.scrollIntoViewIfNeeded();
 
-  const box = await locator.boundingBox();
+  const bounds = await box(locator);
 
-  expect(box).not.toBeNull();
-
-  return { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
 }
 
 /** Moves the mouse to the gap after `locator`, inside its row. */
 async function gapAfter(page: Page, locator: Locator): Promise<void> {
-  const box = await locator.boundingBox();
+  const bounds = await box(locator);
 
-  expect(box).not.toBeNull();
-  await page.mouse.move(
-    (box?.x ?? 0) + (box?.width ?? 0) + 4,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2,
-  );
+  await page.mouse.move(bounds.x + bounds.width + 4, bounds.y + bounds.height / 2);
 }
 
 /** Records, at the window, whether each later keydown's default was prevented. */
@@ -1157,13 +1151,11 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
 
       await star.scrollIntoViewIfNeeded();
 
-      const box = await star.boundingBox();
+      const bounds = await box(star);
 
-      expect(box).not.toBeNull();
-
-      const left = box?.x ?? 0;
-      const width = box?.width ?? 0;
-      const y = (box?.y ?? 0) + (box?.height ?? 0) / 2;
+      const left = bounds.x;
+      const width = bounds.width;
+      const y = bounds.y + bounds.height / 2;
 
       expect(width).toBe(48);
 
@@ -1188,10 +1180,10 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
     }
 
     for (const value of [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]) {
-      const half = await out(page, `halves-${value}`).boundingBox();
+      const half = await box(out(page, `halves-${value}`));
 
-      expect(half?.width ?? 0, String(value)).toBeGreaterThanOrEqual(24);
-      expect(half?.height ?? 0, String(value)).toBeGreaterThanOrEqual(24);
+      expect(half.width, String(value)).toBeGreaterThanOrEqual(24);
+      expect(half.height, String(value)).toBeGreaterThanOrEqual(24);
     }
   }
 
@@ -1204,16 +1196,16 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
     stops: ["halves-2.5"],
   });
 
-  const start = await out(page, "halves-2.5").boundingBox();
-  const end = await out(page, "halves-3").boundingBox();
+  const start = await box(out(page, "halves-2.5"));
+  const end = await box(out(page, "halves-3"));
 
-  expect(start?.x ?? 0).toBeLessThan(end?.x ?? 0);
+  expect(start.x).toBeLessThan(end.x);
   await flag(page, "rtl", true);
 
-  const startRtl = await out(page, "halves-2.5").boundingBox();
-  const endRtl = await out(page, "halves-3").boundingBox();
+  const startRtl = await box(out(page, "halves-2.5"));
+  const endRtl = await box(out(page, "halves-3"));
 
-  expect(startRtl?.x ?? 0).toBeGreaterThan(endRtl?.x ?? 0);
+  expect(startRtl.x).toBeGreaterThan(endRtl.x);
 });
 
 for (const [name, act, section, value, history] of [

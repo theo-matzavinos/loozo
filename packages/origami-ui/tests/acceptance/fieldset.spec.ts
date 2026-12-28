@@ -1,7 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Page } from "playwright/test";
 import { fixture } from "./observation.js";
-import { type Attributes, attributes, out } from "./page.js";
+import { type Attributes, attributes, out, box } from "./page.js";
 
 // Fieldset (section 44, FS). FS1 is the package, type and documentation gates.
 
@@ -502,13 +502,9 @@ test("FS12 a disabled group disables its bound members through Signal Forms, kee
 
   // Pointer: a trusted click at Verified's center (Playwright's click() waits for an enabled
   // element), then Space; neither checks it, and focus stays on it.
-  const box = await verified.boundingBox();
+  const bounds = await box(verified);
 
-  expect(box).not.toBeNull();
-  await page.mouse.click(
-    (box?.x ?? 0) + (box?.width ?? 0) / 2,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2,
-  );
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await expect(verified).toHaveAttribute("aria-checked", "false");
   await expect(verified).toBeFocused();
   await page.keyboard.press("Space");

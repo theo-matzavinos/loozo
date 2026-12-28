@@ -2,7 +2,7 @@ import type { Locator, Page, TestInfo } from "playwright/test";
 import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
 import { attachFile, bootstrapHeld, fixture } from "./observation.js";
-import { type Attributes, attributes, out, frames } from "./page.js";
+import { type Attributes, attributes, out, frames, box } from "./page.js";
 
 // Tree (section 49, TR). TR1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
@@ -1540,10 +1540,9 @@ test("TR29 a focus that reaches an item before its first update is recorded once
 
   await out(page, "rm-child").scrollIntoViewIfNeeded();
 
-  const box = await out(page, "rm-child").boundingBox();
+  const bounds = await box(out(page, "rm-child"));
 
-  expect(box).not.toBeNull();
-  await page.mouse.move((box?.x ?? 0) + 8, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await expect(out(page, "rm-child")).not.toHaveAttribute("jsaction", /.*/);
   await frames(page);
@@ -1561,10 +1560,9 @@ test("TR30 a focus that left its item before the item registered isn't recorded:
 
   await out(page, "rm-child").scrollIntoViewIfNeeded();
 
-  const box = await out(page, "rm-child").boundingBox();
+  const bounds = await box(out(page, "rm-child"));
 
-  expect(box).not.toBeNull();
-  await page.mouse.move((box?.x ?? 0) + 8, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await expectFocused(out(page, "rm-outside"));
   await expect(out(page, "rm-child")).not.toHaveAttribute("jsaction", /.*/);

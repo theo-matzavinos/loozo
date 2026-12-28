@@ -11,7 +11,7 @@ import {
   settled,
   shifted,
 } from "./geometry.js";
-import { frames, script } from "./page.js";
+import { frames, script, box } from "./page.js";
 
 // MN means the Menu section. Cases run against the `menu` fixture; MN8's replay runs in
 // hydration.spec.ts.
@@ -330,8 +330,7 @@ test("MN3: arrows wrap, Home and End reach the ends, a disabled item is focused 
 
   expect(point).toBeDefined();
 
-  const x = point?.x ?? 0;
-  const y = point?.y ?? 0;
+  const { x, y } = point!;
 
   // After a key, pointer events at the pointer's last position aren't movement: leaving Share for
   // PDF and moving on it there, as every engine sends when the items move under a still cursor.
@@ -2107,14 +2106,9 @@ test("MN37: in right to left, ArrowLeft opens a submenu placed on the left and A
     anchor: "format-align",
     content: "align-content",
   });
-  const [alignBox, contentBox] = await Promise.all([
-    align.boundingBox(),
-    alignContent.boundingBox(),
-  ]);
+  const [alignBox, contentBox] = await Promise.all([box(align), box(alignContent)]);
 
-  expect((contentBox?.x ?? 0) + (contentBox?.width ?? 0)).toBeLessThanOrEqual(
-    (alignBox?.x ?? 0) + 1,
-  );
+  expect(contentBox.x + contentBox.width).toBeLessThanOrEqual(alignBox.x + 1);
   // ArrowLeft inside moves nothing; ArrowRight closes the submenu.
   await page.keyboard.press("ArrowLeft");
   await frames(page);

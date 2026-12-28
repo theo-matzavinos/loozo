@@ -11,18 +11,14 @@ import { incremental } from "./page.js";
 // Avatar (section 35, AV). AV1 is the package, type and documentation gates, AV12 the `errors`
 // fixture. Images are `page.route` responses set before navigation, so the server-rendered
 // `<img>` requests are caught too: opaque single-colour SVGs, held or failing as each case needs,
-// never cached (`no-store`); a failing image is an undecodable 200 response. Pixel probes read screenshots, so they prove what was painted for
-// these small opaque fixtures, not first-paint timing for every image.
+// never cached (`no-store`); a failing image is an undecodable 200 response. Pixel probes read
+// screenshots, so they prove what was painted for these small opaque fixtures, not first-paint
+// timing for every image.
 
 /** A probe entry as the spec reads it: the fixture's `window.avatarPasses` without the nodes. */
-interface Pass {
+interface Pass extends Attributes {
   readonly index: number;
   readonly testid: string;
-  readonly status: string | null;
-  readonly src: string | null;
-  readonly imageHidden: string | null;
-  readonly imageAriaHidden: string | null;
-  readonly fallbackHidden: string | null;
 }
 
 /** The attributes Avatar owns on a root, its Image and its Fallback. */
@@ -36,17 +32,12 @@ interface Attributes {
 
 declare global {
   interface Window {
-    avatarPasses?: {
+    avatarPasses?: (Attributes & {
       testid: string;
-      status: string | null;
-      src: string | null;
-      imageHidden: string | null;
-      imageAriaHidden: string | null;
-      fallbackHidden: string | null;
       root: Element;
       image: Element | null;
       fallback: Element | null;
-    }[];
+    })[];
     readFixtureSource?: () => string | null;
     avatarServerNodes?: Record<string, (Element | null)[]>;
     avatarFrames?: { testid: string; imageHidden: boolean }[];
@@ -59,21 +50,6 @@ declare global {
     };
   }
 }
-
-const cyanData =
-  "data:image/svg+xml," +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#06b6d4"/></svg>`,
-  );
-
-const magentaData =
-  "data:image/svg+xml," +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#d946ef"/></svg>`,
-  );
-
-// ---------------------------------------------------------------------------------------------
-// Image responses
 
 type Answer = "cyan" | "magenta" | "viewbox" | "undecodable";
 
@@ -88,6 +64,9 @@ const svg = {
   magenta: `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#d946ef"/></svg>`,
   viewbox: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#06b6d4"/></svg>`,
 } as const;
+
+const cyanData = `data:image/svg+xml,${encodeURIComponent(svg.cyan)}`;
+const magentaData = `data:image/svg+xml,${encodeURIComponent(svg.magenta)}`;
 
 function serve(answer: Answer): Response {
   return { answer, held: false };
@@ -265,9 +244,6 @@ class Images {
       .catch((error: unknown) => this.#settle(request, `failed: ${String(error)}`));
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Reading avatars
 
 async function read(page: Page, testid: string): Promise<Attributes> {
   return page.getByTestId(testid).evaluate((root) => {
@@ -637,9 +613,6 @@ async function hydrateAfter(
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
 }
 
-// ---------------------------------------------------------------------------------------------
-// AV2–AV4: the server's avatars and hydration
-
 const firstPassRows = ["photo", "data", "null", "empty", "composer"] as const;
 
 test("AV2 the server HTML, the first client pass and the settled attributes are on the server's nodes", async ({
@@ -660,17 +633,7 @@ test("AV2 the server HTML, the first client pass and the settled attributes are 
     server = await page.evaluate(
       ({ raw, rows }) => {
         const parsed = new DOMParser().parseFromString(raw, "text/html");
-        const found: Record<
-          string,
-          {
-            status: string | null;
-            src: string | null;
-            imageHidden: string | null;
-            imageAriaHidden: string | null;
-            fallbackHidden: string | null;
-            jsaction: boolean;
-          }
-        > = {};
+        const found: Record<string, Attributes & { jsaction: boolean }> = {};
 
         for (const testid of rows) {
           const root = parsed.querySelector(`[data-testid="${testid}"]`)!;
@@ -900,9 +863,6 @@ test("AV4 image events before hydration hydrate nothing and are adopted when it 
   });
 });
 
-// ---------------------------------------------------------------------------------------------
-// AV5–AV8: after hydration
-
 /** `naturalWidth` and status each engine reports for an SVG with a `viewBox` and no width. */
 const viewBoxSvg = {
   chromium: { naturalWidth: 150, status: "loaded" },
@@ -1109,7 +1069,6 @@ test("AV6 loaded A, then null, then A again reads loading in the render that wri
   const before = await passCount(page);
 
   await page.getByTestId("changes-a").click();
-  // Round 1's URL-keyed observation (M1) reads the old `loaded` here.
   await expectWritingPass(page, "changes", changesA, before, "loading");
   await expect
     .poll(async () => {
@@ -1156,7 +1115,6 @@ test("AV6 failed A, then null, then A again retries it: loading with the image s
   await expect.poll(() => images.holding("changes-failed")).toBe(1);
   expect(images.requests("changes-failed")).toBe(2);
   await frames(page);
-  // Round 1's URL-keyed observation (M1) reads `error` with the image hidden here.
   await expectAvatar(page, "changes", "loading", failed);
   await expectPainted(page, info, "changes", "retry-pending", "fallback");
   images.release("changes-failed");
@@ -1317,9 +1275,6 @@ test("AV8 a composer, replaced Image Options, nested roots and the template refe
   await expect(page.getByTestId("changes-status")).toHaveText("idle");
 });
 
-// ---------------------------------------------------------------------------------------------
-// AV9: accessibility
-
 test("AV9 exactly one of the image and the fallback is exposed, and a root-named avatar keeps its one name", async ({
   page,
   browserName,
@@ -1372,9 +1327,6 @@ test("AV9 exactly one of the image and the fallback is exposed, and a root-named
     contentType: "application/json",
   });
 });
-
-// ---------------------------------------------------------------------------------------------
-// AV10–AV11: a split boundary and the fallback-delay recipe
 
 test("AV10 an Image in its own hydrate boundary leaves its root idle until it hydrates, on the server's node", async ({
   page,

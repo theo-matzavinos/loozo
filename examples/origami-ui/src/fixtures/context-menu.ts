@@ -62,20 +62,13 @@ export interface ContextMenuHooks {
     nodeBDisabled?: boolean;
     protectedOpen?: boolean;
   }): void;
-  dialog(state: { open?: boolean; menuOpen?: boolean }): void;
+  dialog(state: { open?: boolean }): void;
   /** Writes the Dialog's menu's own `open` model, in force at once, before any render. */
   dialogMenuWrite(open: boolean): void;
-  life(state: {
-    area?: boolean;
-    content?: boolean;
-    replaceContent?: boolean;
-    open?: boolean;
-    disabled?: boolean;
-  }): void;
+  life(state: { area?: boolean; replaceContent?: boolean }): void;
   factory(state: { open?: boolean; disabled?: boolean }): void;
   /** Script writes to the nested areas' outer menu and to the protected Popover in its Content. */
   nest(state: { outer?: boolean; guard?: boolean }): void;
-  canvasOpen(): boolean;
 }
 
 declare global {
@@ -270,25 +263,18 @@ const suggestions: OrigamiQueryAnalysis = {
       </dialog>
     </div>
 
-    <div
-      ogMenu
-      [open]="lifeOpen()"
-      (openChange)="lifeOpen.set($event); record('life', $event)"
-      [disabled]="lifeDisabled()"
-    >
+    <div ogMenu [open]="lifeOpen()" (openChange)="lifeOpen.set($event); record('life', $event)">
       @if (lifeArea()) {
         <div ogContextMenuTrigger class="life" data-testid="life-area">Lifecycle area</div>
       }
-      @if (lifeContent()) {
-        @if (lifeGeneration() % 2 === 0) {
-          <div ogMenuContent class="menu" data-testid="life-content" data-animate aria-label="Life">
-            <button ogMenuItem data-testid="life-item">Even</button>
-          </div>
-        } @else {
-          <div ogMenuContent class="menu" data-testid="life-content" data-animate aria-label="Life">
-            <button ogMenuItem data-testid="life-item">Odd</button>
-          </div>
-        }
+      @if (lifeGeneration() % 2 === 0) {
+        <div ogMenuContent class="menu" data-testid="life-content" data-animate aria-label="Life">
+          <button ogMenuItem data-testid="life-item">Even</button>
+        </div>
+      } @else {
+        <div ogMenuContent class="menu" data-testid="life-content" data-animate aria-label="Life">
+          <button ogMenuItem data-testid="life-item">Odd</button>
+        </div>
       }
     </div>
 
@@ -520,10 +506,8 @@ export class ContextMenuFixture {
   readonly dialogOpen = signal(false);
   readonly dialogMenuOpen = signal(false);
   readonly lifeArea = signal(true);
-  readonly lifeContent = signal(true);
   readonly lifeGeneration = signal(0);
   readonly lifeOpen = signal(false);
-  readonly lifeDisabled = signal(false);
   readonly areaFirst = signal(false);
   readonly triggerFirst = signal(false);
   readonly subArea = signal(false);
@@ -551,21 +535,16 @@ export class ContextMenuFixture {
     },
     dialog: (state) => {
       writeIfDefined(this.dialogOpen, state.open);
-      writeIfDefined(this.dialogMenuOpen, state.menuOpen);
     },
     dialogMenuWrite: (open) => {
       this.dialogMenu().open.set(open);
     },
     life: (state) => {
       writeIfDefined(this.lifeArea, state.area);
-      writeIfDefined(this.lifeContent, state.content);
 
       if (state.replaceContent === true) {
         this.lifeGeneration.update((generation) => generation + 1);
       }
-
-      writeIfDefined(this.lifeOpen, state.open);
-      writeIfDefined(this.lifeDisabled, state.disabled);
     },
     factory: (state) => {
       writeIfDefined(this.#factory.open, state.open);
@@ -575,7 +554,6 @@ export class ContextMenuFixture {
       writeIfDefined(this.nestOuter, state.outer);
       writeIfDefined(this.nestGuard, state.guard);
     },
-    canvasOpen: () => this.canvasOpen(),
     canvasWrite: (open) => {
       this.canvasMenu().open.set(open);
     },

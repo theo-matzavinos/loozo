@@ -1,7 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
-import { out, frames } from "./page.js";
+import { out, frames, box } from "./page.js";
 
 // QF means section 38. QF1 is the package, type and documentation gates. Cases run against the
 // `query-field` fixture; QF2, QF3 and QF25 run from
@@ -291,18 +291,15 @@ test("QF5: caretChange follows arrows, Home, End and clicks; a range selection a
   await page.keyboard.press("ArrowLeft");
   await expect(caret).toHaveText("0");
 
-  const box = await input.boundingBox();
+  const bounds = await box(input);
 
-  await page.mouse.click(
-    (box?.x ?? 0) + (box?.width ?? 0) - 8,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2,
-  );
+  await page.mouse.click(bounds.x + bounds.width - 8, bounds.y + bounds.height / 2);
   await expect(caret).toHaveText("17");
 
   // A drag selects a range.
-  await page.mouse.move((box?.x ?? 0) + 14, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + 14, bounds.y + bounds.height / 2);
   await page.mouse.down();
-  await page.mouse.move((box?.x ?? 0) + 60, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + 60, bounds.y + bounds.height / 2);
   await page.mouse.up();
   await expect(caret).toHaveText("null");
 
@@ -375,7 +372,7 @@ test("QF6: moving the caret into another invalid token opens the message by arro
   // A pointer press from outside into `staus`.
   await page.getByTestId("report-after").focus();
 
-  const box = await input.boundingBox();
+  const bounds = await box(input);
   const at = await input.evaluate((node: HTMLInputElement) => {
     const style = getComputedStyle(node);
     const canvas = document.createElement("canvas").getContext("2d")!;
@@ -389,7 +386,7 @@ test("QF6: moving the caret into another invalid token opens the message by arro
     );
   });
 
-  await page.mouse.click((box?.x ?? 0) + at, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.click(bounds.x + at, bounds.y + bounds.height / 2);
   await expect.poll(presented(content)).toBe(true);
   await expect(message).toBeVisible();
 
@@ -403,7 +400,7 @@ test("QF6: moving the caret into another invalid token opens the message by arro
   await input.evaluate((node: HTMLInputElement) => {
     node.addEventListener("mousedown", (event) => event.preventDefault(), { once: true });
   });
-  await page.mouse.click((box?.x ?? 0) + at, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.click(bounds.x + at, bounds.y + bounds.height / 2);
   await expect(input).not.toBeFocused();
   await input.evaluate((node: HTMLInputElement) => node.focus());
   await expect(out(page, "report-caret")).toHaveText(String(pressed[0]));
@@ -415,7 +412,7 @@ test("QF6: moving the caret into another invalid token opens the message by arro
   await input.evaluate((node: HTMLInputElement) => {
     node.addEventListener("mousedown", (event) => event.preventDefault(), { once: true });
   });
-  await page.mouse.move((box?.x ?? 0) + at, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + at, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await expect(input).not.toBeFocused();
   await input.evaluate((node: HTMLInputElement) => node.focus());
@@ -432,7 +429,7 @@ test("QF6: moving the caret into another invalid token opens the message by arro
   await input.evaluate((node: HTMLInputElement) => {
     node.addEventListener("pointerdown", (event) => event.preventDefault(), { once: true });
   });
-  await page.mouse.move((box?.x ?? 0) + at, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + at, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await input.evaluate((node: HTMLInputElement) => node.focus());
   await expect(out(page, "report-caret")).toHaveText(String(pressed[0]));
@@ -1007,12 +1004,12 @@ test("QF12: the scroll offset follows the input; a pick beyond either edge revea
   await expect(scroll).toHaveText("0");
 
   // A drag selection past the right edge scrolls the input; the offset follows.
-  const field = await input.boundingBox();
-  const middle = (field?.y ?? 0) + (field?.height ?? 0) / 2;
+  const field = await box(input);
+  const middle = field.y + field.height / 2;
 
-  await page.mouse.move((field?.x ?? 0) + 16, middle);
+  await page.mouse.move(field.x + 16, middle);
   await page.mouse.down();
-  await page.mouse.move((field?.x ?? 0) + (field?.width ?? 0) + 40, middle, { steps: 8 });
+  await page.mouse.move(field.x + field.width + 40, middle, { steps: 8 });
   await expect.poll(native).not.toBe("0");
   await page.mouse.up();
   await expect(scroll).toHaveText(await native());
@@ -1778,9 +1775,9 @@ test("QF17: hover highlights without scrolling; a click picks with focus kept; a
     );
   });
 
-  const rowBox = await row(0).boundingBox();
+  const rowBox = await box(row(0));
 
-  await page.mouse.move((rowBox?.x ?? 0) + 4, (rowBox?.y ?? 0) + 4);
+  await page.mouse.move(rowBox.x + 4, rowBox.y + 4);
   await page.mouse.down();
   await row(0).evaluate((node) => {
     const ids = (window as unknown as { pointerIds: number[] }).pointerIds;
@@ -1792,7 +1789,7 @@ test("QF17: hover highlights without scrolling; a click picks with focus kept; a
   await frames(page);
   await expect(input).toHaveValue("report status:open st");
   await expectRows(input, content);
-  await page.mouse.move((rowBox?.x ?? 0) + 4, (rowBox?.y ?? 0) + 4);
+  await page.mouse.move(rowBox.x + 4, rowBox.y + 4);
   await page.mouse.down();
   await content.hover({ position: { x: 2, y: 2 } });
   await page.mouse.up();
@@ -1811,13 +1808,13 @@ test("QF18: the list sits at the input's start edge after its gap, follows the i
   const root = page.getByTestId("many-root");
 
   async function placement(): Promise<{ dx: number; dy: number; width: number }> {
-    const inputBox = await input.boundingBox();
-    const contentBox = await content.boundingBox();
+    const inputBox = await box(input);
+    const contentBox = await box(content);
 
     return {
-      dx: Math.round((contentBox?.x ?? 0) - (inputBox?.x ?? 0)),
-      dy: Math.round((contentBox?.y ?? 0) - ((inputBox?.y ?? 0) + (inputBox?.height ?? 0))),
-      width: Math.round((contentBox?.width ?? 0) - (inputBox?.width ?? 0)),
+      dx: Math.round(contentBox.x - inputBox.x),
+      dy: Math.round(contentBox.y - (inputBox.y + inputBox.height)),
+      width: Math.round(contentBox.width - inputBox.width),
     };
   }
 
@@ -1844,13 +1841,11 @@ test("QF18: the list sits at the input's start edge after its gap, follows the i
   await expectHighlighted(input, row(15));
   await expect.poll(() => content.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
 
-  const rowBox = await row(15).boundingBox();
-  const listBox = await content.boundingBox();
+  const rowBox = await box(row(15));
+  const listBox = await box(content);
 
-  expect(rowBox?.y ?? 0).toBeGreaterThanOrEqual(listBox?.y ?? 0);
-  expect((rowBox?.y ?? 0) + (rowBox?.height ?? 0)).toBeLessThanOrEqual(
-    (listBox?.y ?? 0) + (listBox?.height ?? 0) + 1,
-  );
+  expect(rowBox.y).toBeGreaterThanOrEqual(listBox.y);
+  expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 1);
   expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
 });
 
@@ -2184,9 +2179,9 @@ test("QF23: activation binds to the suggestion a row showed: a replaced pressed 
   await script(page, "late-deliver");
   await expectRows(late.input, late.content);
 
-  const box = await late.row(0).boundingBox();
+  const bounds = await box(late.row(0));
 
-  await page.mouse.move((box?.x ?? 0) + 4, (box?.y ?? 0) + 4);
+  await page.mouse.move(bounds.x + 4, bounds.y + 4);
   await page.mouse.down();
   await script(page, "late-replace");
   await expect(late.row(0)).toHaveText("Alex");
@@ -2336,17 +2331,17 @@ test("QF23: activation binds to the suggestion a row showed: a replaced pressed 
   // A Shown highlight survives an outside gesture the Popover layer rejects: a down on the
   // focus-keeping surface released over the input, then a down a consumer cancelled. The list
   // stays open, and Enter picks without search or submit.
-  const surface = await page.getByTestId("report-keep-focus").boundingBox();
-  const field = await input.boundingBox();
+  const surface = await box(page.getByTestId("report-keep-focus"));
+  const field = await box(input);
   const kept = await enterCounts(page);
 
   await caretAt(input);
   await page.keyboard.press("ArrowDown");
   await expectRows(input, content);
   await expectHighlighted(input, row(0));
-  await page.mouse.move((surface?.x ?? 0) + 8, (surface?.y ?? 0) + 8);
+  await page.mouse.move(surface.x + 8, surface.y + 8);
   await page.mouse.down();
-  await page.mouse.move((field?.x ?? 0) + 8, (field?.y ?? 0) + (field?.height ?? 0) / 2);
+  await page.mouse.move(field.x + 8, field.y + field.height / 2);
   await page.mouse.up();
   await frames(page);
   await expect(input).toBeFocused();
@@ -2361,7 +2356,7 @@ test("QF23: activation binds to the suggestion a row showed: a replaced pressed 
   await page.getByTestId("report-keep-focus").evaluate((node) => {
     node.addEventListener("pointerdown", (event) => event.preventDefault(), { once: true });
   });
-  await page.mouse.move((surface?.x ?? 0) + 8, (surface?.y ?? 0) + 8);
+  await page.mouse.move(surface.x + 8, surface.y + 8);
   await page.mouse.down();
   await page.mouse.up();
   await frames(page);
@@ -2381,7 +2376,7 @@ test("QF23: activation binds to the suggestion a row showed: a replaced pressed 
   // the earlier request, so the reopened list stays; a fresh outside click closes it.
   await page.keyboard.press("ArrowDown");
   await expectRows(input, content);
-  await page.mouse.move((surface?.x ?? 0) + 8, (surface?.y ?? 0) + 8);
+  await page.mouse.move(surface.x + 8, surface.y + 8);
   await page.mouse.down();
   await input.evaluate((node: HTMLInputElement) => {
     node.dispatchEvent(
@@ -2400,7 +2395,7 @@ test("QF23: activation binds to the suggestion a row showed: a replaced pressed 
   await frames(page);
   await expect(input).toBeFocused();
   await expectRows(input, content);
-  await page.mouse.click((surface?.x ?? 0) + 8, (surface?.y ?? 0) + 8);
+  await page.mouse.click(surface.x + 8, surface.y + 8);
   await frames(page);
   await expect.poll(presented(content)).toBe(false);
 

@@ -2,7 +2,7 @@ import type { Locator, Page, TestInfo } from "playwright/test";
 import { expect, test } from "./contract-test.js";
 import type { ErrorExpectation } from "./contract-test.js";
 import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
-import { out, frames } from "./page.js";
+import { out, frames, box } from "./page.js";
 
 // Reorder list (section 55, DN). DN1 is reorder-checks.mjs.
 
@@ -992,7 +992,7 @@ test("DN7 a press released before it travels writes nothing and its click reache
 
   const grip = out(page, "billing-grip");
   const start = await centre(grip);
-  const root = await out(page, "tickets").boundingBox();
+  const root = await box(out(page, "tickets"));
 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -1008,7 +1008,7 @@ test("DN7 a press released before it travels writes nothing and its click reache
   await page.mouse.down();
   await page.mouse.move(start.x, support.y + 4);
   await expect(out(page, "tickets-status")).toHaveText("Billing, position 2 of 4.");
-  await page.mouse.move((root?.x ?? 0) + (root?.width ?? 0) + 30, support.y + 4);
+  await page.mouse.move(root.x + root.width + 30, support.y + 4);
   await expect(out(page, "tickets-status")).toHaveText("Billing, position 2 of 4.");
   await page.mouse.up();
   await expect(out(page, "tickets-status")).toHaveText("Billing returned to position 1 of 4.");
