@@ -10,10 +10,6 @@
     "url": "git+https://github.com/theo-matzavinos/loozo.git",
     "directory": "packages/angular-launch"
   },
-  "files": [
-    "dist",
-    "README.md"
-  ],
   "type": "module",
   "sideEffects": [
     "./dist/source-text.js"

@@ -981,9 +981,11 @@ try {
       earlyRequests.push({ method: request.method(), url: request.url() });
     }
   });
-  // Hold the app's scripts back, so the click lands before bootstrap.
+  // Hold the app's scripts until the click has landed.
+  const clicked = Promise.withResolvers();
+
   await earlyPage.route(/\/(main|chunk)[^/]*\.js$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await clicked.promise;
     await route.continue();
   });
   await earlyPage.goto(`${base}/todos`, { waitUntil: "commit" });
@@ -994,6 +996,7 @@ try {
   await earlyButton.waitFor();
   assert.equal(await earlyPage.evaluate(() => globalThis.__launchStable), undefined);
   await earlyButton.click();
+  clicked.resolve();
   await waitForStatus(earlyPage, "Todo completed");
   assert.ok((await early.textContent()).includes("Completed"));
   assert.deepEqual(rpcPaths(earlyRequests), ["/_rpc/todos/complete", "/_rpc/todos/list"]);
@@ -1017,7 +1020,7 @@ try {
       "alice",
       "INVALID_INPUT",
       400,
-      { issues: [{ path: ["id"], message: "Todo id required" }] },
+      { issues: [{ path: ["id"], message: "Id required" }] },
     ],
   ]) {
     const result = await rpcRequest(method, input, user);

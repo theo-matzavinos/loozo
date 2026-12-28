@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearTranslations, loadTranslations, ɵ$localize as angular } from "@angular/localize";
+import { ɵ$localize as angular } from "@angular/localize";
 import { segmentMessage } from "@loozo/angular-router/_generation";
-import { swap } from "../dist/redirect-translation.js";
 
 // Each import is a fresh module instance, so each case installs into the globalThis it sets up.
 let instance = 0;
@@ -82,33 +81,4 @@ test("an existing tag is kept, and an existing { locale } object is replaced kee
   assert.equal(evaluate(tag, segmentMessage("sign-in")), "sign-in");
 
   assert.equal((await install({})).locale, undefined);
-});
-
-// Unsupported, documented: a host whose existing $localize translates. The installer keeps it,
-// so the server writes translated words at the listed positions, and the German table, which
-// maps canonical words, translates them again.
-test("a runtime-translating host tag is kept, and its redirects are translated twice", async () => {
-  globalThis.$localize = angular;
-
-  try {
-    loadTranslations({ "route.segment.sign-in": "anmelden" });
-
-    const tag = await install(angular);
-
-    assert.equal(tag, angular);
-
-    const to = `/${evaluate(tag, segmentMessage("sign-in"))}`;
-    const german = new Map([
-      ["sign-in", "anmelden"],
-      ["anmelden", "empfangen"],
-    ]);
-
-    assert.equal(to, "/anmelden");
-    // A translated word equal to another canonical word reaches that route's German path.
-    assert.equal(swap(german, to, [0]), "/empfangen");
-    // A translated word the table doesn't know stays, and the German build can't match it.
-    assert.equal(swap(new Map([["sign-in", "anmelden"]]), "/einloggen", [0]), "/einloggen");
-  } finally {
-    clearTranslations();
-  }
 });

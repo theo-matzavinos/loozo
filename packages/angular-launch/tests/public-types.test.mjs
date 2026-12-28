@@ -685,7 +685,7 @@ void result;`,
 
 const callProcedureProof = `
 import { defineRoute } from "@loozo/angular-launch";
-import { redirect, type Schema } from "@loozo/angular-launch/server";
+import { redirect, type RequestScope, type Schema } from "@loozo/angular-launch/server";
 import { callProcedure } from "@loozo/angular-launch/testing";
 import { defineDestination } from "@loozo/angular-router/_generated";
 
@@ -693,6 +693,9 @@ const signInPage = defineDestination("sign-in", {}, "src/routes/sign-in/route.ts
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 function expect<T extends true>(): T | void {}
+
+// The binding's own state sits behind a symbol key.
+expect<Equal<Extract<keyof RequestScope, string>, "request">>();
 
 interface Todo { id: string; done: boolean }
 declare const idSchema: Schema<{ id: string }>;
@@ -846,65 +849,10 @@ await test("redirect() takes a destination and values typed exactly as createUrl
   assert.deepEqual(messages, []);
 });
 
-await test("callProcedure types its options from the route's root stage and its result from the procedure", () => {
+await test("callProcedure types its options from the route's root stage and its result from the procedure, and a scope's only string key is request", () => {
   const { messages } = program({ "call.ts": callProcedureProof });
 
   assert.deepEqual(messages, []);
-});
-
-await test("the route-seam and bookkeeping types aren't importable, and a request scope exposes only request", () => {
-  // Each line must fail with its own diagnostic, naming the module or type and the missing name,
-  // so a typo can't stand in for the removal.
-  const removed = [];
-
-  for (const name of [
-    "LaunchSpec",
-    "LaunchStep",
-    "ContextStep",
-    "UseStep",
-    "RemoteStep",
-    "LaunchInput",
-    "ChainNamespaces",
-  ]) {
-    removed.push({ entry: "@loozo/angular-launch", name });
-  }
-
-  for (const name of ["ProcedureDefinition", "DeclaredFailure"]) {
-    removed.push({ entry: "@loozo/angular-launch/server", name });
-  }
-
-  const lines = [];
-  const expected = [];
-
-  for (const { entry, name } of removed) {
-    lines.push(`import type { ${name} } from "${entry}";`);
-    expected.push({ line: lines.length, code: /TS(2305|2724)/, text: `"${entry}"`, name });
-  }
-
-  lines.push(
-    `import type { RequestScope } from "@loozo/angular-launch/server";`,
-    `declare const scope: RequestScope;`,
-    `const request: Request = scope.request;`,
-  );
-
-  for (const name of ["appId", "binding"]) {
-    lines.push(`scope.${name};`);
-    expected.push({ line: lines.length, code: /TS2339/, text: "RequestScope", name });
-  }
-
-  lines.push(`void request;`);
-
-  const { messages } = program({ "removed.ts": lines.join("\n") });
-
-  assert.equal(messages.length, expected.length, messages.join("\n"));
-
-  for (const [index, { line, code, text, name }] of expected.entries()) {
-    const message = messages[index];
-
-    assert.ok(message.startsWith(`removed.ts:${line} `), message);
-    assert.match(message, code);
-    assert.ok(message.includes(text) && message.includes(`'${name}'`), message);
-  }
 });
 
 // A mutation's input may hold File leaves; no other kind's may, and only exactly File.

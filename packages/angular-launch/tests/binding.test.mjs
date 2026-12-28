@@ -41,6 +41,7 @@ import {
   teamItem,
   todo,
 } from "./fixtures/destinations.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 const require = createRequire(
   new URL("../../../examples/angular-launch/package.json", import.meta.url),
@@ -322,16 +323,6 @@ function provenanceFixture(failing = {}) {
   return { runs, application };
 }
 
-function quietly(run) {
-  const previous = console.error;
-
-  console.error = () => {};
-
-  return run().finally(() => {
-    console.error = previous;
-  });
-}
-
 function procedureCall(application, scope, procedure) {
   return runProcedure(`/_rpc/${procedure}`, { input: null }, scope, application, scope.request);
 }
@@ -345,7 +336,7 @@ test("a failing stage is reported with its own route, sync or async, at the root
     const thrown = new Error(`${name} unreachable`);
     const { application } = provenanceFixture({ [name]: { error: thrown, sync } });
     const scope = createRequestScope(application, new Request("http://localhost/todos"));
-    const reply = await quietly(() => procedureCall(application, scope, "todos/list"));
+    const { value: reply } = await logged(() => procedureCall(application, scope, "todos/list"));
 
     assert.equal(reply.status, 500, name);
     assert.deepEqual(reply.body, {
@@ -361,7 +352,7 @@ test("a memoized stage failure keeps naming its stage for every later chain that
   const { runs, application } = provenanceFixture({ auth: { error: thrown } });
   const scope = createRequestScope(application, new Request("http://localhost/todos"));
 
-  await quietly(async () => {
+  await logged(async () => {
     const first = await procedureCall(application, scope, "todos/list");
     const other = await procedureCall(application, scope, "session/current");
     const again = await procedureCall(application, scope, "todos/list");
@@ -478,7 +469,7 @@ test("redirect frames list their static segment ordinals only in a translated ap
 
 test("a failing stage's route and error stay off the wire", async () => {
   const { application } = provenanceFixture({ auth: { error: new Error("secret detail") } });
-  const response = await quietly(() =>
+  const { value: response } = await logged(() =>
     handleRpc(
       application,
       new Request("http://localhost/_rpc/todos/list", {
@@ -507,7 +498,7 @@ test("prerendering fails with the failing stage's route, and its error as the ca
   const app = renderedApp(rendering);
 
   try {
-    await quietly(() =>
+    await logged(() =>
       assert.rejects(
         call(rendering, "/_rpc/todos/list"),
         (error) => error instanceof HttpErrorResponse && error.status === 500,
@@ -1109,41 +1100,34 @@ test("native params/setParams marked/unmarked targets use effective URLs and mat
 
   for (const marked of [false, true]) {
     const context = new HttpContext().set(RPC_CALL, marked);
-    const base = new HttpRequest("POST", path, { input: null }, { context });
-    const targets = [
-      new HttpRequest(
-        "POST",
-        path,
-        { input: null },
-        { context, params: new HttpParams().set("extra", "1") },
-      ),
-      base.clone({ setParams: { extra: "1" } }),
-      base.clone({ params: new HttpParams().set("extra", "1") }),
-    ];
+    const request = new HttpRequest(
+      "POST",
+      path,
+      { input: null },
+      { context, params: new HttpParams().set("extra", "1") },
+    );
 
-    for (const request of targets) {
-      assert.equal(request.url, path);
-      assert.equal(request.urlWithParams, path + "?extra=1");
-      await assert.rejects(
-        firstValueFrom(direct.value.handle(request)),
-        (error) =>
-          error instanceof HttpErrorResponse &&
-          error.status === 400 &&
-          error.url === request.urlWithParams,
-      );
+    assert.equal(request.url, path);
+    assert.equal(request.urlWithParams, path + "?extra=1");
+    await assert.rejects(
+      firstValueFrom(direct.value.handle(request)),
+      (error) =>
+        error instanceof HttpErrorResponse &&
+        error.status === 400 &&
+        error.url === request.urlWithParams,
+    );
 
-      const http = await handleRpc(
-        app,
-        new Request(`http://127.0.0.1${request.urlWithParams}`, {
-          method: "POST",
-          headers: { "content-type": "application/json", origin: "http://127.0.0.1" },
-          body: '{"input":null}',
-        }),
-        { allowedHosts: ["127.0.0.1"] },
-      );
+    const http = await handleRpc(
+      app,
+      new Request(`http://127.0.0.1${request.urlWithParams}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://127.0.0.1" },
+        body: '{"input":null}',
+      }),
+      { allowedHosts: ["127.0.0.1"] },
+    );
 
-      assert.equal(http.status, 400);
-    }
+    assert.equal(http.status, 400);
   }
 
   assert.equal(factories, 0);

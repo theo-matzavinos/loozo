@@ -49,25 +49,10 @@ async function asset(pathname: string): Promise<{ type: string; bytes: Buffer } 
 
 export const reqHandler = createNodeRequestHandler(async (request, response) => {
   try {
-    const closed = new AbortController();
-
-    response.once("close", () => {
-      if (!response.writableFinished) {
-        queueMicrotask(() => closed.abort());
-      }
-    });
-
-    const native = createWebRequestFromNodeRequest(request);
-    const web = new Request(native, { signal: AbortSignal.any([native.signal, closed.signal]) });
+    const web = createWebRequestFromNodeRequest(request);
     const rpc = await handleRequest(web, { allowedHosts });
 
     if (rpc) {
-      // The browser is still uploading the body Launch refused: close, or it waits for the
-      // keep-alive timeout to see the 413.
-      if (rpc.status === 413) {
-        response.setHeader("connection", "close");
-      }
-
       await writeResponseToNodeResponse(rpc, response);
 
       return;
@@ -94,10 +79,6 @@ export const reqHandler = createNodeRequestHandler(async (request, response) => 
 
     await writeResponseToNodeResponse(page, response);
   } catch (error) {
-    if (response.destroyed && error instanceof DOMException && error.name === "AbortError") {
-      return;
-    }
-
     console.error(error);
     response.statusCode = 500;
     response.end("Internal server error");

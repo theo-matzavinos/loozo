@@ -54,7 +54,7 @@ export const idSchema: Schema<IdInput> = {
         !("id" in value) ||
         typeof value.id !== "string"
       ) {
-        return { issues: [{ message: "Todo id required", path: ["id"] }] };
+        return { issues: [{ message: "Id required", path: ["id"] }] };
       }
 
       return { value: { id: value.id } };

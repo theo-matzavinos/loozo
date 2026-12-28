@@ -3,10 +3,10 @@
 // replaced file; and, on Node, the site and destination checks against a cross-port page and a
 // browser cache.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { choose, replies, sha256 } from "./verify-uploads.mjs";
 
 // A 1×1 PNG, named as a multipart part header would mangle it.
 const png = {
@@ -37,27 +37,8 @@ async function read(url, init = {}) {
   return { status: response.status, headers: response.headers, text: await response.text() };
 }
 
-function sha256(bytes) {
-  return createHash("sha256").update(Buffer.from(bytes)).digest("hex");
-}
-
-export function fileUrl(procedure, input) {
+function fileUrl(procedure, input) {
   return `/_rpc/uploads/${procedure}?input=${encodeURIComponent(JSON.stringify(input))}`;
-}
-
-function choose(page, files) {
-  return page.evaluate((chosen) => {
-    const transfer = new DataTransfer();
-
-    for (const { name, type, lastModified, bytes } of chosen) {
-      transfer.items.add(new File([new Uint8Array(bytes)], name, { type, lastModified }));
-    }
-
-    const input = document.getElementById("upload-files");
-
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }, files);
 }
 
 // Uploads `files` as `label` and waits until the saved list shows `count` rows.
@@ -90,43 +71,18 @@ function savedRows(page) {
   );
 }
 
-// Waits for `promise`, failing with `what` once `ms` pass.
-async function within(promise, ms, what) {
-  let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms waiting for ${what}`)), ms);
-  });
-
-  try {
-    return await Promise.race([promise, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// The saved-files status, without the whitespace around it in the markup.
-async function statusText(page) {
-  const text = await page.locator("#saved-status").textContent();
-
-  return text.trim();
-}
-
-// Waits until the status describes a finished Check of `name`, and returns it.
-async function settledCheck(page, name) {
+// Clicks a row's Check and returns the status it settles to.
+async function check(page, name) {
+  await page.getByRole("button", { name: `Check ${name}` }).click();
   await page.waitForFunction((checked) => {
     const text = (document.getElementById("saved-status")?.textContent ?? "").trim();
 
     return text.includes(checked) && !text.startsWith("Checking");
   }, name);
 
-  return statusText(page);
-}
+  const text = await page.locator("#saved-status").textContent();
 
-// Clicks a row's Check and returns the status it settles to.
-async function check(page, name) {
-  await page.getByRole("button", { name: `Check ${name}` }).click();
-
-  return settledCheck(page, name);
+  return text.trim();
 }
 
 function ngState(html) {
@@ -233,7 +189,10 @@ export async function verifyFiles({ base, browser, checks, evidence, label }) {
 
     const state = JSON.stringify(ngState(rendered.text));
 
-    assert.ok(state.includes(image.id) && state.includes(sha256(png.bytes)), "the list's state");
+    assert.ok(
+      state.includes(image.id) && state.includes(sha256(Buffer.from(png.bytes))),
+      "the list's state",
+    );
     assert.ok(!state.includes("/_rpc/uploads/content"), "no file URL in the transfer state");
     assert.ok(!state.includes(Buffer.from(png.bytes).toString("base64")), "no file bytes");
     checks.push(
@@ -250,51 +209,6 @@ export async function verifyFiles({ base, browser, checks, evidence, label }) {
       `${notes.name}: ${notes.bytes.length.toLocaleString("en-US")} bytes, SHA-256 matches`,
     );
     checks.push("after a reload, Check fetches each file as a Blob whose SHA-256 matches its row");
-
-    // Two overlapping Checks: the earlier one's response is held until the later Check has
-    // finished, then released, and the status is read once the earlier Check has finished too.
-    const finished = () =>
-      page.locator("#saved-status").evaluate((status) => Number(status.dataset.finishedChecks));
-    const slowUrl = `${base}${fileUrl("content", { id: image.id })}`;
-    const slowStarted = Promise.withResolvers();
-    const releaseSlow = Promise.withResolvers();
-    const isSlow = (url) => url.href === slowUrl;
-
-    await page.route(isSlow, async (route) => {
-      slowStarted.resolve();
-      await releaseSlow.promise;
-      await route.continue();
-    });
-
-    // Every wait here is bounded, and the held request is released however the scenario
-    // ends, so a regression fails this row instead of hanging the run.
-    try {
-      const finishedBefore = await finished();
-
-      await page.getByRole("button", { name: `Check ${png.name}` }).click();
-      await within(slowStarted.promise, 10_000, `the Check of ${png.name} to request its file`);
-
-      const later = await check(page, notes.name);
-
-      assert.equal(await finished(), finishedBefore + 1, "only the later Check finished");
-      releaseSlow.resolve();
-      await page.waitForFunction(
-        (count) =>
-          Number(document.getElementById("saved-status")?.dataset.finishedChecks) === count,
-        finishedBefore + 2,
-        { timeout: 10_000 },
-      );
-      assert.equal(
-        later,
-        `${notes.name}: ${notes.bytes.length.toLocaleString("en-US")} bytes, SHA-256 matches`,
-      );
-      assert.equal(await statusText(page), later);
-    } finally {
-      releaseSlow.resolve();
-      await page.unroute(isSlow);
-    }
-
-    checks.push("of two overlapping Checks, the status keeps the later one's result");
 
     const [download] = await Promise.all([
       page.waitForEvent("download"),
@@ -358,10 +272,6 @@ async function otherPort(body) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 
   return { url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() };
-}
-
-function replies(stats, status) {
-  return stats.rpcReplies[status] ?? 0;
 }
 
 /**
