@@ -1,6 +1,6 @@
 import { isArrayCodec, type ParamCodec } from "./codecs.js";
 import type { Segment } from "./path.js";
-import { ownRecord, checkKeys, has } from "./records.js";
+import { ownRecord, checkKeys, checkDeclared } from "./records.js";
 import { findRoute } from "./route.js";
 import {
   destinationRecord,
@@ -9,6 +9,8 @@ import {
   type UrlMetadata,
 } from "./destination.js";
 import type { AnyRoute, SearchOf, UrlValues } from "./types.js";
+
+const optionKeys = new Set(["params", "search", "fragment"]);
 
 function encode(value: string): string {
   return encodeURIComponent(value).replaceAll("(", "%28").replaceAll(")", "%29");
@@ -232,9 +234,9 @@ export function serializeUrl(
 ): `/${string}` {
   const options = ownRecord(values, "URL options");
 
-  checkKeys(options, new Set(["params", "search", "fragment"]), "URL options");
+  checkKeys(options, optionKeys, "URL options");
 
-  if (metadata.branch && (has(options, "search") || has(options, "fragment"))) {
+  if (metadata.branch && (Object.hasOwn(options, "search") || Object.hasOwn(options, "fragment"))) {
     throw new TypeError(`A destination in outlet ${metadata.branch.outlet} takes params only`);
   }
 
@@ -243,15 +245,15 @@ export function serializeUrl(
   let params: Record<string, unknown> = {};
 
   if (paramKeys.length === 0) {
-    if (has(options, "params")) {
+    if (Object.hasOwn(options, "params")) {
       throw new TypeError("Route has no path params");
     }
   } else {
     params = ownRecord(options.params, "Path values");
-    checkKeys(params, new Set(paramKeys), "path values");
+    checkDeclared(params, metadata.params, "path values");
 
     for (const key of paramKeys) {
-      if (!has(params, key)) {
+      if (!Object.hasOwn(params, key)) {
         throw new TypeError(`Missing path value: ${key}`);
       }
     }
@@ -261,13 +263,13 @@ export function serializeUrl(
   let search: Record<string, unknown> = Object.create(null);
 
   if (searchKeys.length === 0) {
-    if (has(options, "search")) {
+    if (Object.hasOwn(options, "search")) {
       throw new TypeError("Route has no search declarations");
     }
   } else {
     let given: unknown;
 
-    if (has(options, "search")) {
+    if (Object.hasOwn(options, "search")) {
       given = options.search;
     }
 
@@ -276,10 +278,10 @@ export function serializeUrl(
       search = ownRecord(given, "Search values");
     }
 
-    checkKeys(search, new Set(searchKeys), "search values");
+    checkDeclared(search, metadata.search, "search values");
   }
 
-  const isFragmentGiven = has(options, "fragment");
+  const isFragmentGiven = Object.hasOwn(options, "fragment");
   let fragment: unknown;
 
   if (isFragmentGiven) {
@@ -304,7 +306,7 @@ export function serializeUrl(
   }
 
   for (const key of searchKeys) {
-    if (!isArrayCodec(metadata.search[key]) || !has(search, key)) {
+    if (!isArrayCodec(metadata.search[key]) || !Object.hasOwn(search, key)) {
       continue;
     }
 
@@ -340,7 +342,7 @@ export function serializeUrl(
   for (const key of searchKeys) {
     const value = search[key];
 
-    if (!has(search, key) || value === undefined) {
+    if (!Object.hasOwn(search, key) || value === undefined) {
       continue;
     }
 
