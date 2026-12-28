@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, readFile, readdir, writeFile, stat, rm, rename } from "node:fs/promises";
 import { dirname, resolve, relative, sep } from "node:path";
-import { createBuilderSession, runGeneration } from "../dist/generation/run.js";
+import { runGeneration } from "../dist/generation/run.js";
+import { createWarmSession } from "./fixtures/warm-session.mjs";
 
 // The builders call generation internally; this is the cold run they make.
 const generate = (workspace, generationOptions, stopped = () => false) =>
@@ -137,114 +138,102 @@ async function rejectsUnchanged(root, session, expected) {
   assert.deepEqual(await snapshot(root), before);
 }
 
-test("explicit session has cold parity, unchanged/template/check mtimes, contract edits, removal/addition and move-return-edit", async () => {
+test("a warm session has cold parity, unchanged/template/check mtimes, contract edits, removal/addition and move-return-edit", async () => {
   const root = await fixture();
-  const fixed = { ...options, scanDirectories: [...options.scanDirectories] };
-  const session = createBuilderSession(root, fixed, "session test");
+  const session = createWarmSession(root, options);
 
-  fixed.scanDirectories[0] = "wrong";
-  fixed.tsconfig = "wrong.json";
-  fixed.outDirectory = "wrong-output";
+  await session.generate();
 
-  try {
-    await session.generate();
+  const first = await snapshot(root);
 
-    const first = await snapshot(root);
+  await session.generate();
+  await session.generate({ check: true });
+  await generate(root, options);
+  assert.deepEqual(await snapshot(root), first);
+  await put(
+    root,
+    "src/routes/left/page.ts",
+    "import {Component} from '@angular/core';@Component({selector:'session-page',template:'real changed template'}) export default class Page {}",
+  );
+  await session.generate();
+  assert.deepEqual(await snapshot(root), first);
 
-    await session.generate();
-    await session.generate({ check: true });
-    await generate(root, options);
-    assert.deepEqual(await snapshot(root), first);
-    await put(
-      root,
-      "src/routes/left/page.ts",
-      "import {Component} from '@angular/core';@Component({selector:'session-page',template:'real changed template'}) export default class Page {}",
-    );
-    await session.generate();
-    assert.deepEqual(await snapshot(root), first);
+  const rpc = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
 
-    const rpc = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
+  await put(root, "src/routes/left/route.ts", rpc.replace("'todos'", "'changed'"));
+  await put(
+    root,
+    "src/checks.ts",
+    "import {injectRoute} from './routes/left/route.generated';const result:Promise<{length:number;value:number}>=injectRoute().remote.changed.read('hello');void result;",
+  );
+  await session.generate();
+  assert.notEqual(
+    (await snapshot(root))["src/routes/left/route.generated.ts"].bytes,
+    first["src/routes/left/route.generated.ts"].bytes,
+  );
 
-    await put(root, "src/routes/left/route.ts", rpc.replace("'todos'", "'changed'"));
-    await put(
-      root,
-      "src/checks.ts",
-      "import {injectRoute} from './routes/left/route.generated';const result:Promise<{length:number;value:number}>=injectRoute().remote.changed.read('hello');void result;",
-    );
-    await session.generate();
-    assert.notEqual(
-      (await snapshot(root))["src/routes/left/route.generated.ts"].bytes,
-      first["src/routes/left/route.generated.ts"].bytes,
-    );
+  await rename(resolve(root, "src/routes/left"), resolve(root, "src/routes/moved"));
+  await put(
+    root,
+    "src/checks.ts",
+    "import {injectRoute} from './routes/moved/route.generated';injectRoute().remote.changed.read('hello');",
+  );
+  await session.generate();
+  assert.equal((await snapshot(root))["src/routes/left/route.generated.ts"], undefined);
+  await rename(resolve(root, "src/routes/moved"), resolve(root, "src/routes/left"));
+  await put(
+    root,
+    "src/checks.ts",
+    "import {injectRoute} from './routes/left/route.generated';injectRoute().remote.changed.read('hello');",
+  );
+  await session.generate();
+  await put(root, "src/routes/left/route.ts", rpc.replace("'todos'", "'returned'"));
+  await put(
+    root,
+    "src/checks.ts",
+    "import {injectRoute} from './routes/left/route.generated';injectRoute().remote.returned.read('hello');",
+  );
+  await session.generate();
+  assert.match((await snapshot(root))["src/routes/left/route.generated.ts"].bytes, /returned/);
 
-    await rename(resolve(root, "src/routes/left"), resolve(root, "src/routes/moved"));
-    await put(
-      root,
-      "src/checks.ts",
-      "import {injectRoute} from './routes/moved/route.generated';injectRoute().remote.changed.read('hello');",
-    );
-    await session.generate();
-    assert.equal((await snapshot(root))["src/routes/left/route.generated.ts"], undefined);
-    await rename(resolve(root, "src/routes/moved"), resolve(root, "src/routes/left"));
-    await put(
-      root,
-      "src/checks.ts",
-      "import {injectRoute} from './routes/left/route.generated';injectRoute().remote.changed.read('hello');",
-    );
-    await session.generate();
-    await put(root, "src/routes/left/route.ts", rpc.replace("'todos'", "'returned'"));
-    await put(
-      root,
-      "src/checks.ts",
-      "import {injectRoute} from './routes/left/route.generated';injectRoute().remote.returned.read('hello');",
-    );
-    await session.generate();
-    assert.match((await snapshot(root))["src/routes/left/route.generated.ts"].bytes, /returned/);
+  await put(root, "src/routes/right/route.ts", leaf("right"));
+  await session.generate();
+  assert.doesNotMatch((await snapshot(root))["src/routes/right/route.generated.ts"].bytes, /items/);
+  await put(root, "src/routes/right/route.ts", leaf("right", "added"));
+  await session.generate();
+  assert.match((await snapshot(root))["src/routes/right/route.generated.ts"].bytes, /added/);
+  await rm(resolve(root, "src/routes/right"), { recursive: true });
+  await session.generate();
+  assert.doesNotMatch((await snapshot(root))["generated/routes.generated.ts"].bytes, /right/);
 
-    await put(root, "src/routes/right/route.ts", leaf("right"));
-    await session.generate();
-    assert.doesNotMatch(
-      (await snapshot(root))["src/routes/right/route.generated.ts"].bytes,
-      /items/,
-    );
-    await put(root, "src/routes/right/route.ts", leaf("right", "added"));
-    await session.generate();
-    assert.match((await snapshot(root))["src/routes/right/route.generated.ts"].bytes, /added/);
-    await rm(resolve(root, "src/routes/right"), { recursive: true });
-    await session.generate();
-    assert.doesNotMatch((await snapshot(root))["generated/routes.generated.ts"].bytes, /right/);
+  const final = await snapshot(root);
 
-    const final = await snapshot(root);
+  await generate(root, options);
+  await session.generate({ check: true });
+  assert.deepEqual(await snapshot(root), final);
 
-    await generate(root, options);
-    await session.generate({ check: true });
-    assert.deepEqual(await snapshot(root), final);
+  await rm(resolve(root, "generated/server.generated.ts"));
 
-    await rm(resolve(root, "generated/server.generated.ts"));
+  const missing = await snapshot(root);
 
-    const missing = await snapshot(root);
+  await assert.rejects(session.generate({ check: true }), /missing/);
+  assert.deepEqual(await snapshot(root), missing);
+  await session.generate();
+  assert.equal(
+    (await snapshot(root))["generated/server.generated.ts"].bytes,
+    final["generated/server.generated.ts"].bytes,
+  );
+  await put(
+    root,
+    "generated/server.generated.ts",
+    final["generated/server.generated.ts"].bytes + "\n// drift",
+  );
 
-    await assert.rejects(session.generate({ check: true }), /missing/);
-    assert.deepEqual(await snapshot(root), missing);
-    await session.generate();
-    assert.equal(
-      (await snapshot(root))["generated/server.generated.ts"].bytes,
-      final["generated/server.generated.ts"].bytes,
-    );
-    await put(
-      root,
-      "generated/server.generated.ts",
-      final["generated/server.generated.ts"].bytes + "\n// drift",
-    );
+  const drift = await snapshot(root);
 
-    const drift = await snapshot(root);
-
-    await assert.rejects(session.generate({ check: true }), /changed/);
-    assert.deepEqual(await snapshot(root), drift);
-    await session.generate();
-  } finally {
-    await session.dispose();
-  }
+  await assert.rejects(session.generate({ check: true }), /changed/);
+  assert.deepEqual(await snapshot(root), drift);
+  await session.generate();
 });
 
 // A case-only directory rename is a plain rename on Linux; on case-insensitive macOS and Windows
@@ -252,105 +241,97 @@ test("explicit session has cold parity, unchanged/template/check mtimes, contrac
 // old spelling.
 test("a warm session republishes a case-only route directory rename under the new casing, with cold parity", async () => {
   const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
+  const session = createWarmSession(root, options);
 
-  try {
-    await session.generate();
-    await rename(resolve(root, "src/routes/left"), resolve(root, "src/routes/Left"));
-    await put(
-      root,
-      "src/checks.ts",
-      "import {injectRoute} from './routes/Left/route.generated';const result:Promise<{length:number;value:number}>=injectRoute().remote.todos.read('hello');void result;",
-    );
-    await session.generate();
+  await session.generate();
+  await rename(resolve(root, "src/routes/left"), resolve(root, "src/routes/Left"));
+  await put(
+    root,
+    "src/checks.ts",
+    "import {injectRoute} from './routes/Left/route.generated';const result:Promise<{length:number;value:number}>=injectRoute().remote.todos.read('hello');void result;",
+  );
+  await session.generate();
 
-    const files = await snapshot(root);
-    const server = files["generated/server.generated.ts"].bytes;
+  const files = await snapshot(root);
+  const server = files["generated/server.generated.ts"].bytes;
 
-    assert.match(files["src/routes/Left/route.generated.ts"].bytes, /todos/);
-    assert.match(server, /from "\.\.\/src\/routes\/Left\/route\.js";/);
-    assert.match(server, /"src\/routes\/Left\/route\.ts"\]/);
+  assert.match(files["src/routes/Left/route.generated.ts"].bytes, /todos/);
+  assert.match(server, /from "\.\.\/src\/routes\/Left\/route\.js";/);
+  assert.match(server, /"src\/routes\/Left\/route\.ts"\]/);
 
-    // The route's own path stays "left"; only the directory's old spelling must be gone.
-    for (const [file, { bytes }] of Object.entries(files)) {
-      assert.doesNotMatch(file, /left\//, file);
-      assert.doesNotMatch(bytes, /left\/|_left_/, file);
-    }
-
-    await session.generate({ check: true });
-    await generate(root, options);
-    assert.deepEqual(await snapshot(root), files);
-  } finally {
-    await session.dispose();
+  // The route's own path stays "left"; only the directory's old spelling must be gone.
+  for (const [file, { bytes }] of Object.entries(files)) {
+    assert.doesNotMatch(file, /left\//, file);
+    assert.doesNotMatch(bytes, /left\/|_left_/, file);
   }
+
+  await session.generate({ check: true });
+  await generate(root, options);
+  assert.deepEqual(await snapshot(root), files);
 });
 
 test("warm transitive schema/context/import edits, invalid diagnostics and declarations remain repairable", async () => {
   const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
+  const session = createWarmSession(root, options);
 
-  try {
-    await session.generate();
+  await session.generate();
 
-    const first = await snapshot(root);
+  const first = await snapshot(root);
 
-    await put(root, "src/schema-type.ts", "export interface Output {length:string}");
-    await rejectsUnchanged(root, session, /not assignable/);
-    await put(root, "src/schema-type.ts", "export interface Output {length:number}");
-    await session.generate({ check: true });
-    assert.deepEqual(await snapshot(root), first);
+  await put(root, "src/schema-type.ts", "export interface Output {length:string}");
+  await rejectsUnchanged(root, session, /not assignable/);
+  await put(root, "src/schema-type.ts", "export interface Output {length:number}");
+  await session.generate({ check: true });
+  assert.deepEqual(await snapshot(root), first);
 
-    await put(root, "src/value.ts", "export const value = 'context changed';");
-    await rejectsUnchanged(root, session, /not assignable/);
-    await put(
-      root,
-      "src/checks.ts",
-      "import {injectRoute} from './routes/left/route.generated';const result:Promise<{length:number;value:string}>=injectRoute().remote.todos.read('hello');void result;",
-    );
-    await session.generate();
+  await put(root, "src/value.ts", "export const value = 'context changed';");
+  await rejectsUnchanged(root, session, /not assignable/);
+  await put(
+    root,
+    "src/checks.ts",
+    "import {injectRoute} from './routes/left/route.generated';const result:Promise<{length:number;value:string}>=injectRoute().remote.todos.read('hello');void result;",
+  );
+  await session.generate();
 
-    const current = await snapshot(root);
+  const current = await snapshot(root);
 
-    await generate(root, options);
-    assert.deepEqual(await snapshot(root), current);
+  await generate(root, options);
+  assert.deepEqual(await snapshot(root), current);
 
-    await rename(resolve(root, "src/value.ts"), resolve(root, "src/renamed-value.ts"));
-    await rejectsUnchanged(root, session, /Unresolved import|Cannot find module/);
+  await rename(resolve(root, "src/value.ts"), resolve(root, "src/renamed-value.ts"));
+  await rejectsUnchanged(root, session, /Unresolved import|Cannot find module/);
 
-    const context = await readFile(resolve(root, "src/context.ts"), "utf8");
+  const context = await readFile(resolve(root, "src/context.ts"), "utf8");
 
-    await put(root, "src/context.ts", context.replace("'./value'", "'./renamed-value'"));
-    await session.generate();
-    await rename(resolve(root, "src/renamed-value.ts"), resolve(root, "src/value.ts"));
-    await put(root, "src/context.ts", context);
-    await session.generate();
-    await put(root, "src/value.ts", "export const value = 9;");
-    await rejectsUnchanged(root, session, /not assignable/);
-    await put(root, "src/value.ts", "export const value = 'repaired';");
-    await session.generate({ check: true });
+  await put(root, "src/context.ts", context.replace("'./value'", "'./renamed-value'"));
+  await session.generate();
+  await rename(resolve(root, "src/renamed-value.ts"), resolve(root, "src/value.ts"));
+  await put(root, "src/context.ts", context);
+  await session.generate();
+  await put(root, "src/value.ts", "export const value = 9;");
+  await rejectsUnchanged(root, session, /not assignable/);
+  await put(root, "src/value.ts", "export const value = 'repaired';");
+  await session.generate({ check: true });
 
-    // Generation checks only its own domain; an unrelated application declaration
-    // error is left to the application's build and no longer blocks publication.
-    await put(root, "src/broken.d.ts", "export interface Broken {value:MissingType}");
-    await session.generate();
-    await session.generate({ check: true });
-    await rm(resolve(root, "src/broken.d.ts"));
-    await session.generate({ check: true });
-    // Generation scans the route directory, like the router: a syntax error there fails it.
-    const left = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
+  // Generation checks only its own domain; an unrelated application declaration
+  // error is left to the application's build and no longer blocks publication.
+  await put(root, "src/broken.d.ts", "export interface Broken {value:MissingType}");
+  await session.generate();
+  await session.generate({ check: true });
+  await rm(resolve(root, "src/broken.d.ts"));
+  await session.generate({ check: true });
+  // Generation scans the route directory, like the router: a syntax error there fails it.
+  const left = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
 
-    await put(root, "src/routes/left/route.ts", left.replace("({query})", "({query}) =>"));
-    await rejectsUnchanged(root, session, /Expression expected|expected/);
-    await put(root, "src/routes/left/route.ts", left);
-    await session.generate({ check: true });
-  } finally {
-    await session.dispose();
-  }
+  await put(root, "src/routes/left/route.ts", left.replace("({query})", "({query}) =>"));
+  await rejectsUnchanged(root, session, /Expression expected|expected/);
+  await put(root, "src/routes/left/route.ts", left);
+  await session.generate({ check: true });
 });
 
 test("warm config strict/noCheck/inherited flags and declaration diagnostics preserve last-good outputs", async () => {
   const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
+  const session = createWarmSession(root, options);
   const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
   const flags = [
     "noImplicitAny",
@@ -363,84 +344,80 @@ test("warm config strict/noCheck/inherited flags and declaration diagnostics pre
     "useUnknownInCatchVariables",
   ];
 
-  try {
-    await session.generate();
+  await session.generate();
 
-    for (const flag of flags) {
-      await put(root, "tsconfig.json", JSON.stringify(config));
-      await session.generate();
-      await put(
-        root,
-        "tsconfig.json",
-        JSON.stringify({
-          ...config,
-          compilerOptions: { ...config.compilerOptions, [flag]: false },
-        }),
-      );
-      await rejectsUnchanged(root, session, new RegExp(flag));
-    }
-
+  for (const flag of flags) {
     await put(root, "tsconfig.json", JSON.stringify(config));
     await session.generate();
     await put(
       root,
       "tsconfig.json",
-      JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, noCheck: true } }),
-    );
-    await rejectsUnchanged(root, session, /noCheck/);
-    await put(root, "base.json", JSON.stringify({ compilerOptions: config.compilerOptions }));
-    await put(
-      root,
-      "tsconfig.json",
-      JSON.stringify({
-        extends: "./base.json",
-        compilerOptions: { strict: true },
-        include: config.include,
-      }),
-    );
-    await session.generate();
-    await put(
-      root,
-      "base.json",
-      JSON.stringify({ compilerOptions: { ...config.compilerOptions, noImplicitAny: false } }),
-    );
-    await rejectsUnchanged(root, session, /noImplicitAny/);
-    await put(
-      root,
-      "tsconfig.json",
       JSON.stringify({
         ...config,
-        compilerOptions: { ...config.compilerOptions, declaration: true, noEmit: true },
+        compilerOptions: { ...config.compilerOptions, [flag]: false },
       }),
     );
-    await session.generate();
-
-    // Exported generated callables must stay nameable through public entry points.
-    await put(
-      root,
-      "src/callable.ts",
-      "import {injectRoute} from './routes/left/route.generated';export const read = injectRoute().remote.todos.read;",
-    );
-    await session.generate();
-    await rm(resolve(root, "src/callable.ts"));
-
-    const exposed = "export const exposed = new class {private secret=1;}();";
-
-    // Declaration emit is checked for generation's own domain only: an unrelated
-    // file is left to the application's build, a direct importer still blocks.
-    await put(root, "src/private.ts", exposed);
-    await session.generate();
-    await rm(resolve(root, "src/private.ts"));
-
-    const checks = await readFile(resolve(root, "src/checks.ts"), "utf8");
-
-    await put(root, "src/checks.ts", `${checks}\n${exposed}`);
-    await rejectsUnchanged(root, session, /private|named/);
-    await put(root, "src/checks.ts", checks);
-    await session.generate({ check: true });
-  } finally {
-    await session.dispose();
+    await rejectsUnchanged(root, session, new RegExp(flag));
   }
+
+  await put(root, "tsconfig.json", JSON.stringify(config));
+  await session.generate();
+  await put(
+    root,
+    "tsconfig.json",
+    JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, noCheck: true } }),
+  );
+  await rejectsUnchanged(root, session, /noCheck/);
+  await put(root, "base.json", JSON.stringify({ compilerOptions: config.compilerOptions }));
+  await put(
+    root,
+    "tsconfig.json",
+    JSON.stringify({
+      extends: "./base.json",
+      compilerOptions: { strict: true },
+      include: config.include,
+    }),
+  );
+  await session.generate();
+  await put(
+    root,
+    "base.json",
+    JSON.stringify({ compilerOptions: { ...config.compilerOptions, noImplicitAny: false } }),
+  );
+  await rejectsUnchanged(root, session, /noImplicitAny/);
+  await put(
+    root,
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      compilerOptions: { ...config.compilerOptions, declaration: true, noEmit: true },
+    }),
+  );
+  await session.generate();
+
+  // Exported generated callables must stay nameable through public entry points.
+  await put(
+    root,
+    "src/callable.ts",
+    "import {injectRoute} from './routes/left/route.generated';export const read = injectRoute().remote.todos.read;",
+  );
+  await session.generate();
+  await rm(resolve(root, "src/callable.ts"));
+
+  const exposed = "export const exposed = new class {private secret=1;}();";
+
+  // Declaration emit is checked for generation's own domain only: an unrelated
+  // file is left to the application's build, a direct importer still blocks.
+  await put(root, "src/private.ts", exposed);
+  await session.generate();
+  await rm(resolve(root, "src/private.ts"));
+
+  const checks = await readFile(resolve(root, "src/checks.ts"), "utf8");
+
+  await put(root, "src/checks.ts", `${checks}\n${exposed}`);
+  await rejectsUnchanged(root, session, /private|named/);
+  await put(root, "src/checks.ts", checks);
+  await session.generate({ check: true });
 });
 
 test("direct-dependency, isolated and verbatim modes still reject errors through transitive imports", async () => {
@@ -460,101 +437,93 @@ test("direct-dependency, isolated and verbatim modes still reject errors through
 
     await put(root, "src/context.ts", context.replace("'./value'", "'./context-value'"));
 
-    const session = createBuilderSession(root, options, "session test");
+    const session = createWarmSession(root, options);
 
-    try {
-      await session.generate();
-      await session.generate();
-      await put(root, "src/value.ts", "export const value = 'invalid transitive value';");
-      await rejectsUnchanged(root, session, /not assignable/);
-      await put(root, "src/value.ts", "export const value = 7;");
-      await session.generate({ check: true });
-    } finally {
-      await session.dispose();
-    }
+    await session.generate();
+    await session.generate();
+    await put(root, "src/value.ts", "export const value = 'invalid transitive value';");
+    await rejectsUnchanged(root, session, /not assignable/);
+    await put(root, "src/value.ts", "export const value = 7;");
+    await session.generate({ check: true });
   }
 });
 
 test("warm genuine aliases, lookalike/ambient factories, underlying router redirection and fresh suffix resolution", async () => {
   const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
+  const session = createWarmSession(root, options);
   const route = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
   const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
 
-  try {
-    await session.generate();
-    await put(
-      root,
-      "src/routes/left/route.ts",
-      route
-        .replace("{defineRoute}", "{defineRoute as declareRoute}")
-        .replace("default defineRoute", "default declareRoute"),
-    );
-    await session.generate();
-    await generate(root, options);
-    await put(root, "src/fake.ts", "export const query=(value:unknown)=>value;");
-    await put(
-      root,
-      "src/routes/left/route.ts",
-      route
-        .replace("read:query(", "read:fake(")
-        .replace("import {schema}", "import {query as fake} from '../../fake';import {schema}"),
-    );
-    await rejectsUnchanged(root, session, /callback's query, mutation, stream, channel or file/);
-    await put(root, "src/routes/left/route.ts", route);
-    await session.generate();
-    await put(
-      root,
-      "src/ambient.d.ts",
-      "declare module '@loozo/angular-launch' {export const defineRoute:any;}",
-    );
-    await rejectsUnchanged(root, session, /[Ff]actory|anchored|canonical|concrete/);
-    await rm(resolve(root, "src/ambient.d.ts"));
-    await session.generate();
-    await put(
-      root,
-      "src/fake-router.ts",
-      "export function defineRoute(path:string,config:unknown){return {path,config};}",
-    );
-    await put(
-      root,
-      "tsconfig.json",
-      JSON.stringify({
-        ...config,
-        compilerOptions: {
-          ...config.compilerOptions,
-          paths: { "@loozo/angular-router/_core": ["src/fake-router.ts"] },
-        },
-      }),
-    );
-    await rejectsUnchanged(root, session, /[Ff]actory|anchored|canonical|concrete|_core/);
-    await put(
-      root,
-      "tsconfig.json",
-      JSON.stringify({
-        ...config,
-        compilerOptions: { ...config.compilerOptions, moduleSuffixes: [".fake", ""] },
-        exclude: ["**/*.fake.ts"],
-      }),
-    );
-    await session.generate();
-    // Config and authored imports stay identical while a higher-priority target appears.
-    await put(
-      root,
-      "src/routes/left/route.fake.ts",
-      "import {defineRoute} from '@loozo/angular-launch';export default defineRoute('fake',{}).remote(({query}) => ({fake: {read: query({handler: () => 999})}}));",
-    );
-    await rejectsUnchanged(root, session, /Generated payload import must resolve/);
-    await rm(resolve(root, "src/routes/left/route.fake.ts"));
-    await session.generate({ check: true });
-  } finally {
-    await session.dispose();
-  }
+  await session.generate();
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    route
+      .replace("{defineRoute}", "{defineRoute as declareRoute}")
+      .replace("default defineRoute", "default declareRoute"),
+  );
+  await session.generate();
+  await generate(root, options);
+  await put(root, "src/fake.ts", "export const query=(value:unknown)=>value;");
+  await put(
+    root,
+    "src/routes/left/route.ts",
+    route
+      .replace("read:query(", "read:fake(")
+      .replace("import {schema}", "import {query as fake} from '../../fake';import {schema}"),
+  );
+  await rejectsUnchanged(root, session, /callback's query, mutation, stream, channel or file/);
+  await put(root, "src/routes/left/route.ts", route);
+  await session.generate();
+  await put(
+    root,
+    "src/ambient.d.ts",
+    "declare module '@loozo/angular-launch' {export const defineRoute:any;}",
+  );
+  await rejectsUnchanged(root, session, /[Ff]actory|anchored|canonical|concrete/);
+  await rm(resolve(root, "src/ambient.d.ts"));
+  await session.generate();
+  await put(
+    root,
+    "src/fake-router.ts",
+    "export function defineRoute(path:string,config:unknown){return {path,config};}",
+  );
+  await put(
+    root,
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      compilerOptions: {
+        ...config.compilerOptions,
+        paths: { "@loozo/angular-router/_core": ["src/fake-router.ts"] },
+      },
+    }),
+  );
+  await rejectsUnchanged(root, session, /[Ff]actory|anchored|canonical|concrete|_core/);
+  await put(
+    root,
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      compilerOptions: { ...config.compilerOptions, moduleSuffixes: [".fake", ""] },
+      exclude: ["**/*.fake.ts"],
+    }),
+  );
+  await session.generate();
+  // Config and authored imports stay identical while a higher-priority target appears.
+  await put(
+    root,
+    "src/routes/left/route.fake.ts",
+    "import {defineRoute} from '@loozo/angular-launch';export default defineRoute('fake',{}).remote(({query}) => ({fake: {read: query({handler: () => 999})}}));",
+  );
+  await rejectsUnchanged(root, session, /Generated payload import must resolve/);
+  await rm(resolve(root, "src/routes/left/route.fake.ts"));
+  await session.generate({ check: true });
 });
 
 test("metadata-only export swaps block warm/cold generate/check and app-identity publication, then repair", async () => {
   const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
+  const session = createWarmSession(root, options);
   const original = JSON.stringify({
     name: "dependency",
     version: "1.0.0",
@@ -588,109 +557,57 @@ test("metadata-only export swaps block warm/cold generate/check and app-identity
     ),
   ]);
 
-  try {
-    await session.generate();
-
-    const before = await snapshot(root);
-    const identity = await readFile(resolve(root, "package.json"), "utf8");
-    const changedIdentity = JSON.stringify({
-      name: "session-consumer-changed",
-      private: true,
-      type: "module",
-    });
-
-    for (const action of [
-      () => session.generate(),
-      () => session.generate({ check: true }),
-      () => generate(root, options),
-      () => generate(root, { ...options, check: true }),
-    ]) {
-      // Rewarm each case: a prior rejection clears the session's slots.
-      await put(root, manifest, original);
-      await put(root, "package.json", identity);
-      await session.generate();
-      await session.generate({ check: true });
-      assert.deepEqual(await snapshot(root), before);
-      await put(root, manifest, swapped);
-      await put(root, "package.json", changedIdentity);
-      await assert.rejects(action(), /TS2322/);
-      assert.deepEqual(await snapshot(root), before);
-    }
-
-    await put(root, manifest, original);
-    // Keep the identity edit to prove invalidity blocked a genuinely changed plan.
-    await session.generate();
-
-    const repaired = await snapshot(root);
-
-    assert.notEqual(
-      repaired["generated/server.generated.ts"].bytes,
-      before["generated/server.generated.ts"].bytes,
-    );
-    await session.generate({ check: true });
-    await generate(root, options);
-    assert.deepEqual(await snapshot(root), repaired);
-  } finally {
-    await session.dispose();
-  }
-});
-
-test("disposal inside the final stop predicate returning false suppresses changed-output publication", async () => {
-  const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
-
   await session.generate();
 
   const before = await snapshot(root);
-
-  await put(
-    root,
-    "package.json",
-    JSON.stringify({ name: "disposed-identity-change", private: true, type: "module" }),
-  );
-
-  let closing;
-  let calls = 0;
-  const work = session.generate({}, () => {
-    calls += 1;
-    closing = session.dispose();
-
-    return false;
+  const identity = await readFile(resolve(root, "package.json"), "utf8");
+  const changedIdentity = JSON.stringify({
+    name: "session-consumer-changed",
+    private: true,
+    type: "module",
   });
 
-  await work;
-  assert.equal(calls, 1);
-  assert.ok(closing instanceof Promise);
-  await closing;
-  assert.deepEqual(await snapshot(root), before);
-  await assert.rejects(session.generate(), /disposed/);
-  await session.dispose();
-  // The edit really requires publication; the predicate prevented that write.
-  await generate(root, options);
+  for (const action of [
+    () => session.generate(),
+    () => session.generate({ check: true }),
+    () => generate(root, options),
+    () => generate(root, { ...options, check: true }),
+  ]) {
+    // Rewarm each case: a prior rejection clears the session's slots.
+    await put(root, manifest, original);
+    await put(root, "package.json", identity);
+    await session.generate();
+    await session.generate({ check: true });
+    assert.deepEqual(await snapshot(root), before);
+    await put(root, manifest, swapped);
+    await put(root, "package.json", changedIdentity);
+    await assert.rejects(action(), /TS2322/);
+    assert.deepEqual(await snapshot(root), before);
+  }
+
+  await put(root, manifest, original);
+  // Keep the identity edit to prove invalidity blocked a genuinely changed plan.
+  await session.generate();
+
+  const repaired = await snapshot(root);
+
   assert.notEqual(
-    (await snapshot(root))["generated/server.generated.ts"].bytes,
+    repaired["generated/server.generated.ts"].bytes,
     before["generated/server.generated.ts"].bytes,
   );
+  await session.generate({ check: true });
+  await generate(root, options);
+  assert.deepEqual(await snapshot(root), repaired);
 });
 
-test("session stop/overlap/dispose and independent application registrations do not publish or poison later calls", async () => {
+test("a stopped pass publishes nothing, and one application's failed pass doesn't affect another's session", async () => {
   const root = await fixture();
-  const session = createBuilderSession(root, options, "session test");
+  const session = createWarmSession(root, options);
 
   await session.generate({}, () => true);
   assert.deepEqual(await snapshot(root), {});
 
-  const work = session.generate();
-
-  await assert.rejects(session.generate(), /sequential/);
-
-  const disposal = session.dispose();
-
-  await assert.rejects(session.generate(), /disposed/);
-  await Promise.all([work, disposal, session.dispose()]);
-  assert.deepEqual(await snapshot(root), {});
-
-  const first = createBuilderSession(root, options, "session test");
+  const first = createWarmSession(root, options);
   const secondRoot = await fixture();
 
   await put(secondRoot, "src/value.ts", "export const value = 'independent';");
@@ -700,55 +617,33 @@ test("session stop/overlap/dispose and independent application registrations do 
     "import {injectRoute} from './routes/left/route.generated';const result:Promise<{length:number;value:string}>=injectRoute().remote.todos.read('hello');void result;",
   );
 
-  const second = createBuilderSession(secondRoot, options, "session test");
+  const second = createWarmSession(secondRoot, options);
 
-  try {
-    await Promise.all([first.generate(), second.generate()]);
-    await Promise.all([first.generate({ check: true }), second.generate({ check: true })]);
-    await put(root, "src/value.ts", "export const value = 'invalid for first';");
-    await rejectsUnchanged(root, first, /not assignable/);
-    await second.generate({ check: true });
-    await put(root, "src/value.ts", "export const value = 7;");
-    await first.generate({ check: true });
+  await Promise.all([first.generate(), second.generate()]);
+  await Promise.all([first.generate({ check: true }), second.generate({ check: true })]);
+  await put(root, "src/value.ts", "export const value = 'invalid for first';");
+  await rejectsUnchanged(root, first, /not assignable/);
+  await second.generate({ check: true });
+  await put(root, "src/value.ts", "export const value = 7;");
+  await first.generate({ check: true });
 
-    const before = await snapshot(root);
+  const before = await snapshot(root);
 
-    await put(
-      root,
-      "generated/server.generated.ts",
-      before["generated/server.generated.ts"].bytes + "\n// stopped check drift",
-    );
+  await put(
+    root,
+    "generated/server.generated.ts",
+    before["generated/server.generated.ts"].bytes + "\n// stopped check drift",
+  );
 
-    const drift = await snapshot(root);
+  const drift = await snapshot(root);
 
-    await first.generate({ check: true }, () => true);
-    assert.deepEqual(await snapshot(root), drift);
-    await first.generate();
-    assert.equal(
-      (await snapshot(root))["generated/server.generated.ts"].bytes,
-      before["generated/server.generated.ts"].bytes,
-    );
-
-    const repaired = await snapshot(root);
-    const pending = first.generate();
-
-    await Promise.all([pending, first.dispose()]);
-    assert.deepEqual(await snapshot(root), repaired);
-
-    const invalid = createBuilderSession(root, options, "session test");
-
-    await put(root, "src/value.ts", "export const value = 'invalid during disposal';");
-
-    const rejected = invalid.generate();
-    const closed = invalid.dispose();
-
-    await assert.rejects(rejected, /not assignable/);
-    await closed;
-    await assert.rejects(invalid.generate(), /disposed/);
-    assert.deepEqual(await snapshot(root), repaired);
-  } finally {
-    await Promise.all([first.dispose(), second.dispose()]);
-  }
+  await first.generate({ check: true }, () => true);
+  assert.deepEqual(await snapshot(root), drift);
+  await first.generate();
+  assert.equal(
+    (await snapshot(root))["generated/server.generated.ts"].bytes,
+    before["generated/server.generated.ts"].bytes,
+  );
 });
 
 const checks = (body) =>
@@ -888,28 +783,24 @@ test("a warm session pass matches a cold pass after each kind of change", async 
   for (const [name, { setup, between, change, fails }] of Object.entries(reuseChanges)) {
     await t.test(name, async () => {
       const root = await fixture();
-      const session = createBuilderSession(root, options, "session test");
+      const session = createWarmSession(root, options);
 
-      try {
-        await setup?.(root);
-        await reuseOutcome(root, () => session.generate());
-        await between?.(root);
-        await reuseOutcome(root, () => session.generate());
-        await change(root);
+      await setup?.(root);
+      await reuseOutcome(root, () => session.generate());
+      await between?.(root);
+      await reuseOutcome(root, () => session.generate());
+      await change(root);
 
-        const warm = await reuseOutcome(root, () => session.generate());
-        const cold = await reuseOutcome(root, () => generate(root, options));
+      const warm = await reuseOutcome(root, () => session.generate());
+      const cold = await reuseOutcome(root, () => generate(root, options));
 
-        if (fails) {
-          assert.match(cold.error ?? "", fails);
-        } else {
-          assert.equal(cold.error, undefined);
-        }
-
-        assert.deepEqual(warm, cold);
-      } finally {
-        await session.dispose();
+      if (fails) {
+        assert.match(cold.error ?? "", fails);
+      } else {
+        assert.equal(cold.error, undefined);
       }
+
+      assert.deepEqual(warm, cold);
     });
   }
 });

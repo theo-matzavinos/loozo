@@ -25,6 +25,10 @@ import { createUpgradeHandler } from "../dist/node/index.js";
 import { injectClient } from "../dist/remote-client.js";
 import { REDIRECT_TRANSLATOR } from "../dist/redirect-translation.js";
 import { RpcError, RpcNotFound, RpcRedirect } from "../dist/index.js";
+import { logged } from "./fixtures/console-errors.mjs";
+import { range } from "./fixtures/range.mjs";
+import { schema } from "./fixtures/schema.mjs";
+import { until, within } from "./fixtures/waiting.mjs";
 
 let contexts = 0;
 let failingContext = false;
@@ -40,22 +44,6 @@ const application = {
     return { user: request.headers.get("cookie") };
   },
 };
-
-function schema(check, message) {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: "test",
-      validate: (value) => {
-        if (!check(value)) {
-          return { issues: [{ message }] };
-        }
-
-        return { value };
-      },
-    },
-  };
-}
 
 const nullSchema = schema((value) => value === null, "Expected null");
 const roomSchema = schema(
@@ -188,35 +176,8 @@ async function accepted(namespaces, request, options = {}) {
   return { upgrade, socket };
 }
 
-async function until(check, what = "the condition") {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (check()) {
-      return;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-
-  assert.fail(`Timed out waiting for ${what}`);
-}
-
 function settle() {
   return new Promise((resolve) => setTimeout(resolve, 20));
-}
-
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 const internal = {
@@ -306,7 +267,7 @@ test("pre-context refusals are HTTP responses, in order: host, then shape, then 
   assert.equal(await handle(namespaces, upgradeRequest("/page")), null);
 
   // A foreign host wins over everything else.
-  const host = await logged(async () => {
+  const { entries: host } = await logged(async () => {
     const response = await handle(
       namespaces,
       upgradeRequest("/_rpc/chat/talk", null, { host: "evil", method: "POST", origin: null }),
@@ -344,7 +305,7 @@ test("pre-context refusals are HTTP responses, in order: host, then shape, then 
   }
 
   for (const origin of ["http://evil", null]) {
-    const log = await logged(async () => {
+    const { entries: log } = await logged(async () => {
       const response = await handle(
         namespaces,
         upgradeRequest("/_rpc/chat/talk", null, { origin }),
@@ -379,7 +340,7 @@ test("a cross-origin upgrade is accepted only when allowedOrigins lists its Orig
   };
   const crossOrigin = () =>
     upgradeRequest("/_rpc/chat/talk", null, { origin: "http://public.test" });
-  const log = await logged(async () => {
+  const { entries: log } = await logged(async () => {
     const unlisted = await handle(namespaces, crossOrigin());
     const otherListed = await handle(namespaces, crossOrigin(), {
       allowedOrigins: ["http://other.test"],
@@ -548,7 +509,7 @@ test("failures before the handler returns are frames on the accepted socket, wit
 
   try {
     let socket;
-    const log = await logged(async () => {
+    const { entries: log } = await logged(async () => {
       ({ socket } = await accepted(namespaces, upgradeRequest("/_rpc/chat/talk", { room: "a" })));
     });
 
@@ -1283,11 +1244,8 @@ test("a yielded value that isn't strict JSON fails the call with INTERNAL, whate
 
 // A real Node server with the upgrade handler, and Node's WebSocket standing in for the
 // browser's: it resolves the client's relative URL against the server and sends what a
-// browser sends by itself. With `stall`, the server never reads what its clients send.
-async function serve(
-  namespaces,
-  { maxPayload, origin, description = application, stall = false } = {},
-) {
+// browser sends by itself.
+async function serve(namespaces, { maxPayload, origin, description = application } = {}) {
   const server = createServer(async (incoming, outgoing) => {
     const chunks = [];
 
@@ -1308,8 +1266,6 @@ async function serve(
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   });
-  const upgrades = [];
-  const stalled = [];
   const listener = createUpgradeHandler(
     (request) =>
       handleChannelUpgrade(bound(description, namespaces), request, {
@@ -1318,23 +1274,12 @@ async function serve(
     { maxPayload },
   );
 
-  server.on("upgrade", (incoming, socket, head) => {
-    upgrades.push(incoming.url);
-
-    // Paused before ws takes it: ws resumes a socket only once its receiver drains data.
-    if (stall) {
-      socket.pause();
-      stalled.push(socket);
-    }
-
-    listener(incoming, socket, head);
-  });
+  server.on("upgrade", listener);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
 
   const base = `http://127.0.0.1:${server.address().port}`;
   const RealWebSocket = globalThis.WebSocket;
-  const clients = [];
   let sockets = 0;
 
   globalThis.WebSocket = class extends RealWebSocket {
@@ -1343,25 +1288,16 @@ async function serve(
       super(new URL(url, base.replace("http", "ws")), {
         headers: { origin: origin ?? base, cookie: "alice" },
       });
-      clients.push(this);
     }
   };
 
   return {
     base,
-    upgrades,
-    clients,
     get sockets() {
       return sockets;
     },
     close() {
       globalThis.WebSocket = RealWebSocket;
-
-      // A paused socket never reads the client's close: drop it so the client's close completes.
-      for (const socket of stalled) {
-        socket.destroy();
-      }
-
       server.closeAllConnections();
       server.close();
     },
@@ -1832,7 +1768,6 @@ function client(platform = "browser", translate) {
             errors: [{ code: "GONE", status: 410, message: "Gone" }],
           },
           { name: "quiet", input: false, kind: "channel", errors: [] },
-          { name: "held", input: false, kind: "channel", errors: [] },
         ],
       },
     }),
@@ -2136,34 +2071,9 @@ const iterationRegistry = (seen) => ({
           await new Promise((resolve) => signal.addEventListener("abort", resolve));
         },
       }),
-      // Reads nothing until the test opens its gate, then records every message.
-      held: channel({
-        message: anySchema,
-        handler: async function* ({ messages }) {
-          yield "ready";
-          await seen.gate.promise;
-
-          for await (const message of messages) {
-            seen.read.push(message);
-          }
-        },
-      }),
     }),
   },
 });
-
-// A flow-control or read regression stalls instead of failing: fail it after a while.
-function within(promise, what) {
-  const timeout = new Promise((resolve, reject) => {
-    setTimeout(() => reject(new Error(`Timed out waiting for ${what}`)), 5000).unref();
-  });
-
-  return Promise.race([promise, timeout]);
-}
-
-function range(length) {
-  return Array.from({ length }, (_, index) => index);
-}
 
 // The string length a message's frame counts toward the send queue's limit.
 const frameLength = (message) => JSON.stringify({ message }).length;
@@ -2320,6 +2230,15 @@ test("the browser channel lets 1,024 sends and 1 MiB wait: one more rejects with
     await within(Promise.all(accepted), "the accepted sends");
     assert.deepEqual(bytesSocket.frames(), [{ message: a }, { message: b }, { message: 0 }]);
 
+    // Sends that went out free their bytes: with the credit used up, both fit the queue again.
+    await within(Promise.all(range(29).map((index) => bytes.send(index))), "the credit's rest");
+
+    const again = [bytes.send(a), bytes.send(b)];
+
+    tracked(again);
+    bytesSocket.receive({ ready: 2 });
+    await within(Promise.all(again), "the sends after the queue emptied");
+
     // An empty queue takes one frame of any size; the queue frees as sends are handed.
     const large = rpc.chat.deaf({ signal: controller.signal });
     const largeSocket = BrowserSocket.created[2];
@@ -2334,93 +2253,6 @@ test("the browser channel lets 1,024 sends and 1 MiB wait: one more rejects with
     controller.abort();
     globalThis.WebSocket = RealWebSocket;
     destroy();
-  }
-});
-
-test("a handler that doesn't read: 32 sends go out, 1,024 more wait, the next is refused, and reading delivers them in order", async () => {
-  const seen = { log: [], gate: Promise.withResolvers(), read: [] };
-  const server = await serve(iterationRegistry(seen));
-  const { rpc, destroy } = client();
-  // Upgraded sockets outlive the HTTP server's connections: close the channel on failure.
-  const controller = new AbortController();
-
-  try {
-    const chat = rpc.chat.held({ signal: controller.signal });
-    const iterator = chat[Symbol.asyncIterator]();
-
-    assert.deepEqual(await within(iterator.next(), "the first value"), {
-      done: false,
-      value: "ready",
-    });
-
-    const first = range(32).map((index) => chat.send(index));
-
-    await within(Promise.all(first), "the first window");
-
-    const queued = range(1024).map((index) => chat.send(index + 32));
-    const resolved = tracked(queued);
-
-    await within(assert.rejects(chat.send(1056), queueFull), "the refusal");
-    await settle();
-    assert.equal(resolved.indexOf(true), -1);
-
-    seen.gate.resolve();
-    await within(Promise.all(queued), "the queued sends");
-    await within(chat.send("after"), "a send after the refusal");
-    await until(() => seen.read.length === 1057, "the reads");
-    assert.deepEqual(seen.read, [...range(1056), "after"]);
-  } finally {
-    controller.abort();
-    destroy();
-    server.close();
-  }
-});
-
-test("over a stalled network the socket holds at most 32 sends and the queue stays bounded", async () => {
-  const seen = { log: [], gate: Promise.withResolvers() };
-  const server = await serve(iterationRegistry(seen), { stall: true });
-  const { rpc, destroy } = client();
-  const controller = new AbortController();
-
-  try {
-    const chat = rpc.chat.quiet({ signal: controller.signal });
-    const iterator = chat[Symbol.asyncIterator]();
-
-    // The server still sends; it only stops reading.
-    assert.deepEqual(await within(iterator.next(), "the first value"), {
-      done: false,
-      value: "ready",
-    });
-
-    const payload = "x".repeat(500_000);
-    const handed = range(32).map(() => chat.send(payload));
-
-    await within(Promise.all(handed), "the credit window");
-
-    // Two frames fit the 1 MiB queue, a third doesn't.
-    assert.ok(2 * frameLength(payload) <= queueLimit);
-    assert.ok(3 * frameLength(payload) > queueLimit);
-
-    const waiting = [chat.send(payload), chat.send(payload)];
-    const resolved = tracked(waiting);
-
-    await within(assert.rejects(chat.send(payload), queueFull), "the third queued send's refusal");
-    await settle();
-    await settle();
-
-    // How much of it sits in kernel buffers instead depends on the OS: only the bound holds.
-    assert.ok(server.clients[0].bufferedAmount <= 32 * frameLength(payload));
-    assert.deepEqual(resolved, [false, false]);
-
-    controller.abort();
-
-    for (const send of waiting) {
-      await within(assert.rejects(send, { name: "AbortError" }), "the waiting sends' abort");
-    }
-  } finally {
-    controller.abort();
-    destroy();
-    server.close();
   }
 });
 

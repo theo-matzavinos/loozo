@@ -1,10 +1,7 @@
 import { defineRoute } from "@loozo/angular-launch";
-import { fileIdSchema } from "../../../file-id-input.server";
+import { idSchema } from "../../../todo-input.server";
 import { uploadSchema } from "../../../upload-input.server";
 import parent from "../route";
-
-// What the procedure middleware saw of each call's input, for its handler to report.
-const middlewareSaw = new WeakMap<object, boolean>();
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -26,21 +23,6 @@ export default defineRoute("uploads", { parent }).remote(({ query, mutation, fil
   uploads: {
     add: mutation({
       input: uploadSchema,
-      use: [
-        async ({ input, next }) => {
-          let sawFiles = true;
-
-          for (const file of input.files) {
-            if (!(file instanceof File)) {
-              sawFiles = false;
-            }
-          }
-
-          middlewareSaw.set(input, sawFiles);
-
-          return next();
-        },
-      ],
       handler: async ({ input, context }) => {
         const files = [];
         const contents = [];
@@ -58,23 +40,15 @@ export default defineRoute("uploads", { parent }).remote(({ query, mutation, fil
           });
         }
 
-        return context.db.uploads.saveForUser(
-          context.user.id,
-          {
-            label: input.label,
-            middlewareSawFiles: middlewareSaw.get(input) ?? false,
-            files,
-          },
-          contents,
-        );
+        return context.db.uploads.saveForUser(context.user.id, files, contents);
       },
     }),
     last: query({ handler: ({ context }) => context.db.uploads.lastForUser(context.user.id) }),
     // One of the user's stored files, typed by its bytes: a replaced or another user's id is
-    // MISSING.
+    // MISSING. The id isn't a secret: it travels in the file URL.
     content: file({
-      input: fileIdSchema,
-      errors: { MISSING: { status: 404, message: "No such file", data: fileIdSchema } },
+      input: idSchema,
+      errors: { MISSING: { status: 404, message: "No such file", data: idSchema } },
       handler: ({ context, input, errors }) => {
         const stored = context.db.uploads.fileForUser(context.user.id, input.id);
 
@@ -87,8 +61,8 @@ export default defineRoute("uploads", { parent }).remote(({ query, mutation, fil
     }),
     // Test-only: the same file, cacheable for a minute, for the cache regressions.
     cached: file({
-      input: fileIdSchema,
-      errors: { MISSING: { status: 404, message: "No such file", data: fileIdSchema } },
+      input: idSchema,
+      errors: { MISSING: { status: 404, message: "No such file", data: idSchema } },
       handler: ({ context, input, errors, response }) => {
         context.stats.cachedFileCalls += 1;
 

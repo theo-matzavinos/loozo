@@ -5,10 +5,10 @@ import {
   type HttpResponse,
 } from "@angular/common/http";
 import { EmptyError, Subject, takeUntil, type Subscription } from "rxjs";
-import { RpcError, recognizedError, type ErrorMetadata, type FileCallOptions } from "./client.js";
+import { RpcError, type ErrorMetadata, type FileCallOptions } from "./client.js";
 import { parseJson, serializeJson } from "./json.js";
-import { recognizedOutcome } from "./outcomes.js";
 import type { TranslateRedirect } from "./redirect-translation.js";
+import { failureRejection } from "./stream.js";
 
 /**
  * A file procedure's URL for `input`.
@@ -69,13 +69,7 @@ async function failureOf(error: HttpErrorResponse, call: FileCall): Promise<unkn
     return error;
   }
 
-  const frame = recognizedError(payload, error.status, call.errors);
-
-  if (frame) {
-    return call.own(new RpcError(frame.code, error.status, frame.data, frame.message));
-  }
-
-  return recognizedOutcome(payload, error.status, call.translate) ?? error;
+  return failureRejection(payload, error.status, call.errors, call.own, call.translate) ?? error;
 }
 
 /**

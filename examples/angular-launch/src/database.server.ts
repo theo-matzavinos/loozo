@@ -65,13 +65,6 @@ export interface StoredFile {
   readonly sha256: string;
 }
 
-export interface Upload {
-  readonly label: string;
-  // Whether the procedure middleware saw every file as a File.
-  readonly middlewareSawFiles: boolean;
-  readonly files: readonly StoredFile[];
-}
-
 /** A file of a user's last upload, as the page lists it: no bytes. */
 export interface SavedFile {
   readonly id: string;
@@ -205,15 +198,15 @@ export const db = {
     // Keeps only the user's last upload: each file's bytes and what it reports about them.
     async saveForUser(
       user: string,
-      upload: Upload,
+      files: readonly StoredFile[],
       contents: readonly Uint8Array<ArrayBuffer>[],
-    ): Promise<Upload> {
-      const files: KeptFile[] = [];
+    ): Promise<readonly StoredFile[]> {
+      const stored: KeptFile[] = [];
 
-      for (const [index, file] of upload.files.entries()) {
+      for (const [index, file] of files.entries()) {
         const bytes = contents[index];
 
-        files.push({
+        stored.push({
           id: crypto.randomUUID(),
           name: file.name,
           type: servedType(bytes),
@@ -224,9 +217,9 @@ export const db = {
       }
 
       stats.uploadCalls += 1;
-      kept.set(user, files);
+      kept.set(user, stored);
 
-      return upload;
+      return files;
     },
     lastForUser(user: string): SavedFile[] {
       const files: SavedFile[] = [];

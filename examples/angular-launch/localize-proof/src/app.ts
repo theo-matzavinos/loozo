@@ -9,7 +9,6 @@ import { LanguageSwitcher } from "./language-switcher";
 import { destination as guarded } from "./routes/+authenticated/guarded/destination.generated";
 import { destination as lazyGuarded } from "./routes/+authenticated/lazy/guarded/destination.generated";
 import { destination as live } from "./routes/+authenticated/live/destination.generated";
-import { destination as manualsStart } from "./routes/manuals/start/destination.generated";
 
 declare global {
   // In the browser: a router navigation, as a link click starts one, for the proof to drive.
@@ -27,8 +26,7 @@ declare global {
     <nav>
       <a id="guarded" [routerLink]="guarded">Guarded</a> ·
       <a id="lazy-guarded" [routerLink]="lazyGuarded">Lazy guarded</a> ·
-      <a id="live" [routerLink]="live">Live</a> ·
-      <a id="manuals-start" [routerLink]="manualsStart">Manuals</a>
+      <a id="live" [routerLink]="live">Live</a>
     </nav>
     <app-language-switcher />
     <router-outlet />
@@ -48,7 +46,6 @@ export class App {
   protected readonly guarded = createUrl(guarded, {});
   protected readonly lazyGuarded = createUrl(lazyGuarded, {});
   protected readonly live = createUrl(live, {});
-  protected readonly manualsStart = createUrl(manualsStart, {});
 
   constructor() {
     injectAlternates();
