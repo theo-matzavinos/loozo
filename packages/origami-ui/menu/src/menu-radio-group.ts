@@ -1,11 +1,11 @@
-import { Directive, Service, computed, forwardRef, inject, model } from "@angular/core";
-import type { AbstractType, Provider, Type, WritableSignal } from "@angular/core";
+import { Directive, Service, computed, inject, model } from "@angular/core";
+import type { Provider, WritableSignal } from "@angular/core";
 import { ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { MenuGroupContext } from "./menu-group";
 
 /** Effective radio group configuration, replaced as a whole. */
-export abstract class OrigamiMenuRadioGroupOptions {
+export abstract class OrigamiMenuRadioGroupOptions extends ɵReplaceableOptions {
   /**
    * Writable selected value; the direct model defaults to null, where no item is checked. A
    * click, Enter or Space on an enabled radio item writes its value; selecting the checked item
@@ -13,18 +13,6 @@ export abstract class OrigamiMenuRadioGroupOptions {
    * no item has.
    */
   abstract readonly value: WritableSignal<string | null>;
-
-  /**
-   * Replaces radio group Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuRadioGroupOptions> | AbstractType<OrigamiMenuRadioGroupOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuRadioGroupOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces radio group Options.

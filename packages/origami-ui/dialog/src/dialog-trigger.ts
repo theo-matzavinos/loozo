@@ -4,17 +4,16 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DialogContext } from "./dialog";
 
 /** Substitutable Trigger identity and disabled policy. */
-export abstract class OrigamiDialogTriggerOptions {
+export abstract class OrigamiDialogTriggerOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID. Generated identity is only the direct directive's default. */
   abstract readonly id: Signal<string>;
   /**
@@ -28,18 +27,6 @@ export abstract class OrigamiDialogTriggerOptions {
    * still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Substitutes the entire Trigger configuration.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDialogTriggerOptions> | AbstractType<OrigamiDialogTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiDialogTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire Trigger configuration, without merging unused directive defaults.

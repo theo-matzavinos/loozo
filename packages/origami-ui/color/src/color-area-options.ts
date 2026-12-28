@@ -1,10 +1,14 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { OrigamiColor } from "./color";
 import type { OrigamiColorValueText } from "./color-slider-options";
 
-/** Effective Color area configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiColorAreaOptions {
+/**
+ * Effective Color area configuration, replaced as a whole rather than merged with unused defaults.
+ * A composer under `[formField]` that provides itself must supply the very `value` model and
+ * `disabled` input `[formField]` binds.
+ */
+export abstract class OrigamiColorAreaOptions extends ɵReplaceableOptions {
   /**
    * Writable colour, or null; the direct directive model defaults to null. Inside an
    * `ogColorPicker` it is ignored: the area edits the picker's colour. Only a user's key or
@@ -27,20 +31,6 @@ export abstract class OrigamiColorAreaOptions {
    * it. Called with the colour in the area's space and the axis's channel.
    */
   abstract readonly valueText: Signal<OrigamiColorValueText | undefined>;
-
-  /**
-   * Replaces Color area Options with an existing compatible concrete or abstract provider. A
-   * composer under `[formField]` that provides itself must supply the very `value` model and
-   * `disabled` input `[formField]` binds.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiColorAreaOptions> | AbstractType<OrigamiColorAreaOptions>,
-  ): Provider {
-    return { provide: OrigamiColorAreaOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Color area Options with a structurally compatible result.

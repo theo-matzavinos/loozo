@@ -6,25 +6,24 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import {
   OrigamiPopover,
   OrigamiPopoverOptions,
   ɵOrigamiFloating,
   ɵOrigamiPopoverInputOwner,
 } from "@loozo/origami-ui/popover";
-import { injectDeferred, ɵOrigamiLayer } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiLayer, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import { HoverCardIntent } from "./hover-card-intent";
 
 /** Whole, substitutable root configuration, resolved after construction. */
-export abstract class OrigamiHoverCardOptions {
+export abstract class OrigamiHoverCardOptions extends ɵReplaceableOptions {
   /**
    * Requested open state; direct model default false. Hover and focus intent, Escape and outside
    * dismissal write it; it isn't native visibility or exit retention.
@@ -47,18 +46,6 @@ export abstract class OrigamiHoverCardOptions {
    * with `openDelay`'s bounds.
    */
   abstract readonly closeDelay: Signal<number>;
-
-  /**
-   * Replaces all root Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiHoverCardOptions> | AbstractType<OrigamiHoverCardOptions>,
-  ): Provider {
-    return { provide: OrigamiHoverCardOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all root Options, without merging unused directive defaults.

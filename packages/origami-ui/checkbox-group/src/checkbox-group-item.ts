@@ -5,19 +5,18 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiCheckbox,
   OrigamiCheckboxOptions,
   OrigamiCheckboxState,
   ɵOrigamiCheckboxPart,
 } from "@loozo/origami-ui/checkbox";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CheckboxGroupContext } from "./checkbox-group-context";
 
 /**
@@ -26,7 +25,7 @@ import { CheckboxGroupContext } from "./checkbox-group-context";
  * without lower Options. The group reads it only once the member has registered in `ngOnInit`,
  * after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiCheckboxGroupItemOptions {
+export abstract class OrigamiCheckboxGroupItemOptions extends ɵReplaceableOptions {
   /** The value this member checks in its group; values within one group must be distinct. */
   abstract readonly value: Signal<string>;
   /**
@@ -42,20 +41,6 @@ export abstract class OrigamiCheckboxGroupItemOptions {
   abstract readonly focusableWhenDisabled: Signal<boolean>;
   /** The member's ID, which the composed Checkbox binds and a Parent's `aria-controls` names. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces member Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiCheckboxGroupItemOptions>
-      | AbstractType<OrigamiCheckboxGroupItemOptions>,
-  ): Provider {
-    return { provide: OrigamiCheckboxGroupItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all member Options with a structurally compatible result.

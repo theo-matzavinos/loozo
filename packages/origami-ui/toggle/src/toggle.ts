@@ -5,21 +5,25 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormCheckboxControl } from "@angular/forms/signals";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 
 /** Effective Toggle configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiToggleOptions {
+export abstract class OrigamiToggleOptions extends ɵReplaceableOptions {
   /** Writable checked (pressed) intent; the direct directive model defaults to false. External writes remain authoritative. */
   abstract readonly checked: WritableSignal<boolean>;
   /** Blocks user activation, not external configuration writes; default false. */
@@ -32,18 +36,6 @@ export abstract class OrigamiToggleOptions {
   abstract readonly focusableWhenDisabled: Signal<boolean>;
   /** Effective DOM ID; an `ogFieldLabel` of its Field names it with `for`. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Toggle Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiToggleOptions> | AbstractType<OrigamiToggleOptions>,
-  ): Provider {
-    return { provide: OrigamiToggleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Toggle Options with a structurally compatible result.

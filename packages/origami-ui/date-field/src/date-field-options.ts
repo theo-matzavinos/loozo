@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective `ogDateField` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiDateFieldOptions {
+export abstract class OrigamiDateFieldOptions extends ɵReplaceableOptions {
   /**
    * Writable committed value: a civil date `YYYY-MM-DD` in the proleptic Gregorian calendar,
    * years 0001–9999, or null; the direct directive model defaults to null. It carries no time zone.
@@ -26,18 +26,6 @@ export abstract class OrigamiDateFieldOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Blocks editing while the segments still focus and move; direct default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces date field Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDateFieldOptions> | AbstractType<OrigamiDateFieldOptions>,
-  ): Provider {
-    return { provide: OrigamiDateFieldOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire date field Options configuration without merging unused directive

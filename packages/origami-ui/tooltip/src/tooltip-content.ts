@@ -1,21 +1,12 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  Service,
-  computed,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { DestroyRef, Directive, ElementRef, Service, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPresence,
   OrigamiPresenceOptions,
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { TooltipContext } from "./tooltip";
 
 /** Logical main-side placement, resolved from the Trigger's writing mode and direction. */
@@ -37,7 +28,7 @@ export type OrigamiTooltipAlign = "start" | "center" | "end";
  * }));
  * ```
  */
-export abstract class OrigamiTooltipContentOptions {
+export abstract class OrigamiTooltipContentOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID; the Trigger's `aria-describedby` follows it while Content is mounted. */
   abstract readonly id: Signal<string>;
   /** Logical main side, direct default `block-start` (above the Trigger in horizontal writing). */
@@ -50,18 +41,6 @@ export abstract class OrigamiTooltipContentOptions {
    * rather than host margins.
    */
   abstract readonly gap: Signal<number>;
-
-  /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class whose instances
-   *   supply all four required signals; forward references are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTooltipContentOptions> | AbstractType<OrigamiTooltipContentOptions>,
-  ): Provider {
-    return { provide: OrigamiTooltipContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Content Option, without merging unused directive defaults.

@@ -1,14 +1,6 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  afterNextRender,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, ElementRef, afterNextRender, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DialogSession } from "./dialog-session";
 import type { SwipeBinding } from "./dialog-session";
 
@@ -25,23 +17,9 @@ export type OrigamiDialogSwipeDirection =
   | "inline-end";
 
 /** Whole, substitutable Swipe handle configuration, resolved after construction. */
-export abstract class OrigamiDialogSwipeHandleOptions {
+export abstract class OrigamiDialogSwipeHandleOptions extends ɵReplaceableOptions {
   /** Which way a swipe dismisses; a logical value is read against Content's `direction` at each press. */
   abstract readonly direction: Signal<OrigamiDialogSwipeDirection>;
-
-  /**
-   * Replaces every Swipe handle Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiDialogSwipeHandleOptions>
-      | AbstractType<OrigamiDialogSwipeHandleOptions>,
-  ): Provider {
-    return { provide: OrigamiDialogSwipeHandleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Swipe handle Option, without merging unused directive defaults.

@@ -1,8 +1,8 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective Carousel configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiCarouselOptions {
+export abstract class OrigamiCarouselOptions extends ɵReplaceableOptions {
   /**
    * The requested slide's `value`; direct default null, which requests the first slide. It is
    * never corrected: a value that names no registered slide keeps the current slide and moves
@@ -22,18 +22,6 @@ export abstract class OrigamiCarouselOptions {
   abstract readonly roleDescription: Signal<string>;
   /** Every slide's `aria-roledescription`; direct default "slide". */
   abstract readonly slideRoleDescription: Signal<string>;
-
-  /**
-   * Replaces Carousel Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCarouselOptions> | AbstractType<OrigamiCarouselOptions>,
-  ): Provider {
-    return { provide: OrigamiCarouselOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Carousel Options with a structurally compatible result, without merging unused

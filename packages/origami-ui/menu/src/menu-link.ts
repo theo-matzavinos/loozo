@@ -1,28 +1,16 @@
-import { DestroyRef, Directive, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { DestroyRef, Directive, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { MenuItemContext } from "./menu-item-context";
 
 /** Effective link configuration, read only once the link has registered in `ngOnInit`. */
-export abstract class OrigamiMenuLinkOptions {
+export abstract class OrigamiMenuLinkOptions extends ɵReplaceableOptions {
   /**
    * Typeahead text; default null, where typeahead reads the link's text, whitespace collapsed,
    * when a key is pressed.
    */
   abstract readonly label: Signal<string | null>;
-
-  /**
-   * Replaces link Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuLinkOptions> | AbstractType<OrigamiMenuLinkOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuLinkOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all link Options with a structurally compatible result.

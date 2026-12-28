@@ -5,20 +5,19 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import { DialogMount } from "./dialog-opener";
 import type { OrigamiDialogTriggerOptions } from "./dialog-trigger";
 
 /** Whole, substitutable root configuration, resolved after construction. */
-export abstract class OrigamiDialogOptions {
+export abstract class OrigamiDialogOptions extends ɵReplaceableOptions {
   /**
    * Requested open state, writable by behavior; direct model default false. Not whether the
    * dialog is modal now: the native session outlives a close through Content's exit.
@@ -29,18 +28,6 @@ export abstract class OrigamiDialogOptions {
    * gesture, and a backdrop click. Close buttons and writes to `open` always close.
    */
   abstract readonly dismissible: Signal<boolean>;
-
-  /**
-   * Replaces all root Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDialogOptions> | AbstractType<OrigamiDialogOptions>,
-  ): Provider {
-    return { provide: OrigamiDialogOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all root Options, without merging unused directive defaults.

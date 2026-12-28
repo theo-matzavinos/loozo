@@ -4,21 +4,20 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { ɵOrigamiRovingFocusContext } from "@loozo/origami-ui/collection";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { TabsContext } from "./tabs";
 
 /**
  * Effective Trigger configuration. Other parts read it only once the Trigger has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiTabsTriggerOptions {
+export abstract class OrigamiTabsTriggerOptions extends ɵReplaceableOptions {
   /** The value this Trigger selects and pairs with the Panel of the same value. */
   abstract readonly value: Signal<string>;
   /** Effective DOM ID, named by the mounted Panel's `aria-labelledby`. */
@@ -35,18 +34,6 @@ export abstract class OrigamiTabsTriggerOptions {
    * blocked, but the button's own `(click)` listeners still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces Trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTabsTriggerOptions> | AbstractType<OrigamiTabsTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiTabsTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Trigger Options with a structurally compatible result.

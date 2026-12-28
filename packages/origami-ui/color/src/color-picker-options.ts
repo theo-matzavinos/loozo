@@ -1,9 +1,13 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { OrigamiColor } from "./color";
 
-/** Effective Color picker configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiColorPickerOptions {
+/**
+ * Effective Color picker configuration, replaced as a whole rather than merged with unused defaults.
+ * A composer under `[formField]` that provides itself must supply the very `value` model and
+ * `disabled` input `[formField]` binds.
+ */
+export abstract class OrigamiColorPickerOptions extends ɵReplaceableOptions {
   /**
    * Writable colour, or null for none; the direct directive model defaults to null. Only its
    * parts' user edits write it, each a new colour in the edit space the part works in. External
@@ -12,20 +16,6 @@ export abstract class OrigamiColorPickerOptions {
   abstract readonly value: WritableSignal<OrigamiColor | null>;
   /** Blocks every part's user edits, not external writes; default false. */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Color picker Options with an existing compatible concrete or abstract provider. A
-   * composer under `[formField]` that provides itself must supply the very `value` model and
-   * `disabled` input `[formField]` binds.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiColorPickerOptions> | AbstractType<OrigamiColorPickerOptions>,
-  ): Provider {
-    return { provide: OrigamiColorPickerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Color picker Options with a structurally compatible result.

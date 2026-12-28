@@ -155,7 +155,8 @@ export function toApiSymbol(
       prefix = "abstract class";
     }
 
-    if (classEntry.extends !== undefined) {
+    // A package-private base is no part of the public API; its public members are listed as the class's.
+    if (classEntry.extends !== undefined && !classEntry.extends.startsWith("ɵ")) {
       heritage += ` extends ${classEntry.extends}`;
     }
 

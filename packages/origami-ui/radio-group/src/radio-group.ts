@@ -5,12 +5,11 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FormValueControl } from "@angular/forms/signals";
@@ -21,11 +20,11 @@ import {
   ɵrequestSingleSelection,
 } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiRadioGroupOptions {
+export abstract class OrigamiRadioGroupOptions extends ɵReplaceableOptions {
   /**
    * Writable checked value; the direct directive model defaults to null. Null or a value no item
    * has checks nothing and is never normalized. External writes remain authoritative.
@@ -37,18 +36,6 @@ export abstract class OrigamiRadioGroupOptions {
    * item, else the first, keeps it. In a Toolbar group, only such items stay tab-stop candidates.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Radio Group Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiRadioGroupOptions> | AbstractType<OrigamiRadioGroupOptions>,
-  ): Provider {
-    return { provide: OrigamiRadioGroupOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Radio Group Options with a structurally compatible result.

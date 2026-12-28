@@ -7,18 +7,22 @@ import {
   PLATFORM_ID,
   afterRenderEffect,
   computed,
-  forwardRef,
   inject,
   input,
   signal,
   untracked,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
 import { OrigamiPopoverAnchor, OrigamiPopoverAnchorOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { revealCaret } from "./caret-reveal";
 import type { OrigamiQueryAnalysis, OrigamiQuerySuggestion } from "./query-analysis";
 import { QueryFieldContext } from "./query-field-context";
@@ -26,24 +30,12 @@ import type { QueryFieldCaretCause, QueryFieldPresentation } from "./query-field
 import { applyPick } from "./query-field-pick";
 
 /** Substitutable input identity; it supplies the composed Popover Anchor's Options. */
-export abstract class OrigamiQueryFieldInputOptions {
+export abstract class OrigamiQueryFieldInputOptions extends ɵReplaceableOptions {
   /**
    * Effective reactive DOM ID, also the composed Popover Anchor's; a Field's `<label for>` names
    * it. Generated identity is only the direct directive's default.
    */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces input Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiQueryFieldInputOptions> | AbstractType<OrigamiQueryFieldInputOptions>,
-  ): Provider {
-    return { provide: OrigamiQueryFieldInputOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the input Options without merging unused directive defaults.

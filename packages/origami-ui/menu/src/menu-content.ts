@@ -4,11 +4,10 @@ import {
   ElementRef,
   afterRenderEffect,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
@@ -20,7 +19,11 @@ import {
   ɵOrigamiFloating,
 } from "@loozo/origami-ui/popover";
 import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/popover";
-import { injectUniqueId, ɵOrigamiPresentationScope } from "@loozo/origami-ui/utils";
+import {
+  injectUniqueId,
+  ɵOrigamiPresentationScope,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { MenuContentContext } from "./menu-content-context";
 import { MenuContext } from "./menu-context";
 
@@ -34,7 +37,7 @@ export const menuContentHosts = new WeakSet<EventTarget>();
  * Whole Content configuration, the composed Popover Content's fields: every field is required,
  * and defaults on an unused directive never repair an incomplete replacement.
  */
-export abstract class OrigamiMenuContentOptions {
+export abstract class OrigamiMenuContentOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID; the Trigger's `aria-controls` names it while Content is mounted. */
   abstract readonly id: Signal<string>;
   /** Logical main side against the Trigger, direct default `block-end`, `inline-end` inside an `ogMenuSub`. */
@@ -46,18 +49,6 @@ export abstract class OrigamiMenuContentOptions {
    * reading an invalid effective value throws `RangeError`.
    */
   abstract readonly gap: Signal<number>;
-
-  /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class whose instances
-   *   supply all four signals; forward references are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuContentOptions> | AbstractType<OrigamiMenuContentOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Content Option.

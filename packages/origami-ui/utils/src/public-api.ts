@@ -17,3 +17,4 @@ export { ɵOrigamiLayer, ɵdeepActiveElement, ɵflatTreeContains } from "./layer
 export type { ɵOrigamiIntent, ɵOrigamiLayerHost } from "./layer";
 export { ɵOrigamiPresentationScope } from "./presentation";
 export type { ɵOrigamiPresentation, ɵOrigamiPresentationChild } from "./presentation";
+export { ɵReplaceableOptions } from "./replaceable-options";

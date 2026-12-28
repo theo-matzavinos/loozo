@@ -4,35 +4,22 @@ import {
   ElementRef,
   Renderer2,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPresence,
   OrigamiPresenceOptions,
   OrigamiPresenceState,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CollapsibleContext } from "./collapsible";
 
 /** Effective Panel identity, used by mounted-only Trigger associations. */
-export abstract class OrigamiCollapsiblePanelOptions {
+export abstract class OrigamiCollapsiblePanelOptions extends ɵReplaceableOptions {
   /** Effective DOM ID; the Trigger's `aria-controls` names this ID only while the Panel is mounted. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Substitutes the Panel's entire effective Options.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCollapsiblePanelOptions> | AbstractType<OrigamiCollapsiblePanelOptions>,
-  ): Provider {
-    return { provide: OrigamiCollapsiblePanelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Substitutes reactive Panel identity.

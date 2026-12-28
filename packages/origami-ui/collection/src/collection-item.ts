@@ -1,26 +1,15 @@
-import { DestroyRef, Directive, ElementRef, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueValue } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, ElementRef, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueValue, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CollectionContext } from "./collection";
 
 /**
  * Effective item configuration, substitutable as a whole for direct or host-composed items.
- * Helpers return one local provider.
+ * Helpers return one local provider, resolved after construction.
  */
-export abstract class OrigamiCollectionItemOptions {
+export abstract class OrigamiCollectionItemOptions extends ɵReplaceableOptions {
   /** Item value, defaulting to a generated value that is stable while mounted. No normalization is performed. */
   abstract readonly value: Signal<string>;
-
-  /**
-   * Uses an existing compatible concrete or abstract provider for the item's configuration.
-   * @param type - Forward-reference supplier, resolved only after construction.
-   * @returns A local provider suitable for consumer host-directive composition.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCollectionItemOptions> | AbstractType<OrigamiCollectionItemOptions>,
-  ): Provider {
-    return { provide: OrigamiCollectionItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces effective item configuration without merging unused directive defaults.

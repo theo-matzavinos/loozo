@@ -4,19 +4,18 @@ import {
   ElementRef,
   HostAttributeToken,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DateFieldContext } from "./date-field-context";
 import type { DateFieldSegmentRegistration } from "./date-field-context";
 import type { OrigamiDateFieldSegmentType } from "./date-field-segment-type";
 
 /** Substitutable segment configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiDateFieldSegmentOptions {
+export abstract class OrigamiDateFieldSegmentOptions extends ɵReplaceableOptions {
   /** The unit this segment edits; required on the direct directive. */
   abstract readonly segment: Signal<OrigamiDateFieldSegmentType>;
   /**
@@ -25,18 +24,6 @@ export abstract class OrigamiDateFieldSegmentOptions {
    * otherwise.
    */
   abstract readonly placeholder: Signal<string | null>;
-
-  /**
-   * Replaces segment Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDateFieldSegmentOptions> | AbstractType<OrigamiDateFieldSegmentOptions>,
-  ): Provider {
-    return { provide: OrigamiDateFieldSegmentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire segment Options configuration without merging unused directive defaults.
