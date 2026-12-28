@@ -876,23 +876,28 @@ try {
         return { caught, own };
       }
 
-      // The German link to manuals/start reaches its page after hydration.
+      // The German link to manuals/start reaches its page after hydration, in the same document.
+      await settled(page);
       await page.click("#own-link");
       await page.waitForURL("**/de/handbuecher/anfang");
 
       const followed = await marker(page);
 
       assert.equal(followed.page, "manuals/start");
+      assert.equal(followed.document, "same");
 
-      // The head's alternates follow the navigation, once the browser has rendered it.
-      const links = () => page.evaluate(`(${localeLinks.toString()})(document)`);
+      // The switcher and the head's alternates follow, once the browser has rendered both.
+      const links = await waitFor(async () => {
+        const shown = await page.evaluate(`(${localeLinks.toString()})(document)`);
+        const isGerman =
+          shown.switcher[1]?.[1] === followed.url &&
+          shown.alternates[1]?.[1] === new URL(followed.url, site).href;
 
-      await waitFor(
-        async () => (await links()).alternates[1]?.[1] === new URL(followed.url, site).href,
-        "the alternates never followed the navigation",
-      );
+        return isGerman && shown;
+      }, "the locale links never followed the navigation");
+
       expectLocaleLinks(
-        await links(),
+        links,
         "/en/manuals/start",
         "/de/handbuecher/anfang",
         "de",
