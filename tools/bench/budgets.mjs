@@ -24,6 +24,10 @@ function isRule(budget) {
 // Fails on a missing or invalid rule list: a registry, or the `metrics` snapshot of a results
 // file named by `source`.
 export function validateRules(metrics, source) {
+  if (!Array.isArray(metrics)) {
+    throw new Error(`${source}'s metrics isn't a list of metric rules`);
+  }
+
   const problems = [];
   const keys = new Set();
 

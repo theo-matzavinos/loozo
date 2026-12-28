@@ -385,6 +385,10 @@ describe("budget growth and step rounding", () => {
 });
 
 describe("rule and budget validation", () => {
+  it("rejects metrics that aren't a list", () => {
+    assert.throws(() => validateRules("", "run.json"), /run\.json's metrics isn't a list/);
+  });
+
   it("rejects a deterministic key with a null rule", () => {
     assert.throws(
       () =>
@@ -625,24 +629,13 @@ describe("the record/check CLI", () => {
 // Runs bench() in a child process with a one-metric runner that records `key` once per scenario.
 function runBench(
   argv,
-  {
-    always = ["baseline", "empty"],
-    options = {},
-    key = "example.count",
-    value = "1",
-    lockedCommand,
-  } = {},
+  { always = ["baseline", "empty"], options = {}, key = "example.count", value = "1" },
 ) {
-  const environment = { ...process.env };
-
-  delete environment.LOOZO_GATE_LOCK_HELD;
-
   const script = `
 import { bench } from ${JSON.stringify(benchModule)};
 
 await bench(
   {
-    lockedCommand: ${JSON.stringify(lockedCommand)},
     name: "example",
     metrics: [
       { key: "example.count", label: "Count", unit: "count", deterministic: true, budget: [1, 1] },
@@ -671,7 +664,6 @@ await bench(
 
   return spawnSync(process.execPath, ["--input-type=module", "--eval", script, "--", ...argv], {
     encoding: "utf8",
-    env: environment,
   });
 }
 
@@ -699,21 +691,30 @@ describe("bench()", () => {
     }
   });
 
-  it("refuses a locked bench that the gate lock didn't start, before any output", async () => {
-    const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
-    const out = join(directory, "out");
+  for (const runner of ["angular-router/bench/run.mjs", "origami-ui/bench/build.mjs"]) {
+    it(`refuses ${runner} when the gate lock didn't start it, before any output`, async () => {
+      const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
+      const out = join(directory, "out");
+      const environment = { ...process.env };
 
-    try {
-      const lockedCommand = "pnpm --dir packages/example run bench --";
-      const run = runBench(["--out", out], { lockedCommand });
+      delete environment.LOOZO_GATE_LOCK_HELD;
 
-      assert.equal(run.status, 1);
-      assert.ok(run.stderr.includes(lockedCommand), run.stderr);
-      assert.equal(existsSync(out), false);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
-  });
+      try {
+        const script = fileURLToPath(new URL(`../../packages/${runner}`, import.meta.url));
+        const run = spawnSync(process.execPath, [script, "--out", out, "--deterministic"], {
+          encoding: "utf8",
+          env: environment,
+          timeout: 30_000,
+        });
+
+        assert.equal(run.status, 1, run.stderr);
+        assert.match(run.stderr, /pnpm --dir packages\/\S+ run bench\S* --/);
+        assert.equal(existsSync(out), false);
+      } finally {
+        await rm(directory, { recursive: true });
+      }
+    });
+  }
 
   it("fails a run that records a key outside the registry", async () => {
     const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
