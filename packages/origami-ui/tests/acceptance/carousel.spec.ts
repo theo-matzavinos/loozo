@@ -782,11 +782,13 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
       const root = viewport.closest<HTMLElement>("[data-testid=carousel]")!;
       const f = viewport.querySelector<HTMLElement>('[data-slide="f"]')!;
       const end = f.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
-      const record = window as { wheelDuring?: boolean; pulledBack?: boolean };
+      const record = window as { wheelDuring?: boolean; pulledBack?: boolean; resent?: boolean };
+      const scrollTo = viewport.scrollTo;
       // Chromium applies a wheel's scroll before its listeners run: judge by the offset the last
       // scroll before the wheel left.
       let last = 0;
       let peak: number | null = null;
+      let scrolled = false;
 
       viewport.addEventListener(
         "scroll",
@@ -795,6 +797,7 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
 
           // The move only advances: any later drop from the furthest offset is the wheel's.
           if (peak !== null) {
+            scrolled = true;
             peak = Math.max(peak, last);
 
             if (last < peak - 20) {
@@ -814,6 +817,15 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
         },
         { capture: true, passive: true },
       );
+      // A takeover starts at the first scroll after the wheel and aligns instantly when it ends;
+      // any other scroll it asks for sends the move again.
+      viewport.scrollTo = function (this: HTMLElement, options?: ScrollToOptions) {
+        if (scrolled && options?.behavior !== "instant") {
+          record.resent = true;
+        }
+
+        Reflect.apply(scrollTo, this, [options]);
+      } as HTMLElement["scrollTo"];
     });
     await page.locator("#pick-f").focus();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -853,22 +865,31 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
 
     const settled = (await snapshot(page)).current;
     const outcome = await page.evaluate(() => {
-      const record = window as { wheelDuring?: boolean; pulledBack?: boolean };
+      const record = window as { wheelDuring?: boolean; pulledBack?: boolean; resent?: boolean };
 
-      return { arrived: record.wheelDuring === true, pulledBack: record.pulledBack === true };
+      return {
+        arrived: record.wheelDuring === true,
+        pulledBack: record.pulledBack === true,
+        resent: record.resent === true,
+      };
     });
 
-    // The wheel arrived mid-move and scrolled the viewport back.
-    during = outcome.arrived && outcome.pulledBack;
+    if (!outcome.arrived) {
+      continue;
+    }
 
-    if (during) {
-      // The gesture pulls back short of f, so the takeover commits its own slide with one write.
+    // Once the wheel took the move over, the carousel never sends it again.
+    expect(outcome.resent).toBe(false);
+
+    if (outcome.pulledBack || settled !== "f") {
+      // The wheel pulled the viewport back or stopped it short of f, so the takeover commits the
+      // slide where it settled with one write.
+      during = true;
       expect(settled).not.toBe("f");
       expect(changes(await log(page))).toEqual(["valueChange f", `valueChange ${settled}`]);
-    } else if (outcome.arrived && info.project.name.startsWith("webkit")) {
+    } else if (info.project.name.startsWith("webkit")) {
       // WebKit can let the move's own motion win over a wheel that arrives during it. That is the
-      // browser's choice: there is no takeover, so the jump alone must rest on f.
-      expect(settled).toBe("f");
+      // browser's choice: the jump alone rests on f.
       expect(changes(await log(page))).toEqual(["valueChange f"]);
       jumpWon = true;
     }
