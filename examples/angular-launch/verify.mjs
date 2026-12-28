@@ -69,7 +69,10 @@ const requestFailures = [];
 const errors = [];
 
 async function stats() {
-  return (await fetch(`${base}/__proof/stats`)).json();
+  // A response that never ends must not outlast the polls that read it.
+  const response = await fetch(`${base}/__proof/stats`, { signal: AbortSignal.timeout(5_000) });
+
+  return response.json();
 }
 
 // The slow list handler (proof-delay) must still finish before the server renders the page.
