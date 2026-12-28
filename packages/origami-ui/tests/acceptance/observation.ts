@@ -693,6 +693,8 @@ export async function clickCaptured(page: Page): Promise<void> {
 
 export interface HeldDependency {
   readonly release: () => void;
+  /** Every lazy script requested so far, held or not, from the moment its request starts. */
+  readonly started: string[];
   /** The URLs held so far. */
   readonly requests: string[];
 }
@@ -706,6 +708,7 @@ export async function holdDependency(page: Page, marker: string): Promise<HeldDe
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  const started: string[] = [];
   const requests: string[] = [];
 
   await page.route("**/*", async (route) => {
@@ -718,6 +721,8 @@ export async function holdDependency(page: Page, marker: string): Promise<HeldDe
       return;
     }
 
+    started.push(route.request().url());
+
     const response = await route.fetch();
     const text = await response.text();
 
@@ -729,15 +734,16 @@ export async function holdDependency(page: Page, marker: string): Promise<HeldDe
     await route.fulfill({ response });
   });
 
-  return { release, requests };
+  return { release, started, requests };
 }
 
 /**
- * Opens `url` and runs `act` before the fixture hydrates, then `dormant`, which checks that nothing
- * was applied yet, and lets it hydrate. Under eager hydration the main bundle is held, so Angular's
- * early event contract replays what `act` did. Under incremental hydration the shell runs and the
- * fixture's deferred chunk, the script containing `marker`, is held, so the block's queue replays
- * it; `act` alone must request that chunk. `holdMain` holds the main bundle there as well.
+ * Opens `url` and runs `server` on the server-rendered page, `act` before the fixture hydrates and
+ * `dormant` to check that nothing was applied yet, then lets it hydrate. Under eager hydration the
+ * main bundle is held, so Angular's early event contract replays what `act` did. Under incremental
+ * hydration the shell runs and the fixture's deferred chunk, the script containing `marker`, is
+ * held, so the block's queue replays it; `act` alone must request that chunk. `holdMain` holds the
+ * main bundle there as well.
  */
 export async function actBeforeHydration(
   page: Page,
@@ -745,12 +751,14 @@ export async function actBeforeHydration(
   {
     url,
     marker,
+    server,
     act,
     dormant,
     holdMain = false,
   }: {
     url: string;
     marker: string;
+    server?: () => Promise<void>;
     act: () => Promise<void>;
     dormant?: () => Promise<void>;
     holdMain?: boolean;
@@ -760,17 +768,24 @@ export async function actBeforeHydration(
   let lazy: HeldDependency | undefined;
 
   try {
+    await server?.();
+
     if (info.project.metadata.hydration === "incremental" && !holdMain) {
       lazy = await holdDependency(page, marker);
       release();
       await shell(page, info);
-      expect(lazy.requests, "a chunk was requested before the input").toEqual([]);
     }
+
+    const early = new Set(lazy?.started);
 
     await act();
 
     if (lazy !== undefined) {
       await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
+      expect(
+        lazy.requests.filter((request) => early.has(request)),
+        "the block's chunk was requested before the input",
+      ).toEqual([]);
     }
 
     await dormant?.();

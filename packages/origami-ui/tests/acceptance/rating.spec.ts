@@ -240,8 +240,8 @@ async function beforeHydration(
     url: "/rating",
     marker: "Attach rating behavior",
     holdMain: hold === "main",
+    server,
     act: async () => {
-      await server();
       await clickCaptured(page);
       await act();
     },

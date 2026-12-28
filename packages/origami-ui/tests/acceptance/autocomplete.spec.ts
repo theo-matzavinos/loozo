@@ -6,6 +6,7 @@ import {
   bootstrapHeld,
   fixture,
   actBeforeHydration,
+  stopRetentionObservation,
   holdDependency,
   shell,
   type HeldDependency,
@@ -1304,6 +1305,7 @@ async function beforeHydration(
   await page.getByTestId("attach-fixture").click();
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
   await assertReferences(page, info);
+  await stopRetentionObservation(page);
 }
 
 const serverMarker = "Attach autocomplete server fixture";

@@ -108,8 +108,8 @@ async function clickBeforeHydration(
   await actBeforeHydration(page, info, {
     url: "/checkbox",
     marker: "Attach checkbox behavior",
+    server,
     act: async () => {
-      await server();
       await clickCaptured(page);
       await control.click();
     },

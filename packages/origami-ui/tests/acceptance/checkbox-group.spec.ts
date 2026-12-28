@@ -193,8 +193,8 @@ async function clickBeforeHydration(
   await actBeforeHydration(page, info, {
     url: "/checkbox-group",
     marker: "Attach checkbox group behavior",
+    server,
     act: async () => {
-      await server();
       await clickCaptured(page);
       await control.click();
     },
