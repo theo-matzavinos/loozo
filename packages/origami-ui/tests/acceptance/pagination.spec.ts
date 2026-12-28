@@ -1,6 +1,6 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import type { Locator, Page } from "playwright/test";
+import { fixture, actBeforeHydration, clickCaptured } from "./observation.js";
 import { type Attributes, attributes, out, frames, saveNodes, sameNode } from "./page.js";
 
 // Pagination (section 39, PG). PG1 is the package, type, documentation and Node math gates.
@@ -588,94 +588,24 @@ test("PG10 composers: the root, items, links and steps through hostDirectives, r
   expect(await state(page, "outer-probe")).toBe("2 | 3 | 11-20 | 1/3 | 1 2 3");
 });
 
-/** Waits until the early event contract listens for clicks, as `hydration.spec.ts` H3 does. */
-async function clickCaptured(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.acceptanceObservation.registrations.some(
-          (item) => item.type === "click" && item.target === "body",
-        ),
-      ),
-    )
-    .toBe(true);
-}
-
-/** Holds the response of every lazy script containing `marker` until `release`. */
-async function holdDependency(
-  page: Page,
-  marker: string,
-): Promise<{ release: () => void; requests: string[] }> {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const requests: string[] = [];
-
-  await page.route("**/*", async (route) => {
-    if (
-      route.request().resourceType() !== "script" ||
-      /\/main(?:-[\w-]+)?\.(?:m?js|ts)$/.test(new URL(route.request().url()).pathname)
-    ) {
-      await route.fallback();
-
-      return;
-    }
-
-    const response = await route.fetch();
-    const text = await response.text();
-
-    if (text.includes(marker)) {
-      requests.push(route.request().url());
-      await gate;
-    }
-
-    await route.fulfill({ response });
-  });
-
-  return { release, requests };
-}
-
-async function shellAttached(page: Page, info: TestInfo): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute(
-    "data-runtime",
-    String(info.project.metadata.runtime),
-  );
-}
-
 test("PG11 a Next click held before the pager hydrates is replayed once and writes the page once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const host = page.locator("acceptance-pagination-fixture");
-  const release = await bootstrapHeld(page, "/pagination", info);
-  let lazy: { release: () => void; requests: string[] } | null = null;
 
-  try {
-    if (incremental) {
-      // Bootstrap, but hold the fixture's own deferred code: the block stays the server's HTML.
-      lazy = await holdDependency(page, "data-client-rendered");
-      release();
-      await shellAttached(page, info);
-    }
-
-    await clickCaptured(page);
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    await out(page, "results-next").click();
-
-    if (lazy !== null) {
-      await expect.poll(() => lazy?.requests.length ?? 0).toBeGreaterThan(0);
-    }
-
-    await expect(out(page, "results-page")).toHaveText("1");
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-  } finally {
-    release();
-    lazy?.release();
-  }
-
-  await shellAttached(page, info);
+  await actBeforeHydration(page, info, {
+    url: "/pagination",
+    marker: "data-client-rendered",
+    act: async () => {
+      await clickCaptured(page);
+      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
+      await out(page, "results-next").click();
+    },
+    dormant: async () => {
+      await expect(out(page, "results-page")).toHaveText("1");
+      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
+    },
+  });
   await expect(host).toHaveAttribute("data-client-rendered", "true");
   await expect(out(page, "results-page")).toHaveText("2");
   await expect(out(page, "results-changes")).toHaveText("2");

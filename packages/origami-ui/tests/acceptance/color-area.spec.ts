@@ -1,6 +1,6 @@
 import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { bootstrapHeld, fixture, actBeforeHydration } from "./observation.js";
 import { type Attributes, out, frames } from "./page.js";
 
 /** The fixture's browser handle, `window.colorAreaFixture`, as the lifetime and focus cases drive it. */
@@ -701,54 +701,18 @@ test("CP32: an area's aria-readonly follows its bound field, so a readonly the s
   await expect(out(page, "authored-x")).toHaveAttribute("aria-invalid", "true");
 });
 
-/**
- * Opens the area route and acts before it hydrates: under eager hydration while the main bundle
- * is held, so Angular's early event contract replays the input; under incremental hydration once
- * the shell runs, holding the fixture's deferred chunk, so the block's queue replays it.
- */
+/** Acts on the area route before it hydrates; the standalone area keeps its value until then. */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   act: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/color-area", info);
-
-  if (!incremental) {
-    await act();
-    await expect(out(page, "standalone-value")).toHaveText("hsb(210 70% 40%)");
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-    return;
-  }
-
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
+  await actBeforeHydration(page, info, {
+    url: "/color-area",
+    marker: "Attach colour area behavior",
+    act,
+    dormant: () => expect(out(page, "standalone-value")).toHaveText("hsb(210 70% 40%)"),
   });
-  let held = false;
-
-  await page.route(
-    (url) => /\.m?js$/.test(url.pathname),
-    async (route) => {
-      const response = await route.fetch();
-      const source = await response.text();
-
-      if (source.includes("Attach colour area behavior")) {
-        held = true;
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    },
-  );
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await act();
-  await expect.poll(() => held).toBe(true);
-  await expect(out(page, "standalone-value")).toHaveText("hsb(210 70% 40%)");
-  releaseChunk();
 }
 
 test("CP33 replay: a key on an axis slider before hydration is applied once and commits once, without its default prevented", async ({

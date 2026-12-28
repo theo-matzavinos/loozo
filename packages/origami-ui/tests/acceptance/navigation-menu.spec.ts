@@ -1,6 +1,6 @@
 import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
-import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import { assertReferences, bootstrapHeld, fixture, shell } from "./observation.js";
 import { type Point, incremental, ownAttributes, elapse } from "./page.js";
 
 // Navigation menu (section 51, NV). Cases run against the `navigation-menu` fixture: the main
@@ -74,11 +74,6 @@ async function center(locator: Locator): Promise<Point> {
   expect(box).not.toBeNull();
 
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
-}
-
-async function shell(page: Page, runtime: unknown): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-runtime", String(runtime));
 }
 
 const trigger = (page: Page, name: string) => page.getByTestId(`${name}-trigger`);
@@ -517,7 +512,7 @@ test("NV8 server HTML: an initial value renders that item open (aria-expanded=tr
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Enter, not a click: a press outside the open menu would close it. Its keydown hydrates the
   // deferred block under incremental hydration.
   await page.getByTestId("attach-fixture").focus();
@@ -547,7 +542,7 @@ test("NV9 a Trigger clicked before hydration opens its panel once after the clic
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   await expect(page.getByTestId("replay-changes")).toHaveText("replay");
   await expect(page.getByTestId("replay-trigger")).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("replay-panel")).not.toHaveAttribute("hidden");
@@ -568,7 +563,7 @@ test("NV9 an Escape pressed before hydration in a panel open in server HTML clos
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   await expect(page.getByTestId("start-value")).toHaveText("none");
   await expect(page.getByTestId("start-trigger")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("start-panel")).toHaveAttribute("hidden", "");
@@ -587,7 +582,7 @@ test("NV9 focus moved before hydration isn't replayed into a claim or a dismissa
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Enter on the focused attach button hydrates the deferred block under incremental hydration,
   // which replays its queued focus events then.
   await page.keyboard.press("Enter");
@@ -609,7 +604,7 @@ test("NV9 focus held in a panel open in server HTML through hydration is claimed
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Shift's keydown hydrates the deferred block under incremental hydration without activating
   // the link.
   await page.keyboard.press("Shift");
@@ -632,7 +627,7 @@ test("NV9 focus that left a panel open in server HTML for nowhere before hydrati
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // A keydown dispatched inside the deferred block hydrates it under incremental hydration and
   // leaves focus where it is.
   await page

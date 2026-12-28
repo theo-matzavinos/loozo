@@ -670,6 +670,118 @@ export async function bootstrapHeld(
   return release;
 }
 
+/** Waits until the application shell attached, in the runtime the project names. */
+export async function shell(page: Page, info: TestInfo): Promise<void> {
+  const readiness = page.locator("setup-readiness");
+
+  await expect(readiness).toHaveAttribute("data-shell-attached", "true");
+  await expect(readiness).toHaveAttribute("data-runtime", String(info.project.metadata.runtime));
+}
+
+/** Waits until Angular's early event contract listens for body clicks, so it replays the next one. */
+export async function clickCaptured(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.acceptanceObservation.registrations.some(
+          (item) => item.type === "click" && item.target === "body",
+        ),
+      ),
+    )
+    .toBe(true);
+}
+
+export interface HeldDependency {
+  readonly release: () => void;
+  /** The URLs held so far. */
+  readonly requests: string[];
+}
+
+/**
+ * Holds the genuine response of every lazy script containing `marker` until `release`; it never
+ * substitutes code, HTML or annotations.
+ */
+export async function holdDependency(page: Page, marker: string): Promise<HeldDependency> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requests: string[] = [];
+
+  await page.route("**/*", async (route) => {
+    if (
+      route.request().resourceType() !== "script" ||
+      /\/main(?:-[\w-]+)?\.(?:m?js|ts)$/.test(new URL(route.request().url()).pathname)
+    ) {
+      await route.fallback();
+
+      return;
+    }
+
+    const response = await route.fetch();
+    const text = await response.text();
+
+    if (text.includes(marker)) {
+      requests.push(route.request().url());
+      await gate;
+    }
+
+    await route.fulfill({ response });
+  });
+
+  return { release, requests };
+}
+
+/**
+ * Opens `url` and runs `act` before the fixture hydrates, then `dormant`, which checks that nothing
+ * was applied yet, and lets it hydrate. Under eager hydration the main bundle is held, so Angular's
+ * early event contract replays what `act` did. Under incremental hydration the shell runs and the
+ * fixture's deferred chunk, the script containing `marker`, is held, so the block's queue replays
+ * it; `act` alone must request that chunk. `holdMain` holds the main bundle there as well.
+ */
+export async function actBeforeHydration(
+  page: Page,
+  info: TestInfo,
+  {
+    url,
+    marker,
+    act,
+    dormant,
+    holdMain = false,
+  }: {
+    url: string;
+    marker: string;
+    act: () => Promise<void>;
+    dormant?: () => Promise<void>;
+    holdMain?: boolean;
+  },
+): Promise<void> {
+  const release = await bootstrapHeld(page, url, info);
+  let lazy: HeldDependency | undefined;
+
+  try {
+    if (info.project.metadata.hydration === "incremental" && !holdMain) {
+      lazy = await holdDependency(page, marker);
+      release();
+      await shell(page, info);
+      expect(lazy.requests, "a chunk was requested before the input").toEqual([]);
+    }
+
+    await act();
+
+    if (lazy !== undefined) {
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
+    }
+
+    await dormant?.();
+  } finally {
+    release();
+    lazy?.release();
+  }
+
+  await shell(page, info);
+}
+
 /**
  * Loads `url` with bootstrap held and runs `before` while its fixture `host` is still the server's:
  * under eager hydration before the application bootstraps, under incremental hydration once the
@@ -695,7 +807,7 @@ export async function hydrateAfter(
   try {
     if (incremental) {
       release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+      await shell(page, info);
 
       if (holdChunks) {
         const gate = new Promise<void>((resolve) => {
@@ -729,7 +841,7 @@ export async function hydrateAfter(
     release();
   }
 
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+  await shell(page, info);
   await expect(element).toHaveAttribute("data-client-rendered", "true");
 }
 
@@ -753,11 +865,7 @@ export async function fixture(
     release();
   }
 
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute(
-    "data-runtime",
-    String(testInfo.project.metadata.runtime),
-  );
+  await shell(page, testInfo);
   await page.getByTestId("attach-fixture").click();
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
   await assertReferences(page, testInfo);

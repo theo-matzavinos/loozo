@@ -6,6 +6,8 @@ import {
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  actBeforeHydration,
+  clickCaptured,
 } from "./observation.js";
 import { type Attributes, attributes, out, box } from "./page.js";
 
@@ -179,11 +181,8 @@ async function clickLabelText(page: Page, text: string): Promise<void> {
 }
 
 /**
- * Opens the checkbox group route and clicks before it hydrates: under eager hydration while the
- * main bundle is held, once Angular's early event contract listens for body clicks; under
- * incremental hydration once the shell runs, holding the fixture's deferred chunk, so the block's
- * queue replays it. `server` runs against the server-rendered HTML before the click and again
- * before release.
+ * Clicks on the checkbox group route before it hydrates. `server` runs against the server-rendered HTML
+ * before the click and again before release.
  */
 async function clickBeforeHydration(
   page: Page,
@@ -191,60 +190,16 @@ async function clickBeforeHydration(
   control: Locator,
   server: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/checkbox-group", info);
-  let releaseChunk = () => {};
-
-  try {
-    await server();
-
-    if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await control.click();
+  await actBeforeHydration(page, info, {
+    url: "/checkbox-group",
+    marker: "Attach checkbox group behavior",
+    act: async () => {
       await server();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach checkbox group behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await control.click();
-    await expect.poll(() => held).toBe(true);
-    await server();
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+      await clickCaptured(page);
+      await control.click();
+    },
+    dormant: server,
+  });
 }
 
 const serverParts = [

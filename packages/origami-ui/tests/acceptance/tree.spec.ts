@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
-import { attachFile, bootstrapHeld, fixture } from "./observation.js";
+import { attachFile, fixture, actBeforeHydration, clickCaptured } from "./observation.js";
 import { type Attributes, attributes, out, frames, box } from "./page.js";
 
 // Tree (section 49, TR). TR1's Node half is ssr-checks.mjs; its package,
@@ -1190,56 +1190,15 @@ async function beforeHydration(
   hold: Hold,
   act: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/tree", info);
-  let releaseChunk = () => {};
-
-  try {
-    if (!incremental || hold === "main") {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+  await actBeforeHydration(page, info, {
+    url: "/tree",
+    marker: "Attach tree behavior",
+    holdMain: hold === "main",
+    act: async () => {
+      await clickCaptured(page);
       await act();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach tree behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await act();
-    await expect.poll(() => held).toBe(true);
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+    },
+  });
 }
 
 for (const hold of holds) {

@@ -1,48 +1,101 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Locator, Page, TestInfo } from "playwright/test";
 import {
   assertReferences,
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  clickCaptured,
+  holdDependency,
+  shell,
 } from "./observation.js";
-import { settle, frames } from "./page.js";
+import { settle, frames, box, center } from "./page.js";
 
-/** Holds the genuine lazy dependency response; never substitutes code, HTML or annotations. */
-async function holdDependency(page: Page, marker: string) {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const requests: string[] = [];
+/**
+ * Clicks `target` in unit B once: before B hydrates under incremental hydration, with its genuine
+ * deferred dependency held, so the click that starts its hydration must be replayed; after it
+ * hydrated under eager hydration. `pending` checks that a held click applied nothing yet, and
+ * `server` that the given units still have their server attributes.
+ */
+async function clickThroughHydration(
+  page: Page,
+  info: TestInfo,
+  releaseMain: () => void,
+  {
+    target,
+    pending,
+    server,
+  }: {
+    target: Locator;
+    pending: () => Promise<void>;
+    server?: (labels: string[]) => Promise<void>;
+  },
+): Promise<void> {
+  const b = page.locator('[data-unit="B"]');
 
-  await page.route("**/*", async (route) => {
-    if (
-      route.request().resourceType() !== "script" ||
-      /\/main(?:-[\w-]+)?\.(?:m?js|ts)$/.test(new URL(route.request().url()).pathname)
-    ) {
-      await route.fallback();
+  if (info.project.metadata.hydration !== "incremental") {
+    releaseMain();
+    await shell(page, info);
+    await expect(b).toHaveAttribute("data-client-render-seen", "true");
+    await server?.(["A", "B", "C"]);
+    await target.click();
 
-      return;
-    }
+    return;
+  }
 
-    const response = await route.fetch();
-    const text = await response.text();
+  const lazy = await holdDependency(page, "data-client-render-seen");
 
-    if (text.includes(marker)) {
-      requests.push(route.request().url());
-      await gate;
-    }
+  try {
+    releaseMain();
+    await shell(page, info);
+    await clickCaptured(page);
+    await target.click();
+    await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
+    await expect(b).toHaveAttribute("data-client-render-seen", "false");
+    await pending();
+  } finally {
+    lazy.release();
+  }
 
-    await route.fulfill({ response });
-  });
+  await expect(b).toHaveAttribute("data-client-render-seen", "true");
 
-  return { release, requests };
+  for (const label of ["A", "C"]) {
+    await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
+      "data-client-render-seen",
+      "false",
+    );
+  }
+
+  await server?.(["A", "C"]);
 }
 
-async function shell(page: Page, runtime: unknown): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-runtime", String(runtime));
+/**
+ * Keeps unit A's hydration pending, so what follows is replayed, and returns its release. Under
+ * eager hydration that is `releaseMain`; under incremental hydration a click beside the Tooltip
+ * Trigger starts it, with its genuine deferred dependency held.
+ */
+async function holdUnitA(page: Page, info: TestInfo, releaseMain: () => void): Promise<() => void> {
+  if (info.project.metadata.hydration !== "incremental") {
+    return releaseMain;
+  }
+
+  const a = page.locator('[data-unit="A"]');
+
+  releaseMain();
+  await shell(page, info);
+
+  const lazy = await holdDependency(page, "data-client-render-seen");
+
+  try {
+    await a.getByTestId("hydration-tooltip-before").click();
+    await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
+    await expect(a).toHaveAttribute("data-client-render-seen", "false");
+  } catch (error) {
+    lazy.release();
+    throw error;
+  }
+
+  return lazy.release;
 }
 
 for (const action of ["click", "Enter", "Space"]) {
@@ -90,7 +143,7 @@ for (const action of ["click", "Enter", "Space"]) {
         page.locator('[data-unit="C"]').getByTestId("hydration-popover-child"),
       ).toHaveCount(0);
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
       expect(lazy.requests).toEqual([]);
 
       for (const label of ["A", "B", "C"]) {
@@ -100,17 +153,7 @@ for (const action of ["click", "Enter", "Space"]) {
         );
       }
 
-      // Read-only observation of actual listener registration on the genuine replay container.
-      // No private Angular hydration metadata or event-contract invocation is used.
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
 
       const b = page.locator('[data-unit="B"]');
       const trigger = b.getByTestId("hydration-collapsible-trigger");
@@ -165,13 +208,7 @@ for (const action of ["click", "Enter", "Space"]) {
 
       const retainedChild = await b.getByTestId("hydration-popover-child").elementHandle();
 
-      await b.getByTestId("hydration-live-update").evaluate((node) => {
-        if (!(node instanceof HTMLButtonElement)) {
-          throw new Error("Missing ordinary live-binding control");
-        }
-
-        node.click();
-      });
+      await b.getByTestId("hydration-live-update").evaluate((node: HTMLElement) => node.click());
       await expect(b.getByTestId("hydration-popover-child")).toContainText(
         "updated-after-attachment",
       );
@@ -221,17 +258,9 @@ test("H1 H2 H3 I4 R4: Popover Trigger click replay, genuine held unit dependency
     const initiallyNativeOpen = await nativeOpen();
     expect(initiallyNativeOpen).toBe(false);
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
     expect(lazy.requests).toEqual([]);
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          window.acceptanceObservation.registrations.some(
-            (item) => item.type === "click" && item.target === "body",
-          ),
-        ),
-      )
-      .toBe(true);
+    await clickCaptured(page);
 
     await trigger.click();
     await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
@@ -317,7 +346,7 @@ test("H1 H5 R4: eager raw SSR identities, settled markers, no transient child re
     0,
   );
   release();
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
 
   for (const label of ["A", "B", "C"]) {
     await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
@@ -338,13 +367,7 @@ test("H1 H5 R4: eager raw SSR identities, settled markers, no transient child re
   const unit = page.locator('[data-unit="A"]');
   const host = await unit.getByTestId("hydration-popover-content").elementHandle();
 
-  await unit.getByTestId("hydration-live-update").evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Missing ordinary live-binding control");
-    }
-
-    node.click();
-  });
+  await unit.getByTestId("hydration-live-update").evaluate((node: HTMLElement) => node.click());
   await expect(unit.getByTestId("hydration-popover-child")).toContainText(
     "updated-after-attachment",
   );
@@ -380,22 +403,14 @@ test("H3: actual early capture readiness and exactly-once initiating eager actio
   const release = await bootstrapHeld(page, "/hydration", info);
 
   try {
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          window.acceptanceObservation.registrations.some(
-            (item) => item.type === "click" && item.target === "body",
-          ),
-        ),
-      )
-      .toBe(true);
+    await clickCaptured(page);
 
     const unit = page.locator('[data-unit="B"]');
 
     await unit.getByTestId("hydration-collapsible-trigger").click();
     await expect(unit.getByTestId("expanded-output-count")).toHaveText("0");
     release();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
     await expect(unit.getByTestId("expanded-output-count")).toHaveText("1");
     await expect(unit.getByTestId("hydration-collapsible-trigger")).toHaveAttribute(
       "aria-expanded",
@@ -410,9 +425,7 @@ test("H3: actual early capture readiness and exactly-once initiating eager actio
 test("G3 H1 H2 H3: Toggle server pressed state and retained nodes; the first activation after attachment or replay flips once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     for (const label of ["A", "B"]) {
@@ -431,41 +444,10 @@ test("G3 H1 H2 H3: Toggle server pressed state and retained nodes; the first act
     const b = page.locator('[data-unit="B"]');
     const toggle = b.getByTestId("hydration-toggle");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await toggle.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("pressed-output-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      await toggle.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: toggle,
+      pending: () => expect(b.getByTestId("pressed-output-count")).toHaveText("0"),
+    });
 
     await expect(b.getByTestId("pressed-output-count")).toHaveText("1");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -476,7 +458,6 @@ test("G3 H1 H2 H3: Toggle server pressed state and retained nodes; the first act
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -545,9 +526,7 @@ async function expectServerTabs(page: Page, labels: string[]): Promise<void> {
 test("S7 H1 H2 H3: Tabs server selection, DOM-order tab stop and associations survive hydration; a click after attachment or replay selects once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerTabs(page, ["A", "B", "C"]);
@@ -555,45 +534,11 @@ test("S7 H1 H2 H3: Tabs server selection, DOM-order tab stop and associations su
     const b = page.locator('[data-unit="B"]');
     const second = b.getByTestId("hydration-tab-second");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await second.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("tab-output-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerTabs(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerTabs(page, ["A", "B", "C"]);
-      await second.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: second,
+      pending: () => expect(b.getByTestId("tab-output-count")).toHaveText("0"),
+      server: (labels) => expectServerTabs(page, labels),
+    });
 
     await expect(b.getByTestId("tab-output-count")).toHaveText("1");
     // B is attached in both modes; attachment keeps every orientation marker.
@@ -610,7 +555,6 @@ test("S7 H1 H2 H3: Tabs server selection, DOM-order tab stop and associations su
     await expect(b.getByTestId("hydration-tab-first")).toHaveAttribute("aria-selected", "true");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -668,16 +612,8 @@ test("SI2 H1 H2 H3: a Tabs Indicator is hidden in server HTML and while its unit
 
       releaseLazy = lazy.release;
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await shell(page, info);
+      await clickCaptured(page);
       await second.click();
       await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
       await expect(b).toHaveAttribute("data-client-render-seen", "false");
@@ -687,7 +623,7 @@ test("SI2 H1 H2 H3: a Tabs Indicator is hidden in server HTML and while its unit
       await expect(b).toHaveAttribute("data-client-render-seen", "true");
     } else {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
       await expect(b).toHaveAttribute("data-client-render-seen", "true");
       await expect
         .poll(() => indicatorMisalignment(b, "hydration-tab-first"))
@@ -769,7 +705,7 @@ test("S8 U7 K8 Q7 S9 L5 V15 H1 H2: repeated required-input items and parts rende
   try {
     await expectRepeatedAndSplit(page, ["A", "B", "C"]);
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     const b = page.locator('[data-unit="B"]');
 
@@ -816,7 +752,7 @@ test("I5 H1 H2: IDs the browser generates after a later block hydrates first col
     const serverIds = await documentIds(page);
 
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     // Incremental: B, the later block, hydrates first while A and C stay dehydrated.
     const order = ["B", "A"];
@@ -930,9 +866,7 @@ async function expectServerToggleGroups(page: Page, labels: string[]): Promise<v
 test("U6 H1 H2 H3: ToggleGroup server pressed state, item IDs and DOM-order tab stop survive hydration; a click after attachment or replay presses once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerToggleGroups(page, ["A", "B", "C"]);
@@ -942,45 +876,11 @@ test("U6 H1 H2 H3: ToggleGroup server pressed state, item IDs and DOM-order tab 
     const start = b.getByTestId("hydration-align-start");
     const serverStartId = await start.getAttribute("id");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await underline.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("mark-output-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerToggleGroups(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerToggleGroups(page, ["A", "B", "C"]);
-      await underline.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: underline,
+      pending: () => expect(b.getByTestId("mark-output-count")).toHaveText("0"),
+      server: (labels) => expectServerToggleGroups(page, labels),
+    });
 
     await expect(b.getByTestId("mark-output-count")).toHaveText("1");
     await expect(underline).toHaveAttribute("aria-pressed", "true");
@@ -1000,7 +900,6 @@ test("U6 H1 H2 H3: ToggleGroup server pressed state, item IDs and DOM-order tab 
     await expect(underline).toHaveAttribute("aria-pressed", "true");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -1062,9 +961,7 @@ async function expectServerToolbars(page: Page, labels: string[]): Promise<void>
 test("K6 H1 H2 H3: Toolbar server tab stop across Toolbar groups survives hydration; a click after attachment or replay runs the handler once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerToolbars(page, ["A", "B", "C"]);
@@ -1072,45 +969,11 @@ test("K6 H1 H2 H3: Toolbar server tab stop across Toolbar groups survives hydrat
     const b = page.locator('[data-unit="B"]');
     const clear = b.getByTestId("hydration-toolbar-clear");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await clear.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("toolbar-clear-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerToolbars(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerToolbars(page, ["A", "B", "C"]);
-      await clear.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: clear,
+      pending: () => expect(b.getByTestId("toolbar-clear-count")).toHaveText("0"),
+      server: (labels) => expectServerToolbars(page, labels),
+    });
 
     await expect(b.getByTestId("toolbar-clear-count")).toHaveText("1");
     await assertReferences(page, info);
@@ -1121,7 +984,6 @@ test("K6 H1 H2 H3: Toolbar server tab stop across Toolbar groups survives hydrat
     await expect(b.getByTestId("toolbar-undo-count")).toHaveText("0");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -1170,7 +1032,7 @@ test("K10 V16 H1 H2: a disabled Toolbar Popover Trigger is skipped in server HTM
   try {
     await expectServerFormat(page, ["A", "B", "C"]);
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     const b = page.locator('[data-unit="B"]');
     const c = page.locator('[data-unit="C"]');
@@ -1282,7 +1144,7 @@ test("F2 H1 H2: a Button's disabled attributes are in server HTML and kept throu
   try {
     await expectServerButtons(page, ["A", "B", "C"]);
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     const b = page.locator('[data-unit="B"]');
     const c = page.locator('[data-unit="C"]');
@@ -1364,9 +1226,7 @@ async function expectServerVariants(page: Page, labels: string[]): Promise<void>
 test("F5 H1 H2 H3: a Toolbar Toggle and a Toolbar Popover Trigger keep their server attributes and one tab stop through hydration; a click after attachment or replay presses once; both share the Toolbar's arrows", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerVariants(page, ["A", "B", "C"]);
@@ -1374,45 +1234,11 @@ test("F5 H1 H2 H3: a Toolbar Toggle and a Toolbar Popover Trigger keep their ser
     const b = page.locator('[data-unit="B"]');
     const spelling = b.getByTestId("hydration-variants-spelling");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await spelling.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("hydration-variants-spelling-outputs")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerVariants(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerVariants(page, ["A", "B", "C"]);
-      await spelling.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: spelling,
+      pending: () => expect(b.getByTestId("hydration-variants-spelling-outputs")).toHaveText("0"),
+      server: (labels) => expectServerVariants(page, labels),
+    });
 
     await expect(b.getByTestId("hydration-variants-spelling-outputs")).toHaveText("1");
     await expect(spelling).toHaveAttribute("aria-pressed", "false");
@@ -1450,7 +1276,6 @@ test("F5 H1 H2 H3: a Toolbar Toggle and a Toolbar Popover Trigger keep their ser
     await expect(b.getByTestId("hydration-variants-insert-open")).toHaveText("false");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -1492,7 +1317,7 @@ test("L7 A7 A8 U8 H1 H2: content gated on a Panel's state and Item state observa
   try {
     await expectServerComposedState(page, ["A", "B", "C"]);
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     const b = page.locator('[data-unit="B"]');
     const c = page.locator('[data-unit="C"]');
@@ -1586,9 +1411,7 @@ async function expectServerRadioGroups(page: Page, labels: string[]): Promise<vo
 test("Q6 H1 H2 H3: RadioGroup server checked state and DOM-order tab stops survive hydration; a click after attachment or replay checks once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerRadioGroups(page, ["A", "B", "C"]);
@@ -1596,45 +1419,11 @@ test("Q6 H1 H2 H3: RadioGroup server checked state and DOM-order tab stops survi
     const b = page.locator('[data-unit="B"]');
     const sameDay = b.getByTestId("hydration-speed-same-day");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await sameDay.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("speed-output-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerRadioGroups(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerRadioGroups(page, ["A", "B", "C"]);
-      await sameDay.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: sameDay,
+      pending: () => expect(b.getByTestId("speed-output-count")).toHaveText("0"),
+      server: (labels) => expectServerRadioGroups(page, labels),
+    });
 
     await expect(b.getByTestId("speed-output-count")).toHaveText("1");
     await expect(sameDay).toHaveAttribute("aria-checked", "true");
@@ -1647,7 +1436,6 @@ test("Q6 H1 H2 H3: RadioGroup server checked state and DOM-order tab stops survi
     await expect(sameDay).toHaveAttribute("aria-checked", "false");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -1688,9 +1476,7 @@ async function expectServerSelects(page: Page, labels: string[]): Promise<void> 
 test("Z8 H1 H2 H3: a Select's server HTML is closed with the consumer's label and no active descendant, and hydration keeps it; a Trigger click after attachment or replay opens it once on the selected option", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerSelects(page, ["A", "B", "C"]);
@@ -1699,45 +1485,11 @@ test("Z8 H1 H2 H3: a Select's server HTML is closed with the consumer's label an
     const trigger = b.getByTestId("hydration-select-trigger");
     const content = b.getByTestId("hydration-select-content");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await trigger.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("flavor-open-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerSelects(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerSelects(page, ["A", "B", "C"]);
-      await trigger.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: trigger,
+      pending: () => expect(b.getByTestId("flavor-open-count")).toHaveText("0"),
+      server: (labels) => expectServerSelects(page, labels),
+    });
 
     await expect.poll(() => content.evaluate((node) => node.matches(":popover-open"))).toBe(true);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -1753,7 +1505,6 @@ test("Z8 H1 H2 H3: a Select's server HTML is closed with the consumer's label an
     await expect(b.getByTestId("flavor-open-count")).toHaveText("2");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -1790,9 +1541,7 @@ async function expectServerMenus(page: Page, labels: string[]): Promise<void> {
 test("MN8 H1 H2 H3: a Menu's server HTML is closed and named by its Trigger, and hydration keeps it; a Trigger click after attachment or replay opens it once on its first item", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     await expectServerMenus(page, ["A", "B", "C"]);
@@ -1801,45 +1550,11 @@ test("MN8 H1 H2 H3: a Menu's server HTML is closed and named by its Trigger, and
     const trigger = b.getByTestId("hydration-menu-trigger");
     const content = b.getByTestId("hydration-menu-content");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await trigger.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(b.getByTestId("menu-open-count")).toHaveText("0");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-
-      await expectServerMenus(page, ["A", "C"]);
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      // Hydration changes no server attribute.
-      await expectServerMenus(page, ["A", "B", "C"]);
-      await trigger.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: trigger,
+      pending: () => expect(b.getByTestId("menu-open-count")).toHaveText("0"),
+      server: (labels) => expectServerMenus(page, labels),
+    });
 
     await expect.poll(() => content.evaluate((node) => node.matches(":popover-open"))).toBe(true);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -1852,7 +1567,6 @@ test("MN8 H1 H2 H3: a Menu's server HTML is closed and named by its Trigger, and
     await expect(b.getByTestId("menu-open-count")).toHaveText("2");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -1865,7 +1579,7 @@ test("Z19 H1 H2: the list's name copied from the Trigger's static aria-label is 
   try {
     await expectServerSelects(page, ["A", "B", "C"]);
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     const b = page.locator('[data-unit="B"]');
     const trigger = b.getByTestId("hydration-select-trigger");
@@ -1873,15 +1587,7 @@ test("Z19 H1 H2: the list's name copied from the Trigger's static aria-label is 
     const toggle = b.getByTestId("hydration-select-toggle-trigger");
 
     if (incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await expect(b).toHaveAttribute("data-client-render-seen", "false");
     }
 
@@ -2007,7 +1713,7 @@ test("M6 H1 H2: Field IDs, for and aria-describedby are in server HTML, Label be
     const b = page.locator('[data-unit="B"]');
 
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     if (incremental) {
       await b.getByTestId("hydrate-unit").click();
@@ -2098,9 +1804,7 @@ async function expectServerBooleanFields(
 test("J6 W6 H1 H2 H3: Checkbox and Switch role, aria-checked, IDs, the Label's for and aria-describedby are in server HTML and adopted by hydration; a click after attachment or replay writes the form model once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     const server = await expectServerBooleanFields(page, ["A", "B", "C"]);
@@ -2108,41 +1812,10 @@ test("J6 W6 H1 H2 H3: Checkbox and Switch role, aria-checked, IDs, the Label's f
     const checkbox = b.getByTestId("hydration-checkbox");
     const value = b.getByTestId("hydration-checkbox-value");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await checkbox.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(value).toHaveText("false");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      await checkbox.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: checkbox,
+      pending: () => expect(value).toHaveText("false"),
+    });
 
     await expect(value).toHaveText("true");
     await expect(checkbox).toHaveAttribute("aria-checked", "true");
@@ -2167,7 +1840,6 @@ test("J6 W6 H1 H2 H3: Checkbox and Switch role, aria-checked, IDs, the Label's f
     await expect(value).toHaveText("false");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -2207,9 +1879,7 @@ async function expectServerToggleFields(
 test("G8 H1 H2 H3: a Toggle's ID, the Label's for and its aria-describedby inside a Field are in server HTML and adopted by hydration; a click after attachment or replay writes the form model once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     const server = await expectServerToggleFields(page, ["A", "B", "C"]);
@@ -2217,41 +1887,10 @@ test("G8 H1 H2 H3: a Toggle's ID, the Label's for and its aria-describedby insid
     const toggle = b.getByTestId("hydration-field-toggle");
     const value = b.getByTestId("hydration-toggle-value");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await toggle.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(value).toHaveText("false");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      await toggle.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: toggle,
+      pending: () => expect(value).toHaveText("false"),
+    });
 
     await expect(value).toHaveText("true");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -2267,7 +1906,6 @@ test("G8 H1 H2 H3: a Toggle's ID, the Label's for and its aria-describedby insid
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -2329,9 +1967,7 @@ async function expectServerGroupFields(
 test("Q11 U12 H1 H2 H3: a RadioGroup's and a ToggleGroup's aria-labelledby and aria-describedby inside a Field are in server HTML and adopted by hydration; a click after attachment or replay writes the form model once", async ({
   page,
 }, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
 
   try {
     const server = await expectServerGroupFields(page, ["A", "B", "C"]);
@@ -2340,41 +1976,10 @@ test("Q11 U12 H1 H2 H3: a RadioGroup's and a ToggleGroup's aria-labelledby and a
     const courier = b.getByTestId("hydration-delivery-courier");
     const value = b.getByTestId("hydration-delivery-value");
 
-    if (incremental) {
-      // Holds B's genuine deferred dependency so the initiating click must be replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await courier.click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(b).toHaveAttribute("data-client-render-seen", "false");
-      await expect(value).toHaveText("");
-      lazy.release();
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-
-      for (const label of ["A", "C"]) {
-        await expect(page.locator(`[data-unit="${label}"]`)).toHaveAttribute(
-          "data-client-render-seen",
-          "false",
-        );
-      }
-    } else {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-      await expect(b).toHaveAttribute("data-client-render-seen", "true");
-      await courier.click();
-    }
+    await clickThroughHydration(page, info, releaseMain, {
+      target: courier,
+      pending: () => expect(value).toHaveText(""),
+    });
 
     await expect(value).toHaveText("courier");
     await expect(courier).toHaveAttribute("aria-checked", "true");
@@ -2401,7 +2006,6 @@ test("Q11 U12 H1 H2 H3: a RadioGroup's and a ToggleGroup's aria-labelledby and a
     await expect(b.getByTestId("hydration-marks-value")).toHaveText("bold");
   } finally {
     releaseMain();
-    releaseLazy();
   }
 });
 
@@ -2413,7 +2017,7 @@ test("H4: nested real owner/part boundaries attach ancestor first, retain SSR no
 
   try {
     releaseMain();
-    await shell(page, info.project.metadata.runtime);
+    await shell(page, info);
 
     if (info.project.metadata.hydration === "incremental") {
       await expect(page.locator("acceptance-nested-owner")).toHaveAttribute(
@@ -2449,13 +2053,7 @@ test("H4: nested real owner/part boundaries attach ancestor first, retain SSR no
     const liveChild = await page.getByTestId("nested-child-owner").elementHandle();
 
     await page.getByTestId("nested-child-action").focus();
-    await page.getByTestId("nested-parent-close").evaluate((node) => {
-      if (!(node instanceof HTMLButtonElement)) {
-        throw new Error("Expected script close control");
-      }
-
-      node.click();
-    });
+    await page.getByTestId("nested-parent-close").evaluate((node: HTMLElement) => node.click());
     await expect(page.getByTestId("nested-child-intent")).toHaveText("true");
     await expect
       .poll(() =>
@@ -2565,7 +2163,7 @@ test("N14 H1 H2: Tooltip description, role, ID and text are in server HTML and k
 
     if (incremental) {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
 
       // The Tab keydown starts A's hydration; its genuine deferred dependency is held, so the
       // Trigger's focus must be replayed.
@@ -2586,7 +2184,7 @@ test("N14 H1 H2: Tooltip description, role, ID and text are in server HTML and k
       await page.keyboard.press("Tab");
       await expect(trigger).toBeFocused();
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
       await expect(a).toHaveAttribute("data-client-render-seen", "true");
     }
 
@@ -2635,7 +2233,7 @@ test("N14 H2: a Trigger focused then blurred before hydration stays closed after
 
     if (incremental) {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
 
       const lazy = await holdDependency(page, "data-client-render-seen");
 
@@ -2654,7 +2252,7 @@ test("N14 H2: a Trigger focused then blurred before hydration stays closed after
       await page.keyboard.press("Tab");
       await expect(after).toBeFocused();
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
     }
 
     await expect(a).toHaveAttribute("data-client-render-seen", "true");
@@ -2681,7 +2279,7 @@ test("N14 H2: hover before hydration isn't replayed, including the hover that hy
 
     if (incremental) {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
 
       const block = page.locator("acceptance-hover-tooltip");
 
@@ -2689,14 +2287,10 @@ test("N14 H2: hover before hydration isn't replayed, including the hover that hy
       intent = block.getByTestId("hover-hydration-intent");
       await trigger.scrollIntoViewIfNeeded();
 
-      const bounds = await trigger.boundingBox();
-
-      if (bounds === null) {
-        throw new Error("Expected the server-rendered Trigger");
-      }
+      const point = center(await box(trigger));
 
       await expect(block).not.toHaveAttribute("data-client-render-seen", "true");
-      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.move(point.x, point.y);
       await expect(block).toHaveAttribute("data-client-render-seen", "true");
     } else {
       const a = page.locator('[data-unit="A"]');
@@ -2705,15 +2299,11 @@ test("N14 H2: hover before hydration isn't replayed, including the hover that hy
       intent = a.getByTestId("hydration-tooltip-intent");
       await trigger.scrollIntoViewIfNeeded();
 
-      const bounds = await trigger.boundingBox();
+      const point = center(await box(trigger));
 
-      if (bounds === null) {
-        throw new Error("Expected the server-rendered Trigger");
-      }
-
-      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.move(point.x, point.y);
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
       await expect(a).toHaveAttribute("data-client-render-seen", "true");
     }
 
@@ -2723,11 +2313,7 @@ test("N14 H2: hover before hydration isn't replayed, including the hover that hy
 
     // The next enter opens it after its 150 ms delay: the client's delay group starts cold, also
     // with B's Tooltip open from the server, so the server wrote no group state.
-    const bounds = await trigger.boundingBox();
-
-    if (bounds === null) {
-      throw new Error("Expected the hydrated Trigger");
-    }
+    const point = center(await box(trigger));
 
     await page.mouse.move(2, 2);
 
@@ -2752,7 +2338,7 @@ test("N14 H2: hover before hydration isn't replayed, including the hover that hy
 
     // The listener and observer are installed before the pointer moves: this round trip follows.
     await trigger.evaluate(() => undefined);
-    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.move(point.x, point.y);
     await expect(intent).toHaveText("true");
     expect(await elapsed).toBeGreaterThanOrEqual(150 - 2);
   } finally {
@@ -2775,7 +2361,7 @@ test("N14 H2 H3: a click replayed after hydration doesn't open the Tooltip with 
 
     if (incremental) {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
 
       // The click starts A's hydration with its dependency held: press and click are replayed.
       const lazy = await holdDependency(page, "data-client-render-seen");
@@ -2788,7 +2374,7 @@ test("N14 H2 H3: a click replayed after hydration doesn't open the Tooltip with 
     } else {
       await trigger.click();
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
     }
 
     await expect(a).toHaveAttribute("data-client-render-seen", "true");
@@ -2811,7 +2397,7 @@ for (const held of [false, true]) {
   test(title, async ({ page }, info) => {
     const incremental = info.project.metadata.hydration === "incremental";
     const releaseMain = await bootstrapHeld(page, "/hydration", info);
-    let releaseLazy = () => {};
+    let releaseUnit = releaseMain;
 
     try {
       const a = page.locator('[data-unit="A"]');
@@ -2820,31 +2406,12 @@ for (const held of [false, true]) {
 
       await trigger.scrollIntoViewIfNeeded();
 
-      const bounds = await trigger.boundingBox();
+      const point = center(await box(trigger));
 
-      if (bounds === null) {
-        throw new Error("Expected the server-rendered Trigger");
-      }
-
-      let resume = releaseMain;
-
-      if (incremental) {
-        releaseMain();
-        await shell(page, info.project.metadata.runtime);
-
-        // A click beside the Trigger starts A's hydration with its dependency held, so the press
-        // is replayed.
-        const lazy = await holdDependency(page, "data-client-render-seen");
-
-        releaseLazy = lazy.release;
-        resume = lazy.release;
-        await a.getByTestId("hydration-tooltip-before").click();
-        await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-        await expect(a).toHaveAttribute("data-client-render-seen", "false");
-      }
+      releaseUnit = await holdUnitA(page, info, releaseMain);
 
       // The press focuses the Trigger; it is released outside, so no click reaches the Trigger.
-      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.move(point.x, point.y);
       await page.mouse.down();
       await page.mouse.move(2, 2, { steps: 4 });
 
@@ -2853,10 +2420,10 @@ for (const held of [false, true]) {
       }
 
       await expect(trigger).toBeFocused();
-      resume();
+      releaseUnit();
 
       if (!incremental) {
-        await shell(page, info.project.metadata.runtime);
+        await shell(page, info);
       }
 
       await expect(a).toHaveAttribute("data-client-render-seen", "true");
@@ -2875,7 +2442,7 @@ for (const held of [false, true]) {
       await expect(intent).toHaveText("true");
     } finally {
       releaseMain();
-      releaseLazy();
+      releaseUnit();
     }
   });
 }
@@ -2888,7 +2455,7 @@ for (const focusedFirst of [false, true]) {
   test(title, async ({ page }, info) => {
     const incremental = info.project.metadata.hydration === "incremental";
     const releaseMain = await bootstrapHeld(page, "/hydration", info);
-    let releaseLazy = () => {};
+    let releaseUnit = releaseMain;
 
     try {
       const a = page.locator('[data-unit="A"]');
@@ -2896,28 +2463,9 @@ for (const focusedFirst of [false, true]) {
 
       await trigger.scrollIntoViewIfNeeded();
 
-      const bounds = await trigger.boundingBox();
+      const point = center(await box(trigger));
 
-      if (bounds === null) {
-        throw new Error("Expected the server-rendered Trigger");
-      }
-
-      let resume = releaseMain;
-
-      if (incremental) {
-        releaseMain();
-        await shell(page, info.project.metadata.runtime);
-
-        // A click beside the Trigger starts A's hydration with its dependency held, so every
-        // event below is replayed.
-        const lazy = await holdDependency(page, "data-client-render-seen");
-
-        releaseLazy = lazy.release;
-        resume = lazy.release;
-        await a.getByTestId("hydration-tooltip-before").click();
-        await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-        await expect(a).toHaveAttribute("data-client-render-seen", "false");
-      }
+      releaseUnit = await holdUnitA(page, info, releaseMain);
 
       // Pressing an already-focused Trigger sends a mousedown without a focus; only the replayed
       // blur that follows ends it, and that blur is stale.
@@ -2927,7 +2475,7 @@ for (const focusedFirst of [false, true]) {
         await expect(trigger).toBeFocused();
       }
 
-      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.move(point.x, point.y);
       await page.mouse.down();
       await page.mouse.move(2, 2, { steps: 4 });
       await page.mouse.up();
@@ -2940,10 +2488,10 @@ for (const focusedFirst of [false, true]) {
       await page.keyboard.press("Shift+Tab");
       await expect(trigger).toBeFocused();
       await expect(a).toHaveAttribute("data-client-render-seen", "false");
-      resume();
+      releaseUnit();
 
       if (!incremental) {
-        await shell(page, info.project.metadata.runtime);
+        await shell(page, info);
       }
 
       await expect(a).toHaveAttribute("data-client-render-seen", "true");
@@ -2952,7 +2500,7 @@ for (const focusedFirst of [false, true]) {
       await expect(trigger).toBeFocused();
     } finally {
       releaseMain();
-      releaseLazy();
+      releaseUnit();
     }
   });
 }
@@ -2962,7 +2510,7 @@ test("N14 H2 H3: a touch drag on a touch-action: none Trigger, then Tab onto it,
 }, info) => {
   const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
+  let releaseUnit = releaseMain;
 
   try {
     const a = page.locator('[data-unit="A"]');
@@ -2973,34 +2521,14 @@ test("N14 H2 H3: a touch drag on a touch-action: none Trigger, then Tab onto it,
       node.style.touchAction = "none";
     });
 
-    const bounds = await trigger.boundingBox();
+    const point = center(await box(trigger));
 
-    if (bounds === null) {
-      throw new Error("Expected the server-rendered Trigger");
-    }
-
-    let resume = releaseMain;
-
-    if (incremental) {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-
-      // A click beside the Trigger starts A's hydration with its dependency held, so every event
-      // below is replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      resume = lazy.release;
-      await a.getByTestId("hydration-tooltip-before").click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    }
+    releaseUnit = await holdUnitA(page, info, releaseMain);
 
     // No pointercancel (nothing to pan) and no tap: a touch pointerup on the Trigger without a
     // mousedown, focus or click.
     if (info.project.use.browserName === "chromium") {
       const session = await page.context().newCDPSession(page);
-      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
 
       await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
 
@@ -3037,10 +2565,10 @@ test("N14 H2 H3: a touch drag on a touch-action: none Trigger, then Tab onto it,
     await page.keyboard.press("Tab");
     await expect(trigger).toBeFocused();
     await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    resume();
+    releaseUnit();
 
     if (!incremental) {
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
     }
 
     await expect(a).toHaveAttribute("data-client-render-seen", "true");
@@ -3049,7 +2577,7 @@ test("N14 H2 H3: a touch drag on a touch-action: none Trigger, then Tab onto it,
     await expect(trigger).toBeFocused();
   } finally {
     releaseMain();
-    releaseLazy();
+    releaseUnit();
   }
 });
 
@@ -3058,29 +2586,15 @@ test("N14 H2 H3: a mouse press and click that focus nothing, as on a Safari butt
 }, info) => {
   const incremental = info.project.metadata.hydration === "incremental";
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
+  let releaseUnit = releaseMain;
 
   try {
     const a = page.locator('[data-unit="A"]');
     const trigger = a.getByTestId("hydration-tooltip-trigger");
-    let resume = releaseMain;
 
     await trigger.scrollIntoViewIfNeeded();
 
-    if (incremental) {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-
-      // A click beside the Trigger starts A's hydration with its dependency held, so every event
-      // below is replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      resume = lazy.release;
-      await a.getByTestId("hydration-tooltip-before").click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    }
+    releaseUnit = await holdUnitA(page, info, releaseMain);
 
     // Replay delivers the press, its click and the later keyboard focus in one synchronous pass,
     // so only the click ends the press before that focus.
@@ -3098,10 +2612,10 @@ test("N14 H2 H3: a mouse press and click that focus nothing, as on a Safari butt
     await page.keyboard.press("Tab");
     await expect(trigger).toBeFocused();
     await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    resume();
+    releaseUnit();
 
     if (!incremental) {
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
     }
 
     await expect(a).toHaveAttribute("data-client-render-seen", "true");
@@ -3110,7 +2624,7 @@ test("N14 H2 H3: a mouse press and click that focus nothing, as on a Safari butt
     await expect(trigger).toBeFocused();
   } finally {
     releaseMain();
-    releaseLazy();
+    releaseUnit();
   }
 });
 
@@ -3316,7 +2830,7 @@ test("V27 N20 H1 H2: Popover and Tooltip data-side is absent in server HTML, whi
 
     if (incremental) {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
 
       // Dehydrated blocks: no side, natively closed.
       for (const unit of [a, b, c]) {
@@ -3345,7 +2859,7 @@ test("V27 N20 H1 H2: Popover and Tooltip data-side is absent in server HTML, whi
 
     if (!incremental) {
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
     }
 
     // A: its initially-open Popover resumes without an entrance; its Tooltip opens by the replay.
@@ -3539,7 +3053,7 @@ test("QF3 H2 H3: text typed into the query field before it hydrates is adopted o
     if (incremental) {
       lazy = await holdDependency(page, "data-client-rendered");
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
     }
 
     await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
@@ -3560,7 +3074,7 @@ test("QF3 H2 H3: text typed into the query field before it hydrates is adopted o
     lazy?.release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   await expect(host).toHaveAttribute("data-client-rendered", "true");
   await expect(page.getByTestId("report-query")).toHaveText("report staus:open st");
   await expect(input).toBeFocused();
