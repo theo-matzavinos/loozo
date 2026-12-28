@@ -1,10 +1,13 @@
 // Accordion's and Collapsible's motion in one engine, against the consumer check's production build
-// (consumer.mjs): panels grow and fade in, shrink and fade out, reverse from where they are, settle
-// to the right `hidden` with no phase left behind, snap under reduced motion; native find-in-page
-// reveals (ID and text fragments, from a link and on a fresh page) open the right item at once and
-// close only what their request closes, with the match on the screen; the
-// form recipe opens the section with errors and focuses its first control. Each scenario starts
-// from a fresh hydrated page, and any page or hydration error fails the run.
+// (consumer.mjs): panels open and close through a point in between, a second click turns them from
+// where they are, reduced motion and native reveals (ID and text fragments, from a link and on a
+// fresh page) move nothing, and the form recipe opens the section with errors and focuses its first
+// control. Each scenario starts from a fresh hydrated page, and any page or hydration error fails
+// the run.
+//
+// Nothing here depends on how fast the machine draws frames: a panel's transitions are held
+// the moment they start, read at their start and midpoint and then let go, and every other step
+// waits for a state.
 //
 // Usage: node tests/consumer-disclosure.mjs <app directory> <chromium|firefox|webkit>
 import assert from "node:assert/strict";
@@ -12,536 +15,391 @@ import { launch, openPage } from "./consumer-scrolling.mjs";
 import { startServer } from "./consumer-server.mjs";
 
 const VIEWPORT = { width: 1184, height: 768 };
-// Long enough for a 180 ms transition, Presence's settle and a reversal after 60 ms.
-const TRACE = 700;
-const SETTLE_DEADLINE = 400;
-const REVERSE_AFTER = 60;
-// A reveal's trace: WebKit's text-fragment search fires beforematch about 900 ms after the click.
-const REVEAL_TRACE = 2500;
-// How far a panel's share of its open height may sit outside its opacity around one frame.
-const LOCKSTEP = 0.05;
+const CLOSED = { height: 0, opacity: 0 };
+// An ordinary open or close: property, duration and delay.
+const MOTION = ["grid-template-rows 180 0", "opacity 180 0"];
+// Panels that can't be found while closed, because they opt out or their Collapsible is disabled:
+// plain `hidden`. Every other closed panel is `hidden="until-found"`.
+const UNFINDABLE = new Set([
+  "invoice-filters-panel",
+  "locked-more-panel",
+  "notifications-panel",
+  "profile-panel",
+]);
 
-// Installed in the page before the action. Samples every watched panel on each frame for `TRACE`
-// ms, records the action's time (the first trusted or scripted click or keydown) and, when asked,
-// clicks `reverse` on the first frame at or after `REVERSE_AFTER` ms from the action at which the
-// first panel is mid-motion, never on the first since the action. Each sample also lists the
-// panel's running opacity transitions with their start and end values, which frame sampling can
-// miss. After a reversal click, the first panel's height is also read where its `data-expanded`
-// flips: the read forces the style change that starts the new transitions, so it's the track's
-// start (`boundary`). Its keyframes can't give that start: Chromium reports the current value in
-// both.
-function armTrace({ ids, duration, reverse, reverseAfter }) {
-  const trace = {
-    frames: [],
-    actionAt: null,
-    reversedAt: null,
-    boundary: null,
-    done: false,
-    focus: [],
-  };
-  const start = performance.now();
-  const fadeIds = new WeakMap();
-  let nextFade = 0;
-  const markAction = () => {
-    if (trace.actionAt === null) {
-      trace.actionAt = performance.now() - start;
-    }
-  };
+/**
+ * Runs in every page before its own scripts. Records which panels the server HTML holds open and,
+ * for every panel, each transition or animation that runs, each `beforematch`, each reveal marker,
+ * and its box at the moment its `hidden` goes away. `holdMotion(ids)` stops those panels' next motion halfway.
+ */
+function installRecorder() {
+  const panels = "[data-slot=accordion-panel], [data-slot=collapsible-panel]";
+  const markers = ["data-revealing", "data-concealing"];
+  const recorder = { serverOpen: [], moves: {} };
 
-  document.addEventListener("click", markAction, { capture: true });
-  document.addEventListener("keydown", markAction, { capture: true });
-  document.addEventListener(
-    "focusin",
+  window.__disclosures = recorder;
+  recorder.clear = () => {
+    recorder.runs = [];
+    recorder.matches = [];
+    recorder.unhidden = [];
+    recorder["data-revealing"] = [];
+    recorder["data-concealing"] = [];
+  };
+  recorder.clear();
+
+  for (const type of ["transitionrun", "animationstart"]) {
+    addEventListener(
+      type,
+      (event) => {
+        if (event.target.matches?.(panels)) {
+          recorder.runs.push(event.target.id);
+        }
+      },
+      { capture: true },
+    );
+  }
+
+  addEventListener(
+    "beforematch",
     (event) => {
-      const panel = document.getElementById(ids[0]);
-      let phase = null;
-
-      if (panel) {
-        phase = phaseOf(panel);
-      }
-
-      trace.focus.push({
-        at: performance.now() - start,
-        id: event.target.id || event.target.tagName,
-        phase,
+      recorder.matches.push({
+        id: event.target.id,
+        trusted: event.isTrusted,
+        hydrated: !document.querySelector("[ngh]"),
       });
     },
     { capture: true },
   );
 
-  function phaseOf(panel) {
-    for (const marker of ["entering", "leaving", "present"]) {
-      if (panel.hasAttribute(`data-${marker}`)) {
-        return marker;
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const panel of document.querySelectorAll(panels)) {
+      if (panel.hasAttribute("data-expanded")) {
+        recorder.serverOpen.push(panel.id);
       }
     }
+  });
 
-    return "none";
-  }
-
-  function fadesOf(panel) {
-    const fades = [];
-
-    for (const animation of panel.getAnimations()) {
-      if (animation.transitionProperty !== "opacity") {
-        continue;
-      }
-
-      if (!fadeIds.has(animation)) {
-        nextFade++;
-        fadeIds.set(animation, nextFade);
-      }
-
-      const keyframes = animation.effect.getKeyframes();
-
-      fades.push({
-        id: fadeIds.get(animation),
-        from: parseFloat(keyframes[0].opacity),
-        to: parseFloat(keyframes[keyframes.length - 1].opacity),
-      });
-    }
-
-    return fades;
-  }
-
-  const sample = () => {
-    const now = performance.now() - start;
-    const frame = { at: now, panels: {} };
-
-    for (const id of ids) {
-      const panel = document.getElementById(id);
-
-      if (!panel) {
-        frame.panels[id] = null;
-        continue;
-      }
-
-      frame.panels[id] = {
-        height: panel.getBoundingClientRect().height,
-        opacity: parseFloat(getComputedStyle(panel).opacity),
-        hidden: panel.getAttribute("hidden"),
-        expanded: panel.hasAttribute("data-expanded"),
-        phase: phaseOf(panel),
-        animations: panel.getAnimations().length,
-        fades: fadesOf(panel),
-        revealing: panel.hasAttribute("data-revealing"),
-        concealing: panel.hasAttribute("data-concealing"),
-        clip: getComputedStyle(panel.firstElementChild).overflowY,
-      };
-    }
-
-    trace.frames.push(frame);
-
-    if (reverse && trace.actionAt !== null && trace.reversedAt === null) {
-      // Mid-motion: a stalled engine can reach 60 ms before the panel has moved at all. The checks
-      // read the old motion's speed from two frames, and on a slow machine the first comes after
-      // 60 ms.
-      const moving = frame.panels[ids[0]];
-      const framesSinceAction = trace.frames.filter(({ at }) => at >= trace.actionAt).length;
-      const midMotion =
-        moving !== null &&
-        moving.phase !== "present" &&
-        moving.phase !== "none" &&
-        moving.opacity > 0.01 &&
-        moving.opacity < 0.99;
-
-      if (now - trace.actionAt >= reverseAfter && framesSinceAction > 1 && midMotion) {
-        const panel = document.getElementById(ids[0]);
-        const flip = new MutationObserver(() => {
-          flip.disconnect();
-          trace.boundary = {
-            at: performance.now() - start,
-            height: panel.getBoundingClientRect().height,
-          };
+  new MutationObserver((records) => {
+    for (const { target, attributeName, oldValue } of records) {
+      if (attributeName !== "hidden") {
+        if (oldValue === null) {
+          recorder[attributeName].push(target.id);
+        }
+      } else if (target.matches(panels) && !target.hasAttribute("hidden")) {
+        recorder.unhidden.push({
+          id: target.id,
+          ...recorder.layout(target.id),
+          clip: clip(target),
         });
-
-        flip.observe(panel, { attributeFilter: ["data-expanded"] });
-        trace.reversedAt = now;
-        document.querySelector(reverse).click();
       }
     }
+  }).observe(document, {
+    subtree: true,
+    attributeFilter: ["hidden", ...markers],
+    attributeOldValue: true,
+  });
 
-    if (now < duration) {
-      requestAnimationFrame(sample);
-    } else {
-      trace.done = true;
-    }
+  const clip = (panel) => getComputedStyle(panel.firstElementChild).overflowY;
+
+  recorder.layout = (id) => {
+    const panel = document.getElementById(id);
+
+    return {
+      height: panel.getBoundingClientRect().height,
+      opacity: parseFloat(getComputedStyle(panel).opacity),
+    };
   };
 
-  window.__disclosureTrace = trace;
-  requestAnimationFrame(sample);
+  recorder.pose = (id) => {
+    const panel = document.getElementById(id);
+    const phases = ["entering", "leaving", "present"].filter((phase) =>
+      panel.hasAttribute(`data-${phase}`),
+    );
+
+    return { ...recorder.layout(id), phases: phases.join(), clip: clip(panel) };
+  };
+
+  let holding = null;
+
+  // `data-expanded` flips in the render that starts the motion, so asking for the panel's
+  // animations there starts its transitions and stops them before any frame is drawn. They are
+  // slowed to a standstill rather than paused: when a click turns a paused transition, Firefox
+  // doesn't always start the new one from where the panel stood.
+  recorder.holdMotion = (ids) => {
+    const expanded = new Map();
+    const read = (id) => document.getElementById(id)?.hasAttribute("data-expanded");
+
+    for (const id of ids) {
+      expanded.set(id, read(id));
+    }
+
+    holding?.disconnect();
+    recorder.moves = {};
+    holding = new MutationObserver(() => {
+      for (const id of ids) {
+        const now = read(id);
+
+        if (now === undefined || now === expanded.get(id)) {
+          continue;
+        }
+
+        expanded.set(id, now);
+
+        const animations = document.getElementById(id).getAnimations();
+        const motion = animations.map((animation) => {
+          const { duration, delay } = animation.effect.getComputedTiming();
+
+          return [animation.transitionProperty, duration, delay].join(" ");
+        });
+
+        for (const animation of animations) {
+          animation.playbackRate = 1e-6;
+          animation.currentTime = 0;
+        }
+
+        recorder.moves[id] = { motion: motion.sort(), start: recorder.layout(id) };
+
+        for (const animation of animations) {
+          animation.currentTime = animation.effect.getComputedTiming().endTime / 2;
+        }
+      }
+    });
+    holding.observe(document, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["data-expanded"],
+    });
+  };
 }
 
-async function traced(page, { ids, duration = TRACE, reverse = null }, action) {
-  await page.evaluate(armTrace, { ids, duration, reverse, reverseAfter: REVERSE_AFTER });
+/** Whether `value` is strictly between two others, in either order. */
+function between(value, one, other, margin) {
+  return value > Math.min(one, other) + margin && value < Math.max(one, other) - margin;
+}
+
+/** A stopped motion started where the panel was, `from`, and is on its way to `to`. */
+function assertMotion({ motion, start, middle }, from, to, label) {
+  const evidence = `${label}: ${JSON.stringify({ motion, from, start, middle, to })}`;
+  let phase = "leaving";
+
+  if (to.height > from.height) {
+    phase = "entering";
+  }
+
+  assert.equal(motion.length, 2, `${evidence} (not one track transition and one fade)`);
+  assert.ok(Math.abs(start.height - from.height) < 1, `${evidence} (height jumped)`);
+  assert.ok(Math.abs(start.opacity - from.opacity) < 0.01, `${evidence} (opacity jumped)`);
+  assert.ok(between(middle.height, from.height, to.height, 0.5), `${evidence} (no height between)`);
+  assert.ok(
+    between(middle.opacity, from.opacity, to.opacity, 0.01),
+    `${evidence} (no opacity between)`,
+  );
+
+  const grown = (middle.height - from.height) / (to.height - from.height);
+  const faded = (middle.opacity - from.opacity) / (to.opacity - from.opacity);
+
+  assert.ok(Math.abs(grown - faded) < 0.02, `${evidence} (height and opacity out of step)`);
+  assert.deepEqual([middle.phases, middle.clip], [phase, "hidden"], `${evidence} (phase, clip)`);
+}
+
+const layout = (page, id) => page.evaluate((id) => window.__disclosures.layout(id), id);
+const text = (page, id) =>
+  page.evaluate((id) => document.getElementById(id).textContent.trim(), id);
+const attribute = (page, id, name) =>
+  page.evaluate(([id, name]) => document.getElementById(id).getAttribute(name), [id, name]);
+const byId = (entries) => entries.toSorted((a, b) => a.id.localeCompare(b.id));
+const recorded = (page) => page.evaluate(() => window.__disclosures);
+const clearRecord = (page) => page.evaluate(() => window.__disclosures.clear());
+
+/** Runs `action`, which opens or closes the panels, and returns each one's start and midpoint. */
+async function stopHalfway(page, ids, action) {
+  await page.evaluate((ids) => window.__disclosures.holdMotion(ids), ids);
   await action();
-  await page.waitForFunction(() => window.__disclosureTrace.done, null, { timeout: 5000 });
+  await page.waitForFunction((ids) => ids.every((id) => window.__disclosures.moves[id]), ids);
 
-  return page.evaluate(() => window.__disclosureTrace);
+  // Read together, after the render that started the motion.
+  return page.evaluate((ids) => {
+    const { moves, pose } = window.__disclosures;
+
+    return Object.fromEntries(ids.map((id) => [id, { ...moves[id], middle: pose(id) }]));
+  }, ids);
 }
 
-/** One panel's samples from the action on, with the frames' times. */
-function series(trace, id) {
-  const result = [];
-
-  for (const frame of trace.frames) {
-    if (frame.at >= trace.actionAt && frame.panels[id]) {
-      result.push({ at: frame.at - trace.actionAt, ...frame.panels[id] });
+function resume(page, ids) {
+  return page.evaluate((ids) => {
+    for (const id of ids) {
+      for (const animation of document.getElementById(id).getAnimations()) {
+        animation.playbackRate = 1;
+      }
     }
-  }
-
-  return result;
+  }, ids);
 }
 
-function describe(samples) {
-  const parts = [];
+/** Waits until the panel is open and still, and returns its layout. */
+async function settledOpen(page, id) {
+  await page.waitForFunction((id) => {
+    const panel = document.getElementById(id);
 
-  for (const sample of samples) {
-    let part = `${sample.at.toFixed(0)}ms ${sample.height.toFixed(1)}px o${sample.opacity.toFixed(2)} ${sample.phase}`;
+    return panel?.hasAttribute("data-present") && panel.getAnimations().length === 0;
+  }, id);
 
-    if (sample.hidden !== null) {
-      part += ` hidden=${sample.hidden}`;
-    }
+  const open = await layout(page, id);
 
-    parts.push(part);
-  }
-
-  return parts.join(" | ");
-}
-
-/** Every opacity transition the samples saw, once each. */
-function fadesIn(samples) {
-  const fades = new Map();
-
-  for (const sample of samples) {
-    for (const fade of sample.fades) {
-      fades.set(fade.id, fade);
-    }
-  }
-
-  return [...fades.values()];
-}
-
-/**
- * A fade between the closed and open opacity: one opacity transition from `from` to `to`, sampled
- * at a strictly intermediate value, with opacity moving only toward `to`.
- */
-function assertFade(samples, from, to, evidence) {
-  const fades = fadesIn(samples);
-
-  assert.equal(fades.length, 1, `${evidence} (opacity transitions ${JSON.stringify(fades)})`);
-  assert.ok(Math.abs(fades[0].from - from) < 0.01, `${evidence} (fade starts at ${fades[0].from})`);
-  assert.equal(fades[0].to, to, `${evidence} (fade ends at ${fades[0].to})`);
-  assert.ok(
-    samples.some((sample) => sample.opacity > 0.01 && sample.opacity < 0.99),
-    `${evidence} (no intermediate opacity)`,
+  assert.equal(await attribute(page, id, "hidden"), null, `${id} open`);
+  assert.equal(
+    await page.evaluate((id) => window.__disclosures.pose(id).phases, id),
+    "present",
+    `${id} open`,
   );
+  assert.ok(open.height > 1 && open.opacity === 1, `${id} open: ${JSON.stringify(open)}`);
 
-  for (let index = 1; index < samples.length; index++) {
-    const step = samples[index].opacity - samples[index - 1].opacity;
-
-    if (to > from) {
-      assert.ok(step >= -0.005, `${evidence} (faded back)`);
-    } else {
-      assert.ok(step <= 0.005, `${evidence} (faded back)`);
-    }
-  }
+  return open;
 }
 
-/**
- * Opened and interpolated: heights rise monotonically through a strictly intermediate value to
- * the settled height, opacity fades from 0 to 1, the host animated, and it ends present with no
- * phase marker left.
- */
-function assertAnimatedOpen(samples, label) {
-  const last = samples[samples.length - 1];
-  const evidence = `${label}: ${describe(samples)}`;
+/** Waits until the panel is closed and still, with the `hidden` it should have. */
+async function settledClosed(page, id) {
+  await page.waitForFunction((id) => {
+    const panel = document.getElementById(id);
+    const phases = ["data-entering", "data-leaving", "data-present"];
 
-  assert.ok(last.height > 1, `${evidence} (no settled height)`);
-  assert.equal(last.hidden, null, evidence);
-  assert.equal(last.phase, "present", evidence);
-  assert.equal(last.opacity, 1, evidence);
-  assert.ok(
-    samples.some((sample) => sample.height > 0.5 && sample.height < last.height - 0.5),
-    `${evidence} (no intermediate height)`,
-  );
-  assertFade(samples, 0, 1, evidence);
-  assert.ok(
-    samples.some((sample) => sample.animations > 0),
-    `${evidence} (no host animation)`,
-  );
+    return panel.hasAttribute("hidden") && !phases.some((phase) => panel.hasAttribute(phase));
+  }, id);
 
-  for (let index = 1; index < samples.length; index++) {
-    assert.ok(samples[index].height >= samples[index - 1].height - 0.5, `${evidence} (shrank)`);
-  }
+  const closed = await layout(page, id);
+
+  assert.equal(
+    await attribute(page, id, "hidden"),
+    UNFINDABLE.has(id) ? "" : "until-found",
+    `${id} closed`,
+  );
+  assert.equal(closed.height, 0, `${id} closed`);
 }
 
-/** Opened without motion: no effect on any frame, fully opaque whenever it's shown. */
-function assertSnapOpen(samples, label) {
-  const last = samples[samples.length - 1];
-  const evidence = `${label}: ${describe(samples)}`;
+/** One `action` opens and closes the panels, each through a point in between. */
+async function moves(page, { opening = [], closing = [] }, action) {
+  const ids = [...opening, ...closing];
+  const before = new Map();
 
-  assert.equal(last.phase, "present", evidence);
-  assert.equal(last.hidden, null, evidence);
-  assert.ok(last.height > 1, `${evidence} (no settled height)`);
+  for (const id of closing) {
+    before.set(id, await layout(page, id));
+  }
 
-  for (const sample of samples) {
-    assert.equal(sample.animations, 0, `${evidence} (animated)`);
+  const halfway = await stopHalfway(page, ids, action);
 
-    if (sample.hidden === null) {
-      assert.equal(sample.opacity, 1, `${evidence} (faded)`);
-    }
+  await resume(page, ids);
+
+  for (const id of ids) {
+    assert.deepEqual(halfway[id].motion, MOTION, `${id} motion`);
+  }
+
+  for (const id of opening) {
+    assertMotion(halfway[id], CLOSED, await settledOpen(page, id), `${id} opening`);
+  }
+
+  for (const id of closing) {
+    await settledClosed(page, id);
+    assert.deepEqual(await layout(page, id), CLOSED, `${id} closed`);
+    assertMotion(halfway[id], before.get(id), CLOSED, `${id} closing`);
   }
 }
 
 /**
- * A native reveal's snap: opened without motion, at its settled height on every frame it's shown
- * (±1 px), with the reveal marker on at least one frame and the clip letting overflow show
- * whenever it's on.
+ * A click starts the panel toward `to` and a second one, halfway there, sends it back to `from`:
+ * it turns where it is instead of jumping to either end first.
  */
-function assertRevealSnap(samples, label) {
-  assertSnapOpen(samples, label);
+async function turnsBack(page, { trigger, panel }, from, to) {
+  const click = () => page.click(`#${trigger}`);
+  const first = await stopHalfway(page, [panel], click);
+  const second = await stopHalfway(page, [panel], click);
 
-  const settled = samples[samples.length - 1].height;
-  const evidence = `${label}: ${describe(samples)}`;
+  assertMotion(first[panel], from, to, `${panel} before turning back`);
+  assertMotion(second[panel], first[panel].middle, from, `${panel} turning back`);
+  await resume(page, [panel]);
+}
 
-  for (const sample of samples) {
-    if (sample.hidden === null) {
-      assert.ok(
-        Math.abs(sample.height - settled) <= 1,
-        `${evidence} (${sample.height.toFixed(1)} px at ${sample.at.toFixed(0)} ms, settles at ${settled.toFixed(1)})`,
-      );
+async function keyboardFocus(page, id) {
+  await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+  await page.keyboard.press("Shift");
+  await page.focus(`#${id}`);
+}
+
+/** Waits for a few rendering opportunities, in which a transition already due would start. */
+function framesDrawn(page) {
+  return page.evaluate(async () => {
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise((done) => requestAnimationFrame(done));
     }
+  });
+}
 
-    if (sample.revealing) {
-      assert.equal(sample.clip, "visible", `${evidence} (clipped during the snap)`);
-    }
-  }
+async function assertInViewport(page, target) {
+  const place = await page.evaluate((target) => {
+    const { top, bottom, height } = document.getElementById(target).getBoundingClientRect();
+
+    return { top, bottom, height, viewport: innerHeight };
+  }, target);
 
   assert.ok(
-    samples.some((sample) => sample.revealing),
-    `${evidence} (no frame with the reveal marker)`,
+    place.height > 0 && place.top >= -1 && place.bottom <= place.viewport + 1,
+    `${target} is outside the viewport: ${JSON.stringify(place)}`,
   );
 }
 
 /**
- * A panel the reveal leaves open: on every frame fully opaque, never shorter than it started, not
- * animated, and never marked to conceal.
+ * After a native reveal settles: the browser revealed exactly `revealed`, only `closing` closed
+ * with it, no panel moved, and the match is on the screen.
  */
-function assertSteady(samples, label) {
-  const first = samples[0].height;
-  const evidence = `${label}: ${describe(samples)}`;
-
-  assert.ok(first > 1, `${evidence} (wasn't open)`);
-
-  for (const sample of samples) {
-    assert.equal(sample.hidden, null, `${evidence} (hidden)`);
-    assert.equal(sample.opacity, 1, `${evidence} (faded)`);
-    assert.equal(sample.animations, 0, `${evidence} (animated)`);
-    assert.equal(sample.concealing, false, `${evidence} (concealed)`);
-    assert.ok(sample.height >= first - 0.5, `${evidence} (shrank)`);
-  }
-}
-
-/**
- * Closed and interpolated: heights fall monotonically through an intermediate value, opacity
- * fades from 1 to 0, the host animated, and within the deadline the panel is `hidden` as expected,
- * 0 px tall and transparent, with no phase marker.
- */
-function assertAnimatedClose(samples, hidden, label) {
-  const first = samples[0];
-  const evidence = `${label}: ${describe(samples)}`;
-  const settled = samples.find((sample) => sample.hidden !== null);
-
-  assert.ok(first.height > 1, `${evidence} (wasn't open)`);
-  assert.ok(
-    samples.some((sample) => sample.height > 0.5 && sample.height < first.height - 0.5),
-    `${evidence} (no intermediate height)`,
-  );
-  assertFade(samples, 1, 0, evidence);
-  assert.ok(
-    samples.some((sample) => sample.animations > 0),
-    `${evidence} (no host animation)`,
-  );
-  assertSettledClosed(samples, hidden, label);
-  assert.equal(samples[samples.length - 1].opacity, 0, `${evidence} (settled opacity)`);
-  assert.ok(settled.at <= SETTLE_DEADLINE, `${evidence} (hidden after ${settled.at} ms)`);
-
-  for (let index = 1; index < samples.length; index++) {
-    assert.ok(samples[index].height <= samples[index - 1].height + 0.5, `${evidence} (grew)`);
-  }
-}
-
-function assertSettledClosed(samples, hidden, label) {
-  const last = samples[samples.length - 1];
-  const evidence = `${label}: ${describe(samples)}`;
-
-  assert.equal(last.hidden, hidden, evidence);
-  assert.equal(last.phase, "none", evidence);
-  assert.equal(last.height, 0, evidence);
-}
-
-/**
- * How far `key` may still move in the old direction between the last frame before the turn and
- * `at`: the old motion eases out, so it moves no faster than over its last step before the turn,
- * with half again for frame timing.
- */
-function oldMotionSlack(before, key, at) {
-  const [earlier, last] = before.slice(-2);
-  const rate = Math.abs(last[key] - earlier[key]) / (last.at - earlier.at);
-
-  return rate * (at - last.at) * 1.5;
-}
-
-/**
- * A reversal turns from where the panel is. Before the turn it never reaches the endpoint it was
- * heading to. The turn is the first frame showing a new fade toward the other endpoint: it starts
- * at an intermediate opacity no further along than the frame before (WebKit's start value can
- * read 0.02 past the sampled one, so that bound allows 0.05), and the panel isn't at the endpoint
- * it turned away from. Up to and including the turn, opacity (the fade's start too) moves back no
- * further than the old motion could in the time since the last frame before the turn, and on
- * every frame height stays in step with opacity, so neither restarts from a point behind where it
- * was. The track's new transition starts where `data-expanded` flips (the trace's boundary): with
- * the same bounds as the fade's start, no further along than the last frame before the turn and
- * back no further than the old motion could go by then, so the track can't jump toward the new
- * endpoint while the fade stays continuous. From the turn on they move only toward the new
- * endpoint. `opening` is the direction after the turn.
- */
-function assertReversal(trace, samples, full, opening, label) {
-  const turnAt = trace.reversedAt - trace.actionAt;
-  const evidence = `${label} (turned at ${turnAt.toFixed(0)} ms): ${describe(samples)}`;
-  const before = samples.filter((sample) => sample.at <= turnAt);
-  const after = samples.filter((sample) => sample.at > turnAt);
-
-  assert.ok(before.length > 1 && after.length > 0, evidence);
-
-  for (const sample of before) {
-    if (opening) {
-      assert.ok(sample.height > 0.5, `${evidence} (closed before turning)`);
-    } else {
-      assert.ok(sample.height < full - 0.5, `${evidence} (fully open before turning)`);
-    }
-  }
-
-  if (opening) {
-    assert.ok(after[0].height < full - 0.5, `${evidence} (snapped open)`);
-  } else {
-    assert.ok(after[0].height > 0.5, `${evidence} (snapped closed)`);
-  }
-
-  const target = opening ? 1 : 0;
-  const earlier = new Set();
-
-  for (const fade of fadesIn(before)) {
-    earlier.add(fade.id);
-  }
-
-  let turnIndex = -1;
-  let fade = null;
-
-  for (const [index, sample] of after.entries()) {
-    fade = sample.fades.find((candidate) => !earlier.has(candidate.id) && candidate.to === target);
-
-    if (fade) {
-      turnIndex = index;
-      break;
-    }
-  }
-
-  assert.ok(fade, `${evidence} (no fade toward ${target} after the turn)`);
-
-  const turn = after[turnIndex];
-  const previous = turnIndex === 0 ? before[before.length - 1] : after[turnIndex - 1];
-  const turnEvidence = `${evidence} (turn fade ${fade.from} → ${fade.to} at ${turn.at.toFixed(0)} ms, previous o${previous.opacity.toFixed(3)})`;
-
-  assert.ok(fade.from > 0.01 && fade.from < 0.99, `${turnEvidence} (restarted from an endpoint)`);
-
-  if (opening) {
-    assert.ok(fade.from <= previous.opacity + 0.05, `${turnEvidence} (jumped ahead)`);
-    assert.ok(turn.height > 0.5, `${turnEvidence} (restarted closed)`);
-  } else {
-    assert.ok(fade.from >= previous.opacity - 0.05, `${turnEvidence} (jumped ahead)`);
-    assert.ok(turn.height < full - 0.5, `${turnEvidence} (restarted open)`);
-  }
-
-  // The track at the boundary, as a share of the open height. Forward is toward the new endpoint.
-  assert.ok(trace.boundary, `${turnEvidence} (no data-expanded flip after the reversal click)`);
-
-  const last = before[before.length - 1];
-  const boundaryAt = trace.boundary.at - trace.actionAt;
-  const trackStart = trace.boundary.height / full;
-  const trackAhead = (trackStart - last.height / full) * (opening ? 1 : -1);
-  const trackSlack = oldMotionSlack(before, "height", boundaryAt) / full + 0.01;
-  const trackEvidence =
-    `${turnEvidence} (track starts at ${trackStart.toFixed(3)} of open at ` +
-    `${boundaryAt.toFixed(0)} ms, ${trackAhead.toFixed(3)} ahead of the last frame before the turn`;
-
-  assert.ok(trackAhead <= 0.05, `${trackEvidence}: jumped ahead)`);
-  assert.ok(
-    -trackAhead <= trackSlack,
-    `${trackEvidence}, slack ${trackSlack.toFixed(3)}: jumped back)`,
+async function assertRevealed(page, { panel, revealed = [panel], closing = [], values, target }) {
+  await page.waitForFunction(
+    (count) => window.__disclosures.matches.length >= count,
+    revealed.length,
   );
 
-  // Height rides the same transition timing as opacity (the track eases between 0fr and 1fr), so
-  // its share of the open height matches the opacity. Around a turn one can run a frame ahead of
-  // the other (Chromium's fade, Firefox's track), so the share must lie within the opacities of
-  // this frame and its neighbours. A height that restarts on its own, with the fade continuous,
-  // breaks that, whatever the frame spacing.
-  let drift = 0;
-
-  for (const [index, sample] of samples.entries()) {
-    const share = sample.height / full;
-    const near = samples.slice(Math.max(index - 1, 0), index + 2).map((other) => other.opacity);
-    const low = Math.min(...near);
-    const high = Math.max(...near);
-    const apart = Math.max(low - share, share - high, 0);
-
-    assert.ok(
-      apart <= LOCKSTEP,
-      `${evidence} (at ${sample.at.toFixed(0)} ms height is ${share.toFixed(3)} of open, ` +
-        `opacity ${low.toFixed(3)}–${high.toFixed(3)}: moved apart)`,
-    );
-    drift = Math.max(drift, apart);
+  for (const id of revealed) {
+    await settledOpen(page, id);
   }
 
-  // Back toward the old endpoint is positive: through the turn, opacity and the new fade's start
-  // go back no further than the old motion could have gone since the last frame before it.
-  const back = (value) => (opening ? last.opacity - value : value - last.opacity);
+  for (const id of closing) {
+    await settledClosed(page, id);
+  }
 
-  for (const sample of after.slice(0, turnIndex + 1)) {
-    const slack = oldMotionSlack(before, "opacity", sample.at) + 0.01;
-
-    assert.ok(
-      back(sample.opacity) <= slack,
-      `${turnEvidence} (at ${sample.at.toFixed(0)} ms opacity ${back(sample.opacity).toFixed(3)} ` +
-        `back, slack ${slack.toFixed(3)}: jumped back)`,
+  for (const value of values) {
+    await page.waitForFunction(
+      ([id, text]) => document.getElementById(id).textContent.trim() === text,
+      value,
     );
   }
 
-  const fadeSlack = oldMotionSlack(before, "opacity", turn.at) + 0.01;
+  // The markers hold the layouts for two frames; once they're gone the panels stand on their own.
+  await page.waitForFunction(() => !document.querySelector("[data-revealing], [data-concealing]"));
+  await framesDrawn(page);
 
-  assert.ok(
-    back(fade.from) <= fadeSlack,
-    `${turnEvidence} (fade starts ${back(fade.from).toFixed(3)} back, slack ` +
-      `${fadeSlack.toFixed(3)}: jumped back)`,
+  // Each panel was already as it ends up when it showed, which is what the browser scrolled to.
+  const settled = await page.evaluate(
+    (ids) =>
+      ids.map((id) => {
+        const { height, opacity, clip } = window.__disclosures.pose(id);
+
+        return { id, height, opacity, clip };
+      }),
+    revealed,
   );
+  const record = await recorded(page);
 
-  for (let index = turnIndex + 1; index < after.length; index++) {
-    const step = after[index].height - after[index - 1].height;
-    const fadeStep = after[index].opacity - after[index - 1].opacity;
+  assert.deepEqual(
+    byId(record.matches),
+    revealed.map((id) => ({ id, trusted: true, hydrated: true })),
+    "beforematch",
+  );
+  assert.deepEqual(record["data-concealing"], closing, "panels closed by the reveal");
+  assert.deepEqual(record.runs, [], "panels that moved during the reveal");
+  assert.deepEqual(byId(record.unhidden), settled, "panels as the reveal showed them");
 
-    if (opening) {
-      assert.ok(step >= -0.5 && fadeStep >= -0.005, `${turnEvidence} (closed again after turning)`);
-    } else {
-      assert.ok(step <= 0.5 && fadeStep <= 0.005, `${turnEvidence} (opened again after turning)`);
-    }
+  for (const { id, clip } of settled) {
+    assert.equal(clip, "visible", `${id} clip`);
   }
 
-  return (
-    `turn at frame ${turnIndex + 1} after the click, height share vs opacity within ` +
-    `${drift.toFixed(3)}, fade starts ${back(fade.from).toFixed(3)} back of ${fadeSlack.toFixed(3)}, ` +
-    `track starts ${(-trackAhead).toFixed(3)} back of ${trackSlack.toFixed(3)}`
-  );
+  await assertInViewport(page, target);
 }
 
 async function main() {
@@ -568,739 +426,315 @@ async function run(browser, base, engine) {
     const page = await openPage(browser, base, errors, {
       ...VIEWPORT,
       reducedMotion: "no-preference",
+      init: installRecorder,
       ...setup,
     });
 
     try {
       await body(page);
     } catch (error) {
-      error.message = `${engine} · ${name}: ${error.message}`;
+      const record = await recorded(page).catch(String);
+
+      error.message = `${engine} · ${name}: ${error.message}\nrecorded: ${JSON.stringify(record)}`;
       throw error;
     } finally {
       await page.close();
     }
-  };
-  const text = (page, id) =>
-    page.evaluate((id) => document.getElementById(id).textContent.trim(), id);
-  const attribute = (page, id, name) =>
-    page.evaluate(([id, name]) => document.getElementById(id).getAttribute(name), [id, name]);
-  const settledOpen = (page, id) =>
-    page.waitForFunction((id) => {
-      const panel = document.getElementById(id);
 
-      return panel.hasAttribute("data-present") && panel.getAnimations().length === 0;
-    }, id);
-  const keyboardFocus = async (page, id) => {
-    await page.locator(`#${id}`).scrollIntoViewIfNeeded();
-    await page.keyboard.press("Shift");
-    await page.focus(`#${id}`);
+    console.log(`${engine}: ${name}`);
   };
 
-  // A closed panel that isn't opted out or disabled.
-  const closedHidden = "until-found";
+  // In the FAQ (Single), the sidebar Collapsible and "Show more", whose closed panels are
+  // until-found, and in the opted-out Collapsible, whose closed panel is plainly hidden.
+  for (const toggler of [
+    { trigger: "cancel-trigger", panel: "cancel-panel" },
+    { trigger: "reports-trigger", panel: "reports-panel" },
+    { trigger: "show-more-trigger", panel: "show-more-panel" },
+    { trigger: "invoice-filters-trigger", panel: "invoice-filters-panel" },
+  ]) {
+    const { trigger, panel } = toggler;
 
-  // Click open and closed, then reversals both ways, in the FAQ (Single), the sidebar Collapsible
-  // and "Show more", whose closed panels are until-found, and in the opted-out Collapsible, whose
-  // closed panel is plainly hidden.
-  const togglers = [
-    { name: "FAQ item", trigger: "cancel-trigger", panel: "cancel-panel", hidden: closedHidden },
-    {
-      name: "sidebar group",
-      trigger: "reports-trigger",
-      panel: "reports-panel",
-      hidden: closedHidden,
-    },
-    {
-      name: "Show more",
-      trigger: "show-more-trigger",
-      panel: "show-more-panel",
-      hidden: closedHidden,
-    },
-    {
-      name: "opted-out Collapsible",
-      trigger: "invoice-filters-trigger",
-      panel: "invoice-filters-panel",
-      hidden: "",
-    },
-  ];
+    await scenario(`${panel} opens, closes and turns back`, {}, async (page) => {
+      const click = () => page.click(`#${trigger}`);
 
-  for (const { name, trigger, panel, hidden } of togglers) {
-    await scenario(`${name} open, close and reversals`, {}, async (page) => {
-      assert.equal(await attribute(page, panel, "hidden"), hidden, `${name} closed`);
+      await settledClosed(page, panel);
+      await moves(page, { opening: [panel] }, click);
 
-      const opening = await traced(page, { ids: [panel] }, () => page.click(`#${trigger}`));
-      const opened = series(opening, panel);
+      const open = await layout(page, panel);
 
-      assertAnimatedOpen(opened, `${name} open`);
-
-      const full = opened[opened.length - 1].height;
-      const closing = await traced(page, { ids: [panel] }, () => page.click(`#${trigger}`));
-
-      assertAnimatedClose(series(closing, panel), hidden, `${name} close`);
-
-      // Exit, then enter again at the first frame at or after 60 ms: it turns from where it is.
-      await page.click(`#${trigger}`);
-      await settledOpen(page, panel);
-
-      const exitEnter = await traced(page, { ids: [panel], reverse: `#${trigger}` }, () =>
-        page.click(`#${trigger}`),
-      );
-      const turned = series(exitEnter, panel);
-      const last = turned[turned.length - 1];
-
-      assert.ok(exitEnter.reversedAt !== null, `${name} reversed`);
-      console.log(
-        `${engine}: ${name} exit → enter ${assertReversal(exitEnter, turned, full, true, `${name} exit → enter`)}`,
-      );
-      assert.deepEqual(
-        [last.phase, last.hidden, last.opacity, Math.abs(last.height - full) < 0.5],
-        ["present", null, 1, true],
-        `${name} exit → enter settled: ${describe(turned)}`,
-      );
-
-      // Enter, then exit again.
-      await page.click(`#${trigger}`);
-      await page.waitForFunction(
-        ([id, hidden]) => document.getElementById(id).getAttribute("hidden") === hidden,
-        [panel, hidden],
-      );
-
-      const enterExit = await traced(page, { ids: [panel], reverse: `#${trigger}` }, () =>
-        page.click(`#${trigger}`),
-      );
-      const back = series(enterExit, panel);
-
-      assert.ok(enterExit.reversedAt !== null, `${name} reversed back`);
-      console.log(
-        `${engine}: ${name} enter → exit ${assertReversal(enterExit, back, full, false, `${name} enter → exit`)}`,
-      );
-      assertSettledClosed(back, hidden, `${name} enter → exit`);
+      await turnsBack(page, toggler, open, CLOSED);
+      assert.deepEqual(await settledOpen(page, panel), open, `${panel} reopened`);
+      await moves(page, { closing: [panel] }, click);
+      await turnsBack(page, toggler, CLOSED, open);
+      await settledClosed(page, panel);
     });
   }
 
-  // Single: switching moves both panels at once; then the locked settings, whose items opt out.
+  // Single: switching moves both panels at once, until-found and opted out.
   await scenario("Single switch", {}, async (page) => {
     await page.click("#cancel-trigger");
     await settledOpen(page, "cancel-panel");
-
-    const switching = await traced(page, { ids: ["cancel-panel", "exports-panel"] }, () =>
+    await moves(page, { opening: ["exports-panel"], closing: ["cancel-panel"] }, () =>
       page.click("#exports-trigger"),
     );
-    const leaving = series(switching, "cancel-panel");
-    const entering = series(switching, "exports-panel");
-
-    assertAnimatedClose(leaving, closedHidden, "Single switch, leaving");
-    assertAnimatedOpen(entering, "Single switch, entering");
-
-    let overlap = 0;
-
-    for (const [index, sample] of leaving.entries()) {
-      const other = entering[index];
-
-      if (sample.phase === "leaving" && other && other.phase === "entering") {
-        overlap++;
-      }
-    }
-
-    assert.ok(overlap > 0, "both panels move together");
-    console.log(`${engine}: Single switch overlap ${overlap} frames`);
-
     assert.equal(await text(page, "faq-value"), "exports");
-
-    const settings = await traced(page, { ids: ["profile-panel", "notifications-panel"] }, () =>
+    await moves(page, { opening: ["notifications-panel"], closing: ["profile-panel"] }, () =>
       page.click("#notifications-trigger"),
     );
-
-    assertAnimatedClose(series(settings, "profile-panel"), "", "opted-out item closing");
-    assertAnimatedOpen(series(settings, "notifications-panel"), "opted-out item");
   });
 
-  // An app write opens and closes a disabled collapsed Collapsible, plainly hidden.
   await scenario("model write on a disabled Collapsible", {}, async (page) => {
-    const opening = await traced(page, { ids: ["locked-more-panel"] }, () =>
-      page.click("#locked-more-write"),
-    );
+    const write = () => page.click("#locked-more-write");
 
-    assertAnimatedOpen(series(opening, "locked-more-panel"), "model write open");
-
-    const closing = await traced(page, { ids: ["locked-more-panel"] }, () =>
-      page.click("#locked-more-write"),
-    );
-
-    assertAnimatedClose(series(closing, "locked-more-panel"), "", "model write close");
+    await moves(page, { opening: ["locked-more-panel"] }, write);
+    await moves(page, { closing: ["locked-more-panel"] }, write);
   });
 
-  // Panels open in the server HTML don't slide in on load, from first paint through hydration:
+  // Panels open in the server HTML don't slide in, from first paint through hydration:
   // `@starting-style` applies to every element's first style, so only the entering gate keeps it
-  // off them. Recorded from before the page's own scripts. The client-inserted panels show
-  // that the recorder sees an `@starting-style` entrance.
-  await scenario(
-    "server-rendered open panels on load",
-    {
-      init: () => {
-        const record = { open: null, runs: [] };
-        const panels = "[data-slot=accordion-panel], [data-slot=collapsible-panel]";
+  // off them. Panels mounted open on the client do slide in, which also shows that the recorder
+  // sees such an entrance.
+  await scenario("panels open on load and inserted open", {}, async (page) => {
+    await framesDrawn(page);
 
-        window.__loadMotion = record;
+    const load = await recorded(page);
 
-        for (const type of ["transitionrun", "animationstart"]) {
-          addEventListener(
-            type,
-            (event) => {
-              if (event.target.matches?.(panels)) {
-                record.runs.push({
-                  id: event.target.id,
-                  property: event.propertyName ?? event.animationName,
-                  at: Math.round(performance.now()),
-                  hydrated: !document.querySelector("[ngh]"),
-                });
-              }
-            },
-            { capture: true },
-          );
-        }
-
-        document.addEventListener("DOMContentLoaded", () => {
-          record.open = [];
-
-          for (const panel of document.querySelectorAll(panels)) {
-            if (panel.hasAttribute("data-expanded")) {
-              record.open.push(panel.id);
-            }
-          }
-        });
-      },
-    },
-    async (page) => {
-      const load = await page.evaluate(() => window.__loadMotion);
-
-      for (const id of [
-        "profile-panel",
-        "applicant-panel",
-        "receipts-panel",
-        "light-first-panel",
-        "invoice-notes-panel",
-      ]) {
-        assert.ok(load.open.includes(id), `${id} open in the parsed server HTML: ${load.open}`);
-      }
-
-      assert.deepEqual(load.runs, [], "panels moved on load");
-
-      await page.click("#late-insert");
-      await page.waitForSelector("#late-findable-panel");
-      await settledOpen(page, "late-findable-panel");
-
-      const inserted = await page.evaluate(() => window.__loadMotion.runs);
-      const insertedIds = new Set(inserted.map((run) => run.id));
-
-      assert.ok(
-        insertedIds.has("late-findable-panel") && insertedIds.has("late-hidden-panel"),
-        `inserted panels' entrance recorded: ${JSON.stringify(inserted)}`,
-      );
-
-      console.log(
-        `${engine}: ${load.open.length} panels open in the server HTML moved 0 times on load; ` +
-          `inserted panels ran ${inserted.length} transitions`,
-      );
-    },
-  );
-
-  // Panels mounted open on the client: both slide in once, then settle.
-  await scenario("inserted open accordion", {}, async (page) => {
-    const ids = ["late-findable-panel", "late-hidden-panel"];
-    const inserting = await traced(page, { ids }, () => page.click("#late-insert"));
-
-    for (const id of ids) {
-      // No box before it mounted, like an ordinary-hidden panel.
-      assertAnimatedOpen(series(inserting, id), `inserted ${id}`);
+    for (const id of [
+      "profile-panel",
+      "applicant-panel",
+      "receipts-panel",
+      "light-first-panel",
+      "invoice-notes-panel",
+    ]) {
+      assert.ok(load.serverOpen.includes(id), `${id} open in the server HTML: ${load.serverOpen}`);
     }
+
+    assert.deepEqual(load.runs, [], "panels that moved on load");
+
+    const inserted = ["late-findable-panel", "late-hidden-panel"];
+
+    await moves(page, { opening: inserted }, () => page.click("#late-insert"));
+
+    const { runs } = await recorded(page);
+
+    assert.deepEqual(new Set(runs), new Set(inserted), "inserted panels that moved");
   });
 
-  // A nested open panel inside a closed outer one ends present at full height; whether it also
-  // grew is the `@starting-style` entrance's documented cost, logged.
   await scenario("nested open inside a closed outer panel", {}, async (page) => {
-    const ids = ["preferences-panel", "receipts-panel"];
-    const opening = await traced(page, { ids }, () => page.click("#preferences-trigger"));
-    const outer = series(opening, "preferences-panel");
-    const inner = series(opening, "receipts-panel");
-    const last = inner[inner.length - 1];
-
-    assertAnimatedOpen(outer, "outer");
-    assert.deepEqual(
-      [last.phase, last.hidden, last.opacity],
-      ["present", null, 1],
-      describe(inner),
-    );
-    assert.ok(last.height > 1, describe(inner));
-    console.log(
-      `${engine}: nested inner panel animated ${inner.some((sample) => sample.animations > 0)}, ` +
-        `first height ${inner[0].height.toFixed(1)} px of ${last.height.toFixed(1)}`,
-    );
+    await moves(page, { opening: ["preferences-panel"] }, () => page.click("#preferences-trigger"));
+    await settledOpen(page, "receipts-panel");
   });
 
-  // Enter and Space on a focused trigger of each primitive.
   await scenario("keys", {}, async (page) => {
-    for (const [trigger, panel, hidden] of [
-      ["cancel-trigger", "cancel-panel", closedHidden],
-      ["reports-trigger", "reports-panel", closedHidden],
+    for (const [trigger, panel] of [
+      ["cancel-trigger", "cancel-panel"],
+      ["reports-trigger", "reports-panel"],
     ]) {
       await keyboardFocus(page, trigger);
       await page.keyboard.press("Enter");
       await settledOpen(page, panel);
       await page.keyboard.press("Space");
-      await page.waitForFunction(
-        ([id, hidden]) => document.getElementById(id).getAttribute("hidden") === hidden,
-        [panel, hidden],
-      );
+      await settledClosed(page, panel);
     }
   });
 
-  // Reduced motion: no effects, settled on the next frame, closed until-found panels 0 px tall.
+  // Reduced motion: the panel has its final layout in the render that opens or closes it.
   await scenario("reduced motion", { reducedMotion: "reduce" }, async (page) => {
-    for (const [trigger, panel, hidden] of [
-      ["cancel-trigger", "cancel-panel", closedHidden],
-      ["reports-trigger", "reports-panel", closedHidden],
-      ["invoice-filters-trigger", "invoice-filters-panel", ""],
+    for (const [trigger, panel] of [
+      ["cancel-trigger", "cancel-panel"],
+      ["reports-trigger", "reports-panel"],
+      ["invoice-filters-trigger", "invoice-filters-panel"],
     ]) {
-      const opening = await traced(page, { ids: [panel], duration: 300 }, () =>
-        page.click(`#${trigger}`),
-      );
-      const opened = series(opening, panel);
-      const settledAt = opened.find((sample) => sample.phase === "present");
+      const click = () => page.click(`#${trigger}`);
+      const opened = await stopHalfway(page, [panel], click);
 
-      assert.ok(
-        opened.every((sample) => sample.animations === 0),
-        `${panel} animated: ${describe(opened)}`,
-      );
-      assert.ok(settledAt && settledAt.at < 100, `${panel} settled late: ${describe(opened)}`);
-      assertSnapOpen(opened, `${panel} reduced`);
+      assert.equal(opened[panel].motion.length, 0, `${panel} opens without motion`);
 
-      const closing = await traced(page, { ids: [panel], duration: 300 }, () =>
-        page.click(`#${trigger}`),
-      );
-      const closed = series(closing, panel);
+      const open = await settledOpen(page, panel);
 
-      assert.ok(
-        closed.every((sample) => sample.animations === 0),
-        describe(closed),
-      );
-      assertSettledClosed(closed, hidden, `${panel} reduced`);
-      assert.ok(closed.find((sample) => sample.hidden !== null).at < 100, describe(closed));
+      assert.deepEqual(opened[panel].start, open, `${panel} opens at once`);
+
+      const closed = await stopHalfway(page, [panel], click);
+
+      assert.equal(closed[panel].motion.length, 0, `${panel} closes without motion`);
+      await settledClosed(page, panel);
+      assert.equal(closed[panel].start.height, 0, `${panel} closes at once`);
     }
+
+    await framesDrawn(page);
+
+    const { runs } = await recorded(page);
+
+    assert.deepEqual(runs, [], "panels that moved");
   });
 
-  // Native find-in-page reveals: a trusted beforematch opens the item at once, without motion, so
-  // the browser scrolls to where the match ends up, and its model follows. In a Single, the item
-  // its request closes closes at once in the same reveal; nothing else is concealed. Checked at
-  // 320 px, where a panel growing after the scroll leaves the match off the screen, and at the
-  // usual height. Afterwards the revealed panel animates again for clicks, writes and reversals.
-  const revealHeights = [320, VIEWPORT.height];
-  // Records every beforematch and every element given the conceal marker, from before the click.
-  const watchReveal = (page) =>
-    page.evaluate(() => {
-      window.__matches = [];
-      window.__concealed = [];
-      document.addEventListener(
-        "beforematch",
-        (event) => window.__matches.push({ id: event.target.id, trusted: event.isTrusted }),
-        { capture: true },
-      );
-      new MutationObserver((records) => {
-        for (const record of records) {
-          if (record.oldValue === null) {
-            window.__concealed.push(record.target.id);
-          }
-        }
-      }).observe(document.body, {
-        subtree: true,
-        attributeFilter: ["data-concealing"],
-        attributeOldValue: true,
-      });
-    });
-  const revealRecord = async (page) => {
-    const { matches, concealed } = await page.evaluate(() => ({
-      matches: window.__matches,
-      concealed: window.__concealed,
-    }));
-
-    return {
-      matches: matches.toSorted((a, b) => a.id.localeCompare(b.id)),
-      concealed: [...new Set(concealed)].sort((a, b) => a.localeCompare(b)),
-    };
-  };
-  const placement = async (page, target) => {
-    const place = await page.evaluate((target) => {
-      const rect = document.getElementById(target).getBoundingClientRect();
-
-      return { top: rect.top, bottom: rect.bottom, height: rect.height, viewport: innerHeight };
-    }, target);
-
-    assert.ok(
-      place.height > 0 && place.top >= -1 && place.bottom <= place.viewport + 1,
-      `${target} is outside the viewport: ${JSON.stringify(place)}`,
-    );
-
-    return place;
-  };
-  // `panel` holds `target`; `revealed` are every panel the browser reveals (the closed ancestors
-  // too), `closing` the one the request closes and `steady` the open ones it must leave alone.
-  const reveal = async (page, options) => {
-    const { link, panel, values, target, closing = null, steady = [] } = options;
-    const revealed = options.revealed ?? [panel];
-
-    await watchReveal(page);
-
-    const ids = [...revealed, ...steady];
-
-    if (closing) {
-      ids.push(closing);
-    }
-
-    const revealing = await traced(page, { ids, duration: REVEAL_TRACE }, () =>
-      page.click(`#${link}`),
-    );
-
-    for (const id of revealed) {
-      await settledOpen(page, id);
-    }
-
-    if (closing) {
-      await page.waitForFunction(
-        ([id, hidden]) => document.getElementById(id).getAttribute("hidden") === hidden,
-        [closing, closedHidden],
-      );
-    }
-
-    for (const value of values) {
-      await page.waitForFunction(
-        ([id, text]) => document.getElementById(id).textContent.trim() === text,
-        value,
-      );
-    }
-
-    const record = await revealRecord(page);
-
-    assert.deepEqual(
-      record.matches,
-      revealed.toSorted((a, b) => a.localeCompare(b)).map((id) => ({ id, trusted: true })),
-      `${link} beforematch`,
-    );
-    assert.deepEqual(record.concealed, closing ? [closing] : [], `${link} concealed`);
-
-    // Where the match ends up, once every panel has settled.
-    const place = await placement(page, target);
-
-    console.log(`${engine}: ${link} revealed ${revealed}, match ${JSON.stringify(place)}`);
-
-    // No motion on any panel, the revealed ones at their settled height throughout, and nothing
-    // of the snap left behind.
-    for (const id of revealed) {
-      assertRevealSnap(series(revealing, id), `${link} reveal of ${id}`);
-    }
-
-    for (const id of steady) {
-      assertSteady(series(revealing, id), `${id} kept open by ${link}`);
-    }
-
-    if (closing) {
-      const closed = series(revealing, closing);
-
-      assert.ok(
-        closed.every((sample) => sample.animations === 0),
-        `${closing} animated: ${describe(closed)}`,
-      );
-      assertSettledClosed(closed, closedHidden, `${closing} closed by ${link}`);
-    }
-
-    const settled = await page.evaluate((id) => {
-      const host = document.getElementById(id);
-
-      return {
-        markers: document.querySelectorAll("[data-revealing], [data-concealing]").length,
-        clip: getComputedStyle(host.firstElementChild).overflow,
-        opacity: getComputedStyle(host).opacity,
-      };
-    }, panel);
-
-    assert.deepEqual(settled, { markers: 0, clip: "visible", opacity: "1" }, `${link} settled`);
-  };
-  // After a reveal, the panel's trigger and the app's writes animate it again, and a reversal
-  // turns it from where it is.
-  const motionAfterReveal = async (page, { panel, trigger, write }) => {
-    const full = await page.evaluate(
-      (id) => document.getElementById(id).getBoundingClientRect().height,
-      panel,
-    );
-    const clickClose = await traced(page, { ids: [panel] }, () => page.click(`#${trigger}`));
-
-    assertAnimatedClose(series(clickClose, panel), closedHidden, `${panel} trigger close`);
-
-    const writeOpen = await traced(page, { ids: [panel] }, () => page.click(`#${write}`));
-
-    assertAnimatedOpen(series(writeOpen, panel), `${panel} write open`);
-
-    const exitEnter = await traced(page, { ids: [panel], reverse: `#${trigger}` }, () =>
-      page.click(`#${trigger}`),
-    );
-
-    assert.ok(exitEnter.reversedAt !== null, `${panel} reversed`);
-    console.log(
-      `${engine}: revealed ${panel} exit → enter ` +
-        assertReversal(exitEnter, series(exitEnter, panel), full, true, `${panel} exit → enter`),
-    );
-
-    const writeClose = await traced(page, { ids: [panel] }, () => page.click(`#${write}`));
-
-    assertAnimatedClose(series(writeClose, panel), closedHidden, `${panel} write close`);
-    assert.equal(
-      await page.evaluate(() => document.querySelectorAll("[data-revealing]").length),
-      0,
-      `${panel} marker left`,
-    );
-  };
+  // Native find-in-page reveals open the item at once, so the browser scrolls to where the match
+  // ends up. Checked at 320 px, where a panel growing after the scroll leaves the match off the
+  // screen, and at the usual height. Afterwards the panels animate again.
   const exportsReveal = {
+    link: "faq-fragment-link",
     panel: "exports-panel",
     values: [["faq-value", "exports"]],
-    motion: { panel: "exports-panel", trigger: "exports-trigger", write: "faq-exports-write" },
+    target: "faq-export-format",
   };
-  const reveals = [
-    { ...exportsReveal, link: "faq-fragment-link", target: "faq-export-format" },
-    {
-      link: "tax-fragment-link",
-      panel: "reports-panel",
-      values: [["reports-value", "true"]],
-      target: "tax-summaries",
-      motion: { panel: "reports-panel", trigger: "reports-trigger", write: "reports-write" },
-    },
-    {
-      ...exportsReveal,
-      link: "faq-text-link",
-      target: "faq-export-phrase",
-      motion: null,
-    },
-  ];
+  const domainReveal = {
+    link: "domain-fragment-link",
+    panel: "domain-panel",
+    values: [
+      ["guide-value", "setup"],
+      ["setup-steps-value", "invite,domain"],
+    ],
+    target: "domain-records",
+  };
 
-  for (const height of revealHeights) {
-    for (const options of reveals) {
+  for (const height of [320, VIEWPORT.height]) {
+    const reveal = async (page, options) => {
+      await clearRecord(page);
+      await page.click(`#${options.link}`);
+      await assertRevealed(page, options);
+    };
+
+    for (const { trigger, write, ...options } of [
+      { ...exportsReveal, trigger: "exports-trigger", write: "faq-exports-write" },
+      {
+        link: "tax-fragment-link",
+        panel: "reports-panel",
+        values: [["reports-value", "true"]],
+        target: "tax-summaries",
+        trigger: "reports-trigger",
+        write: "reports-write",
+      },
+    ]) {
       await scenario(`reveal from ${options.link} at ${height} px`, { height }, async (page) => {
-        await reveal(page, options);
+        const { panel } = options;
 
-        if (options.motion) {
-          await motionAfterReveal(page, options.motion);
-        }
+        await reveal(page, options);
+        await moves(page, { closing: [panel] }, () => page.click(`#${trigger}`));
+        await moves(page, { opening: [panel] }, () => page.click(`#${write}`));
       });
     }
 
+    await scenario(`reveal from a text fragment at ${height} px`, { height }, async (page) => {
+      await reveal(page, { ...exportsReveal, link: "faq-text-link", target: "faq-export-phrase" });
+    });
+
     // The Single's open item above the match closes in the same reveal, at once, so it doesn't
-    // move the match after the browser scrolled to it. Opened again, it animates as usual.
+    // move the match after the browser scrolled to it.
     await scenario(`reveal below an open Single item at ${height} px`, { height }, async (page) => {
       await page.click("#cancel-trigger");
       await settledOpen(page, "cancel-panel");
-      await reveal(page, {
-        ...exportsReveal,
-        link: "faq-fragment-link",
-        target: "faq-export-format",
-        closing: "cancel-panel",
-      });
-
-      const reopening = await traced(page, { ids: ["cancel-panel", "exports-panel"] }, () =>
+      await reveal(page, { ...exportsReveal, closing: ["cancel-panel"] });
+      await moves(page, { opening: ["cancel-panel"], closing: ["exports-panel"] }, () =>
         page.click("#cancel-trigger"),
-      );
-
-      assertAnimatedOpen(
-        series(reopening, "cancel-panel"),
-        "cancel-panel reopened after the reveal",
-      );
-      assertAnimatedClose(
-        series(reopening, "exports-panel"),
-        closedHidden,
-        "exports-panel closed by reopening cancel-panel",
       );
     });
 
-    // Into a Multiple nested in the Single's open item: the Multiple keeps both items and the
-    // Single's panel, which holds the match, stays as it is.
+    // The Multiple keeps both items, and the Single's panel around it stays as it is.
     await scenario(
       `reveal into a Multiple in an open Single item at ${height} px`,
       { height },
       async (page) => {
-        await reveal(page, {
-          link: "domain-fragment-link",
-          panel: "domain-panel",
-          target: "domain-records",
-          values: [
-            ["guide-value", "setup"],
-            ["setup-steps-value", "invite,domain"],
-          ],
-          steady: ["setup-panel", "invite-panel"],
-        });
+        await reveal(page, domainReveal);
+        await settledOpen(page, "setup-panel");
+        await settledOpen(page, "invite-panel");
       },
     );
 
-    // The same with the Single's item closed and another open: the browser reveals both panels,
-    // and only the Single's other item closes.
+    // With the Single's item closed and another open, the browser reveals both panels, and only
+    // the Single's other item closes.
     await scenario(
       `reveal into a Multiple in a closed Single item at ${height} px`,
       { height },
       async (page) => {
         await page.click("#seats-trigger");
         await settledOpen(page, "seats-panel");
-        await page.waitForFunction(
-          (hidden) => document.getElementById("setup-panel").getAttribute("hidden") === hidden,
-          closedHidden,
-        );
+        await settledClosed(page, "setup-panel");
         await reveal(page, {
-          link: "domain-fragment-link",
-          panel: "domain-panel",
+          ...domainReveal,
           revealed: ["domain-panel", "setup-panel"],
-          target: "domain-records",
-          values: [
-            ["guide-value", "setup"],
-            ["setup-steps-value", "invite,domain"],
-          ],
-          closing: "seats-panel",
+          closing: ["seats-panel"],
         });
       },
     );
 
-    // A Single whose selection refuses the revealed item keeps its open item, so that panel keeps
-    // its layout and is never marked. The browser still removes the refused panel's `hidden`
-    // (beforematch can't be cancelled); what it shows then is Origami's, logged.
+    // A Single whose selection refuses the revealed item keeps its open one. The browser still
+    // removes the refused panel's `hidden` (beforematch can't be cancelled), but it never shows.
     await scenario(`reveal of a refused item at ${height} px`, { height }, async (page) => {
-      await watchReveal(page);
+      const plan = await settledOpen(page, "plan-panel");
 
-      const revealing = await traced(
-        page,
-        { ids: ["plan-panel", "archived-panel"], duration: REVEAL_TRACE },
-        () => page.click("#archived-fragment-link"),
+      await clearRecord(page);
+      await page.click("#archived-fragment-link");
+      await page.waitForFunction(() => window.__disclosures.unhidden.length > 0);
+      await framesDrawn(page);
+
+      const record = await recorded(page);
+
+      assert.deepEqual(
+        record.matches,
+        [{ id: "archived-panel", trusted: true, hydrated: true }],
+        "beforematch",
       );
-      const record = await revealRecord(page);
-
-      assert.deepEqual(record.matches, [{ id: "archived-panel", trusted: true }], "beforematch");
-      assert.deepEqual(record.concealed, [], "concealed");
+      assert.deepEqual(
+        [record.runs, record["data-revealing"], record["data-concealing"]],
+        [[], [], []],
+        "panels that moved, were revealed or were closed",
+      );
+      assert.deepEqual(
+        record.unhidden,
+        [{ id: "archived-panel", ...CLOSED, clip: "hidden" }],
+        "archived-panel as the browser unhid it",
+      );
       assert.equal(await text(page, "guarded-value"), "plan");
       assert.equal(await attribute(page, "plan-trigger", "aria-expanded"), "true");
       assert.equal(await attribute(page, "archived-trigger", "aria-expanded"), "false");
-      assertSteady(series(revealing, "plan-panel"), "plan-panel through a refused reveal");
-
-      // The refused Panel never shows: no snap open, so nothing to animate closed.
-      for (const sample of series(revealing, "archived-panel")) {
-        assert.ok(
-          sample.height < 0.5 && sample.opacity < 0.01,
-          `archived-panel showed through a refused reveal: ${describe([sample])}`,
-        );
-      }
-
-      console.log(
-        `${engine}: refused archived-panel ends ${describe(series(revealing, "archived-panel").slice(-1))}`,
-      );
+      assert.deepEqual(await settledOpen(page, "plan-panel"), plan, "plan-panel");
+      assert.deepEqual(await layout(page, "archived-panel"), CLOSED, "archived-panel");
     });
 
-    // A fresh document opened at a fragment, recorded from before it loads. Chromium and WebKit
-    // reveal once the page has hydrated; Firefox looks while the server HTML's plain `hidden` is
-    // still there and misses the match, as the README documents.
-    await scenario(
-      `fresh page at a fragment at ${height} px`,
-      {
-        height,
-        init: () => {
-          const record = { matches: [], runs: [] };
+    // A fresh document opened at a fragment. Chromium and WebKit reveal once the page has
+    // hydrated. Firefox usually looks while the server HTML's plain `hidden` is still there and
+    // misses the match, as the README documents.
+    await scenario(`fresh page at a fragment at ${height} px`, { height }, async (page) => {
+      await page.goto(`${base}?fresh#${exportsReveal.target}`, { waitUntil: "networkidle" });
+      await page.waitForFunction(
+        () => document.querySelector("app-root") && !document.querySelector("[ngh]"),
+      );
 
-          window.__fresh = record;
-          addEventListener(
-            "beforematch",
-            (event) =>
-              record.matches.push({
-                id: event.target.id,
-                trusted: event.isTrusted,
-                hydrated: !document.querySelector("[ngh]"),
-              }),
-            { capture: true },
-          );
+      if (engine === "firefox") {
+        // Read together, so a reveal that comes later can't be half seen.
+        const { matches, value, hidden } = await page.evaluate(() => ({
+          matches: window.__disclosures.matches.length,
+          value: document.getElementById("faq-value").textContent.trim(),
+          hidden: document.getElementById("exports-panel").getAttribute("hidden"),
+        }));
 
-          for (const type of ["transitionrun", "animationstart"]) {
-            addEventListener(
-              type,
-              (event) => {
-                if (event.target.id === "exports-panel") {
-                  record.runs.push(event.propertyName ?? event.animationName);
-                }
-              },
-              { capture: true },
-            );
-          }
-        },
-      },
-      async (page) => {
-        await page.goto(`${base}?fresh#faq-export-format`, { waitUntil: "networkidle" });
-        await page.waitForFunction(
-          () => document.querySelector("app-root") && !document.querySelector("[ngh]"),
-        );
-
-        const fired = await page
-          .waitForFunction(() => window.__fresh.matches.length > 0, null, { timeout: 3000 })
-          .then(
-            () => true,
-            () => false,
-          );
-
-        if (!fired) {
-          assert.equal(engine, "firefox", "no beforematch on a fresh page");
-          assert.equal(await text(page, "faq-value"), "null");
-          assert.equal(await attribute(page, "exports-panel", "hidden"), closedHidden);
-          console.log(`${engine}: fresh page at a fragment: no beforematch, the documented miss`);
+        if (matches === 0) {
+          assert.deepEqual([value, hidden], ["null", "until-found"], "the documented miss");
+          console.log("firefox: no beforematch once hydrated and idle, the documented miss");
 
           return;
         }
+      }
 
-        await settledOpen(page, "exports-panel");
-        await page.waitForFunction(
-          () => document.getElementById("faq-value").textContent.trim() === "exports",
-        );
-
-        const fresh = await page.evaluate(() => window.__fresh);
-
-        assert.deepEqual(
-          fresh.matches,
-          [{ id: "exports-panel", trusted: true, hydrated: true }],
-          "fresh beforematch",
-        );
-        assert.deepEqual(fresh.runs, [], "exports-panel moved on a fresh reveal");
-        assert.equal(
-          await page.evaluate(
-            () => document.querySelectorAll("[data-revealing], [data-concealing]").length,
-          ),
-          0,
-          "markers left",
-        );
-        console.log(
-          `${engine}: fresh page at a fragment, match ${JSON.stringify(await placement(page, "faq-export-format"))}`,
-        );
-      },
-    );
+      await assertRevealed(page, exportsReveal);
+    });
   }
 
   // The form recipe, mounted and deferred: Save opens Billing contact, which holds the first
   // error, and focuses its RadioGroup's tab stop after the opening render. The section's errors
   // show and name their controls.
-  for (const [deferred, variant] of [
-    [false, "mounted"],
-    [true, "deferred"],
-  ]) {
+  for (const variant of ["mounted", "deferred"]) {
     await scenario(`form errors, ${variant}, pointer`, {}, async (page) => {
-      if (deferred) {
+      if (variant === "deferred") {
         await page.click("#billing-defer");
         // Unmounted once Angular renders the switch.
         await page.waitForSelector("#billing-fields", { state: "detached" });
       }
 
-      assert.equal(await attribute(page, "billing-panel", "hidden"), closedHidden);
-
-      const saving = await traced(page, { ids: ["billing-panel"] }, () =>
-        page.click("#payment-save"),
-      );
-
+      await settledClosed(page, "billing-panel");
+      await page.click("#payment-save");
       await settledOpen(page, "billing-panel");
+      await page.waitForFunction(() => document.activeElement.id === "delivery-email");
 
       const focused = await page.evaluate(() => {
         const active = document.activeElement;
@@ -1345,13 +779,6 @@ async function run(browser, base, engine) {
           assert.ok((await attribute(page, control, "aria-labelledby")).split(" ").includes(label));
         }
       }
-
-      const arrival = saving.focus.find((entry) => entry.id === "delivery-email");
-
-      console.log(
-        `${engine}: ${variant} Save focused the delivery group at ` +
-          `${(arrival.at - saving.actionAt).toFixed(0)} ms, phase ${arrival.phase}`,
-      );
     });
   }
 
