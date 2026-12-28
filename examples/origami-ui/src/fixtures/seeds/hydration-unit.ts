@@ -593,6 +593,7 @@ export class AccordionObservation {
         ogPopoverContent
         role="group"
         aria-label="Server share options"
+        data-testid="hydration-share-content"
       >
         Share options
       </div>

@@ -2958,6 +2958,102 @@ for (const focusedFirst of [false, true]) {
   });
 }
 
+test("N14 H2 H3: a touch drag on a touch-action: none Trigger, then Tab onto it, all before hydration: the replayed keyboard focus opens the Tooltip", async ({
+  page,
+}, info) => {
+  const incremental = info.project.metadata.hydration === "incremental";
+  const releaseMain = await bootstrapHeld(page, "/hydration", info);
+  let releaseLazy = () => {};
+
+  try {
+    const a = page.locator('[data-unit="A"]');
+    const trigger = a.getByTestId("hydration-tooltip-trigger");
+
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.evaluate((node) => {
+      node.style.touchAction = "none";
+    });
+
+    const bounds = await trigger.boundingBox();
+
+    if (bounds === null) {
+      throw new Error("Expected the server-rendered Trigger");
+    }
+
+    let resume = releaseMain;
+
+    if (incremental) {
+      releaseMain();
+      await shell(page, info.project.metadata.runtime);
+
+      // A click beside the Trigger starts A's hydration with its dependency held, so every event
+      // below is replayed.
+      const lazy = await holdDependency(page, "data-client-render-seen");
+
+      releaseLazy = lazy.release;
+      resume = lazy.release;
+      await a.getByTestId("hydration-tooltip-before").click();
+      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
+      await expect(a).toHaveAttribute("data-client-render-seen", "false");
+    }
+
+    // No pointercancel (nothing to pan) and no tap: a touch pointerup on the Trigger without a
+    // mousedown, focus or click.
+    if (info.project.use.browserName === "chromium") {
+      const session = await page.context().newCDPSession(page);
+      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+
+      for (let step = 1; step <= 5; step++) {
+        await session.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: point.x + step * 40, y: point.y }],
+        });
+      }
+
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      info.annotations.push({
+        type: "handler-check",
+        description:
+          "Playwright has no dragged trusted touch in Firefox or WebKit; the drag's touch pointerdown and pointerup are synthetic",
+      });
+      await trigger.evaluate((node) => {
+        for (const type of ["pointerdown", "pointerup"]) {
+          node.dispatchEvent(
+            new PointerEvent(type, {
+              pointerType: "touch",
+              pointerId: 7,
+              isPrimary: true,
+              bubbles: true,
+            }),
+          );
+        }
+      });
+    }
+
+    await expect(trigger).not.toBeFocused();
+    await a.getByTestId("hydration-tooltip-before").focus();
+    await page.keyboard.press("Tab");
+    await expect(trigger).toBeFocused();
+    await expect(a).toHaveAttribute("data-client-render-seen", "false");
+    resume();
+
+    if (!incremental) {
+      await shell(page, info.project.metadata.runtime);
+    }
+
+    await expect(a).toHaveAttribute("data-client-render-seen", "true");
+    await expect(a.getByTestId("hydration-tooltip-intent")).toHaveText("true");
+    await expect.poll(() => tooltipNative(a)).toBe(true);
+    await expect(trigger).toBeFocused();
+  } finally {
+    releaseMain();
+    releaseLazy();
+  }
+});
+
 test("N14 H2 H3: a mouse press and click that focus nothing, as on a Safari button, then Tab onto the Trigger, all before hydration: the replayed keyboard focus opens the Tooltip", async ({
   page,
 }, info) => {
