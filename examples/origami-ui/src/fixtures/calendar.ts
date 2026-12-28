@@ -306,12 +306,6 @@ export class FebruaryCalendar {
       <button type="button" data-testid="a-last-month" (click)="aMonth.set('9999-12')">
         Show December 9999
       </button>
-      <button type="button" data-testid="a-first-bound" (click)="boundFirstMonth()">
-        Show January 0001 up to 30 January
-      </button>
-      <button type="button" data-testid="a-last-bound" (click)="boundLastMonth()">
-        Show December 9999 from 2 December, weeks from Monday
-      </button>
     </section>
 
     <section>
@@ -433,21 +427,6 @@ export class CalendarFixture {
   bound(): void {
     this.aMin.set("2026-10-05");
     this.aMax.set("2026-10-20");
-  }
-
-  /** A `maxDate` among the outside days of February 0001, the first month shown. */
-  boundFirstMonth(): void {
-    this.aMonth.set("0001-01");
-    this.aMin.set(null);
-    this.aMax.set("0001-01-30");
-  }
-
-  /** A `minDate` among the outside days of November 9999, the last month shown. */
-  boundLastMonth(): void {
-    this.aMonth.set("9999-12");
-    this.aMin.set("9999-12-02");
-    this.aMax.set(null);
-    this.aWeekStart.set(1);
   }
 
   disableWeekends(): void {

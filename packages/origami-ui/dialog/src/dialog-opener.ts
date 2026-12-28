@@ -146,14 +146,6 @@ export class DialogMount extends OrigamiDialogRef {
     this.#release = release;
   }
 
-  /**
-   * Whether it still holds anything of its component: the teardown, the release from its opener or
-   * the claimed root. Package-private; the acceptance cases read it to check disposal drops them.
-   */
-  get ɵholdsComponent(): boolean {
-    return this.#teardown !== null || this.#release !== null || this.#root !== null;
-  }
-
   /** Sets what tears the mounted component down, once it exists. */
   attach(teardown: () => void): void {
     this.#teardown = teardown;

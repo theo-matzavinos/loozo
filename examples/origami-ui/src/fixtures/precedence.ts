@@ -346,6 +346,13 @@ export class AccordionPrecedenceSettings {
   readonly factoryValue = signal("factory-value");
   readonly existingValue = signal("existing-value");
   readonly unusedOutputs = signal(0);
+
+  changeIds(): void {
+    this.factoryTriggerId.set("accordion-factory-trigger-changed");
+    this.factoryPanelId.set("accordion-factory-panel-changed");
+    this.existingTriggerId.set("accordion-existing-trigger-changed");
+    this.existingPanelId.set("accordion-existing-panel-changed");
+  }
 }
 
 @Directive({
@@ -551,6 +558,7 @@ const accordionTemplate = `
     <output data-co="shared-disabled">{{ single.state.disabled() }}</output>
   </section>
   <button type="button" data-co="enable" (click)="settings.sharedDisabled.set(false)">Enable shared factory</button>
+  <button type="button" data-co="ids" (click)="settings.changeIds()">IDs</button>
   <section coExistingMultiple
     (unusedMultipleChange)="settings.unusedOutputs.update(increment)">
     <article ogAccordionItem value="first">
@@ -875,6 +883,7 @@ function popoverTemplate(prefix: "coFactoryPopover" | "coExistingPopover"): stri
       @if (content.state.open()) {
         <button type="button" data-co="placement" (click)="root.settings.side.set('block-end'); root.settings.align.set('start'); root.settings.gap.set(7)">Placement</button>
         <button type="button" data-co="ids" (click)="root.settings.changeIds()">IDs</button>
+        <button type="button" data-co="dismissal" (click)="root.settings.dismissible.set(!root.settings.dismissible())">Dismissal</button>
       }
     </section>
   </div>

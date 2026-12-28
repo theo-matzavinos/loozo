@@ -190,6 +190,11 @@ test("CP5: server HTML carries the picker's group semantics, colour and Field as
   expect(await pickerAttributes(out(page, "picker"))).toEqual(server["picker"]);
 
   for (const name of parts) {
+    // The Field names and describes the group, never a part.
+    expect(server[`${name}-thumb`], name).toMatchObject({
+      "aria-labelledby": null,
+      "aria-describedby": null,
+    });
     expect(await sliderAttributes(out(page, name)), name).toEqual(server[name]);
     expect(await thumbAttributes(thumb(page, name)), name).toEqual(server[`${name}-thumb`]);
   }
@@ -453,12 +458,17 @@ test("CP6: the picker round-trips its bound field: an external write and a reset
     "aria-describedby",
     "picker-description picker-error",
   );
+  await expect(out(page, "picker")).toHaveAccessibleDescription(
+    "Pick a brand accent. Pick a colour.",
+  );
+  await expect(thumb(page, "picker-hue")).not.toHaveAttribute("aria-describedby");
   await expect(out(page, "picker-state")).toHaveAttribute("data-invalid", "true");
 
   await out(page, "picker-reset").click();
   await expect(out(page, "picker-value")).toHaveText("hsb(210 70% 40%)");
   await expect(out(page, "picker-touched")).toHaveText("false");
   await expect(out(page, "picker-error")).toHaveCount(0);
+  await expect(out(page, "picker")).toHaveAttribute("aria-describedby", "picker-description");
   await expect(thumb(page, "picker-hue")).not.toHaveAttribute("aria-invalid");
   await expect(thumb(page, "picker-hue")).toHaveAttribute("aria-valuenow", "210");
   await commits(page, "picker", []);
@@ -707,34 +717,4 @@ test("CP24 replay: a Track press on a part before hydration jumps once, commits 
   await expect(out(page, "picker-value")).toHaveText("hsb(90 70% 40%)");
   await commits(page, "picker", ["hsb(90 70% 40%)/hsb(90 70% 40%)"]);
   await expect(thumb(page, "picker-hue")).toBeFocused();
-});
-
-test("CP8: the picker is its Field's group: the Label names it and the Description describes it, an Error that mounts later joins its description and leaves with it, and no part's Thumb joins the Field", async ({
-  page,
-}, info) => {
-  const parts = ["picker-hue", "picker-saturation", "picker-brightness", "picker-alpha"];
-
-  await fixture(page, "color", info);
-  await expect(out(page, "picker")).toHaveAttribute("aria-labelledby", "picker-label");
-  await expect(out(page, "picker")).toHaveAttribute("aria-describedby", "picker-description");
-  await expect(out(page, "picker")).toHaveAccessibleName("Accent");
-
-  for (const name of parts) {
-    await expect(thumb(page, name), name).not.toHaveAttribute("aria-labelledby");
-    await expect(thumb(page, name), name).not.toHaveAttribute("aria-describedby");
-  }
-
-  await out(page, "picker-null").click();
-  await thumb(page, "picker-hue").focus();
-  await out(page, "picker-after").focus();
-  await expect(out(page, "picker")).toHaveAttribute(
-    "aria-describedby",
-    "picker-description picker-error",
-  );
-  await expect(out(page, "picker")).toHaveAccessibleDescription(
-    "Pick a brand accent. Pick a colour.",
-  );
-  await out(page, "picker-reset").click();
-  await expect(out(page, "picker")).toHaveAttribute("aria-describedby", "picker-description");
-  await expect(thumb(page, "picker-hue")).not.toHaveAttribute("aria-describedby");
 });

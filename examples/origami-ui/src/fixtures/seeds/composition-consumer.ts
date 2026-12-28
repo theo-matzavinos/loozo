@@ -132,7 +132,7 @@ export class ToggleSettings {
   hostDirectives: [
     {
       directive: OrigamiToggle,
-      inputs: ["checked: lowerPressed"],
+      inputs: ["checked: lowerPressed", "disabled: lowerDisabled"],
       outputs: ["checkedChange: lowerPressedChange"],
     },
   ],
@@ -180,7 +180,7 @@ export class TabsSettings {
   hostDirectives: [
     {
       directive: OrigamiTabs,
-      inputs: ["value: lowerValue"],
+      inputs: ["value: lowerValue", "disabled: lowerDisabled"],
       outputs: ["valueChange: lowerValueChange"],
     },
   ],
@@ -243,7 +243,7 @@ export class AlignmentSettings {
   hostDirectives: [
     {
       directive: OrigamiToggleGroupSingle,
-      inputs: ["value: lowerValue"],
+      inputs: ["value: lowerValue", "disabled: lowerDisabled"],
       outputs: ["valueChange: lowerValueChange"],
     },
   ],
@@ -314,7 +314,7 @@ const pendingCommand: EditorCommand = { id: "", available: false };
 /** Existing item Options, a Toolbar item's Button Options: disabled state comes from the consumer's domain record and layout. */
 @Directive({
   selector: "button[editorCommand]",
-  hostDirectives: [OrigamiToolbarItem],
+  hostDirectives: [{ directive: OrigamiToolbarItem, inputs: ["disabled: lowerDisabled"] }],
   providers: [OrigamiButtonOptions.provideExisting(() => EditorCommandItem)],
 })
 export class EditorCommandItem implements OrigamiButtonOptions {
@@ -353,7 +353,7 @@ export class CheckoutStore {
   hostDirectives: [
     {
       directive: OrigamiRadioGroup,
-      inputs: ["value: lowerValue"],
+      inputs: ["value: lowerValue", "disabled: lowerDisabled"],
       outputs: ["valueChange: lowerValueChange"],
     },
   ],
@@ -579,6 +579,7 @@ export class UtilityObservation {
         factoryToggle
         #factoryToggle="factoryToggle"
         [lowerPressed]="true"
+        lowerDisabled
         (lowerPressedChange)="unusedToggleOutputs.update(increment)"
         data-testid="factory-toggle"
       >
@@ -633,6 +634,7 @@ export class UtilityObservation {
         factoryTabs
         #factoryTabs="factoryTabs"
         lowerValue="billing"
+        lowerDisabled
         (lowerValueChange)="unusedTabOutputs.update(increment)"
         data-testid="factory-tabs"
       >
@@ -692,6 +694,7 @@ export class UtilityObservation {
         factoryAlignment
         #factoryAlignment="factoryAlignment"
         lowerValue="end"
+        lowerDisabled
         (lowerValueChange)="unusedAlignmentOutputs.update(increment)"
         aria-label="Composed alignment"
         data-testid="factory-alignment"
@@ -749,7 +752,11 @@ export class UtilityObservation {
         data-testid="editor-toolbar"
       >
         @for (command of commands(); track command.id) {
-          <button [editorCommand]="command" [attr.data-testid]="'editor-' + command.id">
+          <button
+            [editorCommand]="command"
+            lowerDisabled
+            [attr.data-testid]="'editor-' + command.id"
+          >
             {{ command.id }}
           </button>
         }
@@ -796,6 +803,7 @@ export class UtilityObservation {
         checkoutSpeed
         #checkout="checkoutSpeed"
         lowerValue="same-day"
+        lowerDisabled
         (lowerValueChange)="unusedSpeedOutputs.update(increment)"
         aria-label="Checkout speed"
         data-testid="checkout-speed"

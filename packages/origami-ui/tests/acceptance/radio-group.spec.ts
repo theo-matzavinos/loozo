@@ -588,30 +588,6 @@ test("Q5: replaced root and item Options drive behavior with no fallback; descen
   await expect(option("standard")).toBeEnabled();
   await expect(page.getByTestId("checkout-unused-outputs")).toHaveText("0");
 
-  // Whole replacement Options win over the composed directives' contradicting own inputs.
-  const precedence = (role: string) => casePart(page, "precedence", role);
-  const precedenceRoot = precedence("root");
-
-  await expect(precedence("value")).toHaveText("last");
-  await expect(precedence("disabled")).toHaveText("false");
-  await expect(precedenceRoot).not.toHaveAttribute("data-disabled", /.*/);
-  await expect(precedence("last")).toHaveAttribute("aria-checked", "true");
-  await expect(precedence("first")).toHaveAttribute("aria-checked", "false");
-  await expect(precedence("replaced")).toBeDisabled();
-  await expectTabStop(precedenceRoot, precedence("last"));
-  await precedence("first").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(precedence("last")).toBeFocused();
-  await precedence("enable").click();
-  await expect(precedence("replaced")).toBeEnabled();
-  await precedence("first").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(precedence("replaced")).toBeFocused();
-  await expect(precedence("value")).toHaveText("replaced");
-  await expect(precedence("replaced")).toHaveAttribute("aria-checked", "true");
-  // Replacement writes never emit the composed root's unused model output.
-  await expect(precedence("outputs")).toHaveText("0");
-
   // A root inside a non-item descendant of another root has its own tab stop, keys and value.
   const nested = (key: string) => page.getByTestId(`nested-radio-${key}`);
 

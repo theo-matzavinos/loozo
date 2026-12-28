@@ -1309,6 +1309,7 @@ export const providers: Provider[] = [
   OrigamiPopoverTriggerOptions.provideFactory(() => ({id: signal('trigger'), disabled: computed(() => false), focusableWhenDisabled: signal(true)})),
   OrigamiPopoverTriggerOptions.provideExisting(() => compatibleClass<OrigamiPopoverTriggerOptions>()),
   OrigamiPopoverAnchorOptions.provideFactory(() => ({id: signal('anchor')})),
+  OrigamiPopoverContentOptions.provideFactory(() => ({id: signal('content'), side: signal<OrigamiPopoverSide>('block-end'), align: signal<OrigamiPopoverAlign>('start'), gap: signal(8)})),
   OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: computed(() => false), focusableWhenDisabled: signal(false), id: computed(() => 'bold')})),
   OrigamiToggleOptions.provideExisting(() => compatibleClass<OrigamiToggleOptions>()),
   OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>('billing'), disabled: computed(() => false), orientation: signal<OrigamiTabsOrientation>('vertical'), activation: signal<OrigamiTabsActivation>('manual')})),
