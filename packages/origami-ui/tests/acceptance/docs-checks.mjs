@@ -198,7 +198,6 @@ for (const entrypoint of Object.keys(inventory)) {
       }
     }
 
-    const semanticText = `${context} ${description} ${tags.map((tag) => tag.text).join(" ")}`;
     const internal =
       name.startsWith("ɵ") ||
       symbol.name.startsWith("ɵ") ||
