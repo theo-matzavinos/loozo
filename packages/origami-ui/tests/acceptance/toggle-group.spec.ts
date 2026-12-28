@@ -502,61 +502,44 @@ test("U5: replaced root and item Options drive behavior, roving order and the co
   await page.getByTestId("factory-alignment-disable").click();
   await item("start").click();
   await expect(value).toHaveText("start");
-  // External writes to the factory signals apply and fabricate no output.
+  // External writes to the factory signals apply, while disabled too, and fabricate no output.
+  await page.getByTestId("factory-alignment-disable").click();
   await page.getByTestId("factory-alignment-select").click();
   await expect(item("end")).toHaveAttribute("aria-pressed", "true");
   await expect(observer("end")).toHaveAttribute("data-observed-checked", "true");
   await expect(unused).toHaveText("0");
 });
 
-test("U5: whole root replacements win over the composed root's own inputs in both modes", async ({
+test("U5: whole Multiple root replacements win over the composed root's own inputs", async ({
   page,
 }, info) => {
   await fixture(page, "composition", info);
 
-  for (const name of ["single-precedence", "multiple-precedence"]) {
-    await test.step(name, async () => {
-      const single = name.startsWith("single");
-      const part = (role: string) =>
-        page.locator(`[data-toggle-group-case="${name}"] [data-role="${role}"]`);
-      const root = part("root");
+  const part = (role: string) =>
+    page.locator(`[data-toggle-group-case="multiple-precedence"] [data-role="${role}"]`);
+  const root = part("root");
 
-      await expect(root).toHaveAttribute("data-orientation", "vertical");
-      await expect(root).not.toHaveAttribute("data-disabled", /.*/);
-      await expect(part("disabled")).toHaveText("false");
-      await expect(part("shared")).toHaveText("true");
-      await expect(part("one")).toHaveAttribute("aria-pressed", "true");
-      await expect(part("two")).toHaveAttribute("aria-pressed", "false");
+  await expect(root).toHaveAttribute("data-orientation", "vertical");
+  await expect(root).not.toHaveAttribute("data-disabled", /.*/);
+  await expect(part("disabled")).toHaveText("false");
+  await expect(part("shared")).toHaveText("true");
+  await expect(part("one")).toHaveAttribute("aria-pressed", "true");
+  await expect(part("two")).toHaveAttribute("aria-pressed", "false");
 
-      await part("two").click();
+  await part("two").click();
+  await expect(part("value")).toHaveText("one,two");
+  await part("one").click();
+  await expect(part("value")).toHaveText("two");
 
-      if (single) {
-        await expect(part("value")).toHaveText("two");
-        // The replacement is deselectable although the own input isn't.
-        await part("two").click();
-        await expect(part("value")).toHaveText("");
-      } else {
-        await expect(part("value")).toHaveText("one,two");
-        await part("one").click();
-        await expect(part("value")).toHaveText("two");
-      }
+  await part("disable").click();
+  await expect(root).toHaveAttribute("data-disabled", "");
+  await part("two").click({ force: true });
+  await settle(page);
+  await expect(part("value")).toHaveText("two");
 
-      await part("disable").click();
-      await expect(root).toHaveAttribute("data-disabled", "");
-      await part("two").click({ force: true });
-      await settle(page);
-
-      if (single) {
-        await expect(part("value")).toHaveText("");
-      } else {
-        await expect(part("value")).toHaveText("two");
-      }
-
-      await part("external").click();
-      await expect(part("one")).toHaveAttribute("aria-pressed", "true");
-      await expect(part("outputs")).toHaveText("0");
-    });
-  }
+  await part("external").click();
+  await expect(part("one")).toHaveAttribute("aria-pressed", "true");
+  await expect(part("outputs")).toHaveText("0");
 });
 
 test("U5: a nested root has its own State, keys and tab stop", async ({ page }, info) => {

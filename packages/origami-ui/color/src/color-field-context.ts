@@ -68,12 +68,6 @@ export class ColorFieldContext {
    */
   readonly commits: Observable<OrigamiColor | null> = this.#ownRoute(this.owner.commits);
 
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#touches.complete();
-    });
-  }
-
   /**
    * The Signal Forms state that governs a standalone field's Input: the `[formField]` on the
    * root's element, or null without one. Read only after the Input registered.

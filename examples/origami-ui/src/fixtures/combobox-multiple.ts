@@ -38,8 +38,8 @@ const countries: readonly Country[] = Array.from({ length: 60 }, (_, index) => {
 
 const names = new Map(countries.map((country) => [country.code, country.name]));
 
-/** The letters a Letters chip shows; Italy is the option a seeded pick chooses. */
-const letters: readonly string[] = ["A", "B", "C", "Italy"];
+/** The letters a Letters chip shows. */
+const letters: readonly string[] = ["A", "B", "C"];
 
 /** Whether Letters renders a nested Combobox in B's chip, chosen by a page control. */
 type Reaction = "none" | "nested";
@@ -157,7 +157,6 @@ type Reaction = "none" | "nested";
         [(value)]="letterValue"
         [(query)]="letterQuery"
         [disabled]="lettersLocked()"
-        (queryChange)="letterQueryEvents.update(record($event))"
         (touch)="letterTouches.update(increment)"
       >
         @if (alternate()) {
@@ -212,8 +211,6 @@ type Reaction = "none" | "nested";
       </div>
       <input aria-label="Outside input" data-testid="outside-input" />
       <output data-testid="letter-value">{{ letters.state.value().join(",") }}</output>
-      <output data-testid="letter-query" [textContent]="letterQuery()"></output>
-      <output data-testid="letter-query-events">{{ letterQueryEvents().join(",") }}</output>
       <output data-testid="letter-touches">{{ letterTouches() }}</output>
       <label>
         Nested Combobox
@@ -222,9 +219,6 @@ type Reaction = "none" | "nested";
           <option value="nested">Render a nested Combobox in B</option>
         </select>
       </label>
-      <button type="button" data-testid="letter-seed" (click)="letterQuery.set('seed')">
-        Write the query
-      </button>
       <button type="button" data-testid="swap" (click)="alternate.set(!alternate())">
         Swap the chips
       </button>
@@ -330,7 +324,6 @@ export class ComboboxMultipleFixture {
 
   readonly letterValue = signal<readonly string[]>(["A", "B", "C"]);
   readonly letterQuery = signal("");
-  readonly letterQueryEvents = signal<readonly string[]>([]);
   readonly letterTouches = signal(0);
   readonly lettersLocked = signal(false);
   readonly letterInput = signal(true);

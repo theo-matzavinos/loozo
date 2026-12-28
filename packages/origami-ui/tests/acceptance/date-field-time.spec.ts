@@ -623,6 +623,14 @@ test("DF31 Field naming and touch: segments are named by the Label; focus moving
 }, info) => {
   await fixture(page, "time-field", info);
 
+  const empty = await page.getByTestId("us-group").ariaSnapshot();
+
+  for (const name of ["hour", "minute", "AM/PM"]) {
+    expect(empty).toContain(`spinbutton "${name}"`);
+  }
+
+  expect(empty, "separators aren't exposed").not.toContain("- text");
+
   await press(page, "composed-focus");
   await expect.poll(() => focused(page)).toBe("hour");
   await page.keyboard.press("Tab");

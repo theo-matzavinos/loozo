@@ -208,7 +208,6 @@ async function markers(locator: Locator): Promise<string> {
   });
 }
 
-const sections = ["checkout", "registry", "labels", "gate"] as const;
 const serverParts = [
   "checkout",
   "checkout-trigger-shipping",
@@ -238,10 +237,8 @@ test("SP2 server HTML carries every Trigger's, Step's and root's attributes from
       server[id] = await attributes(out(page, id));
     }
 
-    for (const section of sections) {
-      if (section !== "labels") {
-        serverState[section] = (await out(page, `${section}-state`).textContent()) ?? "";
-      }
+    for (const section of ["checkout", "registry", "gate"]) {
+      serverState[section] = (await out(page, `${section}-state`).textContent()) ?? "";
     }
   });
 

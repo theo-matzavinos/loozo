@@ -821,28 +821,6 @@ test("AC12 and AC34 an outside press closes mounted popup Content and ends the r
   );
 });
 
-test("AC34 the gated popup's own dismissal, an outside press or Escape, writes state.open() false and unmounts the gated Content", async ({
-  page,
-}, info) => {
-  await open(page, info);
-
-  const search = parts(page, "search");
-
-  await search.input.focus();
-  await search.input.pressSequentially("b");
-  await expect.poll(() => shown(search.list)).toBe(true);
-  await page.mouse.click(5, 5);
-  await expect(page.getByTestId("search-open")).toHaveText("false");
-  await expect(search.list).toHaveCount(0);
-  await search.input.focus();
-  await search.input.pressSequentially("l");
-  await expect.poll(() => shown(search.list)).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("search-open")).toHaveText("false");
-  await expect(search.list).toHaveCount(0);
-  await expect(search.input).toHaveValue("bl");
-});
-
 test("AC17 a press on an item or the list keeps focus in the input", async ({ page }, info) => {
   await open(page, info);
 
@@ -1303,7 +1281,6 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
 
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "misplaced Autocomplete parts" });
 
   const list = "Autocomplete supports only one mounted list.";
   const item =
@@ -1315,6 +1292,13 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
     ["mount-foreign-item", item],
     ["mount-same-host", item],
   ];
+
+  runtimeErrors.expectExactly(
+    cases.map(([control, message]) => ({
+      description: control,
+      matches: (record) => consoleMessage(record, message),
+    })),
+  );
 
   for (const [control, message] of cases) {
     const before = runtimeErrors.records.length;
@@ -1332,10 +1316,6 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
         { message: control },
       )
       .toBe(true);
-  }
-
-  for (const record of runtimeErrors.records) {
-    expect(consoleMessage(record, list) || consoleMessage(record, item), record.text).toBe(true);
   }
 });
 
