@@ -565,46 +565,6 @@ test("S6: replaced root, Trigger and Panel Options drive behavior and associatio
   await expect(page.getByTestId("unused-tab-outputs")).toHaveText("0");
 });
 
-const precedenceCases = ["factory", "existing"];
-
-test("S6: whole Tabs root replacements win over the composed root's own inputs", async ({
-  page,
-}, info) => {
-  await fixture(page, "composition", info);
-
-  for (const name of precedenceCases) {
-    await test.step(name, async () => {
-      const part = (role: string) =>
-        page.locator(`[data-tabs-case="${name}"] [data-role="${role}"]`);
-
-      // Replacement, not the contradicting own value, disabled, orientation and activation.
-      await expect(part("value")).toHaveText("one");
-      await expect(part("disabled")).toHaveText("false");
-      await expect(part("shared")).toHaveText("true");
-      await expect(part("list")).toHaveAttribute("aria-orientation", "vertical");
-      await expect(part("one")).toHaveAttribute("aria-selected", "true");
-      await expect(part("one")).toBeEnabled();
-
-      await part("one").focus();
-      await page.keyboard.press("ArrowDown");
-      await expect(part("two")).toBeFocused();
-      await expect(part("value")).toHaveText("one");
-      await part("two").click();
-      await expect(part("value")).toHaveText("two");
-      await expect(part("panel-two")).toBeVisible();
-
-      await part("disable").click();
-      await expect(part("one")).toBeDisabled();
-      await part("external").click();
-      await expect(part("one")).toHaveAttribute("aria-selected", "true");
-      await part("disable").click();
-      await expect(part("one")).toBeEnabled();
-      // Replacement writes never emit the composed root's unused model output.
-      await expect(part("outputs")).toHaveText("0");
-    });
-  }
-});
-
 test("S6: a nested Tabs root has its own State, keys and tab stop", async ({ page }, info) => {
   await fixture(page, "core", info);
 

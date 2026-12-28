@@ -378,10 +378,6 @@ export class OpenerOwner {
 
     <section>
       <h2>Retention</h2>
-      <button type="button" data-testid="check-retained" (click)="checkRetained()">
-        Check the closed reference
-      </button>
-      <output data-testid="retained">{{ retained() }}</output>
       <button type="button" data-testid="check-collected" (click)="checkCollected()">
         Check the destroyed dialogs
       </button>
@@ -403,7 +399,6 @@ export class DialogOpenerFixture {
   readonly effectRequests = signal(0);
   readonly effectCloses = signal(0);
   readonly conditionalCloses = signal(0);
-  readonly retained = signal("unchecked");
   readonly collected = signal("unchecked");
   readonly increment = increment;
   readonly #location = inject(Location);
@@ -441,20 +436,6 @@ export class DialogOpenerFixture {
 
   closeConditional(): void {
     this.#conditional?.close();
-  }
-
-  checkRetained(): void {
-    // Y19: the reference is the package-private mount, whose probe tells whether it still holds
-    // anything of its component.
-    const mount = this.#search as unknown as { readonly ɵholdsComponent: boolean } | null;
-
-    if (mount === null) {
-      this.retained.set("no reference");
-    } else if (mount.ɵholdsComponent) {
-      this.retained.set("retained");
-    } else {
-      this.retained.set("released");
-    }
   }
 
   checkCollected(): void {
