@@ -11,45 +11,45 @@ import { injectRoute } from "./route.generated.js";
 @Component({
   imports: [RouterLink, Article, ContentHtml, NgComponentOutlet, DemoPlayground],
   template: `
-    @if (page(); as page) {
-      <docs-article [contents]="page.contents">
-        <header>
-          <p class="meta">{{ page.packageName }}</p>
-          <h1>{{ page.guide.title }}</h1>
-        </header>
+    @let page = this.page();
 
-        <!-- Tracked by identity, so another page's blocks create their demos afresh. -->
-        @for (block of page.blocks; track block) {
-          @if (block.kind === "html") {
-            <div [docsContentHtml]="block.html"></div>
-          } @else {
-            <div class="docs-demo">
-              @if (block.view === "playground") {
-                <docs-demo-playground [component]="block.component" [controls]="block.controls" />
-              } @else {
-                <div class="docs-demo-output" role="group" aria-label="Running example">
-                  <ng-container *ngComponentOutlet="block.component" />
-                </div>
-              }
-              <div [docsContentHtml]="block.sourceHtml"></div>
-            </div>
-          }
+    <docs-article [contents]="page.contents">
+      <header>
+        <p class="meta">{{ page.packageName }}</p>
+        <h1>{{ page.guide.title }}</h1>
+      </header>
+
+      <!-- Tracked by identity, so another page's blocks create their demos afresh. -->
+      @for (block of page.blocks; track block) {
+        @if (block.kind === "html") {
+          <div [docsContentHtml]="block.html"></div>
+        } @else {
+          <div class="docs-demo">
+            @if (block.view === "playground") {
+              <docs-demo-playground [component]="block.component" [controls]="block.controls" />
+            } @else {
+              <div class="docs-demo-output" role="group" aria-label="Running example">
+                <ng-container *ngComponentOutlet="block.component" />
+              </div>
+            }
+            <div [docsContentHtml]="block.sourceHtml"></div>
+          </div>
         }
+      }
 
-        <nav class="pager" aria-label="Guides">
-          @if (page.previous; as previous) {
-            <a class="previous" [routerLink]="previous.link" rel="prev">
-              <span>Previous</span> {{ previous.title }}
-            </a>
-          }
-          @if (page.next; as next) {
-            <a class="next" [routerLink]="next.link" rel="next">
-              <span>Next</span> {{ next.title }}
-            </a>
-          }
-        </nav>
-      </docs-article>
-    }
+      <nav class="pager" aria-label="Guides">
+        @if (page.previous; as previous) {
+          <a class="previous" [routerLink]="previous.link" rel="prev">
+            <span>Previous</span> {{ previous.title }}
+          </a>
+        }
+        @if (page.next; as next) {
+          <a class="next" [routerLink]="next.link" rel="next">
+            <span>Next</span> {{ next.title }}
+          </a>
+        }
+      </nav>
+    </docs-article>
   `,
 })
 export default class Guide {
@@ -60,13 +60,7 @@ export default class Guide {
   readonly page = computed(() => {
     const params = this.route.params();
     const content = this.content();
-    const found = findGuide(content, params.guide);
-
-    if (found === undefined) {
-      return undefined;
-    }
-
-    const { guide, sequence } = found;
+    const { guide, sequence } = findGuide(content, params.guide)!;
     const index = sequence.indexOf(guide);
     let previous = null;
     let next = null;
@@ -113,14 +107,6 @@ export default class Guide {
   });
 
   constructor() {
-    pageTitle(() => {
-      const page = this.page();
-
-      if (page === undefined) {
-        return undefined;
-      }
-
-      return `${page.guide.title} · ${page.packageName}`;
-    });
+    pageTitle(() => `${this.page().guide.title} · ${this.page().packageName}`);
   }
 }

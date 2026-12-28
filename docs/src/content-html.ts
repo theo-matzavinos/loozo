@@ -42,15 +42,8 @@ export class ContentHtml {
       return;
     }
 
-    const target = link.getAttribute("target");
-    const href = link.getAttribute("href");
-
-    if ((target !== null && target !== "_self") || href === null) {
-      return;
-    }
-
     // Docs hrefs are relative to the site root (the <base href>), so they map to router URLs directly.
     event.preventDefault();
-    void this.router.navigateByUrl(`/${href}`);
+    void this.router.navigateByUrl(`/${link.getAttribute("href")}`);
   }
 }

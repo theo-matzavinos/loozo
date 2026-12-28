@@ -66,10 +66,6 @@ function readWorkspacePackage(dir: string): WorkspacePackage | undefined {
   const tsconfigs = readTsconfigs(dir);
   const entryPoints: PackageEntryPoint[] = [];
 
-  if (typeof manifest.exports !== "object" || manifest.exports === null) {
-    throw new Error(`${manifestPath}: expected an "exports" object`);
-  }
-
   for (const [subpath, target] of Object.entries(manifest.exports)) {
     if (subpath === "./package.json") {
       continue;
@@ -95,20 +91,33 @@ function readWorkspacePackage(dir: string): WorkspacePackage | undefined {
 }
 
 /** The GitHub URL of a package.json "repository", without a trailing slash. */
-export function repositoryUrl(manifestPath: string, repository: unknown): string {
-  let url: unknown = repository;
+export function repositoryUrl(
+  manifestPath: string,
+  repository: { readonly url: string } | undefined,
+): string {
+  const match = /github\.com[/:]([^/]+\/[^/.]+)/.exec(repository?.url ?? "");
 
-  if (typeof repository === "object" && repository !== null && "url" in repository) {
-    url = repository.url;
-  }
-
-  const match = typeof url === "string" && /github\.com[/:]([^/]+\/[^/.]+)/.exec(url);
-
-  if (!match) {
+  if (match === null) {
     throw new Error(`${manifestPath}: expected a GitHub "repository" URL`);
   }
 
   return `https://github.com/${match[1]}`;
+}
+
+/** Reads a tsconfig with its `extends` applied. */
+export function readTsconfig(path: string): ts.ParsedCommandLine {
+  const parsed = ts.getParsedCommandLineOfConfigFile(path, undefined, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic(diagnostic) {
+      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+    },
+  });
+
+  if (parsed === undefined) {
+    throw new Error(`${path}: could not be read`);
+  }
+
+  return parsed;
 }
 
 /** Reads `tsconfig.json` first, then any other `tsconfig*.json` of the package, in name order. */
@@ -129,16 +138,7 @@ function readTsconfigs(dir: string): ParsedTsconfig[] {
 
   for (const name of names) {
     const path = join(dir, name);
-    const parsed = ts.getParsedCommandLineOfConfigFile(path, undefined, {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic(diagnostic) {
-        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
-      },
-    });
-
-    if (parsed === undefined) {
-      throw new Error(`${path}: could not be read`);
-    }
+    const parsed = readTsconfig(path);
 
     result.push({
       path,
@@ -160,12 +160,7 @@ function locateSource(
   const ngPackage = join(dir, subpath, "ng-package.json");
 
   if (existsSync(join(dir, "ng-package.json")) && existsSync(ngPackage)) {
-    const entryFile = JSON.parse(readFileSync(ngPackage, "utf8")).lib?.entryFile;
-
-    if (typeof entryFile !== "string") {
-      throw new Error(`${ngPackage}: expected lib.entryFile for "${subpath}"`);
-    }
-
+    const { entryFile } = JSON.parse(readFileSync(ngPackage, "utf8")).lib;
     const sourceFile = resolve(dirname(ngPackage), entryFile);
 
     for (const tsconfig of tsconfigs) {

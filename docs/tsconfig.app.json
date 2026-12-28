@@ -11,6 +11,5 @@
     "outDir": "out-tsc"
   },
   "angularCompilerOptions": { "strictTemplates": true },
-  "files": ["src/main.ts", "src/main.server.ts"],
   "include": ["src/**/*.ts", "generated/**/*.ts"]
 }

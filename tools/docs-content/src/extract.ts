@@ -6,7 +6,7 @@ import {
   type DocEntry,
 } from "@angular/compiler-cli";
 import ts from "typescript";
-import type { WorkspacePackage } from "./packages.ts";
+import type { PackageEntryPoint, WorkspacePackage } from "./packages.ts";
 
 /** The extractor's entries of one entry point, with the source declarations behind them. */
 export interface ExtractedEntryPoint {
@@ -29,34 +29,26 @@ export function extractPackage(
   workspacePackage: WorkspacePackage,
   paths: Record<string, string[]>,
 ): Map<string, ExtractedEntryPoint> {
-  const byTsconfig = new Map<string, string[]>();
+  const byTsconfig = new Map<string, PackageEntryPoint[]>();
 
   for (const entryPoint of workspacePackage.entryPoints) {
-    const subpaths = byTsconfig.get(entryPoint.tsconfig) ?? [];
+    const entryPoints = byTsconfig.get(entryPoint.tsconfig) ?? [];
 
-    subpaths.push(entryPoint.subpath);
-    byTsconfig.set(entryPoint.tsconfig, subpaths);
+    entryPoints.push(entryPoint);
+    byTsconfig.set(entryPoint.tsconfig, entryPoints);
   }
 
   const result = new Map<string, ExtractedEntryPoint>();
 
-  for (const [tsconfig, subpaths] of byTsconfig) {
+  for (const [tsconfig, entryPoints] of byTsconfig) {
     const program = createProgram(root, tsconfig, paths);
     const tsProgram = program.getTsProgram();
     const checker = tsProgram.getTypeChecker();
 
-    for (const entryPoint of workspacePackage.entryPoints) {
-      if (!subpaths.includes(entryPoint.subpath)) {
-        continue;
-      }
-
+    for (const entryPoint of entryPoints) {
       const documentation = program.getApiDocumentation(entryPoint.sourceFile, new Set());
-      const sourceFile = tsProgram.getSourceFile(entryPoint.sourceFile);
-
-      if (sourceFile === undefined) {
-        throw new Error(`${entryPoint.sourceFile}: entry point is not part of ${tsconfig}`);
-      }
-
+      // The extractor has already failed on an entry point outside the program.
+      const sourceFile = tsProgram.getSourceFile(entryPoint.sourceFile)!;
       const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
 
       if (moduleSymbol === undefined) {
