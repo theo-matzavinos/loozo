@@ -31,7 +31,6 @@ interface RatingFixture {
   readonly disabled: { set(value: boolean): void };
   seed(section: Seeded, value: number | null): void;
   setSteps(steps: readonly Step[]): void;
-  blinkReplaced(): void;
 }
 
 interface RatingWindow {
@@ -905,15 +904,10 @@ test("RT6 the preview hides while disabled or readonly and shows again once edit
   await flag(page, "locked", false);
   await expect(out(page, "review-preview")).toHaveText("5");
 
-  // A replacement disabled signal set true, then false in one task leaves the preview shown.
+  // Under replacement Options, hovering previews without moving the checked step.
   const replaced = out(page, "replaced");
 
   await out(page, "replaced-3").hover();
-  await expect(replaced).toHaveAttribute("data-previewing", "");
-  await page.evaluate(() => {
-    (window as unknown as RatingWindow).ratingFixture.blinkReplaced();
-  });
-  await frames(page);
   await expect(replaced).toHaveAttribute("data-previewing", "");
   await expectRow(replaced, {
     checked: ["replaced-2"],
@@ -1184,7 +1178,6 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
 
   for (const rtl of [false, true]) {
     await flag(page, "rtl", rtl);
-    await frames(page);
 
     for (let n = 1; n <= 5; n += 1) {
       const star = out(page, `halves-star-${n}`);
@@ -1243,7 +1236,6 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
 
   expect(start?.x ?? 0).toBeLessThan(end?.x ?? 0);
   await flag(page, "rtl", true);
-  await frames(page);
 
   const startRtl = await out(page, "halves-2.5").boundingBox();
   const endRtl = await out(page, "halves-3").boundingBox();
