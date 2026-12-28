@@ -258,13 +258,12 @@ export async function* executeDevServerBuilder(options, context, extensions) {
     ),
   ]);
 
-  // The stub's own imports resolve through the package's copies.
-  for (const name of ["@angular-devkit/architect"]) {
-    const link = resolve(fixture, "node_modules", name);
+  // The stub's own import resolves through the package's copy.
+  const architectPackage = "node_modules/@angular-devkit/architect";
+  const link = resolve(fixture, architectPackage);
 
-    await mkdir(dirname(link), { recursive: true });
-    await symlink(resolve(packageDirectory, "node_modules", name), link, "dir");
-  }
+  await mkdir(dirname(link), { recursive: true });
+  await symlink(resolve(packageDirectory, architectPackage), link, "dir");
 }
 
 async function architect() {
@@ -315,6 +314,52 @@ async function start(target, configuration) {
     async stop() {
       subscription.unsubscribe();
       await run.stop();
+    },
+  };
+}
+
+// Waits for a serve's first successful output.
+function serving(started) {
+  return waitFor(
+    () => started.outputs.some((output) => output.success),
+    "dev server never started",
+  );
+}
+
+// Counts each generation pass as the builder starts it, from before serve starts until restore():
+// every pass reads Launch's manifest first.
+function countPasses() {
+  const fsPromises = require("node:fs/promises");
+  const readManifest = fsPromises.readFile;
+  const manifest = resolve(packageDirectory, "dist/package.json");
+  let count = 0;
+
+  fsPromises.readFile = function (path, ...rest) {
+    if (typeof path === "string" && resolve(path) === manifest) {
+      count += 1;
+    }
+
+    return readManifest.call(this, path, ...rest);
+  };
+  syncBuiltinESMExports();
+
+  return {
+    get count() {
+      return count;
+    },
+    // A pass queued behind another starts as soon as it finishes, so a second without a new pass
+    // means none is left to run.
+    async quiet() {
+      let seen;
+
+      do {
+        seen = count;
+        await new Promise((done) => setTimeout(done, 1000));
+      } while (count !== seen);
+    },
+    restore() {
+      fsPromises.readFile = readManifest;
+      syncBuiltinESMExports();
     },
   };
 }
@@ -471,29 +516,14 @@ await test("serve reports a failed initial generation without starting the dev s
 });
 
 await test("serve regenerates after route edits, not for an unrelated file outside the scan directory, and survives failures", async () => {
-  const fsPromises = require("node:fs/promises");
-  const readManifest = fsPromises.readFile;
-  const manifest = resolve(packageDirectory, "dist/package.json");
-  let passes = 0;
+  const passes = countPasses();
 
-  // Counts each pass when the builder starts it: every pass reads Launch's manifest first.
-  fsPromises.readFile = function (path, ...rest) {
-    if (typeof path === "string" && resolve(path) === manifest) {
-      passes += 1;
-    }
-
-    return readManifest.call(this, path, ...rest);
-  };
-  syncBuiltinESMExports();
   await put("src/routes/todos/route.ts", rpc);
 
   const served = await start("serve");
 
   try {
-    await waitFor(
-      () => served.outputs.some((output) => output.success),
-      "dev server never started",
-    );
+    await serving(served);
 
     const starts = callsOf("dev-server").length;
     const call = callsOf("dev-server").at(-1);
@@ -512,11 +542,11 @@ await test("serve regenerates after route edits, not for an unrelated file outsi
 
     // A server helper outside the scan directory needs no pass: copies name its types
     // through their route's declaration, not as text.
-    const before = passes;
+    const before = passes.count;
 
     await put("src/helper.ts", "export const helper = 2;\n");
     await new Promise((done) => setTimeout(done, 1500));
-    assert.equal(passes, before, "no pass for an edit outside the scan directory");
+    assert.equal(passes.count, before, "no pass for an edit outside the scan directory");
 
     // A failed pass is logged and the dev server keeps running; the next edit retries.
     const errors = served.logs.length;
@@ -537,8 +567,7 @@ await test("serve regenerates after route edits, not for an unrelated file outsi
     assert.equal(served.error, undefined);
     assert.equal(callsOf("dev-server").length, starts);
   } finally {
-    fsPromises.readFile = readManifest;
-    syncBuiltinESMExports();
+    passes.restore();
     await served.stop();
     await put("src/helper.ts", "export const helper = 1;\n");
   }
@@ -555,10 +584,7 @@ await test("serve waits for another run's lock, then generates the edit it was r
   let release;
 
   try {
-    await waitFor(
-      () => served.outputs.some((output) => output.success),
-      "dev server never started",
-    );
+    await serving(served);
     release = await lockOutput(output, "lock test holder");
 
     const warnings = served.logs.length;
@@ -598,43 +624,19 @@ await test("serve waits for another run's lock, then generates the edit it was r
 });
 
 await test("serve runs one pass for a burst of watcher events", async () => {
-  const fsPromises = require("node:fs/promises");
-  const readManifest = fsPromises.readFile;
-  const manifest = resolve(packageDirectory, "dist/package.json");
+  const passes = countPasses();
   const todos = resolve(fixture, "src/routes/todos");
   const tasks = resolve(fixture, "src/routes/tasks");
   const page = await read("src/routes/todos/page.ts");
-  let passes = 0;
-
-  // Counts each pass when the builder starts it, as in the route edit test above.
-  fsPromises.readFile = function (path, ...rest) {
-    if (typeof path === "string" && resolve(path) === manifest) {
-      passes += 1;
-    }
-
-    return readManifest.call(this, path, ...rest);
-  };
-  syncBuiltinESMExports();
-
-  // A pass queued behind another starts as soon as it finishes, so a second without a new pass
-  // means none is left to run.
-  async function quiet() {
-    let seen;
-
-    do {
-      seen = passes;
-      await new Promise((done) => setTimeout(done, 1000));
-    } while (passes !== seen);
-  }
 
   async function passesFor(change, landed, description) {
-    const before = passes;
+    const before = passes.count;
 
     await change();
     await waitFor(landed, `${description} didn't regenerate`);
-    await quiet();
+    await passes.quiet();
 
-    return passes - before;
+    return passes.count - before;
   }
 
   try {
@@ -643,11 +645,8 @@ await test("serve runs one pass for a burst of watcher events", async () => {
     const served = await start("serve");
 
     try {
-      await waitFor(
-        () => served.outputs.some((output) => output.success),
-        "dev server never started",
-      );
-      await quiet();
+      await serving(served);
+      await passes.quiet();
 
       // Two files saved together reach the watcher as two events on different paths.
       const saved = await passesFor(
@@ -682,8 +681,7 @@ await test("serve runs one pass for a burst of watcher events", async () => {
       await served.stop();
     }
   } finally {
-    fsPromises.readFile = readManifest;
-    syncBuiltinESMExports();
+    passes.restore();
 
     const moved = await stat(tasks).then(
       () => true,
@@ -748,10 +746,7 @@ await test("serve republishes a case-only route directory rename under the new c
     const served = await start("serve");
 
     try {
-      await waitFor(
-        () => served.outputs.some((output) => output.success),
-        "dev server never started",
-      );
+      await serving(served);
       await renameSettled(resolve(routes, "todos"), resolve(routes, "Todos"));
       await waitFor(
         async () => current(await snapshot()),
@@ -780,36 +775,12 @@ await test("serve republishes a case-only route directory rename under the new c
 });
 
 await test("serve runs no pass for its own outputs checked out with CRLF line endings", async () => {
-  const fsPromises = require("node:fs/promises");
-  const readManifest = fsPromises.readFile;
-  const manifest = resolve(packageDirectory, "dist/package.json");
+  const passes = countPasses();
   const outputs = [
     "src/routes/todos/destination.generated.ts",
     "src/routes/todos/route.generated.ts",
   ];
   const originals = {};
-  let passes = 0;
-
-  // Counts each pass when the builder starts it, as in the route edit test above.
-  fsPromises.readFile = function (path, ...rest) {
-    if (typeof path === "string" && resolve(path) === manifest) {
-      passes += 1;
-    }
-
-    return readManifest.call(this, path, ...rest);
-  };
-  syncBuiltinESMExports();
-
-  // A pass queued behind another starts as soon as it finishes, so a second without a new pass
-  // means none is left to run.
-  async function quiet() {
-    let seen;
-
-    do {
-      seen = passes;
-      await new Promise((done) => setTimeout(done, 1000));
-    } while (passes !== seen);
-  }
 
   try {
     await put("src/routes/todos/route.ts", rpc);
@@ -817,13 +788,10 @@ await test("serve runs no pass for its own outputs checked out with CRLF line en
     const served = await start("serve");
 
     try {
-      await waitFor(
-        () => served.outputs.some((output) => output.success),
-        "dev server never started",
-      );
-      await quiet();
+      await serving(served);
+      await passes.quiet();
 
-      const before = passes;
+      const before = passes.count;
 
       // What a Git core.autocrlf checkout on Windows leaves of the committed outputs. Each is
       // renamed into place from outside the scan directory, so the watcher never reads it
@@ -837,14 +805,13 @@ await test("serve runs no pass for its own outputs checked out with CRLF line en
       }
 
       await new Promise((done) => setTimeout(done, 1000));
-      await quiet();
-      assert.equal(passes, before, "no pass for marked outputs with CRLF line endings");
+      await passes.quiet();
+      assert.equal(passes.count, before, "no pass for marked outputs with CRLF line endings");
     } finally {
       await served.stop();
     }
   } finally {
-    fsPromises.readFile = readManifest;
-    syncBuiltinESMExports();
+    passes.restore();
 
     for (const [path, bytes] of Object.entries(originals)) {
       await put(path, bytes);
@@ -857,10 +824,7 @@ await test("serve runs Angular's dev server with validated options and stops it 
   let call;
 
   try {
-    await waitFor(
-      () => served.outputs.some((output) => output.success),
-      "dev server never started",
-    );
+    await serving(served);
     call = callsOf("dev-server").at(-1);
 
     assert.equal(served.outputs[0].baseUrl, "http://127.0.0.1:1/", "the dev server's output");
@@ -968,10 +932,7 @@ await test("serve's dev-server middleware forwards /_rpc/ upgrades to the latest
   }
 
   try {
-    await waitFor(
-      () => served.outputs.some((output) => output.success),
-      "dev server never started",
-    );
+    await serving(served);
 
     const [middleware] = callsOf("dev-server").at(-1).extensions.middleware;
     const hmr = [];
@@ -1157,10 +1118,7 @@ await test("serve watches the catalogs with translateSegments: a bad edit is log
   const served = await start("serve", "translated");
 
   try {
-    await waitFor(
-      () => served.outputs.some((output) => output.success),
-      "dev server never started",
-    );
+    await serving(served);
 
     const errors = served.logs.length;
 

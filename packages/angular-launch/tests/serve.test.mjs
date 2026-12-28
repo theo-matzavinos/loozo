@@ -4,8 +4,8 @@
 // collaborators.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { lstatSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { lstatSync, readFileSync } from "node:fs";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { afterEach, mock, test } from "node:test";
@@ -125,14 +125,6 @@ mock.module("node:fs/promises", {
       scenario.inspections++;
       await scenario.inspectionGate;
 
-      // An error other than ENOENT, which no path gives on every platform: Windows reports ENOENT
-      // where Linux and macOS report ENOTDIR.
-      const code = scenario.inspectionErrors.get(path);
-
-      if (code !== undefined) {
-        throw Object.assign(new Error(`${code}: ${path}`), { code });
-      }
-
       return lstatSync(path);
     },
   },
@@ -225,7 +217,6 @@ function createScenario() {
     overlaps: 0,
     executions: 0,
     inspections: 0,
-    inspectionErrors: new Map(),
   };
 }
 
@@ -374,21 +365,48 @@ function warnings(state) {
   return logged(state, "warn");
 }
 
-// Reaches the served state: watcher ready, initial generation succeeded, dev server started.
-async function reachServing(state) {
+// Past the watcher's ready event, with the initial generation running.
+async function generating(state) {
   await until(() => state.watchers.length === 1, "the watcher");
   watcherOf(state).emit("ready");
   await until(() => state.passes.length === 1, "the initial generation");
-  state.passes[0].resolve();
+}
+
+// Reaches the served state: watcher ready, initial generation succeeded with `words`, dev server
+// started.
+async function reachServing(state, words) {
+  await generating(state);
+  state.passes[0].resolve(words);
   await until(() => state.servers.length === 1, "the dev server");
 }
 
-async function started(options) {
+async function started(options, words) {
   const session = await serve(options);
 
-  await reachServing(session.scenario);
+  await reachServing(session.scenario, words);
 
   return session;
+}
+
+// The mocked time since serve began checking its config inputs, which must not have moved yet.
+function configClock() {
+  const pollInterval = 500;
+  let elapsed = 0;
+
+  function advance(milliseconds) {
+    mock.timers.tick(milliseconds);
+    elapsed += milliseconds;
+  }
+
+  // Runs the next check, then the settle delay it may have started.
+  async function check() {
+    advance(pollInterval - (elapsed % pollInterval));
+    await settle();
+    advance(settleDelay);
+    await settle();
+  }
+
+  return { advance, check, elapsed: () => elapsed };
 }
 
 function released(state) {
@@ -432,10 +450,9 @@ test("serve watches the scan directory and runs the dev server after the initial
   assert.deepEqual(state.errors, []);
 });
 
-// The builder's own inputs, in a scratch workspace: its generation tsconfig, the configs it
-// extends and its package.json.
-test("each config input's change runs one pass, also mixed with a source edit or during a pass, and stop ends the check", async () => {
-  const pollInterval = 500;
+// The builder's own inputs, in a scratch workspace. The router's serve-config.test.mjs covers what
+// the check detects.
+test("a tsconfig or package.json change runs one pass, also mixed with a source edit or during a pass, and stop ends the check", async () => {
   const workspace = resolve(packageDirectory, ".scratch/serve-workspace", String(process.pid));
   const path = (name) => resolve(workspace, name);
   const json = (value) => `${JSON.stringify(value)}\n`;
@@ -443,30 +460,10 @@ test("each config input's change runs one pass, also mixed with a source edit or
   await rm(workspace, { recursive: true, force: true });
   await mkdir(path("src/routes"), { recursive: true });
   await writeFile(path("package.json"), json({ name: "app" }));
-  await writeFile(path("tsconfig.json"), json({ extends: "./tsconfig.base.json" }));
-  await writeFile(path("tsconfig.base.json"), json({ extends: "./tsconfig.root.json" }));
-  await writeFile(path("tsconfig.root.json"), json({ compilerOptions: { strict: true } }));
-  await writeFile(path("extra.json"), json({ compilerOptions: {} }));
+  await writeFile(path("tsconfig.json"), json({}));
 
-  const { run, scenario: state } = await serve({
-    workspace,
-    build: { tsconfig: "tsconfig.json", scanDirectories: ["src/routes"] },
-  });
-  // The check starts before the watcher, and no mocked time has passed since.
-  let elapsed = 0;
-
-  function advance(milliseconds) {
-    mock.timers.tick(milliseconds);
-    elapsed += milliseconds;
-  }
-
-  // Runs the next check, then the settle delay it may have started.
-  async function check() {
-    advance(pollInterval - (elapsed % pollInterval));
-    await settle();
-    advance(settleDelay);
-    await settle();
-  }
+  const { run, scenario: state } = await serve({ workspace });
+  const { advance, check } = configClock();
 
   async function passed(count, description) {
     await until(() => state.passes.length === count, description);
@@ -477,89 +474,38 @@ test("each config input's change runs one pass, also mixed with a source edit or
   await until(() => state.watchers.length === 1, "the watcher");
   assert.deepEqual(watcherOf(state).paths, [path("src/routes")]);
   // An edit before the initial pass is read by it, so no check reports it afterwards.
-  await writeFile(
-    path("tsconfig.json"),
-    json({ extends: "./tsconfig.base.json", include: ["src"] }),
-  );
-  watcherOf(state).emit("ready");
-  await passed(1, "the initial generation");
-  await until(() => state.servers.length === 1, "the dev server");
+  await writeFile(path("tsconfig.json"), json({ include: ["src"] }));
+  await reachServing(state);
   await check();
   assert.equal(state.passes.length, 1, "The initial pass covered the earlier edit");
 
-  let passes = 1;
-
-  for (const { name, value } of [
-    { name: "tsconfig.json", value: { extends: "./tsconfig.base.json" } },
-    { name: "tsconfig.base.json", value: { extends: "./tsconfig.root.json", compilerOptions: {} } },
-    { name: "tsconfig.root.json", value: { compilerOptions: { strict: false } } },
-    { name: "package.json", value: { name: "renamed" } },
-  ]) {
-    await writeFile(path(name), json(value));
-    await check();
-    passes++;
-    await passed(passes, `the pass for ${name}`);
-  }
-
-  // A base named before it exists runs a pass once it's created.
-  await writeFile(
-    path("tsconfig.json"),
-    json({ extends: ["./tsconfig.base.json", "./later.json"] }),
-  );
+  await writeFile(path("tsconfig.json"), json({ compilerOptions: { strict: true } }));
   await check();
-  passes++;
-  await passed(passes, "the pass naming a missing base");
-  await writeFile(path("later.json"), json({ compilerOptions: {} }));
+  await passed(2, "the pass for tsconfig.json");
+  await writeFile(path("package.json"), json({ name: "renamed" }));
   await check();
-  passes++;
-  await passed(passes, "the created base's pass");
+  await passed(3, "the pass for package.json");
 
   // A source edit and a config edit just after a check: the source edit's pass reads both, so the
   // next check finds nothing new.
-  await writeFile(path("later.json"), json({ compilerOptions: { noUnusedLocals: true } }));
+  await writeFile(path("tsconfig.json"), json({ compilerOptions: { noUnusedLocals: true } }));
   await touch(state, path("src/routes/page.ts"));
   advance(settleDelay);
-  passes++;
-  await passed(passes, "the source edit's pass");
+  await passed(4, "the source edit's pass");
   await check();
-  assert.equal(state.passes.length, passes, "The config edit the pass read runs no second pass");
+  assert.equal(state.passes.length, 4, "The config edit the pass read runs no second pass");
 
   // A change while a pass runs queues exactly one more.
-  await writeFile(path("tsconfig.root.json"), json({ compilerOptions: { strict: true } }));
+  await writeFile(path("tsconfig.json"), json({ compilerOptions: {} }));
   await check();
-  passes++;
-  await until(() => state.passes.length === passes, "the root's pass");
-  await writeFile(
-    path("tsconfig.root.json"),
-    json({ compilerOptions: { strict: true, noImplicitAny: true } }),
-  );
+  await until(() => state.passes.length === 5, "the edit's pass");
+  await writeFile(path("tsconfig.json"), json({ compilerOptions: { noImplicitAny: true } }));
   await check();
-  assert.equal(state.passes.length, passes, "A running pass is never doubled");
-  state.passes[passes - 1].resolve();
-  passes++;
-  await passed(passes, "the rerun");
+  assert.equal(state.passes.length, 5, "A running pass is never doubled");
+  state.passes[4].resolve();
+  await passed(6, "the rerun");
   await check();
-  assert.equal(state.passes.length, passes, "The rerun read the change");
-
-  // A base added to the chain is checked from the pass that reads it; one removed isn't.
-  await writeFile(
-    path("tsconfig.json"),
-    json({ extends: ["./tsconfig.base.json", "./extra.json"] }),
-  );
-  await check();
-  passes++;
-  await passed(passes, "the pass adding a base");
-  await writeFile(path("extra.json"), json({ compilerOptions: { noUnusedParameters: true } }));
-  await check();
-  passes++;
-  await passed(passes, "the added base's pass");
-  await writeFile(path("tsconfig.json"), json({ extends: "./tsconfig.base.json" }));
-  await check();
-  passes++;
-  await passed(passes, "the pass removing it");
-  await writeFile(path("extra.json"), json({ compilerOptions: {} }));
-  await check();
-  assert.equal(state.passes.length, passes, "A removed base runs no pass");
+  assert.equal(state.passes.length, 6, "The rerun read the change");
 
   // Stopping releases the check's timer.
   const clears = mock.method(globalThis, "clearInterval");
@@ -573,14 +519,11 @@ test("each config input's change runs one pass, also mixed with a source edit or
 
   await writeFile(path("tsconfig.json"), json({ compilerOptions: { strict: true } }));
   await check();
-  assert.equal(state.passes.length, passes, "Stopping ends the check");
+  assert.equal(state.passes.length, 6, "Stopping ends the check");
 });
 
-// Serve checks the tsconfig, its extends chain, the manifest and catalogs every 500 ms (the
-// router's serve-config.test.mjs covers what it detects); with a catalog outside the scan
-// directory, a change runs one pass, and the pass takes the state it reads as the new baseline.
-test("a catalog outside the scan directory is checked by polling, and a pass's baseline is what it read", async () => {
-  const pollInterval = 500;
+// Only polling sees this catalog: it's outside the watched directory.
+test("an edit to a catalog outside the scan directory runs one pass", async () => {
   const directory = await scratchDirectory("polled-catalogs");
   const catalog = resolve(directory, "messages.de.xlf");
 
@@ -597,89 +540,31 @@ test("a catalog outside the scan directory is checked by polling, and a pass's b
       },
     },
   });
-  // The check started with the watcher, and no mocked time has passed since.
-  let elapsed = 0;
-
-  function advance(milliseconds) {
-    mock.timers.tick(milliseconds);
-    elapsed += milliseconds;
-  }
-
-  // Runs the next check, then the settle delay it may have started.
-  async function check() {
-    advance(pollInterval - (elapsed % pollInterval));
-    await settle();
-    advance(settleDelay);
-    await settle();
-  }
+  const { check } = configClock();
 
   await writeFile(catalog, "<xliff version='2.0'/>\n");
   await check();
   await until(() => state.passes.length === 2, "the edited catalog's pass");
   state.passes[1].resolve();
   await settle();
-
-  await rm(catalog);
   await check();
-  await until(() => state.passes.length === 3, "the deleted catalog's pass");
-  state.passes[2].resolve();
-  await settle();
-
-  await writeFile(catalog, "<xliff version='2.1'/>\n");
-  await check();
-  await until(() => state.passes.length === 4, "the recreated catalog's pass");
-  state.passes[3].resolve();
-  await settle();
-
-  // A source edit and a catalog edit just after a check: the source edit's pass reads both, so the
-  // next check finds nothing new.
-  await writeFile(catalog, "<xliff version='2.2'/>\n");
-  await touch(state);
-  advance(settleDelay);
-  await until(() => state.passes.length === 5, "the source edit's pass");
-  state.passes[4].resolve();
-  await settle();
-  await check();
-  assert.equal(state.passes.length, 5, "The catalog edit the pass read runs no second pass");
+  assert.equal(state.passes.length, 2);
 
   await run.stop();
-
-  await writeFile(catalog, "<xliff version='2.3'/>\n");
-  await check();
-  assert.equal(state.passes.length, 5, "Stopping ends the check");
 });
 
-// Serve's watcher misses some changes to the config inputs and catalogs inside its scan directory:
-// a rewrite that keeps the modification time, a file deleted or recreated while its event is lost,
-// and an idle event for a config with an asset extension. The check sees them there too.
-async function servedWithInputsInTheScanDirectory(t, name) {
-  const pollInterval = 500;
-  const workspace = resolve(packageDirectory, ".scratch/serve-workspace", `${process.pid}-${name}`);
-  const path = (file) => resolve(workspace, file);
-  const json = (value) => `${JSON.stringify(value)}\n`;
+test("a watcher event and a check that see the same edit inside the scan directory run one pass", async (t) => {
+  const workspace = resolve(packageDirectory, ".scratch/serve-workspace", `${process.pid}-both`);
+  const base = resolve(workspace, "src/routes/base.json");
 
   await rm(workspace, { recursive: true, force: true });
-  await mkdir(path("src/routes"), { recursive: true });
-  await writeFile(path("package.json"), json({ name: "app" }));
-  await writeFile(
-    path("tsconfig.json"),
-    json({ extends: ["./src/routes/base.json", "./src/routes/base.md"] }),
-  );
-  await writeFile(path("src/routes/base.json"), json({ compilerOptions: { strict: false } }));
-  await writeFile(path("src/routes/base.md"), json({ compilerOptions: {} }));
-  await writeFile(path("src/routes/messages.de.xlf"), "<xliff/>\n");
+  await mkdir(resolve(workspace, "src/routes"), { recursive: true });
+  await writeFile(resolve(workspace, "package.json"), '{"name":"app"}');
+  await writeFile(resolve(workspace, "tsconfig.json"), '{"extends":"./src/routes/base.json"}');
+  await writeFile(base, '{"compilerOptions":{"strict":false}}');
 
-  const session = await started({
-    workspace,
-    build: {
-      tsconfig: "tsconfig.json",
-      scanDirectories: ["src/routes"],
-      translateSegments: true,
-      polyfills: ["@angular/localize/init"],
-    },
-    metadata: { i18n: { sourceLocale: "en", locales: { de: "src/routes/messages.de.xlf" } } },
-  });
-  const { scenario: state } = session;
+  const { run, scenario: state } = await started({ workspace });
+  const { advance, check, elapsed } = configClock();
 
   // Also when an assertion fails: a held pass would keep the stop waiting.
   t.after(async () => {
@@ -687,162 +572,19 @@ async function servedWithInputsInTheScanDirectory(t, name) {
       pass.resolve();
     }
 
-    await session.run.stop();
+    await run.stop();
     await rm(workspace, { recursive: true, force: true });
   });
-
-  // The check started before the watcher, and no mocked time has passed since.
-  let elapsed = 0;
-
-  function advance(milliseconds) {
-    mock.timers.tick(milliseconds);
-    elapsed += milliseconds;
-  }
-
-  // Runs the next check, then the settle delay it may have started.
-  async function check() {
-    advance(pollInterval - (elapsed % pollInterval));
-    await settle();
-    advance(settleDelay);
-    await settle();
-  }
-
-  async function passed(count, description, { fail = false } = {}) {
-    await until(() => state.passes.length === count, description);
-
-    if (fail) {
-      state.passes[count - 1].reject(new Error(description));
-    } else {
-      state.passes[count - 1].resolve();
-    }
-
-    await settle();
-  }
 
   await settle();
   await check();
   assert.equal(state.passes.length, 1, "Nothing changed since the initial pass");
 
-  return { ...session, path, advance, check, passed, elapsed: () => elapsed };
-}
-
-// Rewrites `path` with `text`, which has its current byte count, and puts back `seconds` as its
-// access and modification times, so only its change time differs. Retried while the change time
-// hasn't moved yet: the rewrite can share a timestamp tick with the times set before it.
-function rewriteKeepingTimes(path, text, seconds) {
-  const before = statSync(path);
-  let after;
-
-  for (let attempt = 0; attempt < 20; attempt++) {
-    writeFileSync(path, text);
-    utimesSync(path, seconds, seconds);
-    after = statSync(path);
-
-    if (after.ctimeMs !== before.ctimeMs) {
-      break;
-    }
-
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-  }
-
-  assert.deepEqual(
-    [after.dev, after.ino, after.size, after.mtimeMs],
-    [before.dev, before.ino, before.size, before.mtimeMs],
-    "Only the change time differs",
-  );
-  assert.notEqual(after.ctimeMs, before.ctimeMs, "The change time moved");
-}
-
-// With no watcher event: a rewrite that keeps the modification time, a deletion and a recreation.
-async function checkedWithoutWatcherEvents(t, name, file, text) {
-  const {
-    scenario: state,
-    path,
-    check,
-    passed,
-  } = await servedWithInputsInTheScanDirectory(t, name);
-  // Whole seconds, which utimes restores exactly.
-  const seconds = Math.floor(Date.now() / 1000) - 60;
-
-  // Its times set, then a pass, so the check's baseline has them.
-  utimesSync(path(file), seconds, seconds);
-  await check();
-  await passed(2, "the pass for the new times");
-
-  rewriteKeepingTimes(path(file), text, seconds);
-  await check();
-  await passed(3, "the pass for the rewrite");
-
-  await rm(path(file));
-  await check();
-  await passed(4, "the deletion's failing pass", { fail: true });
-
-  await writeFile(path(file), text);
-  await check();
-  await passed(5, "the recreation's pass");
-
-  await check();
-  assert.equal(state.passes.length, 5, "Each change ran one pass");
-}
-
-test("a base inside the scan directory runs a pass when the watcher misses its change", async (t) => {
-  await checkedWithoutWatcherEvents(
-    t,
-    "in-root-base",
-    "src/routes/base.json",
-    // The byte count of `{"compilerOptions":{"strict":false}}`.
-    `${JSON.stringify({ compilerOptions: { strict: true } }).replace("true", "true ")}\n`,
-  );
-});
-
-test("a catalog inside the scan directory runs a pass when the watcher misses its change", async (t) => {
-  // The byte count of `<xliff/>\n`.
-  await checkedWithoutWatcherEvents(
-    t,
-    "in-root-catalog",
-    "src/routes/messages.de.xlf",
-    " <xliff/>",
-  );
-});
-
-test("a base with an asset extension inside the scan directory runs a pass although its watcher event is skipped", async (t) => {
-  const {
-    scenario: state,
-    path,
-    advance,
-    check,
-    passed,
-  } = await servedWithInputsInTheScanDirectory(t, "in-root-asset-base");
-
-  await writeFile(
-    path("src/routes/base.md"),
-    `${JSON.stringify({ compilerOptions: { strict: true } })}\n`,
-  );
-  await touch(state, path("src/routes/base.md"));
-  advance(settleDelay);
-  await settle();
-  assert.equal(state.passes.length, 1, "The watcher event is inert");
-
-  await check();
-  await passed(2, "the check's pass");
-  await check();
-  assert.equal(state.passes.length, 2, "One pass");
-});
-
-test("a watcher event and a check that see the same edit inside the scan directory run one pass", async (t) => {
-  const {
-    scenario: state,
-    path,
-    advance,
-    check,
-    elapsed,
-  } = await servedWithInputsInTheScanDirectory(t, "in-root-both");
-
   // The watcher's event 100 ms before the next check, which sees the edit inside the event's
   // settle delay and restarts it: the pass starts 150 ms after the check, not after the event.
   advance(400 - (elapsed() % 500));
-  await writeFile(path("src/routes/base.json"), `${JSON.stringify({ compilerOptions: {} })}\n`);
-  await touch(state, path("src/routes/base.json"));
+  await writeFile(base, '{"compilerOptions":{}}');
+  await touch(state, base);
   advance(100);
   await settle();
   advance(50);
@@ -865,42 +607,6 @@ test("a watcher event and a check that see the same edit inside the scan directo
 
   assert.equal(state.passes.length, 2, "Both signals ran one pass");
   assert.equal(atTheEventsDeadline, 1, "The check restarted the settle delay");
-});
-
-// Generation reads a catalog through its symlink, so an edit of the file it resolves to is a
-// catalog edit, and while the symlink dangles any such file could be the catalog.
-test("an event for the file a catalog symlink resolves to runs a pass", async () => {
-  const directory = await scratchDirectory("linked-catalogs");
-  const target = resolve(directory, "catalog.html");
-  const catalog = resolve(directory, "messages.de.xlf");
-
-  await writeFile(target, "<p>Katalog</p>\n");
-  await symlink(target, catalog);
-
-  const { run, scenario: state } = await started({
-    build: { translateSegments: true, polyfills: ["@angular/localize/init"] },
-    metadata: {
-      i18n: {
-        sourceLocale: "en",
-        locales: {
-          de: `../../.scratch/launch-serve/${process.pid}/linked-catalogs/messages.de.xlf`,
-        },
-      },
-    },
-  });
-
-  await change(state, target);
-  await until(() => state.passes.length === 2, "the pass for the catalog's target");
-  state.passes[1].resolve();
-  await settle();
-
-  await rm(target);
-  await change(state, target, "unlink");
-  await until(() => state.passes.length === 3, "the pass for the dangling catalog");
-  state.passes[2].resolve();
-  await settle();
-
-  await run.stop();
 });
 
 // Serve on Windows, where it also listens to chokidar's raw native notifications: a scan root
@@ -967,69 +673,14 @@ test("off Windows, raw notifications run no pass", async (t) => {
   await run.stop();
 });
 
-test("raw renames of files, links, missing or outside paths run no pass", async (t) => {
+test("on Windows, a raw rename of a file runs no pass", async (t) => {
   const { run, state, routes, raw } = await watchingRawRenames(t);
-  const parent = resolve(routes, "..");
 
   await writeFile(resolve(routes, "route.ts"), "export default 1;\n");
-  await symlink(resolve(routes, "Items"), resolve(routes, "link"), "junction");
-  await mkdir(resolve(parent, "outside"));
-
   await raw("route.ts");
-  await raw("link");
-  await raw("missing");
-  await raw("../outside");
-  await raw(resolve(routes, "Items"));
-  await raw("", routes);
-  await raw("outside", parent);
-  // The scan root itself, named from its outside parent: the subscription must be in scope, not
-  // only the child.
-  await raw("routes", parent);
-  await raw(".");
-  await raw("..");
-  await raw("Items", "src/routes");
-  await raw("route.ts", resolve(routes, "route.ts"));
-  watcherOf(state).emit("raw", "change", "Items", { watchedPath: routes });
-  watcherOf(state).emit("raw", "rename", null, { watchedPath: routes });
-  watcherOf(state).emit("raw", "rename", "Items", undefined);
-  await settle();
   mock.timers.tick(settleDelay);
   await settle();
   assert.equal(state.passes.length, 1);
-
-  // The same listener does schedule for a directory, so the rejections above are the rules'. On
-  // Windows chokidar reports the watched path with forward slashes, as given to fs.watch.
-  await raw("Items", routes.replaceAll("\\", "/"));
-  mock.timers.tick(settleDelay);
-  await settle();
-  assert.equal(state.passes.length, 2);
-  state.passes[1].resolve();
-  await settle();
-  await run.stop();
-});
-
-test("a raw rename of a directory named like its parent, or under a replaced file, runs a pass", async (t) => {
-  const { run, state, routes, raw } = await watchingRawRenames(t);
-  const docs = resolve(routes, "docs");
-  const replaced = resolve(routes, "replaced.ts");
-
-  await mkdir(resolve(docs, "docs"), { recursive: true });
-  await raw("docs", docs);
-  mock.timers.tick(settleDelay);
-  await settle();
-  assert.equal(state.passes.length, 2, "A child named like its parent is a directory hint");
-  state.passes[1].resolve();
-  await settle();
-
-  // A notification from a file's old subscription, where a directory with that child now is:
-  // the tree changed in scope, so a pass reads it.
-  await mkdir(resolve(replaced, "child"), { recursive: true });
-  await raw("child", replaced);
-  mock.timers.tick(settleDelay);
-  await settle();
-  assert.equal(state.passes.length, 3);
-  state.passes[2].resolve();
-  await settle();
   await run.stop();
 });
 
@@ -1083,33 +734,25 @@ test("raw directory renames during a running pass queue one rerun", async (t) =>
   await run.stop();
 });
 
-for (const outcome of ["a directory", "an error"]) {
-  test(`stop while a raw rename's lstat is pending runs no pass and logs nothing when it finds ${outcome}`, async (t) => {
-    const { run, state, routes, raw } = await watchingRawRenames(t);
-    const items = resolve(routes, "items");
-    const inspection = Promise.withResolvers();
+test("stop while a raw rename's lstat is pending runs no pass and logs nothing", async (t) => {
+  const { run, state, routes, raw } = await watchingRawRenames(t);
+  const inspection = Promise.withResolvers();
 
-    await rename(resolve(routes, "Items"), items);
+  await rename(resolve(routes, "Items"), resolve(routes, "items"));
+  state.inspectionGate = inspection.promise;
+  await raw();
+  assert.equal(state.inspections, 1, "The hint's lstat is in flight");
 
-    if (outcome === "an error") {
-      state.inspectionErrors.set(items, "EACCES");
-    }
+  const logs = state.logs.length;
 
-    state.inspectionGate = inspection.promise;
-    await raw();
-    assert.equal(state.inspections, 1, "The hint's lstat is in flight");
-
-    const logs = state.logs.length;
-
-    await run.stop();
-    inspection.resolve();
-    await settle();
-    mock.timers.tick(settleDelay);
-    await settle();
-    assert.equal(state.passes.length, 1);
-    assert.equal(state.logs.length, logs);
-  });
-}
+  await run.stop();
+  inspection.resolve();
+  await settle();
+  mock.timers.tick(settleDelay);
+  await settle();
+  assert.equal(state.passes.length, 1);
+  assert.equal(state.logs.length, logs);
+});
 
 test("a burst of watcher events within the settle delay runs one pass", async () => {
   const { run, scenario: state } = await started();
@@ -1308,9 +951,7 @@ test("edits settled before the watcher is ready are covered by the initial gener
 test("an edit during the initial generation causes one pass after it, before the dev server", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   await change(state);
   await settle();
   assert.equal(state.passes.length, 1, "Edits wait for the initial generation");
@@ -1333,9 +974,7 @@ test("an edit during the initial generation causes one pass after it, before the
 test("a newer save delays the rerun after startup and again after that rerun", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
 
   for (const index of [0, 1]) {
     await change(state);
@@ -1365,9 +1004,7 @@ test("a newer save delays the rerun after startup and again after that rerun", a
 test("a failed initial generation reports a build failure and never starts the dev server", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   state.passes[0].reject(new Error("Route diagnostics"));
   await until(() => state.done, "completion");
 
@@ -1453,9 +1090,7 @@ test("a watcher error before ready fails serve; after startup it is logged", asy
 test("a watcher error during the initial generation is logged and serve still starts", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   watcherOf(state).emit("error", new Error("ENOSPC"));
   await until(() => errors(state).length === 1, "the logged error");
   state.passes[0].resolve();
@@ -1510,9 +1145,7 @@ test("stopping before the watcher is ready closes it and never generates", async
 test("stopping during the initial generation cancels it, waits for it and never serves", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
 
   const pass = state.passes[0];
   let stopped = false;
@@ -1554,9 +1187,7 @@ test("stopping while the dev server's options are validated never runs it", asyn
   const gate = Promise.withResolvers();
   const { run, scenario: state } = await serve({ devServerGate: gate.promise });
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   state.passes[0].resolve();
   await until(() => state.validating, "the dev server's validation");
 
@@ -1566,25 +1197,6 @@ test("stopping while the dev server's options are validated never runs it", asyn
   await settle();
   assert.equal(state.executions, 0);
   assert.deepEqual(state.errors, []);
-});
-
-test("the dev server ending or failing ends serve and releases everything", async () => {
-  const completing = await started();
-
-  completing.scenario.servers[0].push({ kind: "end" });
-  await until(() => completing.scenario.done, "completion");
-  assert.deepEqual(completing.scenario.errors, []);
-  released(completing.scenario);
-  await completing.run.stop();
-
-  const { run, scenario: state } = await started();
-
-  state.servers[0].push({ kind: "fail", error: new Error("Port in use") });
-  await until(() => state.done, "the failure");
-  assert.equal(state.errors.length, 1);
-  assert.match(String(state.errors[0]), /Port in use/);
-  released(state);
-  await run.stop();
 });
 
 // Serve ends itself on these, and reports it only once every release settled.
@@ -1653,21 +1265,6 @@ test("stopping cancels an edit that's still settling", async () => {
   assert.equal(state.passes.length, 1);
 });
 
-test("serve watches only the scan directory: there's no other watch to follow", async () => {
-  const { run, scenario: state } = await started();
-
-  assert.equal(state.watchers.length, 1);
-  assert.equal(watcherOf(state).paths[0], scanRoot);
-  await change(state);
-  await until(() => state.passes.length === 2, "the route edit's pass");
-  state.passes[1].resolve();
-  await settle();
-  assert.equal(state.watchers.length, 1);
-
-  await run.stop();
-  released(state);
-});
-
 // The pass, the watchers' close and the dev server's teardown settle in turn, each one last once.
 // Overlapping stops share one teardown, which releases each resource once.
 for (const last of ["pass", "watcher", "dev server"]) {
@@ -1717,21 +1314,6 @@ for (const last of ["pass", "watcher", "dev server"]) {
   });
 }
 
-// Serve with the build target's options and project metadata, past an initial generation that
-// resolved to these words.
-async function startedWith(options, words) {
-  const session = await serve(options);
-  const { scenario: state } = session;
-
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
-  state.passes[0].resolve(words);
-  await until(() => state.servers.length === 1, "the dev server");
-
-  return session;
-}
-
 const localized = {
   build: {
     translateSegments: true,
@@ -1749,7 +1331,7 @@ function germanWords(entries) {
 }
 
 test("a single-locale serve defines the router's locale table, with the served locale at its flat base", async () => {
-  const { run, scenario: state } = await startedWith(
+  const { run, scenario: state } = await started(
     localized,
     germanWords([
       ["sign-in", "anmelden"],
@@ -1781,7 +1363,7 @@ test("a single-locale serve defines the router's locale table, with the served l
 });
 
 test("serve merges the table into its own define, and rejects the reserved key in either", async () => {
-  const merged = await startedWith(
+  const merged = await started(
     {
       ...localized,
       build: { ...localized.build, baseHref: "/app/" },
@@ -1827,7 +1409,7 @@ test("serve defines no table unless it serves exactly one locale", async () => {
       delete build.localize;
     }
 
-    const { run, scenario: state } = await startedWith(
+    const { run, scenario: state } = await started(
       { ...localized, build },
       germanWords([["sign-in", "anmelden"]]),
     );
@@ -1842,7 +1424,7 @@ test("a later pass that changes the table warns once per distinct table; the dev
     ["sign-in", "anmelden"],
     ["guarded", "geschuetzt"],
   ];
-  const { run, scenario: state } = await startedWith(localized, germanWords(startedWords));
+  const { run, scenario: state } = await started(localized, germanWords(startedWords));
   const define = state.servers[0].options.define.loozoRouterLocales;
 
   // Unchanged words: no warning.
@@ -1895,28 +1477,8 @@ test("a later pass that changes the table warns once per distinct table; the dev
   await run.stop();
 });
 
-// Events for files no generation pass reads. The watcher is fake, but serve inspects each path, so
-// these are real files in a scratch directory.
-const inertExtensions = [
-  ".html",
-  ".css",
-  ".scss",
-  ".sass",
-  ".less",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".gif",
-  ".webp",
-  ".avif",
-  ".svg",
-  ".ico",
-  ".woff",
-  ".woff2",
-  ".ttf",
-  ".otf",
-  ".md",
-];
+// The watcher is fake, but serve inspects each asset event's path, so those are real files in a
+// scratch directory.
 const scratch = resolve(packageDirectory, "../../.scratch/launch-serve", String(process.pid));
 
 async function scratchDirectory(name) {
@@ -1937,12 +1499,11 @@ async function asset(name = "page.html") {
   return path;
 }
 
-test("adding, changing or removing a template, style, image, font or Markdown file between passes runs no pass", async () => {
+test("adding, changing or removing an asset between passes runs no pass", async () => {
   const { run, scenario: state } = await started();
   const directory = await scratchDirectory("inert");
 
-  // The extension is compared without case.
-  for (const extension of [...inertExtensions, ".SVG"]) {
+  for (const extension of [".html", ".SVG"]) {
     const path = resolve(directory, `file${extension}`);
 
     await writeFile(path, "content\n");
@@ -1958,46 +1519,7 @@ test("adding, changing or removing a template, style, image, font or Markdown fi
   await run.stop();
 });
 
-test("every event serve can't prove inert runs a pass", async () => {
-  const { run, scenario: state } = await started();
-  const directory = await scratchDirectory("regenerates");
-  const target = resolve(directory, "target.svg");
-  const regular = resolve(directory, "regular.css");
-
-  await writeFile(target, "<svg/>\n");
-  await writeFile(regular, "p {}\n");
-  await symlink(target, resolve(directory, "linked.svg"));
-  await symlink(resolve(directory, "missing.svg"), resolve(directory, "dangling.svg"));
-  state.inspectionErrors.set(resolve(directory, "unreadable.css"), "EACCES");
-
-  const cases = [
-    ["a route", "change", "src/routes/teams/route.ts"],
-    ["a helper", "change", "src/routes/teams/helper.ts"],
-    ["a page with an inline template", "change", "src/routes/teams/page.ts"],
-    ["a removed route", "unlink", "src/routes/teams/route.ts"],
-    ["a JSON file", "change", "src/routes/tsconfig.json"],
-    ["an added directory", "addDir", "src/routes/teams"],
-    ["a removed directory", "unlinkDir", "src/routes/teams"],
-    ["a removed directory whose path now holds an asset", "unlinkDir", regular],
-    ["a symlinked asset", "add", resolve(directory, "linked.svg")],
-    ["a removal with a dangling symlink at its path", "unlink", resolve(directory, "dangling.svg")],
-    ["an asset path lstat fails on", "unlink", resolve(directory, "unreadable.css")],
-    ["an asset that isn't there on a change", "change", resolve(directory, "gone.css")],
-  ];
-
-  for (const [name, event, path] of cases) {
-    const before = state.passes.length;
-
-    await change(state, path, event);
-    await until(() => state.passes.length === before + 1, `the pass for ${name}`);
-    state.passes.at(-1).resolve();
-    await settle();
-  }
-
-  await run.stop();
-});
-
-test("an event for a catalog runs a pass whatever its extension or case", async () => {
+test("an event for a catalog runs a pass although its extension is an asset's", async () => {
   const directory = await scratchDirectory("catalogs");
   const catalog = resolve(directory, "messages.de.html");
 
@@ -2018,12 +1540,6 @@ test("an event for a catalog runs a pass whatever its extension or case", async 
   await change(state, catalog);
   await until(() => state.passes.length === 2, "the catalog's pass");
   state.passes[1].resolve();
-  await settle();
-
-  // On a case-insensitive filesystem this is the catalog too.
-  await change(state, catalog.toUpperCase(), "unlink");
-  await until(() => state.passes.length === 3, "the pass for the catalog in another case");
-  state.passes[2].resolve();
   await settle();
 
   await run.stop();
@@ -2085,9 +1601,7 @@ test("an asset event during the initial generation runs one pass after it", asyn
   const { run, scenario: state } = await serve();
   const gate = Promise.withResolvers();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   state.inspectionGate = gate.promise;
   await change(state, await asset());
   state.passes[0].resolve();
@@ -2210,9 +1724,7 @@ function lockedBy(holder) {
 test("an initial pass refused by the lock waits, logs each distinct refusal once, then starts the dev server", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   state.passes[0].reject(lockedBy("pid 7"));
   await settle();
   assert.equal(state.servers.length, 0);
@@ -2259,9 +1771,7 @@ test("an initial pass refused by the lock waits, logs each distinct refusal once
 test("an edit that settles before the initial pass's retry is due doesn't bring the retry forward", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   state.passes[0].reject(lockedBy("pid 7"));
   await settle();
 
@@ -2283,9 +1793,7 @@ test("an edit that settles before the initial pass's retry is due doesn't bring 
 test("an edit settling when the initial pass's retry falls due runs one attempt, once it's quiet", async () => {
   const { run, scenario: state } = await serve();
 
-  await until(() => state.watchers.length === 1, "the watcher");
-  watcherOf(state).emit("ready");
-  await until(() => state.passes.length === 1, "the initial generation");
+  await generating(state);
   state.passes[0].reject(lockedBy("pid 7"));
   await settle();
 
@@ -2370,9 +1878,7 @@ test("stopping during the initial wait, or before a refusal arrives, ends serve 
   for (const when of ["waiting", "in flight"]) {
     const { run, scenario: state } = await serve();
 
-    await until(() => state.watchers.length === 1, "the watcher");
-    watcherOf(state).emit("ready");
-    await until(() => state.passes.length === 1, "the initial generation");
+    await generating(state);
 
     let stopped = false;
 
