@@ -216,7 +216,7 @@ node tools/bench/budgets.mjs check  /tmp/ci-bench/build/results.json packages/or
 node tools/bench/budgets.mjs record /tmp/ci-bench/build/results.json packages/origami-ui/bench/budgets/build.json --deterministic
 ```
 
-The other results go with their own budgets files: `runtime/results.json` with `packages/origami-ui/bench/budgets/runtime.json`, `router/results.json` with `packages/angular-router/bench/budgets.json`, and `launch/results.json` with `packages/angular-router/bench/launch-budgets.json`. A CI run is deterministic, so `record` writes only deterministic budgets from it and keeps the timing budgets.
+The other results go with their own budgets files: `router/results.json` with `packages/angular-router/bench/budgets.json`, and `launch/results.json` with `packages/angular-router/bench/launch-budgets.json`. A CI run is deterministic, so `record` writes only deterministic budgets from it and keeps the timing budgets.
 
 ## How values read
 
