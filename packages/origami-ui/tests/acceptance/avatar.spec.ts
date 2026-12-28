@@ -136,6 +136,7 @@ type Outcome = "finished" | `failed: ${string}`;
 class Images {
   readonly #plan: Record<string, Response[]>;
   readonly #requests = new Map<string, number>();
+  readonly #released = new Set<string>();
   readonly #held = new Map<string, { resume: () => void; request: Request }[]>();
   readonly #outcomes = new Map<
     Request,
@@ -167,8 +168,12 @@ class Images {
     return this.#held.get(name)?.length ?? 0;
   }
 
-  /** Answers every request of `name` currently held. */
+  /**
+   * Answers every request of `name` currently held, and each later one at once: hydration can make
+   * Firefox abort a pending request and send it again after this.
+   */
   release(name: string): void {
+    this.#released.add(name);
     void this.answer(name);
   }
 
@@ -232,7 +237,7 @@ class Images {
 
     const response = responses[Math.min(count, responses.length) - 1]!;
 
-    if (response.held) {
+    if (response.held && !this.#released.has(name)) {
       await new Promise<void>((resume) => {
         const waiting = this.#held.get(name) ?? [];
 
