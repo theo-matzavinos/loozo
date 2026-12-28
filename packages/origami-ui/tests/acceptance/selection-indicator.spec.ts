@@ -1645,6 +1645,10 @@ async function trackWindow(page: Page): Promise<void> {
     const listeners: TrackedListener[] = [];
     const captures = (options?: boolean | EventListenerOptions) =>
       typeof options === "object" ? options.capture === true : options === true;
+    const find = (callback: unknown, capture: boolean) =>
+      listeners.findIndex(
+        (listener) => listener.callback === callback && listener.capture === capture,
+      );
     const cancelled: number[] = [];
     const add = window.addEventListener;
     const remove = window.removeEventListener;
@@ -1652,17 +1656,19 @@ async function trackWindow(page: Page): Promise<void> {
 
     window.addEventListener = function (this: Window, ...args: Parameters<typeof add>) {
       if (args[0] === "resize") {
-        listeners.push({ callback: args[1], capture: captures(args[2]) });
+        const capture = captures(args[2]);
+
+        // The browser keeps one listener for a repeated callback and flag.
+        if (find(args[1], capture) === -1) {
+          listeners.push({ callback: args[1], capture });
+        }
       }
 
       return Reflect.apply(add, this, args);
     } as typeof add;
     window.removeEventListener = function (this: Window, ...args: Parameters<typeof remove>) {
       if (args[0] === "resize") {
-        const capture = captures(args[2]);
-        const index = listeners.findIndex(
-          (listener) => listener.callback === args[1] && listener.capture === capture,
-        );
+        const index = find(args[1], captures(args[2]));
 
         if (index !== -1) {
           listeners.splice(index, 1);

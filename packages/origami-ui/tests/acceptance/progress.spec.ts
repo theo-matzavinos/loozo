@@ -358,7 +358,7 @@ test("PR5 the default value text is Intl's percent under the root's LOCALE_ID, a
   await expect(text).toHaveAttribute("aria-valuenow", "2");
 });
 
-test("PR6 replacement Options drive the root from server HTML on, never its decoy inputs, a timer write refreshes it, nested roots report their own State, and a composer's aria-labelledby survives", async ({
+test("PR6 replacement Options drive the root from server HTML on, never its decoy inputs, a timer write refreshes it, and nested roots report their own State", async ({
   page,
 }, info) => {
   const server: Record<string, Attributes> = {};

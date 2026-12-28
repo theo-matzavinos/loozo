@@ -690,9 +690,9 @@ test("SW4: a 110 px move after a 120 ms pause, released at once, springs back: o
   await page.goto("/dialog-swipe");
   await open(page, "side");
 
-  // The 10 px move left the window, the last one is inside it, and counting the 10 px move would
-  // close the sheet. Chromium's stroke states those times; elsewhere a runner can deliver the
-  // stroke too slowly to tell, and another is driven.
+  // The 10 px move left the window, the last one is inside it, and counting the whole stroke, the
+  // press included, would close the sheet. Chromium's stroke states those times; elsewhere a runner
+  // can deliver the stroke too slowly to tell, and another is driven.
   let timed = false;
 
   for (let attempt = 0; attempt < 4 && !timed; attempt += 1) {
@@ -715,13 +715,12 @@ test("SW4: a 110 px move after a 120 ms pause, released at once, springs back: o
     await expectRest(page, "side");
 
     const { up, samples, distance } = stroke((await measured(page)).input);
-    const stale = samples.at(-3)!;
 
     expect(distance).toBe(120);
     timed =
-      up.at - stale.at > 100 &&
+      up.at - samples.at(-3)!.at > 100 &&
       up.at - samples.at(-2)!.at < 100 &&
-      (up.axis - stale.axis) / (up.at - stale.at) >= 0.5;
+      distance / (up.at - samples[0]!.at) >= 0.5;
   }
 
   if (browserName !== "chromium" && !timed) {
