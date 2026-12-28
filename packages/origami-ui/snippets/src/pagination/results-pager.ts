@@ -8,11 +8,8 @@ import {
   OrigamiPaginationPrevious,
 } from "@loozo/origami-ui/pagination";
 
-// A results list's pager that owns its page: numbered page buttons with gaps, First, Previous,
-// Next and Last, and a live "Showing x–y of z" summary. The range is tracked by `item.key`, so the
-// page button you press keeps focus while the window shifts; at an edge the steps stay focusable,
-// marked `aria-disabled`. Both rows wrap in source order, so the pager fits a phone's width. The
-// landmark, every name and the summary text are the consumer's.
+// A results list's pager that owns its page. Both rows wrap in source order, so the pager fits a
+// phone's width.
 @Component({
   selector: "app-results-pager",
   imports: [

@@ -226,10 +226,6 @@ import { OrigamiField, OrigamiFieldError, OrigamiFieldLabel } from "@loozo/origa
     td[data-outside]:not([data-selected]) {
       color: var(--muted, inherit);
     }
-
-    td[data-disabled] {
-      opacity: 0.35;
-    }
   `,
 })
 export class MeetingStart {
