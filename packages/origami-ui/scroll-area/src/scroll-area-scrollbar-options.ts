@@ -15,11 +15,8 @@ export abstract class OrigamiScrollAreaScrollbarOptions extends ɵReplaceableOpt
   abstract readonly orientation: Signal<OrigamiScrollAreaOrientation>;
 
   /**
-   * Replaces all ScrollArea Scrollbar Options with a structurally compatible result, without
-   * merging unused directive defaults.
-   * @param factory - Executes in Angular injection context; supply `orientation`. It is first read
-   *   when the Scrollbar registers, in `ngOnInit`.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `orientation`
+   * is first read when the Scrollbar registers, in `ngOnInit`.
    */
   static provideFactory(factory: () => OrigamiScrollAreaScrollbarOptions): Provider {
     return { provide: OrigamiScrollAreaScrollbarOptions, useFactory: factory };

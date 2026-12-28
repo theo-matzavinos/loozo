@@ -41,11 +41,7 @@ export abstract class OrigamiToggleGroupSingleOptions extends ɵReplaceableOptio
   /** Whether activating the pressed item clears the value to null; default false, when it writes nothing. */
   abstract readonly deselectable: Signal<boolean>;
 
-  /**
-   * Replaces all Single Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply all four required signals.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiToggleGroupSingleOptions): Provider {
     return { provide: OrigamiToggleGroupSingleOptions, useFactory: factory };
   }

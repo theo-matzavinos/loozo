@@ -15,11 +15,7 @@ export abstract class OrigamiDialogCloseOptions extends ɵReplaceableOptions {
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces the entire Close configuration, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `disabled` and `focusableWhenDisabled`.
-   * @returns A local provider, not a merge with unused defaults.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDialogCloseOptions): Provider {
     return { provide: OrigamiDialogCloseOptions, useFactory: factory };
   }

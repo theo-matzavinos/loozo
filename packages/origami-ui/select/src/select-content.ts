@@ -39,12 +39,7 @@ export abstract class OrigamiSelectContentOptions extends ɵReplaceableOptions {
    */
   abstract readonly gap: Signal<number>;
 
-  /**
-   * Replaces every Content Option.
-   * @param factory - Runs in injection context; supply `id`, `side`, `align` and a finite
-   *   nonnegative `gap`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiSelectContentOptions): Provider {
     return { provide: OrigamiSelectContentOptions, useFactory: factory };
   }

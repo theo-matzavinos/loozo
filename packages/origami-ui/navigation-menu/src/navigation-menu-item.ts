@@ -30,11 +30,7 @@ export abstract class OrigamiNavigationMenuItemOptions extends ɵReplaceableOpti
   /** Blocks opening this item by activation and hover; the application can still open it. */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces all item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value and disabled.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiNavigationMenuItemOptions): Provider {
     return { provide: OrigamiNavigationMenuItemOptions, useFactory: factory };
   }

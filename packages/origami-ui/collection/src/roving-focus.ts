@@ -49,9 +49,8 @@ export abstract class ɵOrigamiRovingFocusOptions {
   readonly wrap?: boolean;
 
   /**
-   * @internal Provides the policy beside its Context on the widget root.
-   * @param factory - Runs in the root's injection context the first time the Context reads it.
-   * @returns A one-provider local array.
+   * @internal Provides the policy beside its Context; `factory` runs the first time the Context
+   * reads it.
    */
   static provideFactory(factory: () => ɵOrigamiRovingFocusOptions): Provider[] {
     return [{ provide: ɵOrigamiRovingFocusOptions, useFactory: factory }];

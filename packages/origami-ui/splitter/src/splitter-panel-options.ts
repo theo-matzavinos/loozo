@@ -34,12 +34,7 @@ export abstract class OrigamiSplitterPanelOptions extends ɵReplaceableOptions {
   /** Effective DOM ID; its Handles' `aria-controls` name it while it is their primary panel. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces all panel Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, defaultSize, min, max,
-   *   collapsible, collapsedSize and id.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiSplitterPanelOptions): Provider {
     return { provide: OrigamiSplitterPanelOptions, useFactory: factory };
   }

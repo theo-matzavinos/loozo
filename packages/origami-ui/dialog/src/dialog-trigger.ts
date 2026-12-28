@@ -28,12 +28,7 @@ export abstract class OrigamiDialogTriggerOptions extends ɵReplaceableOptions {
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces the entire Trigger configuration, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `id`, `disabled` and
-   *   `focusableWhenDisabled`.
-   * @returns A local provider, not a merge with unused defaults.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDialogTriggerOptions): Provider {
     return { provide: OrigamiDialogTriggerOptions, useFactory: factory };
   }

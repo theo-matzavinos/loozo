@@ -27,13 +27,7 @@ export abstract class OrigamiDateFieldOptions extends ɵReplaceableOptions {
   /** Blocks editing while the segments still focus and move; direct default false. */
   abstract readonly readonly: Signal<boolean>;
 
-  /**
-   * Replaces the entire date field Options configuration without merging unused directive
-   * defaults.
-   * @param factory - Injection-context factory supplying `value`, `locale`, `disabled` and
-   *   `readonly`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDateFieldOptions): Provider {
     return { provide: OrigamiDateFieldOptions, useFactory: factory };
   }

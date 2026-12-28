@@ -26,11 +26,7 @@ export abstract class OrigamiAccordionOptions extends ɵReplaceableOptions {
   /** Blocks item user requests in combination with item disabled input; default false. External selection writes remain authoritative. */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces the entire shared configuration.
-   * @param factory - Injection-context factory supplying the required disabled signal.
-   * @returns A local provider, without fallback to unused directive inputs.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAccordionOptions): Provider {
     return { provide: OrigamiAccordionOptions, useFactory: factory };
   }

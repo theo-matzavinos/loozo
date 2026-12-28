@@ -27,12 +27,7 @@ export abstract class OrigamiQueryFieldSuggestionOptions<
    */
   abstract readonly suggestion: Signal<S>;
 
-  /**
-   * Replaces row Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<S extends OrigamiQuerySuggestion>(
     type: () =>
       | Type<OrigamiQueryFieldSuggestionOptions<S>>
@@ -41,11 +36,7 @@ export abstract class OrigamiQueryFieldSuggestionOptions<
     return { provide: OrigamiQueryFieldSuggestionOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all row Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `suggestion`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<S extends OrigamiQuerySuggestion>(
     factory: () => OrigamiQueryFieldSuggestionOptions<S>,
   ): Provider {

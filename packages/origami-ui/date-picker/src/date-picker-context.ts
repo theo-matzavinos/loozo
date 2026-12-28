@@ -43,9 +43,8 @@ export abstract class DatePickerRootOptions {
   abstract readonly field: DatePickerField | null;
 
   /**
-   * Provides the root Options beside the Context.
-   * @param factory - Runs in the root's injection context the first time the Context reads it.
-   * @returns A local provider.
+   * Provides the root Options beside the Context; `factory` runs the first time the Context reads
+   * them.
    */
   static provideFactory(factory: () => DatePickerRootOptions): Provider {
     return { provide: DatePickerRootOptions, useFactory: factory };

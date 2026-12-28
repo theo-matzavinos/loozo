@@ -40,11 +40,7 @@ export abstract class OrigamiTabsOptions extends ɵReplaceableOptions {
   /** Whether keyboard focus movement also selects; default `automatic`. */
   abstract readonly activation: Signal<OrigamiTabsActivation>;
 
-  /**
-   * Replaces all Tabs Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply all four required signals.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiTabsOptions): Provider {
     return { provide: OrigamiTabsOptions, useFactory: factory };
   }

@@ -31,11 +31,7 @@ export abstract class OrigamiPopoverTriggerOptions extends ɵReplaceableOptions 
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces the Trigger's Options.
-   * @param factory - Builds all of them: `id`, `disabled` and `focusableWhenDisabled`. It may call
-   *   `inject()`.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiPopoverTriggerOptions): Provider {
     return { provide: OrigamiPopoverTriggerOptions, useFactory: factory };
   }

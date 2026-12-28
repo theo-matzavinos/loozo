@@ -57,10 +57,7 @@ export abstract class OrigamiPopoverOptions extends ɵReplaceableOptions {
    */
   abstract readonly dismissible: Signal<boolean>;
 
-  /**
-   * Replaces the Popover's Options.
-   * @param factory - Builds all of them: `open`, `disabled` and `dismissible`. It may call `inject()`.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiPopoverOptions): Provider {
     return { provide: OrigamiPopoverOptions, useFactory: factory };
   }

@@ -11,11 +11,7 @@ export abstract class OrigamiCollectionItemOptions extends ɵReplaceableOptions 
   /** Item value, defaulting to a generated value that is stable while mounted. No normalization is performed. */
   abstract readonly value: Signal<string>;
 
-  /**
-   * Replaces effective item configuration without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying the required value signal.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCollectionItemOptions): Provider {
     return { provide: OrigamiCollectionItemOptions, useFactory: factory };
   }

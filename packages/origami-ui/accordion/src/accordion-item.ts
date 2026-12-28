@@ -33,11 +33,7 @@ export abstract class OrigamiAccordionItemOptions extends ɵReplaceableOptions {
   /** Collapsed hiding policy of the item's Panel; `until-found` is a progressive enhancement without a polyfill. */
   abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
 
-  /**
-   * Replaces all item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and hiding.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAccordionItemOptions): Provider {
     return { provide: OrigamiAccordionItemOptions, useFactory: factory };
   }

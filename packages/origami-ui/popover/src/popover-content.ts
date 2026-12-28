@@ -67,10 +67,7 @@ export abstract class OrigamiPopoverContentOptions extends ɵReplaceableOptions 
    */
   abstract readonly gap: Signal<number>;
 
-  /**
-   * Replaces Content's Options.
-   * @param factory - Builds all of them: `id`, `side`, `align` and `gap`. It may call `inject()`.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiPopoverContentOptions): Provider {
     return { provide: OrigamiPopoverContentOptions, useFactory: factory };
   }

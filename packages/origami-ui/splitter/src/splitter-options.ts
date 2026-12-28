@@ -34,13 +34,7 @@ export abstract class OrigamiSplitterOptions extends ɵReplaceableOptions {
    */
   abstract readonly keyboardStep: Signal<number>;
 
-  /**
-   * Replaces all Splitter Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply layout, orientation and
-   *   keyboardStep.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiSplitterOptions): Provider {
     return { provide: OrigamiSplitterOptions, useFactory: factory };
   }

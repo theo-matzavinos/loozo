@@ -60,9 +60,8 @@ export abstract class MenuRootOptions {
   abstract readonly disabled: Signal<boolean>;
 
   /**
-   * Provides the root Options beside the Context.
-   * @param factory - Runs in the root's injection context the first time the Context reads it.
-   * @returns A local provider.
+   * Provides the root Options beside the Context; `factory` runs the first time the Context reads
+   * them.
    */
   static provideFactory(factory: () => MenuRootOptions): Provider {
     return { provide: MenuRootOptions, useFactory: factory };

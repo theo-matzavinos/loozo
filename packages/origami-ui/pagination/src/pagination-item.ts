@@ -17,11 +17,9 @@ export abstract class OrigamiPaginationItemOptions extends ɵReplaceableOptions 
   abstract readonly page: Signal<number>;
 
   /**
-   * Replaces all page item or page link Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `page`. Its signal is first
-   *   read by the part's host bindings in the first change detection, so it must hold its value by
-   *   then.
-   * @returns A local provider; unused directive defaults are not merged into the result.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. The part's
+   * host bindings first read `page` in the first change detection, so it must hold its value by
+   * then.
    */
   static provideFactory(factory: () => OrigamiPaginationItemOptions): Provider {
     return { provide: OrigamiPaginationItemOptions, useFactory: factory };

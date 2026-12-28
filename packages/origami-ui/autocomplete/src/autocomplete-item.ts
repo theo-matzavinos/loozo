@@ -29,11 +29,7 @@ export abstract class OrigamiAutocompleteItemOptions extends ɵReplaceableOption
   /** Effective reactive DOM ID, which the input's `aria-activedescendant` names while it is highlighted. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces all Item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and id.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAutocompleteItemOptions): Provider {
     return { provide: OrigamiAutocompleteItemOptions, useFactory: factory };
   }

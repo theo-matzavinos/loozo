@@ -21,11 +21,7 @@ export abstract class OrigamiDialogSwipeHandleOptions extends ɵReplaceableOptio
   /** Which way a swipe dismisses; a logical value is read against Content's `direction` at each press. */
   abstract readonly direction: Signal<OrigamiDialogSwipeDirection>;
 
-  /**
-   * Replaces every Swipe handle Option, without merging unused directive defaults.
-   * @param factory - Runs in injection context; supply a `direction` signal.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDialogSwipeHandleOptions): Provider {
     return { provide: OrigamiDialogSwipeHandleOptions, useFactory: factory };
   }

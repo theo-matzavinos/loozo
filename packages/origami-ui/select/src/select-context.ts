@@ -59,9 +59,8 @@ export abstract class SelectRootOptions {
   abstract choose(value: SelectValue): void;
 
   /**
-   * Provides the root Options beside the Context.
-   * @param factory - Runs in the root's injection context the first time the Context reads it.
-   * @returns A local provider.
+   * Provides the root Options beside the Context; `factory` runs the first time the Context reads
+   * them.
    */
   static provideFactory(factory: () => SelectRootOptions): Provider {
     return { provide: SelectRootOptions, useFactory: factory };

@@ -20,13 +20,7 @@ export abstract class OrigamiAutocompleteOptions extends ɵReplaceableOptions {
    */
   abstract readonly autoHighlight: Signal<boolean>;
 
-  /**
-   * Replaces all Autocomplete Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and
-   *   autoHighlight.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAutocompleteOptions): Provider {
     return { provide: OrigamiAutocompleteOptions, useFactory: factory };
   }

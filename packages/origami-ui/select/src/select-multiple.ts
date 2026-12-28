@@ -44,12 +44,7 @@ export abstract class OrigamiSelectMultipleOptions<
    */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces multiple Select Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<T extends string | number | boolean>(
     type: () =>
       | Type<OrigamiSelectMultipleOptions<T>>
@@ -58,11 +53,7 @@ export abstract class OrigamiSelectMultipleOptions<
     return { provide: OrigamiSelectMultipleOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all multiple Select Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, open and disabled.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<T extends string | number | boolean>(
     factory: () => OrigamiSelectMultipleOptions<T>,
   ): Provider {

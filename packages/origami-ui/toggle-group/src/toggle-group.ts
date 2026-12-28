@@ -24,9 +24,7 @@ export abstract class ToggleGroupRootOptions {
   abstract request(value: string, pressed: boolean): void;
 
   /**
-   * Provides the root Options beside the composed root.
-   * @param factory - Runs in the root's injection context the first time the root reads it.
-   * @returns A one-provider local array.
+   * Provides the root Options beside the root; `factory` runs the first time the root reads them.
    */
   static provideFactory(factory: () => ToggleGroupRootOptions): Provider[] {
     return [{ provide: ToggleGroupRootOptions, useFactory: factory }];

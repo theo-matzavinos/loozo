@@ -30,12 +30,7 @@ export abstract class OrigamiNavigationMenuTriggerOptions extends ɵReplaceableO
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces upper Trigger configuration as a whole.
-   * @param factory - Injection-context factory supplying the required `id` and
-   *   `focusableWhenDisabled` signals.
-   * @returns A local provider; lower behavior reads this upper token, not the upper directive.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiNavigationMenuTriggerOptions): Provider {
     return { provide: OrigamiNavigationMenuTriggerOptions, useFactory: factory };
   }

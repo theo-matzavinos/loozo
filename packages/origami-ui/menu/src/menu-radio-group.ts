@@ -14,12 +14,7 @@ export abstract class OrigamiMenuRadioGroupOptions extends ɵReplaceableOptions 
    */
   abstract readonly value: WritableSignal<string | null>;
 
-  /**
-   * Replaces radio group Options.
-   * @param factory - Executes in Angular injection context; supply `value`.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiMenuRadioGroupOptions): Provider {
     return { provide: OrigamiMenuRadioGroupOptions, useFactory: factory };
   }

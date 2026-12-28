@@ -68,11 +68,7 @@ export abstract class OrigamiMenuGroupLabelOptions extends ɵReplaceableOptions 
   /** Effective reactive DOM ID, which the group's `aria-labelledby` names. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces group label Options.
-   * @param factory - Injection-context factory supplying `id`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiMenuGroupLabelOptions): Provider {
     return { provide: OrigamiMenuGroupLabelOptions, useFactory: factory };
   }

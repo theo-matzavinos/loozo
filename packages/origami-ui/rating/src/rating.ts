@@ -39,11 +39,7 @@ export abstract class OrigamiRatingOptions extends ɵReplaceableOptions {
   /** Whether activating the checked item clears the value to null; default false. */
   abstract readonly clearable: Signal<boolean>;
 
-  /**
-   * Replaces all Rating Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and clearable.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiRatingOptions): Provider {
     return { provide: OrigamiRatingOptions, useFactory: factory };
   }

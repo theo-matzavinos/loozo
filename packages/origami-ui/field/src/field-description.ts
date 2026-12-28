@@ -8,11 +8,7 @@ export abstract class OrigamiFieldDescriptionOptions extends ɵReplaceableOption
   /** Effective DOM ID; the Field's control names it in `aria-describedby` while it is mounted. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Substitutes reactive Description identity.
-   * @param factory - Runs in injection context and supplies the required `id` signal.
-   * @returns A local provider; defaults on an unused directive cannot repair missing Options.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiFieldDescriptionOptions): Provider {
     return { provide: OrigamiFieldDescriptionOptions, useFactory: factory };
   }

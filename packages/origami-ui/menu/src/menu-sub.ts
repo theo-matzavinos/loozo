@@ -32,11 +32,7 @@ export abstract class OrigamiMenuSubOptions extends ɵReplaceableOptions {
    */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces all submenu Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `open` and `disabled`.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiMenuSubOptions): Provider {
     return { provide: OrigamiMenuSubOptions, useFactory: factory };
   }

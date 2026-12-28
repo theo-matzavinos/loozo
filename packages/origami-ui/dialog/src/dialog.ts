@@ -29,12 +29,7 @@ export abstract class OrigamiDialogOptions extends ɵReplaceableOptions {
    */
   abstract readonly dismissible: Signal<boolean>;
 
-  /**
-   * Replaces all root Options, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `open` and `dismissible`. Ordinary
-   *   writable signals are valid.
-   * @returns A local provider; writes do not fabricate outputs from an unused directive model.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDialogOptions): Provider {
     return { provide: OrigamiDialogOptions, useFactory: factory };
   }

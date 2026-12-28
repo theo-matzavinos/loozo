@@ -8,11 +8,7 @@ export abstract class OrigamiCalendarHeadingOptions extends ɵReplaceableOptions
   /** Effective DOM ID, which the Grid's `aria-labelledby` names. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces all Heading Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `id`.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCalendarHeadingOptions): Provider {
     return { provide: OrigamiCalendarHeadingOptions, useFactory: factory };
   }

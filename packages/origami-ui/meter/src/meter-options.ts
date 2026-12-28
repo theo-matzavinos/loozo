@@ -29,13 +29,9 @@ export abstract class OrigamiMeterOptions extends ɵReplaceableOptions {
   abstract readonly valueText: Signal<string | null>;
 
   /**
-   * Replaces all Meter Options with a structurally compatible result, without merging unused
-   * directive defaults.
-   * @param factory - Executes in Angular injection context; supply `value`, `min`, `max` and
-   *   `valueText`. Its signals are first read by whichever comes first, a State read or the root's
-   *   host bindings, which run in the first change detection at the latest, so they must hold their
-   *   values by then.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. A State read
+   * or the root's host bindings first read its signals, in the first change detection at the
+   * latest, so they must hold their values by then.
    */
   static provideFactory(factory: () => OrigamiMeterOptions): Provider {
     return { provide: OrigamiMeterOptions, useFactory: factory };

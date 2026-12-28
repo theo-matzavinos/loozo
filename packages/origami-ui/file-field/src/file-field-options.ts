@@ -25,12 +25,7 @@ export abstract class OrigamiFileFieldOptions extends ɵReplaceableOptions {
    */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces the entire file field Options configuration without merging unused directive
-   * defaults.
-   * @param factory - Injection-context factory supplying `value` and `disabled`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiFileFieldOptions): Provider {
     return { provide: OrigamiFileFieldOptions, useFactory: factory };
   }

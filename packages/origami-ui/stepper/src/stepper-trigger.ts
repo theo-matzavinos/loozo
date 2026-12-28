@@ -29,12 +29,7 @@ export abstract class OrigamiStepperTriggerOptions extends ɵReplaceableOptions 
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces all Trigger Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, id and
-   *   focusableWhenDisabled.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiStepperTriggerOptions): Provider {
     return { provide: OrigamiStepperTriggerOptions, useFactory: factory };
   }

@@ -29,13 +29,7 @@ export abstract class OrigamiOtpFieldOptions extends ɵReplaceableOptions {
   /** Makes the Input natively readonly, still focusable and selectable; direct default false. */
   abstract readonly readonly: Signal<boolean>;
 
-  /**
-   * Replaces the entire OTP field Options configuration without merging unused directive
-   * defaults.
-   * @param factory - Injection-context factory supplying `value`, `length`, `mask`, `disabled` and
-   *   `readonly`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiOtpFieldOptions): Provider {
     return { provide: OrigamiOtpFieldOptions, useFactory: factory };
   }

@@ -44,12 +44,7 @@ export abstract class OrigamiToggleGroupItemOptions extends ɵReplaceableOptions
   /** The item's ID, which the composed Toggle binds as the button's host `id`. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces all item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled,
-   *   focusableWhenDisabled and id.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiToggleGroupItemOptions): Provider {
     return { provide: OrigamiToggleGroupItemOptions, useFactory: factory };
   }

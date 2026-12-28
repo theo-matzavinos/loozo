@@ -18,10 +18,8 @@ export abstract class OrigamiColorPickerOptions extends ɵReplaceableOptions {
   abstract readonly disabled: Signal<boolean>;
 
   /**
-   * Replaces all Color picker Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `value` and `disabled`.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output, and `[formField]` binds the model of the directive it finds, not the replacement.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `[formField]`
+   * still binds the model of the directive it finds, not the replacement.
    */
   static provideFactory(factory: () => OrigamiColorPickerOptions): Provider {
     return { provide: OrigamiColorPickerOptions, useFactory: factory };

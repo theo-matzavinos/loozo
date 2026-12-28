@@ -42,12 +42,7 @@ export abstract class OrigamiCheckboxGroupItemOptions extends ɵReplaceableOptio
   /** The member's ID, which the composed Checkbox binds and a Parent's `aria-controls` names. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces all member Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled,
-   *   focusableWhenDisabled and id.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCheckboxGroupItemOptions): Provider {
     return { provide: OrigamiCheckboxGroupItemOptions, useFactory: factory };
   }

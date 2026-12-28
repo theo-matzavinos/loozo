@@ -27,11 +27,7 @@ export abstract class OrigamiToastOptions extends ɵReplaceableOptions {
    */
   abstract readonly toast: Signal<OrigamiToastRecord<unknown>>;
 
-  /**
-   * Replaces the Toast's Options, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `toast`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiToastOptions): Provider {
     return { provide: OrigamiToastOptions, useFactory: factory };
   }

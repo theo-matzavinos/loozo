@@ -19,11 +19,7 @@ export abstract class OrigamiAccordionMultipleOptions extends ɵReplaceableOptio
   /** Root user-request disabled policy, default false; external selection writes remain authoritative. */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces all Multiple configuration without merging unused defaults.
-   * @param factory - Injection-context factory supplying value and disabled signals.
-   * @returns A local provider. Ordinary writable signals do not emit an unused root model output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAccordionMultipleOptions): Provider {
     return { provide: OrigamiAccordionMultipleOptions, useFactory: factory };
   }

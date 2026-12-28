@@ -11,11 +11,9 @@ export abstract class OrigamiTocLinkOptions extends ɵReplaceableOptions {
   abstract readonly heading: Signal<string>;
 
   /**
-   * Replaces all table of contents link Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `heading`. The link registers
-   *   it in `ngOnInit` and its host bindings read it from the first change detection, so it must
-   *   hold its value by then.
-   * @returns A local provider; unused directive defaults are not merged into the result.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. The link
+   * registers `heading` in `ngOnInit` and its host bindings read it from the first change
+   * detection, so it must hold its value by then.
    */
   static provideFactory(factory: () => OrigamiTocLinkOptions): Provider {
     return { provide: OrigamiTocLinkOptions, useFactory: factory };

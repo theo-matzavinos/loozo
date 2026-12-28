@@ -37,11 +37,7 @@ export abstract class OrigamiTreeMultipleOptions extends ɵReplaceableOptions {
    */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces all Multiple Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, expanded and disabled.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiTreeMultipleOptions): Provider {
     return { provide: OrigamiTreeMultipleOptions, useFactory: factory };
   }

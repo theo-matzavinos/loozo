@@ -17,11 +17,7 @@ export abstract class OrigamiNavigationMenuPanelOptions extends ɵReplaceableOpt
   /** Authoritative reactive DOM ID, named by the mounted Trigger's `aria-controls`. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces upper Panel identity as a whole.
-   * @param factory - Injection-context factory supplying the required id signal.
-   * @returns A local provider; lower bindings use this token instead of unused directive defaults.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiNavigationMenuPanelOptions): Provider {
     return { provide: OrigamiNavigationMenuPanelOptions, useFactory: factory };
   }

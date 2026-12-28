@@ -33,14 +33,9 @@ export abstract class OrigamiPaginationOptions extends ɵReplaceableOptions {
   abstract readonly boundaries: Signal<number>;
 
   /**
-   * Replaces all Pagination Options with a structurally compatible result, without merging unused
-   * directive defaults.
-   * @param factory - Executes in Angular injection context; supply `page`, `total`, `pageSize`,
-   *   `siblings` and `boundaries`. Its signals are first read by whichever comes first, a State
-   *   read or a part's host bindings, which run in the first change detection at the latest, so
-   *   they must hold their values by then. `page` may be a plain writable signal: writing it emits
-   *   nothing from the unused directive's `pageChange`.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. A State read
+   * or a part's host bindings first read its signals, in the first change detection at the latest,
+   * so they must hold their values by then.
    */
   static provideFactory(factory: () => OrigamiPaginationOptions): Provider {
     return { provide: OrigamiPaginationOptions, useFactory: factory };

@@ -48,12 +48,7 @@ export abstract class OrigamiHoverCardContentOptions extends ɵReplaceableOption
    */
   abstract readonly gap: Signal<number>;
 
-  /**
-   * Replaces every Content Option, without merging unused directive defaults.
-   * @param factory - Runs in injection context; supply `id`, `side`, `align` and finite
-   *   nonnegative `gap` signals.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiHoverCardContentOptions): Provider {
     return { provide: OrigamiHoverCardContentOptions, useFactory: factory };
   }
