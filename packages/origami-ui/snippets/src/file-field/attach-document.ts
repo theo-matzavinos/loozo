@@ -15,11 +15,7 @@ import {
 
 const MB = 1024 * 1024;
 
-// A document attached with a comment, as one Signal Form. The drop zone is the label, so a click
-// anywhere on it opens the native picker; the input stays focusable but visually hidden. Size is
-// the form's rule, not the input's `accept`. Uploading is the application's job: Attach hands the
-// file over and resets the form with its values, which also clears the native input. Remove
-// empties the field and moves focus back to the input; it sits inside the field, outside the label.
+// A document attached with a comment, as one Signal Form. Size is the form's rule, not `accept`'s.
 @Component({
   selector: "app-attach-document",
   imports: [
