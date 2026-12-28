@@ -1,12 +1,11 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
-import { attachFile, bootstrapHeld, fixture } from "./observation.js";
+import { attachFile, fixture, actBeforeHydration } from "./observation.js";
+import { type Attributes, attributes, out, frames, box } from "./page.js";
 
 // Tree (section 49, TR). TR1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag =
   | "rtl"
@@ -74,32 +73,6 @@ const names = [
   "aria-invalid",
   "aria-required",
 ];
-
-/** Every attribute a Tree part binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
-}
 
 async function flag(page: Page, name: Flag, value: boolean): Promise<void> {
   await page.evaluate(
@@ -296,7 +269,7 @@ test("TR1 server HTML carries the tree, every item's role, level, selection, exp
 
   await fixture(page, "tree", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     labelId = await out(page, "field-label").getAttribute("id");
@@ -468,7 +441,7 @@ test("TR1 server HTML carries the tree, every item's role, level, selection, exp
       expected = { ...server[id], hidden: revealable };
     }
 
-    expect(await attributes(out(page, id)), id).toEqual(expected);
+    expect(await attributes(out(page, id), names), id).toEqual(expected);
   }
 
   await expect(out(page, "child-lazy-file")).toHaveCount(0);
@@ -1217,56 +1190,13 @@ async function beforeHydration(
   hold: Hold,
   act: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/tree", info);
-  let releaseChunk = () => {};
-
-  try {
-    if (!incremental || hold === "main") {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await act();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach tree behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await act();
-    await expect.poll(() => held).toBe(true);
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+  await actBeforeHydration(page, info, {
+    url: "/tree",
+    marker: "Attach tree behavior",
+    holdMain: hold === "main",
+    clicks: true,
+    act,
+  });
 }
 
 for (const hold of holds) {
@@ -1567,10 +1497,9 @@ test("TR29 a focus that reaches an item before its first update is recorded once
 
   await out(page, "rm-child").scrollIntoViewIfNeeded();
 
-  const box = await out(page, "rm-child").boundingBox();
+  const bounds = await box(out(page, "rm-child"));
 
-  expect(box).not.toBeNull();
-  await page.mouse.move((box?.x ?? 0) + 8, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await expect(out(page, "rm-child")).not.toHaveAttribute("jsaction", /.*/);
   await frames(page);
@@ -1588,10 +1517,9 @@ test("TR30 a focus that left its item before the item registered isn't recorded:
 
   await out(page, "rm-child").scrollIntoViewIfNeeded();
 
-  const box = await out(page, "rm-child").boundingBox();
+  const bounds = await box(out(page, "rm-child"));
 
-  expect(box).not.toBeNull();
-  await page.mouse.move((box?.x ?? 0) + 8, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await page.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await expectFocused(out(page, "rm-outside"));
   await expect(out(page, "rm-child")).not.toHaveAttribute("jsaction", /.*/);

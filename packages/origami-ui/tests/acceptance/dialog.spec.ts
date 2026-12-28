@@ -1,4 +1,4 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";
 import type { ElementHandle, Locator, Page } from "playwright/test";
 import {
@@ -7,39 +7,11 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { script, elapse, settle } from "./page.js";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The `ErrorHandler` report of a Dialog natively closed over a still-open Dialog inside it. */
-function isOpenNested(record: ErrorRecord): boolean {
-  const message =
-    "Dialog closed while a Dialog inside its Content is still open. Close the inner Dialog before or together with the outer one.";
-
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (isRecord(argument) && argument.message === message) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/** A script action on a fixture control; never a trusted pointer gesture. */
-async function script(page: Page, id: string): Promise<void> {
-  await page.getByTestId(id).evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Expected a fixture control button");
-    }
-
-    node.click();
-  });
-}
+/** Reported for a Dialog natively closed over a still-open Dialog inside it. */
+const openNested =
+  "Dialog closed while a Dialog inside its Content is still open. Close the inner Dialog before or together with the outer one.";
 
 function modal(content: Locator): Promise<boolean> {
   return content.evaluate((node) => node.matches(":modal"));
@@ -52,18 +24,6 @@ async function expectModal(content: Locator): Promise<void> {
 async function expectClosed(content: Locator): Promise<void> {
   await expect.poll(() => modal(content)).toBe(false);
   await expect(content).not.toHaveAttribute("open");
-}
-
-/** A page-side wait, for claims that something does not happen within `ms`. */
-async function elapse(page: Page, ms: number): Promise<void> {
-  await page.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), ms);
-}
-
-/** A wrong write would render only after the zoneless scheduler's next turn. */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
 }
 
 /** Whether a hit test at the center of `target` reaches something other than it: the page is blocked there. */
@@ -846,11 +806,11 @@ test("Y10: a Dialog natively closed while a Dialog inside its Content is still r
   runtimeErrors.expectExactly([
     {
       description: "an open-nested-Dialog Error for the outer closed over the open inner",
-      matches: isOpenNested,
+      matches: (record) => consoleMessage(record, openNested),
     },
     {
       description: "an open-nested-Dialog Error for the inner opened during the outer's exit",
-      matches: isOpenNested,
+      matches: (record) => consoleMessage(record, openNested),
     },
   ]);
   await fixture(page, "dialog", info);
@@ -1144,7 +1104,7 @@ test("Y15: a Tooltip and a Popover projected through <ng-content> into a wrapper
   runtimeErrors.expectExactly([
     {
       description: "an open-nested-Dialog Error for the wrapper closed over the projected inner",
-      matches: isOpenNested,
+      matches: (record) => consoleMessage(record, openNested),
     },
   ]);
   await fixture(page, "dialog", info);

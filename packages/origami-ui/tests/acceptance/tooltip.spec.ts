@@ -1,4 +1,4 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, type ErrorRecord, consoleMessage } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
 import { expectPreferred, settled } from "./geometry.js";
@@ -9,6 +9,20 @@ import {
   tooltipOutsideFieldCase,
   withoutStaticCase,
 } from "./co-applied-description.js";
+import {
+  type Point,
+  type Box,
+  script,
+  native,
+  expectShown,
+  expectHidden,
+  elapse,
+  settle,
+  box,
+  center,
+  away,
+  tabTo,
+} from "./page.js";
 
 declare global {
   interface Window {
@@ -22,41 +36,6 @@ declare global {
   }
 }
 
-type Point = { x: number; y: number };
-type Box = { x: number; y: number; width: number; height: number };
-
-/** A script action on a fixture control; never a trusted pointer gesture, so no hover or outside press. */
-async function script(page: Page, id: string): Promise<void> {
-  await page.getByTestId(id).evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Expected a fixture control button");
-    }
-
-    node.click();
-  });
-}
-
-function native(locator: Locator): Promise<boolean> {
-  return locator.evaluate((node) => node.matches(":popover-open"));
-}
-
-/** Shown and participating: natively open and not inert. */
-async function expectShown(content: Locator): Promise<void> {
-  await expect.poll(() => native(content)).toBe(true);
-  await expect(content).not.toHaveAttribute("inert");
-}
-
-/** Hidden: not natively open (after any retained exit) and inert. */
-async function expectHidden(content: Locator): Promise<void> {
-  await expect.poll(() => native(content)).toBe(false);
-  await expect(content).toHaveAttribute("inert", "");
-}
-
-/** A page-side wait, for claims that something does not happen within `ms`; not evidence of a positive. */
-async function elapse(page: Page, ms: number): Promise<void> {
-  await page.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), ms);
-}
-
 /**
  * Waits out the delay group's 300 ms warm window after a hover- or focus-opened Tooltip closed, so
  * the next hover open waits for its delay.
@@ -65,45 +44,9 @@ async function cool(page: Page): Promise<void> {
   await elapse(page, 350);
 }
 
-/**
- * Waits out the zoneless scheduler's next turn: a scripted change reaches the Tooltip's inputs and
- * the template only then, and a wrong write would render only then.
- */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
-
-async function box(locator: Locator): Promise<Box> {
-  const measured = await locator.boundingBox();
-
-  if (measured === null) {
-    throw new Error("Expected a rendered box");
-  }
-
-  return measured;
-}
-
-function center(measured: Box): Point {
-  return { x: measured.x + measured.width / 2, y: measured.y + measured.height / 2 };
-}
-
 /** Centers a case in the viewport so its Content has room on every side. */
 async function stage(locator: Locator): Promise<void> {
   await locator.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
-}
-
-/** Parks the pointer on a corner of the viewport, outside every case. */
-async function away(page: Page): Promise<void> {
-  await page.mouse.move(2, 2);
-}
-
-/** Keyboard focus: focus the element before `target` by script, then Tab onto it. */
-async function tabTo(page: Page, before: Locator, target: Locator): Promise<void> {
-  await before.focus();
-  await page.keyboard.press("Tab");
-  await expect(target).toBeFocused();
 }
 
 /** Chromium's native accessibility tree, through the DevTools protocol. */
@@ -180,25 +123,6 @@ async function countDocumentListeners(page: Page): Promise<void> {
 
 function documentListeners(page: Page, type: string): Promise<number> {
   return page.evaluate((recorded) => window.tooltipDocumentListeners[recorded] ?? 0, type);
-}
-
-function consoleMessage(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message
-    ) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 test("N1: the Trigger is described by mounted Content, open or closed, replacing its static value, which returns without Content; closed inert Content still describes it", async ({
@@ -524,7 +448,6 @@ test.describe("touch", () => {
 test("N2: an invalid effective openDelay throws RangeError when a hover open is scheduled", async ({
   page,
   runtimeErrors,
-  drainIssues,
 }, info) => {
   const message = "Tooltip open delay must be finite and nonnegative (milliseconds).";
 
@@ -546,24 +469,12 @@ test("N2: an invalid effective openDelay throws RangeError when a hover open is 
   await script(page, "hover-delay-invalid");
   await settle(page);
   await page.mouse.move(point.x, point.y);
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await runtimeErrors.reported(1);
   await away(page);
   await script(page, "hover-delay-nan");
   await settle(page);
   await page.mouse.move(point.x, point.y);
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(2);
+  await runtimeErrors.reported(2);
   await expect(page.getByTestId("hover-intent")).toHaveText("false");
 });
 
@@ -785,7 +696,6 @@ test("N3 N12: removing Content, the Trigger or the root ends a transit; removing
 test("N3: a flipped placement near the viewport edge keeps the grace area; a leave while Content doesn't participate closes at once", async ({
   page,
   runtimeErrors,
-  drainIssues,
 }, info) => {
   const unsupported = {
     description: "an unsupported writing-mode Error reported through ErrorHandler",
@@ -833,13 +743,7 @@ test("N3: a flipped placement near the viewport edge keeps the grace area; a lea
   point = center(await box(grace));
   await page.mouse.move(point.x, point.y);
   await expect(page.getByTestId("grace-intent")).toHaveText("true");
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await runtimeErrors.reported(1);
   await expectHidden(page.getByTestId("grace-content"));
 
   const graceBox = await box(grace);
@@ -856,13 +760,7 @@ test("N3: a flipped placement near the viewport edge keeps the grace area; a lea
   // where a transit area would be, the leave closes at once.
   await page.mouse.move(point.x, point.y);
   await expect(page.getByTestId("grace-intent")).toHaveText("true");
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(2);
+  await runtimeErrors.reported(2);
   await page.mouse.move(point.x, graceBox.y - 1);
   await expect(page.getByTestId("grace-intent")).toHaveText("false");
 });

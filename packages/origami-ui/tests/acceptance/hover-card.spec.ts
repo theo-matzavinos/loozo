@@ -1,7 +1,21 @@
-import { test, expect } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { ErrorRecord } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
-import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import type { Page } from "playwright/test";
+import { assertReferences, bootstrapHeld, fixture, shell } from "./observation.js";
+import {
+  type Point,
+  native,
+  expectShown,
+  expectHidden,
+  elapse,
+  settle,
+  box,
+  center,
+  away,
+  tabTo,
+  incremental,
+  ownAttributes,
+} from "./page.js";
 
 // Hover card (section 48, HC). Cases run against the `hover-card` fixture: the main card on a link
 // in running text (open delay 200 ms, close delay 150 ms unless a case sets them) whose Content
@@ -50,71 +64,14 @@ declare global {
   }
 }
 
-type Point = { x: number; y: number };
-type Box = { x: number; y: number; width: number; height: number };
-
 const OPEN_DELAY = 200;
 const CLOSE_DELAY = 150;
 /** Timer sampling and event-order slack, in milliseconds. */
 const SLACK = 2;
 
-function native(locator: Locator): Promise<boolean> {
-  return locator.evaluate((node) => node.matches(":popover-open"));
-}
-
-/** Shown and participating: natively open and not inert. */
-async function expectShown(content: Locator): Promise<void> {
-  await expect.poll(() => native(content)).toBe(true);
-  await expect(content).not.toHaveAttribute("inert");
-}
-
-/** Hidden: not natively open and inert. */
-async function expectHidden(content: Locator): Promise<void> {
-  await expect.poll(() => native(content)).toBe(false);
-  await expect(content).toHaveAttribute("inert", "");
-}
-
-/** A page-side wait, for claims that something does not happen within `ms`; not evidence of a positive. */
-async function elapse(page: Page, ms: number): Promise<void> {
-  await page.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), ms);
-}
-
-/** Waits out the zoneless scheduler's next turn, so a scripted change has rendered. */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
-
-async function box(locator: Locator): Promise<Box> {
-  const measured = await locator.boundingBox();
-
-  if (measured === null) {
-    throw new Error("Expected a rendered box");
-  }
-
-  return measured;
-}
-
-function center(measured: Box): Point {
-  return { x: measured.x + measured.width / 2, y: measured.y + measured.height / 2 };
-}
-
 /** Scrolls a case's stage to the top of the viewport, so its card has room below. */
 async function stage(page: Page, id: string): Promise<void> {
   await page.getByTestId(id).evaluate((node) => node.scrollIntoView({ block: "start" }));
-}
-
-/** Parks the pointer on a corner of the viewport, outside every case. */
-async function away(page: Page): Promise<void> {
-  await page.mouse.move(2, 2);
-}
-
-/** Keyboard focus: focus the element before `target` by script, then Tab onto it. */
-async function tabTo(page: Page, before: Locator, target: Locator): Promise<void> {
-  await before.focus();
-  await page.keyboard.press("Tab");
-  await expect(target).toBeFocused();
 }
 
 async function hooks<K extends keyof Hooks>(
@@ -219,30 +176,6 @@ function changeAt(records: HoverCardRecord[], name: string, open: boolean): numb
   throw new Error(`No ${name}:${open} record`);
 }
 
-function consoleMessage(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    const matches =
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message;
-
-    if (matches) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
-}
-
 const mainTrigger = (page: Page) => page.getByTestId("main-trigger");
 const mainContent = (page: Page) => page.getByTestId("main-content");
 
@@ -259,33 +192,12 @@ async function hoverOpen(page: Page): Promise<Point> {
   return point;
 }
 
-/** Attributes the consumer didn't author on an element, without Angular's own markers. */
-async function attributes(locator: Locator): Promise<string[]> {
-  return locator.evaluate((node) => {
-    const names: string[] = [];
-
-    for (const attribute of node.attributes) {
-      const isAngular =
-        attribute.name.startsWith("_ng") ||
-        attribute.name === "ngh" ||
-        attribute.name === "ngb" ||
-        attribute.name === "jsaction";
-
-      if (!isAngular) {
-        names.push(`${attribute.name}=${attribute.value}`);
-      }
-    }
-
-    return names.sort();
-  });
-}
-
 test("HC1 the Trigger binds nothing and keeps its authored id; Content is a Popover's: an id, popover=manual, inert while closed, its consumer role and name; the root binds nothing; server HTML and hydration keep them", async ({
   page,
 }, info) => {
   const read = async () => ({
-    trigger: await attributes(mainTrigger(page)),
-    root: await attributes(page.getByTestId("main-root")),
+    trigger: await ownAttributes(mainTrigger(page)),
+    root: await ownAttributes(page.getByTestId("main-root")),
     content: await mainContent(page).evaluate((node) => ({
       id: node.id,
       popover: node.getAttribute("popover"),
@@ -1390,13 +1302,7 @@ for (const [part, message] of [
       { description: message, matches: (record) => consoleMessage(record, message) },
     ]);
     await page.getByTestId(`mount-second-${part.toLowerCase()}`).click();
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        return runtimeErrors.records.length;
-      })
-      .toBe(1);
+    await runtimeErrors.reported(1);
   });
 }
 
@@ -1595,7 +1501,7 @@ test("HC27 server HTML: an initially open card's Content carries data-present, p
     releaseMain();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Enter, not a click: a press outside the open card would dismiss it. Its keydown hydrates the
   // deferred block under incremental hydration.
   await page.getByTestId("attach-fixture").focus();
@@ -1606,12 +1512,6 @@ test("HC27 server HTML: an initially open card's Content carries data-present, p
   await expect(page.getByTestId("start-state")).toHaveText("true");
   await assertReferences(page, info);
 });
-
-/** Waits for the application shell after a held bootstrap. */
-async function shell(page: Page, runtime: unknown): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-runtime", String(runtime));
-}
 
 for (const blurred of [false, true]) {
   const name = blurred
@@ -1625,7 +1525,7 @@ for (const blurred of [false, true]) {
     try {
       if (incremental(info)) {
         releaseMain();
-        await shell(page, info.project.metadata.runtime);
+        await shell(page, info);
       }
 
       // The Tab keydown starts the deferred block's hydration under incremental hydration; eager
@@ -1638,7 +1538,7 @@ for (const blurred of [false, true]) {
       }
 
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
       await expect(page.getByTestId("server-hydrated")).toHaveText("true");
 
       if (blurred) {

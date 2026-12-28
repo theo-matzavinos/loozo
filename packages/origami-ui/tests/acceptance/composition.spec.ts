@@ -1,16 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import { fixture } from "./observation.js";
 import { expectPreferred } from "./geometry.js";
-
-/**
- * A wrong write would render only after the zoneless scheduler's next turn (an animation frame
- * or a timer), so let both pass before asserting it never happened.
- */
-async function settle(page: Parameters<typeof fixture>[0]): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
+import { settle } from "./page.js";
 
 test("I1 I2: deferred capture is nearest, later, cached and context-bound; factory outputs stay unused", async ({
   page,

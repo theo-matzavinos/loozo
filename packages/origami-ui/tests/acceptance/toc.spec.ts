@@ -1,6 +1,7 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Page } from "playwright/test";
 import { fixture } from "./observation.js";
+import { out, frames } from "./page.js";
 
 // Table of contents (section 42, TC). TC1 is the package, type, documentation and Node rule
 // gates. Every case scrolls the page itself (`window.scrollTo`, the wheel, `location.hash`, a link
@@ -25,20 +26,6 @@ const headings = [
 type Heading = (typeof headings)[number];
 
 const articleLinks = headings.map((id) => `article-${id}`);
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
-/** Waits two frames: a mark written by a measurement has rendered by then. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
-}
 
 /** Waits until the document's scroll position holds for three frames, then two more frames. */
 async function settle(page: Page): Promise<void> {
@@ -1034,13 +1021,7 @@ test("TC8 a link outside any root fails through DI with NG0201, reported through
     },
   ]);
   await out(page, "unrooted-toggle").click();
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await runtimeErrors.reported(1);
   await expect(out(page, "unrooted-link")).toHaveCount(0);
 });
 

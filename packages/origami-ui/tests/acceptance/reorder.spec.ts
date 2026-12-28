@@ -2,6 +2,7 @@ import type { Locator, Page, TestInfo } from "playwright/test";
 import { expect, test } from "./contract-test.js";
 import type { ErrorExpectation } from "./contract-test.js";
 import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
+import { out, frames, box } from "./page.js";
 
 // Reorder list (section 55, DN). DN1 is reorder-checks.mjs.
 
@@ -20,10 +21,6 @@ interface ReorderFixture {
 
 interface ReorderWindow {
   readonly reorderFixture: ReorderFixture;
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
 }
 
 async function setFlag(page: Page, flag: Flag, value: boolean): Promise<void> {
@@ -995,7 +992,7 @@ test("DN7 a press released before it travels writes nothing and its click reache
 
   const grip = out(page, "billing-grip");
   const start = await centre(grip);
-  const root = await out(page, "tickets").boundingBox();
+  const root = await box(out(page, "tickets"));
 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -1011,7 +1008,7 @@ test("DN7 a press released before it travels writes nothing and its click reache
   await page.mouse.down();
   await page.mouse.move(start.x, support.y + 4);
   await expect(out(page, "tickets-status")).toHaveText("Billing, position 2 of 4.");
-  await page.mouse.move((root?.x ?? 0) + (root?.width ?? 0) + 30, support.y + 4);
+  await page.mouse.move(root.x + root.width + 30, support.y + 4);
   await expect(out(page, "tickets-status")).toHaveText("Billing, position 2 of 4.");
   await page.mouse.up();
   await expect(out(page, "tickets-status")).toHaveText("Billing returned to position 1 of 4.");
@@ -1219,9 +1216,7 @@ test("DN7 Escape during a mouse drag cancels it, and the press's click, released
   await page.mouse.move(start.x, start.y);
   await page.mouse.up();
   // Two frames, so a click that got through has rendered its count.
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await frames(page);
   await expect(out(page, "grip-clicks")).toHaveText("0");
   await expect(out(page, "tickets-history")).toHaveText("");
 

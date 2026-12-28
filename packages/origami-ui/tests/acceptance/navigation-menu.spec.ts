@@ -1,7 +1,7 @@
-import { test, expect } from "./contract-test.js";
-import type { ErrorRecord } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
-import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
+import type { Locator, Page } from "playwright/test";
+import { assertReferences, bootstrapHeld, fixture, shell } from "./observation.js";
+import { type Point, incremental, ownAttributes, elapse } from "./page.js";
 
 // Navigation menu (section 51, NV). Cases run against the `navigation-menu` fixture: the main
 // header navigation (open delay 200 ms, close delay 150 ms unless a case sets them) with a
@@ -45,12 +45,6 @@ declare global {
   }
 }
 
-type Point = { x: number; y: number };
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
-}
-
 type MainState = Parameters<Hooks["main"]>[0];
 type LifeState = Parameters<Hooks["life"]>[0];
 
@@ -82,52 +76,6 @@ async function center(locator: Locator): Promise<Point> {
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
 }
 
-/** Attributes the consumer didn't author on an element, without Angular's own markers. */
-async function attributes(locator: Locator): Promise<string[]> {
-  return locator.evaluate((node) => {
-    const names: string[] = [];
-
-    for (const attribute of node.attributes) {
-      const isAngular =
-        attribute.name.startsWith("_ng") ||
-        attribute.name === "ngh" ||
-        attribute.name === "ngb" ||
-        attribute.name === "jsaction";
-
-      if (!isAngular) {
-        names.push(`${attribute.name}=${attribute.value}`);
-      }
-    }
-
-    return names.sort();
-  });
-}
-
-function consoleMessage(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    const matches =
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message;
-
-    if (matches) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-async function shell(page: Page, runtime: unknown): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-runtime", String(runtime));
-}
-
 const trigger = (page: Page, name: string) => page.getByTestId(`${name}-trigger`);
 const panel = (page: Page, name: string) => page.getByTestId(`${name}-panel`);
 
@@ -155,11 +103,6 @@ async function disclosure(page: Page, name: string) {
 async function clickOpen(page: Page, name: string): Promise<void> {
   await trigger(page, name).click();
   await expect(panel(page, name)).not.toHaveAttribute("hidden");
-}
-
-/** Waits in the page for `ms`, so pending timers run. */
-async function elapse(page: Page, ms: number): Promise<void> {
-  await page.evaluate((delay) => new Promise((resolve) => setTimeout(resolve, delay)), ms);
 }
 
 /**
@@ -243,9 +186,9 @@ test("NV1 server HTML: each Trigger is a native button with aria-expanded=false 
     products: await disclosure(page, "products"),
     docs: await disclosure(page, "docs"),
     docsLabel: await trigger(page, "docs").getAttribute("aria-label"),
-    root: await attributes(page.getByTestId("main-root")),
-    item: await attributes(page.getByTestId("products-item")),
-    pricing: await attributes(page.getByTestId("pricing")),
+    root: await ownAttributes(page.getByTestId("main-root")),
+    item: await ownAttributes(page.getByTestId("products-item")),
+    pricing: await ownAttributes(page.getByTestId("pricing")),
   });
   let server: Awaited<ReturnType<typeof read>> | null = null;
 
@@ -539,13 +482,7 @@ for (const [control, part, message] of [
     ]);
 
     await page.getByTestId(control).click();
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        return runtimeErrors.records.length;
-      })
-      .toBe(1);
+    await runtimeErrors.reported(1);
   });
 }
 
@@ -575,7 +512,7 @@ test("NV8 server HTML: an initial value renders that item open (aria-expanded=tr
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Enter, not a click: a press outside the open menu would close it. Its keydown hydrates the
   // deferred block under incremental hydration.
   await page.getByTestId("attach-fixture").focus();
@@ -605,7 +542,7 @@ test("NV9 a Trigger clicked before hydration opens its panel once after the clic
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   await expect(page.getByTestId("replay-changes")).toHaveText("replay");
   await expect(page.getByTestId("replay-trigger")).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("replay-panel")).not.toHaveAttribute("hidden");
@@ -626,7 +563,7 @@ test("NV9 an Escape pressed before hydration in a panel open in server HTML clos
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   await expect(page.getByTestId("start-value")).toHaveText("none");
   await expect(page.getByTestId("start-trigger")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("start-panel")).toHaveAttribute("hidden", "");
@@ -645,7 +582,7 @@ test("NV9 focus moved before hydration isn't replayed into a claim or a dismissa
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Enter on the focused attach button hydrates the deferred block under incremental hydration,
   // which replays its queued focus events then.
   await page.keyboard.press("Enter");
@@ -667,7 +604,7 @@ test("NV9 focus held in a panel open in server HTML through hydration is claimed
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Shift's keydown hydrates the deferred block under incremental hydration without activating
   // the link.
   await page.keyboard.press("Shift");
@@ -690,7 +627,7 @@ test("NV9 focus that left a panel open in server HTML for nowhere before hydrati
     release();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // A keydown dispatched inside the deferred block hydrates it under incremental hydration and
   // leaves focus where it is.
   await page
@@ -1644,13 +1581,7 @@ test("NV24 delays: 0 opens in the hover's own event and closes once the pointer 
   await expectOpen(page, null);
   await away(page);
 
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(2);
+  await runtimeErrors.reported(2);
 
   // The corridor's document listener schedules the close: its error goes to the root's injected
   // ErrorHandler, here the fixture's.

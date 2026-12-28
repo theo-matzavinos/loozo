@@ -1,12 +1,12 @@
-import { test, expect } from "./contract-test.js";
-import type { ErrorRecord } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import { test, expect, consoleMessage } from "./contract-test.js";
+import type { Locator, Page } from "playwright/test";
 import {
   assertReferences,
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { type Point, frames, incremental } from "./page.js";
 
 // Context menu (section 26's Context menu subsection, CM). Cases run against the `context-menu`
 // fixture: the canvas area (Node A, Next node, Node B with its own Menu authored inside the area,
@@ -30,18 +30,11 @@ type Hooks = {
     nodeBDisabled?: boolean;
     protectedOpen?: boolean;
   }): void;
-  dialog(state: { open?: boolean; menuOpen?: boolean }): void;
+  dialog(state: { open?: boolean }): void;
   dialogMenuWrite(open: boolean): void;
-  life(state: {
-    area?: boolean;
-    content?: boolean;
-    replaceContent?: boolean;
-    open?: boolean;
-    disabled?: boolean;
-  }): void;
+  life(state: { area?: boolean; replaceContent?: boolean }): void;
   factory(state: { open?: boolean; disabled?: boolean }): void;
   nest(state: { outer?: boolean; guard?: boolean }): void;
-  canvasOpen(): boolean;
 };
 
 type Trace = { type: string; target: string; prevented: boolean; key?: string };
@@ -58,8 +51,6 @@ declare global {
     contextMenuTimersEnd?: () => void;
   }
 }
-
-type Point = { x: number; y: number };
 
 /** The open menus in the top layer, by test ID, and the focused element's test ID. */
 async function snapshot(page: Page): Promise<{ focus: string | null; open: string[] }> {
@@ -104,20 +95,6 @@ async function expectNoneOpen(page: Page): Promise<void> {
   await expect.poll(async () => (await snapshot(page)).open).toEqual([]);
   await page.waitForTimeout(350);
   expect((await snapshot(page)).open).toEqual([]);
-}
-
-/** Two animation frames, so a stray reopen or click would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /** Takes the `openChange` and `select` records since the last call. */
@@ -283,10 +260,6 @@ async function traceEvents(page: Page): Promise<void> {
 
 async function takeTrace(page: Page): Promise<Trace[]> {
   return page.evaluate(() => (window.contextMenuTrace ?? []).splice(0));
-}
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
 }
 
 const canvasContent = (page: Page) => page.getByTestId("canvas-content");
@@ -1549,26 +1522,6 @@ test.describe("touch", () => {
   });
 });
 
-function isError(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    const matches =
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message;
-
-    if (matches) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 const secondAnchor = "Popover supports only one mounted anchor.";
 const subArea = "ogContextMenuTrigger requires a nearest ogMenu root, not an ogMenuSub.";
 
@@ -1581,9 +1534,15 @@ test("CM25 a second opener fails as a second Anchor in either order, and an area
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
   runtimeErrors.expectExactly([
-    { description: "Trigger after the area", matches: (record) => isError(record, secondAnchor) },
-    { description: "area after the Trigger", matches: (record) => isError(record, secondAnchor) },
-    { description: "area under a Sub", matches: (record) => isError(record, subArea) },
+    {
+      description: "Trigger after the area",
+      matches: (record) => consoleMessage(record, secondAnchor),
+    },
+    {
+      description: "area after the Trigger",
+      matches: (record) => consoleMessage(record, secondAnchor),
+    },
+    { description: "area under a Sub", matches: (record) => consoleMessage(record, subArea) },
   ]);
 
   for (const [control, message] of [
@@ -1591,14 +1550,14 @@ test("CM25 a second opener fails as a second Anchor in either order, and an area
     ["mount-trigger-then-area", secondAnchor],
     ["mount-sub-area", subArea],
   ] as const) {
-    const before = runtimeErrors.records.filter((record) => isError(record, message)).length;
+    const before = runtimeErrors.records.filter((record) => consoleMessage(record, message)).length;
 
     await page.getByTestId(control).click();
     await expect
       .poll(async () => {
         await drainIssues();
 
-        return runtimeErrors.records.filter((record) => isError(record, message)).length;
+        return runtimeErrors.records.filter((record) => consoleMessage(record, message)).length;
       })
       .toBeGreaterThan(before);
   }

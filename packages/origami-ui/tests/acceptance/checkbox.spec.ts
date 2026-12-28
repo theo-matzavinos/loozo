@@ -15,9 +15,9 @@ import {
 } from "./co-applied-description.js";
 import {
   assertReferences,
-  bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  actBeforeHydration,
 } from "./observation.js";
 
 test("J1: a standalone Checkbox is role=checkbox with aria-checked; click and Space flip [(checked)] once, Enter doesn't; external writes are authoritative, also while disabled; a focusable disabled Checkbox runs only its own click listener; static ARIA is kept outside a Field", async ({
@@ -95,11 +95,8 @@ async function expectUnchecked(control: Locator): Promise<void> {
 }
 
 /**
- * Opens the checkbox route and clicks before it hydrates: under eager hydration while the main
- * bundle is held, once Angular's early event contract listens for body clicks, so it replays the
- * click; under incremental hydration once the shell runs, holding the fixture's deferred chunk, so
- * the block's queue replays it. `server` runs against the server-rendered HTML before the click
- * and again before release.
+ * Clicks on the checkbox route before it hydrates. `server` runs against the server-rendered HTML
+ * before the click and again before release.
  */
 async function clickBeforeHydration(
   page: Page,
@@ -107,60 +104,14 @@ async function clickBeforeHydration(
   control: Locator,
   server: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/checkbox", info);
-  let releaseChunk = () => {};
-
-  try {
-    await server();
-
-    if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (item) => item.type === "click" && item.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await control.click();
-      await server();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach checkbox behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await control.click();
-    await expect.poll(() => held).toBe(true);
-    await server();
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+  await actBeforeHydration(page, info, {
+    url: "/checkbox",
+    marker: "Attach checkbox behavior",
+    server,
+    clicks: true,
+    act: () => control.click(),
+    dormant: server,
+  });
 }
 
 test("J10: a Checkbox whose mixed model is true is aria-checked=mixed with data-mixed and no data-checked from server HTML on, also while checked; a click or Space from mixed writes mixed false, then checked true, once each; a mixed write shows mixed again without an output; Enter does nothing; disabled mixed Checkboxes stay mixed", async ({

@@ -1,11 +1,12 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { Locator, Page } from "playwright/test";
 import {
   assertReferences,
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { incremental } from "./page.js";
 
 // Menubar (section 40, MB). MB1 is the package, type and documentation gates. Cases run against
 // the `menubar` fixture: the editor bar (File with Export › Format › PDF and a disabled Recent
@@ -160,10 +161,6 @@ async function center(target: Locator): Promise<{ x: number; y: number }> {
   expect(box).not.toBeNull();
 
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
-}
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
 }
 
 const triggerNames = [

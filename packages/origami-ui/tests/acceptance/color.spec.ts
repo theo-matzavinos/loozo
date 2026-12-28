@@ -1,8 +1,7 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
-
-type Attributes = Record<string, string | null>;
+import { fixture, actBeforeHydration } from "./observation.js";
+import { type Attributes, out } from "./page.js";
 
 /** The fixture's browser handle, `window.colorFixture`, as CP12 drives it. */
 interface ColorWindow {
@@ -15,10 +14,6 @@ interface ColorWindow {
 const HUE_STOPS =
   "hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), " +
   "hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%)";
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 function thumb(page: Page, name: string): Locator {
   return page.getByTestId(`${name}-thumb`);
@@ -107,28 +102,8 @@ async function keys(page: Page, name: string, steps: [string, string][]): Promis
   }
 }
 
-/** The incompatible-pair error, through `ErrorHandler`. */
-function isIncompatible(record: ErrorRecord): boolean {
-  const message =
-    'ogColorSlider: channel "hue" is not in space "rgb"; use hsb or leave space unset';
-
-  if (record.text.includes(message)) {
-    return true;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
+const incompatible =
+  'ogColorSlider: channel "hue" is not in space "rgb"; use hsb or leave space unset';
 
 test("CP5: server HTML carries the picker's group semantics, colour and Field associations and each part's channel, gradient and value text, and eager and incremental hydration keep them", async ({
   page,
@@ -326,9 +301,14 @@ test("CP19: a channel outside its explicit space fails when the slider first ren
 }, info) => {
   await fixture(page, "color", info);
   await out(page, "invalid-show").click();
-  await expect.poll(() => runtimeErrors.records.some(isIncompatible)).toBe(true);
+  await expect
+    .poll(() => runtimeErrors.records.some((record) => consoleMessage(record, incompatible)))
+    .toBe(true);
   runtimeErrors.expectExactly([
-    { description: "incompatible channel and space", matches: isIncompatible },
+    {
+      description: "incompatible channel and space",
+      matches: (record) => consoleMessage(record, incompatible),
+    },
   ]);
 });
 
@@ -642,54 +622,18 @@ test("CP10: a composer's replacement Options win: a factory picker ignores its d
   await commits(page, "existing", ["hsl(31 60% 50%)/hsl(31 60% 50%)"]);
 });
 
-/**
- * Opens the colour route and acts before it hydrates: under eager hydration while the main bundle
- * is held, so Angular's early event contract replays the input; under incremental hydration once
- * the shell runs, holding the fixture's deferred chunk, so the block's queue replays it.
- */
+/** Acts on the colour route before it hydrates; the picker keeps its value until then. */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   act: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/color", info);
-
-  if (!incremental) {
-    await act();
-    await expect(out(page, "picker-value")).toHaveText("hsb(210 70% 40%)");
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-    return;
-  }
-
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
+  await actBeforeHydration(page, info, {
+    url: "/color",
+    marker: "Attach color behavior",
+    act,
+    dormant: () => expect(out(page, "picker-value")).toHaveText("hsb(210 70% 40%)"),
   });
-  let held = false;
-
-  await page.route(
-    (url) => /\.m?js$/.test(url.pathname),
-    async (route) => {
-      const response = await route.fetch();
-      const source = await response.text();
-
-      if (source.includes("Attach color behavior")) {
-        held = true;
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    },
-  );
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await act();
-  await expect.poll(() => held).toBe(true);
-  await expect(out(page, "picker-value")).toHaveText("hsb(210 70% 40%)");
-  releaseChunk();
 }
 
 test("CP24 replay: a key on a part before hydration is applied once and commits once on the picker", async ({

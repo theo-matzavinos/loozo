@@ -6,12 +6,15 @@ import {
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  actBeforeHydration,
+  clickCaptured,
+  holdDependency,
+  type HeldDependency,
 } from "./observation.js";
+import { type Attributes, attributes, out, frames, box } from "./page.js";
 
 // Rating (section 47, RT). RT1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag = "starsDisabled" | "rtl" | "locked" | "frozen" | "foreignDisabled" | "foreignEmpty";
 
@@ -56,23 +59,6 @@ const names = [
   "aria-readonly",
 ];
 
-/** Every attribute a Rating part binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
 async function flag(page: Page, name: Flag, value: boolean): Promise<void> {
   await page.evaluate(
     ([name, value]) => {
@@ -110,15 +96,6 @@ function wholeSteps(): Step[] {
   }
 
   return steps;
-}
-
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 /** The section's value as the fixture prints it (`none` for null) and its user writes. */
@@ -200,22 +177,16 @@ async function expectFocused(locator: Locator): Promise<void> {
 async function center(locator: Locator): Promise<{ x: number; y: number }> {
   await locator.scrollIntoViewIfNeeded();
 
-  const box = await locator.boundingBox();
+  const bounds = await box(locator);
 
-  expect(box).not.toBeNull();
-
-  return { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
 }
 
 /** Moves the mouse to the gap after `locator`, inside its row. */
 async function gapAfter(page: Page, locator: Locator): Promise<void> {
-  const box = await locator.boundingBox();
+  const bounds = await box(locator);
 
-  expect(box).not.toBeNull();
-  await page.mouse.move(
-    (box?.x ?? 0) + (box?.width ?? 0) + 4,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2,
-  );
+  await page.mouse.move(bounds.x + bounds.width + 4, bounds.y + bounds.height / 2);
 }
 
 /** Records, at the window, whether each later keydown's default was prevented. */
@@ -255,8 +226,8 @@ function holding(hold: Hold): string {
 }
 
 /**
- * Opens the rating route and acts before it hydrates, at `hold`. `server` runs against the
- * server-rendered HTML before the action and again before release.
+ * Acts on the rating route before it hydrates, at `hold`. `server` runs against the server-rendered
+ * HTML before the action and again before release.
  */
 async function beforeHydration(
   page: Page,
@@ -265,60 +236,15 @@ async function beforeHydration(
   act: () => Promise<void>,
   server: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/rating", info);
-  let releaseChunk = () => {};
-
-  try {
-    await server();
-
-    if (!incremental || hold === "main") {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await act();
-      await server();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach rating behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await act();
-    await expect.poll(() => held).toBe(true);
-    await server();
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+  await actBeforeHydration(page, info, {
+    url: "/rating",
+    marker: "Attach rating behavior",
+    holdMain: hold === "main",
+    server,
+    clicks: true,
+    act,
+    dormant: server,
+  });
 }
 
 /** Waits until Angular replayed the queued events: it drops `jsaction` from the item after that. */
@@ -364,7 +290,7 @@ test("RT1 server HTML carries the radio group, every radio's checked, filled and
 
   await fixture(page, "rating", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     labelId = await out(page, "review-label").getAttribute("id");
@@ -494,7 +420,7 @@ test("RT1 server HTML carries the radio group, every radio's checked, filled and
 
   // `fixture` already proved the saved nodes were kept; their attributes are unchanged too.
   for (const id of serverParts) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   // Attaching the repeated stars changes no settled attribute; a transient second stop, if any, is
@@ -1184,13 +1110,11 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
 
       await star.scrollIntoViewIfNeeded();
 
-      const box = await star.boundingBox();
+      const bounds = await box(star);
 
-      expect(box).not.toBeNull();
-
-      const left = box?.x ?? 0;
-      const width = box?.width ?? 0;
-      const y = (box?.y ?? 0) + (box?.height ?? 0) / 2;
+      const left = bounds.x;
+      const width = bounds.width;
+      const y = bounds.y + bounds.height / 2;
 
       expect(width).toBe(48);
 
@@ -1215,10 +1139,10 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
     }
 
     for (const value of [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]) {
-      const half = await out(page, `halves-${value}`).boundingBox();
+      const half = await box(out(page, `halves-${value}`));
 
-      expect(half?.width ?? 0, String(value)).toBeGreaterThanOrEqual(24);
-      expect(half?.height ?? 0, String(value)).toBeGreaterThanOrEqual(24);
+      expect(half.width, String(value)).toBeGreaterThanOrEqual(24);
+      expect(half.height, String(value)).toBeGreaterThanOrEqual(24);
     }
   }
 
@@ -1231,16 +1155,16 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
     stops: ["halves-2.5"],
   });
 
-  const start = await out(page, "halves-2.5").boundingBox();
-  const end = await out(page, "halves-3").boundingBox();
+  const start = await box(out(page, "halves-2.5"));
+  const end = await box(out(page, "halves-3"));
 
-  expect(start?.x ?? 0).toBeLessThan(end?.x ?? 0);
+  expect(start.x).toBeLessThan(end.x);
   await flag(page, "rtl", true);
 
-  const startRtl = await out(page, "halves-2.5").boundingBox();
-  const endRtl = await out(page, "halves-3").boundingBox();
+  const startRtl = await box(out(page, "halves-2.5"));
+  const endRtl = await box(out(page, "halves-3"));
 
-  expect(startRtl?.x ?? 0).toBeGreaterThan(endRtl?.x ?? 0);
+  expect(startRtl.x).toBeGreaterThan(endRtl.x);
 });
 
 for (const [name, act, section, value, history] of [
@@ -1526,15 +1450,7 @@ test("RT16 a focus on a step queued before hydration, without a click, doesn't m
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await out(page, "stars-4").focus();
     }
   } finally {
@@ -1590,15 +1506,7 @@ test("RT17 a hover alone before the rating route hydrates leaves no preview once
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
 
       const point = await center(out(page, "stars-4"));
 
@@ -1703,15 +1611,7 @@ test("RT16 a focus queued before hydration that still holds its unchecked step w
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await out(page, "stars-4").focus();
     }
   } finally {
@@ -1753,19 +1653,11 @@ test("RT12 a click replayed before hydration focuses its step even when focus mo
   }
 
   const release = await bootstrapHeld(page, url, info);
-  let releaseChunk = () => {};
+  let lazy: HeldDependency | undefined;
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await out(page, "stars-3").click();
       release();
       await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
@@ -1779,35 +1671,16 @@ test("RT12 a click replayed before hydration focuses its step even when focus mo
         (window as unknown as { ratingReleaseStability: () => void }).ratingReleaseStability();
       });
     } else {
-      const gate = new Promise<void>((resolve) => {
-        releaseChunk = resolve;
-      });
-      let held = false;
-
-      await page.route(
-        (url) => /\.m?js$/.test(url.pathname),
-        async (route) => {
-          const response = await route.fetch();
-          const source = await response.text();
-
-          if (source.includes("Attach rating behavior")) {
-            held = true;
-            await gate;
-          }
-
-          await route.fulfill({ response });
-        },
-      );
+      lazy = await holdDependency(page, "Attach rating behavior");
       release();
       await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
       await out(page, "stars-3").click();
-      await expect.poll(() => held).toBe(true);
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
       await out(page, "stars-before").focus();
-      releaseChunk();
     }
   } finally {
     release();
-    releaseChunk();
+    lazy?.release();
   }
 
   await expect(out(page, "stars-3")).not.toHaveAttribute("jsaction", /.*/);

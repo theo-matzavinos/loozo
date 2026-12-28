@@ -90,13 +90,7 @@ for (const [variant, caseId, message] of [
           ),
       },
     ]);
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        return runtimeErrors.records.length;
-      })
-      .toBe(1);
+    await runtimeErrors.reported(1);
 
     if (variant === "calendar-cell-level") {
       // The month cell in the days view is inert; the day beside it isn't.

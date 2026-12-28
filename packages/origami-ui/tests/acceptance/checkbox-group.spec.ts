@@ -6,12 +6,12 @@ import {
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  actBeforeHydration,
 } from "./observation.js";
+import { type Attributes, attributes, out, box } from "./page.js";
 
 // Checkbox group (section 45, CG). CG1's Node half is ssr-checks.mjs; its package, type and
 // documentation half is the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag =
   | "secondLabel"
@@ -68,23 +68,6 @@ const names = [
   "aria-readonly",
   "aria-required",
 ];
-
-/** Every attribute a group part binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 async function idOf(page: Page, testId: string): Promise<string> {
   const id = await out(page, testId).getAttribute("id");
@@ -180,13 +163,9 @@ async function expectEnabled(locator: Locator): Promise<void> {
 async function clickCenter(page: Page, locator: Locator): Promise<void> {
   await locator.scrollIntoViewIfNeeded();
 
-  const box = await locator.boundingBox();
+  const bounds = await box(locator);
 
-  expect(box).not.toBeNull();
-  await page.mouse.click(
-    (box?.x ?? 0) + (box?.width ?? 0) / 2,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2,
-  );
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 }
 
 /**
@@ -195,18 +174,14 @@ async function clickCenter(page: Page, locator: Locator): Promise<void> {
  */
 async function clickLabelText(page: Page, text: string): Promise<void> {
   const label = page.getByText(text, { exact: true });
-  const box = await label.boundingBox();
+  const bounds = await box(label);
 
-  expect(box).not.toBeNull();
-  await label.click({ position: { x: (box?.width ?? 0) - 2, y: (box?.height ?? 0) / 2 } });
+  await label.click({ position: { x: bounds.width - 2, y: bounds.height / 2 } });
 }
 
 /**
- * Opens the checkbox group route and clicks before it hydrates: under eager hydration while the
- * main bundle is held, once Angular's early event contract listens for body clicks; under
- * incremental hydration once the shell runs, holding the fixture's deferred chunk, so the block's
- * queue replays it. `server` runs against the server-rendered HTML before the click and again
- * before release.
+ * Clicks on the checkbox group route before it hydrates. `server` runs against the server-rendered HTML
+ * before the click and again before release.
  */
 async function clickBeforeHydration(
   page: Page,
@@ -214,60 +189,14 @@ async function clickBeforeHydration(
   control: Locator,
   server: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/checkbox-group", info);
-  let releaseChunk = () => {};
-
-  try {
-    await server();
-
-    if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await control.click();
-      await server();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach checkbox group behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await control.click();
-    await expect.poll(() => held).toBe(true);
-    await server();
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+  await actBeforeHydration(page, info, {
+    url: "/checkbox-group",
+    marker: "Attach checkbox group behavior",
+    server,
+    clicks: true,
+    act: () => control.click(),
+    dormant: server,
+  });
 }
 
 const serverParts = [
@@ -296,7 +225,7 @@ test("CG1 server HTML carries the root's role and Field IDs only, every part's C
 
   await fixture(page, "checkbox-group", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     labelId = await out(page, "toppings-label").getAttribute("id");
@@ -399,7 +328,7 @@ test("CG1 server HTML carries the root's role and Field IDs only, every part's C
 
   // `fixture` already proved the saved nodes were kept; their attributes are unchanged too.
   for (const id of serverParts) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   await expect(out(page, "toppings")).toHaveRole("group");

@@ -1,17 +1,14 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { fixture, actBeforeHydration } from "./observation.js";
 import { compose, focusedTestId, moveFocus, select, selection } from "./text-editing.js";
+import { out, frames } from "./page.js";
 
 // OTP field (section 32, OT). OT1 is the package and type gates, OT2 the code rules in Node
 // (otp-field-checks.mjs), OT13 the `errors` fixture.
 
 function field(page: Page, name: string): Locator {
   return page.getByTestId(`${name}-input`);
-}
-
-function out(page: Page, id: string): Locator {
-  return page.getByTestId(id);
 }
 
 /** Clicks a fixture control from script, so focus stays where it is. */
@@ -1206,49 +1203,8 @@ test("OT11 server HTML and hydration: the Input's attributes, its value and auto
 });
 
 /**
- * Holds the response of every lazy script containing `marker` until `release`, which the
- * hydration cases do as well: the genuine deferred dependency, never substituted.
- */
-async function holdDependency(
-  page: Page,
-  marker: string,
-): Promise<{ release: () => void; requests: string[] }> {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const requests: string[] = [];
-
-  await page.route("**/*", async (route) => {
-    if (
-      route.request().resourceType() !== "script" ||
-      /\/main(?:-[\w-]+)?\.(?:m?js|ts)$/.test(new URL(route.request().url()).pathname)
-    ) {
-      await route.fallback();
-
-      return;
-    }
-
-    const response = await route.fetch();
-    const text = await response.text();
-
-    if (text.includes(marker)) {
-      requests.push(route.request().url());
-      await gate;
-    }
-
-    await route.fulfill({ response });
-  });
-
-  return { release, requests };
-}
-
-/**
  * Runs `before`, then `held`, while the fixture is still the server's HTML, then lets it hydrate.
- * Eager projects hold the application's bootstrap. Incremental ones bootstrap and hold the
- * deferred block's own dependency, the fixture's code (the only lazy script with its
- * `data-client-rendered` binding), so the block stays dehydrated after `before`'s events ask
- * Angular to hydrate it. `held` checks what the browser alone left, before the Input adopts it.
+ * `held` checks what the browser alone left, before the Input adopts it.
  */
 async function hydrateAfter(
   page: Page,
@@ -1256,46 +1212,19 @@ async function hydrateAfter(
   before: () => Promise<void>,
   held: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
   const host = page.locator("acceptance-otp-field-fixture");
-  const release = await bootstrapHeld(page, "/otp-field", info);
-  let lazy: { release: () => void; requests: string[] } | null = null;
 
-  try {
-    if (incremental) {
-      lazy = await holdDependency(page, "data-client-rendered");
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-      expect(lazy.requests).toEqual([]);
-    }
-
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    await before();
-
-    if (lazy !== null) {
-      // The events reached the dehydrated block: Angular asked for its code, which waits.
-      await expect.poll(() => lazy?.requests.length ?? 0).toBeGreaterThan(0);
-    }
-
-    await held();
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-  } finally {
-    release();
-    lazy?.release();
-  }
-
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+  await actBeforeHydration(page, info, {
+    url: "/otp-field",
+    // Only the fixture's own code binds it.
+    marker: "data-client-rendered",
+    act: before,
+    dormant: async () => {
+      await held();
+      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
+    },
+  });
   await expect(host).toHaveAttribute("data-client-rendered", "true");
-}
-
-/** Waits two frames: Angular replays the events a block queued before it hydrated by then. */
-async function replayed(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 /**
@@ -1331,7 +1260,7 @@ test("OT12 digits typed before the block hydrates commit once it hydrates, not a
   await expect(out(page, "direct-changes")).toHaveText("12/false");
 
   // Angular's replay of the two keystrokes isn't another edit.
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-changes")).toHaveText("12/false");
 
   // It keeps working afterwards.
@@ -1353,7 +1282,7 @@ test("OT12 a letter typed before hydration is undone without a write", async ({ 
   );
   await expect(input).toHaveValue("");
   await expect(out(page, "direct-changes")).toHaveText("");
-  await replayed(page);
+  await frames(page);
   await expect(input).toHaveValue("");
   await expect(out(page, "direct-changes")).toHaveText("");
 });
@@ -1375,7 +1304,7 @@ test("OT12 a formatted code pasted before hydration is read as a code once", asy
   );
   await expect(input).toHaveValue("123456");
   await expect(out(page, "direct-changes")).toHaveText("123456/true");
-  await replayed(page);
+  await frames(page);
   await expect(input).toHaveValue("123456");
   await expect(out(page, "direct-changes")).toHaveText("123456/true");
 });
@@ -1396,17 +1325,17 @@ test("OT12 a composition still open when the block hydrates is checked once, at 
   );
 
   // Hydrated with the composition open: nothing checked yet, also after the replay.
-  await replayed(page);
+  await frames(page);
   await expect(input).toHaveValue("１");
   await expect(out(page, "direct-changes")).toHaveText("");
   await compose(input, [{ text: "１２" }]);
-  await replayed(page);
+  await frames(page);
   expect(await input.inputValue()).toBe("１２");
   await expect(out(page, "direct-changes")).toHaveText("");
   await compose(input, ["end"]);
   await expect(input).toHaveValue("12");
   await expect(out(page, "direct-changes")).toHaveText("12/false");
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-changes")).toHaveText("12/false");
 });
 
@@ -1424,7 +1353,7 @@ test("OT12 a composition ended before hydration commits once", async ({ page }, 
   );
   await expect(input).toHaveValue("123");
   await expect(out(page, "direct-changes")).toHaveText("123/false");
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-changes")).toHaveText("123/false");
 
   // Not left composing: typing commits.
@@ -1461,7 +1390,7 @@ test("OT12 leaving the Input before its block hydrates touches the field once it
   await expect(out(page, "direct-touched")).toHaveText("true");
   await expect(out(page, "direct-value")).toHaveText("12");
   await expect(out(page, "direct-changes")).toHaveText("12/false");
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-touches")).toHaveText("1:12");
 });
 

@@ -3,6 +3,7 @@ import { bootstrapHeld, fixture, stopRetentionObservation } from "./observation.
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";
 import type { Locator } from "playwright/test";
 import type { ErrorRecord } from "./contract-test.js";
+import { settle } from "./page.js";
 
 declare global {
   interface Window {
@@ -13,16 +14,6 @@ declare global {
 
 const core = (page: Parameters<typeof fixture>[0], info: Parameters<typeof fixture>[2]) =>
   fixture(page, "core", info);
-
-/**
- * A wrong write would render only after the zoneless scheduler's next turn (an animation frame
- * or a timer), so let both pass before asserting it never happened.
- */
-async function settle(page: Parameters<typeof fixture>[0]): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
 
 test("C1 C2 C3: keyed collection insert/remove read DOM order, a keyed move notifies no reader, reactive values exclude nested owners", async ({
   page,

@@ -3,16 +3,13 @@ import type { Locator, Page, TestInfo } from "playwright/test";
 import { fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
 import { compose, focusedTestId, moveFocus, select, selection } from "./text-editing.js";
 import type { CompositionStep } from "./text-editing.js";
+import { out, frames } from "./page.js";
 
 // Number field (section 30, NF). NF1 is the package and type gates, NF2 the grammar and step math
 // in Node (number-field-checks.mjs), NF13 the `errors` fixture.
 
 function field(page: Page, name: string): Locator {
   return page.getByTestId(`${name}-input`);
-}
-
-function out(page: Page, id: string): Locator {
-  return page.getByTestId(id);
 }
 
 /** Focuses the Input and selects its whole text, so the next key replaces it. */
@@ -797,16 +794,6 @@ test("NF12 hydration keeps the server's text and writes no value property", asyn
   );
 });
 
-/** Waits two frames: Angular replays the events a block queued before it hydrated by then. */
-async function replayed(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
-}
-
 test("NF12 a replayed input doesn't edit again: a rejected edit before hydration keeps a value with more fraction digits than it shows, an accepted one sets once", async ({
   page,
 }, info) => {
@@ -818,7 +805,7 @@ test("NF12 a replayed input doesn't edit again: a rejected edit before hydration
     await selectAll(counted);
     await page.keyboard.type("x");
   });
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("1,23");
   await expect(out(page, "counted-value")).toHaveText("1.234");
   await expect(out(page, "counted-sets")).toHaveText("0");
@@ -839,7 +826,7 @@ test("NF12 a numeric edit before hydration commits once, not again when Angular 
     await selectAll(counted);
     await page.keyboard.type("5");
   });
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("5");
   await expect(out(page, "counted-value")).toHaveText("5");
   await expect(out(page, "counted-sets")).toHaveText("1");
@@ -862,7 +849,7 @@ test("NF12 an edit before hydration that leaves the server's text as it was comm
     });
     await page.keyboard.type("3");
   });
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("1,23");
   await expect(out(page, "counted-value")).toHaveText("1.23");
   await expect(out(page, "counted-sets")).toHaveText("1");
@@ -888,7 +875,7 @@ test("NF12 several edits before hydration that leave the server's text as it was
       }
     });
   });
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("1,23");
   await expect(out(page, "counted-value")).toHaveText("1.23");
   await expect(out(page, "counted-sets")).toHaveText("1");
@@ -916,7 +903,7 @@ async function sameTextEditWithReplayHeld(page: Page, info: TestInfo): Promise<b
     },
     "/number-field?hold-stability",
   );
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("1,23");
 
   if (info.project.metadata.hydration === "incremental") {
@@ -935,7 +922,7 @@ async function sameTextEditWithReplayHeld(page: Page, info: TestInfo): Promise<b
 /** Ends the fixture's stability hold, from script so focus stays, and waits for the replay. */
 async function releaseReplay(page: Page): Promise<void> {
   await page.getByTestId("release-stability").dispatchEvent("click");
-  await replayed(page);
+  await frames(page);
 }
 
 test("NF12 an edit before hydration that leaves the server's text as it was commits once when its replay waits for the application to be stable", async ({
@@ -1043,7 +1030,7 @@ test("NF12 untouched server text keeps a value with more fraction digits than it
     await selectAll(field(page, "direct"));
     await page.keyboard.type("4");
   });
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-value")).toHaveText("4");
   await expect(counted).toHaveValue("1,23");
   await expect(out(page, "counted-value")).toHaveText("1.234");
@@ -1063,21 +1050,21 @@ test("NF12 a composition still open when the block hydrates isn't checked until 
     await selectAll(counted);
     await compose(counted, ["start", { text: "5" }]);
   });
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("5");
   await expect(out(page, "counted-value")).toHaveText("1.234");
   await expect(sets).toHaveText("0");
 
   // The composing `input` renders; the render keeps the open composition's text.
   await compose(counted, [{ text: "56" }]);
-  await replayed(page);
+  await frames(page);
   expect(await counted.inputValue()).toBe("56");
   await expect(sets).toHaveText("0");
   await compose(counted, ["end"]);
   await expect(out(page, "counted-value")).toHaveText("56");
   await expect(counted).toHaveValue("56");
   await expect(sets).toHaveText("1");
-  await replayed(page);
+  await frames(page);
   await expect(sets).toHaveText("1");
 
   // Ordinary typing commits afterwards.
@@ -1097,10 +1084,10 @@ test("NF12 a composition still open when the block hydrates keeps text the gramm
     await selectAll(counted);
     await compose(counted, ["start", { text: "ご" }]);
   });
-  await replayed(page);
+  await frames(page);
   expect(await counted.inputValue()).toBe("ご");
   await compose(counted, [{ text: "ごご" }]);
-  await replayed(page);
+  await frames(page);
   expect(await counted.inputValue()).toBe("ごご");
   await compose(counted, ["end"]);
   await expect(counted).toHaveValue("1,23");
@@ -1131,7 +1118,7 @@ test("NF12 a composition that starts before hydration and ends before eager hydr
     },
     "/number-field?hold-stability",
   );
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("5");
   await expect(out(page, "counted-value")).toHaveText("1.234");
   await expect(sets).toHaveText("0");
@@ -1169,7 +1156,7 @@ test("NF12 a composition after hydration keeps its text while the replay of one 
     },
     "/number-field?hold-stability",
   );
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "counted-value")).toHaveText("5");
   await expect(sets).toHaveText("1");
 
@@ -1200,7 +1187,7 @@ for (const trailing of [false, true]) {
       });
       await compose(counted, trailing ? [...steps, "trailing"] : steps);
     });
-    await replayed(page);
+    await frames(page);
     await expect(counted).toHaveValue("1,23");
     await expect(out(page, "counted-value")).toHaveText("1.23");
     await expect(sets).toHaveText("1");
@@ -1217,7 +1204,7 @@ test("NF12 a composition completed before hydration commits once and doesn't lea
     await selectAll(counted);
     await compose(counted, ["start", { text: "5" }, "end"]);
   });
-  await replayed(page);
+  await frames(page);
   await expect(counted).toHaveValue("5");
   await expect(out(page, "counted-value")).toHaveText("5");
   await expect(sets).toHaveText("1");

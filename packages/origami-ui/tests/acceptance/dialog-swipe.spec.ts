@@ -2,6 +2,7 @@ import { test, expect } from "./contract-test.js";
 import type { Page } from "playwright/test";
 import { pauseExitOnStart } from "./animations.js";
 import { bootstrapHeld } from "./observation.js";
+import type { Point } from "./page.js";
 
 // Section 22's Swipe handle, cases SW: `dialog-swipe` and `dialog-swipe-split` (SW13). Mouse
 // drags run in every engine; trusted touch and pen run in Chromium only, through CDP.
@@ -17,8 +18,6 @@ type Sheet =
   | "alert"
   | "options"
   | "mounted";
-type Point = { x: number; y: number };
-
 const verticalSheets: readonly Sheet[] = ["bottom", "thin", "alert", "mounted"];
 
 function isVertical(sheet: Sheet): boolean {

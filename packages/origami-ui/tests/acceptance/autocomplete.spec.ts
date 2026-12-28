@@ -1,8 +1,17 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { expect, test } from "./contract-test.js";
-import type { ErrorRecord } from "./contract-test.js";
+import { expect, test, consoleMessage } from "./contract-test.js";
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";
-import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import {
+  assertReferences,
+  bootstrapHeld,
+  fixture,
+  actBeforeHydration,
+  stopRetentionObservation,
+  holdDependency,
+  shell,
+  type HeldDependency,
+} from "./observation.js";
+import { incremental } from "./page.js";
 
 // Autocomplete (section 50, AC).
 
@@ -16,7 +25,7 @@ async function open(page: Page, info: TestInfo): Promise<void> {
   await fixture(page, "autocomplete", info);
 }
 
-function parts(page: Page, name: "commands" | "search" | "palette"): Parts {
+function parts(page: Page, name: "commands" | "search" | "palette" | "mounted"): Parts {
   const list = page.getByTestId(`${name}-list`);
 
   return {
@@ -172,13 +181,7 @@ test("AC33 an opening key on a closed gated list lands its target once the rows 
 
   const commands = parts(page, "commands");
 
-  await page.evaluate(() =>
-    (
-      window as unknown as {
-        autocompleteFixture: { commandsAutoHighlight: { set(value: boolean): void } };
-      }
-    ).autocompleteFixture.commandsAutoHighlight.set(false),
-  );
+  await onFixture(page, (fixture) => fixture.commandsAutoHighlight.set(false));
   await commands.input.focus();
   await page.keyboard.press("ArrowDown");
   await expect(commands.list).toBeVisible();
@@ -503,16 +506,6 @@ function dispatchKey(
   }, init);
 }
 
-function mounted(page: Page): Parts {
-  const list = page.getByTestId("mounted-list");
-
-  return {
-    input: page.getByTestId("mounted-input"),
-    list,
-    item: (title) => list.getByRole("option", { name: title, exact: true }),
-  };
-}
-
 test("AC2 Escape, Tab, an outside press and a blur to an element or to nothing keep the text; Escape, Tab and the press end the request; an inline List keeps its highlight across a blur", async ({
   page,
 }, info) => {
@@ -652,7 +645,7 @@ test("AC5 an item without a value keeps the text, ends the request and closes mo
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
 
   await popup.input.focus();
   await popup.input.pressSequentially("ap");
@@ -780,7 +773,7 @@ test("AC12 and AC34 an outside press closes mounted popup Content and ends the r
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
   const request = page.getByTestId("mounted-request");
 
   await popup.input.focus();
@@ -1234,25 +1227,6 @@ test("AC26 Signal Forms: [formField] binds the text both ways, marks dirty on ty
   await expect(wrapped).toBeFocused();
 });
 
-function consoleMessage(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 test("AC16 a second mounted list fails, and an item outside its nearest root's list fails: loose in the root, without a root, inside another root's list or on its list's own element; nested roots each own their items", async ({
   page,
   runtimeErrors,
@@ -1319,72 +1293,23 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
   }
 });
 
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
-}
-
-/** Waits for the application shell after a held bootstrap. */
-async function shell(page: Page, info: TestInfo): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute(
-    "data-runtime",
-    String(info.project.metadata.runtime),
-  );
-}
-
 /**
- * Runs `act` before the fixture hydrates, then attaches it. Under eager hydration `act` runs
- * while the application bundle is held. Under incremental hydration the shell boots first and
- * the fixture's chunk, whose source contains `marker`, is held while `act` interacts with the
- * dehydrated block, so the interaction that starts its hydration is replayed too.
+ * Runs `server` on the server's page of the fixture `name`, whose chunk contains `marker`, and
+ * `act` before it hydrates, then attaches it.
  */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   name: string,
   marker: string,
+  server: () => Promise<void>,
   act: () => Promise<void>,
 ): Promise<void> {
-  if (!incremental(info)) {
-    await fixture(page, name, info, act);
-
-    return;
-  }
-
-  const releaseMain = await bootstrapHeld(page, `/${name}`, info);
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
-  });
-  let held = false;
-
-  try {
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes(marker)) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    releaseMain();
-    await shell(page, info);
-    await act();
-    await expect.poll(() => held).toBe(true);
-  } finally {
-    releaseMain();
-    releaseChunk();
-  }
-
+  await actBeforeHydration(page, info, { url: `/${name}`, marker, server, act });
   await page.getByTestId("attach-fixture").click();
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
   await assertReferences(page, info);
+  await stopRetentionObservation(page);
 }
 
 const serverMarker = "Attach autocomplete server fixture";
@@ -1626,12 +1551,14 @@ test("AC29 hydration adopts a draft typed before it without requesting a list, i
   const search = page.getByTestId("server-search-input");
   const palette = page.getByTestId("server-palette-input");
 
-  await beforeHydration(page, info, "autocomplete-server", serverMarker, async () => {
-    await search.evaluate((node) => {
+  const keepPage = () =>
+    search.evaluate((node) => {
       node.closest("form")!.addEventListener("submit", (event) => event.preventDefault(), {
         once: true,
       });
     });
+
+  await beforeHydration(page, info, "autocomplete-server", serverMarker, keepPage, async () => {
     await search.focus();
     await page.keyboard.type("ap");
     await page.keyboard.press("Enter");
@@ -1681,41 +1608,24 @@ test("AC29 a press on a row that spans hydration: the live click once the root h
   const palette = page.getByTestId("server-palette-input");
   const row = page.getByTestId("server-palette-settings");
   const releaseMain = await bootstrapHeld(page, "/autocomplete-server", info);
-  let releaseChunk = () => {};
+  let lazy: HeldDependency | undefined;
 
   try {
     if (incremental(info)) {
       // A key starts the block's hydration, whose chunk is held until the press is down.
-      const gate = new Promise<void>((resolve) => {
-        releaseChunk = resolve;
-      });
-      let held = false;
-
-      await page.route(
-        (url) => /\.m?js$/.test(url.pathname),
-        async (route) => {
-          const response = await route.fetch();
-
-          if ((await response.text()).includes(serverMarker)) {
-            held = true;
-            await gate;
-          }
-
-          await route.fulfill({ response });
-        },
-      );
+      lazy = await holdDependency(page, serverMarker);
       releaseMain();
       await shell(page, info);
       await palette.focus();
       await page.keyboard.press("Shift");
-      await expect.poll(() => held).toBe(true);
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
     }
 
     await row.hover();
     await page.mouse.down();
   } finally {
     releaseMain();
-    releaseChunk();
+    lazy?.release();
   }
 
   await expect(page.getByTestId("server-hydrated")).toHaveText("true");
@@ -1886,7 +1796,7 @@ test("AC33 an edit before the gated list mounts drops the opening target; mounte
   await settle(page);
   await expect(commands.input).not.toHaveAttribute("aria-activedescendant");
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
 
   await popup.input.focus();
   await page.keyboard.press("ArrowUp");
@@ -1995,7 +1905,7 @@ test("AC8 AC12 a cancelled native opening leaves mounted Content registered and 
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
   const request = page.getByTestId("mounted-request");
 
   await popup.list.evaluate((node) => {
@@ -2031,7 +1941,7 @@ test("AC12 mounted popup Content with a finite exit stays retained and inert whi
 }, info) => {
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
   const phase = () =>
     popup.list.evaluate((node) => ({
       native: node.matches(":popover-open"),
@@ -2062,7 +1972,7 @@ test("AC12 mounted popup Content with a finite exit hides at once with reduced m
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, info);
 
-  const popup = mounted(page);
+  const popup = parts(page, "mounted");
 
   await popup.input.focus();
   await popup.input.pressSequentially("b");

@@ -1,14 +1,10 @@
-import { test, expect } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import { fixture } from "./observation.js";
 import {
   fieldWithTooltipCase,
   mixedViewsCase,
   withoutStaticCase,
 } from "./co-applied-description.js";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 test("M1: Labels name their control with for, before or after it; aria-describedby names the Description and replaces a static one; IDs follow bound changes and mounting", async ({
   page,
@@ -207,19 +203,7 @@ test("M4: parts join the nearest Field; outside a Field parts keep their static 
   runtimeErrors.expectExactly([
     {
       description: "one duplicate-control Error reported through ErrorHandler",
-      matches: (record) => {
-        if (record.source !== "console") {
-          return false;
-        }
-
-        for (const argument of record.arguments ?? []) {
-          if (isRecord(argument) && argument.message === message) {
-            return true;
-          }
-        }
-
-        return false;
-      },
+      matches: (record) => consoleMessage(record, message),
     },
   ]);
   await fixture(page, "field", info);
@@ -263,13 +247,7 @@ test("M4: parts join the nearest Field; outside a Field parts keep their static 
   const duplicate = page.getByTestId("duplicate-control");
 
   await expect(duplicate).toHaveCount(1);
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await runtimeErrors.reported(1);
   // Ignored: the first control keeps the Field.
   await expect(duplicate).not.toHaveAttribute("aria-describedby", /.*/);
   await expect(page.getByTestId("outer-label")).toHaveAttribute("for", outerId ?? "");
@@ -336,19 +314,7 @@ test("M10: Labels register their IDs with their Field: a group control's aria-la
   runtimeErrors.expectExactly([
     {
       description: "one duplicate-control Error reported through ErrorHandler",
-      matches: (record) => {
-        if (record.source !== "console") {
-          return false;
-        }
-
-        for (const argument of record.arguments ?? []) {
-          if (isRecord(argument) && argument.message === message) {
-            return true;
-          }
-        }
-
-        return false;
-      },
+      matches: (record) => consoleMessage(record, message),
     },
   ]);
   await fixture(page, "group-field", info);
@@ -375,13 +341,7 @@ test("M10: Labels register their IDs with their Field: a group control's aria-la
   const duplicate = page.getByTestId("duplicate-group");
 
   await expect(duplicate).toHaveCount(1);
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await runtimeErrors.reported(1);
   // Ignored: it keeps its static attributes; the first group keeps the Field.
   await expect(duplicate).toHaveAttribute("aria-labelledby", "delivery-static");
   await expect(duplicate).toHaveAttribute("aria-describedby", "delivery-static");

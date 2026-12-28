@@ -2,44 +2,9 @@ import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
 import { moveFocus } from "./text-editing.js";
+import { root, segment, texts, order, focused, expectClean } from "./date-field-segments.js";
 
 // Date field (section 25, DF). DF1 is the segment engine in Node (date-field-checks.mjs).
-
-function root(page: Page, name: string): Locator {
-  return page.getByTestId(`${name}-root`);
-}
-
-function segment(page: Page, name: string, unit: string): Locator {
-  return root(page, name).locator(`[data-segment="${unit}"]`);
-}
-
-/** The root's segment and literal texts in DOM order. */
-async function texts(page: Page, name: string): Promise<string[]> {
-  return root(page, name)
-    .locator("[data-segment], [data-literal]")
-    .evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
-}
-
-async function order(page: Page, name: string): Promise<string[]> {
-  return root(page, name)
-    .locator("[data-segment]")
-    .evaluateAll((elements) => elements.map((element) => element.getAttribute("data-segment")!));
-}
-
-/** The focused element's segment unit, or its test ID, or its tag. */
-async function focused(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const active = document.activeElement;
-
-    if (active === null) {
-      return "none";
-    }
-
-    return (
-      active.getAttribute("data-segment") ?? active.getAttribute("data-testid") ?? active.tagName
-    );
-  });
-}
 
 /** Focuses a segment afresh, as a user entering it does, so its next digit starts over. */
 async function enter(page: Page, target: Locator): Promise<void> {
@@ -76,27 +41,6 @@ async function beforeHydration(
   }
 
   await attached();
-}
-
-/** Every segment of the root holds exactly one text node and no element. */
-async function expectClean(page: Page, name: string): Promise<void> {
-  const shapes = await root(page, name)
-    .locator("[data-segment]")
-    .evaluateAll((elements) =>
-      elements.map((element) => {
-        const kinds: string[] = [];
-
-        for (const node of element.childNodes) {
-          kinds.push(node.nodeName);
-        }
-
-        return kinds.join(",");
-      }),
-    );
-
-  for (const shape of shapes) {
-    expect(shape).toBe("#text");
-  }
 }
 
 /** A segment's attributes as the contract names them. */

@@ -1,8 +1,7 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
-
-type Attributes = Record<string, string | null>;
+import { bootstrapHeld, fixture, actBeforeHydration } from "./observation.js";
+import { type Attributes, out, frames } from "./page.js";
 
 /** The fixture's browser handle, `window.colorAreaFixture`, as the lifetime and focus cases drive it. */
 interface AreaWindow {
@@ -32,10 +31,6 @@ function hslBackground(hue: number): string {
     "linear-gradient(to top in srgb, #000, transparent, #fff), " +
     `linear-gradient(to right in srgb, hsl(0 0% 50%), hsl(${hue} 100% 50%))`
   );
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
 }
 
 async function areaAttributes(locator: Locator): Promise<Attributes> {
@@ -188,27 +183,7 @@ async function captured(page: Page, testId: string): Promise<boolean> {
   });
 }
 
-/** The duplicate-axis error, through `ErrorHandler`. */
-function isDuplicateAxis(record: ErrorRecord): boolean {
-  const message = "ogColorArea supports only one mounted x slider.";
-
-  if (record.text.includes(message)) {
-    return true;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
+const duplicateAxis = "ogColorArea supports only one mounted x slider.";
 
 /** Resets the lifetime area and records its pointer's ID on every press. */
 async function resetLife(page: Page): Promise<void> {
@@ -475,7 +450,9 @@ test("CP28: a second x slider in one area fails when it registers and handles no
 }, info) => {
   await fixture(page, "color-area", info);
   await out(page, "dup-show").click();
-  await expect.poll(() => runtimeErrors.records.some(isDuplicateAxis)).toBe(true);
+  await expect
+    .poll(() => runtimeErrors.records.some((record) => consoleMessage(record, duplicateAxis)))
+    .toBe(true);
   // The failed registration leaves the slider without its bindings, so no tab stop: the keys are
   // dispatched.
   await out(page, "dup-x").evaluate((element) => {
@@ -484,7 +461,12 @@ test("CP28: a second x slider in one area fails when it registers and handles no
     }
   });
   await expect(out(page, "dup-value")).toHaveText("hsb(210 70% 40%)");
-  runtimeErrors.expectExactly([{ description: "duplicate x slider", matches: isDuplicateAxis }]);
+  runtimeErrors.expectExactly([
+    {
+      description: "duplicate x slider",
+      matches: (record) => consoleMessage(record, duplicateAxis),
+    },
+  ]);
 });
 
 test("CP29: Page keys move a tenth of the range to the grid, Home and End go to the ends and write nothing there again, arrows from an off-grid or converted value land on the grid, and modified keys are ignored", async ({
@@ -719,54 +701,18 @@ test("CP32: an area's aria-readonly follows its bound field, so a readonly the s
   await expect(out(page, "authored-x")).toHaveAttribute("aria-invalid", "true");
 });
 
-/**
- * Opens the area route and acts before it hydrates: under eager hydration while the main bundle
- * is held, so Angular's early event contract replays the input; under incremental hydration once
- * the shell runs, holding the fixture's deferred chunk, so the block's queue replays it.
- */
+/** Acts on the area route before it hydrates; the standalone area keeps its value until then. */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   act: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/color-area", info);
-
-  if (!incremental) {
-    await act();
-    await expect(out(page, "standalone-value")).toHaveText("hsb(210 70% 40%)");
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-    return;
-  }
-
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
+  await actBeforeHydration(page, info, {
+    url: "/color-area",
+    marker: "Attach colour area behavior",
+    act,
+    dormant: () => expect(out(page, "standalone-value")).toHaveText("hsb(210 70% 40%)"),
   });
-  let held = false;
-
-  await page.route(
-    (url) => /\.m?js$/.test(url.pathname),
-    async (route) => {
-      const response = await route.fetch();
-      const source = await response.text();
-
-      if (source.includes("Attach colour area behavior")) {
-        held = true;
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    },
-  );
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await act();
-  await expect.poll(() => held).toBe(true);
-  await expect(out(page, "standalone-value")).toHaveText("hsb(210 70% 40%)");
-  releaseChunk();
 }
 
 test("CP33 replay: a key on an axis slider before hydration is applied once and commits once, without its default prevented", async ({
@@ -800,9 +746,7 @@ test("CP33 replay: a press, move and release before hydration apply the press on
     await moveTo(page, "standalone", 0.1, 0.5);
     await moveTo(page, "standalone", 0.9, 0.5);
     await moveTo(page, "standalone", 0.5, 0.1);
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
+    await frames(page);
     expect(scripts, "no chunk for a hover").toBe(0);
     await expect(page.locator("acceptance-color-area-fixture")).not.toHaveAttribute(
       "data-client-rendered",

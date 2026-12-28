@@ -1,4 +1,5 @@
-import type { Locator } from "playwright/test";
+import type { Locator, Page } from "playwright/test";
+import { expect } from "./contract-test.js";
 
 /**
  * Marks what the DOM held inside `container` while `target`'s next `focus` event is dispatched:
@@ -21,4 +22,28 @@ export async function recordAtNextFocus(container: Locator, target: Locator): Pr
       { once: true },
     );
   }, element);
+}
+
+/** Safari on macOS doesn't focus a clicked button; preventing mousedown's default reproduces that in every engine. */
+export async function preventNextMousedownFocus(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.addEventListener("mousedown", (event) => event.preventDefault(), {
+      capture: true,
+      once: true,
+    });
+  });
+}
+
+/** Exactly one button inside `container` is the tab stop, and it is `expected`; null means none is. */
+export async function expectTabStop(container: Locator, expected: Locator | null): Promise<void> {
+  const stops = container.locator('button[tabindex="0"]');
+
+  if (expected === null) {
+    await expect(stops).toHaveCount(0);
+
+    return;
+  }
+
+  await expect(stops).toHaveCount(1);
+  await expect(expected).toHaveAttribute("tabindex", "0");
 }
