@@ -92,7 +92,6 @@ export function moduleReferences(source: ts.SourceFile, verbatim: boolean): Modu
     form: ReferenceForm,
     node: ts.Node | undefined,
     edge: EdgeKind | undefined,
-    at: ts.Node,
   ): void {
     if (node && ts.isStringLiteralLike(node)) {
       references.push({
@@ -108,27 +107,27 @@ export function moduleReferences(source: ts.SourceFile, verbatim: boolean): Modu
         form,
         text: node.getText(source),
         computed: true,
-        position: at.getStart(source),
+        position: node.parent.getStart(source),
       });
     }
   }
 
   function visit(node: ts.Node): void {
     if (ts.isImportDeclaration(node)) {
-      literal("import", node.moduleSpecifier, importEdge(node, verbatim), node);
+      literal("import", node.moduleSpecifier, importEdge(node, verbatim));
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
-      literal("export", node.moduleSpecifier, exportEdge(node, verbatim), node);
+      literal("export", node.moduleSpecifier, exportEdge(node, verbatim));
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      literal("dynamic import", node.arguments[0], undefined, node);
+      literal("dynamic import", node.arguments[0], undefined);
     } else if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       node.expression.text === "require" &&
       node.arguments.length === 1
     ) {
-      literal("require", node.arguments[0], "require", node);
+      literal("require", node.arguments[0], "require");
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      literal("import type", node.argument.literal, undefined, node);
+      literal("import type", node.argument.literal, undefined);
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference)
@@ -139,7 +138,7 @@ export function moduleReferences(source: ts.SourceFile, verbatim: boolean): Modu
         edge = "import =";
       }
 
-      literal("import =", node.moduleReference.expression, edge, node);
+      literal("import =", node.moduleReference.expression, edge);
     }
 
     ts.forEachChild(node, visit);
