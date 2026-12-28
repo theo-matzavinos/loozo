@@ -193,6 +193,7 @@ export class FactoryHoverCardContent {}
         The change was reviewed by
         <span
           ogHoverCard
+          #main="ogHoverCard"
           data-testid="main-root"
           [open]="mainOpen()"
           (openChange)="mainOpen.set($event); record('main', $event)"
