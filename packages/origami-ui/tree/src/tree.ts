@@ -19,11 +19,9 @@ import {
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 
-/** Whether `element` has focus now: its root node's active element. Browser only. */
+/** Whether `element` has focus now. Browser only. */
 export function hasFocus(element: HTMLElement): boolean {
-  const root = element.getRootNode();
-
-  return "activeElement" in root && root.activeElement === element;
+  return element.ownerDocument.activeElement === element;
 }
 
 /**

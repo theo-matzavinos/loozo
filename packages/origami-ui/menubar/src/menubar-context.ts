@@ -3,7 +3,6 @@ import type { DestroyRef, Signal } from "@angular/core";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
 import { ɵOrigamiMenuBarLink } from "@loozo/origami-ui/menu";
 import type { ɵOrigamiMenuRoot } from "@loozo/origami-ui/menu";
-import { ɵdeepActiveElement } from "@loozo/origami-ui/utils";
 
 /**
  * What a menubar control registers from its `ngOnInit`: its trigger element, the live disabled
@@ -285,11 +284,11 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
   /** Focuses `target`'s trigger if it isn't focused. Returns whether it has focus. */
   #focus({ element }: MenubarRegistration): boolean {
-    if (ɵdeepActiveElement(this.#document) !== element) {
+    if (this.#document.activeElement !== element) {
       element.focus();
     }
 
-    return ɵdeepActiveElement(this.#document) === element;
+    return this.#document.activeElement === element;
   }
 
   /** Closes every requested-open menu but `except`'s, without moving focus. */

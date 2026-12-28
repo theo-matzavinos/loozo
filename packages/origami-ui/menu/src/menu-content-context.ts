@@ -1,7 +1,6 @@
 import { DOCUMENT, DestroyRef, Service, effect, inject, signal, untracked } from "@angular/core";
 import type { Signal } from "@angular/core";
 import { ɵOrigamiRovingFocusContext, ɵTypeaheadBuffer } from "@loozo/origami-ui/collection";
-import { ɵflatTreeContains } from "@loozo/origami-ui/utils";
 import { MenuContext } from "./menu-context";
 import type { MenuEntry } from "./menu-context";
 
@@ -180,9 +179,7 @@ export class MenuContentContext {
   /**
    * An item's `focus`, from `from`: it becomes the roving focus's focused member, and a submenu
    * another item opened closes. Focus coming back to a sub-trigger from inside its own submenu, as
-   * when that submenu closes, isn't a move to another item: a submenu open meanwhile stays. The
-   * item's own event, not Content's `focusin`, which a move within a shadow root inside Content
-   * never reaches.
+   * when that submenu closes, isn't a move to another item: a submenu open meanwhile stays.
    */
   focused(element: HTMLElement, from: EventTarget | null): void {
     this.#roving.focus(element);
@@ -190,7 +187,7 @@ export class MenuContentContext {
     const sub = this.#items.get(element)?.sub ?? null;
     const content = sub?.contentHost() ?? null;
 
-    if (content !== null && from instanceof Node && ɵflatTreeContains(content, from)) {
+    if (content !== null && from instanceof Node && content.contains(from)) {
       return;
     }
 
@@ -208,9 +205,8 @@ export class MenuContentContext {
   }
 
   /**
-   * Content's `keydown`, from Content itself or one of its items, also one inside an open shadow
-   * root within Content, which the event's target only names by its shadow host; keys from a
-   * nested menu's items are that menu's. Tab and Shift+Tab focus the root's Trigger and close the
+   * Content's `keydown`, from Content itself or one of its items; keys from a nested
+   * menu's items are that menu's. Tab and Shift+Tab focus the root's Trigger and close the
    * tree, without preventing the native move; in a submenu, the back arrow, ArrowLeft or in right
    * to left ArrowRight, closes it and focuses its sub-trigger; in a menu whose root is linked to a
    * menubar, the back arrow in the top-level menu and the forward arrow on Content or an item that
@@ -337,15 +333,15 @@ export class MenuContentContext {
   }
 
   /**
-   * Content's `focusout`: focus leaving Content's flat tree, as on Escape, which focuses the
-   * Trigger, takes a search's held Space with it, whose keyup then lands elsewhere. A move between
+   * Content's `focusout`: focus leaving Content, as on Escape, which focuses the Trigger,
+   * takes a search's held Space with it, whose keyup then lands elsewhere. A move between
    * items keeps it.
    */
   left(event: FocusEvent): void {
     const next = event.relatedTarget;
     const element = this.#element;
 
-    if (next instanceof Node && element !== null && ɵflatTreeContains(element, next)) {
+    if (next instanceof Node && element !== null && element.contains(next)) {
       return;
     }
 
@@ -446,8 +442,7 @@ export class MenuContentContext {
   }
 
   /**
-   * An item's `pointerout`: the pointer leaving `element` for anything outside it. The item's own
-   * event, not Content's, which a move within a shadow root inside Content never reaches. Away from
+   * An item's `pointerout`: the pointer leaving `element` for anything outside it. Away from
    * its last position over the items, the mouse moved: that position is forgotten, so a move coming
    * back to it is movement; at that position, the layout changed under a still cursor. Leaving the
    * item the mouse rests on ends the wait either way, so coming back starts a new one.
@@ -455,7 +450,7 @@ export class MenuContentContext {
   departed(element: HTMLElement, event: PointerEvent): void {
     const next = event.relatedTarget;
 
-    if (next instanceof Node && ɵflatTreeContains(element, next)) {
+    if (next instanceof Node && element.contains(next)) {
       return;
     }
 

@@ -10,7 +10,7 @@ Ownership and read timing for Collection, the package-private roving focus and t
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | Membership      | `CollectionContext.#members`, written by each item's registration in `ngOnInit` and removed by that item's `DestroyRef`              | `ordered()`, and through it `OrigamiCollectionState.items` |
 | An item's value | the item's effective `OrigamiCollectionItemOptions`, read lazily through its record's `value` `computed`                             | `items()` readers: Accordion `itemValues`, applications    |
-| Order           | the DOM, sorted by `compareDocumentPosition` on every `ordered()` call, an element in an open shadow root at its shadow host's place | `items`, which caches it until membership changes          |
+| Order           | the DOM, sorted by `compareDocumentPosition` on every `ordered()` call | `items`, which caches it until membership changes          |
 
 ### Read timing
 

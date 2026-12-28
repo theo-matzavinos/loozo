@@ -18,13 +18,7 @@ import {
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
 } from "@loozo/origami-ui/presence";
-import {
-  injectDeferred,
-  injectUniqueId,
-  ɵOrigamiPresentationScope,
-  ɵdeepActiveElement,
-  ɵflatTreeContains,
-} from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵOrigamiPresentationScope } from "@loozo/origami-ui/utils";
 import { PopoverContext } from "./popover";
 
 /**
@@ -174,7 +168,7 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
   readonly #presentation = inject(ɵOrigamiPresencePresentation);
   readonly #destroyRef = inject(DestroyRef);
   /**
-   * Focus is inside this Content's flat tree, from its own focus events; false on the server and
+   * Focus is inside this Content, from its own focus events; false on the server and
    * until focus first enters.
    */
   readonly #focusWithin = signal(false);
@@ -200,9 +194,9 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
           return;
         }
 
-        const active = ɵdeepActiveElement(document);
+        const active = document.activeElement;
 
-        if (active === null || !ɵflatTreeContains(this.#element, active)) {
+        if (active === null || !this.#element.contains(active)) {
           this.#focusWithin.set(false);
         }
       },
@@ -232,7 +226,7 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
   protected focusLeft(event: FocusEvent): void {
     const next = event.relatedTarget;
 
-    this.#focusWithin.set(next instanceof Node && ɵflatTreeContains(this.#element, next));
+    this.#focusWithin.set(next instanceof Node && this.#element.contains(next));
   }
 
   /** @internal Consults current native state, never queued toggle intent. Bubbled descendant events are ignored. */

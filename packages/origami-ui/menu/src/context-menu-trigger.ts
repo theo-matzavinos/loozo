@@ -12,7 +12,6 @@ import {
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { ɵOrigamiPopoverPointAnchor, ɵOrigamiPopoverPointOwner } from "@loozo/origami-ui/popover";
 import type { ɵOrigamiFloatingPoint } from "@loozo/origami-ui/popover";
-import { ɵdeepActiveElement, ɵflatTreeContains } from "@loozo/origami-ui/utils";
 import { OrigamiMenuState } from "./menu";
 import { menuContentHosts } from "./menu-content";
 import { MenuContext, MenuHost } from "./menu-context";
@@ -316,7 +315,7 @@ export class OrigamiContextMenuTrigger {
 
     const isContextKey = event.key === "ContextMenu" && !event.shiftKey;
     const isShiftF10 = event.key === "F10" && event.shiftKey;
-    const [target] = event.composedPath();
+    const { target } = event;
 
     if ((!isContextKey && !isShiftF10) || this.#menu.disabled() || !(target instanceof Element)) {
       return;
@@ -332,7 +331,7 @@ export class OrigamiContextMenuTrigger {
     this.#key = event.key;
     this.#keyPointer = false;
     this.#pressFocus = null;
-    this.#invoke(keyboardPoint(target), "keyboard", ɵdeepActiveElement(this.#document));
+    this.#invoke(keyboardPoint(target), "keyboard", this.#document.activeElement);
   }
 
   /**
@@ -344,7 +343,7 @@ export class OrigamiContextMenuTrigger {
       return;
     }
 
-    const focus = ɵdeepActiveElement(this.#document);
+    const focus = this.#document.activeElement;
     const point = { x: event.clientX, y: event.clientY };
 
     this.#pressFocus = {
@@ -555,7 +554,7 @@ export class OrigamiContextMenuTrigger {
   }
 
   #inArea(target: EventTarget | null): boolean {
-    return target instanceof Node && ɵflatTreeContains(this.#area, target);
+    return target instanceof Node && this.#area.contains(target);
   }
 
   #inContent(target: EventTarget | null): boolean {
@@ -609,7 +608,7 @@ export class OrigamiContextMenuTrigger {
     this.#pressFocus = null;
 
     if (snapshot === null) {
-      return ɵdeepActiveElement(this.#document);
+      return this.#document.activeElement;
     }
 
     const origin = originOf(event);
@@ -630,7 +629,7 @@ export class OrigamiContextMenuTrigger {
       return snapshot.focus;
     }
 
-    return ɵdeepActiveElement(this.#document);
+    return this.#document.activeElement;
   }
 
   /**

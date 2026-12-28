@@ -1,5 +1,4 @@
 import { DOCUMENT, Service, inject } from "@angular/core";
-import { ɵdeepActiveElement } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiLayer } from "@loozo/origami-ui/utils";
 
 /** The longhands `overflow` sets, snapshotted one by one: the shorthand reads empty unless both match. */
@@ -98,7 +97,7 @@ export class ModalSessions {
       below = record;
     }
 
-    const active = ɵdeepActiveElement(this.#document);
+    const active = this.#document.activeElement;
     let target: HTMLElement | SVGElement | null = null;
 
     if (

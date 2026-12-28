@@ -34,10 +34,7 @@ export interface ɵOrigamiLayerHost {
   readonly presentation: ɵOrigamiPresentation;
   /** Whether a composed-path node of the pointer `event` is inside one of this owner's own parts. */
   containsTarget(target: Node, event: PointerEvent): boolean;
-  /**
-   * Whether `focus`, the focused element itself (`ɵdeepActiveElement`), is inside this owner's own
-   * Content in the flat tree.
-   */
+  /** Whether `focus`, the focused element, is inside this owner's own Content. */
   containsFocus(focus: Element): boolean;
   /** This owner's registered part elements; its modal scope must contain every one of them. */
   elements(): readonly Element[];
@@ -45,7 +42,7 @@ export interface ɵOrigamiLayerHost {
   closeFromInteraction(): void;
   /**
    * Restores focus after an accepted Escape or Trigger dismissal of the branch this owner owns,
-   * unless the focused element itself (`ɵdeepActiveElement`) is no longer `expectedFocus`.
+   * unless the focused element is no longer `expectedFocus`.
    */
   restoreFocus(expectedFocus: Element | null): void;
 }
@@ -248,10 +245,7 @@ export class ɵOrigamiLayer {
     return participating(this);
   }
 
-  /**
-   * Whether `focus`, the focused element itself, is inside this owner's Content or a branch
-   * descendant's, in the flat tree.
-   */
+  /** Whether `focus`, the focused element, is inside this owner's Content or a branch descendant's. */
   containsFocus(focus: Element | null): boolean {
     if (focus === null) {
       return false;
@@ -294,7 +288,7 @@ export class ɵOrigamiLayer {
 
   /**
    * Whether this owner has a registered part and every one is inside the `<dialog>` of `modal`, a
-   * modal owner, or is it, in the flat tree (`ɵflatTreeContains`).
+   * modal owner, or is it.
    */
   isInside(modal: ɵOrigamiLayer): boolean {
     const dialog = modal.#host.modal;
@@ -310,7 +304,7 @@ export class ɵOrigamiLayer {
     }
 
     for (const element of elements) {
-      if (!ɵflatTreeContains(dialog, element)) {
+      if (!dialog.contains(element)) {
         return false;
       }
     }
@@ -320,7 +314,7 @@ export class ɵOrigamiLayer {
 
   /**
    * The modal scope: the innermost registered modal owner, other than this one, whose `<dialog>`
-   * contains every part of this owner in the flat tree, or null. Computed from the DOM at each
+   * contains every part of this owner, or null. Computed from the DOM at each
    * call, so read it when synchronizing or handling an event, never during render. Always null on
    * the server.
    */
@@ -360,101 +354,6 @@ export class ɵOrigamiLayer {
 
     return this.#members;
   }
-}
-
-/**
- * @internal Whether `node` is `ancestor` or one of its flat-tree descendants. The walk follows the
- * CSS flat-tree construction up from `node`: a slotted node goes to its assigned slot, a shadow
- * root to its host, and every other node to its parent, except that a shadow host's light-DOM
- * child no slot takes and a slot's fallback content while nodes are assigned to that slot aren't
- * in the flat tree, so the answer is false. Native modal inertness exempts only a `<dialog>`'s
- * flat-tree descendants, so a part in a component's shadow root inside it, or a light-DOM part
- * slotted into a shadow root's `<dialog>`, is inside it, and a part whose ancestor lost its slot
- * isn't.
- */
-export function ɵflatTreeContains(ancestor: Node, node: Node): boolean {
-  for (let current: Node | null = node; current !== null;) {
-    if (current === ancestor) {
-      return true;
-    }
-
-    const slot = assignedSlotOf(current);
-
-    if (slot !== null) {
-      current = slot;
-      continue;
-    }
-
-    // Through the prototypes, like `assignedSlotOf`: a form's controls shadow its members by name.
-    const parent: ParentNode | null = Reflect.get(Node.prototype, "parentNode", current);
-
-    if (
-      (parent instanceof Element && shadowRootOf(parent) !== null) ||
-      (parent instanceof HTMLSlotElement &&
-        HTMLSlotElement.prototype.assignedNodes.call(parent).length > 0)
-    ) {
-      return false;
-    }
-
-    if (parent instanceof ShadowRoot) {
-      current = Reflect.get(ShadowRoot.prototype, "host", parent);
-    } else {
-      current = parent;
-    }
-  }
-
-  return false;
-}
-
-/**
- * @internal The focused element itself, inside any open shadow roots, where the document's
- * `activeElement` is their host.
- */
-export function ɵdeepActiveElement(document: Document): Element | null {
-  // Through the prototypes, like the reads below: a document's named elements shadow its members.
-  let active: Element | null = Reflect.get(Document.prototype, "activeElement", document);
-
-  while (active !== null) {
-    const shadow = shadowRootOf(active);
-
-    if (shadow === null) {
-      break;
-    }
-
-    const inner: Element | null = Reflect.get(ShadowRoot.prototype, "activeElement", shadow);
-
-    if (inner === null) {
-      break;
-    }
-
-    active = inner;
-  }
-
-  return active;
-}
-
-/**
- * The slot `node` is assigned to. Through the prototypes: a form's controls shadow its members by
- * name. Classified by `nodeType`, not `instanceof`, so a node another same-origin realm created
- * and this document adopted still counts.
- */
-function assignedSlotOf(node: Node): HTMLSlotElement | null {
-  const type: number = Reflect.get(Node.prototype, "nodeType", node);
-
-  if (type === Node.ELEMENT_NODE) {
-    return Reflect.get(Element.prototype, "assignedSlot", node);
-  }
-
-  if (type === Node.TEXT_NODE || type === Node.CDATA_SECTION_NODE) {
-    return Reflect.get(Text.prototype, "assignedSlot", node);
-  }
-
-  return null;
-}
-
-/** `element`'s open shadow root, through the prototype, as `assignedSlotOf`. */
-function shadowRootOf(element: Element): ShadowRoot | null {
-  return Reflect.get(Element.prototype, "shadowRoot", element);
 }
 
 /** @internal Application-local event ownership, not a public overlay stack or global document singleton. */
@@ -648,7 +547,7 @@ export class ɵOrigamiLayers {
 
     let scope: ɵOrigamiLayer | null = null;
 
-    // The modals containing a layer are flat-tree ancestors of one another: keep the innermost.
+    // The modals containing a layer are ancestors of one another: keep the innermost.
     for (const modal of this.#modals) {
       if (modal !== layer && layer.isInside(modal) && (scope === null || modal.isInside(scope))) {
         scope = modal;
@@ -739,7 +638,7 @@ export class ɵOrigamiLayers {
       }
     }
 
-    const focus = ɵdeepActiveElement(this.document);
+    const focus = this.document.activeElement;
 
     if (this.close(branch) && reason !== "outside") {
       branch.owner.restoreFocus(focus);

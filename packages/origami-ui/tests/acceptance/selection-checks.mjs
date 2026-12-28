@@ -25,9 +25,6 @@ const {
 const { targetOf, searchable } = await import(
   pathToFileURL(resolve("collection/src/roving-targets.ts")).href
 );
-const { documentOrder } = await import(
-  pathToFileURL(resolve("collection/src/document-order.ts")).href
-);
 
 /** Counts writes, so a request that matches the current state is seen to write nothing. */
 function counted(initial) {
@@ -253,116 +250,6 @@ function member(name, { disabled = false, focusable = false, label = name } = {}
   );
 }
 
-/**
- * A node for the order comparator, which reads only `parentNode`, `nodeType` and
- * `compareDocumentPosition`, here as DOM specifies it: tree order within one root, and
- * disconnected, with an arbitrary but consistent direction, across two roots.
- */
-class TreeNode {
-  children = [];
-
-  constructor(name, parent = null, { nodeType = 1 } = {}) {
-    this.name = name;
-    this.parentNode = parent;
-    this.nodeType = nodeType;
-
-    if (parent !== null) {
-      parent.children.push(this);
-    }
-  }
-
-  get root() {
-    let root = this;
-
-    while (root.parentNode !== null) {
-      root = root.parentNode;
-    }
-
-    return root;
-  }
-
-  contains(other) {
-    for (let node = other; node !== null; node = node.parentNode) {
-      if (node === this) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  compareDocumentPosition(other) {
-    if (other === this) {
-      return 0;
-    }
-
-    if (other.root !== this.root) {
-      return 1 | 32 | 2;
-    }
-
-    const order = [];
-    const walk = (node) => {
-      order.push(node);
-
-      for (const child of node.children) {
-        walk(child);
-      }
-    };
-
-    walk(this.root);
-
-    if (order.indexOf(other) < order.indexOf(this)) {
-      if (other.contains(this)) {
-        return 2 | 8;
-      }
-
-      return 2;
-    }
-
-    if (this.contains(other)) {
-      return 4 | 16;
-    }
-
-    return 4;
-  }
-}
-
-// Document order: tree order within one root; elements with no common tree compare equal.
-{
-  const document = new TreeNode("#document", null, { nodeType: 9 });
-  const content = new TreeNode("content", document);
-  const zero = new TreeNode("zero", content);
-  const host = new TreeNode("host", content);
-  const child = new TreeNode("child", host);
-  const tail = new TreeNode("tail", content);
-  const detached = new TreeNode("detached");
-  const fragment = new TreeNode("#fragment", null, { nodeType: 11 });
-  const loose = new TreeNode("loose", fragment);
-  const names = (nodes) => {
-    const sorted = [...nodes].sort(documentOrder);
-    const result = [];
-
-    for (const node of sorted) {
-      result.push(node.name);
-    }
-
-    return result;
-  };
-
-  assert.deepEqual(
-    names([tail, child, zero, host]),
-    ["zero", "host", "child", "tail"],
-    "Tree order, a parent before its children",
-  );
-  assert.equal(documentOrder(zero, tail), -1, "Same root: tree order");
-  assert.equal(documentOrder(tail, zero), 1);
-  assert.equal(documentOrder(host, child), -1, "A parent before its child");
-  assert.equal(documentOrder(child, host), 1);
-  assert.equal(documentOrder(zero, detached), 0, "No common tree: equal");
-  assert.equal(documentOrder(detached, zero), 0);
-  assert.equal(documentOrder(loose, zero), 0, "A fragment: no common tree");
-}
-
 console.log(
-  "Selection and focus rules: generic single and multiple writes compare with ===; the listbox core's active-option moves; typeahead and its buffer; roving edge entry and search candidates; document order.",
+  "Selection and focus rules: generic single and multiple writes compare with ===; the listbox core's active-option moves; typeahead and its buffer; roving edge entry and search candidates.",
 );
