@@ -476,6 +476,20 @@ for (const [name, embed, message] of embedFailures) {
   });
 }
 
+test("fails on a region that is opened again before it ends", async () => {
+  const root = await brokenFixture(async (dir) => {
+    const snippet = join(dir, "packages/widgets/snippets/example.ts");
+    const code = await readFile(snippet, "utf8");
+
+    await writeFile(snippet, code.replace(/^.*#region (\S+).*\n/m, "$&$&"));
+  });
+
+  assert.throws(
+    () => renderPublishedReadme(join(root, "packages/widgets")),
+    /README\.md:\d+: region "setup" is opened again before it ends in snippets\/example\.ts/,
+  );
+});
+
 test("encodes repository paths in GitHub URLs", async () => {
   const root = await brokenFixture(async (dir) => {
     const readme = join(dir, "packages/widgets/README.md");

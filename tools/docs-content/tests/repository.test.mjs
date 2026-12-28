@@ -90,6 +90,9 @@ test("the router's navigation and route declarations are fully described", async
   for (const name of ["RouteHandle", "DestinationNavigation"]) {
     for (const member of symbols.get(name).members) {
       if (member.kind === "method") {
+        const targets = new Set(member.signatures.map(({ params }) => params[0].descriptionHtml));
+
+        assert.equal(targets.size, member.signatures.length, `${name}.${member.name}'s targets`);
         signatures.push(...member.signatures);
       }
     }
@@ -132,6 +135,40 @@ test("Launch's RpcError shows its code, status and data as readonly", async () =
   }
 
   assert.deepEqual(names, ["code", "status", "data"]);
+});
+
+test("Launch's Effect defineRoute has its own page, which links to the root's", async () => {
+  const { entryPoints } = await contentOf("angular-launch");
+  const pages = [];
+
+  for (const { importPath, symbols } of entryPoints) {
+    for (const symbol of symbols) {
+      if (symbol.name === "defineRoute") {
+        pages.push([importPath, symbol.slug]);
+      }
+
+      if (symbol.slug === "effect-define-route") {
+        assert.match(symbol.descriptionHtml, /href="angular-launch\/api\/define-route"/);
+      }
+    }
+  }
+
+  assert.deepEqual(pages, [
+    ["@loozo/angular-launch", "define-route"],
+    ["@loozo/angular-launch/effect", "effect-define-route"],
+  ]);
+});
+
+test("the Toggle guide runs its demo with the component's inputs as controls", async () => {
+  const { entryPoints } = await contentOf("origami-ui");
+  const { guide } = entryPoints.find(({ importPath }) => importPath.endsWith("/toggle"));
+  const demo = guide.blocks.find((block) => block.kind === "demo");
+
+  assert.equal(demo.view, "playground");
+  assert.deepEqual(
+    demo.controls.map((control) => `${control.name}:${control.binding}:${control.kind}`),
+    ["muted:model:boolean", "disabled:input:boolean"],
+  );
 });
 
 test("generated modules typecheck against model.generated.ts under strict settings", async () => {

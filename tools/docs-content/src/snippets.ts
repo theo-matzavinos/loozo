@@ -179,6 +179,14 @@ export function readSnippet(embed: SnippetEmbed, file: string, line: number): Sn
       throw new SourceError(file, line, `region "${embed.region}" not found in ${embed.caption}`);
     }
 
+    if (range === "nested") {
+      throw new SourceError(
+        file,
+        line,
+        `region "${embed.region}" is opened again before it ends in ${embed.caption}`,
+      );
+    }
+
     start = range[0] + 1;
     end = range[1];
     lines = [start + 1, end];
@@ -200,8 +208,14 @@ export function readSnippet(embed: SnippetEmbed, file: string, line: number): Sn
   };
 }
 
-/** @returns The 0-based indices of the region's start and end marker lines. */
-function findRegion(lines: readonly string[], name: string): [number, number] | undefined {
+/**
+ * @returns The 0-based indices of the region's start and end marker lines, or "nested" when the
+ * region is opened again before it ends.
+ */
+function findRegion(
+  lines: readonly string[],
+  name: string,
+): [number, number] | "nested" | undefined {
   let start: number | undefined = undefined;
 
   for (let position = 0; position < lines.length; position++) {
@@ -211,6 +225,10 @@ function findRegion(lines: readonly string[], name: string): [number, number] | 
 
     if (marker === null || marker[2] !== name) {
       continue;
+    }
+
+    if (marker[1] === "region" && start !== undefined) {
+      return "nested";
     }
 
     if (marker[1] === "region") {
