@@ -903,6 +903,17 @@ test("RT6 the preview hides while disabled or readonly and shows again once edit
   await flag(page, "locked", false);
   await expect(out(page, "review-preview")).toHaveText("5");
 
+  // Under replacement Options, hovering previews without moving the checked step.
+  const replaced = out(page, "replaced");
+
+  await out(page, "replaced-3").hover();
+  await expect(replaced).toHaveAttribute("data-previewing", "");
+  await expectRow(replaced, {
+    checked: ["replaced-2"],
+    filled: ids("replaced", [1, 2, 3]),
+    stops: ["replaced-2"],
+  });
+
   // Rebinding the hovered step's value: the preview follows it.
   await out(page, "stars-4").hover();
   await expect(out(page, "stars-preview")).toHaveText("4");
