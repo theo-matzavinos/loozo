@@ -23,9 +23,6 @@ export interface Stage {
 
 /**
  * The part of {@link StageArgs} owned by the request scope.
- *
- * @remarks
- * Internal; not exported from an entry point.
  */
 export type StageScope = Pick<StageArgs<object>, "request" | "signal">;
 
@@ -66,12 +63,6 @@ export type StageRunner = (
 
 /**
  * Creates the stage runner for one request scope.
- *
- * @remarks
- * Internal; not exported from an entry point.
- *
- * @param scope - The request and signal every stage of the scope receives.
- * @returns The scope's stage runner.
  */
 export function createStageRunner(scope: StageScope): StageRunner {
   // Each stage's result: the context it returned, or the first failure up to it.

@@ -18,8 +18,6 @@ export interface ChannelInbox {
   next(): Promise<IteratorResult<unknown, undefined>>;
   /**
    * Ends the call with `INVALID_INPUT` and `issues`, for a message that failed validation.
-   *
-   * @param issues - The message schema's issues.
    */
   refuse(issues: readonly InputIssue[]): Error;
   /** Reads issues only for a refusal issued by this inbox. */
@@ -34,9 +32,6 @@ export interface ChannelInbox {
  * Internal. One consumer only: a second iterator throws a `TypeError`. A message that fails
  * validation refuses the call through the inbox and throws a message refusal; after
  * that, or after `return()`, iteration is done.
- *
- * @param inbox - Where the messages come from.
- * @param schema - The channel's message schema.
  */
 export function channelMessages(inbox: ChannelInbox, schema: Schema): AsyncIterable<unknown> {
   let taken = false;
