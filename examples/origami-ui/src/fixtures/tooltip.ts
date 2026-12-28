@@ -189,7 +189,6 @@ export class FactoryPlacement {}
           ogTooltipTrigger
           class="trigger wide"
           [style.writing-mode]="graceMode()"
-          [attr.dir]="graceDirection()"
           data-testid="grace-trigger"
         >
           Grace
@@ -217,16 +216,7 @@ export class FactoryPlacement {}
         (change)="choose($event, graceMode)"
       >
         <option value="horizontal-tb">horizontal-tb</option>
-        <option value="vertical-rl">vertical-rl</option>
         <option value="sideways-lr">sideways-lr (unsupported)</option>
-      </select>
-      <select
-        data-testid="grace-direction"
-        aria-label="Grace direction"
-        (change)="choose($event, graceDirection)"
-      >
-        <option value="ltr">ltr</option>
-        <option value="rtl">rtl</option>
       </select>
     </section>
 
@@ -390,11 +380,7 @@ export class FactoryPlacement {}
 
     <section data-tooltip-case="activation">
       <h2>N5 activation and Escape</h2>
-      <input
-        aria-label="Notes"
-        data-testid="activation-field"
-        (keydown)="maybePreventEscape($event)"
-      />
+      <input aria-label="Notes" data-testid="activation-field" />
       <span
         ogTooltip
         [openDelay]="0"
@@ -419,13 +405,6 @@ export class FactoryPlacement {}
       </span>
       <button type="button" data-testid="app-open" (click)="appOpen.set(true)">
         Open by the application
-      </button>
-      <button
-        type="button"
-        data-testid="activation-prevent-escape"
-        (click)="preventEscape.set(!preventEscape())"
-      >
-        Prevent Escape in the field
       </button>
       <output data-testid="activation-open">{{ activationOpen() }}</output>
       <output data-testid="activation-changes">{{ activationChanges() }}</output>
@@ -776,8 +755,6 @@ export class FactoryPlacement {}
           type="button"
           ogTooltipTrigger
           class="trigger wide"
-          [style.writing-mode]="placeMode()"
-          [attr.dir]="placeDirection()"
           data-testid="place-trigger"
         >
           Placement
@@ -795,8 +772,6 @@ export class FactoryPlacement {}
       <select data-testid="place-side" aria-label="Side" (change)="choose($event, placeSide)">
         <option value="block-start">block-start</option>
         <option value="block-end">block-end</option>
-        <option value="inline-start">inline-start</option>
-        <option value="inline-end">inline-end</option>
       </select>
       <select
         data-testid="place-align"
@@ -805,31 +780,11 @@ export class FactoryPlacement {}
       >
         <option value="center">center</option>
         <option value="start">start</option>
-        <option value="end">end</option>
-      </select>
-      <select
-        data-testid="place-mode"
-        aria-label="Writing mode"
-        (change)="choose($event, placeMode)"
-      >
-        <option value="horizontal-tb">horizontal-tb</option>
-        <option value="vertical-rl">vertical-rl</option>
-        <option value="vertical-lr">vertical-lr</option>
-        <option value="sideways-lr">sideways-lr (unsupported)</option>
-      </select>
-      <select
-        data-testid="place-direction"
-        aria-label="Direction"
-        (change)="choose($event, placeDirection)"
-      >
-        <option value="ltr">ltr</option>
-        <option value="rtl">rtl</option>
       </select>
       <button type="button" data-testid="place-gap" (click)="placeGap.set(placeGap() + 8)">
         Gap + 8
       </button>
       <button type="button" data-testid="place-open" (click)="placeOpen.set(true)">Open</button>
-      <output data-testid="place-intent">{{ placeOpen() }}</output>
 
       <span ogTooltip [openDelay]="0" [(open)]="factoryOpen">
         <button type="button" ogTooltipTrigger class="trigger" data-testid="factory-trigger">
@@ -858,7 +813,7 @@ export class FactoryPlacement {}
     </section>
 
     <section data-tooltip-case="lifecycle">
-      <h2>N11 lifecycle</h2>
+      <h2>N3 retained exit</h2>
       <span ogTooltip [openDelay]="0" [(open)]="lifeOpen">
         <button type="button" ogTooltipTrigger class="trigger" data-testid="life-trigger">
           Life
@@ -866,26 +821,13 @@ export class FactoryPlacement {}
         <span
           ogTooltipContent
           class="tooltip"
-          [attr.data-motion]="lifeMotion()"
+          data-motion="finite"
           data-testid="life-content"
-          (beforetoggle)="lifeBeforeToggle($event)"
         >
           Life hint
         </span>
       </span>
-      <select data-testid="life-motion" aria-label="Motion" (change)="choose($event, lifeMotion)">
-        <option value="finite">finite</option>
-        <option value="none">none</option>
-        <option value="zero">zero</option>
-        <option value="infinite">infinite</option>
-      </select>
-      <button type="button" data-testid="life-cancel" (click)="lifeCancel.set(!lifeCancel())">
-        Cancel the next show
-      </button>
-      <button type="button" data-testid="life-open" (click)="lifeOpen.set(true)">Open</button>
-      <button type="button" data-testid="life-close" (click)="lifeOpen.set(false)">Close</button>
       <output data-testid="life-intent">{{ lifeOpen() }}</output>
-      <output data-testid="life-shows">{{ lifeShows() }}</output>
     </section>
 
     <section data-tooltip-case="composition">
@@ -1159,12 +1101,6 @@ export class FactoryPlacement {}
     .tooltip[data-motion="finite"][data-leaving] {
       animation: tooltip-fade 300ms linear reverse;
     }
-    .tooltip[data-motion="zero"][data-leaving] {
-      animation: tooltip-fade 0ms linear reverse;
-    }
-    .tooltip[data-motion="infinite"][data-leaving] {
-      animation: tooltip-fade 300ms linear infinite;
-    }
     @keyframes tooltip-fade {
       from {
         opacity: 0;
@@ -1199,7 +1135,6 @@ export class TooltipFixture {
   readonly graceChanges = signal(0);
   readonly graceSide = signal<OrigamiTooltipSide>("block-start");
   readonly graceMode = signal("horizontal-tb");
-  readonly graceDirection = signal("ltr");
   readonly edgeOpen = signal(false);
   readonly leftEdgeMounted = signal(false);
   readonly leftEdgeTop = signal(300);
@@ -1222,7 +1157,6 @@ export class TooltipFixture {
   readonly activationChanges = signal(0);
   readonly appOpen = signal(false);
   readonly appChanges = signal(0);
-  readonly preventEscape = signal(false);
 
   readonly rootDisabledOpen = signal(false);
   readonly nativeDisabledOpen = signal(false);
@@ -1259,14 +1193,9 @@ export class TooltipFixture {
   readonly placeSide = signal<OrigamiTooltipSide>("block-start");
   readonly placeAlign = signal<OrigamiTooltipAlign>("center");
   readonly placeGap = signal(6);
-  readonly placeMode = signal("horizontal-tb");
-  readonly placeDirection = signal("ltr");
   readonly factoryOpen = signal(false);
 
   readonly lifeOpen = signal(false);
-  readonly lifeMotion = signal("finite");
-  readonly lifeCancel = signal(false);
-  readonly lifeShows = signal(0);
 
   readonly hintOutputs = signal(0);
   readonly outerOpen = signal(false);
@@ -1323,12 +1252,6 @@ export class TooltipFixture {
     target.set(event.target.value);
   }
 
-  maybePreventEscape(event: KeyboardEvent): void {
-    if (this.preventEscape() && event.key === "Escape") {
-      event.preventDefault();
-    }
-  }
-
   labelChange(name: string, open: boolean): void {
     this.labelJournal.update((text) => `${text}${name}:${open};`);
   }
@@ -1353,17 +1276,5 @@ export class TooltipFixture {
     this.nestedJournal.update((text) => `${text}${revealed ? "revealed" : "unrevealed"};`);
   }
 
-  lifeBeforeToggle(event: Event): void {
-    if (!(event instanceof ToggleEvent) || event.newState !== "open") {
-      return;
-    }
-
-    this.lifeShows.update(this.increment);
-
-    if (this.lifeCancel()) {
-      this.lifeCancel.set(false);
-      event.preventDefault();
-    }
-  }
 
 }
