@@ -3292,6 +3292,166 @@ test("V3 V11: a positioning failure after reveal and a configuration update hide
   await expect(page.getByTestId("native-unused-outputs")).toHaveText("0");
 });
 
+function isMissingObserver(record: ErrorRecord): boolean {
+  if (record.source !== "console") {
+    return false;
+  }
+
+  for (const argument of record.arguments ?? []) {
+    if (
+      typeof argument === "object" &&
+      argument !== null &&
+      "message" in argument &&
+      argument.message ===
+        "Popover position tracking requires ResizeObserver and IntersectionObserver."
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+test("V11 V13: a missing required observer fails the show before tracking acquisition; no listener or observer is left attached", async ({
+  page,
+  runtimeErrors,
+  drainIssues,
+}, info) => {
+  runtimeErrors.expectExactly([
+    {
+      description: "one missing-observer Error reported through ErrorHandler",
+      matches: isMissingObserver,
+    },
+  ]);
+  await fixture(page, "popover", info);
+
+  const tracking = await page.evaluateHandle(() => {
+    const live = new Map<EventTarget, Set<unknown>>();
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+
+    // Passive registration ledger for the update events Floating UI subscribes to.
+    EventTarget.prototype.addEventListener = function (...args: Parameters<typeof add>): void {
+      if (args[0] === "scroll" || args[0] === "resize") {
+        const listeners = live.get(this) ?? new Set();
+
+        listeners.add(args[1]);
+        live.set(this, listeners);
+      }
+
+      Reflect.apply(add, this, args);
+    };
+    EventTarget.prototype.removeEventListener = function (
+      ...args: Parameters<typeof remove>
+    ): void {
+      if (args[0] === "scroll" || args[0] === "resize") {
+        live.get(this)?.delete(args[1]);
+      }
+
+      Reflect.apply(remove, this, args);
+    };
+
+    return {
+      count() {
+        let total = 0;
+
+        for (const listeners of live.values()) {
+          total += listeners.size;
+        }
+
+        return total;
+      },
+      restore() {
+        EventTarget.prototype.addEventListener = add;
+        EventTarget.prototype.removeEventListener = remove;
+      },
+    };
+  });
+
+  try {
+    const baseline = await tracking.evaluate((ledger) => ledger.count());
+    const resizeObserver = await page.evaluateHandle(() => {
+      const constructor = window.ResizeObserver;
+
+      // An environment without a required capability; nothing is substituted.
+      Reflect.deleteProperty(window, "ResizeObserver");
+
+      return { restore: () => Reflect.set(window, "ResizeObserver", constructor) };
+    });
+
+    await scriptControl(page, "native-open");
+    await expect(page.getByTestId("native-intent")).toHaveText("true");
+    await expect
+      .poll(async () => {
+        await drainIssues();
+
+        return runtimeErrors.records.length;
+      })
+      .toBe(1);
+    await expect
+      .poll(() => preparationState(page))
+      .toEqual({
+        native: false,
+        inert: true,
+        opacity: "1 ",
+        pointer: "auto ",
+        privateDeclarations: [],
+      });
+    await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-expanded", "false");
+
+    const frames = await page.evaluate(() => window.acceptanceObservation.frames);
+
+    await page.getByTestId("native-scroll-two").evaluate((node) => {
+      node.scrollTop += 30;
+    });
+    await page.setViewportSize({ width: 1210, height: 1010 });
+    await expect
+      .poll(() => page.evaluate(() => window.acceptanceObservation.frames))
+      .toBeGreaterThan(frames + 5);
+
+    const leaked = {
+      listeners: (await tracking.evaluate((ledger) => ledger.count())) - baseline,
+      observers: await page.evaluate(
+        () =>
+          window.acceptanceObservation.observers.filter((record) =>
+            record.targets.some((target) =>
+              ["native-anchor", "native-content"].includes(
+                target.getAttribute("data-testid") ?? "",
+              ),
+            ),
+          ).length,
+      ),
+    };
+
+    await info.attach("V13-missing-observer-acquisition", {
+      body: JSON.stringify({ baseline, leaked, records: runtimeErrors.records.length }, null, 2),
+      contentType: "application/json",
+    });
+    expect(leaked).toEqual({ listeners: 0, observers: 0 });
+    await drainIssues();
+    expect(runtimeErrors.records.length).toBe(1);
+
+    // With the capability back, a configuration change requests a fresh activation.
+    await resizeObserver.evaluate((environment) => environment.restore());
+    await resizeObserver.dispose();
+    await page.getByTestId("native-side").selectOption("block-start");
+    await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
+    await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .poll(() => preparationState(page))
+      .toEqual({
+        native: true,
+        inert: false,
+        opacity: "1 ",
+        pointer: "auto ",
+        privateDeclarations: [],
+      });
+  } finally {
+    await tracking.evaluate((ledger) => ledger.restore());
+    await tracking.dispose();
+  }
+});
+
 for (const change of ["configuration", "intent"]) {
   test(`V13: a positioning failure that latches a later WRITE's ${change} before synchronization observes it still retries`, async ({
     page,
@@ -3300,14 +3460,13 @@ for (const change of ["configuration", "intent"]) {
   }, info) => {
     runtimeErrors.expectExactly([
       {
-        description: "one unsupported writing-mode Error reported through ErrorHandler",
-        matches: isUnsupportedWritingMode,
+        description: "one missing-observer Error reported through ErrorHandler",
+        matches: isMissingObserver,
       },
     ]);
     await fixture(page, "popover", info);
-    // The fixture gives the Anchor an unsupported writing mode, requests open and registers a consumer
-    // WRITE after the owner's. Its ErrorHandler restores the writing mode on the report; no attempt
-    // identity changes then.
+    // The fixture removes ResizeObserver, requests open and registers a consumer WRITE after the
+    // owner's. Its ErrorHandler restores the observer on the report; no attempt identity changes then.
     await scriptControl(page, `native-latch-${change}`);
     await expect(page.getByTestId("native-openings")).toHaveText("2");
     await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-expanded", "true");

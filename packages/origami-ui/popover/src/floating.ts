@@ -163,6 +163,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
     }
 
     return {
+      id: options.id(),
       side: options.side(),
       align: options.align(),
       gap,
@@ -643,6 +644,19 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
     let axes = this.#observeAxes();
 
     if (this.#stopTracking === null) {
+      // autoUpdate attaches ancestor listeners before constructing these observers, and
+      // returns no cleanup if construction throws. Check first so acquisition is all-or-nothing.
+      if (typeof ResizeObserver !== "function" || typeof IntersectionObserver !== "function") {
+        this.#failPosition(
+          activation,
+          new Error(
+            `${this.#host.label} position tracking requires ResizeObserver and IntersectionObserver.`,
+          ),
+        );
+
+        return;
+      }
+
       this.#stopTracking = autoUpdate(
         activation.geometry,
         activation.content.element,
