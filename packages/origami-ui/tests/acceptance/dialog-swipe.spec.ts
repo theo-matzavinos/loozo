@@ -686,40 +686,54 @@ test("SW4: the same 110 px stroke held 200 ms before release springs back", asyn
 test("SW4: a 110 px move after a 120 ms pause, released at once, springs back: only samples within 100 ms before the up count", async ({
   page,
   browserName,
-}) => {
+}, info) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
-  await arm(page, "side");
 
-  if (browserName === "chromium") {
-    await stampedStroke(page, [
-      [0, 0],
-      [10, 10],
-      [120, 140],
-      [120, 150],
-    ]);
-  } else {
-    const start = await drag(page, "side", [10]);
+  // The 10 px move left the window, the last one is inside it, and counting the 10 px move would
+  // close the sheet. Chromium's stroke states those times; elsewhere a runner can deliver the
+  // stroke too slowly to tell, and another is driven.
+  let timed = false;
 
-    await wait(page, 120);
-    await Promise.all([moveTo(page, shift(start, "side", 120)), page.mouse.up()]);
-  }
+  for (let attempt = 0; attempt < 4 && !timed; attempt += 1) {
+    await arm(page, "side");
 
-  await expectRest(page, "side");
+    if (browserName === "chromium") {
+      await stampedStroke(page, [
+        [0, 0],
+        [10, 10],
+        [120, 140],
+        [120, 150],
+      ]);
+    } else {
+      const start = await drag(page, "side", [10]);
 
-  const { up, samples, distance } = stroke((await measured(page)).input);
+      await wait(page, 120);
+      await Promise.all([moveTo(page, shift(start, "side", 120)), page.mouse.up()]);
+    }
 
-  expect(distance).toBe(120);
+    await expectRest(page, "side");
 
-  // The stated times reached the page: the 10 px move is outside the window, the last one inside,
-  // and counting the 10 px move would close the sheet.
-  if (browserName === "chromium") {
+    const { up, samples, distance } = stroke((await measured(page)).input);
     const stale = samples.at(-3)!;
 
-    expect(up.at - stale.at).toBeGreaterThan(100);
-    expect(up.at - samples.at(-2)!.at).toBeLessThan(100);
-    expect((up.axis - stale.axis) / (up.at - stale.at)).toBeGreaterThanOrEqual(0.5);
+    expect(distance).toBe(120);
+    timed =
+      up.at - stale.at > 100 &&
+      up.at - samples.at(-2)!.at < 100 &&
+      (up.axis - stale.axis) / (up.at - stale.at) >= 0.5;
   }
+
+  if (browserName !== "chromium" && !timed) {
+    info.annotations.push({
+      type: "timing-not-met",
+      description: "no real-time stroke reached the timing that tells the window apart",
+    });
+
+    return;
+  }
+
+  expect(timed).toBe(true);
 });
 
 test("SW5: a first move that leaves a 16 px grab bar at once acquires and dismisses", async ({

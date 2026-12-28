@@ -1636,12 +1636,15 @@ test("SI7 Toolbar groups, a Tabs nested in a Panel, a RadioGroup inside a Toggle
 });
 
 /**
- * Records the window's `resize` listeners and every cancelled frame request, so a test can find
+ * Records the window's `resize` listeners, each under its callback and capture flag as the browser
+ * keeps them, and every cancelled frame request, so a test can find
  * the listener one Indicator added and the frame it requested.
  */
 async function trackWindow(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const listeners = new Set<unknown>();
+    const listeners: TrackedListener[] = [];
+    const captures = (options?: boolean | EventListenerOptions) =>
+      typeof options === "object" ? options.capture === true : options === true;
     const cancelled: number[] = [];
     const add = window.addEventListener;
     const remove = window.removeEventListener;
@@ -1649,14 +1652,21 @@ async function trackWindow(page: Page): Promise<void> {
 
     window.addEventListener = function (this: Window, ...args: Parameters<typeof add>) {
       if (args[0] === "resize") {
-        listeners.add(args[1]);
+        listeners.push({ callback: args[1], capture: captures(args[2]) });
       }
 
       return Reflect.apply(add, this, args);
     } as typeof add;
     window.removeEventListener = function (this: Window, ...args: Parameters<typeof remove>) {
       if (args[0] === "resize") {
-        listeners.delete(args[1]);
+        const capture = captures(args[2]);
+        const index = listeners.findIndex(
+          (listener) => listener.callback === args[1] && listener.capture === capture,
+        );
+
+        if (index !== -1) {
+          listeners.splice(index, 1);
+        }
       }
 
       return Reflect.apply(remove, this, args);
@@ -1669,8 +1679,13 @@ async function trackWindow(page: Page): Promise<void> {
   });
 }
 
+interface TrackedListener {
+  callback: unknown;
+  capture: boolean;
+}
+
 interface TrackedWindow {
-  listeners: Set<unknown>;
+  listeners: TrackedListener[];
   cancelled: number[];
 }
 
@@ -1697,7 +1712,7 @@ async function remountTeardownIndicator(page: Page): Promise<void> {
 
     hooks.siTeardown("indicator", true);
 
-    const added = [...tracked.listeners].filter((listener) => !listenersBefore.has(listener));
+    const added = tracked.listeners.filter((listener) => !listenersBefore.has(listener));
     const observers = window.acceptanceObservation.observers.slice(observersBefore);
 
     if (added.length !== 1 || observers.length !== 1) {
@@ -1705,7 +1720,7 @@ async function remountTeardownIndicator(page: Page): Promise<void> {
     }
 
     (window as unknown as { siOwned: TeardownIndicator }).siOwned = {
-      listener: added[0] as () => void,
+      listener: added[0]!.callback as () => void,
       observer: observers[0]!,
     };
   });
@@ -1752,7 +1767,7 @@ async function removeWithPendingFrame(
 
     return {
       cancelled: tracked.cancelled.includes(requested[0]!),
-      listening: tracked.listeners.has(owned.listener),
+      listening: tracked.listeners.some(({ callback }) => callback === owned.listener),
     };
   });
 }
