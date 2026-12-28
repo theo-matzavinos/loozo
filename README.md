@@ -19,7 +19,7 @@ A monorepo for Angular-related packages. Each package owns its API, contract, do
 
 ## Development
 
-Requires Node 24.21.0 and pnpm 12.9.1.
+Requires Node 24.24.0 and pnpm 12.9.1.
 
 ```sh
 pnpm_config_pm_on_fail=error pnpm_config_verify_deps_before_run=error pnpm install --frozen-lockfile
