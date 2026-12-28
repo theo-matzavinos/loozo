@@ -318,6 +318,21 @@ test("a Launch patch refuses moving its router pin to router 1.0.0, and a minor 
   );
 });
 
+test("a Launch patch refuses moving its router pin across a router major", async (t) => {
+  const root = await fixture(t, {
+    versions: { "angular-router": "2.0.0", "angular-launch": "0.2.0" },
+    launchPin: "1.0.0",
+  });
+
+  assertRefuses(
+    root,
+    "angular-launch",
+    "patch",
+    /its @loozo\/angular-router pin moves from 1\.0\.0 to 2\.0\.0, so release a minor$/m,
+  );
+  await assertBumps(root, "angular-launch", "minor", "0.3.0");
+});
+
 test("from Launch 1.0.0 on, a pin moving across a router major refuses a patch and a minor and accepts a major", async (t) => {
   const root = await fixture(t, {
     versions: { "angular-router": "2.0.0", "angular-launch": "1.2.3" },
