@@ -45,6 +45,10 @@ type SchemaResult<Output> =
  * route's `.use()` middleware receives no input, and the client's success value is the handler's result,
  * not a schema output. For declared error data, the client receives the output type.
  *
+ * `validate` returns `{ value }` with the validated value, or `{ issues }`. Each issue has a
+ * `message` and an optional `path` of property keys or `{ key }` segments; for a procedure
+ * input, both are sent to the client as `INVALID_INPUT` data.
+ *
  * @example
  * ```ts
  * import type { Schema } from "@loozo/angular-launch/server";

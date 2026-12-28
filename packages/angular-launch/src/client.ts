@@ -259,13 +259,14 @@ export function recognizedError(
   // A framework code never matches a declared error, whatever its other fields say.
   if (Object.hasOwn(frameworkFailures, code)) {
     const expected = frameworkFailures[code as FrameworkCode];
-    let hasExpectedData = data === null;
 
-    if (code === "INVALID_INPUT") {
-      hasExpectedData = isInvalidInputData(data);
+    if (status !== expected.status || message !== expected.message) {
+      return undefined;
     }
 
-    if (status !== expected.status || message !== expected.message || !hasExpectedData) {
+    const hasExpectedData = code === "INVALID_INPUT" ? isInvalidInputData(data) : data === null;
+
+    if (!hasExpectedData) {
       return undefined;
     }
 
