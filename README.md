@@ -1,6 +1,6 @@
 # loozo
 
-A monorepo for Angular-related packages. Each package owns its API, contract, documentation and package-specific proofs. Angular Router is the first package, not the scope of the repository.
+A monorepo for Angular-related packages. Each package owns its API, contract, documentation and package-specific proofs.
 
 ## Packages
 

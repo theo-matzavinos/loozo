@@ -65,15 +65,7 @@ async function writeManifest() {
   await writeFile(distManifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-async function copyLicense() {
-  await copyFile(join(packageDirectory, "LICENSE"), join(distDirectory, "LICENSE"));
-}
-
-// Snippet embeds become captioned code blocks; a README without embeds is copied unchanged.
-async function writePublishedReadme() {
-  await writeFile(join(distDirectory, "README.md"), renderPublishedReadme(packageDirectory));
-}
-
 await writeManifest();
-await copyLicense();
-await writePublishedReadme();
+await copyFile(join(packageDirectory, "LICENSE"), join(distDirectory, "LICENSE"));
+// Snippet embeds become captioned code blocks; a README without embeds is copied unchanged.
+await writeFile(join(distDirectory, "README.md"), renderPublishedReadme(packageDirectory));
