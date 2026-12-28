@@ -13,7 +13,8 @@ import {
   symlink,
 } from "node:fs/promises";
 import { resolve, dirname, join, relative, sep } from "node:path";
-import { createBuilderSession, runGeneration } from "../dist/generation/run.js";
+import { runGeneration } from "../dist/generation/run.js";
+import { createWarmSession } from "./fixtures/warm-session.mjs";
 
 const test = shardedTest(import.meta.url);
 // The builders call generation internally; this is the cold run they make.
@@ -1058,15 +1059,11 @@ test("an app tsconfig in config/ checks sources against the workspace root unles
       assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
       await generate(root, { ...moved, check: true });
 
-      const session = createBuilderSession(root, moved, "generation test");
+      const session = createWarmSession(root, moved);
 
-      try {
-        await session.generate();
-        await session.generate();
-        await session.generate({ check: true });
-      } finally {
-        await session.dispose();
-      }
+      await session.generate();
+      await session.generate();
+      await session.generate({ check: true });
 
       assert.deepEqual(await snapshot(root), cold);
       assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
@@ -1099,14 +1096,10 @@ test("without an outDir, a route imports a source from outside the workspace", a
   assert.match(cold["generated/server.generated.ts"].bytes, /"src\/routes\/left\/route\.ts"/);
   await generate(root, { ...options, check: true });
 
-  const session = createBuilderSession(root, options, "generation test");
+  const session = createWarmSession(root, options);
 
-  try {
-    await session.generate();
-    await session.generate({ check: true });
-  } finally {
-    await session.dispose();
-  }
+  await session.generate();
+  await session.generate({ check: true });
 
   assert.deepEqual(await snapshot(root), cold);
 });
@@ -1140,14 +1133,10 @@ test("an app tsconfig in config/ts/ reached through a workspace link checks sour
   assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
   await generate(link, { ...deep, check: true });
 
-  const session = createBuilderSession(link, deep, "generation test");
+  const session = createWarmSession(link, deep);
 
-  try {
-    await session.generate();
-    await session.generate({ check: true });
-  } finally {
-    await session.dispose();
-  }
+  await session.generate();
+  await session.generate({ check: true });
 
   assert.deepEqual(await snapshot(root), cold);
   assert.equal(await readFile(resolve(root, "config/ts/tsconfig.app.json"), "utf8"), appConfig);
@@ -1292,14 +1281,10 @@ test("an app tsconfig keeps its own directory as the root unless the scan or out
       assert.match(cold[server].bytes, /routes\/left\/route\.ts/);
       await generate(root, { ...configuration, check: true });
 
-      const session = createBuilderSession(root, configuration, "generation test");
+      const session = createWarmSession(root, configuration);
 
-      try {
-        await session.generate();
-        await session.generate({ check: true });
-      } finally {
-        await session.dispose();
-      }
+      await session.generate();
+      await session.generate({ check: true });
 
       assert.deepEqual(await snapshot(root), cold);
     });
@@ -1662,7 +1647,8 @@ test("stale owned imports, escapes and links are refused before any write", asyn
     /escapes application/,
   );
   assert.deepEqual(await snapshot(root), beforeEscape);
-  await symlink(resolve(root, "src/routes/route.ts"), resolve(root, "generated/unsafe.ts"));
+  // Not TypeScript, so only the output directory's own check sees it.
+  await symlink(resolve(root, "package.json"), resolve(root, "generated/unsafe.json"));
   await rejectUnchanged(root, /symbolic link/);
 });
 
@@ -2222,11 +2208,6 @@ test("declared error static DSL and schema/type/provenance failures reject cold,
     "NOT_FOUND: { status: 404, message, data: schema }",
     "NOT_FOUND: { status: 404, message: 'Missing' }",
     "NOT_FOUND: { status: 404, message: 'Missing', data: schema, extra: true }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: undefined }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: null }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: maybe }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: anySchema }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: unknownSchema }",
     "NOT_FOUND: { status: 404, message: 'Missing', data: dateSchema }",
     "NOT_FOUND: { status: 404, message: 'Missing', data: undefinedSchema }",
     "NOT_FOUND: { status: 404, message: 'Missing', data: anyOutputSchema }",
@@ -2246,6 +2227,14 @@ test("declared error static DSL and schema/type/provenance failures reject cold,
     cases.push(`${code}: { status: 404, message: 'Missing', data: schema }`);
   }
 
+  // Each is refused for its type, which has to be a concrete schema.
+  const abstract = [
+    "NOT_FOUND: { status: 404, message: 'Missing', data: undefined }",
+    "NOT_FOUND: { status: 404, message: 'Missing', data: null }",
+    "NOT_FOUND: { status: 404, message: 'Missing', data: maybe }",
+    "NOT_FOUND: { status: 404, message: 'Missing', data: anySchema }",
+    "NOT_FOUND: { status: 404, message: 'Missing', data: unknownSchema }",
+  ];
   const root = await fixture();
   const original = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
   const imports = `
@@ -2273,7 +2262,7 @@ const otherErrors = { OTHER: { status: 404, message: 'Missing', data: schema } }
       await generate(root, options);
     }
 
-    for (const fields of cases) {
+    for (const fields of [...cases, ...abstract]) {
       await put(
         root,
         "src/routes/left/route.ts",
@@ -2289,7 +2278,12 @@ const otherErrors = { OTHER: { status: 404, message: 'Missing', data: schema } }
       const before = await snapshot(root);
       const configuration = { ...options, check: mode === "check" };
 
-      await assert.rejects(generate(root, configuration));
+      let expected;
+      if (abstract.includes(fields)) {
+        expected = /Declared error data must have a concrete Standard Schema type/;
+      }
+
+      await assert.rejects(generate(root, configuration), expected);
       assert.deepEqual(await snapshot(root), before);
     }
 
@@ -2605,17 +2599,9 @@ void namespace; void session; void procedure; void inputKey; void mutationKey; v
   await generate(root, { ...options, tanstackQuery: true });
   await generate(root, { ...options, tanstackQuery: true, check: true });
 
-  const session = createBuilderSession(
-    root,
-    { ...options, tanstackQuery: true },
-    "generation test",
-  );
+  const session = createWarmSession(root, { ...options, tanstackQuery: true });
 
-  try {
-    await session.generate({ check: true });
-  } finally {
-    await session.dispose();
-  }
+  await session.generate({ check: true });
 
   // Without the option, a page that reads route.queries is a type error.
   await rejectUnchanged(root, /queries\.ts.*Property 'queries' does not exist/s);
@@ -2838,15 +2824,11 @@ export default class Page {
     put(root, "src/config.ts", providerImport),
   ]);
 
-  const session = createBuilderSession(
-    root,
-    {
-      ...options,
-      translateSegments: true,
-      localization: localization(root),
-    },
-    "generation test",
-  );
+  const session = createWarmSession(root, {
+    ...options,
+    translateSegments: true,
+    localization: localization(root),
+  });
 
   return { root, session };
 }
@@ -2855,101 +2837,89 @@ test("adding, editing and removing templates, styles, images, fonts and Markdown
   const { root, session } = await assetFixture();
   const remove = (path) => rm(resolve(root, path));
 
-  try {
-    const words = await session.generate();
-    const files = await snapshot(root);
+  const words = await session.generate();
+  const files = await snapshot(root);
 
-    assert.deepEqual(
-      words,
-      new Map([
-        [
-          "de",
-          new Map([
-            ["left", "links"],
-            ["right", "right"],
-          ]),
-        ],
+  assert.deepEqual(
+    words,
+    new Map([
+      [
+        "de",
+        new Map([
+          ["left", "links"],
+          ["right", "right"],
+        ]),
+      ],
+    ]),
+  );
+  assert.ok(files["src/routes/left/route.generated.ts"]);
+
+  const steps = {
+    added: () =>
+      Promise.all([
+        put(root, "src/routes/left/extra.html", "<p>Extra</p>\n"),
+        put(root, "src/routes/left/extra.scss", "p { margin: 0; }\n"),
+        put(root, "src/routes/left/extra.svg", "<svg/>\n"),
+        put(root, "src/routes/left/fonts/extra.woff2", "font\n"),
+        put(root, "src/routes/extra.md", "# Extra\n"),
       ]),
-    );
-    assert.ok(files["src/routes/left/route.generated.ts"]);
+    edited: () =>
+      Promise.all([
+        put(root, "src/routes/left/page.html", "<h1>{{ icon }}</h1>\n"),
+        put(root, "src/routes/left/page.css", "h1 { color: blue; }\n"),
+        put(root, "src/routes/left/icon.svg", "<svg><path/></svg>\n"),
+        put(root, "src/routes/left/theme.css", "not a stylesheet {\n"),
+        put(root, "src/routes/left/fonts/body.woff2", "another font\n"),
+        put(root, "src/routes/left/README.md", "# Edited\n"),
+      ]),
+    removed: () =>
+      Promise.all([
+        remove("src/routes/left/extra.html"),
+        remove("src/routes/left/extra.scss"),
+        remove("src/routes/left/extra.svg"),
+        remove("src/routes/left/fonts/extra.woff2"),
+        remove("src/routes/extra.md"),
+        // Imported, through the companion and through the wildcard.
+        remove("src/routes/left/icon.svg"),
+        remove("src/routes/left/theme.css"),
+        remove("src/routes/left/page.html"),
+        remove("src/routes/left/page.css"),
+      ]),
+  };
 
-    const steps = {
-      added: () =>
-        Promise.all([
-          put(root, "src/routes/left/extra.html", "<p>Extra</p>\n"),
-          put(root, "src/routes/left/extra.scss", "p { margin: 0; }\n"),
-          put(root, "src/routes/left/extra.svg", "<svg/>\n"),
-          put(root, "src/routes/left/fonts/extra.woff2", "font\n"),
-          put(root, "src/routes/extra.md", "# Extra\n"),
-        ]),
-      edited: () =>
-        Promise.all([
-          put(root, "src/routes/left/page.html", "<h1>{{ icon }}</h1>\n"),
-          put(root, "src/routes/left/page.css", "h1 { color: blue; }\n"),
-          put(root, "src/routes/left/icon.svg", "<svg><path/></svg>\n"),
-          put(root, "src/routes/left/theme.css", "not a stylesheet {\n"),
-          put(root, "src/routes/left/fonts/body.woff2", "another font\n"),
-          put(root, "src/routes/left/README.md", "# Edited\n"),
-        ]),
-      removed: () =>
-        Promise.all([
-          remove("src/routes/left/extra.html"),
-          remove("src/routes/left/extra.scss"),
-          remove("src/routes/left/extra.svg"),
-          remove("src/routes/left/fonts/extra.woff2"),
-          remove("src/routes/extra.md"),
-          // Imported, through the companion and through the wildcard.
-          remove("src/routes/left/icon.svg"),
-          remove("src/routes/left/theme.css"),
-          remove("src/routes/left/page.html"),
-          remove("src/routes/left/page.css"),
-        ]),
-    };
-
-    for (const [name, step] of Object.entries(steps)) {
-      await step();
-      assert.deepEqual(await session.generate(), words, `Words after the assets were ${name}`);
-      assert.deepEqual(await snapshot(root), files, `Files after the assets were ${name}`);
-    }
-
-    // The session's passes published what stateless generation would.
-    await generate(root, {
-      ...options,
-      translateSegments: true,
-      localization: localization(root),
-      check: true,
-    });
-  } finally {
-    await session.dispose();
+  for (const [name, step] of Object.entries(steps)) {
+    await step();
+    assert.deepEqual(await session.generate(), words, `Words after the assets were ${name}`);
+    assert.deepEqual(await snapshot(root), files, `Files after the assets were ${name}`);
   }
+
+  // The session's passes published what stateless generation would.
+  await generate(root, {
+    ...options,
+    translateSegments: true,
+    localization: localization(root),
+    check: true,
+  });
 });
 
 // Such a project never has a successful pass, so serve never skips an event for that stylesheet.
 test("a side-effect import of a stylesheet without a declaration fails generation, whether or not the file is there", async () => {
   const { root, session } = await assetFixture({ declareStyles: false });
 
-  try {
-    await assert.rejects(session.generate(), /Unresolved import: \.\/theme\.css/);
-    await rm(resolve(root, "src/routes/left/theme.css"));
-    await assert.rejects(session.generate(), /Unresolved import: \.\/theme\.css/);
-  } finally {
-    await session.dispose();
-  }
+  await assert.rejects(session.generate(), /Unresolved import: \.\/theme\.css/);
+  await rm(resolve(root, "src/routes/left/theme.css"));
+  await assert.rejects(session.generate(), /Unresolved import: \.\/theme\.css/);
 });
 
 test("a symlinked image in the scan directory fails generation", async () => {
   const { root, session } = await assetFixture();
 
-  try {
-    await session.generate();
-    await symlink(
-      resolve(root, "src/routes/left/icon.svg"),
-      resolve(root, "src/routes/left/linked.svg"),
-    );
-    await assert.rejects(session.generate(), /Unsafe source\/output symbolic link: .*linked\.svg/);
-  } finally {
-    await session.dispose();
-  }
+  await session.generate();
+  await symlink(
+    resolve(root, "src/routes/left/icon.svg"),
+    resolve(root, "src/routes/left/linked.svg"),
+  );
+  await assert.rejects(session.generate(), /Unsafe source\/output symbolic link: .*linked\.svg/);
 });
 
 test("a Launch leaf inherits the client through a plain router parent", async () => {
