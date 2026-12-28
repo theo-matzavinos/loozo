@@ -96,7 +96,7 @@ export class SwipeMountedSheet {}
 type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
 
 /**
- * SW1–SW18: sheets dismissed by a Swipe handle. `side` is an inline-end sheet with a transition
+ * SW1–SW19: sheets dismissed by a Swipe handle. `side` is an inline-end sheet with a transition
  * exit; `bottom` a bottom sheet with a to-only keyframe exit; `thin` has a 16 px grab bar; `rtl`
  * and `local` resolve `inline-end` against a right-to-left page and a local `dir="ltr"`;
  * `conditional` renders its handle under `@if (open())`, so the swipe destroys it. `host` puts
@@ -194,7 +194,9 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
                 <button ogPopoverTrigger ogPopoverAnchor id="side-popover-trigger">
                   Open Popover
                 </button>
-                <div ogPopoverContent id="side-popover">Popover inside the sheet</div>
+                <div ogPopoverContent id="side-popover" [class.exits]="popoverOpensInner()">
+                  Popover inside the sheet
+                </div>
               </div>
               <div ogTooltip [(open)]="tooltipOpen">
                 <button ogTooltipTrigger id="side-tooltip-trigger">Hint</button>
@@ -209,6 +211,11 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
               <button hidden id="show-inner" (click)="innerOpen.set(true)"></button>
               <button hidden id="reopen-root" (click)="reopen(root)"></button>
               <button hidden id="show-popover" (click)="popoverOpen.set(true)"></button>
+              <button
+                hidden
+                id="popover-opens-inner"
+                (click)="popoverOpensInner.set(true)"
+              ></button>
               <button hidden id="show-tooltip" (click)="tooltipOpen.set(true)"></button>
               <button hidden id="close-side" (click)="open.side.set(false)"></button>
             }
@@ -224,6 +231,8 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
     <div ogDialog [(open)]="open.host">
       <p><button ogDialogTrigger id="host-trigger">Open Content handle sheet</button></p>
       <output id="host-requested">{{ open.host() }}</output>
+      <output id="side-popover-requested">{{ popoverOpen() }}</output>
+      <output id="inner-requested">{{ innerOpen() }}</output>
       <dialog
         ogDialogContent
         ogDialogSwipeHandle
@@ -367,6 +376,16 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
       transition: none;
     }
 
+    .exits[data-leaving] {
+      animation: popover-out 320ms linear forwards;
+    }
+
+    @keyframes popover-out {
+      to {
+        opacity: 0;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .side,
       .side[data-leaving],
@@ -398,6 +417,8 @@ export class DialogSwipeFixture {
   readonly popoverOpen = signal(false);
   readonly tooltipOpen = signal(false);
   readonly innerOpen = signal(false);
+  /** SW19: the Popover takes 320 ms to leave, and its close opens the nested Dialog. */
+  readonly popoverOpensInner = signal(false);
   readonly secondHandle = signal(false);
   readonly mountedResolved = signal(false);
   /** SW7: every Popover open write. */
@@ -412,6 +433,10 @@ export class DialogSwipeFixture {
   recordPopover(open: boolean): void {
     this.popoverWrites.push(open);
     Object.assign(window, { popoverWrites: this.popoverWrites });
+
+    if (!open && this.popoverOpensInner()) {
+      this.innerOpen.set(true);
+    }
   }
 
   async openMounted(): Promise<void> {

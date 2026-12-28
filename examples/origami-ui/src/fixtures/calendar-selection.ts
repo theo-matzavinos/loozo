@@ -1,6 +1,5 @@
-import { Component, computed, input, signal } from "@angular/core";
+import { Component, computed, signal } from "@angular/core";
 import {
-  OrigamiCalendarCell,
   OrigamiCalendarGrid,
   OrigamiCalendarHeading,
   OrigamiCalendarMultiple,
@@ -8,7 +7,8 @@ import {
   OrigamiCalendarPrevious,
   OrigamiCalendarRange,
 } from "@loozo/origami-ui/calendar";
-import type { OrigamiCalendarDayRecord, OrigamiDateRange } from "@loozo/origami-ui/calendar";
+import type { OrigamiDateRange } from "@loozo/origami-ui/calendar";
+import { CalendarViewRows, rangeText } from "./calendar-views.js";
 import { OrigamiDialog, OrigamiDialogContent, OrigamiDialogTitle } from "@loozo/origami-ui/dialog";
 
 // Calendar cases CA23–CA28 and CA30–CA33: several days and a range; CA29 is in
@@ -34,48 +34,6 @@ function noneDisabled(): boolean {
   return false;
 }
 
-/** A range as text: "start end", or "null". */
-export function rangeText(range: OrigamiDateRange | null): string {
-  if (range === null) {
-    return "null";
-  }
-
-  return `${range.start} ${range.end}`;
-}
-
-/**
- * The weekday header and the days of any Calendar root, from its State, rendered in a child
- * component's view: the cells reach their root through the host element's injector. Every cell
- * carries its day as `data-date`.
- */
-@Component({
-  selector: "table[calendarDayRows]",
-  imports: [OrigamiCalendarCell],
-  template: `
-    <thead>
-      <tr>
-        @for (weekday of weekdays(); track $index) {
-          <th scope="col" [attr.abbr]="weekday.long">{{ weekday.short }}</th>
-        }
-      </tr>
-    </thead>
-    <tbody>
-      @for (week of weeks(); track $index) {
-        <tr>
-          @for (day of week; track day.date) {
-            <td ogCalendarCell [date]="day.date" [attr.data-date]="day.date">{{ day.label }}</td>
-          }
-        </tr>
-      }
-    </tbody>
-  `,
-})
-export class CalendarDayRows {
-  readonly weekdays =
-    input.required<readonly { readonly short: string; readonly long: string }[]>();
-  readonly weeks = input.required<readonly (readonly OrigamiCalendarDayRecord[])[]>();
-}
-
 @Component({
   selector: "calendar-selection-cases",
   imports: [
@@ -88,7 +46,7 @@ export class CalendarDayRows {
     OrigamiDialog,
     OrigamiDialogContent,
     OrigamiDialogTitle,
-    CalendarDayRows,
+    CalendarViewRows,
   ],
   template: `
     <section>
@@ -106,7 +64,7 @@ export class CalendarDayRows {
         <h3 ogCalendarHeading data-testid="m-heading">{{ m.state.heading() }}</h3>
         <table
           ogCalendarGrid
-          calendarDayRows
+          calendarViewRows
           data-testid="m-grid"
           [weekdays]="m.state.weekdays()"
           [weeks]="m.state.weeks()"
@@ -149,7 +107,7 @@ export class CalendarDayRows {
         <button ogCalendarNext aria-label="Next month" data-testid="r-next">›</button>
         <table
           ogCalendarGrid
-          calendarDayRows
+          calendarViewRows
           data-testid="r-grid"
           [weekdays]="r.state.weekdays()"
           [weeks]="r.state.weeks()"
@@ -205,7 +163,7 @@ export class CalendarDayRows {
             <button ogCalendarNext aria-label="Next month" data-testid="d-next">›</button>
             <table
               ogCalendarGrid
-              calendarDayRows
+              calendarViewRows
               [weekdays]="d.state.weekdays()"
               [weeks]="d.state.weeks()"
             ></table>

@@ -9,11 +9,7 @@ import {
 } from "@loozo/origami-ui/scroll-area";
 import { scrollAreaRecipe } from "./scroll-area.js";
 
-const lines: number[] = [];
-
-for (let line = 0; line < 30; line++) {
-  lines.push(line);
-}
+const lines = Array.from({ length: 30 }, (_, index) => index);
 
 // SA18: roots authored directly as the block roots of `@defer (hydrate on hover)` and
 // `@defer (hydrate on interaction)`, so Angular annotates them with its trigger `jsaction`, and a

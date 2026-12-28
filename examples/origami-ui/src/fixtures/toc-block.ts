@@ -1,7 +1,6 @@
 import { DOCUMENT, isPlatformBrowser } from "@angular/common";
 import {
   Component,
-  Directive,
   PLATFORM_ID,
   ViewEncapsulation,
   inject,
@@ -10,38 +9,8 @@ import {
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router, RouterLink } from "@angular/router";
 import { filter } from "rxjs";
-import { OrigamiToc, OrigamiTocLink, OrigamiTocState } from "@loozo/origami-ui/toc";
-
-/**
- * A dormancy marker the fixture owns: `data-block-hydrated` is absent in server HTML and in a
- * still-dehydrated block, and set once the element's block renders in the browser.
- */
-@Directive({
-  selector: "[tocBlockHydrated]",
-  host: { "[attr.data-block-hydrated]": "browser" },
-})
-export class TocBlockHydrated {
-  protected readonly browser = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-}
-
-/** A descendant reading its nearest table of contents State through DI. */
-@Directive({
-  selector: "[tocBlockProbe]",
-  host: { "[attr.data-state]": "describe()" },
-})
-export class TocBlockProbe {
-  readonly state = inject(OrigamiTocState);
-
-  protected describe(): string {
-    const current = this.state.current();
-
-    if (current === null) {
-      return "null";
-    }
-
-    return current;
-  }
-}
+import { OrigamiToc, OrigamiTocLink } from "@loozo/origami-ui/toc";
+import { TocStateProbe } from "./toc.js";
 
 const sections = [
   { id: "alpha", title: "Alpha" },
@@ -64,7 +33,7 @@ const sections = [
 @Component({
   selector: "acceptance-toc-block-fixture",
   encapsulation: ViewEncapsulation.None,
-  imports: [RouterLink, OrigamiToc, OrigamiTocLink, TocBlockHydrated, TocBlockProbe],
+  imports: [RouterLink, OrigamiToc, OrigamiTocLink, TocStateProbe],
   template: `
     <header class="toc-block-header">Table of contents blocks</header>
     <main class="toc-block-article">
@@ -78,7 +47,7 @@ const sections = [
         </section>
       }
       @defer (hydrate on interaction) {
-        <section tocBlockHydrated data-testid="epsilon-section">
+        <section [attr.data-block-hydrated]="hydrated" data-testid="epsilon-section">
           <h2 id="epsilon" data-testid="epsilon-heading">Epsilon</h2>
           <button type="button" data-testid="epsilon-wake">Hydrate Epsilon</button>
           <div class="toc-block-body"></div>
@@ -99,9 +68,9 @@ const sections = [
       </button>
 
       <nav ogToc data-testid="split-toc" aria-label="Split">
-        <span tocBlockProbe data-testid="split-probe"></span>
+        <span tocStateProbe data-testid="split-probe"></span>
         @defer (hydrate on interaction) {
-          <a ogTocLink="alpha" href="toc-block#alpha" tocBlockHydrated data-testid="split-alpha"
+          <a ogTocLink="alpha" href="toc-block#alpha" [attr.data-block-hydrated]="hydrated" data-testid="split-alpha"
             >Alpha</a
           >
           <button type="button" data-testid="split-wake-alpha">Hydrate Alpha</button>
@@ -109,7 +78,7 @@ const sections = [
           <span>Deferred Alpha</span>
         }
         @defer (hydrate on interaction) {
-          <a ogTocLink="beta" href="toc-block#beta" tocBlockHydrated data-testid="split-beta"
+          <a ogTocLink="beta" href="toc-block#beta" [attr.data-block-hydrated]="hydrated" data-testid="split-beta"
             >Beta</a
           >
           <button type="button" data-testid="split-wake-beta">Hydrate Beta</button>
@@ -117,7 +86,7 @@ const sections = [
           <span>Deferred Beta</span>
         }
         @defer (hydrate when plainHydrated()) {
-          <a ogTocLink="gamma" href="toc-block#gamma" tocBlockHydrated data-testid="split-plain"
+          <a ogTocLink="gamma" href="toc-block#gamma" [attr.data-block-hydrated]="hydrated" data-testid="split-plain"
             >Gamma</a
           >
         } @placeholder {
@@ -128,7 +97,7 @@ const sections = [
             ogTocLink="delta"
             [routerLink]="[]"
             fragment="delta"
-            tocBlockHydrated
+            [attr.data-block-hydrated]="hydrated"
             data-testid="split-router"
             >Delta</a
           >
@@ -138,20 +107,20 @@ const sections = [
       </nav>
 
       <nav ogToc data-testid="heading-toc" aria-label="Headings">
-        <span tocBlockProbe data-testid="heading-probe"></span>
+        <span tocStateProbe data-testid="heading-probe"></span>
         <a ogTocLink="delta" href="toc-block#delta" data-testid="heading-delta">Delta</a>
         <a ogTocLink="epsilon" href="toc-block#epsilon" data-testid="heading-epsilon">Epsilon</a>
       </nav>
 
       @defer (hydrate on interaction) {
-        <nav ogToc tocBlockHydrated data-testid="outer-block-toc" aria-label="Outer block">
-          <span tocBlockProbe data-testid="outer-block-probe"></span>
+        <nav ogToc [attr.data-block-hydrated]="hydrated" data-testid="outer-block-toc" aria-label="Outer block">
+          <span tocStateProbe data-testid="outer-block-probe"></span>
           <button type="button" data-testid="outer-block-wake">Hydrate the outer root</button>
           @defer (hydrate on interaction) {
             <a
               ogTocLink="beta"
               href="toc-block#beta"
-              tocBlockHydrated
+              [attr.data-block-hydrated]="hydrated"
               data-testid="inner-block-beta"
               >Beta</a
             >
@@ -165,8 +134,8 @@ const sections = [
       }
 
       @defer (hydrate on interaction) {
-        <nav ogToc tocBlockHydrated data-testid="dormant-toc" aria-label="Dormant">
-          <span tocBlockProbe data-testid="dormant-probe"></span>
+        <nav ogToc [attr.data-block-hydrated]="hydrated" data-testid="dormant-toc" aria-label="Dormant">
+          <span tocStateProbe data-testid="dormant-probe"></span>
           <a ogTocLink="alpha" href="toc-block#alpha" data-testid="dormant-alpha">Alpha</a>
           <a ogTocLink="beta" href="toc-block#beta" data-testid="dormant-beta">Beta</a>
           <button type="button" data-testid="dormant-wake">Hydrate the root</button>
@@ -229,6 +198,8 @@ const sections = [
   `,
 })
 export class TocBlockFixture {
+  /** `data-block-hydrated`: absent in server HTML and in a still-dehydrated block. */
+  protected readonly hydrated = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly attached = signal(false);
   readonly navigations = signal(0);
   /** Releases the plain link's `hydrate when` block. */

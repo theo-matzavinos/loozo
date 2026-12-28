@@ -12,7 +12,7 @@ import {
 } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { FormField, form, required, submit } from "@angular/forms/signals";
-import type { FieldState, FormValueControl } from "@angular/forms/signals";
+import type { FormValueControl } from "@angular/forms/signals";
 import {
   OrigamiDateFieldState,
   OrigamiDateTimeField,
@@ -25,6 +25,8 @@ import {
   OrigamiFieldLabel,
 } from "@loozo/origami-ui/field";
 import { DateSegments } from "./date-field.js";
+import { errorKinds } from "./error-kinds.js";
+import { nextCycle } from "./date-field-time.js";
 
 // Date-time field cases (DF, from DF37). Controls the tests use as script actions are buttons.
 
@@ -95,39 +97,6 @@ export class DateTimeFieldSeedCases {
   readonly late = signal(false);
 }
 
-function errorKinds(state: FieldState<string | null>): string {
-  const kinds: string[] = [];
-
-  for (const error of state.errors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
-function parseKinds(state: OrigamiDateFieldState): string {
-  const kinds: string[] = [];
-
-  for (const error of state.parseErrors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
-/** The next hour cycle input of a toggle: the locale's, then 12, then 24. */
-function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
-  if (cycle === null) {
-    return 12;
-  }
-
-  if (cycle === 12) {
-    return 24;
-  }
-
-  return null;
-}
-
 @Component({
   selector: "acceptance-date-time-field-fixture",
   imports: [
@@ -152,8 +121,8 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
       <h2>Direct, in a Field (en-US, 12-hour)</h2>
       <!-- The controls come first: the Error appearing on blur must not move them mid-click. -->
       <output data-testid="direct-value">{{ model().direct }}</output>
-      <output data-testid="direct-errors">{{ kinds(dates.direct()) }}</output>
-      <output data-testid="direct-parse">{{ parse(direct.state) }}</output>
+      <output data-testid="direct-errors">{{ kinds(dates.direct().errors()) }}</output>
+      <output data-testid="direct-parse">{{ kinds(direct.state.parseErrors()) }}</output>
       <output data-testid="direct-touched">{{ dates.direct().touched() }}</output>
       <output data-testid="direct-writes">{{ directWrites() }}</output>
       <button type="button" data-testid="direct-clear" (click)="direct.clear()">Clear</button>
@@ -200,8 +169,8 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
         <date-segments />
       </div>
       <output data-testid="composed-value">{{ model().composed }}</output>
-      <output data-testid="composed-errors">{{ kinds(dates.composed()) }}</output>
-      <output data-testid="composed-parse">{{ parse(composer.state) }}</output>
+      <output data-testid="composed-errors">{{ kinds(dates.composed().errors()) }}</output>
+      <output data-testid="composed-parse">{{ kinds(composer.state.parseErrors()) }}</output>
       <output data-testid="composed-own-value">{{ composer.field.value() ?? "null" }}</output>
       <output data-testid="composed-touched">{{ dates.composed().touched() }}</output>
       <button type="button" data-testid="composed-clear" (click)="composer.field.clear()">
@@ -239,8 +208,8 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
         <date-segments group="layout-group" />
       </div>
       <output data-testid="layout-value">{{ model().layout }}</output>
-      <output data-testid="layout-errors">{{ kinds(dates.layout()) }}</output>
-      <output data-testid="layout-parse">{{ parse(layout.state) }}</output>
+      <output data-testid="layout-errors">{{ kinds(dates.layout().errors()) }}</output>
+      <output data-testid="layout-parse">{{ kinds(layout.state.parseErrors()) }}</output>
       <output data-testid="layout-valid">{{ dates.layout().valid() }}</output>
       <output data-testid="layout-writes">{{ layoutWrites() }}</output>
       <button
@@ -271,7 +240,7 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
       </div>
       <output data-testid="us-value">{{ usValue() ?? "null" }}</output>
       <output data-testid="us-writes">{{ usWrites() }}</output>
-      <output data-testid="us-parse">{{ parse(us.state) }}</output>
+      <output data-testid="us-parse">{{ kinds(us.state.parseErrors()) }}</output>
       <button type="button" data-testid="us-write" (click)="usValue.set('2026-10-27T09:30')">
         Write 2026-10-27T09:30
       </button>
@@ -305,7 +274,7 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
       </div>
       <output data-testid="gb-value">{{ gbValue() ?? "null" }}</output>
       <output data-testid="gb-writes">{{ gbWrites() }}</output>
-      <output data-testid="gb-parse">{{ parse(gb.state) }}</output>
+      <output data-testid="gb-parse">{{ kinds(gb.state.parseErrors()) }}</output>
       <button
         type="button"
         data-testid="gb-precision"
@@ -329,7 +298,7 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
         <date-segments group="el-group" />
       </div>
       <output data-testid="el-value">{{ elValue() ?? "null" }}</output>
-      <output data-testid="el-parse">{{ parse(el.state) }}</output>
+      <output data-testid="el-parse">{{ kinds(el.state.parseErrors()) }}</output>
 
       <h2>Seconds, a forced 24-hour cycle in en-US</h2>
       <div
@@ -344,7 +313,7 @@ function nextCycle(cycle: 12 | 24 | null): 12 | 24 | null {
         <date-segments group="seconds-group" />
       </div>
       <output data-testid="seconds-value">{{ secondsValue() ?? "null" }}</output>
-      <output data-testid="seconds-parse">{{ parse(seconds.state) }}</output>
+      <output data-testid="seconds-parse">{{ kinds(seconds.state.parseErrors()) }}</output>
       <button
         type="button"
         data-testid="seconds-write"
@@ -381,7 +350,6 @@ export class DateTimeFieldFixture {
   readonly elValue = signal<string | null>(null);
   readonly secondsValue = signal<string | null>(null);
   readonly kinds = errorKinds;
-  readonly parse = parseKinds;
   readonly next = nextCycle;
 
   async send(): Promise<void> {

@@ -19,6 +19,7 @@ import {
   OrigamiFieldLabelOptions,
   OrigamiFieldState,
 } from "@loozo/origami-ui/field";
+import { errorKinds } from "./error-kinds.js";
 
 /** A descendant reading the nearest Field's State through DI. */
 @Directive({
@@ -33,13 +34,7 @@ export class FieldStateProbe {
   readonly state = inject(OrigamiFieldState);
 
   kinds(): string {
-    const kinds: string[] = [];
-
-    for (const error of this.state.errors()) {
-      kinds.push(error.kind);
-    }
-
-    return kinds.join(",");
+    return errorKinds(this.state.errors());
   }
 }
 

@@ -1,22 +1,10 @@
 import { isPlatformBrowser } from "@angular/common";
-import { Component, Directive, PLATFORM_ID, inject, signal } from "@angular/core";
+import { Component, PLATFORM_ID, inject, signal } from "@angular/core";
 import {
   OrigamiPasswordField,
   OrigamiPasswordFieldInput,
   OrigamiPasswordFieldToggle,
 } from "@loozo/origami-ui/password-field";
-
-/**
- * A dormancy marker the fixture owns: `data-block-hydrated` is absent in server HTML and in a
- * still-dehydrated block, and set once the element's block renders in the browser.
- */
-@Directive({
-  selector: "[passwordBlockMarker]",
-  host: { "[attr.data-block-hydrated]": "browser" },
-})
-export class PasswordBlockMarker {
-  protected readonly browser = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-}
 
 // PW14, PW15: roots whose Toggle, Input or whole unit sit in their own
 // `@defer (hydrate on interaction)` blocks, with the controls that change them outside.
@@ -26,7 +14,6 @@ export class PasswordBlockMarker {
     OrigamiPasswordField,
     OrigamiPasswordFieldInput,
     OrigamiPasswordFieldToggle,
-    PasswordBlockMarker,
   ],
   template: `
     <h1>Password field blocks</h1>
@@ -41,7 +28,7 @@ export class PasswordBlockMarker {
         @defer (hydrate on interaction) {
           <button
             ogPasswordFieldToggle
-            passwordBlockMarker
+            [attr.data-block-hydrated]="hydrated"
             data-testid="split-toggle-toggle"
             aria-label="Show password"
           ></button>
@@ -56,7 +43,7 @@ export class PasswordBlockMarker {
           @defer (hydrate on interaction) {
             <input
               ogPasswordFieldInput
-              passwordBlockMarker
+              [attr.data-block-hydrated]="hydrated"
               data-testid="split-input-input"
               aria-label="Input deferred"
             />
@@ -83,7 +70,7 @@ export class PasswordBlockMarker {
           <div
             ogPasswordField
             #root="ogPasswordField"
-            passwordBlockMarker
+            [attr.data-block-hydrated]="hydrated"
             [attr.data-testid]="unit + '-root'"
           >
             <input
@@ -108,7 +95,7 @@ export class PasswordBlockMarker {
           @defer (hydrate on interaction) {
             <input
               ogPasswordFieldInput
-              passwordBlockMarker
+              [attr.data-block-hydrated]="hydrated"
               data-testid="dormant-input-input"
               aria-label="Torn down while dormant"
             />
@@ -133,7 +120,7 @@ export class PasswordBlockMarker {
         <div
           ogPasswordField
           #replayRoot="ogPasswordField"
-          passwordBlockMarker
+          [attr.data-block-hydrated]="hydrated"
           data-testid="replay-root"
           (visibleChange)="replayChanges.set(replayChanges() + 1)"
           (mousedown)="replayMousedowns.set(replayMousedowns() + $any($event).eventPhase + ',')"
@@ -153,6 +140,8 @@ export class PasswordBlockMarker {
   `,
 })
 export class PasswordFieldBlockFixture {
+  /** `data-block-hydrated`: absent in server HTML and in a still-dehydrated block. */
+  protected readonly hydrated = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly attached = signal(false);
 
   protected readonly units = ["unit-a", "unit-b"];

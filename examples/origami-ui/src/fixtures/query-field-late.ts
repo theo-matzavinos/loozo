@@ -17,7 +17,7 @@ import {
   OrigamiQueryFieldSuggestion,
 } from "@loozo/origami-ui/query-field";
 import type { OrigamiQueryRange } from "@loozo/origami-ui/query-field";
-import { reportCompletion, reportTokens, valueRows } from "./query-field-report.js";
+import { reportCompletion, reportTokens, valueRows, users } from "./query-field-report.js";
 import type { ReportAnalysis, ReportSuggestion } from "./query-field-report.js";
 
 // QF7, QF11, QF19, QF23: `by:` users load through a `resource()` whose replies carry the query and
@@ -39,12 +39,6 @@ interface Pending {
   readonly resolve: () => void;
   readonly reject: () => void;
 }
-
-const lateUsers = [
-  { insert: "alice", label: "Alice", detail: "alice@example.com" },
-  { insert: "bob", label: "Bob", detail: "bob@example.com" },
-  { insert: "chris", label: "Chris", detail: "chris@example.com" },
-];
 
 @Component({
   selector: "acceptance-query-field-late",
@@ -200,7 +194,7 @@ export class QueryFieldLate {
       try {
         await this.#wait(range, prefix, query, abortSignal);
 
-        return { query, caret, items: valueRows(lateUsers, range, prefix, query) };
+        return { query, caret, items: valueRows(users, range, prefix, query) };
       } catch (error) {
         if (abortSignal.aborted) {
           throw error;

@@ -1,5 +1,5 @@
 import { isPlatformBrowser } from "@angular/common";
-import { Component, Directive, PLATFORM_ID, inject, signal } from "@angular/core";
+import { Component, PLATFORM_ID, inject, signal } from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import {
   ActivatedRoute,
@@ -16,18 +16,6 @@ import {
   OrigamiPaginationNext,
 } from "@loozo/origami-ui/pagination";
 
-/**
- * A dormancy marker the fixture owns: `data-block-hydrated` is absent in server HTML and in a
- * still-dehydrated block, and set once the element's block renders in the browser.
- */
-@Directive({
-  selector: "[blockHydrated]",
-  host: { "[attr.data-block-hydrated]": "browser" },
-})
-export class BlockHydrated {
-  protected readonly browser = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-}
-
 // PG12, PG13: Pagination roots in the hydrated route component whose parts sit in their own
 // `@defer (hydrate on interaction)` blocks, with the controls that change the page outside them,
 // so the page changes while a part's block is still dehydrated.
@@ -38,7 +26,6 @@ export class BlockHydrated {
     OrigamiPagination,
     OrigamiPaginationNext,
     OrigamiPaginationLink,
-    BlockHydrated,
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
@@ -61,7 +48,7 @@ export class BlockHydrated {
       (pageChange)="changes.set([...changes(), $event])"
     >
       @defer (hydrate on interaction) {
-        <button ogPaginationNext blockHydrated data-testid="block-next-a" aria-label="Next page">
+        <button ogPaginationNext [attr.data-block-hydrated]="hydrated" data-testid="block-next-a" aria-label="Next page">
           ›
         </button>
       } @placeholder {
@@ -70,7 +57,7 @@ export class BlockHydrated {
       @defer (hydrate on interaction) {
         <button
           ogPaginationNext
-          blockHydrated
+          [attr.data-block-hydrated]="hydrated"
           data-testid="block-next-b"
           aria-label="Next page"
           (click)="bClicks.set(bClicks() + 1)"
@@ -95,7 +82,7 @@ export class BlockHydrated {
       @defer (hydrate on interaction) {
         <a
           ogPaginationLink
-          blockHydrated
+          [attr.data-block-hydrated]="hydrated"
           page="5"
           routerLink="."
           [queryParams]="{ page: 5 }"
@@ -117,6 +104,8 @@ export class BlockHydrated {
   `,
 })
 export class PaginationBlockFixture {
+  /** `data-block-hydrated`: absent in server HTML and in a still-dehydrated block. */
+  protected readonly hydrated = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly attached = signal(false);
   readonly page = signal(3);
   readonly changes = signal<readonly number[]>([]);

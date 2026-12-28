@@ -5,14 +5,15 @@ import { readFile } from "node:fs/promises";
 // deferred route empty when parallel workers request it concurrently for the first time, so request
 // every fixture route of every server once, one at a time.
 export default async function warm(config) {
-  const routes = await readFile(".scratch/consumer/src/routes.ts", "utf8");
   const paths = [];
 
-  for (const match of routes.matchAll(/path: "([\w-]+)"/g)) {
-    paths.push(match[1]);
-  }
+  for (const file of ["routes.ts", "shared-routes.ts"]) {
+    const routes = await readFile(`.scratch/consumer/src/${file}`, "utf8");
+    const found = [...routes.matchAll(/path: "([\w-]+)"/g)];
 
-  assert.ok(paths.length > 0, "No fixture routes found in the staged consumer's routes.ts");
+    assert.ok(found.length > 0, `No fixture routes found in the staged consumer's ${file}`);
+    paths.push(...found.map((match) => match[1]));
+  }
 
   const origins = new Set();
 

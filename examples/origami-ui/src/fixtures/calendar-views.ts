@@ -15,7 +15,6 @@ import type {
   OrigamiCalendarPeriodRecord,
   OrigamiDateRange,
 } from "@loozo/origami-ui/calendar";
-import { rangeText } from "./calendar-selection.js";
 
 // Calendar cases CA34–CA40 and CA43–CA47: the months and years views of the day roots, and the
 // month Calendar; CA41 is in calendar-month-field.ts. Controls the tests use as script actions are
@@ -41,6 +40,15 @@ function everyDay(): boolean {
 
 function july(month: string): boolean {
   return month.endsWith("-07");
+}
+
+/** A range as text: "start end", or "null". */
+export function rangeText(range: OrigamiDateRange | null): string {
+  if (range === null) {
+    return "null";
+  }
+
+  return `${range.start} ${range.end}`;
 }
 
 /**
@@ -103,11 +111,11 @@ function july(month: string): boolean {
   `,
 })
 export class CalendarViewRows {
-  readonly view = input.required<CalendarView>();
+  readonly view = input<CalendarView>("days");
   readonly weekdays = input<readonly { readonly short: string; readonly long: string }[]>([]);
   readonly weeks = input<readonly (readonly OrigamiCalendarDayRecord[])[]>([]);
-  readonly months = input.required<readonly (readonly OrigamiCalendarPeriodRecord[])[]>();
-  readonly years = input.required<readonly (readonly OrigamiCalendarPeriodRecord[])[]>();
+  readonly months = input<readonly (readonly OrigamiCalendarPeriodRecord[])[]>([]);
+  readonly years = input<readonly (readonly OrigamiCalendarPeriodRecord[])[]>([]);
 }
 
 @Component({
