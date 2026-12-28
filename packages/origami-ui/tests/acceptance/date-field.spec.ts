@@ -482,57 +482,10 @@ test("DF6 paste: a whole value replaces every unit, digits fill the focused unit
   await expectClean(page, "typing");
 });
 
-/** Records the editing events every segment receives, in order. */
-async function recordEvents(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const log: string[] = [];
-
-    Reflect.set(window, "segmentEvents", log);
-
-    for (const type of [
-      "keydown",
-      "beforeinput",
-      "input",
-      "compositionstart",
-      "compositionupdate",
-      "compositionend",
-    ]) {
-      document.addEventListener(
-        type,
-        (event) => {
-          const target = event.target;
-
-          if (!(target instanceof Element) || !target.hasAttribute("data-segment")) {
-            return;
-          }
-
-          let detail = "";
-
-          if (event instanceof InputEvent) {
-            detail = `${event.inputType}:${JSON.stringify(event.data)}:${event.cancelable}`;
-          } else if (event instanceof CompositionEvent) {
-            detail = JSON.stringify(event.data);
-          } else if (event instanceof KeyboardEvent) {
-            detail = event.key;
-          }
-
-          log.push(`${type} ${detail} [${target.textContent}]`);
-        },
-        true,
-      );
-    }
-  });
-}
-
-async function events(page: Page): Promise<string[]> {
-  return page.evaluate(() => Reflect.get(window, "segmentEvents") as string[]);
-}
-
 test("DF7 composition and beforeinput: keys, insertText, synthetic beforeinput and a composition's text are typed once and never corrupt a segment", async ({
   page,
   browserName,
 }, info) => {
-  await recordEvents(page);
   await fixture(page, "date-field", info);
 
   const day = segment(page, "plain", "day");
@@ -589,11 +542,9 @@ test("DF7 composition and beforeinput: keys, insertText, synthetic beforeinput a
     // Real IME composition through CDP; Firefox's and WebKit's automation have no IME API
     // (Firefox's insertText composes: DF3).
     const cdp = await page.context().newCDPSession(page);
-    const results: Record<string, unknown> = {};
 
     await enter(page, day);
     await cdp.send("Input.imeSetComposition", { text: "0", selectionStart: 1, selectionEnd: 1 });
-    results["mid-composition"] = await day.evaluate((element) => element.innerHTML);
     await cdp.send("Input.imeSetComposition", { text: "08", selectionStart: 2, selectionEnd: 2 });
     await cdp.send("Input.insertText", { text: "08" });
     await expect(day).toHaveText("08");
@@ -624,12 +575,9 @@ test("DF7 composition and beforeinput: keys, insertText, synthetic beforeinput a
     await page.keyboard.type("09");
     await expect(day).toHaveText("09");
     await expect(page.getByTestId("plain-value")).toHaveText("2026-10-09");
-    results["events"] = await events(page);
-    console.log("[DF7 composition chromium]", JSON.stringify(results));
   }
 
   await expectClean(page, "plain");
-  console.log(`[DF7 events ${browserName}]`, JSON.stringify(await events(page)));
 });
 
 for (const name of ["direct", "composed", "linked"]) {
@@ -853,7 +801,6 @@ test("DF10 Signal Forms: touch only on leaving the Input group, errors shown wit
 
 test("DF11 accessibility tree: an empty field, a filled field in a Field and a focused segment", async ({
   page,
-  browserName,
 }, info) => {
   await fixture(page, "date-field", info);
 
@@ -863,40 +810,6 @@ test("DF11 accessibility tree: an empty field, a filled field in a Field and a f
   await segment(page, "direct", "day").focus();
 
   const focusedSegment = await segment(page, "direct", "day").ariaSnapshot();
-  const snapshots: Record<string, unknown> = { empty, filled, focused: focusedSegment };
-
-  if (browserName === "chromium") {
-    const cdp = await page.context().newCDPSession(page);
-    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
-    const spinbuttons: unknown[] = [];
-
-    for (const node of nodes) {
-      if (node.role?.value !== "spinbutton") {
-        continue;
-      }
-
-      const properties: Record<string, unknown> = {};
-
-      for (const property of node.properties ?? []) {
-        properties[property.name] = property.value.value;
-      }
-
-      spinbuttons.push({
-        name: node.name?.value,
-        value: node.value?.value,
-        description: node.description?.value,
-        properties,
-      });
-    }
-
-    snapshots["chromium-spinbuttons"] = spinbuttons;
-  }
-
-  console.log(`[DF11 ${browserName}]`, JSON.stringify(snapshots, null, 1));
-  await info.attach(`accessibility-${browserName}`, {
-    body: JSON.stringify(snapshots, null, 2),
-    contentType: "application/json",
-  });
 
   expect(empty).toContain('group "Appointment"');
   expect(empty).toContain('spinbutton "month"');

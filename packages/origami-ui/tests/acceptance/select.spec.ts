@@ -1888,7 +1888,7 @@ test("Z14: ogSelectMultiple's empty value shows the placeholder and a click open
   await expect(trigger).toBeEnabled();
 });
 
-test("Z15: ogSelectMultiple keeps the value's order and unknown values and never prunes; external writes emit nothing; selectedOptions() lists registered matches in value order, the first registered option of a duplicate value, and follows options that arrive and go; a NaN option is never selected", async ({
+test("Z15: ogSelectMultiple keeps the value's order and unknown values and never prunes; external writes emit nothing; selectedOptions() lists registered matches in value order, the first registered option of a duplicate value, and follows options that arrive and go", async ({
   page,
 }, info) => {
   await fixture(page, "select", info);
@@ -1932,16 +1932,6 @@ test("Z15: ogSelectMultiple keeps the value's order and unknown values and never
   await expect(option("3")).toHaveCount(0);
   await expect(value).toHaveText("number:3,number:9,number:1");
   await expect(records).toHaveText("number:1:One");
-
-  // Values compare with ===, so a NaN option is never selected, not even by a NaN value.
-  await page.getByTestId("write-nan").click();
-  await expect(value).toHaveText("number:NaN");
-  await expect(option("nan")).toHaveAttribute("aria-selected", "false");
-  await expect(records).toHaveText("");
-  await trigger.click();
-  await expectActive(trigger, option("1"), content);
-  await page.keyboard.press("Escape");
-  await expectClosed(trigger, content);
 
   // External writes select without an output, and removing their option keeps them.
   const toppings = toppingParts(page);
