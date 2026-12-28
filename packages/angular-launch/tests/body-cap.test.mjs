@@ -545,14 +545,17 @@ test("a body at a cap just past 64 KiB holds no more block capacity than the cap
   assert.ok(capacity <= cap, `${capacity} bytes of blocks for a ${cap}-byte cap`);
 });
 
-test("a 70,000-byte body in one-byte chunks is held in a few growing blocks", async (t) => {
+test("a 200,000-byte body in one-byte chunks is held in a few growing blocks of at most 64 KiB", async (t) => {
   const { app, options } = counted();
   const decodes = countDecodes(t);
-  const response = await handleRpc(app, post(fragmented(envelopeOf(70_000), 0)), options());
+  const response = await handleRpc(app, post(fragmented(envelopeOf(200_000), 0)), options());
   const blocks = decodes.buffers.length;
+  const largest = Math.max(...decodes.buffers);
 
   assert.equal(response.status, 200);
+  assert.equal((await response.json()).length, 200_000 - 12);
   assert.ok(blocks <= 30, `${blocks} blocks`);
+  assert.ok(largest <= 64 * 1024, `a block of ${largest} bytes`);
 });
 
 // A Uint8Array subclass whose own `byteLength` isn't its real length.

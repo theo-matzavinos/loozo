@@ -40,10 +40,10 @@ const renderFaults = new InjectionToken<{ fault?: Error }>("Launch render faults
  * after `provideHttpClient()`, instead of calling this.
  *
  * It replaces Angular's `HttpBackend` on the server. It runs calls from generated clients, and
- * any other request to `/_rpc/` on the page's origin, without HTTP; mutations and streams are
- * refused with `FORBIDDEN`. Everything else goes to Angular's `FetchBackend`. SPEC.md describes
- * the scope a call runs in, cookies and prerender faults under "SSR, hydration and
- * prerendering" and "Response control".
+ * any other request to `/_rpc/` on the page's origin, without HTTP; only queries run, and
+ * every other kind is refused with `FORBIDDEN`. Everything else goes to Angular's
+ * `FetchBackend`. SPEC.md describes the scope a call runs in, cookies and prerender faults
+ * under "SSR, hydration and prerendering" and "Response control".
  *
  * A generated-client call outside `/_rpc/` on the page's origin fails with
  * `INVALID_INPUT` with no issues, as does any intercepted call with a query string,
