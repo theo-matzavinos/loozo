@@ -1961,14 +1961,16 @@ test("generation needs every strict check in effect, however the tsconfig spells
     weak.push([flag, { [flag]: false }]);
   }
 
-  await generate(root, options);
-
-  const generated = await snapshot(root);
-
+  // Nothing is generated yet, so a refusal that came after publishing would leave files.
   for (const [name, overrides] of weak) {
     await configure({ ...strictOptions, ...overrides });
     await rejectUnchanged(root, new RegExp(`effective strict TypeScript checking: ${name}`));
   }
+
+  await configure(strictOptions);
+  await generate(root, options);
+
+  const generated = await snapshot(root);
 
   // TypeScript 6 turns these checks on by default, and an explicit true overrides strict: false.
   const { strict: _strict, ...omitted } = strictOptions;
