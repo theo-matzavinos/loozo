@@ -198,13 +198,7 @@ export class ExistingScrollbar implements OrigamiScrollAreaScrollbarOptions {
 const columns = [0, 1, 2, 3, 4, 5, 6, 7];
 
 function range(count: number): number[] {
-  const values: number[] = [];
-
-  for (let index = 0; index < count; index++) {
-    values.push(index);
-  }
-
-  return values;
+  return Array.from({ length: count }, (_, index) => index);
 }
 
 /**

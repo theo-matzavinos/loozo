@@ -33,6 +33,8 @@ import {
   OrigamiNumberFieldOptions,
   OrigamiNumberFieldState,
 } from "@loozo/origami-ui/number-field";
+import { errorKinds } from "./error-kinds.js";
+import { holdStability } from "./hold-stability.js";
 
 // Number field cases (NF). Controls the tests use as script actions are buttons.
 
@@ -197,45 +199,6 @@ export class FocusThenLeave implements AfterViewInit {
 }
 
 /**
- * In the browser, with `?hold-stability` in the URL, a pending task that keeps the application
- * unstable until the returned function runs: eager hydration replays the events that reached the
- * server's elements only once the application is stable (NF12). Null otherwise.
- */
-function holdStability(): (() => void) | null {
-  if (!isPlatformBrowser(inject(PLATFORM_ID))) {
-    return null;
-  }
-
-  const query = new URLSearchParams(inject(DOCUMENT).location.search);
-
-  if (!query.has("hold-stability")) {
-    return null;
-  }
-
-  return inject(PendingTasks).add();
-}
-
-function errorKinds(state: FieldState<number | null>): string {
-  const kinds: string[] = [];
-
-  for (const error of state.errors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
-function parseKinds(state: OrigamiNumberFieldState): string {
-  const kinds: string[] = [];
-
-  for (const error of state.parseErrors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
-/**
  * `LOCALE_ID` is `el-GR` on the server and in the browser, as in the consumer applications. The
  * host's `data-client-rendered` is absent in server HTML and set once the browser renders the
  * fixture: NF12 reads it to know its action reached a block that was still dehydrated.
@@ -275,8 +238,8 @@ function parseKinds(state: OrigamiNumberFieldState): string {
       <h2>Direct, in a Field</h2>
       <!-- The controls come first: the Error appearing on blur must not move them mid-click. -->
       <output data-testid="direct-value">{{ model().direct ?? "null" }}</output>
-      <output data-testid="direct-errors">{{ kinds(amounts.direct()) }}</output>
-      <output data-testid="direct-parse">{{ parse(direct.state) }}</output>
+      <output data-testid="direct-errors">{{ kinds(amounts.direct().errors()) }}</output>
+      <output data-testid="direct-parse">{{ kinds(direct.state.parseErrors()) }}</output>
       <output data-testid="direct-touched">{{ amounts.direct().touched() }}</output>
       <output data-testid="direct-writes">{{ directWrites() }}</output>
       <output data-testid="direct-bounds">{{ direct.min() }}..{{ direct.max() }}</output>
@@ -334,7 +297,7 @@ function parseKinds(state: OrigamiNumberFieldState): string {
 
       <h2>Standalone count</h2>
       <output data-testid="plain-value">{{ count() ?? "null" }}</output>
-      <output data-testid="plain-parse">{{ parse(plain.state) }}</output>
+      <output data-testid="plain-parse">{{ kinds(plain.state.parseErrors()) }}</output>
       <output data-testid="plain-writes">{{ plainWrites() }}</output>
       <button type="button" data-testid="plain-write" (click)="count.set(25)">Write 25</button>
       <button type="button" data-testid="plain-freeze" (click)="plainFrozen.set(!plainFrozen())">
@@ -363,7 +326,7 @@ function parseKinds(state: OrigamiNumberFieldState): string {
 
       <h2>Format</h2>
       <output data-testid="format-value">{{ formatted() ?? "null" }}</output>
-      <output data-testid="format-parse">{{ parse(format.state) }}</output>
+      <output data-testid="format-parse">{{ kinds(format.state.parseErrors()) }}</output>
       <output data-testid="format-writes">{{ formatWrites() }}</output>
       <button
         type="button"
@@ -417,8 +380,8 @@ function parseKinds(state: OrigamiNumberFieldState): string {
         </button>
       </div>
       <output data-testid="composed-value">{{ model().composed ?? "null" }}</output>
-      <output data-testid="composed-errors">{{ kinds(amounts.composed()) }}</output>
-      <output data-testid="composed-parse">{{ parse(composer.state) }}</output>
+      <output data-testid="composed-errors">{{ kinds(amounts.composed().errors()) }}</output>
+      <output data-testid="composed-parse">{{ kinds(composer.state.parseErrors()) }}</output>
       <output data-testid="composed-own-value">{{ composer.field.value() ?? "null" }}</output>
       <output data-testid="composed-touched">{{ amounts.composed().touched() }}</output>
       <output data-testid="composed-writes">{{ composedWrites() }}</output>
@@ -443,8 +406,8 @@ function parseKinds(state: OrigamiNumberFieldState): string {
         <input ogNumberFieldInput aria-label="Linked" data-testid="linked-input" />
       </div>
       <output data-testid="linked-value">{{ model().linked ?? "null" }}</output>
-      <output data-testid="linked-errors">{{ kinds(amounts.linked()) }}</output>
-      <output data-testid="linked-parse">{{ parse(linked.state) }}</output>
+      <output data-testid="linked-errors">{{ kinds(amounts.linked().errors()) }}</output>
+      <output data-testid="linked-parse">{{ kinds(linked.state.parseErrors()) }}</output>
       <button type="button" data-testid="linked-reset-same" (click)="amounts.linked().reset()">
         Reset
       </button>
@@ -454,7 +417,7 @@ function parseKinds(state: OrigamiNumberFieldState): string {
         <input ogNumberFieldInput aria-label="Signalled" data-testid="signal-input" />
       </div>
       <output data-testid="signal-value">{{ signalled.state.value() ?? "null" }}</output>
-      <output data-testid="signal-parse">{{ parse(signalled.state) }}</output>
+      <output data-testid="signal-parse">{{ kinds(signalled.state.parseErrors()) }}</output>
 
       <h2>Counted writes</h2>
       <div countingComposer #counted="countingComposer" data-testid="counted-root">
@@ -530,7 +493,6 @@ export class NumberFieldFixture {
   readonly earlyShown = signal(false);
   readonly earlyTouches = signal(0);
   readonly kinds = errorKinds;
-  readonly parse = parseKinds;
 
   readonly #stabilityHold = holdStability();
 

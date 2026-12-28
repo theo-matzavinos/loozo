@@ -52,8 +52,9 @@ export class ColorFactoryPicker {}
 
 /**
  * CP10: a channel slider whose own record is its existing Options: a hue slider over its own
- * `value` model and `disabled` input, always in HSL. Angular requires the composed root's
- * required `channel` input to be exposed; the Options' own `channel` wins over it.
+ * `value` model and `disabled` signal, always in HSL. Angular requires the composed root's
+ * required `channel` input to be exposed; the Options' own `channel` wins over it. CP12
+ * disables one from a script, in the same task that calls its picker's `focus()`.
  */
 @Directive({
   selector: "[colorExistingSlider]",
@@ -65,28 +66,9 @@ export class ColorFactoryPicker {}
 })
 export class ColorExistingSlider implements OrigamiColorSliderOptions {
   readonly value = model<OrigamiColor | null>(OrigamiColor.hsl(30, 60, 50));
-  readonly disabled = input(false, { transform: booleanAttribute });
-  readonly channel = signal<OrigamiColorChannel>("hue");
-  readonly space = signal<"hsl">("hsl");
-  readonly orientation = signal<"horizontal">("horizontal");
-  readonly valueText = signal(undefined);
-}
-
-/**
- * CP12: a channel slider whose Options are its own record with a live `disabled` signal, so a
- * script can disable it in the same task that calls its picker's `focus()`.
- */
-@Directive({
-  selector: "[colorLiveSlider]",
-  exportAs: "colorLiveSlider",
-  hostDirectives: [{ directive: OrigamiColorSlider, inputs: ["channel"] }],
-  providers: [OrigamiColorSliderOptions.provideExisting(() => ColorLiveSlider)],
-})
-export class ColorLiveSlider implements OrigamiColorSliderOptions {
-  readonly value = model<OrigamiColor | null>(null);
   readonly disabled = signal(false);
   readonly channel = signal<OrigamiColorChannel>("hue");
-  readonly space = signal(undefined);
+  readonly space = signal<"hsl">("hsl");
   readonly orientation = signal<"horizontal">("horizontal");
   readonly valueText = signal(undefined);
 }

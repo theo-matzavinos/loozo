@@ -26,6 +26,7 @@ import {
   OrigamiPopoverContent,
   OrigamiPopoverTrigger,
 } from "@loozo/origami-ui/popover";
+import { writeIfDefined } from "./write-if-defined.js";
 
 /** The hooks the browser tests drive, on `window.menubarFixture`. */
 export interface MenubarHooks {
@@ -370,34 +371,15 @@ export class MenubarFixture {
       this.editMenu().open.set(open);
     },
     edit: (state) => {
-      if (state.disabled !== undefined) {
-        this.editDisabled.set(state.disabled);
-      }
-
-      if (state.focusable !== undefined) {
-        this.editFocusable.set(state.focusable);
-      }
-
-      if (state.hidden !== undefined) {
-        this.editHidden.set(state.hidden);
-      }
-
-      if (state.dir !== undefined) {
-        this.editDir.set(state.dir);
-      }
-
-      if (state.rootDisabled !== undefined) {
-        this.editRootDisabled.set(state.rootDisabled);
-      }
+      writeIfDefined(this.editDisabled, state.disabled);
+      writeIfDefined(this.editFocusable, state.focusable);
+      writeIfDefined(this.editHidden, state.hidden);
+      writeIfDefined(this.editDir, state.dir);
+      writeIfDefined(this.editRootDisabled, state.rootDisabled);
     },
     bar: (state) => {
-      if (state.dir !== undefined) {
-        this.barDir.set(state.dir);
-      }
-
-      if (state.shifted !== undefined) {
-        this.shifted.set(state.shifted);
-      }
+      writeIfDefined(this.barDir, state.dir);
+      writeIfDefined(this.shifted, state.shifted);
     },
     reorder: () => {
       this.order.update((order) => [...order].reverse());

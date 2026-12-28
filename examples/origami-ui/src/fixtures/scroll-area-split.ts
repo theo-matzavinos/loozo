@@ -9,11 +9,7 @@ import {
 } from "@loozo/origami-ui/scroll-area";
 import { scrollAreaRecipe } from "./scroll-area.js";
 
-const lines: number[] = [];
-
-for (let line = 0; line < 30; line++) {
-  lines.push(line);
-}
+const lines = Array.from({ length: 30 }, (_, index) => index);
 
 // SA12: split hydrate boundaries inside a hydrated root. `bar`: the vertical Scrollbar in its own
 // `@defer (hydrate when …)` block. `port`: the Viewport in its own block, the root, tracks and

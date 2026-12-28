@@ -32,6 +32,8 @@ import {
   OrigamiPopoverContent,
   OrigamiPopoverTrigger,
 } from "@loozo/origami-ui/popover";
+import { RecordingErrors } from "./recording-errors.js";
+import { writeIfDefined } from "./write-if-defined.js";
 
 // Navigation menu cases (NV): the main header navigation with a disclosure item whose panel holds
 // links, a hybrid item (a link and its own disclosure button), a plain link item and a disabled
@@ -89,20 +91,6 @@ export class NavigationMenuFactorySettings implements OrigamiNavigationMenuOptio
   /** The factory Item's Options, which its composer's factory reads. */
   readonly itemValue = signal("three");
   readonly itemDisabled = signal(false);
-}
-
-/** Records what reaches the application's `ErrorHandler`, by error type and message. */
-@Service({ autoProvided: false })
-export class NavigationMenuErrors extends ErrorHandler {
-  readonly records: { name: string; message: string }[] = [];
-
-  override handleError(error: unknown): void {
-    if (error instanceof Error) {
-      this.records.push({ name: error.name, message: error.message });
-    } else {
-      this.records.push({ name: typeof error, message: String(error) });
-    }
-  }
 }
 
 /** A composer through `hostDirectives` whose root Options a factory over its own signals replaces. */
@@ -178,8 +166,8 @@ export class FactoryNavigationMenuPanel {}
   ],
   providers: [
     NavigationMenuFactorySettings,
-    NavigationMenuErrors,
-    { provide: ErrorHandler, useExisting: NavigationMenuErrors },
+    RecordingErrors,
+    { provide: ErrorHandler, useExisting: RecordingErrors },
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
@@ -646,37 +634,17 @@ export class NavigationMenuFixture {
 
   readonly #application = inject(ApplicationRef);
   readonly #settings = inject(NavigationMenuFactorySettings);
-  readonly #errors = inject(NavigationMenuErrors);
+  readonly #errors = inject(RecordingErrors);
   readonly #hooks: NavigationMenuHooks = {
     log: [],
     main: (state) => {
-      if (state.disabled !== undefined) {
-        this.mainDisabled.set(state.disabled);
-      }
-
-      if (state.exit !== undefined) {
-        this.mainExit.set(state.exit);
-      }
-
-      if (state.automation !== undefined) {
-        this.mainAutomation.set(state.automation);
-      }
-
-      if (state.docsTriggerHidden !== undefined) {
-        this.mainDocsTriggerHidden.set(state.docsTriggerHidden);
-      }
-
-      if (state.motionExit !== undefined) {
-        this.mainMotionExit.set(state.motionExit);
-      }
-
-      if (state.openDelay !== undefined) {
-        this.mainOpenDelay.set(state.openDelay);
-      }
-
-      if (state.closeDelay !== undefined) {
-        this.mainCloseDelay.set(state.closeDelay);
-      }
+      writeIfDefined(this.mainDisabled, state.disabled);
+      writeIfDefined(this.mainExit, state.exit);
+      writeIfDefined(this.mainAutomation, state.automation);
+      writeIfDefined(this.mainDocsTriggerHidden, state.docsTriggerHidden);
+      writeIfDefined(this.mainMotionExit, state.motionExit);
+      writeIfDefined(this.mainOpenDelay, state.openDelay);
+      writeIfDefined(this.mainCloseDelay, state.closeDelay);
 
       this.#application.tick();
     },
@@ -697,25 +665,11 @@ export class NavigationMenuFixture {
       this.#settings.closeDelay.set(closeDelay);
     },
     life: (state) => {
-      if (state.root !== undefined) {
-        this.lifeRoot.set(state.root);
-      }
-
-      if (state.item !== undefined) {
-        this.lifeItem.set(state.item);
-      }
-
-      if (state.trigger !== undefined) {
-        this.lifeTrigger.set(state.trigger);
-      }
-
-      if (state.panel !== undefined) {
-        this.lifePanel.set(state.panel);
-      }
-
-      if (state.openDelay !== undefined) {
-        this.lifeOpenDelay.set(state.openDelay);
-      }
+      writeIfDefined(this.lifeRoot, state.root);
+      writeIfDefined(this.lifeItem, state.item);
+      writeIfDefined(this.lifeTrigger, state.trigger);
+      writeIfDefined(this.lifePanel, state.panel);
+      writeIfDefined(this.lifeOpenDelay, state.openDelay);
 
       this.#application.tick();
     },

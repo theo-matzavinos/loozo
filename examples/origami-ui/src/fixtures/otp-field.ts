@@ -34,6 +34,8 @@ import {
   OrigamiOtpFieldOptions,
   OrigamiOtpFieldState,
 } from "@loozo/origami-ui/otp-field";
+import { errorKinds } from "./error-kinds.js";
+import { cellMarks } from "./otp-field-pin-pad.js";
 
 // OTP field cases (OT). Controls the tests use as script actions are buttons.
 
@@ -99,16 +101,6 @@ export class SignalComposer {
   }
 }
 
-function errorKinds(state: FieldState<string>): string {
-  const kinds: string[] = [];
-
-  for (const error of state.errors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
 /** The cells as text, one character per cell, `_` for an empty one: `12____`. */
 function cellText(state: OrigamiOtpFieldState): string {
   let text = "";
@@ -118,23 +110,6 @@ function cellText(state: OrigamiOtpFieldState): string {
   }
 
   return text;
-}
-
-/** The cells' caret and selection flags: `c` caret, `s` selected, `.` neither. */
-function cellMarks(state: OrigamiOtpFieldState): string {
-  let marks = "";
-
-  for (const cell of state.cells()) {
-    if (cell.caret) {
-      marks += "c";
-    } else if (cell.selected) {
-      marks += "s";
-    } else {
-      marks += ".";
-    }
-  }
-
-  return marks;
 }
 
 /**
@@ -219,7 +194,7 @@ function cellMarks(state: OrigamiOtpFieldState): string {
       <h2>Direct, in a Field</h2>
       <!-- The controls come first: the Error appearing on blur must not move them mid-click. -->
       <output data-testid="direct-value">{{ model().direct }}</output>
-      <output data-testid="direct-errors">{{ kinds(codes.direct()) }}</output>
+      <output data-testid="direct-errors">{{ kinds(codes.direct().errors()) }}</output>
       <output data-testid="direct-touched">{{ codes.direct().touched() }}</output>
       <output data-testid="direct-touches"
         >{{ directTouches().length }}:{{ directTouches().join(",") }}</output

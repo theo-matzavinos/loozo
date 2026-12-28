@@ -23,21 +23,11 @@ import {
   selector: "[tocStateProbe]",
   host: {
     "data-probe": "",
-    "[attr.data-state]": "describe()",
+    "[attr.data-state]": "state.current() ?? 'null'",
   },
 })
 export class TocStateProbe {
   readonly state = inject(OrigamiTocState);
-
-  protected describe(): string {
-    const current = this.state.current();
-
-    if (current === null) {
-      return "null";
-    }
-
-    return current;
-  }
 }
 
 /** A link rendered in a consumer component's own view, under the nearest root outside it. */

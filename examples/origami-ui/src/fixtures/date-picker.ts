@@ -29,6 +29,7 @@ import {
   DatePickerPrecedenceFactory,
 } from "./date-picker-precedence.js";
 import { DatePickerModesPrecedence } from "./date-picker-modes-precedence.js";
+import { errorKinds } from "./error-kinds.js";
 
 // Date picker cases DP1–DP17 and DP27 (section 27); DP18–DP26 are in date-picker-modes.ts and
 // date-picker-modes-precedence.ts, mounted at the end. Controls the tests use as script actions
@@ -39,16 +40,6 @@ type CalendarView = "days" | "months" | "years";
 
 function increment(value: number): number {
   return value + 1;
-}
-
-function kinds(errors: readonly { readonly kind: string }[]): string {
-  const names: string[] = [];
-
-  for (const error of errors) {
-    names.push(error.kind);
-  }
-
-  return names.join(",");
 }
 
 /** A Trigger's text rendered in a child component's view. */
@@ -722,11 +713,11 @@ export class DatePickerFixture {
 
   /** The form field f's errors, the date field's parse errors among them. */
   errors(): string {
-    return kinds(this.dates.f().errors());
+    return errorKinds(this.dates.f().errors());
   }
 
   parse(state: OrigamiDatePickerState): string {
-    return kinds(state.parseErrors());
+    return errorKinds(state.parseErrors());
   }
 
   edgeNearBottom(): void {

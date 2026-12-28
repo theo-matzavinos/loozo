@@ -40,6 +40,8 @@ import {
   OrigamiTooltipContent,
   OrigamiTooltipTrigger,
 } from "@loozo/origami-ui/tooltip";
+import { RecordingErrors } from "./recording-errors.js";
+import { writeIfDefined } from "./write-if-defined.js";
 
 // Hover card cases (HC): the main card on a link in running text, whose Content holds a Follow
 // button, a profile link, a nested Menu, a nested Popover and Tooltip, a press stopper, a draggable
@@ -111,20 +113,6 @@ export class HoverCardFactorySettings implements OrigamiHoverCardOptions {
   readonly closeDelay = signal<number>(120);
 }
 
-/** Records what the Hover card's timers and document listeners report, by error type and message. */
-@Service({ autoProvided: false })
-export class HoverCardErrors extends ErrorHandler {
-  readonly records: { name: string; message: string }[] = [];
-
-  override handleError(error: unknown): void {
-    if (error instanceof Error) {
-      this.records.push({ name: error.name, message: error.message });
-    } else {
-      this.records.push({ name: typeof error, message: String(error) });
-    }
-  }
-}
-
 /** A consumer root composing `ogHoverCard` and replacing its Options with the settings. */
 @Directive({
   selector: "[factoryHoverCard]",
@@ -178,8 +166,8 @@ export class FactoryHoverCardContent {}
   ],
   providers: [
     HoverCardFactorySettings,
-    HoverCardErrors,
-    { provide: ErrorHandler, useExisting: HoverCardErrors },
+    RecordingErrors,
+    { provide: ErrorHandler, useExisting: RecordingErrors },
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
@@ -677,35 +665,35 @@ export class HoverCardFixture {
   readonly #document = inject(DOCUMENT);
   readonly #application = inject(ApplicationRef);
   readonly #factory = inject(HoverCardFactorySettings);
-  readonly #errors = inject(HoverCardErrors);
+  readonly #errors = inject(RecordingErrors);
   readonly #hooks: HoverCardHooks = {
     log: [],
     main: (state) => {
-      this.#write(this.mainOpen, state.open);
-      this.#write(this.mainDisabled, state.disabled);
-      this.#write(this.mainOpenDelay, state.openDelay);
-      this.#write(this.mainCloseDelay, state.closeDelay);
-      this.#write(this.mainTrigger, state.trigger);
-      this.#write(this.mainRemovable, state.removable);
+      writeIfDefined(this.mainOpen, state.open);
+      writeIfDefined(this.mainDisabled, state.disabled);
+      writeIfDefined(this.mainOpenDelay, state.openDelay);
+      writeIfDefined(this.mainCloseDelay, state.closeDelay);
+      writeIfDefined(this.mainTrigger, state.trigger);
+      writeIfDefined(this.mainRemovable, state.removable);
     },
     mainWrite: (open) => {
       this.main().open.set(open);
     },
     outer: (state) => {
-      this.#write(this.outerOpen, state.open);
-      this.#write(this.outerAnchor, state.anchor);
-      this.#write(this.innerOpen, state.innerOpen);
-      this.#write(this.innerCloseDelay, state.innerCloseDelay);
+      writeIfDefined(this.outerOpen, state.open);
+      writeIfDefined(this.outerAnchor, state.anchor);
+      writeIfDefined(this.innerOpen, state.innerOpen);
+      writeIfDefined(this.innerCloseDelay, state.innerCloseDelay);
     },
     life: (state) => {
-      this.#write(this.lifeRoot, state.root);
-      this.#write(this.lifeTrigger, state.trigger);
-      this.#write(this.lifeContent, state.content);
-      this.#write(this.lifeOpen, state.open);
+      writeIfDefined(this.lifeRoot, state.root);
+      writeIfDefined(this.lifeTrigger, state.trigger);
+      writeIfDefined(this.lifeContent, state.content);
+      writeIfDefined(this.lifeOpen, state.open);
     },
     factory: (state) => {
-      this.#write(this.#factory.open, state.open);
-      this.#write(this.#factory.disabled, state.disabled);
+      writeIfDefined(this.#factory.open, state.open);
+      writeIfDefined(this.#factory.disabled, state.disabled);
 
       if ("openDelay" in state) {
         this.#factory.openDelay.set(state.openDelay as number);
@@ -716,8 +704,8 @@ export class HoverCardFixture {
       }
     },
     twin: (state) => {
-      this.#write(this.twinA, state.a);
-      this.#write(this.twinB, state.b);
+      writeIfDefined(this.twinA, state.a);
+      writeIfDefined(this.twinB, state.b);
     },
     tick: () => {
       this.#application.tick();
@@ -742,11 +730,5 @@ export class HoverCardFixture {
       at: view?.performance.now() ?? 0,
       event: event?.type ?? "none",
     });
-  }
-
-  #write<T>(target: WritableSignal<T>, value: T | undefined): void {
-    if (value !== undefined) {
-      target.set(value);
-    }
   }
 }

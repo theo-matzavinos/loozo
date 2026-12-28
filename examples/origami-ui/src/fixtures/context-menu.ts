@@ -34,6 +34,7 @@ import {
   OrigamiQueryFieldSuggestion,
 } from "@loozo/origami-ui/query-field";
 import type { OrigamiQueryAnalysis } from "@loozo/origami-ui/query-field";
+import { writeIfDefined } from "./write-if-defined.js";
 
 // Context menu cases (CM): the canvas area with Node A, Node B (an independent menu whose area
 // and Content are authored inside the canvas area), a Popover authored inside the area and an area
@@ -541,80 +542,38 @@ export class ContextMenuFixture {
     selectOpen: [],
     clicks: [],
     canvas: (state) => {
-      if (state.open !== undefined) {
-        this.canvasOpen.set(state.open);
-      }
-
-      if (state.disabled !== undefined) {
-        this.canvasDisabled.set(state.disabled);
-      }
-
-      if (state.dir !== undefined) {
-        this.canvasDir.set(state.dir);
-      }
-
-      if (state.animate !== undefined) {
-        this.canvasAnimate.set(state.animate);
-      }
-
-      if (state.protectedOpen !== undefined) {
-        this.protectedOpen.set(state.protectedOpen);
-      }
-
-      if (state.nodeBDisabled !== undefined) {
-        this.nodeBDisabled.set(state.nodeBDisabled);
-      }
+      writeIfDefined(this.canvasOpen, state.open);
+      writeIfDefined(this.canvasDisabled, state.disabled);
+      writeIfDefined(this.canvasDir, state.dir);
+      writeIfDefined(this.canvasAnimate, state.animate);
+      writeIfDefined(this.protectedOpen, state.protectedOpen);
+      writeIfDefined(this.nodeBDisabled, state.nodeBDisabled);
     },
     dialog: (state) => {
-      if (state.open !== undefined) {
-        this.dialogOpen.set(state.open);
-      }
-
-      if (state.menuOpen !== undefined) {
-        this.dialogMenuOpen.set(state.menuOpen);
-      }
+      writeIfDefined(this.dialogOpen, state.open);
+      writeIfDefined(this.dialogMenuOpen, state.menuOpen);
     },
     dialogMenuWrite: (open) => {
       this.dialogMenu().open.set(open);
     },
     life: (state) => {
-      if (state.area !== undefined) {
-        this.lifeArea.set(state.area);
-      }
-
-      if (state.content !== undefined) {
-        this.lifeContent.set(state.content);
-      }
+      writeIfDefined(this.lifeArea, state.area);
+      writeIfDefined(this.lifeContent, state.content);
 
       if (state.replaceContent === true) {
         this.lifeGeneration.update((generation) => generation + 1);
       }
 
-      if (state.open !== undefined) {
-        this.lifeOpen.set(state.open);
-      }
-
-      if (state.disabled !== undefined) {
-        this.lifeDisabled.set(state.disabled);
-      }
+      writeIfDefined(this.lifeOpen, state.open);
+      writeIfDefined(this.lifeDisabled, state.disabled);
     },
     factory: (state) => {
-      if (state.open !== undefined) {
-        this.#factory.open.set(state.open);
-      }
-
-      if (state.disabled !== undefined) {
-        this.#factory.disabled.set(state.disabled);
-      }
+      writeIfDefined(this.#factory.open, state.open);
+      writeIfDefined(this.#factory.disabled, state.disabled);
     },
     nest: (state) => {
-      if (state.outer !== undefined) {
-        this.nestOuter.set(state.outer);
-      }
-
-      if (state.guard !== undefined) {
-        this.nestGuard.set(state.guard);
-      }
+      writeIfDefined(this.nestOuter, state.outer);
+      writeIfDefined(this.nestGuard, state.guard);
     },
     canvasOpen: () => this.canvasOpen(),
     canvasWrite: (open) => {

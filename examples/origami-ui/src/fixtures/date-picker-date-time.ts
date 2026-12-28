@@ -20,6 +20,7 @@ import {
   DateTimePickerPrecedenceExisting,
   DateTimePickerPrecedenceFactory,
 } from "./date-picker-date-time-precedence.js";
+import { errorKinds } from "./error-kinds.js";
 
 // Date-time picker cases DP28–DP36 (section 27); DP37's replacements are in
 // date-picker-date-time-precedence.ts, mounted at the end. Controls the tests use as script
@@ -28,16 +29,6 @@ import {
 
 function increment(value: number): number {
   return value + 1;
-}
-
-function kinds(errors: readonly { readonly kind: string }[]): string {
-  const names: string[] = [];
-
-  for (const error of errors) {
-    names.push(error.kind);
-  }
-
-  return names.join(",");
 }
 
 @Component({
@@ -219,11 +210,11 @@ export class DatePickerDateTimeFixture {
 
   /** The form field t's errors, the date-time field's parse errors among them. */
   errors(): string {
-    return kinds(this.dates.t().errors());
+    return errorKinds(this.dates.t().errors());
   }
 
   parse(state: OrigamiDateTimePickerState): string {
-    return kinds(state.parseErrors());
+    return errorKinds(state.parseErrors());
   }
 
   write(value: string): void {
