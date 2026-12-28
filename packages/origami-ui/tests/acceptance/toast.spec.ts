@@ -824,7 +824,7 @@ test("TO7: the abstract toaster isn't injectable; factory and existing Options r
   // A second region on the main toaster throws when it registers, through ErrorHandler.
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "second region" });
+  runtimeErrors.expectExactly([{ description: "second region", matches: isSecondRegion }]);
   await page.getByTestId("mount-second-region").click();
   await expect
     .poll(async () => {
@@ -832,11 +832,7 @@ test("TO7: the abstract toaster isn't injectable; factory and existing Options r
 
       return runtimeErrors.records.length;
     })
-    .toBeGreaterThan(0);
-
-  for (const record of runtimeErrors.records) {
-    expect(isSecondRegion(record), record.text).toBe(true);
-  }
+    .toBe(1);
 
   // The first region keeps working.
   await page.getByTestId("add").click();
