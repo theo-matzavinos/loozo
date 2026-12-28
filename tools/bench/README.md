@@ -96,7 +96,6 @@ await bench(
 - `run.phase(name, body, { deterministic })` runs `body` and records the load before and after it. Under `--deterministic`, a phase without `deterministic: true` is skipped. `results.json` is saved after every phase, so a failed run keeps its evidence.
 - `run.record(key, values)` stores the raw samples and the key's statistic. It fails the phase on a key the registry doesn't define, on no samples, and on a sample that isn't a finite number.
 - `run.result` is the scenario's object in `results.json`; a runner adds its evidence fields there. It never writes `results.json` itself.
-- `--deterministic` with a registry that has no deterministic metric fails with "`<name>` has no deterministic metrics; run it without --deterministic".
 
 ## results.json
 
