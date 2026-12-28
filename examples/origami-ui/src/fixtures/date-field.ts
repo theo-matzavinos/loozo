@@ -13,7 +13,7 @@ import {
 } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { FormField, disabled, form, readonly, required, submit } from "@angular/forms/signals";
-import type { FieldState, FormValueControl } from "@angular/forms/signals";
+import type { FormValueControl } from "@angular/forms/signals";
 import {
   OrigamiDateField,
   OrigamiDateFieldInput,

@@ -1,4 +1,4 @@
-import { Directive, booleanAttribute, inject, input, model, signal } from "@angular/core";
+import { Directive, inject, model, signal } from "@angular/core";
 import type { WritableSignal } from "@angular/core";
 import {
   OrigamiColor,

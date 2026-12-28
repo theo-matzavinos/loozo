@@ -21,7 +21,7 @@ import {
   required,
   submit,
 } from "@angular/forms/signals";
-import type { FieldState, FormValueControl } from "@angular/forms/signals";
+import type { FormValueControl } from "@angular/forms/signals";
 import {
   OrigamiField,
   OrigamiFieldDescription,

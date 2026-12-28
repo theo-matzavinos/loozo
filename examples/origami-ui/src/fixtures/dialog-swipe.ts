@@ -231,6 +231,8 @@ type Sheet = "side" | "bottom" | "thin" | "rtl" | "local" | "conditional";
     <div ogDialog [(open)]="open.host">
       <p><button ogDialogTrigger id="host-trigger">Open Content handle sheet</button></p>
       <output id="host-requested">{{ open.host() }}</output>
+      <output id="side-popover-requested">{{ popoverOpen() }}</output>
+      <output id="inner-requested">{{ innerOpen() }}</output>
       <dialog
         ogDialogContent
         ogDialogSwipeHandle

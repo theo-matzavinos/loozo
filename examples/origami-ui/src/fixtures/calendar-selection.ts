@@ -1,6 +1,5 @@
-import { Component, computed, input, signal } from "@angular/core";
+import { Component, computed, signal } from "@angular/core";
 import {
-  OrigamiCalendarCell,
   OrigamiCalendarGrid,
   OrigamiCalendarHeading,
   OrigamiCalendarMultiple,
@@ -8,7 +7,7 @@ import {
   OrigamiCalendarPrevious,
   OrigamiCalendarRange,
 } from "@loozo/origami-ui/calendar";
-import type { OrigamiCalendarDayRecord, OrigamiDateRange } from "@loozo/origami-ui/calendar";
+import type { OrigamiDateRange } from "@loozo/origami-ui/calendar";
 import { CalendarViewRows, rangeText } from "./calendar-views.js";
 import { OrigamiDialog, OrigamiDialogContent, OrigamiDialogTitle } from "@loozo/origami-ui/dialog";
 

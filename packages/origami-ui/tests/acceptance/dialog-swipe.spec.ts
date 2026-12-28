@@ -1938,7 +1938,9 @@ test("SW19: with a Popover open whose close output opens a Dialog nested in the 
     await expect(page.locator("#inner-sheet:modal")).toHaveCount(1);
     await page.evaluate(() => new Promise(requestAnimationFrame));
     await expect(inner).toBeVisible();
+    await expect(page.locator("#side-popover-requested")).toHaveText("false");
     await expect(requested(page, "side")).toHaveText("true");
+    await expect(page.locator("#inner-requested")).toHaveText("true");
     expect(await read(page, "side")).toMatchObject({ modal: true, open: true, x: "" });
   }
 });

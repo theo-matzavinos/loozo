@@ -10,7 +10,6 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
-import type { WritableSignal } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { OrigamiDialog, OrigamiDialogContent } from "@loozo/origami-ui/dialog";
 import { OrigamiField, OrigamiFieldControl, OrigamiFieldLabel } from "@loozo/origami-ui/field";

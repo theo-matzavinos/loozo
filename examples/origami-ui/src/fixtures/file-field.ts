@@ -1,10 +1,8 @@
 import {
   Component,
-  DOCUMENT,
   Directive,
   ElementRef,
   PLATFORM_ID,
-  PendingTasks,
   afterNextRender,
   booleanAttribute,
   inject,
@@ -15,7 +13,7 @@ import {
 import type { AfterViewInit } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { FormField, disabled, form, required, submit, validate } from "@angular/forms/signals";
-import type { FieldState, FormValueControl } from "@angular/forms/signals";
+import type { FormValueControl } from "@angular/forms/signals";
 import {
   OrigamiField,
   OrigamiFieldDescription,
