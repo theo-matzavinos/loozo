@@ -286,7 +286,6 @@ function cellMarks(state: OrigamiOtpFieldState): string {
       </form>
 
       <h2>minLength only</h2>
-      <output data-testid="loose-errors">{{ kinds(codes.loose()) }}</output>
       <output data-testid="loose-submits">{{ looseSubmits().join(",") }}</output>
       <button type="button" data-testid="loose-write-1234567" (click)="writeLoose('1234567')">
         Write "1234567"
@@ -341,7 +340,6 @@ function cellMarks(state: OrigamiOtpFieldState): string {
       </div>
 
       <h2>Complete from the server</h2>
-      <output data-testid="preset-value">{{ preset() }}</output>
       <output data-testid="preset-changes">{{ presetChanges() }}</output>
       <div ogOtpField [(value)]="preset" (valueChange)="presetChanges.set(presetChanges() + 1)">
         <input ogOtpFieldInput aria-label="Preset" data-testid="preset-input" />

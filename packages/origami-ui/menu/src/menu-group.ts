@@ -18,11 +18,7 @@ export class MenuGroupContext {
 
   /** The registered labels' IDs, space-separated; null while none is registered. */
   readonly labelledBy = computed(() => {
-    const ids: string[] = [];
-
-    for (const label of this.#labels()) {
-      ids.push(label());
-    }
+    const ids = this.#labels().map((label) => label());
 
     if (ids.length === 0) {
       return null;

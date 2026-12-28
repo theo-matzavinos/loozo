@@ -98,11 +98,7 @@ export class DialogContext {
   readonly contentId = computed(() => this.#content()?.options().id() ?? null);
   /** Registered Title IDs in registration order, joined for `aria-labelledby`. */
   readonly titleIds = computed(() => {
-    const ids: string[] = [];
-
-    for (const title of this.#titles()) {
-      ids.push(title.id());
-    }
+    const ids = this.#titles().map((title) => title.id());
 
     return ids.join(" ");
   });

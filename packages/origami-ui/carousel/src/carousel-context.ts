@@ -173,10 +173,7 @@ export class CarouselContext {
       }
     });
 
-    if (!this.#browser) {
-      return;
-    }
-
+    // Browser-only: render effects never run on the server.
     afterRenderEffect({
       mixedReadWrite: () => {
         const requested = this.#options().value();

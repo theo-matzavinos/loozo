@@ -1,5 +1,4 @@
 import {
-  ChangeDetectionStrategy,
   Component,
   Directive,
   LOCALE_ID,
@@ -33,7 +32,6 @@ export class MeterStateProbe {
 /** A consumer gauge composing the root through `hostDirectives`, named by a title beside it. */
 @Component({
   selector: "meter-gauge",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MeterStateProbe],
   hostDirectives: [{ directive: OrigamiMeter, inputs: ["value", "min", "max", "valueText"] }],
   host: { class: "ring", "[attr.aria-labelledby]": "titleId()" },

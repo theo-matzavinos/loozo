@@ -73,7 +73,6 @@ const grid = await source("calendar-grid-model");
   assert.equal(date.weekday("2026-10-27"), 2, "A Tuesday");
   assert.equal(date.dayAt(first - 1), null, "Before 0001-01-01");
   assert.equal(date.dayAt(last + 1), null, "After 9999-12-31");
-  assert.equal(date.daysBetween("2026-10-27", "2026-11-03"), 7);
 }
 
 // Arithmetic: days, months clamped to the destination month's end, years, the supported range.

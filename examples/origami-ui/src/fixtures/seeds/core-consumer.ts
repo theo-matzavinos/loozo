@@ -4,15 +4,8 @@ import {
   OrigamiCollectionItem,
   OrigamiCollectionState,
 } from "@loozo/origami-ui/collection";
-import { OrigamiPresence } from "@loozo/origami-ui/presence";
-import {
-  OrigamiCollapsible,
-  OrigamiCollapsibleTrigger,
-  OrigamiCollapsiblePanel,
-} from "@loozo/origami-ui/collapsible";
 import {
   OrigamiAccordionSingle,
-  OrigamiAccordionMultiple,
   OrigamiAccordionItem,
   OrigamiAccordionTrigger,
   OrigamiAccordionPanel,
@@ -54,19 +47,14 @@ export class CollectionObservation {
   });
 }
 
-/** Public-import consumer seed; not a compiled or executed acceptance result. */
+/** Consumers of the public entry points, on the `core` route. */
 @Component({
   selector: "acceptance-core",
   imports: [
     OrigamiCollection,
     OrigamiCollectionItem,
     CollectionObservation,
-    OrigamiPresence,
-    OrigamiCollapsible,
-    OrigamiCollapsibleTrigger,
-    OrigamiCollapsiblePanel,
     OrigamiAccordionSingle,
-    OrigamiAccordionMultiple,
     OrigamiAccordionItem,
     OrigamiAccordionTrigger,
     OrigamiAccordionPanel,
@@ -104,62 +92,6 @@ export class CollectionObservation {
       <output data-testid="collection-values">{{ collection.values() }}</output>
     </section>
 
-    <section>
-      <h2>Presence</h2>
-      <button type="button" data-testid="toggle-presence" (click)="present.set(!present())">
-        Toggle presence
-      </button>
-      <div
-        ogPresence
-        #presence="ogPresence"
-        [(present)]="present"
-        class="motion"
-        data-testid="presence-host"
-        [attr.data-phase]="presence.state.phase()"
-      >
-        @if (presence.state.open()) {
-          <p data-testid="presence-child">Retained content</p>
-        }
-      </div>
-      <output data-testid="presence-retained">{{ presence.state.open() }}</output>
-    </section>
-
-    <section>
-      <h2>Collapsible</h2>
-      <button type="button" data-testid="disable-collapsible" (click)="disabled.set(!disabled())">
-        Toggle disabled
-      </button>
-      <button type="button" data-testid="script-expand" (click)="expanded.set(true)">
-        Expand from consumer
-      </button>
-      <button
-        type="button"
-        data-testid="change-trigger-id"
-        (click)="triggerId.set('changed-trigger')"
-      >
-        Change trigger ID
-      </button>
-      <div
-        ogCollapsible
-        [(expanded)]="expanded"
-        [disabled]="disabled()"
-        (expandedChange)="expandedOutputs.update(increment)"
-      >
-        <button ogCollapsibleTrigger [id]="triggerId()" data-testid="collapsible-trigger">
-          Details
-        </button>
-        <div
-          ogCollapsiblePanel
-          id="acceptance-panel"
-          class="motion"
-          data-testid="collapsible-panel"
-        >
-          <p data-testid="collapsible-child">Consumer-owned panel</p>
-        </div>
-      </div>
-      <output data-testid="expanded-outputs">{{ expandedOutputs() }}</output>
-    </section>
-
     <section ogAccordionSingle [(value)]="single" [collapsible]="singleCollapsible()">
       <h2>Single Accordion</h2>
       <button
@@ -181,25 +113,6 @@ export class CollectionObservation {
         <div ogAccordionPanel class="motion">Security details</div>
       </article>
       <output data-testid="single-value">{{ single() }}</output>
-    </section>
-
-    <section
-      ogAccordionMultiple
-      [(value)]="multiple"
-      (valueChange)="multipleOutputs.update(increment)"
-    >
-      <h2>Multiple Accordion</h2>
-      <article ogAccordionItem value="billing">
-        <h3><button ogAccordionTrigger data-testid="multiple-billing">Billing</button></h3>
-        <div ogAccordionPanel class="motion">Billing details</div>
-      </article>
-      <article ogAccordionItem value="security">
-        <h3><button ogAccordionTrigger data-testid="multiple-security">Security</button></h3>
-        <div ogAccordionPanel class="motion">Security details</div>
-      </article>
-      <output data-testid="multiple-value">{{ multiple() }}</output>
-      <output data-testid="multiple-original">{{ originalMultiple }}</output>
-      <output data-testid="multiple-outputs">{{ multipleOutputs() }}</output>
     </section>
 
     <section>
@@ -538,16 +451,8 @@ export class CollectionObservation {
 export class CoreConsumer {
   readonly itemKeys = signal(["one", "two"]);
   readonly firstValue = signal("original");
-  readonly present = signal(true);
-  readonly expanded = signal(true);
-  readonly disabled = signal(false);
-  readonly triggerId = signal("acceptance-trigger");
-  readonly expandedOutputs = signal(0);
   readonly single = signal<string | null>(null);
   readonly singleCollapsible = signal(false);
-  readonly originalMultiple: readonly string[] = Object.freeze(["unmounted"]);
-  readonly multiple = signal<readonly string[]>(this.originalMultiple);
-  readonly multipleOutputs = signal(0);
   readonly pressed = signal(false);
   readonly toggleDisabled = signal(false);
   readonly pressedOutputs = signal(0);

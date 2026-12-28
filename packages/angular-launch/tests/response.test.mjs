@@ -13,6 +13,8 @@ import { forbidden, middleware } from "../dist/server/index.js";
 import { createRequestScope, handleChannelUpgrade, handleRpc } from "../dist/server/generated.js";
 import { provideRenderingBackend } from "../dist/server/backend.js";
 import { application as bind, bound } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
+import { events } from "./fixtures/events.mjs";
 
 const application = {
   id: "launch-response-test-app",
@@ -42,28 +44,6 @@ function post(path, input = null) {
 
 function handle(namespaces, path, input) {
   return handleRpc(bound(application, namespaces), post(path, input), { allowedHosts: ["test"] });
-}
-
-async function events(response) {
-  const text = await response.text();
-
-  return text.split("\n\n").filter((event) => event !== "");
-}
-
-// Runs `run` with console.error captured, returning what it logged.
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 const timing = middleware(async ({ next, response }) => {
@@ -207,7 +187,7 @@ test("an invalid cookie fails the call with INTERNAL, and a cookie set after the
 
   for (let index = 0; index < invalid.length; index += 1) {
     let response;
-    const entries = await logged(async () => {
+    const { entries } = await logged(async () => {
       response = await handle(namespaces, "/_rpc/cookies/set", index);
     });
 
@@ -268,7 +248,7 @@ test("a stream's cookies and headers are the ones set when its handler returned 
   assert.deepEqual(await events(plain), ["event: value\ndata: 1", "event: end\ndata: null"]);
 
   let generator;
-  const entries = await logged(async () => {
+  const { entries } = await logged(async () => {
     generator = await handle(namespaces, "/_rpc/live/generator");
 
     assert.deepEqual(generator.headers.getSetCookie(), [
@@ -283,7 +263,7 @@ test("a stream's cookies and headers are the ones set when its handler returned 
   assert.match(entries[0][1].message, /already sent this call's response/);
 });
 
-function render(namespaces, scope, responseInit) {
+function render(app, scope, responseInit) {
   const parent = createEnvironmentInjector([]);
   const providers = [
     { provide: REQUEST_CONTEXT, useValue: scope },
@@ -297,7 +277,7 @@ function render(namespaces, scope, responseInit) {
         },
       },
     },
-    provideRenderingBackend(bound(application, namespaces)),
+    provideRenderingBackend(app),
   ];
 
   if (responseInit !== undefined) {
@@ -347,7 +327,7 @@ test("during server rendering, cookies go on RESPONSE_INIT's headers for every o
   const scope = createRequestScope(bound(application, namespaces), new Request("http://test/page"));
   const headers = new Headers({ "content-type": "text/html" });
   const responseInit = { status: 200, headers };
-  const page = render(namespaces, scope, responseInit);
+  const page = render(bound(application, namespaces), scope, responseInit);
 
   try {
     const read = await page.call("/_rpc/page/read");
@@ -370,7 +350,7 @@ test("during server rendering, cookies go on RESPONSE_INIT's headers for every o
 
   // Headers given as a plain object are replaced by Headers carrying them.
   const plainInit = { headers: { "x-page": "1" } };
-  const plainPage = render(namespaces, scope, plainInit);
+  const plainPage = render(bound(application, namespaces), scope, plainInit);
 
   try {
     await plainPage.call("/_rpc/page/read");
@@ -384,11 +364,11 @@ test("during server rendering, cookies go on RESPONSE_INIT's headers for every o
   }
 
   // Without RESPONSE_INIT the cookies have nowhere to go.
-  const bare = render(namespaces, scope, undefined);
+  const bare = render(bound(application, namespaces), scope, undefined);
 
   try {
     let failed;
-    const entries = await logged(async () => {
+    const { entries } = await logged(async () => {
       failed = await bare.call("/_rpc/page/read");
     });
 
@@ -455,36 +435,14 @@ test("a stage's cookies go on the response of the call that first ran it, once p
   assert.equal(stages, 3, "one stage run per request");
 
   const headers = new Headers();
-  const parent = createEnvironmentInjector([]);
-  const scope = createRequestScope(app, new Request("http://test/page"));
-  const injector = createEnvironmentInjector(
-    [
-      { provide: REQUEST_CONTEXT, useValue: scope },
-      { provide: REQUEST, useValue: scope.request },
-      { provide: RESPONSE_INIT, useValue: { headers } },
-      { provide: DOCUMENT, useValue: { location: { href: scope.request.url } } },
-      { provide: FetchBackend, useValue: { handle: () => assert.fail("Unexpected fallback") } },
-      provideRenderingBackend(app),
-    ],
-    parent,
-  );
-
-  function call(path) {
-    return new Promise((resolve) => {
-      injector
-        .get(HttpBackend)
-        .handle(new HttpRequest("POST", path, { input: null }))
-        .subscribe({ next: resolve, error: resolve });
-    });
-  }
+  const page = render(app, createRequestScope(app, new Request("http://test/page")), { headers });
 
   try {
-    assert.equal((await call("/_rpc/page/read")).body, "read");
-    assert.equal((await call("/_rpc/page/again")).body, "again");
+    assert.equal((await page.call("/_rpc/page/read")).body, "read");
+    assert.equal((await page.call("/_rpc/page/again")).body, "again");
     assert.deepEqual(headers.getSetCookie(), [cookie]);
     assert.equal(stages, 4, "the render's scope ran its stage once");
   } finally {
-    injector.destroy();
-    parent.destroy();
+    page.destroy();
   }
 });

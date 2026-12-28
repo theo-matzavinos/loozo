@@ -1,5 +1,4 @@
 import {
-  ChangeDetectionStrategy,
   Component,
   booleanAttribute,
   contentChild,
@@ -20,7 +19,6 @@ const CODE = /^[0-9]{6}$/;
 /** The step's heading, which names the composite's Input. */
 @Component({
   selector: "acceptance-pin-title",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[id]": "id()" },
   template: `<ng-content />`,
 })
@@ -31,7 +29,6 @@ export class PinTitle {
 /** A projected Description: it joins the composite's host Field, with its own `id` input. */
 @Component({
   selector: "acceptance-pin-description",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [{ directive: OrigamiFieldDescription, inputs: ["id"] }],
   template: `<ng-content />`,
 })
@@ -40,7 +37,6 @@ export class PinDescription {}
 /** A projected Error: it joins the composite's host Field, with its own `id` input. */
 @Component({
   selector: "acceptance-pin-error",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [{ directive: OrigamiFieldError, inputs: ["id"] }],
   template: `<span aria-hidden="true">!</span> <ng-content />`,
 })
@@ -53,7 +49,6 @@ export class PinError {}
  */
 @Component({
   selector: "acceptance-keypad",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(document:keydown)": "keyed($event)" },
   template: `
     @for (digit of digits; track digit) {
@@ -103,7 +98,6 @@ export class Keypad {
  */
 @Component({
   selector: "acceptance-pin-input",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [OrigamiField],
   imports: [OrigamiOtpField, OrigamiOtpFieldInput, Keypad],
   styles: `

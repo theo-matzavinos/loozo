@@ -54,18 +54,18 @@ const transformed = {
   },
 };
 
-async function reply(namespaces, name = "write", input = null, mode = "http") {
+async function reply(namespaces, name = "write") {
   const app = bind(namespaces);
   const scope = createRequestScope(app, new Request("http://test/document"));
 
-  return runProcedure(`/_rpc/${id}/${name}`, { input }, scope, app, scope.request, mode);
+  return runProcedure(`/_rpc/${id}/${name}`, { input: null }, scope, app, scope.request, "http");
 }
 
-async function httpReply(namespaces, name = "write", input = null) {
-  const request = new Request(`http://test/_rpc/${id}/${name}`, {
+async function httpReply(namespaces) {
+  const request = new Request(`http://test/_rpc/${id}/write`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: "http://test" },
-    body: JSON.stringify({ input }),
+    body: '{"input":null}',
   });
   const response = await handleRpc(bind(namespaces), request, { allowedHosts: ["test"] });
 

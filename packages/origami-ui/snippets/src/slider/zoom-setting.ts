@@ -72,10 +72,6 @@ import { OrigamiSlider, OrigamiSliderThumb, OrigamiSliderTrack } from "@loozo/or
       outline-offset: 2px;
     }
 
-    .slider[data-disabled] {
-      opacity: 0.5;
-    }
-
     .slider[data-dragging] .thumb {
       cursor: grabbing;
     }

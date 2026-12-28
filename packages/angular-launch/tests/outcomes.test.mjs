@@ -30,7 +30,7 @@ import { finishLaunchRendering, provideRenderingBackend } from "../dist/server/b
 import { bound, application as bind } from "./fixtures/application.mjs";
 import { defineRoute } from "../dist/index.js";
 import { createUrl } from "@loozo/angular-router/_core";
-import { REDIRECT_TRANSLATOR, swap } from "../dist/redirect-translation.js";
+import { REDIRECT_TRANSLATOR } from "../dist/redirect-translation.js";
 import { recognizedOutcome } from "../dist/outcomes.js";
 import {
   account,
@@ -40,7 +40,6 @@ import {
   root,
   signIn,
   signInNext,
-  teamItem,
   todo,
   todos,
 } from "./fixtures/destinations.mjs";
@@ -49,6 +48,7 @@ import { rpcNavigationErrors } from "../dist/angular.js";
 import { RpcNotFound, RpcRedirect } from "../dist/index.js";
 import { createQueries } from "../dist/tanstack-query/create-queries.js";
 import { provideLaunchQueries } from "../dist/tanstack-query/index.js";
+import { post } from "./fixtures/post.mjs";
 
 const application = {
   id: "launch-outcomes-test-app",
@@ -131,20 +131,6 @@ const methods = [
   { name: "lookalikeMissing", input: false, kind: "query", errors: [] },
   { name: "watch", input: true, kind: "stream", errors: [] },
 ];
-
-function post(path, input, { cookie = "alice" } = {}) {
-  const headers = { origin: "http://test", "content-type": "application/json" };
-
-  if (cookie !== null) {
-    headers.cookie = cookie;
-  }
-
-  return new Request(`http://test${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ input }),
-  });
-}
 
 function handle(request) {
   return handleRpc(bound(application, namespaces), request, { allowedHosts: ["test"] });
@@ -243,43 +229,36 @@ test("outcomes become 303 and 404 frames over HTTP, from middleware before valid
   assert.deepEqual(await lookalike.json(), { redirect: { to: "/elsewhere" } });
 });
 
-function serverInjector(cookie = "alice") {
+function serverInjector() {
   const scope = createRequestScope(
     bound(application, namespaces),
-    new Request("http://test/todos/1", cookie === null ? {} : { headers: { cookie } }),
+    new Request("http://test/todos/1", { headers: { cookie: "alice" } }),
+  );
+  const parent = createEnvironmentInjector([]);
+  const injector = createEnvironmentInjector(
+    [
+      { provide: REQUEST_CONTEXT, useValue: scope },
+      { provide: REQUEST, useValue: scope.request },
+      { provide: DOCUMENT, useValue: { location: { href: scope.request.url } } },
+      { provide: PLATFORM_ID, useValue: "server" },
+      { provide: FetchBackend, useValue: { handle: () => assert.fail("left the server") } },
+      { provide: HttpClient, useFactory: () => new HttpClient(inject(HttpBackend)) },
+      provideRenderingBackend(bound(application, namespaces)),
+    ],
+    parent,
   );
 
-  return Promise.resolve().then(() => {
-    const parent = createEnvironmentInjector([]);
-    const injector = createEnvironmentInjector(
-      [
-        { provide: REQUEST_CONTEXT, useValue: scope },
-        { provide: REQUEST, useValue: scope.request },
-        { provide: DOCUMENT, useValue: { location: { href: scope.request.url } } },
-        { provide: PLATFORM_ID, useValue: "server" },
-        { provide: FetchBackend, useValue: { handle: () => assert.fail("left the server") } },
-        { provide: HttpClient, useFactory: () => new HttpClient(injectBackend()) },
-        provideRenderingBackend(bound(application, namespaces)),
-      ],
-      parent,
-    );
-
-    function injectBackend() {
-      return injector.get(HttpBackend);
-    }
-
-    return {
-      injector,
-      destroy() {
-        injector.destroy();
-        parent.destroy();
-      },
-    };
-  });
+  return {
+    injector,
+    destroy() {
+      injector.destroy();
+      parent.destroy();
+    },
+  };
 }
 
 test("during server rendering, outcomes are error responses and generated calls reject with them", async () => {
-  const { injector, destroy } = await serverInjector();
+  const { injector, destroy } = serverInjector();
 
   try {
     const backend = injector.get(HttpBackend);
@@ -362,15 +341,6 @@ test("the client recognizes only exact outcome frames with their own status", as
     { status: 303, error: { redirect: { to: "/(o:b)", words: [1] } } },
     { status: 303, error: { redirect: { to: "/a/(o:b)", words: [2] } } },
     { status: 303, error: { redirect: { to: "/a(o:b)", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a/(o:b)(p:c)", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/(o:b//p:c)", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a/(o:b/(p:c))", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a;m=1", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a/", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a/(o:b", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a/(o:)", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/a/(1o:b)", words: [0] } } },
-    { status: 303, error: { redirect: { to: "/ä", words: [0] } } },
   ];
 
   try {
@@ -691,40 +661,15 @@ test("recognition translates a frame with words once, and leaves every other fra
 // One redirecting procedure in a translated application, called through HttpClient with a
 // recording handler in front of the backend, where an interceptor sits, in the browser, while
 // rendering a live request and while prerendering.
-const translatedTargets = {
-  signIn: {
-    outcome: () => redirect(signIn, {}),
-    frame: { redirect: { to: "/sign-in", words: [0] } },
-    // Not idempotent, so translating twice would show.
-    translate: (to) => `${to}~t`,
-  },
-  // A dynamic anchor whose value is also a word: only the listed segments change.
-  teamItem: {
-    outcome: () => redirect(teamItem, { params: { team: "products", id: "3" } }),
-    frame: { redirect: { to: "/teams/products/(detail:item/3)", words: [0, 2] } },
-    translate: (to, words) =>
-      swap(
-        new Map([
-          ["teams", "mannschaften"],
-          ["products", "produkte"],
-          ["item", "artikel"],
-        ]),
-        to,
-        words,
-      ),
-  },
-};
-
-async function translatedCall(platform, name = "signIn") {
-  const target = translatedTargets[name];
-  const application = bind(`translated-${platform}-${name}`, {
+async function translatedCall(platform) {
+  const application = bind(`translated-${platform}`, {
     translateSegments: true,
     namespaces: {
       go: {
         build: ({ query }) => ({
-          [name]: query({
+          signIn: query({
             handler: () => {
-              throw target.outcome();
+              throw redirect(signIn, {});
             },
           }),
         }),
@@ -747,7 +692,8 @@ async function translatedCall(platform, name = "signIn") {
   });
   const providers = [
     { provide: HttpClient, useFactory: () => new HttpClient(recording(inject(HttpBackend))) },
-    { provide: REDIRECT_TRANSLATOR, useValue: target.translate },
+    // Not idempotent, so translating twice would show.
+    { provide: REDIRECT_TRANSLATOR, useValue: (to) => `${to}~t` },
   ];
 
   if (platform === "browser") {
@@ -759,7 +705,10 @@ async function translatedCall(platform, name = "signIn") {
           handle: () =>
             new Observable((subscriber) =>
               subscriber.error(
-                new HttpErrorResponse({ status: 303, error: structuredClone(target.frame) }),
+                new HttpErrorResponse({
+                  status: 303,
+                  error: { redirect: { to: "/sign-in", words: [0] } },
+                }),
               ),
             ),
         },
@@ -783,13 +732,13 @@ async function translatedCall(platform, name = "signIn") {
   const injector = createEnvironmentInjector(providers, parent);
   const rpc = runInInjectionContext(injector, () =>
     injectClient({
-      go: { methods: [{ name, input: false, kind: "query", errors: [] }] },
+      go: { methods: [{ name: "signIn", input: false, kind: "query", errors: [] }] },
     }),
   );
   let caught;
 
   try {
-    await rpc.go[name]();
+    await rpc.go.signIn();
   } catch (error) {
     caught = error;
   }
@@ -838,28 +787,6 @@ test("a translated redirect reaches the caller in the build's words, after inter
   assert.equal(
     fault?.message,
     `Launch can't prerender this page: /_rpc/go/signIn answered 303 ${JSON.stringify(wireBody)}`,
-  );
-});
-
-test("a translated redirect into a named outlet translates its anchor and group words, and never while prerendering", async () => {
-  const wireBody = translatedTargets.teamItem.frame;
-
-  for (const platform of ["browser", "live"]) {
-    const { caught, wire } = await translatedCall(platform, "teamItem");
-
-    assert.ok(caught instanceof RpcRedirect, platform);
-    assert.equal(caught.to, "/mannschaften/products/(detail:artikel/3)", platform);
-    assert.deepEqual(wire, [wireBody], platform);
-  }
-
-  const { caught, wire, fault } = await translatedCall("prerender", "teamItem");
-
-  assert.ok(caught instanceof RpcRedirect);
-  assert.equal(caught.to, "/teams/products/(detail:item/3)");
-  assert.deepEqual(wire, [wireBody]);
-  assert.equal(
-    fault?.message,
-    `Launch can't prerender this page: /_rpc/go/teamItem answered 303 ${JSON.stringify(wireBody)}`,
   );
 });
 

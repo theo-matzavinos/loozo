@@ -48,20 +48,6 @@ export class AppViewSort {
   readonly sort = signal<string | null>("name");
 }
 
-/** A consumer checkbox item whose `checked` is its component's `shared` signal. */
-@Directive({
-  selector: "button[appViewShared]",
-  hostDirectives: [{ directive: OrigamiMenuCheckboxItem, outputs: ["select"] }],
-  providers: [
-    OrigamiMenuCheckboxItemOptions.provideFactory(() => ({
-      checked: inject(MenuCheckable).shared,
-      disabled: signal(false),
-      label: signal(null),
-    })),
-  ],
-})
-export class AppViewShared {}
-
 function increment(value: number): number {
   return value + 1;
 }
@@ -81,7 +67,6 @@ function increment(value: number): number {
     OrigamiMenuSeparator,
     AppViewPin,
     AppViewSort,
-    AppViewShared,
   ],
   template: `
     <section>
@@ -198,32 +183,6 @@ function increment(value: number): number {
       </div>
       <output data-testid="wrapped-values">{{ pin.pinned() }} {{ sort.sort() }}</output>
     </section>
-
-    <section>
-      <h2>Composed checkables</h2>
-      <div ogMenu>
-        <button ogMenuTrigger data-testid="composed-trigger">Composed</button>
-        <div ogMenuContent data-testid="composed-content" class="menu">
-          <button appViewShared data-testid="composed-shared" (select)="composed('shared')">
-            Shared
-          </button>
-          <div ogMenuRadioGroup [(value)]="layout" (valueChange)="composed('layout')">
-            <span ogMenuGroupLabel>Layout</span>
-            <button ogMenuRadioItem value="list" data-testid="composed-list">List</button>
-            <button
-              ogMenuRadioItem
-              value="grid"
-              data-testid="composed-grid"
-              (select)="composed('grid')"
-            >
-              Grid
-            </button>
-          </div>
-        </div>
-      </div>
-      <output data-testid="composed-values">{{ shared() }} {{ layout() }}</output>
-      <output data-testid="composed-log">{{ compositions().join(",") }}</output>
-    </section>
   `,
   styles: `
     .menu {
@@ -266,12 +225,6 @@ export class MenuCheckable {
    */
   readonly order = signal<readonly string[]>([]);
 
-  /** Composed's Shared item reads and writes this. */
-  readonly shared = signal(false);
-  readonly layout = signal<string | null>("list");
-  /** Composed's `(select)` and `valueChange` runs, by name. */
-  readonly compositions = signal<readonly string[]>([]);
-
   readonly #document = inject(DOCUMENT);
   protected record(name: string): void {
     this.selections.update((entries) => [...entries, this.#observe(name)]);
@@ -285,10 +238,6 @@ export class MenuCheckable {
   protected change(name: string): void {
     this.changes.update((entries) => [...entries, this.#observe(name)]);
     this.order.update((entries) => [...entries, `${name}.change`]);
-  }
-
-  protected composed(name: string): void {
-    this.compositions.update((entries) => [...entries, name]);
   }
 
   /** External writes: the bound state the items reflect. */

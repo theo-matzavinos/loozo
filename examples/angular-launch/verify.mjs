@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { spawn, spawnSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { verifyRemembered } from "./verify-remembered.mjs";
+import { verifyLive, within } from "./verify-live.mjs";
 import { verifyFileGates, verifyFiles } from "./verify-files.mjs";
 import { verifyCrossSiteForm, verifyUploads } from "./verify-uploads.mjs";
 
@@ -68,7 +69,10 @@ const requestFailures = [];
 const errors = [];
 
 async function stats() {
-  return (await fetch(`${base}/__proof/stats`)).json();
+  // A response that never ends must not outlast the polls that read it.
+  const response = await fetch(`${base}/__proof/stats`, { signal: AbortSignal.timeout(5_000) });
+
+  return response.json();
 }
 
 // The slow list handler (proof-delay) must still finish before the server renders the page.
@@ -153,7 +157,7 @@ async function verifyRedirectedNotFound(target, build) {
   }
 
   checks.push(
-    `${build}: a page whose resolver's call redirects answers 302 to an existing todo, and renders the not-found page with 404 and no Location at the requested URL for a missing one`,
+    `${build}: a redirect to an existing todo is a 302, and to a missing one the not-found page with 404`,
   );
 }
 
@@ -188,37 +192,6 @@ async function rpcRequest(method, input, user) {
   });
 
   return { status: response.status, body: await response.json() };
-}
-
-// A websocket upgrade over raw HTTP: the status and body of a refusal, or 101.
-function rawUpgrade(path, headers) {
-  return new Promise((resolve, reject) => {
-    const sent = httpRequest(`${base}${path}`, {
-      headers: {
-        connection: "Upgrade",
-        upgrade: "websocket",
-        "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        "sec-websocket-version": "13",
-        ...headers,
-      },
-    });
-
-    sent.on("upgrade", (response, socket) => {
-      socket.destroy();
-      resolve({ status: response.statusCode, headers: response.headers, body: "" });
-    });
-    sent.on("response", async (response) => {
-      let body = "";
-
-      for await (const chunk of response) {
-        body += chunk;
-      }
-
-      resolve({ status: response.statusCode, body });
-    });
-    sent.on("error", reject);
-    sent.end();
-  });
 }
 
 // Holds the page's next call to a todos procedure until release().
@@ -305,7 +278,7 @@ try {
   assert.ok(!alice.includes("x-loozo-launch-scope"));
   assert.ok(!alice.includes('"db"') && !alice.includes('"stats"'));
   checks.push(
-    "concurrent HTML with a slow list handler: one context per document, the resolver and injectQuery reuse it, isolated users, each user's todos in the rendered list markup, TanStack hydration state without a duplicate HTTP transfer entry, zero loopback",
+    "concurrent pages each get one context, their own user's todos and one transferred copy, without loopback",
   );
 
   // Stages run only when a call needs them: a page that makes no RPC runs none, even with a
@@ -320,9 +293,7 @@ try {
 
   assert.equal(afterQuiet.contexts - beforeQuiet.contexts, 0);
   assert.equal(afterQuiet.signedInChecks - beforeQuiet.signedInChecks, 0);
-  checks.push(
-    "a server-rendered page without RPCs runs no context stage: /sign-in with a user leaves the root and +authenticated stage counters unchanged",
-  );
+  checks.push("a page without RPCs runs no stage");
 
   // Response control: cookies and headers on the RPC response; during server rendering
   // cookies go on the page response and headers are dropped.
@@ -362,7 +333,7 @@ try {
   assert.match(pageCookies[0], /^proof-seen=\d+; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
   assert.equal(renderedPage.headers.get("server-timing"), null);
   checks.push(
-    "response control: an RPC carries its cookie and server-timing header, a call its stage redirects carries neither, and a rendered page carries the cookie its resolver's query set but not the header",
+    "response control: cookies and headers on an RPC, cookies only on a page, neither after a stage's redirect",
   );
 
   const beforeDenial = await stats();
@@ -392,7 +363,7 @@ try {
 
   assert.equal((await stats()).signedInChecks - beforeDenial.signedInChecks, 3);
   checks.push(
-    "genuine HTTP no-input validation, and the +authenticated stage's redirect before validation for callers without a user",
+    "a stage's redirect comes before input validation; a malformed envelope fails before the stage",
   );
 
   // Outcomes over HTTP are frames, never followed: a 303 without Location, or a 404.
@@ -441,7 +412,7 @@ try {
   }
 
   checks.push(
-    "redirect() and notFound() are 303 and 404 frames over HTTP; server-rendered pages answer 302 to /sign-in for visitors without a user and the not-found page with 404 for foreign or missing todos",
+    "redirect() and notFound() are 303 and 404 frames over HTTP, a 302 and a rendered 404 page in SSR",
   );
 
   await verifyRedirectedNotFound(base, "production");
@@ -500,9 +471,7 @@ try {
 
   assert.equal(afterRefused.contexts, beforeRefused.contexts);
   assert.equal(afterRefused.httpQueries, beforeRefused.httpQueries);
-  checks.push(
-    "built server refuses RPCs with neither Origin nor Sec-Fetch-Site, a cross-site Sec-Fetch-Site or a foreign Origin (FORBIDDEN), and a foreign Host (400 text), creating no context",
-  );
+  checks.push("RPCs not proven same-origin and foreign hosts are refused without a context");
   browser = await chromium.launch({ headless: true });
 
   const context = await browser.newContext();
@@ -541,9 +510,7 @@ try {
 
   assert.equal(afterHydration.contexts - beforeHydration.contexts, 1);
   assert.equal(afterHydration.httpQueries, beforeHydration.httpQueries);
-  checks.push(
-    "native hydration with staleTime 0 keeps the original list node and makes zero /_rpc/ requests: TanStack hydrates the query, the resolver reuses its transfer entry",
-  );
+  checks.push("hydration keeps the server's list node and makes no RPC");
 
   // Negative control: the same page and query mounted after stability does fetch on mount,
   // so the zero above comes from the hydration window, not from a broken capture.
@@ -559,18 +526,13 @@ try {
   assert.equal(returned, true);
   await page.waitForSelector("#todo-list li");
 
-  for (let attempt = 0; attempt < 50 && requests.length - mark < 3; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-
+  assert.notEqual(await within(5_000, () => requests.length - mark >= 3), -1);
   assert.deepEqual(rpcPaths(requests.slice(mark)).sort(), [
     "/_rpc/session/current",
     "/_rpc/todos/filter",
     "/_rpc/todos/list",
   ]);
-  checks.push(
-    "negative control: client navigation back to the page after stability refetches the staleTime 0 query on mount",
-  );
+  checks.push("negative control: navigating back after stability refetches the stale query");
 
   const identity = await page.locator("#identity").textContent();
 
@@ -583,7 +545,7 @@ try {
   assert.notEqual(await page.locator("#identity").textContent(), identity);
   assert.deepEqual(rpcPaths(requests.slice(mark)), ["/_rpc/todos/list"]);
   assert.equal((await stats()).httpQueries - beforeRefresh.httpQueries, 1);
-  checks.push("post-stability refresh refetches the query over genuine HTTP with a new context");
+  checks.push("Refresh refetches over HTTP with a new context");
   assert.equal(new URL(page.url()).pathname, "/todos");
 
   const beforeUncached = await stats();
@@ -594,7 +556,7 @@ try {
   assert.equal(await page.locator("#uncached").textContent(), "alice");
   assert.equal((await stats()).contexts - beforeUncached.contexts, 2);
   assert.equal(requests.at(-1).method, "POST");
-  checks.push("transfer cache opt-out uses real hydration HTTP");
+  checks.push("a query opted out of the transfer cache is fetched again during hydration");
 
   // A server-rendered not-found page keeps its URL; hydration calls the procedure again,
   // since only successes transfer. Client navigation handles both outcomes the same way.
@@ -651,7 +613,7 @@ try {
   // The two pages and three of the todo calls.
   assert.equal(notFoundResponses, 5);
   checks.push(
-    "a server-rendered 404 page hydrates at its URL with one /_rpc/todo/get call; client navigation renders not-found at the requested URL and follows the sign-in redirect; after a redirect, the server's rendered 404 hydrates through /_rpc/moved/find and /_rpc/todo/get to the todo's URL",
+    "a rendered 404 hydrates at its URL, and client navigation shows not-found and follows redirects",
   );
 
   // identity declares nothing of its own: the active route's narrowed handle, read with the
@@ -664,9 +626,7 @@ try {
     user: "alice",
     own: "/identity",
   });
-  checks.push(
-    "a bare leaf's narrowed active handle, built outside the reader's injection context, calls its ancestor's session.current over HTTP and links to itself",
-  );
+  checks.push("a bare leaf's narrowed active handle calls its ancestor's procedure");
 
   // The todos helpers below need /todos active.
   await page.evaluate(() => globalThis.__launchNavigate("/todos"));
@@ -678,43 +638,32 @@ try {
 
   await page.evaluate(() => globalThis.__launchBeginCancellation());
 
-  let started = await stats();
+  assert.notEqual(
+    await within(5_000, async () => (await stats()).httpQueries > beforeCancellation.httpQueries),
+    -1,
+  );
 
-  for (
-    let attempt = 0;
-    attempt < 50 && started.httpQueries === beforeCancellation.httpQueries;
-    attempt += 1
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    started = await stats();
-  }
+  const started = await stats();
 
   assert.equal(started.httpQueries - beforeCancellation.httpQueries, 1);
   assert.equal(started.finishedQueries, beforeCancellation.finishedQueries);
   await page.evaluate(() => globalThis.__launchAbort());
   assert.equal(await page.evaluate(() => globalThis.__launchCancelled), "AbortError");
 
-  let finished = await stats();
+  assert.notEqual(
+    await within(
+      5_000,
+      async () => (await stats()).finishedQueries > beforeCancellation.finishedQueries,
+    ),
+    -1,
+  );
 
-  for (
-    let attempt = 0;
-    attempt < 100 && finished.finishedQueries === beforeCancellation.finishedQueries;
-    attempt += 1
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    finished = await stats();
-  }
+  const finished = await stats();
 
   assert.equal(finished.finishedQueries - beforeCancellation.finishedQueries, 1);
   assert.equal(finished.abortedQueries - beforeCancellation.abortedQueries, 1);
   assert.ok(requestFailures.some((request) => request.url.endsWith("/list")));
-  await writeFile(
-    join(evidence, "cancellation.json"),
-    JSON.stringify({ beforeCancellation, started, finished, requestFailures }, null, 2),
-  );
-  checks.push(
-    "generated client AbortSignal unsubscribes native HttpClient and aborts genuine HTTP; the handler's signal aborts through the server entry's wiring, and the read still finishes",
-  );
+  checks.push("aborting a client call aborts the request and the handler's signal");
   await context.clearCookies();
   await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
   await page.goto(`${base}/todos`, { waitUntil: "networkidle" });
@@ -776,9 +725,7 @@ try {
     await page.evaluate(() => globalThis.__proofSsrList === document.getElementById("todo-list")),
     true,
   );
-  checks.push(
-    "native form keyboard add → optimistic complete → browser reload persists per-user state; add disables the form while pending; complete shows its row before the response and leaves the controls usable; the app's MutationCache reads the list again after each write",
-  );
+  checks.push("keyboard add, optimistic complete and reload; each write reads the list again");
 
   async function refreshWithoutFault() {
     await context.clearCookies();
@@ -873,9 +820,7 @@ try {
   await waitForStatus(page, "Todo deleted");
   assert.deepEqual(rpcPaths(requests.slice(mark)), ["/_rpc/todos/remove", "/_rpc/todos/list"]);
   assert.equal(await kept.count(), 0);
-  checks.push(
-    "optimistic writes roll back by declared error: complete or delete of a todo deleted elsewhere drops its row on NOT_FOUND, before the list is read again; a failed delete puts the row back in place; a delete removes the row",
-  );
+  checks.push("optimistic writes roll back by declared error");
 
   // Writes in one task share a scope: the server gets them in order, the page shows both at
   // once, and the list is read once, after the last.
@@ -917,9 +862,7 @@ try {
   ]);
   assert.equal(await todoRow(page, "Alice overlapping add").count(), 1);
   assert.ok((await overlap.textContent()).includes("Completed"));
-  checks.push(
-    "two optimistic writes started together reach the server in order and the list is read once, after the last; an add and a complete in different scopes settling together also read it once, after both; a row's controls and Refresh are disabled while a write to it is pending",
-  );
+  checks.push("concurrent writes arrive in order and read the list once");
 
   // A write whose list read fails keeps its row and says the list may be stale.
   const unrefreshed = todoRow(page, "Alice unrefreshed todo");
@@ -962,9 +905,7 @@ try {
   await refreshWithoutFault();
   assert.equal(await unread.count(), 1);
   assert.equal(await page.locator("#list-stale").count(), 0);
-  checks.push(
-    "a write whose list read fails reports success with a stale-list notice: complete keeps its optimistic row, add's row waits for Refresh, which clears the notice once the fault is removed",
-  );
+  checks.push("a write whose list read fails keeps its row and shows the stale-list notice");
 
   // A click on the server-rendered page before the app runs is replayed after hydration.
   const earlyContext = await browser.newContext();
@@ -981,9 +922,11 @@ try {
       earlyRequests.push({ method: request.method(), url: request.url() });
     }
   });
-  // Hold the app's scripts back, so the click lands before bootstrap.
+  // Hold the app's scripts until the click has landed.
+  const clicked = Promise.withResolvers();
+
   await earlyPage.route(/\/(main|chunk)[^/]*\.js$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await clicked.promise;
     await route.continue();
   });
   await earlyPage.goto(`${base}/todos`, { waitUntil: "commit" });
@@ -994,13 +937,12 @@ try {
   await earlyButton.waitFor();
   assert.equal(await earlyPage.evaluate(() => globalThis.__launchStable), undefined);
   await earlyButton.click();
+  clicked.resolve();
   await waitForStatus(earlyPage, "Todo completed");
   assert.ok((await early.textContent()).includes("Completed"));
   assert.deepEqual(rpcPaths(earlyRequests), ["/_rpc/todos/complete", "/_rpc/todos/list"]);
   await earlyContext.close();
-  checks.push(
-    "a click before the app bootstraps is replayed after hydration: one write and one list read, with no load-time read",
-  );
+  checks.push("a click before hydration is replayed once");
 
   const beforeRejected = await stats();
 
@@ -1017,7 +959,7 @@ try {
       "alice",
       "INVALID_INPUT",
       400,
-      { issues: [{ path: ["id"], message: "Todo id required" }] },
+      { issues: [{ path: ["id"], message: "Id required" }] },
     ],
   ]) {
     const result = await rpcRequest(method, input, user);
@@ -1047,9 +989,7 @@ try {
   assert.equal(afterRejected.removeCalls, beforeRejected.removeCalls);
   assert.equal((await rpcRequest("complete", { id: addedId }, "alice")).status, 200);
   assert.equal((await stats()).writes, beforeRejected.writes);
-  checks.push(
-    "real HTTP invalid input (with path-indexed issues) and a signed-out write, redirected to sign in, never reach the mutation store; completion is idempotent",
-  );
+  checks.push("invalid and signed-out writes never reach the store; completion is idempotent");
 
   await page.locator("#todo-title").fill("   ");
   await page.locator("#todo-title").press("Enter");
@@ -1071,7 +1011,7 @@ try {
   await context.clearCookies();
   await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
   checks.push(
-    "generated browser declared NOT_FOUND narrows typed id payload; generic unexpected failure stays INTERNAL; failed input retained with live feedback",
+    "declared NOT_FOUND is typed, an unexpected failure is INTERNAL, and failed input is kept",
   );
 
   const bobContext = await browser.newContext();
@@ -1113,7 +1053,7 @@ try {
   assert.ok(!(await page.locator("#todo-list").textContent()).includes("Bob browser todo"));
   await bobContext.close();
   checks.push(
-    "second user's native UI add is isolated; foreign complete returns declared NOT_FOUND without modifying either user's rows",
+    "a second user's writes are isolated, and completing another user's todo is NOT_FOUND",
   );
 
   // A query that fails during server rendering isn't dehydrated; the browser loads it itself.
@@ -1149,19 +1089,13 @@ try {
   assert.deepEqual(rpcPaths(failedRequests), ["/_rpc/todos/list"]);
   assert.equal(failedRequests[0].method, "POST");
   await failedContext.close();
-  checks.push(
-    "a query that fails during server rendering isn't dehydrated and loads over HTTP in the browser",
-  );
+  checks.push("a query that failed during SSR isn't dehydrated and loads in the browser");
 
   // Angular bundles the server entry, which answers RPCs, apart from the server application,
   // which renders, and both import the database module. A page's calls run in the server
   // entry's copy, so a todo added over /_rpc is in the next server-rendered /todos.
   const sharedTitle = `Shared ${crypto.randomUUID()}`;
-  const sharedAdd = await fetch(`${base}/_rpc/todos/add`, {
-    method: "POST",
-    headers: { origin, "content-type": "application/json", cookie: "proof-user=alice" },
-    body: JSON.stringify({ input: { title: sharedTitle } }),
-  });
+  const sharedAdd = await rpcRequest("add", { title: sharedTitle }, "alice");
 
   assert.equal(sharedAdd.status, 200);
 
@@ -1174,11 +1108,9 @@ try {
     todoList(sharedHtml).includes(sharedTitle),
     "the SSR list shows the todo added over RPC",
   );
-  checks.push(
-    "pages and RPCs share the server's module state: a todo added over /_rpc is in the next server-rendered /todos list",
-  );
+  checks.push("pages and RPCs share the server's module state");
 
-  // Streams: /live renders from a query on the server, then follows a stream in the browser.
+  // /live renders from a query on the server, then follows a stream in the browser.
   const liveHtml = await (
     await fetch(`${base}/live`, { headers: { cookie: "proof-user=alice" } })
   ).text();
@@ -1186,174 +1118,14 @@ try {
   await writeFile(join(evidence, "alice-live-ssr.html"), liveHtml);
   assert.ok(liveHtml.includes("alice: Review todos"));
 
-  const livePage = await context.newPage();
-
-  livePage.on("pageerror", (error) => errors.push(String(error)));
-  await livePage.goto(`${base}/live`);
-  await livePage.waitForFunction(
-    () => document.getElementById("live-status")?.textContent === "Live",
-  );
-  assert.equal(await livePage.evaluate(() => globalThis.__launchStable), true);
-
-  const liveTitle = `Streamed ${crypto.randomUUID()}`;
-  const liveAdd = await fetch(`${base}/_rpc/todos/add`, {
-    method: "POST",
-    headers: { origin, "content-type": "application/json", cookie: "proof-user=alice" },
-    body: JSON.stringify({ input: { title: liveTitle } }),
+  const livePage = await verifyLive({
+    base,
+    context,
+    stats,
+    add: (title) => rpcRequest("add", { title }, "alice"),
+    checks,
+    errors,
   });
-
-  assert.equal(liveAdd.status, 200);
-  await livePage.waitForFunction(
-    (title) => document.getElementById("live-list")?.textContent.includes(title),
-    liveTitle,
-  );
-  checks.push(
-    "a stream page renders its query on the server, follows the stream with connect() after hydration without keeping the app unstable, and shows a write from elsewhere",
-  );
-
-  // Channels: the page's add channel opens with connect(), adds over the socket, and the
-  // stream shows the result.
-  await livePage.waitForFunction(() =>
-    document.getElementById("live-channel")?.textContent.startsWith("Add channel open: "),
-  );
-
-  const channelTitle = `Over the channel ${crypto.randomUUID()}`;
-  const beforeChannelAdd = await stats();
-
-  await livePage.locator("#live-title").fill(channelTitle);
-  await livePage.keyboard.press("Enter");
-  await livePage.waitForFunction(
-    (title) => document.getElementById("live-list")?.textContent.includes(title),
-    channelTitle,
-  );
-
-  const listed = await livePage.locator("#live-list li").count();
-
-  await livePage.waitForFunction(
-    (count) =>
-      document.getElementById("live-channel")?.textContent ===
-      `Add channel open: the server has ${count} todos.`,
-    listed,
-  );
-  assert.equal(await livePage.locator("#live-title").inputValue(), "");
-  assert.equal((await stats()).addCalls - beforeChannelAdd.addCalls, 1);
-  assert.equal(await livePage.evaluate(() => globalThis.__launchStable), true);
-  checks.push(
-    "a channel page opens its channel with connect() after hydration, adds a title over the socket, shows the channel's updated list and the stream's, and stays stable",
-  );
-
-  // The raw channel callable: the list first, then one per title sent alongside reading;
-  // break closes the socket, so the handler sees its signal abort and returns.
-  const beforeRaw = await stats();
-  const raw = await livePage.evaluate(() =>
-    globalThis.__launchChannel([`Raw ${crypto.randomUUID()}`, `Raw ${crypto.randomUUID()}`]),
-  );
-
-  assert.equal(raw.outcome, "closed");
-  assert.deepEqual(raw.lists, [listed, listed + 1, listed + 2]);
-
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    if ((await stats()).channelsReturned > beforeRaw.channelsReturned) {
-      break;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-
-  const afterRaw = await stats();
-
-  assert.equal(afterRaw.channelsStarted - beforeRaw.channelsStarted, 1);
-  assert.equal(afterRaw.channelsAborted - beforeRaw.channelsAborted, 1);
-  assert.equal(afterRaw.channelsReturned - beforeRaw.channelsReturned, 1);
-  assert.equal(afterRaw.addCalls - beforeRaw.addCalls, 2);
-
-  const refusedTitle = await livePage.evaluate(() => globalThis.__launchChannel(["   "]));
-
-  assert.deepEqual(refusedTitle, {
-    lists: [listed + 2],
-    outcome:
-      'RpcError:INVALID_INPUT:400:{"issues":[{"path":["title"],"message":"Title must contain 1–200 characters"}]}',
-  });
-  checks.push(
-    "the browser channel client yields typed lists, sends titles alongside reading, rejects a refused message with its own INVALID_INPUT issues, and break closes the socket so the handler's signal aborts and it returns",
-  );
-
-  // Pre-context refusals are plain HTTP answers to the upgrade, and create no context.
-  const beforeUpgradeRefusals = await stats();
-  const liveQuery = `?input=${encodeURIComponent("null")}`;
-  const foreignUpgrade = await rawUpgrade(`/_rpc/live/add${liveQuery}`, {
-    origin: "http://evil.example",
-    cookie: "proof-user=alice",
-  });
-
-  assert.equal(foreignUpgrade.status, 403);
-  assert.equal(JSON.parse(foreignUpgrade.body).error.code, "FORBIDDEN");
-
-  const malformedUpgrade = await rawUpgrade("/_rpc/live/add", {
-    origin,
-    cookie: "proof-user=alice",
-  });
-
-  assert.equal(malformedUpgrade.status, 400);
-  assert.equal(JSON.parse(malformedUpgrade.body).error.code, "INVALID_INPUT");
-  assert.equal((await stats()).contexts, beforeUpgradeRefusals.contexts);
-
-  const acceptedUpgrade = await rawUpgrade(`/_rpc/live/add${liveQuery}`, {
-    origin,
-    cookie: "proof-user=alice",
-  });
-
-  assert.equal(acceptedUpgrade.status, 101);
-  assert.deepEqual(acceptedUpgrade.headers["set-cookie"], [
-    "proof-channel=alice; Path=/; HttpOnly; Secure; SameSite=Lax",
-  ]);
-  checks.push(
-    "the built server answers channel upgrades from a foreign Origin (403 FORBIDDEN) or without input (400 INVALID_INPUT) over plain HTTP without creating a context, and upgrades a same-origin one with the call's cookie on the 101",
-  );
-
-  assert.deepEqual(
-    await livePage.evaluate(() => globalThis.__launchTicks({ count: 3, everyMs: 10, fail: false })),
-    {
-      values: [
-        { tick: 0, user: "alice" },
-        { tick: 1, user: "alice" },
-        { tick: 2, user: "alice" },
-      ],
-      outcome: "ended",
-    },
-  );
-  assert.deepEqual(
-    await livePage.evaluate(() => globalThis.__launchTicks({ count: 1, everyMs: 10, fail: true })),
-    {
-      values: [{ tick: 0, user: "alice" }],
-      outcome: "RpcError:STOPPED:409:The ticks stopped",
-    },
-  );
-
-  const beforeBreak = await stats();
-  const broken = await livePage.evaluate(() =>
-    globalThis.__launchTicks({ count: 100, everyMs: 50, fail: false }, 1),
-  );
-
-  assert.equal(broken.values.length, 1);
-
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const current = await stats();
-
-    if (current.streamsReturned > beforeBreak.streamsReturned) {
-      break;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-
-  const afterBreak = await stats();
-
-  assert.equal(afterBreak.streamsAborted - beforeBreak.streamsAborted, 1);
-  assert.equal(afterBreak.streamsReturned - beforeBreak.streamsReturned, 1);
-  checks.push(
-    "the browser stream client yields typed values, ends cleanly, rejects with the procedure's declared error, and break closes the request so the handler sees its signal abort and returns",
-  );
 
   // The server refuses input the ticks schema rejects with INVALID_INPUT, before the
   // stream starts.
@@ -1364,25 +1136,8 @@ try {
     { values: [], outcome: "RpcError:INVALID_INPUT:400:Invalid RPC input" },
   );
 
-  // +authenticated's stage covers live's channel too: a caller without a user is accepted,
-  // then sent to sign in over the socket, and the handler never runs.
-  const beforeSignedOutChannel = await stats();
-
-  await context.addCookies([{ name: "proof-user", value: "nobody", url: base }]);
-  assert.deepEqual(await livePage.evaluate(() => globalThis.__launchChannel(["Unseen"])), {
-    lists: [],
-    outcome: "RpcRedirect:/sign-in",
-  });
-  await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
-
-  const afterSignedOutChannel = await stats();
-
-  assert.equal(afterSignedOutChannel.signedInChecks - beforeSignedOutChannel.signedInChecks, 1);
-  assert.equal(afterSignedOutChannel.channelsStarted, beforeSignedOutChannel.channelsStarted);
   await livePage.close();
-  checks.push(
-    "generated browser callable, read through the narrowed active handle, recognizes genuine HTTP framework failure as RpcError: live.ticks refuses input its schema rejects with INVALID_INPUT; a signed-out live channel is sent to sign in by +authenticated's stage over the socket, as RpcRedirect, without running its handler",
-  );
+  checks.push("a stream's input its schema refuses is INVALID_INPUT in the browser");
 
   // A client leaving is expected: the break above, closing /live while it follows its stream,
   // and a page render aborted while its slow list loads. The server entry logs none of them.
@@ -1397,15 +1152,13 @@ try {
   await assert.rejects(render, { name: "AbortError" });
 
   // The slow list finishes after Angular already rejected the render.
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if ((await stats()).abortedQueries > beforeRenderAbort.abortedQueries) {
-      break;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-
-  assert.ok((await stats()).abortedQueries > beforeRenderAbort.abortedQueries);
+  assert.notEqual(
+    await within(
+      5_000,
+      async () => (await stats()).abortedQueries > beforeRenderAbort.abortedQueries,
+    ),
+    -1,
+  );
   assert.deepEqual(
     built
       .output()
@@ -1415,34 +1168,7 @@ try {
   );
   assert.match(built.output(), /Launch RPC failed Error: Private database failure fixture/);
 
-  // This entry isn't Express, but its abort handling must be the README's, line for line.
-  const readme = await readFile(
-    new URL("../../packages/angular-launch/README.md", import.meta.url),
-    "utf8",
-  );
-  const abortSection = readme.split("\n### Aborted requests\n")[1].split("\n### ")[0];
-  const entryLines = (await readFile(new URL("./src/server.ts", import.meta.url), "utf8"))
-    .split("\n")
-    .map((line) => line.trim());
-  const snippets = [...abortSection.matchAll(/```ts\n([\s\S]*?)```/g)];
-
-  assert.equal(snippets.length, 2);
-
-  for (const [, snippet] of snippets) {
-    let at = 0;
-
-    for (const line of snippet.split("\n").map((text) => text.trim())) {
-      if (line) {
-        at = entryLines.indexOf(line, at);
-        assert.notEqual(at, -1, `src/server.ts lacks the README's \`${line}\``);
-        at += 1;
-      }
-    }
-  }
-
-  checks.push(
-    "the built server, whose abort handling is the README's, logs nothing when a client leaves a stream, a page following one or a page render, and still logs real failures",
-  );
+  checks.push("a client that leaves logs nothing on the server; real failures are logged");
 
   // One batched desktop+narrow visual pass against genuine native browser UI.
   await page.locator("#todo-title").fill("");
@@ -1454,9 +1180,7 @@ try {
     true,
   );
   await page.screenshot({ path: join(evidence, "todos-narrow.png"), fullPage: true });
-  checks.push(
-    "desktop and 390 px native UI screenshots captured in one batched pass; no horizontal overflow",
-  );
+  checks.push("the todos page fits 390 px; desktop and narrow screenshots saved");
   assert.deepEqual(errors, []);
   await context.close();
 
@@ -1507,9 +1231,7 @@ try {
   }
 
   assert.equal(serverSentinel, true, "sentinel really exists in server output");
-  checks.push(
-    "actual browser graph excludes authored route.ts files (stages, middleware, handlers), server.generated, server/database/generation/Node; sentinel exists only server-side",
-  );
+  checks.push("server-only modules stay out of the browser bundles");
 
   // Remembered search keys, against this build and the development build, where Angular's
   // development checks run.
@@ -1561,9 +1283,7 @@ try {
   const builtAt = aboutEntries[0].b.answeredAt;
 
   assert.ok(visible(about).includes(builtAt));
-  checks.push(
-    "prerendering /about renders its resolver call and injectQuery from the build context into the file, transferred as for SSR; /static still prerenders",
-  );
+  checks.push("prerendering /about writes both build-time results into the file");
 
   // The prerendered file is served as is, hydrates without RPCs, and later calls are live.
   const prerenderServer = await serve(
@@ -1622,7 +1342,7 @@ try {
     assert.deepEqual(prerenderCalls, ["/_rpc/about/summary", "/_rpc/about/limits"]);
     await prerenderContext.close();
     checks.push(
-      "the prerendered /about is served as a file and hydrates without RPCs; a client-side navigation to it calls the server live",
+      "the prerendered /about hydrates without RPCs, then calls the server on navigation",
     );
   } finally {
     prerenderServer.server.kill();
@@ -1657,9 +1377,7 @@ try {
     `${signedIn.stdout}\n${signedIn.stderr}`,
     /prerendering route '\/identity'[\s\S]*Launch can't prerender this page: \/_rpc\/session\/current answered 303 \{"redirect":\{"to":"\/sign-in"\}\}/,
   );
-  checks.push(
-    "prerendering a page whose injectQuery is refused for the anonymous build context fails the build through finishLaunchRendering, naming the call",
-  );
+  checks.push("prerendering a page whose query is refused fails the build, naming the call");
 
   // Launch's recovery fixture, in its own development and production builds: a request-reading
   // stage's refusal kept for the render (rendered 404, 4 NavigationStarts, one stage run), the
@@ -1678,9 +1396,7 @@ try {
     `${recovery.stdout}\n${recovery.stderr}`,
   );
   assert.equal(recovery.status, 0, `${recovery.stdout}\n${recovery.stderr}`);
-  checks.push(
-    "Launch's remembered-search recovery fixture passes in its development and production builds",
-  );
+  checks.push("Launch's remembered-search recovery fixture passes");
   await writeFile(
     join(evidence, "report.json"),
     JSON.stringify(

@@ -1,6 +1,5 @@
 import { DOCUMENT, isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectionStrategy,
   Component,
   Directive,
   PLATFORM_ID,
@@ -44,7 +43,6 @@ export class TocStateProbe {
 /** A link rendered in a consumer component's own view, under the nearest root outside it. */
 @Component({
   selector: "toc-child-entry",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrigamiTocLink],
   template: `
     <a [ogTocLink]="heading()" [href]="'toc#' + heading()" [attr.data-testid]="testid()">{{
@@ -68,7 +66,6 @@ export class AppTocEntry {}
 @Component({
   selector: "app-toc",
   exportAs: "appToc",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AppTocEntry, TocStateProbe],
   hostDirectives: [OrigamiToc],
   template: `

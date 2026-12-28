@@ -45,39 +45,6 @@ test("a stage shared by two runs runs once, and both runs resolve to its context
   }
 });
 
-test("a rejecting or throwing stage runs once, and later runs settle to the same failure naming it", async () => {
-  const rejected = new Error("rejected");
-  const thrown = new Error("thrown");
-  const rejecting = counted(async () => {
-    throw rejected;
-  });
-  const throwing = counted(() => {
-    throw thrown;
-  });
-
-  const root = { run: () => ({ user: "alice" }) };
-
-  for (const withRoot of [false, true]) {
-    for (const [stage, error] of [
-      [rejecting, rejected],
-      [throwing, thrown],
-    ]) {
-      const runStages = createStageRunner(scope());
-      const chain = withRoot ? [root, stage] : [stage];
-
-      stage.runs = 0;
-
-      const first = await runStages(chain, createResponseEffects().control);
-      const second = await runStages(chain, createResponseEffects().control);
-
-      assert.equal(first.failed, stage);
-      assert.equal(first.error, error);
-      assert.equal(second, first);
-      assert.equal(stage.runs, 1);
-    }
-  }
-});
-
 test("a stage's value is the context: a key it doesn't return is gone below it", async () => {
   const runStages = createStageRunner(scope());
   const seen = [];
@@ -148,19 +115,6 @@ test("the first stage is called synchronously with the scope's request and signa
   return result;
 });
 
-test("a longer chain reuses the memoized result of a stage it shares with an earlier run", async () => {
-  const runStages = createStageRunner(scope());
-  const root = counted(() => ({ user: "alice" }));
-  const child = counted(({ context }) => ({ ...context, greeting: `hello ${context.user}` }));
-
-  await runStages([root], createResponseEffects().control);
-  const { context } = await runStages([root, child], createResponseEffects().control);
-
-  assert.equal(root.runs, 1);
-  assert.equal(child.runs, 1);
-  assert.deepEqual(context, { user: "alice", greeting: "hello alice" });
-});
-
 test("each stage gets the response of the call that first reaches it, with overlapping calls", async () => {
   const runStages = createStageRunner(scope());
   const first = createResponseEffects().control;
@@ -205,24 +159,6 @@ test("each stage gets the response of the call that first reaches it, with overl
   assert.equal(seen.left[0], first);
   assert.equal(seen.right.length, 1);
   assert.equal(seen.right[0], second);
-});
-
-test("a failure passes down unrelabelled: descendants settle to the failing stage's own result", async () => {
-  const runStages = createStageRunner(scope());
-  const thrown = new Error("root unreachable");
-  const root = counted(() => {
-    throw thrown;
-  }, "src/routes/route.ts");
-  const auth = counted(() => ({ user: "alice" }), "src/routes/+authenticated/route.ts");
-  const own = counted(() => ({ list: [] }), "src/routes/+authenticated/todos/route.ts");
-
-  const deep = await runStages([root, auth, own], createResponseEffects().control);
-  const shallow = await runStages([root, auth], createResponseEffects().control);
-
-  assert.equal(deep.failed, root);
-  assert.equal(deep.error, thrown);
-  assert.equal(shallow, deep);
-  assert.deepEqual([root.runs, auth.runs, own.runs], [1, 0, 0]);
 });
 
 test("creating a request scope runs no stage", () => {

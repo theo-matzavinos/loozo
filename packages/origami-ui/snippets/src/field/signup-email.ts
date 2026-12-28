@@ -20,7 +20,7 @@ import {
     OrigamiFieldError,
   ],
   template: `
-    <div ogField #field="ogField" class="stack">
+    <div ogField #field="ogField">
       <label ogFieldLabel>Email</label>
       <input ogFieldControl type="email" [formField]="signup.email" />
       <p ogFieldDescription>We only use it to send your receipt.</p>

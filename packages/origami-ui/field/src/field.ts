@@ -47,28 +47,12 @@ export class FieldContext {
     return control.id();
   });
   /** Registered Label IDs in registration order; a group control's `aria-labelledby` names them. */
-  readonly labelledBy = computed<readonly string[]>(() => {
-    const ids: string[] = [];
-
-    for (const part of this.#labels()) {
-      ids.push(part.id());
-    }
-
-    return ids;
-  });
+  readonly labelledBy = computed<readonly string[]>(() => this.#labels().map((part) => part.id()));
   /** Registered Description IDs, then registered Error IDs, each in registration order. */
   readonly describedBy = computed<readonly string[]>(() => {
-    const ids: string[] = [];
+    const parts = [...this.#descriptions(), ...this.#errors()];
 
-    for (const part of this.#descriptions()) {
-      ids.push(part.id());
-    }
-
-    for (const part of this.#errors()) {
-      ids.push(part.id());
-    }
-
-    return ids;
+    return parts.map((part) => part.id());
   });
 
   readonly invalid = computed(() => this.#formState()?.invalid() ?? false);

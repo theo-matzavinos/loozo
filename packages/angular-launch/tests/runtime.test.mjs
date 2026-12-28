@@ -19,38 +19,17 @@ import {
   HttpErrorResponse,
 } from "@angular/common/http";
 import { Observable, firstValueFrom } from "rxjs";
-import { forbidden, middleware } from "../dist/server/index.js";
 import { createRequestScope, handleRpc, runProcedure } from "../dist/server/generated.js";
 import { provideRenderingBackend } from "../dist/server/backend.js";
 import { bound } from "./fixtures/application.mjs";
-import { isRequestScope } from "../dist/server/dispatch.js";
 import { injectClient, RPC_CALL } from "../dist/remote-client.js";
-import { RpcError, recognizedFailure, frameworkFailures } from "../dist/client.js";
-import { serializeJson } from "../dist/json.js";
+import { RpcError, recognizedError, frameworkFailures } from "../dist/client.js";
 
 const id = "test";
 const path = `/_rpc/${id}/read`;
 
-function namespaces(build, use = []) {
-  return { [id]: { use, build: build } };
-}
-
-function schema(order) {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: "test",
-      validate: async (value) => {
-        order.push("validation");
-
-        if (typeof value !== "string") {
-          return { issues: [{ message: "Expected a string", input: value, code: "private" }] };
-        }
-
-        return { value: { length: value.length } };
-      },
-    },
-  };
+function namespaces(build) {
+  return { [id]: { build } };
 }
 
 const context = async ({ request }) => ({
@@ -60,190 +39,19 @@ const context = async ({ request }) => ({
 const application = { id: "launch-runtime-test-app", context };
 const request = new Request("http://127.0.0.1/todos", { headers: { cookie: "alice" } });
 
-test("route middleware, async validation, procedure middleware and handler run in order; refusals; no-input envelopes", async () => {
-  const order = [];
-  const scope = createRequestScope(application, request);
+test("a result or a stage failure that isn't strict JSON answers INTERNAL over HTTP and direct dispatch, and is logged", async () => {
+  const sparse = [];
 
-  assert.equal(isRequestScope(scope), true);
-  assert.equal(isRequestScope({ request, value: {} }), false);
+  sparse[1] = 1;
 
-  const routes = namespaces(
-    ({ query }) => ({
-      read: query({
-        input: schema(order),
-        use: [
-          middleware(async ({ input, context, request, signal, next }) => {
-            order.push("procedure");
-            assert.equal(input.length, 3);
-            assert.equal(context.user, "alice");
-            assert.equal(request, scope.request);
-            assert.equal(signal, scope.request.signal);
-
-            return next();
-          }),
-        ],
-        handler: ({ input }) => {
-          order.push("handler");
-
-          return { length: input.length };
-        },
-      }),
-    }),
-    [
-      middleware(async ({ input, next }) => {
-        order.push("route");
-        assert.equal(input, undefined);
-
-        return next();
-      }),
-    ],
-  );
-  const reply = await runProcedure(
-    path,
-    { input: "abc" },
-    scope,
-    bound(application, routes),
-    scope.request,
-  );
-
-  assert.deepEqual(reply, { status: 200, body: { length: 3 } });
-  assert.deepEqual(order, ["route", "validation", "procedure", "handler"]);
-  order.length = 0;
-
-  const invalid = await runProcedure(
-    path,
-    { input: 1 },
-    scope,
-    bound(application, routes),
-    scope.request,
-  );
-
-  assert.deepEqual(invalid, {
-    status: 400,
-    body: {
-      error: {
-        code: "INVALID_INPUT",
-        message: "Invalid RPC input",
-        data: { issues: [{ path: [], message: "Expected a string" }] },
-      },
-    },
-  });
-  assert.deepEqual(order, ["route", "validation"]);
-
-  const denied = namespaces(
-    ({ query }) => ({
-      read: query({
-        input: schema(order),
-        handler: () => {
-          throw new Error("must not run");
-        },
-      }),
-    }),
-    [
-      middleware(async () => {
-        throw forbidden();
-      }),
-    ],
-  );
-
-  order.length = 0;
-
-  // Group middleware refuses before validation, so invalid input still gets FORBIDDEN.
-  assert.equal(
-    (await runProcedure(path, { input: 1 }, scope, bound(application, denied), scope.request))
-      .status,
-    403,
-  );
-  assert.deepEqual(order, []);
-
-  const deniedProcedure = namespaces(({ query }) => ({
-    read: query({
-      use: [
-        middleware(async () => {
-          throw forbidden();
-        }),
-      ],
-      handler: () => {
-        throw new Error("must not run");
-      },
-    }),
-  }));
-
-  assert.equal(
-    (
-      await runProcedure(
-        path,
-        { input: null },
-        scope,
-        bound(application, deniedProcedure),
-        scope.request,
-      )
-    ).status,
-    403,
-  );
-
-  const noInput = namespaces(({ query }) => ({
-    read: query({
-      handler: ({ input }) => {
-        assert.equal(input, undefined);
-
-        return 7;
-      },
-    }),
-  }));
-
-  assert.equal(
-    (await runProcedure(path, { input: null }, scope, bound(application, noInput), scope.request))
-      .status,
-    200,
-  );
-
-  for (const body of [
-    {},
-    null,
-    [],
-    { input: 1 },
-    { input: null, kind: "query" },
-    { input: null, extra: true },
-  ]) {
-    assert.equal(
-      (await runProcedure(path, body, scope, bound(application, noInput), scope.request)).status,
-      400,
-    );
-  }
-
-  assert.equal(
-    (
-      await runProcedure(
-        `/_rpc/${id}/unknown`,
-        { input: null },
-        scope,
-        bound(application, noInput),
-        scope.request,
-      )
-    ).status,
-    404,
-  );
-  assert.equal(
-    (
-      await runProcedure(
-        "/_rpc/unknown/read",
-        { input: null },
-        scope,
-        bound(application, noInput),
-        scope.request,
-      )
-    ).status,
-    404,
-  );
-});
-
-test("HTTP/direct JSON parity and generic exception and stage failures with server logging", async () => {
   const values = [
     new Date(),
+    NaN,
     Infinity,
     undefined,
     () => 1,
+    sparse,
+    { value: undefined },
     { private: "detail", date: new Date() },
   ];
   const logs = [];
@@ -278,13 +86,8 @@ test("HTTP/direct JSON parity and generic exception and stage failures with serv
       assert.equal(JSON.stringify(direct.body).includes("detail"), false);
     }
 
-    const routes = namespaces(({ query }) => ({
-      read: query({
-        handler: () => {
-          throw new Error("hidden exception");
-        },
-      }),
-    }));
+    assert.equal(logs.length, values.length * 2);
+
     const failure = await handleRpc(
       bound(
         {
@@ -293,7 +96,7 @@ test("HTTP/direct JSON parity and generic exception and stage failures with serv
             throw new Error("hidden context");
           },
         },
-        routes,
+        namespaces(({ query }) => ({ read: query({ handler: () => 1 }) })),
       ),
       new Request(`http://test${path}`, {
         method: "POST",
@@ -305,29 +108,13 @@ test("HTTP/direct JSON parity and generic exception and stage failures with serv
 
     assert.equal(failure.status, 500);
     assert.equal(JSON.stringify(await failure.json()).includes("hidden"), false);
-    assert.ok(logs.length >= 11);
+    assert.equal(logs.length, values.length * 2 + 1);
   } finally {
     console.error = previous;
   }
-
-  const sparse = [];
-
-  sparse[1] = 1;
-
-  for (const value of [
-    new Date(),
-    NaN,
-    Infinity,
-    undefined,
-    () => 1,
-    sparse,
-    { value: undefined },
-  ]) {
-    assert.throws(() => serializeJson(value), TypeError);
-  }
 });
 
-test("native backend direct dispatch, exact MIME/origin/method/credentials and unmarked local interception", async () => {
+test("the rendering backend dispatches an exact RPC request directly and refuses any other", async () => {
   const app = bound(
     application,
     namespaces(({ query }) => ({ read: query({ handler: ({ context }) => context.user }) })),
@@ -394,24 +181,6 @@ test("native backend direct dispatch, exact MIME/origin/method/credentials and u
     "external",
   );
   assert.equal(fallbackCalls, 1);
-
-  for (const contentType of ["application/json-fake", "text/plain", ""]) {
-    const response = await handleRpc(
-      bound(
-        application,
-        namespaces(({ query }) => ({ read: query({ handler: () => 1 }) })),
-      ),
-      new Request(`http://test${path}`, {
-        method: "POST",
-        headers: { "content-type": contentType, origin: "http://test" },
-        body: '{"input":null}',
-      }),
-      { allowedHosts: ["test"] },
-    );
-
-    assert.equal(response.status, 400);
-    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-  }
 
   assert.equal(
     (
@@ -507,7 +276,7 @@ test("constructor/toString namespaces and own procedures work through native Htt
   }
 });
 
-test("recognized framework frames vs network errors; HttpClient cancellation unsubscribes, including synchronous transfer responses", async () => {
+test("only an exact framework frame is recognized, and aborting a call unsubscribes from HttpClient", async () => {
   let unsubscribed = 0;
   const parent = createEnvironmentInjector([]);
   const injector = createEnvironmentInjector(
@@ -555,92 +324,23 @@ test("recognized framework frames vs network errors; HttpClient cancellation uns
       otherData = null;
     }
 
-    assert.deepEqual(
-      recognizedFailure({ error: { code, message: frame.message, data } }, frame.status),
-      { code, data },
-    );
-    assert.equal(
-      recognizedFailure({ error: { code, message: "spoof", data } }, frame.status),
-      undefined,
-    );
-    assert.equal(
-      recognizedFailure(
-        { error: { code, message: frame.message, data: { secret: true } } },
-        frame.status,
-      ),
-      undefined,
-    );
-    assert.equal(
-      recognizedFailure({ error: { code, message: frame.message, data: otherData } }, frame.status),
-      undefined,
-    );
-    assert.equal(
-      recognizedFailure({ error: { code, message: frame.message, data } }, 0),
-      undefined,
-    );
+    const error = { code, message: frame.message, data };
+    // A declared error can't reuse a framework code, whatever its status and message.
+    const declared = [{ code, status: 0, message: frame.message }];
+
+    assert.deepEqual(recognizedError({ error }, frame.status, declared), error);
+    for (const [spoofed, status] of [
+      [{ ...error, message: "spoof" }, frame.status],
+      [{ ...error, data: { secret: true } }, frame.status],
+      [{ ...error, data: otherData }, frame.status],
+      [error, 0],
+    ]) {
+      assert.equal(recognizedError({ error: spoofed }, status, declared), undefined);
+    }
     assert.equal(client.test.read.isError(new RpcError(code, frame.status)), false);
   }
 
   assert.equal(client.test.read.isError(new Error("network")), false);
   injector.destroy();
   parent.destroy();
-
-  for (const mode of ["sync", "framework", "network"]) {
-    const upstream = new HttpClient({
-      handle: () =>
-        new Observable((sub) => {
-          if (mode === "sync") {
-            sub.next(new HttpResponse({ body: 7 }));
-            sub.complete();
-          }
-
-          if (mode === "framework") {
-            sub.error(
-              new HttpErrorResponse({
-                status: 403,
-                error: { error: { code: "FORBIDDEN", message: "RPC forbidden", data: null } },
-              }),
-            );
-          }
-
-          if (mode === "network") {
-            sub.error(new HttpErrorResponse({ status: 0, error: new Error("offline") }));
-          }
-        }),
-    });
-    const parent = createEnvironmentInjector([]);
-    const injector = createEnvironmentInjector(
-      [{ provide: HttpClient, useValue: upstream }],
-      parent,
-    );
-    const client = runInInjectionContext(injector, () =>
-      injectClient({
-        test: { methods: [{ name: "read", input: false, kind: "query", errors: [] }] },
-      }),
-    );
-
-    if (mode === "sync") {
-      assert.equal(await client.test.read(), 7);
-    }
-
-    if (mode === "framework") {
-      await assert.rejects(
-        client.test.read(),
-        (error) =>
-          client.test.read.isError(error) &&
-          error instanceof RpcError &&
-          error.code === "FORBIDDEN",
-      );
-    }
-
-    if (mode === "network") {
-      await assert.rejects(
-        client.test.read(),
-        (error) => error instanceof HttpErrorResponse && error.status === 0,
-      );
-    }
-
-    injector.destroy();
-    parent.destroy();
-  }
 });

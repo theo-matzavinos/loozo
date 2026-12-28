@@ -24,15 +24,7 @@ export class DialogDescriptions {
   readonly context = inject(DialogContext);
   readonly #parts = signal<readonly DescriptionPart[]>([]);
   /** Registered Description IDs in registration order. */
-  readonly ids = computed(() => {
-    const ids: string[] = [];
-
-    for (const part of this.#parts()) {
-      ids.push(part.id());
-    }
-
-    return ids;
-  });
+  readonly ids = computed(() => this.#parts().map((part) => part.id()));
 
   /** Adds a Description's ID after those already registered, from its `ngOnInit`; `destroyRef` removes it. */
   register(part: DescriptionPart, destroyRef: DestroyRef): void {

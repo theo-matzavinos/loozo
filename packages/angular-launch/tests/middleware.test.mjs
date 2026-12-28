@@ -7,6 +7,7 @@ import { forbidden, middleware } from "../dist/server/index.js";
 import { createRequestScope, handleRpc, runProcedure } from "../dist/server/generated.js";
 import { provideRenderingBackend } from "../dist/server/backend.js";
 import { application } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 const id = "todos";
 const path = `/_rpc/${id}/read`;
@@ -26,22 +27,6 @@ async function call(app, { input = null, mode = "http", scope } = {}) {
   return runProcedure(path, { input }, bound, app, bound.request, mode);
 }
 
-// Runs `run` with console.error captured, returning what it logged.
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
-}
-
 const lengthSchema = {
   "~standard": {
     version: 1,
@@ -56,20 +41,20 @@ const lengthSchema = {
   },
 };
 
-test("route and procedure middleware see the stages' context, passed on as the same object", async () => {
+test("route and procedure middleware are bare functions that get the stages' context, passed on as the same object", async () => {
   const seen = [];
   const app = group(
     ({ query }) => ({
       read: query({
         input: lengthSchema,
         use: [
-          middleware(async ({ context, input, next }) => {
+          async ({ context, input, next }) => {
             // Procedure middleware gets the schema's transformed output.
             assert.deepEqual(input, { text: "abc", length: 3 });
             seen.push(context);
 
             return next();
-          }),
+          },
         ],
         handler: ({ context }) => {
           seen.push(context);
@@ -79,13 +64,13 @@ test("route and procedure middleware see the stages' context, passed on as the s
       }),
     }),
     [
-      middleware(async ({ context, input, next }) => {
+      async ({ context, input, next }) => {
         // The route's middleware runs before validation.
         assert.equal(input, undefined);
         seen.push(context);
 
         return next();
-      }),
+      },
     ],
   );
 
@@ -96,49 +81,6 @@ test("route and procedure middleware see the stages' context, passed on as the s
   assert.equal(seen.length, 3);
   assert.equal(seen[1], seen[0]);
   assert.equal(seen[2], seen[0]);
-});
-
-test("a bare function runs as middleware, in a route's .use() and a procedure's use, beside middleware()", async () => {
-  const order = [];
-  const app = group(
-    ({ query }) => ({
-      read: query({
-        input: lengthSchema,
-        use: [
-          async ({ context, input, next }) => {
-            order.push(["procedure arrow", context.user, input]);
-
-            return next();
-          },
-          middleware(async ({ next }) => {
-            order.push(["procedure middleware()"]);
-
-            return next();
-          }),
-        ],
-        handler: () => {
-          order.push(["handler"]);
-
-          return null;
-        },
-      }),
-    }),
-    [
-      async ({ context, input, next }) => {
-        order.push(["route arrow", context.user, input]);
-
-        return next();
-      },
-    ],
-  );
-
-  assert.deepEqual(await call(app, { input: "abc" }), { status: 200, body: null });
-  assert.deepEqual(order, [
-    ["route arrow", "alice", undefined],
-    ["procedure arrow", "alice", { text: "abc", length: 3 }],
-    ["procedure middleware()"],
-    ["handler"],
-  ]);
 });
 
 test("a call runs the stages, the route's middleware, validation, the procedure's middleware, then the handler; a malformed envelope runs none", async () => {
@@ -266,7 +208,7 @@ test("next() rejects with what the rest of the call threw, so a wrapper sees it 
     }),
     [wrapper],
   );
-  const logs = await logged(async () => {
+  const { entries: logs } = await logged(async () => {
     assert.equal((await call(failing)).status, 500);
   });
 
@@ -348,7 +290,7 @@ test("calling next() twice or not returning its result fails the call with INTER
       }),
     }));
     let reply;
-    const logs = await logged(async () => {
+    const { entries: logs } = await logged(async () => {
       reply = await call(app);
     });
 
@@ -398,7 +340,7 @@ test("a next() left unawaited never causes an unhandled rejection, and a failure
       }),
     }));
     let reply;
-    const twiceLogs = await logged(async () => {
+    const { entries: twiceLogs } = await logged(async () => {
       reply = await call(twice);
       await drained();
     });
@@ -426,7 +368,7 @@ test("a next() left unawaited never causes an unhandled rejection, and a failure
         },
       }),
     }));
-    const detachedLogs = await logged(async () => {
+    const { entries: detachedLogs } = await logged(async () => {
       reply = await call(detached);
       // The call ended while its handler still runs; the handler fails afterwards.
       release();
@@ -468,7 +410,7 @@ test("a next() left unawaited never causes an unhandled rejection, and a failure
           },
         }),
       }));
-      const logs = await logged(async () => {
+      const { entries: logs } = await logged(async () => {
         reply = await call(app);
         await drained();
       });
@@ -504,7 +446,7 @@ test("forbidden() from route middleware, procedure middleware or the handler is 
       }),
     })),
   ]) {
-    const logs = await logged(async () => {
+    const { entries: logs } = await logged(async () => {
       assert.deepEqual(await call(app), forbiddenReply);
     });
 
@@ -546,7 +488,7 @@ test("forbidden() from route middleware, procedure middleware or the handler is 
       ],
     );
     let reply;
-    const logs = await logged(async () => {
+    const { entries: logs } = await logged(async () => {
       reply = await call(app);
     });
 

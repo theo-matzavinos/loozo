@@ -3,36 +3,8 @@
 // tools/bench/README.md for the fields.
 export const metrics = [
   {
-    key: "bundle.initial.raw",
-    label: "Initial: raw",
-    unit: "bytes",
-    deterministic: true,
-    budget: [1.02, 100],
-  },
-  {
-    key: "bundle.initial.gzip",
-    label: "Initial: gzip",
-    unit: "bytes",
-    deterministic: true,
-    budget: [1.02, 100],
-  },
-  {
     key: "bundle.initial.brotli",
     label: "Initial: brotli",
-    unit: "bytes",
-    deterministic: true,
-    budget: [1.02, 100],
-  },
-  {
-    key: "bundle.added.raw",
-    label: "Added: raw",
-    unit: "bytes",
-    deterministic: true,
-    budget: [1.02, 100],
-  },
-  {
-    key: "bundle.added.gzip",
-    label: "Added: gzip",
     unit: "bytes",
     deterministic: true,
     budget: [1.02, 100],

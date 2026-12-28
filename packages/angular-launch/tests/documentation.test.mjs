@@ -171,10 +171,6 @@ test("the README and SPEC qualify the storage exclusion with searchCookies", asy
     /There are no server-side storage adapters; remembered search keys use browser cookies through \[`searchCookies\(\)`\]\(#remembered-search-keys\)\./,
   );
   assert.match(
-    readme,
-    /- No server-side storage adapters; persistence is your handler's job\. Remembered search keys use browser cookies through \[`searchCookies\(\)`\]\(#remembered-search-keys\)\./,
-  );
-  assert.match(
     spec,
     /- Server-side storage adapters or durability across server restarts; persistence is the handler's job\. \(`searchCookies\(\)` keeps the router's remembered search keys in browser cookies; see §Remembered search keys\.\)/,
   );

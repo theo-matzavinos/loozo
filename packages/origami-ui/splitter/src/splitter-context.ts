@@ -243,11 +243,10 @@ export class SplitterContext {
    * entries survive a save.
    */
   readonly effectiveLayout: Signal<OrigamiSplitterLayout> = computed(() => {
-    const sizes: (readonly [string, number])[] = [];
-
-    for (const panel of this.#panels().values()) {
-      sizes.push([panel.key(), panel.size()]);
-    }
+    const sizes = Array.from(
+      this.#panels().values(),
+      (panel) => [panel.key(), panel.size()] as const,
+    );
 
     return overlayLayout(this.layout(), sizes);
   });

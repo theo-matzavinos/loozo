@@ -16,19 +16,12 @@ import type {
 
 interface ReportSuggestion extends OrigamiQuerySuggestion {
   readonly label: string;
-  readonly detail: string;
 }
 
 /** What completes the caret's token: rows now, or people to look up for a range. */
 type Completion =
   | { readonly rows: readonly ReportSuggestion[] }
   | { readonly people: OrigamiQueryRange; readonly typed: string };
-
-interface UserReply {
-  readonly query: string;
-  readonly caret: number;
-  readonly items: readonly ReportSuggestion[];
-}
 
 const qualifiers = ["status", "by", "sort"];
 const statuses = ["draft", "submitted", "approved"];
@@ -73,7 +66,7 @@ function rowsFor(
 
   for (const candidate of candidates) {
     if (candidate.startsWith(typed)) {
-      rows.push({ ...range, insert: candidate + suffix, label: candidate, detail: "" });
+      rows.push({ ...range, insert: candidate + suffix, label: candidate });
     }
   }
 
@@ -274,28 +267,27 @@ export class ReportSearch {
   // resource() aborts the previous load when its params change, so a superseded reply never lands.
   readonly #people = resource({
     params: () => {
-      const caret = this.#caret();
       const completion = this.#completion();
 
-      if (caret === null || completion === null || !("people" in completion)) {
+      if (completion === null || !("people" in completion)) {
         return undefined;
       }
 
-      return { query: this.query(), caret, range: completion.people, typed: completion.typed };
+      return completion;
     },
-    loader: async ({ params, abortSignal }): Promise<UserReply> => {
-      const { query, caret, range, typed } = params;
+    loader: async ({ params, abortSignal }): Promise<readonly ReportSuggestion[]> => {
+      const { people: range, typed } = params;
 
       try {
         const found = await lookupPeople(typed, abortSignal);
 
-        return { query, caret, items: rowsFor(found, range, typed, "") };
+        return rowsFor(found, range, typed, "");
       } catch (error) {
         if (abortSignal.aborted) {
           throw error;
         }
 
-        return { query, caret, items: [] };
+        return [];
       }
     },
   });
@@ -307,15 +299,11 @@ export class ReportSearch {
     let suggestions: readonly ReportSuggestion[] | null = [];
 
     if (completion !== null && "people" in completion) {
-      // Loading until a reply stamped for this query and caret arrives.
+      // Loading: new params drop the last lookup's rows, so a value is always for this caret.
       suggestions = null;
 
       if (this.#people.hasValue()) {
-        const reply = this.#people.value();
-
-        if (reply.query === query && reply.caret === caret) {
-          suggestions = reply.items;
-        }
+        suggestions = this.#people.value();
       }
     } else if (completion !== null) {
       suggestions = completion.rows;

@@ -338,9 +338,6 @@ export class QueryFieldValidation {
       <output data-testid="report-submits">{{ submits() }}</output>
       <output data-testid="report-open">{{ report.state.open() }}</output>
       <output data-testid="report-composing">{{ report.state.composing() }}</output>
-      <output data-testid="report-scroll">{{ report.state.scrollLeft() }}</output>
-      <output data-testid="report-invalid">{{ report.state.invalid() }}</output>
-      <output data-testid="report-caret-token">{{ caretToken() }}</output>
       <output data-testid="report-segments">{{ segments() }}</output>
       <output data-testid="report-suggestions">{{ report.state.suggestions().length }}</output>
       <form data-testid="report-form" (submit)="submitted($event)">
@@ -429,13 +426,6 @@ export class QueryFieldValidation {
       >
         Toggle the Field Error
       </button>
-      <button
-        type="button"
-        data-testid="field-toggle-description"
-        (click)="fieldDescription.set(!fieldDescription())"
-      >
-        Toggle the Field Description
-      </button>
       <div ogField>
         <label ogFieldLabel data-testid="field-label">Αναφορές</label>
         <div
@@ -465,9 +455,7 @@ export class QueryFieldValidation {
             }
           </div>
         </div>
-        @if (fieldDescription()) {
-          <p ogFieldDescription data-testid="field-description">Φίλτρα όπως status:submitted</p>
-        }
+        <p ogFieldDescription data-testid="field-description">Φίλτρα όπως status:submitted</p>
         @if (fieldError()) {
           <p ogFieldError data-testid="field-error">Η αναζήτηση απέτυχε</p>
         }
@@ -914,15 +902,6 @@ export class QueryFieldFixture {
   #separatorQueued = false;
 
   readonly analysis = computed(() => this.override() ?? reportAnalysis(this.query(), this.caret()));
-  readonly caretToken = computed(() => {
-    const token = this.reportState()?.caretToken() ?? null;
-
-    if (token === null) {
-      return "null";
-    }
-
-    return `${token.start}-${token.end}:${token.error ?? "valid"}`;
-  });
   readonly segments = computed(() => {
     const segments = this.reportState()?.segments() ?? [];
     const parts: string[] = [];
@@ -940,7 +919,6 @@ export class QueryFieldFixture {
   readonly fieldCaret = signal<number | null>(null);
   readonly fieldAnalysis = computed(() => reportAnalysis(this.fieldQuery(), this.fieldCaret()));
   readonly fieldError = signal(false);
-  readonly fieldDescription = signal(true);
 
   readonly describedQuery = signal("report status:draft");
   readonly describedCaret = signal<number | null>(null);

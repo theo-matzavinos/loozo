@@ -193,10 +193,6 @@ export function typeDigit(
   digit: string,
   context: UnitContext,
 ): Typed | null {
-  if (unit === "dayPeriod") {
-    return null;
-  }
-
   const { min, max } = typingBounds(unit, context);
   const width = unitWidth(unit);
   let next = typed + digit;
@@ -227,7 +223,7 @@ export function eraseDigit(
   entry: DraftEntry,
   context: UnitContext,
 ): Typed {
-  if (unit === "dayPeriod" || entry === "") {
+  if (unit === "dayPeriod") {
     return { entry: "", typed: "", advance: false };
   }
 

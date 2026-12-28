@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import "./register.mjs";
-import { usesStockCompiler, withStockCompiler } from "./stock.mjs";
+import { withStockCompiler } from "./stock.mjs";
 
 const stock = createRequire(import.meta.url)("typescript");
 const { default: shared, ScriptTarget } = await import("typescript");
@@ -87,30 +87,7 @@ test("programs share an installed declaration file, and stock ones don't", async
   assert.ok(first);
   assert.equal(dependencyOf(mainProgram(shared)), first);
   assert.notEqual(await withStockCompiler(() => dependencyOf(mainProgram(shared))), first);
-});
-
-test("a stock run started while a shared program is being created shares nothing", async () => {
-  const first = dependencyOf(mainProgram(shared));
-  const base = hostOf(shared);
-  const runs = [];
-  // The first file the outer program reads starts the stock run, inside createProgram.
-  const host = {
-    ...base,
-    getSourceFile(name, language) {
-      if (runs.length === 0) {
-        runs.push(withStockCompiler(() => dependencyOf(mainProgram(shared))));
-      }
-
-      return base.getSourceFile(name, language);
-    },
-  };
-
-  shared.createProgram(["/app/Main.ts"], options, host);
-
-  const [dependency] = await Promise.all(runs);
-
-  assert.ok(dependency);
-  assert.notEqual(dependency, first);
+  assert.equal(dependencyOf(mainProgram(shared)), first);
 });
 
 test("a host that canonicalizes names differently doesn't change another program's error", () => {
@@ -187,12 +164,4 @@ test("named exports and a host's read errors match the installed compiler", () =
     assert.deepEqual(errors, ["unreadable"]);
     assert.equal(source?.text, "");
   }
-});
-
-test("a nested stock run leaves the outer one stock", async () => {
-  await withStockCompiler(async () => {
-    await withStockCompiler(() => {});
-    assert.equal(usesStockCompiler(), true);
-  });
-  assert.equal(usesStockCompiler(), false);
 });

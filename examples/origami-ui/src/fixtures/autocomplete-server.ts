@@ -107,7 +107,6 @@ function append<T>(item: T): (items: readonly T[]) => readonly T[] {
           </div>
         }
       </div>
-      <output data-testid="server-gated-request">{{ gatedAc.state.open() }}</output>
     </section>
   `,
   styles: `

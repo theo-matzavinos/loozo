@@ -20,11 +20,11 @@ import type { OrigamiQueryRange } from "@loozo/origami-ui/query-field";
 import { reportCompletion, reportTokens, valueRows } from "./query-field-report.js";
 import type { ReportAnalysis, ReportSuggestion } from "./query-field-report.js";
 
-// QF7, QF11, QF19, QF23: `by:` users load through the README's `resource()` pattern. Each lookup waits
-// for the test: Deliver resolves the newest pending one, Deliver all resolves every pending one
-// oldest first, Reject fails the newest. Replace delivers Alex and Bob at the current stamp, and
-// Stale binds an analysis stamped for an older query after the current one. Write r shortens the
-// query from outside; the lookup log records each lookup's query and caret.
+// QF7, QF11, QF19, QF23: `by:` users load through a `resource()` whose replies carry the query and
+// caret they answer. Each lookup waits for the test: Deliver resolves the newest pending one, Deliver
+// all resolves every pending one oldest first, Reject fails the newest. Replace delivers Alex and Bob
+// at the current stamp, and Stale binds an analysis stamped for an older query after the current one.
+// Write r shortens the query from outside; the lookup log records each lookup's query and caret.
 
 interface UserReply {
   readonly query: string;
@@ -81,7 +81,6 @@ const lateUsers = [
       <output data-testid="late-query">{{ query() }}</output>
       <output data-testid="late-caret">{{ caret() ?? "null" }}</output>
       <output data-testid="late-pending">{{ pendingCount() }}</output>
-      <output data-testid="late-requests">{{ requests() }}</output>
       <output data-testid="late-lookups">{{ lookups().join(",") }}</output>
       <output data-testid="late-open">{{ late.state.open() }}</output>
       <output data-testid="late-leaving">{{ leaving() }}</output>
@@ -150,7 +149,6 @@ export class QueryFieldLate {
   readonly contentMounted = signal(true);
   readonly searches = signal(0);
   readonly leaving = signal(0);
-  readonly requests = signal(0);
   /** Every lookup's query and caret, as `query@caret`. */
   readonly lookups = signal<readonly string[]>([]);
   readonly #pending = signal<readonly Pending[]>([]);
@@ -326,8 +324,6 @@ export class QueryFieldLate {
     query: string,
     abortSignal: AbortSignal,
   ): Promise<void> {
-    this.requests.update((count) => count + 1);
-
     return new Promise<void>((resolve, reject) => {
       const request: Pending = {
         range,

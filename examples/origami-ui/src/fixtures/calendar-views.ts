@@ -219,7 +219,6 @@ export class CalendarViewRows {
           [years]="vm.state.years()"
         ></table>
       </div>
-      <output data-testid="vm-value">{{ vmValue().join(" ") }}</output>
       <button type="button" data-testid="vm-months" (click)="vmView.set('months')">
         Show the months of several days
       </button>
@@ -425,7 +424,7 @@ export class CalendarViewsCases {
   readonly everyDay = everyDay;
   readonly july = july;
 
-  /** The heading button: the years view from the days view, else back to the days. */
+  /** Change view: the years view from the days view, else back to the days. */
   switchView(): void {
     if (this.vView() === "days") {
       this.vView.set("years");
@@ -436,7 +435,7 @@ export class CalendarViewsCases {
     this.vView.set("days");
   }
 
-  /** The month calendar's heading button: the years view from the months view, else back. */
+  /** The month calendar's Change view: the years view from the months view, else back. */
   switchMonthView(): void {
     if (this.mcView() === "months") {
       this.mcView.set("years");

@@ -425,3 +425,34 @@ test("J13: a click on J12's mixed parent before the checkbox route hydrates is r
   await assertReferences(page, info);
   await stopRetentionObservation(page);
 });
+
+test("J14: after a list of 100 is shown and removed twice, none of its Checkboxes stays in memory once garbage is collected", async ({
+  page,
+}, info) => {
+  await fixture(page, "checkbox", info);
+
+  const list = page.getByTestId("list");
+  const live = page.getByTestId("live");
+
+  await page.getByTestId("toggle-list").click();
+  await expect(list.getByRole("checkbox")).toHaveCount(100);
+  await page.getByTestId("count-live").click();
+  await expect(live).toHaveText("100 of 100");
+  await page.getByTestId("toggle-list").click();
+  await expect(list).toHaveCount(0);
+
+  // Again, for a leak that starts once a first list is gone.
+  await page.getByTestId("toggle-list").click();
+  await expect(list.getByRole("checkbox")).toHaveCount(100);
+  await page.getByTestId("toggle-list").click();
+  await expect(list).toHaveCount(0);
+
+  // The DevTools protocol's collection is Chromium's.
+  if (info.project.use.browserName === "chromium") {
+    const session = await page.context().newCDPSession(page);
+
+    await session.send("HeapProfiler.collectGarbage");
+    await page.getByTestId("count-live").click();
+    await expect(live).toHaveText("0 of 200");
+  }
+});

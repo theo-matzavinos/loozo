@@ -183,9 +183,6 @@ function addressForm(address: { postcode: string; city: string }, locked: boolea
         }
       </fieldset>
       <output data-testid="composer-state">{{ describe(group.state) }}</output>
-      <button type="button" data-testid="composer-invalid" (click)="replacement.set('invalid')">
-        Invalid tree
-      </button>
       <button type="button" data-testid="composer-disabled" (click)="replacement.set('disabled')">
         Disabled tree
       </button>

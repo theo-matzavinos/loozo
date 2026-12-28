@@ -107,11 +107,7 @@ class CheckboxGroupParentContext {
   readonly mixed = linkedSignal(() => this.#count() > 0 && !this.#all(), { set: () => {} });
   /** Every registered member's ID, in registration order; absent while there is none. */
   readonly controls = computed(() => {
-    const ids: string[] = [];
-
-    for (const member of this.#root.members()) {
-      ids.push(member.id());
-    }
+    const ids = this.#root.members().map((member) => member.id());
 
     if (ids.length === 0) {
       return null;
