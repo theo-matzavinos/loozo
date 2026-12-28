@@ -49,7 +49,8 @@ const renderFaults = new InjectionToken<{ fault?: Error }>("Launch render faults
  * `INVALID_INPUT` with no issues, as does any intercepted call with a query string,
  * fragment, URL credentials, a method other than `POST`, a non-JSON content type, its own
  * `Authorization`, `Proxy-Authorization` or `Cookie` header, or its own credentials
- * setting. A `FormData` body without a `Content-Type` is read as a mutation's files.
+ * setting. A `FormData` body without a `Content-Type` is read as a mutation's files instead, and
+ * that mutation is refused with `FORBIDDEN` like any other.
  *
  * @param application - The application binding: a live scope must belong to it, and
  * prerendering runs its calls with it.

@@ -817,12 +817,12 @@ export function crossSiteReason(
  * Internal: exported only from `@loozo/angular-launch/_server` for the generated
  * `handleRequest` in `server.generated.ts`; call that instead.
  *
- * Any path starting with `/_rpc/` is an RPC. The host, the method and content type, the
- * request's origin and the body's size and form are checked before any stage runs. The call then
- * runs in a fresh request scope, and its response carries the headers and cookies it set,
- * whatever its outcome; a stream's are the ones set when its handler returned its iterable. JSON
- * responses carry `Vary: Cookie`. SPEC.md has the checks under "HTTP request checks" and the
- * headers under "Response control".
+ * Any path starting with `/_rpc/` is an RPC. Its host is checked before any stage runs. So are a
+ * `POST`'s content type, origin and the body's size and form, and a file `GET`'s query and the
+ * page that asked for it. The call then runs in a fresh request scope, and its response carries the
+ * headers and cookies it set, whatever its outcome; a stream's are the ones set when its handler
+ * returned its iterable. JSON responses carry `Vary: Cookie`. SPEC.md has the checks under "HTTP
+ * request checks" and the headers under "Response control".
  *
  * @param application - The application binding.
  * @param request - The incoming server request.

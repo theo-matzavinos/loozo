@@ -89,8 +89,8 @@ function refusedUpgrade(effects: ResponseEffects, reply: Reply, channel: Channel
  * Any path starting with `/_rpc/` is a channel request. A request that fails the host, upgrade
  * or origin check gets an HTTP response before any stage runs. Otherwise the call starts and
  * the result is an {@link Upgrade} with its headers and cookies, also when the call failed:
- * its socket then receives the failure frame. SPEC.md has the checks, and what the call's signal
- * follows, under "Channels".
+ * its socket then gets the failure frame once it opens, unless the caller has left. SPEC.md
+ * has the checks, and what the call's signal follows, under "Channels".
  *
  * @param application - The application binding.
  * @param request - The upgrade request, as a web `Request`.

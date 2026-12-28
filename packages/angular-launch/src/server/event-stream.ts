@@ -85,7 +85,7 @@ export function failureFrame(reply: Reply): string {
  * @remarks
  * Internal. SPEC.md "Streams" has the events. Pull-based, so a slow reader pauses the handler.
  * When `signal` aborts, the body errors and the handler is stopped as {@link settleStopped}
- * describes, so middleware that wraps the stream never cleans up under a running handler.
+ * describes, so middleware that awaits `next()` never cleans up under a running handler.
  *
  * @param start - The started stream.
  * @param outcome - The whole call's reply, from `runProcedure`.
