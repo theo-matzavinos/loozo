@@ -790,7 +790,7 @@ export class OrigamiContextMenuTrigger {
    * tracked key end here, before any suppression, as the disabled effect would end them later.
    */
   #endIfDisabled(): boolean {
-    if (!this.#menu.disabled()) {
+    if (!untracked(this.#menu.disabled)) {
       return false;
     }
 
@@ -834,7 +834,7 @@ export class OrigamiContextMenuTrigger {
    * cancelled. Then the gesture's outside dismissal runs, once for every area.
    */
   #documentContextMenu(event: MouseEvent): void {
-    if (this.#menu.disabled()) {
+    if (untracked(this.#menu.disabled)) {
       this.#dismissOutside(event);
 
       return;
@@ -847,7 +847,7 @@ export class OrigamiContextMenuTrigger {
 
     if (isOwnGesture) {
       event.preventDefault();
-    } else if (this.#menu.open() && this.#inContent(event.target)) {
+    } else if (untracked(this.#menu.open) && this.#inContent(event.target)) {
       if (!event.defaultPrevented) {
         event.preventDefault();
       }
@@ -860,7 +860,7 @@ export class OrigamiContextMenuTrigger {
   #isOutside(event: MouseEvent): boolean {
     // Participating, as the outside-pointer path admits branches: a request that presents nothing
     // yet, as before its first point or with its Content not hydrated, stays.
-    if (this.#menu.disabled() || !this.#menu.isParticipating()) {
+    if (untracked(this.#menu.disabled) || !this.#menu.isParticipating()) {
       return false;
     }
 

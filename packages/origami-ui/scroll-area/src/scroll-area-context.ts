@@ -1,4 +1,4 @@
-import { DestroyRef, Service, computed, inject, signal } from "@angular/core";
+import { DestroyRef, Service, computed, inject, signal, untracked } from "@angular/core";
 import type { Signal, WritableSignal } from "@angular/core";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import {
@@ -469,12 +469,12 @@ export class ScrollAreaContext {
     for (const axis of ["y", "x"] as const) {
       this.#cache[axis] = null;
 
-      let scrollbar = this.#vertical();
+      let scrollbar = untracked(this.#vertical);
       let client = clientHeight;
       let scroll = scrollHeight;
 
       if (axis === "x") {
-        scrollbar = this.#horizontal();
+        scrollbar = untracked(this.#horizontal);
         client = clientWidth;
         scroll = scrollWidth;
       }
@@ -639,7 +639,7 @@ export class ScrollAreaContext {
       clearTimeout(this.#hide);
     }
 
-    const delay = this.#options().hideDelay();
+    const delay = untracked(() => this.#options().hideDelay());
 
     this.#hide = setTimeout(() => {
       this.#hide = null;
@@ -836,18 +836,18 @@ export class ScrollAreaContext {
 
   #registered(scrollbar: ScrollAreaScrollbarPart): boolean {
     if (scrollbar.axis === "x") {
-      return this.#horizontal() === scrollbar;
+      return untracked(this.#horizontal) === scrollbar;
     }
 
-    return this.#vertical() === scrollbar;
+    return untracked(this.#vertical) === scrollbar;
   }
 
   #overflows(axis: ScrollAreaAxis): boolean {
     if (axis === "x") {
-      return this.#overflowX();
+      return untracked(this.#overflowX);
     }
 
-    return this.#overflowY();
+    return untracked(this.#overflowY);
   }
 
   /**

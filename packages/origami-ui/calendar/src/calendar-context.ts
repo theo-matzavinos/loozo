@@ -628,14 +628,14 @@ export class CalendarContext {
 
   /** The pointer entered the cell of `date`; only days preview. */
   pointerEntered(date: string): void {
-    if (this.view() === "days") {
+    if (untracked(this.view) === "days") {
       this.#hovered.set(date);
     }
   }
 
   /** The pointer left the cell of `date`. */
   pointerLeft(date: string): void {
-    if (this.#hovered() === date) {
+    if (untracked(this.#hovered) === date) {
       this.#hovered.set(null);
     }
   }
