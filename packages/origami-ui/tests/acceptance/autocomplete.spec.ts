@@ -2032,7 +2032,6 @@ test("AC12 mounted popup Content with a finite exit stays retained and inert whi
   await open(page, info);
 
   const popup = mounted(page);
-  const reduced = info.project.metadata.motion === "reduce";
   const phase = () =>
     popup.list.evaluate((node) => ({
       native: node.matches(":popover-open"),
@@ -2045,13 +2044,6 @@ test("AC12 mounted popup Content with a finite exit stays retained and inert whi
   await expect.poll(() => shown(popup.list)).toBe(true);
   await expect(popup.list).toHaveAttribute("data-present", "");
 
-  if (reduced) {
-    await page.keyboard.press("Escape");
-    await expect.poll(phase).toMatchObject({ native: false, leaving: false });
-
-    return;
-  }
-
   await pauseExitOnStart(popup.list);
   await page.keyboard.press("Escape");
   await expect.poll(phase).toMatchObject({ native: true, inert: true, leaving: true });
@@ -2062,4 +2054,12 @@ test("AC12 mounted popup Content with a finite exit stays retained and inert whi
   await resumeAnimations(popup.list);
   await page.keyboard.press("Escape");
   await expect.poll(phase, { timeout: 5000 }).toMatchObject({ native: false, leaving: false });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.type("u");
+  await expect.poll(() => shown(popup.list)).toBe(true);
+  // An exit would be held at its start and never hide.
+  await pauseExitOnStart(popup.list);
+  await page.keyboard.press("Escape");
+  await expect.poll(phase).toMatchObject({ native: false, leaving: false });
 });

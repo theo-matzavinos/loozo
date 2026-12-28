@@ -451,7 +451,6 @@ test("NV5 an exit the consumer gates on prefers-reduced-motion runs only without
   await fixture(page, "navigation-menu", info);
   await main(page, { motionExit: true });
 
-  const reduced = info.project.metadata.motion === "reduce";
   const products = panel(page, "products");
   const phase = () =>
     products.evaluate((node) => ({
@@ -460,23 +459,27 @@ test("NV5 an exit the consumer gates on prefers-reduced-motion runs only without
       inert: node.hasAttribute("inert"),
     }));
 
-  await clickOpen(page, "products");
-  await page.getByTestId("analytics").focus();
-  await page.keyboard.press("Escape");
-  await expect(trigger(page, "products")).toBeFocused();
+  for (const motion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion: motion });
+    await clickOpen(page, "products");
+    await page.getByTestId("analytics").focus();
+    await page.keyboard.press("Escape");
+    await expect(trigger(page, "products")).toBeFocused();
 
-  if (reduced) {
-    // Well inside the 2 s exit the motion would take: nothing was retained.
-    await expect
-      .poll(phase, { timeout: 1000 })
-      .toEqual({ hidden: true, leaving: false, inert: false });
-  } else {
-    await expect.poll(phase).toEqual({ hidden: false, leaving: true, inert: true });
-    await expect.poll(phase).toEqual({ hidden: true, leaving: false, inert: false });
+    if (motion === "reduce") {
+      // Well inside the 2 s exit the motion would take: nothing was retained.
+      await expect
+        .poll(phase, { timeout: 1000 })
+        .toEqual({ hidden: true, leaving: false, inert: false });
+    } else {
+      await expect.poll(phase).toEqual({ hidden: false, leaving: true, inert: true });
+      await expect.poll(phase).toEqual({ hidden: true, leaving: false, inert: false });
+    }
+
+    await expect(trigger(page, "products")).toBeFocused();
+    await expectOpen(page, null);
   }
 
-  await expect(trigger(page, "products")).toBeFocused();
-  await expectOpen(page, null);
   await main(page, { motionExit: false });
 });
 
