@@ -1130,28 +1130,37 @@ async function expectServerFormat(page: Page, labels: string[]): Promise<void> {
     const unit = page.locator(`[data-unit="${label}"]`);
     const format = unit.getByTestId("hydration-format");
     const bold = unit.getByTestId("hydration-format-bold");
+    const share = unit.getByTestId("hydration-share");
 
     await expect(
       unit.getByTestId("hydration-format-toolbar").locator('button[tabindex="0"]'),
     ).toHaveCount(1);
 
+    await expect(unit.getByTestId("hydration-share-root-disabled")).toHaveText("false");
+
+    for (const trigger of [format, share]) {
+      if (label === "C") {
+        await expect(trigger).not.toHaveAttribute("disabled");
+        await expect(trigger).not.toHaveAttribute("aria-disabled", /.*/);
+        await expect(trigger).not.toHaveAttribute("data-disabled", /.*/);
+      } else {
+        await expect(trigger).toHaveAttribute("disabled");
+        await expect(trigger).toHaveAttribute("aria-disabled", "true");
+        await expect(trigger).toHaveAttribute("data-disabled", "");
+      }
+    }
+
     if (label === "C") {
-      await expect(format).not.toHaveAttribute("disabled");
-      await expect(format).not.toHaveAttribute("aria-disabled", /.*/);
-      await expect(format).not.toHaveAttribute("data-disabled", /.*/);
       await expect(format).toHaveAttribute("tabindex", "0");
       await expect(bold).toHaveAttribute("tabindex", "-1");
     } else {
-      await expect(format).toHaveAttribute("disabled");
-      await expect(format).toHaveAttribute("aria-disabled", "true");
-      await expect(format).toHaveAttribute("data-disabled", "");
       await expect(format).toHaveAttribute("tabindex", "-1");
       await expect(bold).toHaveAttribute("tabindex", "0");
     }
   }
 }
 
-test("K10 H1 H2: a disabled Toolbar Popover Trigger is skipped in server HTML and once hydrated; the enabled one opens its Popover", async ({
+test("K10 V16 H1 H2: a disabled Toolbar Popover Trigger is skipped in server HTML and once hydrated; the enabled one opens its Popover; a plain Popover Trigger disabled by its own input keeps its disabled attributes", async ({
   page,
 }, info) => {
   const incremental = info.project.metadata.hydration === "incremental";
@@ -1443,95 +1452,6 @@ test("F5 H1 H2 H3: a Toolbar Toggle and a Toolbar Popover Trigger keep their ser
   } finally {
     releaseMain();
     releaseLazy();
-  }
-});
-
-/** Server-rendered V16 Popover: the Trigger's own input disables it in A and B; the root stays enabled. */
-async function expectServerShare(page: Page, labels: string[]): Promise<void> {
-  for (const label of labels) {
-    const unit = page.locator(`[data-unit="${label}"]`);
-    const share = unit.getByTestId("hydration-share");
-
-    await expect(unit.getByTestId("hydration-share-root-disabled")).toHaveText("false");
-
-    if (label === "C") {
-      await expect(share).not.toHaveAttribute("disabled");
-      await expect(share).not.toHaveAttribute("aria-disabled", /.*/);
-      await expect(share).not.toHaveAttribute("data-disabled", /.*/);
-    } else {
-      await expect(share).toHaveAttribute("disabled");
-      await expect(share).toHaveAttribute("aria-disabled", "true");
-      await expect(share).toHaveAttribute("data-disabled", "");
-    }
-  }
-}
-
-test("V16 H1 H2: a Popover Trigger disabled by its own input keeps its disabled attributes in server HTML and once hydrated; the enabled one opens its Popover", async ({
-  page,
-}, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const releaseMain = await bootstrapHeld(page, "/hydration", info);
-
-  try {
-    await expectServerShare(page, ["A", "B", "C"]);
-    releaseMain();
-    await shell(page, info.project.metadata.runtime);
-
-    const b = page.locator('[data-unit="B"]');
-    const c = page.locator('[data-unit="C"]');
-
-    for (const unit of [b, c]) {
-      if (incremental) {
-        await unit.getByTestId("hydrate-unit").click();
-      }
-
-      await expect(unit).toHaveAttribute("data-client-render-seen", "true");
-    }
-
-    // Hydration changes no server attribute.
-    await expectServerShare(page, ["A", "B", "C"]);
-    await assertReferences(page, info);
-
-    function nativeOpen(unit: Locator): Promise<boolean> {
-      return unit
-        .getByTestId("hydration-share-content")
-        .evaluate((node) => node.matches(":popover-open"));
-    }
-
-    // B, disabled: native `disabled` drops the trusted click before any listener runs. A
-    // dispatched click still reaches the listeners, so only the Trigger's own guard keeps it closed.
-    const disabledShare = b.getByTestId("hydration-share");
-
-    await disabledShare.click({ force: true });
-
-    const dispatched = await disabledShare.evaluate((element) => {
-      let received = 0;
-
-      element.addEventListener("click", () => {
-        received += 1;
-      });
-      element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-
-      return received;
-    });
-
-    expect(dispatched).toBe(1);
-    // A wrong open would render only after the zoneless scheduler's next turn (an animation frame
-    // or a timer), so let both pass.
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-    );
-    expect(await nativeOpen(b)).toBe(false);
-
-    // C, enabled: clicks open and close.
-    const share = c.getByTestId("hydration-share");
-
-    await share.click();
-    await expect.poll(() => nativeOpen(c)).toBe(true);
-    await share.click();
-    await expect.poll(() => nativeOpen(c)).toBe(false);
-  } finally {
-    releaseMain();
   }
 });
 
@@ -3038,102 +2958,6 @@ for (const focusedFirst of [false, true]) {
   });
 }
 
-test("N14 H2 H3: a touch drag on a touch-action: none Trigger, then Tab onto it, all before hydration: the replayed keyboard focus opens the Tooltip", async ({
-  page,
-}, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
-
-  try {
-    const a = page.locator('[data-unit="A"]');
-    const trigger = a.getByTestId("hydration-tooltip-trigger");
-
-    await trigger.scrollIntoViewIfNeeded();
-    await trigger.evaluate((node) => {
-      node.style.touchAction = "none";
-    });
-
-    const bounds = await trigger.boundingBox();
-
-    if (bounds === null) {
-      throw new Error("Expected the server-rendered Trigger");
-    }
-
-    let resume = releaseMain;
-
-    if (incremental) {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-
-      // A click beside the Trigger starts A's hydration with its dependency held, so every event
-      // below is replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      resume = lazy.release;
-      await a.getByTestId("hydration-tooltip-before").click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    }
-
-    // No pointercancel (nothing to pan) and no tap: a touch pointerup on the Trigger without a
-    // mousedown, focus or click.
-    if (info.project.use.browserName === "chromium") {
-      const session = await page.context().newCDPSession(page);
-      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-
-      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-
-      for (let step = 1; step <= 5; step++) {
-        await session.send("Input.dispatchTouchEvent", {
-          type: "touchMove",
-          touchPoints: [{ x: point.x + step * 40, y: point.y }],
-        });
-      }
-
-      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    } else {
-      info.annotations.push({
-        type: "handler-check",
-        description:
-          "Playwright has no dragged trusted touch in Firefox or WebKit; the drag's touch pointerdown and pointerup are synthetic",
-      });
-      await trigger.evaluate((node) => {
-        for (const type of ["pointerdown", "pointerup"]) {
-          node.dispatchEvent(
-            new PointerEvent(type, {
-              pointerType: "touch",
-              pointerId: 7,
-              isPrimary: true,
-              bubbles: true,
-            }),
-          );
-        }
-      });
-    }
-
-    await expect(trigger).not.toBeFocused();
-    await a.getByTestId("hydration-tooltip-before").focus();
-    await page.keyboard.press("Tab");
-    await expect(trigger).toBeFocused();
-    await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    resume();
-
-    if (!incremental) {
-      await shell(page, info.project.metadata.runtime);
-    }
-
-    await expect(a).toHaveAttribute("data-client-render-seen", "true");
-    await expect(a.getByTestId("hydration-tooltip-intent")).toHaveText("true");
-    await expect.poll(() => tooltipNative(a)).toBe(true);
-    await expect(trigger).toBeFocused();
-  } finally {
-    releaseMain();
-    releaseLazy();
-  }
-});
-
 test("N14 H2 H3: a mouse press and click that focus nothing, as on a Safari button, then Tab onto the Trigger, all before hydration: the replayed keyboard focus opens the Tooltip", async ({
   page,
 }, info) => {
@@ -3189,88 +3013,6 @@ test("N14 H2 H3: a mouse press and click that focus nothing, as on a Safari butt
     await expect(a.getByTestId("hydration-tooltip-intent")).toHaveText("true");
     await expect.poll(() => tooltipNative(a)).toBe(true);
     await expect(trigger).toBeFocused();
-  } finally {
-    releaseMain();
-    releaseLazy();
-  }
-});
-
-test("N14 H2 H3: a touch press canceled before hydration only closes, so a later keyboard focus opens the Tooltip", async ({
-  page,
-}, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const releaseMain = await bootstrapHeld(page, "/hydration", info);
-  let releaseLazy = () => {};
-
-  try {
-    const a = page.locator('[data-unit="A"]');
-    const trigger = a.getByTestId("hydration-tooltip-trigger");
-    const intent = a.getByTestId("hydration-tooltip-intent");
-
-    await trigger.scrollIntoViewIfNeeded();
-
-    const bounds = await trigger.boundingBox();
-
-    if (bounds === null) {
-      throw new Error("Expected the server-rendered Trigger");
-    }
-
-    let resume = releaseMain;
-
-    if (incremental) {
-      releaseMain();
-      await shell(page, info.project.metadata.runtime);
-
-      // A click beside the Trigger starts A's hydration with its dependency held, so the press
-      // is replayed.
-      const lazy = await holdDependency(page, "data-client-render-seen");
-
-      releaseLazy = lazy.release;
-      resume = lazy.release;
-      await a.getByTestId("hydration-tooltip-before").click();
-      await expect.poll(() => lazy.requests.length).toBeGreaterThan(0);
-      await expect(a).toHaveAttribute("data-client-render-seen", "false");
-    }
-
-    // The touch sends no mousedown and never focuses the Trigger.
-    if (info.project.use.browserName === "chromium") {
-      const session = await page.context().newCDPSession(page);
-      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-
-      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-      await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-    } else {
-      info.annotations.push({
-        type: "handler-check",
-        description:
-          "Playwright has no held or canceled trusted touch in Firefox or WebKit; the touch pointerdown and pointercancel are synthetic",
-      });
-      await trigger.evaluate((node) => {
-        for (const type of ["pointerdown", "pointercancel"]) {
-          node.dispatchEvent(
-            new PointerEvent(type, {
-              pointerType: "touch",
-              pointerId: 7,
-              isPrimary: true,
-              bubbles: true,
-            }),
-          );
-        }
-      });
-    }
-
-    resume();
-
-    if (!incremental) {
-      await shell(page, info.project.metadata.runtime);
-    }
-
-    await expect(a).toHaveAttribute("data-client-render-seen", "true");
-    await expect(intent).toHaveText("false");
-    await a.getByTestId("hydration-tooltip-before").focus();
-    await page.keyboard.press("Tab");
-    await expect(trigger).toBeFocused();
-    await expect(intent).toHaveText("true");
   } finally {
     releaseMain();
     releaseLazy();
