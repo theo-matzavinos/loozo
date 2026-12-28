@@ -94,7 +94,7 @@ for (const [entry, names] of Object.entries(inventory)) {
 
 const providerFile = path.join(directory, "provider-types.ts");
 const providerSource = `
-import { booleanAttribute, computed, input, model, output, signal, type AbstractType, type Provider, type Signal, type WritableSignal } from '@angular/core';
+import { booleanAttribute, computed, input, model, output, signal, type Provider, type Signal, type WritableSignal } from '@angular/core';
 import { injectDeferred } from '@loozo/origami-ui/utils';
 import { OrigamiPresenceOptions } from '@loozo/origami-ui/presence';
 import { OrigamiCollectionItemOptions } from '@loozo/origami-ui/collection';
@@ -1286,7 +1286,7 @@ abstract class AbstractReorderItem {
   abstract readonly disabled: Signal<boolean>;
 }
 // Any abstract class with the Options' fields, without the token's own static helpers.
-declare function compatibleClass<Options>(): AbstractType<Options>;
+declare function compatibleClass<Options>(): abstract new () => Options;
 export const providers: Provider[] = [
   OrigamiCollapsibleOptions.provideFactory(() => ({expanded: signal(true), disabled: signal(false), hiding: signal<OrigamiCollapsibleHiding>('hidden')})),
   OrigamiCollapsibleOptions.provideExisting(() => compatibleClass<OrigamiCollapsibleOptions>()),
