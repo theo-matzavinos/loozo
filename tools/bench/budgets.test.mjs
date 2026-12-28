@@ -691,7 +691,10 @@ describe("bench()", () => {
     }
   });
 
-  for (const runner of ["angular-router/bench/run.mjs", "origami-ui/bench/build.mjs"]) {
+  for (const [runner, command] of [
+    ["angular-router/bench/run.mjs", "pnpm --dir packages/angular-router run bench --\n"],
+    ["origami-ui/bench/build.mjs", "pnpm --dir packages/origami-ui run bench:build --\n"],
+  ]) {
     it(`refuses ${runner} when the gate lock didn't start it, before any output`, async () => {
       const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
       const out = join(directory, "out");
@@ -708,7 +711,7 @@ describe("bench()", () => {
         });
 
         assert.equal(run.status, 1, run.stderr);
-        assert.match(run.stderr, /pnpm --dir packages\/\S+ run bench\S* --/);
+        assert.ok(run.stderr.endsWith(command), run.stderr);
         assert.equal(existsSync(out), false);
       } finally {
         await rm(directory, { recursive: true });
