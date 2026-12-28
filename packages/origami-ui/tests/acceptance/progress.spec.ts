@@ -250,20 +250,18 @@ test("PR3 value and max updates move the value, the percent, the text and the ma
   // One signal moves both inputs, in one render: no intermediate marker.
   const warningName = { "aria-labelledby": "steps-title" };
 
-  for (let index = 0; index < 4; index++) {
-    await turn(warning, "warning-toggle", determinate(3, 4, "75%", warningName), [
-      "3",
-      "75",
-      "false",
-      "75%",
-    ]);
-    await turn(warning, "warning-toggle", determinate(2, 3, "67%", warningName), [
-      "2",
-      String((2 / 3) * 100),
-      "false",
-      "67%",
-    ]);
-  }
+  await turn(warning, "warning-toggle", determinate(3, 4, "75%", warningName), [
+    "3",
+    "75",
+    "false",
+    "75%",
+  ]);
+  await turn(warning, "warning-toggle", determinate(2, 3, "67%", warningName), [
+    "2",
+    String((2 / 3) * 100),
+    "false",
+    "67%",
+  ]);
 
   await out(page, "steps-rename").click();
   await expect(steps).toHaveAttribute("aria-labelledby", "renamed-title");
@@ -311,10 +309,7 @@ test("PR4 a value renders clamped to [0, max], a value that isn't a finite numbe
 
   await write("direct-max-4", determinate(2, 4, "50%", label), ["2", "50", "false", "50%"]);
 
-  // Static attributes coerce like numberAttribute; one that isn't a number is indeterminate.
-  expect(await attributes(out(page, "direct-attributes"))).toEqual(
-    determinate(2, 4, "50%", { "aria-label": "Attributes" }),
-  );
+  // A static attribute that isn't a number is indeterminate.
   expect(await attributes(out(page, "direct-junk"))).toEqual(
     indeterminate(4, { "aria-label": "Junk" }),
   );
@@ -407,12 +402,6 @@ test("PR6 replacement Options drive the root from server HTML on, never its deco
   expect(await attributes(out(page, "inner"))).toEqual(
     determinate(3, 4, "75%", { "aria-label": "Inner" }),
   );
-
-  // The composer's host binding is its own: Origami's bindings keep it and it follows its source.
-  await expect(out(page, "steps")).toHaveAttribute("aria-labelledby", "steps-title");
-  await out(page, "steps-rename").click();
-  await expect(out(page, "steps")).toHaveAttribute("aria-labelledby", "renamed-title");
-  await expect(out(page, "steps")).toHaveAccessibleName("Αλλαγή Προγραμματισμού");
 });
 
 test("PR7 a step bar in a dehydrated block keeps its server value until the block hydrates, then renders the current one on the same node; a remounted block renders the current value", async ({

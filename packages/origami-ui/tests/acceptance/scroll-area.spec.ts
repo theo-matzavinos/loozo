@@ -284,6 +284,11 @@ async function showBars(page: Page, area: string, axes: readonly Axis[]): Promis
 }
 
 /** Moves the pointer off every area, to the page's top-left corner. */
+/** Clicks a button from script, so the pointer stays where it is. */
+async function scriptClick(page: Page, testid: string): Promise<void> {
+  await out(page, testid).evaluate((button: HTMLButtonElement) => button.click());
+}
+
 async function leave(page: Page): Promise<void> {
   await page.mouse.move(1, 1);
 }
@@ -304,6 +309,26 @@ async function scrollPosition(page: Page, area: string): Promise<{ top: number; 
     top: viewport.scrollTop,
     left: viewport.scrollLeft,
   }));
+}
+
+/** The pointer leaves, and `testid`'s Scrollbar hides `delay` ms later, on the installed clock. */
+async function expectHidesAfter(page: Page, testid: string, delay: number): Promise<void> {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+
+  try {
+    await leave(page);
+    await page.clock.runFor(delay - 100);
+    await expect(out(page, testid), `${testid} at ${delay - 100} ms`).toHaveAttribute(
+      "data-visible",
+      "",
+    );
+    await page.clock.runFor(200);
+    await expect(out(page, testid), `${testid} by ${delay + 100} ms`).not.toHaveAttribute(
+      "data-visible",
+    );
+  } finally {
+    await page.clock.resume();
+  }
 }
 
 /** Records window `error` events from the first script: a ResizeObserver loop error is one. */
@@ -417,9 +442,6 @@ function dragged(reading: AxisReading, moved: number): number {
 
   return progress * reading.range;
 }
-
-// ---------------------------------------------------------------------------------------------
-// SA2–SA3: server HTML, hydration and input before it
 
 /** What the server renders on ScrollArea nodes; the attributes Origami binds in render. */
 const audited: Record<string, readonly string[]> = {
@@ -841,9 +863,7 @@ test("SA3 before hydration the area scrolls natively by wheel, Tab and PageDown 
 
   if (incremental(info)) {
     // A click outside the block, without moving the pointer, hydrates it.
-    await out(page, "attach-fixture").evaluate((button: HTMLButtonElement) => {
-      button.click();
-    });
+    await scriptClick(page, "attach-fixture");
   }
 
   await expect(page.locator("acceptance-scroll-area-fixture")).toHaveAttribute(
@@ -874,9 +894,6 @@ test("SA3 before hydration the area scrolls natively by wheel, Tab and PageDown 
   await assertReferences(page, info);
   await stopRetentionObservation(page);
 });
-
-// ---------------------------------------------------------------------------------------------
-// SA4: geometry
 
 test("SA4 geometry follows the content, the viewport, the tracks and the thumbs' own CSS, in layout px under a scaled ancestor too, with no ResizeObserver loop error", async ({
   page,
@@ -937,9 +954,7 @@ test("SA4 geometry follows the content, the viewport, the tracks and the thumbs'
   await settle(page);
 
   for (const minimum of [36, 18]) {
-    await out(page, "table-min").evaluate((button: HTMLButtonElement) => {
-      button.click();
-    });
+    await scriptClick(page, "table-min");
     await settle(page);
 
     const reading = await read(page, "table", "y");
@@ -982,9 +997,7 @@ test("SA4 geometry follows the content, the viewport, the tracks and the thumbs'
   }
 
   // Viewport and track resizes.
-  await out(page, "table-narrow").evaluate((button: HTMLButtonElement) => {
-    button.click();
-  });
+  await scriptClick(page, "table-narrow");
   await settle(page);
   await expectPlaced(page, "table", "x", "narrow");
   await expectPlaced(page, "table", "y", "narrow");
@@ -1105,9 +1118,6 @@ test("SA4 geometry follows the content, the viewport, the tracks and the thumbs'
   expect(await page.evaluate(() => window.scrollAreaErrors!)).toEqual([]);
 });
 
-// ---------------------------------------------------------------------------------------------
-// SA5: visibility
-
 test("SA5 bars are hidden at attach, show on hover for overflowing axes only and hide hideDelay after the pointer leaves or scrolling stops, on the page clock", async ({
   page,
 }, info) => {
@@ -1126,26 +1136,7 @@ test("SA5 bars are hidden at attach, show on hover for overflowing axes only and
   await showBars(page, "table", ["x"]);
   await expect(out(page, "table-vbar")).not.toHaveAttribute("data-visible");
 
-  async function hidesAfter(area: string, testid: string, delay: number): Promise<void> {
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-
-    try {
-      await leave(page);
-      await page.clock.runFor(delay - 100);
-      await expect(out(page, testid), `${area} at ${delay - 100} ms`).toHaveAttribute(
-        "data-visible",
-        "",
-      );
-      await page.clock.runFor(200);
-      await expect(out(page, testid), `${area} by ${delay + 100} ms`).not.toHaveAttribute(
-        "data-visible",
-      );
-    } finally {
-      await page.clock.resume();
-    }
-  }
-
-  await hidesAfter("table", "table-hbar", 600);
+  await expectHidesAfter(page, "table-hbar", 600);
 
   // Re-entry cancels the pending hide.
   await showBars(page, "panel", ["y"]);
@@ -1166,10 +1157,10 @@ test("SA5 bars are hidden at attach, show on hover for overflowing axes only and
 
   // A replaced hideDelay applies to the next hide.
   await showBars(page, "factory", ["x"]);
-  await hidesAfter("factory", "factory-hbar", 200);
+  await expectHidesAfter(page, "factory-hbar", 200);
   await out(page, "factory-delay").click();
   await showBars(page, "factory", ["x"]);
-  await hidesAfter("factory", "factory-hbar", 400);
+  await expectHidesAfter(page, "factory-hbar", 400);
 
   // Scrolling with the pointer outside shows the bars, then hides them.
   await out(page, "panel").scrollIntoViewIfNeeded();
@@ -1196,8 +1187,20 @@ test("SA5 bars are hidden at attach, show on hover for overflowing axes only and
   }
 });
 
-// ---------------------------------------------------------------------------------------------
-// SA6–SA9: pointer and wheel
+/** Saves the pointer ID of the next press on the table's vertical track as `window.dragPointer`. */
+async function saveDragPointer(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.querySelector('[data-testid="table-vbar"]')!.addEventListener(
+      "pointerdown",
+      (event) => {
+        (window as unknown as { dragPointer: number }).dragPointer = (
+          event as PointerEvent
+        ).pointerId;
+      },
+      { once: true },
+    );
+  });
+}
 
 /** Drags a thumb by `moved` layout px along its axis and returns the reading it started from. */
 async function dragThumb(
@@ -1343,17 +1346,7 @@ test("SA6 a thumb drag scrolls by the formula on both axes, in RTL and under a s
   });
 
   expect(secondary).toBe(false);
-  await page.evaluate(() => {
-    document.querySelector('[data-testid="table-vbar"]')!.addEventListener(
-      "pointerdown",
-      (event) => {
-        (window as unknown as { dragPointer: number }).dragPointer = (
-          event as PointerEvent
-        ).pointerId;
-      },
-      { once: true },
-    );
-  });
+  await saveDragPointer(page);
   await page.mouse.move(thumb.x, thumb.y);
   await page.mouse.down();
   await page.mouse.move(thumb.x, thumb.y + 20, { steps: 2 });
@@ -1387,17 +1380,7 @@ test("SA6 a thumb drag scrolls by the formula on both axes, in RTL and under a s
 
   const shrink = await thumbCenter(page, "table", "y");
 
-  await page.evaluate(() => {
-    document.querySelector('[data-testid="table-vbar"]')!.addEventListener(
-      "pointerdown",
-      (event) => {
-        (window as unknown as { dragPointer: number }).dragPointer = (
-          event as PointerEvent
-        ).pointerId;
-      },
-      { once: true },
-    );
-  });
+  await saveDragPointer(page);
   await page.mouse.move(shrink.x, shrink.y);
   await page.mouse.down();
   await page.mouse.move(shrink.x, shrink.y + 30, { steps: 3 });
@@ -1414,7 +1397,6 @@ test("SA6 a thumb drag scrolls by the formula on both axes, in RTL and under a s
 
   const afterShrink = (await scrollPosition(page, "table")).top;
 
-  expect(Number.isFinite(afterShrink)).toBe(true);
   expect(afterShrink).toBe(beforeShrink);
   expect(
     await out(page, "table-vbar").evaluate((track) =>
@@ -1752,9 +1734,6 @@ test("SA9 right to left: the native range runs to −max, the horizontal thumb s
   ).toBeLessThanOrEqual(1);
 });
 
-// ---------------------------------------------------------------------------------------------
-// SA10–SA12: composition, lifecycle and split boundaries
-
 test("SA10 composition: a hostDirectives root and Scrollbar, factory and existing Options for both inputs, nested and repeated roots independent, and State through a template reference", async ({
   page,
 }, info) => {
@@ -1767,23 +1746,8 @@ test("SA10 composition: a hostDirectives root and Scrollbar, factory and existin
   await expect(out(page, "table-state")).toHaveText("true true false");
 
   async function hideDelay(area: string, axis: Axis, delay: number): Promise<void> {
-    const testid = bar(area, axis);
-
     await showBars(page, area, [axis]);
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-
-    try {
-      await leave(page);
-      await page.clock.runFor(delay - 100);
-      await expect(out(page, testid), `${area} before ${delay}`).toHaveAttribute(
-        "data-visible",
-        "",
-      );
-      await page.clock.runFor(200);
-      await expect(out(page, testid), `${area} after ${delay}`).not.toHaveAttribute("data-visible");
-    } finally {
-      await page.clock.resume();
-    }
+    await expectHidesAfter(page, bar(area, axis), delay);
   }
 
   // The composer exposes hideDelay (300); its Scrollbar composer is vertical.
@@ -1854,12 +1818,6 @@ test("SA11 lifecycle: a Scrollbar and a Thumb removed and mounted again are meas
   await fixture(page, "scroll-area", info);
   await settle(page);
 
-  async function click(testid: string): Promise<void> {
-    await out(page, testid).evaluate((button: HTMLButtonElement) => {
-      button.click();
-    });
-  }
-
   function viewport(name: string): Locator {
     return out(page, `toggles-viewport-${name}`);
   }
@@ -1868,9 +1826,9 @@ test("SA11 lifecycle: a Scrollbar and a Thumb removed and mounted again are meas
     ["toggles-bar", "toggles-vbar", "remounted Scrollbar"],
     ["toggles-thumb", "toggles-vthumb", "remounted Thumb"],
   ] as const) {
-    await click(control);
+    await scriptClick(page, control);
     await expect(out(page, part)).toHaveCount(0);
-    await click(control);
+    await scriptClick(page, control);
     await settle(page);
     await expectPlaced(page, "toggles", "y", label, "toggles-viewport-a");
   }
@@ -1900,7 +1858,7 @@ test("SA11 lifecycle: a Scrollbar and a Thumb removed and mounted again are meas
       attributeFilter: ["data-overflow-y"],
     });
   });
-  await click("toggles-viewport");
+  await scriptClick(page, "toggles-viewport");
   await expect(viewport("b")).toHaveCount(1);
   await settle(page);
   await expect(out(page, "toggles")).toHaveAttribute("data-overflow-y", "");
@@ -1927,7 +1885,7 @@ test("SA11 lifecycle: a Scrollbar and a Thumb removed and mounted again are meas
   }
 
   expect(await observedInRoot()).toBeGreaterThan(0);
-  await click("toggles-root");
+  await scriptClick(page, "toggles-root");
   await expect(out(page, "toggles")).toHaveCount(0);
   expect(await observedInRoot()).toBe(0);
 });
@@ -2038,9 +1996,6 @@ test("SA12 split boundaries: a Scrollbar or a Viewport still dehydrated in its o
   await stopRetentionObservation(page);
   expect(await page.evaluate(() => window.scrollAreaErrors!)).toEqual([]);
 });
-
-// ---------------------------------------------------------------------------------------------
-// SA14–SA18: focus, forced colors, native flows, the appeal flow and authored triggers
 
 test("SA14 the Viewport is one tab stop between its neighbours in every engine, a static tabindex removes it, tracks and thumbs stay out of the accessibility tree, and a named region keeps its name", async ({
   page,
@@ -2306,9 +2261,7 @@ test("SA17 the appeal flow: an area in a collapsed Accordion item measures when 
 
   // Shown on hover in the OnPush view, and the table back on both axes.
   await showBars(page, "appeal", ["y"]);
-  await out(page, "appeal-switch").evaluate((button: HTMLButtonElement) => {
-    button.click();
-  });
+  await scriptClick(page, "appeal-switch");
   await expect(out(page, "appeal")).toHaveAttribute("data-overflow-x", "");
   await expect(out(page, "appeal-hbar")).toHaveAttribute("data-visible", "");
   await settle(page);
@@ -2329,50 +2282,20 @@ test("SA17 the appeal flow: an area in a collapsed Accordion item measures when 
 const dormantPosition = 30;
 
 /**
- * With focus on the dormant `<area>-viewport` of a `hydrate on interaction` block, presses PageDown
- * once: the block hydrates, keeps focus, and that key scrolls the viewport, from the position
- * `scrollDormant` set before hydration, by at least half its height, never the document. Returns
- * the distance it scrolled.
+ * `hydratingKey` with PageDown: that key scrolls the viewport, from the position a script set
+ * before hydration, by at least half its height, never the document. Returns the distance.
  */
 async function hydratingPageDown(page: Page, area: string, info: TestInfo): Promise<number> {
-  await expect(out(page, `${area}-viewport`)).toBeFocused();
-  await expect(out(page, `${area}-rendered`)).not.toHaveAttribute("data-client-rendered");
+  const { before, after, documentScrolled } = await hydratingKey(page, area, "PageDown", info);
 
-  const start = (await scrollPosition(page, area)).top;
-  const documentStart = await page.evaluate(() => scrollY);
+  expect(before.top, `${area} scrolled before hydration`).toBe(dormantPosition);
+  expect(
+    after.top - before.top,
+    `${area}: the hydrating PageDown scrolled it`,
+  ).toBeGreaterThanOrEqual(before.clientHeight / 2);
+  expect(documentScrolled, `${area}: the document didn't scroll`).toBe(false);
 
-  expect(start, `${area} scrolled before hydration`).toBe(dormantPosition);
-  await page.keyboard.press("PageDown");
-  await expect(out(page, `${area}-rendered`)).toHaveAttribute("data-client-rendered", "true");
-  await expect(out(page, `${area}-viewport`)).toBeFocused();
-
-  let position = -1;
-
-  await expect
-    .poll(async () => {
-      const now = (await scrollPosition(page, area)).top;
-      const stable = now === position;
-
-      position = now;
-
-      return stable;
-    })
-    .toBe(true);
-
-  const height = await out(page, `${area}-viewport`).evaluate((viewport) => viewport.clientHeight);
-
-  info.annotations.push({
-    type: "hydrating PageDown",
-    description: `${area}: ${start} to ${position} of ${height}`,
-  });
-  expect(position - start, `${area}: the hydrating PageDown scrolled it`).toBeGreaterThanOrEqual(
-    height / 2,
-  );
-  expect(await page.evaluate(() => scrollY), `${area}: the document didn't scroll`).toBe(
-    documentStart,
-  );
-
-  return position - start;
+  return after.top - before.top;
 }
 
 test("SA18 authored hydrate triggers on a root: hovering hydrates a hover block and its bars show without another move; Tab and PageDown hydrate an interaction block, keeping focus, and that first key scrolls it from its pre-hydration position as far as a plain scroller's", async ({
@@ -2451,9 +2374,6 @@ test("SA18 authored hydrate triggers on a root: hovering hydrates a hover block 
   await stopRetentionObservation(page);
 });
 
-// ---------------------------------------------------------------------------------------------
-// SA19: what hydration keeps between its creation and update passes
-
 /** An area's scroll position and box, as the browser lays it out. */
 interface Laid {
   readonly top: number;
@@ -2525,18 +2445,6 @@ async function hydratingKey(
 
   return { before, after, documentScrolled };
 }
-
-/** The areas whose Viewport and Content style writes SA19 records from before bootstrap. */
-const styleWatched = [
-  "axis",
-  "override",
-  "eager-classed",
-  "eager-content",
-  "eager-viewport",
-  "classed",
-  "content",
-  "viewport",
-];
 
 /**
  * A two-axis area's final Viewport and Content declarations: Origami's, plus `color: inherit` where
@@ -2629,39 +2537,6 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
     expect([server[area]!.top, server[area]!.left]).toEqual([dormantPosition, dormantPosition]);
   }
 
-  // Before bootstrap: record every Viewport and Content style write with its delivery.
-  await page.evaluate((watched) => {
-    window.scrollAreaMutations = [];
-
-    let batch = 0;
-    const observer = new MutationObserver((records) => {
-      batch += 1;
-
-      for (const record of records) {
-        window.scrollAreaMutations!.push({
-          testid: (record.target as Element).getAttribute("data-testid") ?? "",
-          name: record.attributeName ?? "",
-          oldValue: record.oldValue,
-          batch,
-        });
-      }
-    });
-
-    for (const area of watched) {
-      for (const part of ["viewport", "content"]) {
-        const element = document.querySelector(`[data-testid="${area}-${part}"]`);
-
-        if (element !== null) {
-          observer.observe(element, {
-            attributes: true,
-            attributeOldValue: true,
-            attributeFilter: ["style"],
-          });
-        }
-      }
-    }
-  }, styleWatched);
-
   release();
   await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
   await out(page, "attach-fixture").click();
@@ -2699,15 +2574,6 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
     await expectPlaced(page, area, "x", "after eager hydration");
     await expectPlaced(page, area, "y", "after eager hydration");
   }
-
-  info.annotations.push({
-    type: "eager style writes",
-    description: JSON.stringify(
-      (await page.evaluate(() => window.scrollAreaMutations!)).filter((mutation) =>
-        eager.some((area) => mutation.testid.startsWith(`${area}-`)),
-      ),
-    ),
-  });
 
   if (!blocks) {
     await assertReferences(page, info);
@@ -2781,20 +2647,9 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
     await expectPlaced(page, area, "y", "after hydration");
   }
 
-  info.annotations.push({
-    type: "interaction style writes",
-    description: JSON.stringify(
-      (await page.evaluate(() => window.scrollAreaMutations!)).filter(
-        (mutation) => !eager.some((area) => mutation.testid.startsWith(`${area}-`)),
-      ),
-    ),
-  });
   await assertReferences(page, info);
   await stopRetentionObservation(page);
 });
-
-// ---------------------------------------------------------------------------------------------
-// SA20–SA22: a right-to-left Viewport alone, a padded Content and a hidden Thumb
 
 /** Records the `defaultPrevented` of the next `pointerdown`, once its own listeners ran. */
 async function recordPress(page: Page): Promise<void> {
@@ -3008,9 +2863,7 @@ test("SA22 a Thumb under display: none has no geometry, so a press on its track 
   await expectPlaced(page, "hiding", "y", "shown");
 
   // Hidden by script, so the pointer stays over the area and the track stays visible.
-  await out(page, "hiding-thumb").evaluate((button: HTMLButtonElement) => {
-    button.click();
-  });
+  await scriptClick(page, "hiding-thumb");
   await settle(page);
   expect(await out(page, "hiding-vthumb").evaluate((thumb) => thumb.getClientRects().length)).toBe(
     0,
@@ -3029,9 +2882,7 @@ test("SA22 a Thumb under display: none has no geometry, so a press on its track 
   expect((await scrollPosition(page, "hiding")).top).toBe(0);
 
   // Shown again: its border-box observation re-measures it, and it drags by the formula.
-  await out(page, "hiding-thumb").evaluate((button: HTMLButtonElement) => {
-    button.click();
-  });
+  await scriptClick(page, "hiding-thumb");
   await settle(page);
   await showBars(page, "hiding", ["y"]);
   await expectPlaced(page, "hiding", "y", "shown again");

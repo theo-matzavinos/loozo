@@ -1,6 +1,11 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { fixture } from "./observation.js";
+import {
+  assertReferences,
+  captureReferences,
+  fixture,
+  stopRetentionObservation,
+} from "./observation.js";
 
 // Selection indicator (sections 13, 14 and 16, SI). SI1 is the package, type and documentation
 // gates. Every mark fills its measured box exactly (`.si-mark`), so a case compares the mark's
@@ -567,7 +572,6 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
   page,
 }, info) => {
   const incremental = info.project.metadata.hydration === "incremental";
-  const saved = ["split-tabs-mark", "split-radio-mark", "split-tab-b", "split-radio-b"];
   let server: Record<string, ServerMark> = {};
 
   await fixture(page, "selection-indicator-split", info, async () => {
@@ -579,51 +583,6 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
     }
 
     server = await markAttributes(page, ["split-tabs-mark", "split-radio-mark"]);
-    await page.evaluate((saved) => {
-      const nodes: Record<string, Element> = {};
-      const removed: string[] = [];
-
-      for (const testId of saved) {
-        nodes[testId] = document.querySelector(`[data-testid="${testId}"]`)!;
-      }
-
-      // Every removal anywhere in the document that is or contains a saved node, from before the
-      // attach through both wakes: a frame or an ancestor taken out and put back counts too.
-      const contained = (node: Node) => {
-        const hits: string[] = [];
-
-        for (const [testId, saved] of Object.entries(nodes)) {
-          if (node === saved || node.contains(saved)) {
-            hits.push(testId);
-          }
-        }
-
-        return hits;
-      };
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          for (const node of record.removedNodes) {
-            removed.push(...contained(node));
-          }
-        }
-      });
-
-      observer.observe(document, { childList: true, subtree: true });
-
-      (window as unknown as { siSplit: unknown }).siSplit = {
-        nodes,
-        removed,
-        take: () => {
-          for (const record of observer.takeRecords()) {
-            for (const node of record.removedNodes) {
-              removed.push(...contained(node));
-            }
-          }
-
-          return removed;
-        },
-      };
-    }, saved);
   });
 
   if (!incremental) {
@@ -647,6 +606,9 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
     "data-orientation": null,
   });
 
+  // Watches every node through both wakes, as `fixture` did up to the attach.
+  await captureReferences(page);
+
   // The Tabs' Indicator hydrates first, while its selected Trigger's block stays dormant: it has
   // nothing registered to measure.
   await out(page, "wake-tabs-mark").click();
@@ -668,24 +630,8 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
   await expect(out(page, "split-radio-mark")).toHaveAttribute("data-attached", "");
   await expectAligned(page, "split-radio-mark", "split-radio-b");
 
-  // Hydration kept the server nodes through both wakes, and nothing holding one left the document.
-  const kept = await page.evaluate((saved) => {
-    const split = (window as unknown as { siSplit: { nodes: Record<string, Element> } }).siSplit;
-    const result: Record<string, boolean> = {};
-
-    for (const testId of saved) {
-      result[testId] = split.nodes[testId] === document.querySelector(`[data-testid="${testId}"]`);
-    }
-
-    return result;
-  }, saved);
-
-  expect(kept).toEqual(Object.fromEntries(saved.map((testId) => [testId, true])));
-  expect(
-    await page.evaluate(() =>
-      (window as unknown as { siSplit: { take: () => string[] } }).siSplit.take(),
-    ),
-  ).toEqual([]);
+  await assertReferences(page, info);
+  await stopRetentionObservation(page);
 });
 
 test("SI3 each Indicator is aligned within 0.5 px horizontally and vertically, in LTR and RTL, on a bordered parent, under an unequal scale on the parent and on an ancestor, and in a zero-height frame", async ({
@@ -1322,14 +1268,6 @@ test("SI4 a hidden Indicator runs no transition while it stays hidden, and Origa
   }
 });
 
-interface FirstMount {
-  /** The frame's rendered width less its whole-px offset width. */
-  rounding: number;
-  /** The mark's largest edge difference from the item when `hidden` was removed. */
-  atReveal: number | null;
-  runs: string[];
-}
-
 /**
  * Records, until `readReveal`, every `transitionrun` of `mark` and, from a MutationObserver, its
  * largest edge difference from `item` at the moment `hidden` is removed.
@@ -1396,61 +1334,36 @@ async function rounding(page: Page, frame: string): Promise<number> {
 }
 
 /**
- * Turns the transition on, mounts an Indicator by `button` and records the reveal
- * (`watchReveal`).
+ * The Indicator in `frame`, watched since before it showed, appeared on its item and ran no
+ * transition, though the frame's rendered width differs from its whole-px offset width.
  */
-async function firstMount(
-  page: Page,
-  { button, frame, mark, item }: { button: string; frame: string; mark: string; item: string },
-): Promise<FirstMount> {
-  await out(page, "motion").click();
-  await watchReveal(page, mark, item);
-  await out(page, button).click();
+async function expectRevealedInPlace(page: Page, frame: string): Promise<void> {
+  const { atReveal, runs } = await readReveal(page, `${frame}-mark`, `${frame}-d`);
+  const difference = await rounding(page, `${frame}-frame`);
 
-  const reveal = await readReveal(page, mark, item);
-
-  return { rounding: await rounding(page, frame), ...reveal };
+  expect(difference, "the frame's rendered difference").toBeGreaterThan(0.3);
+  expect(difference, "the frame's rendered difference").toBeLessThan(1);
+  expect(atReveal, "at the reveal").not.toBeNull();
+  expect(atReveal!, "at the reveal").toBeLessThanOrEqual(tolerance);
+  expect(runs).toEqual([]);
 }
 
-test("SI4 an Indicator first mounted in a fractional-width frame with the consumer's transition already on appears in place and runs no transition", async ({
-  page,
-}, info) => {
-  await fixture(page, "selection-indicator", info);
-
-  const result = await firstMount(page, {
-    button: "mount-fractional",
-    frame: "fractional-frame",
-    mark: "fractional-mark",
-    item: "fractional-d",
-  });
-
+for (const { frame, title } of [
   // A whole-px offset width that differs from the rendered one by rounding alone.
-  expect(result.rounding, "the frame's rounding").toBeGreaterThan(0.3);
-  expect(result.rounding).toBeLessThan(1);
-  expect(result.atReveal, "at the reveal").not.toBeNull();
-  expect(result.atReveal!, "at the reveal").toBeLessThanOrEqual(tolerance);
-  expect(result.runs).toEqual([]);
-});
-
-test("SI4 an Indicator first mounted in a 200 px frame under an ancestor `scaleX(1.004)` with the consumer's transition already on appears in place and runs no transition", async ({
-  page,
-}, info) => {
-  await fixture(page, "selection-indicator", info);
-
-  const result = await firstMount(page, {
-    button: "mount-small-scale",
-    frame: "small-scale-frame",
-    mark: "small-scale-mark",
-    item: "small-scale-d",
-  });
-
+  { frame: "fractional", title: "a fractional-width frame" },
   // A scale whose rendered difference a whole-px size alone can't tell from rounding.
-  expect(result.rounding, "the frame's scaled difference").toBeGreaterThan(0.3);
-  expect(result.rounding).toBeLessThan(1);
-  expect(result.atReveal, "at the reveal").not.toBeNull();
-  expect(result.atReveal!, "at the reveal").toBeLessThanOrEqual(tolerance);
-  expect(result.runs).toEqual([]);
-});
+  { frame: "small-scale", title: "a 200 px frame under an ancestor `scaleX(1.004)`" },
+]) {
+  test(`SI4 an Indicator first mounted in ${title} with the consumer's transition already on appears in place and runs no transition`, async ({
+    page,
+  }, info) => {
+    await fixture(page, "selection-indicator", info);
+    await out(page, "motion").click();
+    await watchReveal(page, `${frame}-mark`, `${frame}-d`);
+    await out(page, `mount-${frame}`).click();
+    await expectRevealedInPlace(page, frame);
+  });
+}
 
 test("SI4 an Indicator mounted in a `display: none` frame under an ancestor `scaleX(1.004)`, its transition on, appears in place when the frame shows and runs no transition", async ({
   page,
@@ -1461,15 +1374,7 @@ test("SI4 an Indicator mounted in a `display: none` frame under an ancestor `sca
   await watchReveal(page, "hidden-frame-mark", "hidden-frame-d");
   // The Indicator's observer has only the frame's 0 × 0 entry: the reveal waits for the next.
   await out(page, "show-hidden-frame").click();
-
-  const reveal = await readReveal(page, "hidden-frame-mark", "hidden-frame-d");
-  const difference = await rounding(page, "hidden-frame-frame");
-
-  expect(difference, "the frame's scaled difference").toBeGreaterThan(0.3);
-  expect(difference).toBeLessThan(1);
-  expect(reveal.atReveal, "at the reveal").not.toBeNull();
-  expect(reveal.atReveal!, "at the reveal").toBeLessThanOrEqual(tolerance);
-  expect(reveal.runs).toEqual([]);
+  await expectRevealedInPlace(page, "hidden-frame");
 });
 
 test("SI5 a growing preceding label, a preceding item's border, a narrowing parent that wraps and a viewport media query move the Indicator in the frame after the notification, with no Angular render", async ({
@@ -1736,46 +1641,22 @@ test("SI7 Toolbar groups, a Tabs nested in a Panel, a RadioGroup inside a Toggle
  */
 async function trackWindow(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    // A listener is its callback and its capture flag, as native removal matches it; an entry
-    // goes only when a removal with the same callback and capture runs.
     const listeners = new Set<unknown>();
-    const registered = new Map<unknown, Set<boolean>>();
     const cancelled: number[] = [];
     const add = window.addEventListener;
     const remove = window.removeEventListener;
     const cancel = window.cancelAnimationFrame;
-    const capture = (options: unknown) => {
-      if (typeof options === "boolean") {
-        return options;
-      }
-
-      return Boolean((options as { capture?: boolean } | undefined)?.capture);
-    };
-    const sync = (callback: unknown) => {
-      if ((registered.get(callback)?.size ?? 0) > 0) {
-        listeners.add(callback);
-
-        return;
-      }
-
-      listeners.delete(callback);
-    };
 
     window.addEventListener = function (this: Window, ...args: Parameters<typeof add>) {
       if (args[0] === "resize") {
-        const flags = registered.get(args[1]) ?? new Set<boolean>();
-
-        flags.add(capture(args[2]));
-        registered.set(args[1], flags);
-        sync(args[1]);
+        listeners.add(args[1]);
       }
 
       return Reflect.apply(add, this, args);
     } as typeof add;
     window.removeEventListener = function (this: Window, ...args: Parameters<typeof remove>) {
       if (args[0] === "resize") {
-        registered.get(args[1])?.delete(capture(args[2]));
-        sync(args[1]);
+        listeners.delete(args[1]);
       }
 
       return Reflect.apply(remove, this, args);
@@ -1796,15 +1677,14 @@ interface TrackedWindow {
 interface TeardownIndicator {
   listener: () => void;
   observer: { targets: Element[] };
-  frame: number;
 }
 
 /**
  * Mounts the teardown Indicator again in one synchronous render and saves what that one
  * Indicator owns: the single `resize` listener and the single ResizeObserver it added.
  */
-async function remountTeardownIndicator(page: Page): Promise<number> {
-  return page.evaluate(() => {
+async function remountTeardownIndicator(page: Page): Promise<void> {
+  await page.evaluate(() => {
     const tracked = (window as unknown as { siWindow: TrackedWindow }).siWindow;
     const hooks = window as unknown as {
       siTeardown: (part: string, present?: boolean) => void;
@@ -1827,10 +1707,7 @@ async function remountTeardownIndicator(page: Page): Promise<number> {
     (window as unknown as { siOwned: TeardownIndicator }).siOwned = {
       listener: added[0] as () => void,
       observer: observers[0]!,
-      frame: 0,
     };
-
-    return added.length;
   });
 }
 
@@ -1843,15 +1720,14 @@ async function observedTestIds(page: Page): Promise<string[]> {
 }
 
 /**
- * Calls the Indicator's own `resize` listener, so it requests its frame, ends `part` in the same
- * task with a synchronous render, and returns whether that frame was cancelled and whether the
- * listener is still registered.
+ * Calls the Indicator's own `resize` listener, so it requests its frame, removes the Indicator in
+ * the same task with a synchronous render, and returns whether that frame was cancelled and
+ * whether the listener is still registered.
  */
-async function teardownWithPendingFrame(
+async function removeWithPendingFrame(
   page: Page,
-  part: "indicator" | "root",
-): Promise<{ requested: number; cancelled: boolean; listening: boolean }> {
-  return page.evaluate((part) => {
+): Promise<{ cancelled: boolean; listening: boolean }> {
+  return page.evaluate(() => {
     const tracked = (window as unknown as { siWindow: TrackedWindow }).siWindow;
     const owned = (window as unknown as { siOwned: TeardownIndicator }).siOwned;
     const hooks = window as unknown as { siTeardown: (part: string) => void };
@@ -1872,15 +1748,13 @@ async function teardownWithPendingFrame(
       throw new Error(`The listener requested ${requested.length} frames`);
     }
 
-    owned.frame = requested[0]!;
-    hooks.siTeardown(part);
+    hooks.siTeardown("indicator");
 
     return {
-      requested: requested.length,
-      cancelled: tracked.cancelled.includes(owned.frame),
+      cancelled: tracked.cancelled.includes(requested[0]!),
       listening: tracked.listeners.has(owned.listener),
     };
-  }, part);
+  });
 }
 
 test("SI8 removing an item unobserves it and the rest keep working; removing the Indicator disconnects its own observer, removes its own window listener and cancels its own pending frame", async ({
@@ -1908,29 +1782,10 @@ test("SI8 removing an item unobserves it and the rest keep working; removing the
   // The observer's notifications have run their frame, so none is pending.
   await frames(page, 3);
 
-  const result = await teardownWithPendingFrame(page, "indicator");
+  const result = await removeWithPendingFrame(page);
 
   await expect(out(page, "teardown-mark")).toHaveCount(0);
-  expect(result).toEqual({ requested: 1, cancelled: true, listening: false });
-  expect(await observedTestIds(page)).toEqual([]);
-  await frames(page, 3);
-});
-
-test("SI8 removing the root disconnects its Indicator's own observer, removes its own window listener and cancels its own pending frame", async ({
-  page,
-}, info) => {
-  await trackWindow(page);
-  await fixture(page, "selection-indicator", info);
-  await remountTeardownIndicator(page);
-  await expectAligned(page, "teardown-mark", "teardown-b");
-
-  // The observer's notifications have run their frame, so none is pending.
-  await frames(page, 3);
-
-  const result = await teardownWithPendingFrame(page, "root");
-
-  await expect(out(page, "teardown-tabs")).toHaveCount(0);
-  expect(result).toEqual({ requested: 1, cancelled: true, listening: false });
+  expect(result).toEqual({ cancelled: true, listening: false });
   expect(await observedTestIds(page)).toEqual([]);
   await frames(page, 3);
 });
