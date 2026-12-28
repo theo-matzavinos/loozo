@@ -1,36 +1,4 @@
 {
-  "indices": [
-    {
-      "url": "https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.xz",
-      "sha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
-      "bytes": 1401160
-    },
-    {
-      "url": "https://archive.ubuntu.com/ubuntu/dists/noble/universe/binary-amd64/Packages.xz",
-      "sha256": "ba9057fa1b91438cc8a1d26808d00c85389fe101d0c1496254df97236405599a",
-      "bytes": 15037908
-    },
-    {
-      "url": "https://security.ubuntu.com/ubuntu/dists/noble-security/main/binary-amd64/Packages.xz",
-      "sha256": "6bf98290defad249c1ea90a2d3724450b20deb3fe190ffc8626f9f4cc3d0462d",
-      "bytes": 1120844
-    },
-    {
-      "url": "https://security.ubuntu.com/ubuntu/dists/noble-security/universe/binary-amd64/Packages.xz",
-      "sha256": "71a7a251910e837a7503d18bb63baa877ce4fb294997b78eb92ecc10c54bdaf1",
-      "bytes": 1219656
-    },
-    {
-      "url": "https://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/Packages.xz",
-      "sha256": "8cccfb56aad075caf5cdf0d0a28a656c2ab31214ddf6a56e70134d0c787d8288",
-      "bytes": 1374984
-    },
-    {
-      "url": "https://archive.ubuntu.com/ubuntu/dists/noble-updates/universe/binary-amd64/Packages.xz",
-      "sha256": "e77a15bca06fe9a3fe3250312ed7c57cae7fa5d2c5e6f61484d4468b42e31ba4",
-      "bytes": 1702228
-    }
-  ],
   "packages": [
     {
       "name": "libicu74",
