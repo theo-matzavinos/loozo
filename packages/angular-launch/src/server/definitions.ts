@@ -6,6 +6,34 @@ import { createErrors, declaredFailures } from "./errors.js";
 import type { DeclaredFailure } from "./errors.js";
 import type { ResponseControl } from "./response-effects.js";
 
+type SchemaResult<Output> =
+  | {
+      /** The validated, possibly transformed value. */
+      readonly value: Output;
+      /** Absent on success. */
+      readonly issues?: undefined;
+    }
+  | {
+      /**
+       * The problems found, which mark a failure. For a procedure input, each issue's
+       * message and path are sent to the client as `INVALID_INPUT` data.
+       */
+      readonly issues: readonly {
+        /** A description of the problem. */
+        readonly message: string;
+        /** Where the problem is: property keys, or `{ key }` segments. */
+        readonly path?:
+          | readonly (
+              | PropertyKey
+              | {
+                  /** The segment's property key. */
+                  readonly key: PropertyKey;
+                }
+            )[]
+          | undefined;
+      }[];
+    };
+
 /**
  * A {@link https://standardschema.dev | Standard Schema} V1 validator, from any library
  * or written by hand.
@@ -65,61 +93,7 @@ export interface Schema<Input = unknown, Output = Input> {
      * @param value - The value to validate.
      * @returns `{ value }` with the output on success, or `{ issues }` on failure.
      */
-    readonly validate: (value: unknown) =>
-      | {
-          /** The validated, possibly transformed value. */
-          readonly value: Output;
-          /** Absent on success. */
-          readonly issues?: undefined;
-        }
-      | {
-          /**
-           * The problems found, which mark a failure. For a procedure input, each issue's
-           * message and path are sent to the client as `INVALID_INPUT` data.
-           */
-          readonly issues: readonly {
-            /** A description of the problem. */
-            readonly message: string;
-            /** Where the problem is: property keys, or `{ key }` segments. */
-            readonly path?:
-              | readonly (
-                  | PropertyKey
-                  | {
-                      /** The segment's property key. */
-                      readonly key: PropertyKey;
-                    }
-                )[]
-              | undefined;
-          }[];
-        }
-      | Promise<
-          | {
-              /** The validated, possibly transformed value. */
-              readonly value: Output;
-              /** Absent on success. */
-              readonly issues?: undefined;
-            }
-          | {
-              /**
-               * The problems found, which mark a failure. For a procedure input, each issue's
-               * message and path are sent to the client as `INVALID_INPUT` data.
-               */
-              readonly issues: readonly {
-                /** A description of the problem. */
-                readonly message: string;
-                /** Where the problem is: property keys, or `{ key }` segments. */
-                readonly path?:
-                  | readonly (
-                      | PropertyKey
-                      | {
-                          /** The segment's property key. */
-                          readonly key: PropertyKey;
-                        }
-                    )[]
-                  | undefined;
-              }[];
-            }
-        >;
+    readonly validate: (value: unknown) => SchemaResult<Output> | Promise<SchemaResult<Output>>;
   };
 }
 /** The type callers pass to a schema: its Standard Schema input type. */
