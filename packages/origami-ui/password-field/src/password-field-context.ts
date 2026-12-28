@@ -1,4 +1,4 @@
-import { DOCUMENT, PLATFORM_ID, Service, computed, inject, signal, untracked } from "@angular/core";
+import { DOCUMENT, PLATFORM_ID, Service, computed, inject, signal } from "@angular/core";
 import type { DestroyRef } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -53,7 +53,7 @@ export class PasswordFieldContext {
    * of which remasks.
    */
   registerInput(input: PasswordFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (untracked(this.#input) !== null) {
+    if (this.#input() !== null) {
       throw new Error("A password field supports only one mounted Input.");
     }
 

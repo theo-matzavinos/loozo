@@ -275,7 +275,7 @@ export class OrigamiMenuSubTrigger implements OrigamiMenuSubTriggerOptions {
     if (event.pointerType === "touch" && event.isPrimary && event.button === 0) {
       this.#touch = {
         pointerId: event.pointerId,
-        intent: untracked(this.#context.intent),
+        intent: this.#context.intent(),
         released: false,
       };
     }
@@ -307,7 +307,7 @@ export class OrigamiMenuSubTrigger implements OrigamiMenuSubTriggerOptions {
       touch !== null &&
       touch.released &&
       touch.intent.open &&
-      untracked(this.#context.intent) === touch.intent &&
+      this.#context.intent() === touch.intent &&
       !this.#effectiveDisabled()
     ) {
       this.#context.close();

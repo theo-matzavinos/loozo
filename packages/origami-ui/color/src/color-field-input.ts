@@ -273,9 +273,9 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
    * nearest Field, once inputs are set; decides what the Input shows.
    */
   ngOnInit(): void {
-    const draft = untracked(() => this.#resolveDraft());
+    const draft = this.#resolveDraft();
 
-    untracked(() => draft.attach(this.#attachment, this.#destroyRef));
+    draft.attach(this.#attachment, this.#destroyRef);
     this.#draft = draft;
     this.#context.registerInput(this.#element, draft, this.#destroyRef);
 
@@ -287,7 +287,7 @@ export class OrigamiColorFieldInput implements OrigamiColorFieldInputOptions {
       return;
     }
 
-    const record = untracked(draft.text);
+    const record = draft.text();
 
     if (this.#serverText === null) {
       this.#show(record);

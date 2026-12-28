@@ -497,7 +497,7 @@ export class MenuContext {
   /** The open Sub of this menu, if any. */
   openSub(): MenuContext | null {
     for (const sub of this.#subs) {
-      if (untracked(sub.open)) {
+      if (sub.open()) {
         return sub;
       }
     }

@@ -385,7 +385,7 @@ export class OrigamiContextMenuTrigger {
 
   /** The hold's timer: opens unless the press ended or the area became disabled. */
   #held(press: Press): void {
-    if (this.#press !== press || untracked(this.#menu.disabled)) {
+    if (this.#press !== press || this.#menu.disabled()) {
       return;
     }
 
@@ -416,9 +416,7 @@ export class OrigamiContextMenuTrigger {
 
     const opened = this.#opened;
     const isOpening =
-      opened !== null &&
-      untracked(this.#menu.intent) === opened &&
-      !untracked(this.#menu.participating);
+      opened !== null && this.#menu.intent() === opened && !this.#menu.participating();
 
     if (isOpening) {
       event.preventDefault();
@@ -437,15 +435,15 @@ export class OrigamiContextMenuTrigger {
     this.#retireOthers();
 
     const pending = this.#pending;
-    const content = untracked(this.#menu.contentHost);
+    const content = this.#menu.contentHost();
 
     // Reused only while its decision and Content hold. A stale one is dropped and this event starts
     // afresh.
     if (pending !== null) {
       const isCurrent =
-        pending.intent === untracked(this.#menu.intent) &&
+        pending.intent === this.#menu.intent() &&
         pending.content === content &&
-        !untracked(this.#menu.disabled);
+        !this.#menu.disabled();
 
       if (isCurrent) {
         this.#pending = { ...pending, point, modality };
@@ -459,14 +457,14 @@ export class OrigamiContextMenuTrigger {
     const isPresented = content !== null && content.matches(":popover-open");
 
     if (isPresented) {
-      const close = untracked(this.#anchor.nativeClose);
+      const close = this.#anchor.nativeClose();
 
-      if (untracked(this.#menu.open)) {
+      if (this.#menu.open()) {
         // No focus move: the reopen's request takes it.
         this.#menu.closeTree(() => {});
       }
 
-      const intent = untracked(this.#menu.intent);
+      const intent = this.#menu.intent();
 
       if (!intent.open) {
         this.#pending = { point, modality, content, intent, close };
@@ -505,7 +503,7 @@ export class OrigamiContextMenuTrigger {
 
     this.#menu.enter("first");
 
-    const intent = untracked(this.#menu.intent);
+    const intent = this.#menu.intent();
 
     this.#opened = null;
 
@@ -538,7 +536,7 @@ export class OrigamiContextMenuTrigger {
     }
 
     this.#pending = null;
-    this.#open(pending.point, untracked(this.#opener) ?? this.#area, pending.modality);
+    this.#open(pending.point, this.#opener() ?? this.#area, pending.modality);
   }
 
   /** Whether the event came from inside a Menu's Content authored within this area. */

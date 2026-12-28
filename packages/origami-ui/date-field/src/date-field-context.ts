@@ -332,12 +332,12 @@ export class DateFieldContext {
 
   /** Registers the Input group from its `ngOnInit`; a second mounted Input fails. */
   registerGroup(group: DateFieldGroupRegistration, destroyRef: DestroyRef): void {
-    if (untracked(this.#group) !== null) {
+    if (this.#group() !== null) {
       throw new Error("Date field supports only one mounted Input.");
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#group) === group) {
+      if (this.#group() === group) {
         this.#group.set(null);
       }
     });

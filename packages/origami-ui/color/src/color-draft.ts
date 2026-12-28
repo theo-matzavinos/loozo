@@ -105,29 +105,29 @@ export class ColorDraft {
    * `destroyRef` detaches it and refreshes the text, only while it is still the attached one.
    */
   attach(input: ColorDraftAttachment, destroyRef: DestroyRef): void {
-    if (untracked(this.#attached) !== null) {
+    if (this.#attached() !== null) {
       throw new Error("A colour owner supports only one mounted ogColorFieldInput.");
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#attached) !== input) {
+      if (this.#attached() !== input) {
         return;
       }
 
       this.#attached.set(null);
-      untracked(() => this.refresh());
+      this.refresh();
     });
 
     this.#attached.set(input);
 
-    if (this.#formatted !== undefined && this.#formatted !== untracked(input.format)) {
-      untracked(() => this.refresh());
+    if (this.#formatted !== undefined && this.#formatted !== input.format()) {
+      this.refresh();
     }
   }
 
   /** Whether `input` is the attached Input. */
   isAttached(input: ColorDraftAttachment): boolean {
-    return untracked(this.#attached) === input;
+    return this.#attached() === input;
   }
 
   /**
@@ -147,7 +147,7 @@ export class ColorDraft {
     try {
       this.#write({ text: raw });
 
-      if (untracked(this.parseErrors).length === 0) {
+      if (this.parseErrors().length === 0) {
         this.refresh();
       }
 
@@ -163,7 +163,7 @@ export class ColorDraft {
    * signals: call it untracked.
    */
   reconcileFormat(): void {
-    if (this.#formatted !== undefined && this.#formatted !== untracked(this.format)) {
+    if (this.#formatted !== undefined && this.#formatted !== this.format()) {
       this.refresh();
     }
   }
@@ -180,7 +180,7 @@ export class ColorDraft {
     this.#refreshing = true;
 
     try {
-      this.#write(this.#text(untracked(this.owner.color)));
+      this.#write(this.#text(this.owner.color()));
     } finally {
       this.#refreshing = false;
     }
@@ -205,7 +205,7 @@ export class ColorDraft {
       return {};
     }
 
-    const current = untracked(this.owner.color);
+    const current = this.owner.color();
     let text = raw.trim();
 
     if (text === "") {

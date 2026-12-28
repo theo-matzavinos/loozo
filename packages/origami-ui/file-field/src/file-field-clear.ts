@@ -1,4 +1,4 @@
-import { Directive, computed, inject, untracked } from "@angular/core";
+import { Directive, computed, inject } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { FileFieldContext } from "./file-field-context";
@@ -60,7 +60,7 @@ export class OrigamiFileFieldClear {
    * the Input; a replayed click reports one made before hydration.
    */
   protected clicked(event: Event): void {
-    if (replayed(event) || untracked(this.#context.disabled)) {
+    if (replayed(event) || this.#context.disabled()) {
       return;
     }
 
