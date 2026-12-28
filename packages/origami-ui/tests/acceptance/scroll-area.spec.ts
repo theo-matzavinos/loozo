@@ -2285,8 +2285,8 @@ const dormantPosition = 30;
  * `hydratingKey` with PageDown: that key scrolls the viewport, from the position a script set
  * before hydration, by at least half its height, never the document. Returns the distance.
  */
-async function hydratingPageDown(page: Page, area: string, info: TestInfo): Promise<number> {
-  const { before, after, documentScrolled } = await hydratingKey(page, area, "PageDown", info);
+async function hydratingPageDown(page: Page, area: string): Promise<number> {
+  const { before, after, documentScrolled } = await hydratingKey(page, area, "PageDown");
 
   expect(before.top, `${area} scrolled before hydration`).toBe(dormantPosition);
   expect(
@@ -2359,11 +2359,11 @@ test("SA18 authored hydrate triggers on a root: hovering hydrates a hover block 
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
 
-  const interaction = await hydratingPageDown(page, "interaction", info);
+  const interaction = await hydratingPageDown(page, "interaction");
 
   await page.keyboard.press("Tab");
 
-  const plain = await hydratingPageDown(page, "plain", info);
+  const plain = await hydratingPageDown(page, "plain");
 
   // The hydrating key scrolls Origami's viewport as far as it scrolls the plain one.
   expect(Math.abs(interaction - plain)).toBeLessThanOrEqual(1);
@@ -2422,7 +2422,6 @@ async function hydratingKey(
   page: Page,
   area: string,
   key: string,
-  info: TestInfo,
 ): Promise<{ before: Laid; after: Laid; documentScrolled: boolean }> {
   await expect(out(page, `${area}-viewport`)).toBeFocused();
   await expect(out(page, `${area}-rendered`)).not.toHaveAttribute("data-client-rendered");
@@ -2437,11 +2436,6 @@ async function hydratingKey(
   const after = await laidOut(page, area);
   const documentEnd = await page.evaluate(() => [scrollX, scrollY]);
   const documentScrolled = documentEnd.join() !== documentStart.join();
-
-  info.annotations.push({
-    type: `hydrating ${key}`,
-    description: `${area}: ${JSON.stringify(before)} to ${JSON.stringify(after)}, document scrolled: ${documentScrolled}`,
-  });
 
   return { before, after, documentScrolled };
 }
@@ -2506,7 +2500,7 @@ function boxOf(layout: Laid): number[] {
   return [layout.clientWidth, layout.clientHeight, layout.scrollWidth];
 }
 
-test("SA19 hydration keeps each axis's policy and, styled by class, the position: a vertical-only area's hydrating ArrowRight leaves its genuine sideways overflow unscrolled like a plain overflow-x: hidden scroller, also under a template overflow-x override; a two-axis area keeps its horizontal position and box eagerly and on interaction; a static style of the consumer's on its Content or Viewport ends restored, its position recorded", async ({
+test("SA19 hydration keeps each axis's policy and, styled by class, the position: a vertical-only area's hydrating ArrowRight leaves its genuine sideways overflow unscrolled like a plain overflow-x: hidden scroller, also under a template overflow-x override; a two-axis area keeps its horizontal position and box eagerly and on interaction; a static style of the consumer's on its Content or Viewport ends restored", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -2560,10 +2554,6 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
   ] as const) {
     const after = await laidOut(page, area);
 
-    info.annotations.push({
-      type: "static style, eager",
-      description: `${area}: ${JSON.stringify(server[area])} to ${JSON.stringify(after)}`,
-    });
     expect(boxOf(after), `${area} ends with the server's box`).toEqual(boxOf(server[area]!));
     await expectRestored(page, area, styled);
   }
@@ -2597,7 +2587,7 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
   for (const area of ["axis", "axis-plain", "override"]) {
     await page.keyboard.press("Tab");
 
-    const { before, after, documentScrolled } = await hydratingKey(page, area, "ArrowRight", info);
+    const { before, after, documentScrolled } = await hydratingKey(page, area, "ArrowRight");
 
     expect(before.overflowX, `${area} server overflow-x`).toBe("hidden");
     expect(before.scrollWidth, `${area} overflows sideways`).toBeGreaterThan(
@@ -2616,7 +2606,7 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
   // survives on the horizontal axis with the box, and never the document.
   await page.keyboard.press("Tab");
 
-  const classed = await hydratingKey(page, "classed", "PageDown", info);
+  const classed = await hydratingKey(page, "classed", "PageDown");
 
   expect(classed.before).toEqual(server["classed"]);
   expect(classed.after.left, "classed kept its horizontal position").toBe(dormantPosition);
@@ -2627,14 +2617,14 @@ test("SA19 hydration keeps each axis's policy and, styled by class, the position
   ).toBeGreaterThanOrEqual(classed.before.clientHeight / 2);
   expect(classed.documentScrolled, "classed: the document didn't scroll").toBe(false);
 
-  // A static style of the consumer's on Content, then on the Viewport: recorded, and restored.
+  // A static style of the consumer's on Content, then on the Viewport: restored.
   for (const [area, styled] of [
     ["content", "content"],
     ["viewport", "viewport"],
   ] as const) {
     await page.keyboard.press("Tab");
 
-    const { after } = await hydratingKey(page, area, "PageDown", info);
+    const { after } = await hydratingKey(page, area, "PageDown");
 
     expect(boxOf(after), `${area} ends with the server's box`).toEqual(boxOf(server[area]!));
     await expectRestored(page, area, styled);

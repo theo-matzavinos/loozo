@@ -10,7 +10,6 @@ import {
   inject,
   input,
   signal,
-  untracked,
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 import {
@@ -197,7 +196,7 @@ export class OrigamiPopoverContent implements OrigamiPopoverContentOptions {
     // descendant, so after each render a claimed focus is checked against the document's.
     afterEveryRender({
       read: () => {
-        if (!untracked(this.#focusWithin)) {
+        if (!this.#focusWithin()) {
           return;
         }
 

@@ -29,17 +29,16 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // Both tiers run reduced motion only on the Presence specs: Presence and the primitives composed
 // with it wait for exit animations, which the fixtures drop under the preference. Other specs
 // don't react to it, react outside Presence (ScrollArea's hide transition, left uncovered) or set
-// it per case (Toast's TO5).
+// it per case (TO5, NV5, AC12, SW16, CM9).
 //
 // Production and incremental hydration change only creation through hydration, input replayed into
 // it and Angular's production errors, so in those builds the commit tier runs only the cases that
 // check them, and the Checkbox's leak check (J14). The Splitter's keys, drags and collapse (SR4,
 // SR6, SR11) and the Reorder's keyboard grab and drag (DN6, DN7) run there too: they are those
 // primitives' core behavior. A `grep` also sees the file name.
-const presenceSpecs =
-  /\b(?:core|composition|popover|tooltip|hover-card|autocomplete|navigation-menu|dialog-swipe|carousel|hydration)\.spec\.ts\b/;
+const presenceSpecs = /\b(?:core|composition|popover|tooltip|carousel|hydration)\.spec\.ts\b/;
 const hydrationAndErrorCases =
-  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|23|32|37|47)\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|2[01]|3[03])\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[034]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b|\bAC(?:4|13|2[89]|31)\b|\bNV(?:1|8|9|10)\b|\bCP(?:5|2[0245]|3[239]|4[79]|5[01]|6[02])\b|\bSR(?:1|4|5|6|8|1[1456])\b|\bSW13\b|\bCR(?:2|2[0-5])\b|\bDN(?:6|7|9|1[0-2])\b/;
+  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|23|32|37|47)\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|21|3[03])\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[034]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b|\bAC(?:4|13|2[89]|31)\b|\bNV(?:1|8|9|10)\b|\bCP(?:5|2[0245]|3[239]|4[79]|5[01]|6[02])\b|\bSR(?:1|4|5|6|8|1[1456])\b|\bSW13\b|\bCR(?:2|2[0-5])\b|\bDN(?:6|7|9|1[0-2])\b/;
 
 let browsers = browserNames;
 

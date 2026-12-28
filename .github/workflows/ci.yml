@@ -1,11 +1,8 @@
 name: CI
 
-# Required checks for pull requests into main: every package's build, check, typecheck
-# and test, the docs-content tool's typecheck and test, Origami's commit gate
-# (test:commit), the router's browser tests, its Windows and macOS runs, Launch's example proof,
-# fold's consumer check, and the router's, Launch's and Origami's deterministic bench budgets
-# (bench). The jobs after affected run only for the packages a pull request reaches;
-# a skipped one passes its required check.
+# The checks main's ruleset requires on a pull request. static and the test jobs always run. The
+# jobs after affected run only for the packages a pull request reaches; a skipped one passes its
+# required check.
 on:
   pull_request:
   workflow_dispatch:
@@ -25,17 +22,18 @@ jobs:
       - uses: actions/checkout@v7
       # Installs the pinned Vite+, Node (engines), pnpm (devEngines) and dependencies. The Windows
       # and macOS jobs keep separate steps: this action is only proven on Linux here.
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+      - &setup-vp
+        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
           node-version-file: package.json
           cache: true
           run-install: "args: ['--frozen-lockfile']"
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       # Replays each package build whose inputs didn't change since an earlier run of this pull
       # request. Tests, browser proofs and releases never replay.
-      - id: task-cache
+      - &restore-task-cache
+        id: task-cache
         uses: actions/cache/restore@v6
         with:
           path: node_modules/.vite/task-cache
@@ -54,12 +52,13 @@ jobs:
       # The docs-content tool sits outside packages/*; its tests read Origami's dist/.
       - run: pnpm --filter @loozo/docs-content run typecheck
       - run: pnpm --filter @loozo/docs-content run test
-      # The shared bench harness has no package, so nothing else runs its test.
-      - run: node --test tools/bench/*.test.mjs
+      # The rest of the root test script: the scripts' and tools' tests, then the packages without a
+      # job below, so a new package's tests run here.
+      - run: node --test 'scripts/*.test.mjs' 'tools/{bench,origami-lint,test-compiler}/*.test.mjs'
+      - run: pnpm --filter './packages/*' --filter '!@loozo/angular-router' --filter '!@loozo/angular-launch' --filter '!@loozo/origami-ui' run test
 
-  # `pnpm test`, one job per slow suite. Together they run every step of the root test script: the
-  # four router ones are the router's own `test` script, and test-rest selects the packages
-  # without a job, so a new package's tests run there. They are separate jobs, not a matrix,
+  # `pnpm test`, one job per slow suite. With static they run every step of the root test script;
+  # the four router ones are the router's own `test` script. They are separate jobs, not a matrix,
   # because a matrix can report success after a leg is cancelled before it gets a runner.
   test-router-units:
     runs-on: ubuntu-latest
@@ -68,19 +67,8 @@ jobs:
       SUITE: pnpm --filter @loozo/angular-router run test:units
     steps: &test-steps
       - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
-      - uses: actions/cache/restore@v6
-        with:
-          path: node_modules/.vite/task-cache
-          key: vite-task-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: vite-task-${{ runner.os }}-${{ runner.arch }}-
+      - *setup-vp
+      - *restore-task-cache
       - run: vp run --filter './packages/*' build
       - run: ${{ env.SUITE }}
 
@@ -122,15 +110,6 @@ jobs:
       SUITE: pnpm --filter @loozo/origami-ui run test
     steps: *test-steps
 
-  test-rest:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      SUITE: |
-        pnpm --filter './packages/*' --filter '!@loozo/angular-router' --filter '!@loozo/angular-launch' --filter '!@loozo/origami-ui' run test
-        node --test 'scripts/*.test.mjs' 'tools/{origami-lint,test-compiler}/*.test.mjs'
-    steps: *test-steps
-
   # The one check the branch rules require for static and the tests. It runs whatever they end as,
   # because a skipped job passes its required check, and passes only when every one succeeded.
   checks:
@@ -142,7 +121,6 @@ jobs:
       - test-router-consumers-2
       - test-launch
       - test-origami
-      - test-rest
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -151,7 +129,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'length == 8 and all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e 'length == 7 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   # The packages a pull request changes and every package that depends on them, from pnpm's
   # workspace graph. A change outside every package selects the root project (scripts/,
@@ -221,15 +199,7 @@ jobs:
         working-directory: packages/origami-ui
     steps:
       - uses: actions/checkout@v7
-      - &setup-vp
-        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-vp
       # The runner is disposable, so the engine's host libraries come from apt. The commit tier
       # runs chromium only.
       - &install-chromium
@@ -364,7 +334,8 @@ jobs:
         run: echo "This pull request doesn't reach the router; skipped."
       - if: env.REACHED == 'true'
         uses: actions/checkout@v7
-      - if: env.REACHED == 'true'
+      - &setup-vp-if-reached
+        if: env.REACHED == 'true'
         uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
           node-version-file: package.json
@@ -372,7 +343,6 @@ jobs:
           run-install: "args: ['--frozen-lockfile']"
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       - if: env.REACHED == 'true'
         run: pnpm run build
       # Without --with-deps: the runner image already has Chromium's libraries, so apt would only add
@@ -429,7 +399,6 @@ jobs:
         run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       - if: env.REACHED == 'true'
         run: pnpm run build
       - if: env.REACHED == 'true'
@@ -475,7 +444,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       - run: pnpm run build
       - run: pnpm run test:units
       - if: ${{ !cancelled() }}
@@ -500,7 +468,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       - run: pnpm run build
       # The rest of the router's `test` script.
       - run: pnpm run typecheck:consumers
@@ -574,7 +541,6 @@ jobs:
         run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       - if: env.REACHED == 'true'
         run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
       - if: env.REACHED == 'true'
@@ -590,14 +556,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-vp
       # The router and Launch, then the example's default build, which generates first.
       - run: pnpm --filter 'angular-launch-consumer...' run build
       - run: pnpm --dir packages/angular-launch exec playwright install chromium
@@ -619,14 +578,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-vp
       - run: pnpm --filter @loozo/angular-router --filter @loozo/angular-launch run build
       - run: pnpm --dir packages/angular-launch exec playwright install chromium
       - run: pnpm --dir packages/angular-launch run test:localize "$RUNNER_TEMP/evidence"
@@ -649,14 +601,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-vp
       - uses: denoland/setup-deno@v2
         with:
           deno-version: 2.9.6
@@ -683,14 +628,7 @@ jobs:
       ENGINE: chromium
     steps: &fold-consumer-steps
       - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-vp
       - run: pnpm --dir packages/fold-ui exec playwright install --with-deps "$ENGINE"
       - run: pnpm --dir packages/fold-ui run test:consumer "$SUITE"
 
@@ -761,15 +699,7 @@ jobs:
         run: echo "This pull request doesn't reach ${{ matrix.workload }}; skipped."
       - if: env.REACHED == 'true'
         uses: actions/checkout@v7
-      - if: env.REACHED == 'true'
-        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: "args: ['--frozen-lockfile']"
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-vp-if-reached
       - if: env.REACHED == 'true' && matrix.workload == 'router'
         run: |
           pnpm --filter @loozo/angular-router run build

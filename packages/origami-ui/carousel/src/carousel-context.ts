@@ -221,7 +221,7 @@ export class CarouselContext {
   }
 
   registerViewport(element: HTMLElement, id: Signal<string>, destroyRef: DestroyRef): void {
-    if (untracked(this.#viewport) !== null) {
+    if (this.#viewport() !== null) {
       throw new Error("Carousel supports only one mounted Viewport.");
     }
 

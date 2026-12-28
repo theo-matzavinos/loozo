@@ -201,7 +201,7 @@ export class ToastRegionContext<T> {
 
     store.register(this.#region, destroyRef);
     this.#store.set(store);
-    untracked(() => this.#release());
+    this.#release();
   }
 
   /** Whether the record is shown and not closing: a Toast's `open`. Read in render. */
@@ -264,7 +264,7 @@ export class ToastRegionContext<T> {
    * still inside the toast moves first, as on close.
    */
   settled(id: string): void {
-    const store = untracked(this.#store);
+    const store = this.#store();
 
     if (store === null || store.find(id)?.status !== "closing") {
       return;
@@ -354,7 +354,7 @@ export class ToastRegionContext<T> {
     let remaining = duration;
 
     if (remaining === null) {
-      remaining = untracked(() => this.#options().duration());
+      remaining = this.#options().duration();
       assertDuration(remaining, "A toast region's");
     }
 

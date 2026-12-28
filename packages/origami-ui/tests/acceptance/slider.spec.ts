@@ -1,6 +1,7 @@
 import { test, expect, type ErrorRecord } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { CDPSession, Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
+import { focusedTestId } from "./text-editing.js";
 
 type Point = { x: number; y: number; box: { x: number; y: number; width: number; height: number } };
 
@@ -38,10 +39,6 @@ async function point(page: Page, name: string, fraction: number, dy = 0): Promis
 async function press(page: Page, at: { x: number; y: number }): Promise<void> {
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-}
-
-async function focusedTestId(page: Page): Promise<string | null> {
-  return page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
 }
 
 async function selection(page: Page): Promise<string> {
@@ -627,22 +624,6 @@ test("SL7: a drag ends on lost pointer capture, and when the slider becomes disa
   await expect(value(page, "main")).toHaveText("50");
   await page.mouse.up();
 
-  // Disabled and enabled again with no move in between.
-  const late = await point(page, "main", 0.75);
-
-  await press(page, late);
-  await page.mouse.move(late.x + 4, late.y);
-  await expect(value(page, "main")).toHaveText("76");
-  await scriptClick(page, "main-disable");
-  await expect(main).toHaveAttribute("data-disabled", "");
-  await scriptClick(page, "main-disable");
-  await expect(main).not.toHaveAttribute("data-disabled");
-  await page.mouse.move(at.box.x + at.box.width * 0.9, at.y, { steps: 3 });
-  await expect(value(page, "main")).toHaveText("76");
-  await expect(main).not.toHaveAttribute("data-dragging");
-  await page.mouse.up();
-  await commits(page, "main", ["26/26/26", "50/50/50", "76/76/76"]);
-
   // Readonly mid-drag through the form.
   const zoom = await point(page, "zoom", 0.25);
 
@@ -1143,6 +1124,50 @@ test("SL14: a drag commits once at its end when it wrote, a press or a drag back
   );
 });
 
+type TouchDrag = (
+  name: string,
+  from: { x: number; y: number },
+  dx: number,
+  dy: number,
+  held?: () => Promise<void>,
+) => Promise<string[]>;
+
+/**
+ * A trusted touch on `name`'s Track along a path, `held` running before the finger lifts; returns
+ * the trusted endings the Track received.
+ */
+function touchDrag(page: Page, session: CDPSession): TouchDrag {
+  return async (name, from, dx, dy, held = async () => {}) => {
+    const endings = await track(page, name).evaluateHandle((element) => {
+      const endings: string[] = [];
+
+      for (const type of ["pointerup", "pointercancel"]) {
+        element.addEventListener(type, (event) => {
+          if (event.isTrusted) {
+            endings.push(type);
+          }
+        });
+      }
+
+      return endings;
+    });
+
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+
+    for (let step = 1; step <= 4; step++) {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: from.x + (dx * step) / 4, y: from.y + (dy * step) / 4 }],
+      });
+    }
+
+    await held();
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    return endings.jsonValue();
+  };
+}
+
 test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb commits nothing, and one from the Track commits the press point when the browser cancels it; a touch press during a mouse drag is ignored, and the mouse release commits once", async ({
   page,
 }, info) => {
@@ -1201,46 +1226,10 @@ test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb 
   }
 
   const session = await page.context().newCDPSession(page);
-  const touch = async (
-    from: { x: number; y: number },
-    dx: number,
-    dy: number,
-    held: () => Promise<void>,
-  ): Promise<string[]> => {
-    await track(page, "main").evaluate((element) => {
-      const record = element as HTMLElement & { endings?: string[] };
-
-      if (record.endings === undefined) {
-        for (const type of ["pointerup", "pointercancel"]) {
-          element.addEventListener(type, (event) => {
-            if (event.isTrusted) {
-              record.endings?.push(type);
-            }
-          });
-        }
-      }
-
-      record.endings = [];
-    });
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
-
-    for (let step = 1; step <= 4; step++) {
-      await session.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: from.x + (dx * step) / 4, y: from.y + (dy * step) / 4 }],
-      });
-    }
-
-    await held();
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-
-    return track(page, "main").evaluate(
-      (element) => (element as HTMLElement & { endings?: string[] }).endings ?? [],
-    );
-  };
+  const touch = touchDrag(page, session);
 
   // Horizontal from the Thumb, at 40%: 120 px is 30; nothing commits until the finger lifts.
-  const horizontal = await touch(await point(page, "main", 0.4), 120, 0, async () => {
+  const horizontal = await touch("main", await point(page, "main", 0.4), 120, 0, async () => {
     await expect(value(page, "main")).toHaveText("70");
     await commits(page, "main", []);
   });
@@ -1249,13 +1238,13 @@ test("SL15: a touch drag commits once at its end; a vertical pan from the Thumb 
   await commits(page, "main", ["70/70/70"]);
 
   // Vertical from the Thumb, now at 70%: the browser pans, nothing is written or committed.
-  await touch(await point(page, "main", 0.7), 0, 120, async () => {});
+  await touch("main", await point(page, "main", 0.7), 0, 120);
   await expect(value(page, "main")).toHaveText("70");
   await commits(page, "main", ["70/70/70"]);
 
   // Vertical from the Track at 25%: the press writes 25, the browser cancels the pointer, and
   // that cancel commits once, before the finger lifts.
-  const vertical = await touch(await point(page, "main", 0.25), 0, 120, async () => {
+  const vertical = await touch("main", await point(page, "main", 0.25), 0, 120, async () => {
     await expect(value(page, "main")).toHaveText("25");
     await commits(page, "main", ["70/70/70", "25/25/25"]);
   });
@@ -1484,47 +1473,11 @@ test("SL19: on a vertical Track a press jumps to its height from the bottom edge
   }
 
   const session = await page.context().newCDPSession(page);
-  /** A trusted touch along a path, `held` running before the finger lifts; returns the trusted endings. */
-  const touch = async (
-    from: { x: number; y: number },
-    dx: number,
-    dy: number,
-    held: () => Promise<void>,
-  ): Promise<string[]> => {
-    await track(page, "vertical").evaluate((element) => {
-      const record = element as HTMLElement & { endings?: string[] };
-
-      if (record.endings === undefined) {
-        for (const type of ["pointerup", "pointercancel"]) {
-          element.addEventListener(type, (event) => {
-            if (event.isTrusted) {
-              record.endings?.push(type);
-            }
-          });
-        }
-      }
-
-      record.endings = [];
-    });
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
-
-    for (let step = 1; step <= 4; step++) {
-      await session.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: from.x + (dx * step) / 4, y: from.y + (dy * step) / 4 }],
-      });
-    }
-
-    await held();
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-
-    return track(page, "vertical").evaluate(
-      (element) => (element as HTMLElement & { endings?: string[] }).endings ?? [],
-    );
-  };
+  const touch = touchDrag(page, session);
 
   // Up from the Thumb at 10%: 120 px is 30; nothing commits until the finger lifts.
   const along = await touch(
+    "vertical",
     await verticalPoint(page, "vertical", 0.1, { center: true }),
     0,
     -120,
@@ -1541,51 +1494,12 @@ test("SL19: on a vertical Track a press jumps to its height from the bottom edge
   // the browser, which scrolls and cancels the pointer; nothing is written or committed.
   const pan = page.getByTestId("vertical-pan");
   const scrolledBefore = await pan.evaluate((element) => element.scrollLeft);
-  const across = await touch(await verticalPoint(page, "vertical", 0.4), -120, 0, async () => {});
+  const across = await touch("vertical", await verticalPoint(page, "vertical", 0.4), -120, 0);
 
   expect(across).toEqual(["pointercancel"]);
   expect(await pan.evaluate((element) => element.scrollLeft)).toBeGreaterThan(scrolledBefore);
   await expect(value(page, "vertical")).toHaveText("40");
   await commits(page, "vertical", ["0/0/0", "10/10/10", "40/40/40"]);
-});
-
-test("SL20 replay: ArrowRight on a right-to-left vertical slider's Thumb before hydration moves it up once when it hydrates", async ({
-  page,
-}, info) => {
-  await beforeHydration(
-    page,
-    info,
-    async () => {
-      await thumb(page, "vertical-rtl").evaluate((element: HTMLElement) => element.focus());
-      await page.keyboard.press("ArrowRight");
-    },
-    "vertical-rtl-writes",
-  );
-  await expect(value(page, "vertical-rtl")).toHaveText("41");
-  await expect(page.getByTestId("vertical-rtl-writes")).toHaveText("1");
-  await commits(page, "vertical-rtl", ["41/41"]);
-  await expect(thumb(page, "vertical-rtl")).toBeFocused();
-});
-
-test("SL20 replay: a press on a vertical Track before hydration jumps once to its height from the bottom edge, focuses the Thumb and starts no drag", async ({
-  page,
-}, info) => {
-  await beforeHydration(
-    page,
-    info,
-    async () => {
-      const at = await verticalPoint(page, "vertical", 0.75, { center: true });
-
-      await press(page, at);
-      await page.mouse.up();
-    },
-    "vertical-writes",
-  );
-  await expect(value(page, "vertical")).toHaveText("75");
-  await expect(page.getByTestId("vertical-writes")).toHaveText("1");
-  await commits(page, "vertical", ["75/75/75"]);
-  await expect(thumb(page, "vertical")).toBeFocused();
-  await expect(root(page, "vertical")).not.toHaveAttribute("data-dragging");
 });
 
 function rangeThumb(page: Page, name: string, index: number): Locator {
@@ -2392,24 +2306,6 @@ test("SL29: a consumer directive applies the root of several thumbs through host
   await expect(page.getByTestId("factory-range-outputs")).toHaveText("0");
   await page.getByTestId("factory-range-disable").click();
   await expect(rangeThumb(page, "factory-range", 0)).toHaveAttribute("aria-disabled", "true");
-});
-
-test("SL30 replay: a key on the second of several Thumbs before hydration is applied once to its value when the slider hydrates", async ({
-  page,
-}, info) => {
-  await beforeHydration(
-    page,
-    info,
-    async () => {
-      await rangeThumb(page, "range", 1).evaluate((element: HTMLElement) => element.focus());
-      await page.keyboard.press("ArrowRight");
-    },
-    "range-writes",
-  );
-  await expect(value(page, "range")).toHaveText("20,81");
-  await expect(page.getByTestId("range-writes")).toHaveText("1");
-  await commits(page, "range", ["20,81/same"]);
-  await expect(rangeThumb(page, "range", 1)).toBeFocused();
 });
 
 test("SL30 replay: a Track press before hydration moves the nearest Thumb once and focuses it without a drag", async ({

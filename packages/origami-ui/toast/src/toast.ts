@@ -82,7 +82,7 @@ export class ToastContext {
 
   /** Closes this toast, as its Close does. */
   close(): void {
-    this.#region.close(untracked(() => this.#options().toast().id));
+    this.#region.close(this.#options().toast().id);
   }
 }
 

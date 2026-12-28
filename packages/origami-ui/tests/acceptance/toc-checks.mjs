@@ -49,7 +49,7 @@ expect(
 expect("no scroll range, heading on the line", current([["a", 80]], 80, 0, 0), "a");
 expect("no scroll range, heading below the line", current([["a", 82]], 80, 0, 0), null);
 
-// Review-1 F1: a jump to a reachable heading inside the old sweep range keeps it; the end marks
+// A jump to a reachable heading inside the old sweep range keeps it; the end marks
 // the last.
 const tail = [
   ["a", 930],
@@ -61,7 +61,7 @@ expect("jump to A", current(tail, 80, 850, 1000), "a");
 expect("jump to B", current(tail, 80, 890, 1000), "b");
 expect("the end", current(tail, 80, 1000, 1000), "last");
 
-// Prototype-2's fractional tail: a reachable heading needing 999.625 of a 1,000 px range keeps its
+// A fractional tail: a reachable heading needing 999.625 of a 1,000 px range keeps its
 // mark at the bottom, where the browser rounds the landing to 1,000; the tail is never current.
 expect(
   "fractional tail",
@@ -77,11 +77,11 @@ expect(
   "reachable",
 );
 
-// Review-2 F18: no reachable heading; the sweep covers the whole range, even a 1 px one.
+// No reachable heading; the sweep covers the whole range, even a 1 px one.
 expect("no reachable heading at the top", current([["last", 120]], 80, 0, 1), null);
 expect("no reachable heading at the end", current([["last", 120]], 80, 1, 1), "last");
 
-// Review-3 F25: a reachable heading already past the line at the top protects nothing.
+// A reachable heading already past the line at the top protects nothing.
 const above = [
   ["a", 50],
   ["last", 120],
@@ -90,7 +90,7 @@ const above = [
 expect("heading above the line at the top", current(above, 80, 0, 1), "a");
 expect("heading above the line, at the end", current(above, 80, 1, 1), "last");
 
-// Review-3 F26: a fractional native end (page zoom) short of the integer range counts as the end.
+// A fractional native end (page zoom) short of the integer range counts as the end.
 const zoomed = [
   ["a", 1070],
   ["last", 1401],
@@ -99,7 +99,7 @@ const zoomed = [
 expect("fractional native end", current(zoomed, 80, 1000.8, 1001), "last");
 expect("mid-sweep", current(zoomed, 80, 995, 1001), "a");
 
-// Implementation review F2: the last heading is reachable only within the tolerance, and the
+// The last heading is reachable only within the tolerance, and the
 // native end stops short of the integer range, leaving it 0.1 px below the line: still current.
 const barely = [
   ["a", 1070],
@@ -109,7 +109,7 @@ const barely = [
 expect("reachable last heading at a fractional end", current(barely, 80, 1000.8, 1001), "last");
 expect("reachable last heading before the end", current(barely, 80, 999, 1001), "a");
 
-// Implementation review F13: an integer position one pixel short of the end isn't the end. A jump
+// An integer position one pixel short of the end isn't the end. A jump
 // to A lands at 1000 with Last 1.9 px lower, outside the tolerance: A stays current. A lone heading
 // 2 px below the line with a 1 px range isn't current at the top, and is at the end.
 const close = [
@@ -122,7 +122,7 @@ expect("the same layout at a fractional end", current(close, 80, 1000.8, 1001), 
 expect("lone heading below the line at the top", current([["last", 82]], 80, 0, 1), null);
 expect("lone heading at the end of a 1 px range", current([["last", 82]], 80, 1, 1), "last");
 
-// Implementation review F20: the last reachable heading isn't the last one. At a fractional end
+// The last reachable heading isn't the last one. At a fractional end
 // it sits 0.1 px below the line with the sweep not yet started: it is current, not the one before.
 const reachableTail = [
   ["a", 1070],
@@ -137,7 +137,7 @@ expect(
 );
 expect("the same layout one pixel short of the end", current(reachableTail, 80, 1000, 1001), "a");
 
-// Review-1 F2: document order wins over a later heading's larger scroll-margin-top.
+// Document order wins over a later heading's larger scroll-margin-top.
 const mixed = [
   ["a", 500],
   ["b", 450],

@@ -1,4 +1,4 @@
-import { Service, computed, linkedSignal, signal, untracked } from "@angular/core";
+import { Service, computed, linkedSignal, signal } from "@angular/core";
 import type { Signal, WritableSignal, DestroyRef } from "@angular/core";
 import type { OrigamiAvatarStatus } from "./avatar-status";
 
@@ -59,12 +59,12 @@ export class AvatarContext {
       }),
     };
 
-    if (untracked(this.#image) !== null) {
+    if (this.#image() !== null) {
       throw new Error("Avatar supports only one mounted Image.");
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#image) === registration) {
+      if (this.#image() === registration) {
         this.#image.set(null);
       }
     });

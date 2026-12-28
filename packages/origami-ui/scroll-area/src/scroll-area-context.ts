@@ -352,12 +352,12 @@ export class ScrollAreaContext {
     message: string,
     destroyRef: DestroyRef,
   ): void {
-    if (untracked(slot) !== null) {
+    if (slot() !== null) {
       throw new Error(message);
     }
 
     destroyRef.onDestroy(() => {
-      if (untracked(slot) === part) {
+      if (slot() === part) {
         slot.set(null);
       }
     });
@@ -380,7 +380,7 @@ export class ScrollAreaContext {
   viewportRendered(part: ScrollAreaPart): void {
     part.rendered = true;
 
-    if (untracked(this.#viewport) !== part) {
+    if (this.#viewport() !== part) {
       return;
     }
 

@@ -55,7 +55,7 @@ export class FileFieldContext {
 
   /** Registers the Input from its `ngOnInit`; a second fails. */
   registerInput(input: HTMLInputElement, destroyRef: DestroyRef): void {
-    if (untracked(this.#input) !== null) {
+    if (this.#input() !== null) {
       throw new Error("File field supports only one mounted Input.");
     }
 
@@ -72,13 +72,13 @@ export class FileFieldContext {
    * the value it reports is the root's. Nothing while disabled.
    */
   select(file: File | null, { touch }: { readonly touch: boolean }): void {
-    if (untracked(this.disabled)) {
+    if (this.disabled()) {
       return;
     }
 
-    const options = untracked(this.#options);
+    const options = this.#options();
 
-    if (!Object.is(file, untracked(options.value))) {
+    if (!Object.is(file, options.value())) {
       options.value.set(file);
     }
 

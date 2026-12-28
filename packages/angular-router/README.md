@@ -979,7 +979,7 @@ Polling doesn't help after a case-only rename on a case-insensitive file system,
 
 ## Developing this package
 
-Requires Node 24.21.0 and pnpm 12.9.1. Install from the workspace root with `pnpm_config_pm_on_fail=error pnpm_config_verify_deps_before_run=error pnpm install --frozen-lockfile`. From this directory:
+Requires Node 24.24.0 and pnpm 12.9.1. Install from the workspace root with `pnpm_config_pm_on_fail=error pnpm_config_verify_deps_before_run=error pnpm install --frozen-lockfile`. From this directory:
 
 ```sh
 pnpm run build                 # Node builders/generation (tsc), then the Angular package (ng-packagr)

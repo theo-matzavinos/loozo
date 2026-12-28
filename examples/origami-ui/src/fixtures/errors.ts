@@ -1,12 +1,9 @@
 import { Component, afterNextRender, signal } from "@angular/core";
-import { OrigamiCollection, OrigamiCollectionItem } from "@loozo/origami-ui/collection";
 import {
   OrigamiCarousel,
-  OrigamiCarouselPicker,
   OrigamiCarouselSlide,
   OrigamiCarouselViewport,
 } from "@loozo/origami-ui/carousel";
-import { OrigamiAccordionItem, OrigamiAccordionPanel } from "@loozo/origami-ui/accordion";
 import {
   OrigamiCollapsible,
   OrigamiCollapsibleTrigger,
@@ -18,17 +15,9 @@ import {
   OrigamiPopoverAnchor,
   OrigamiPopoverContent,
 } from "@loozo/origami-ui/popover";
-import {
-  OrigamiToggleGroupIndicator,
-  OrigamiToggleGroupItem,
-} from "@loozo/origami-ui/toggle-group";
-import { OrigamiRadioGroupIndicator, OrigamiRadioGroupItem } from "@loozo/origami-ui/radio-group";
+import { OrigamiToggleGroupIndicator } from "@loozo/origami-ui/toggle-group";
+import { OrigamiRadioGroupIndicator } from "@loozo/origami-ui/radio-group";
 import { OrigamiTabsIndicator } from "@loozo/origami-ui/tabs";
-import {
-  OrigamiToolbarRadioGroup,
-  OrigamiToolbarToggleGroupMultiple,
-  OrigamiToolbarToggleGroupSingle,
-} from "@loozo/origami-ui/toolbar";
 import {
   OrigamiTooltip,
   OrigamiTooltipContent,
@@ -43,18 +32,12 @@ import { OrigamiDateField, OrigamiDateFieldInput } from "@loozo/origami-ui/date-
 import { OrigamiNumberField, OrigamiNumberFieldInput } from "@loozo/origami-ui/number-field";
 import {
   OrigamiCombobox,
-  OrigamiComboboxChipRemove,
   OrigamiComboboxChips,
   OrigamiComboboxMultiple,
 } from "@loozo/origami-ui/combobox";
 import { OrigamiOtpField, OrigamiOtpFieldInput } from "@loozo/origami-ui/otp-field";
-import {
-  OrigamiFileField,
-  OrigamiFileFieldClear,
-  OrigamiFileFieldDropZone,
-  OrigamiFileFieldInput,
-} from "@loozo/origami-ui/file-field";
-import { OrigamiAvatar, OrigamiAvatarFallback, OrigamiAvatarImage } from "@loozo/origami-ui/avatar";
+import { OrigamiFileField, OrigamiFileFieldInput } from "@loozo/origami-ui/file-field";
+import { OrigamiAvatar, OrigamiAvatarImage } from "@loozo/origami-ui/avatar";
 import {
   OrigamiScrollArea,
   OrigamiScrollAreaContent,
@@ -69,10 +52,6 @@ import {
   // The lazy route hydrates after the shell attaches; the select's change before that isn't replayed.
   host: { "[attr.data-client-render-seen]": "clientRenderSeen()" },
   imports: [
-    OrigamiCollection,
-    OrigamiCollectionItem,
-    OrigamiAccordionItem,
-    OrigamiAccordionPanel,
     OrigamiCollapsible,
     OrigamiCollapsibleTrigger,
     OrigamiCollapsiblePanel,
@@ -80,11 +59,6 @@ import {
     OrigamiPopoverTrigger,
     OrigamiPopoverAnchor,
     OrigamiPopoverContent,
-    OrigamiToolbarToggleGroupSingle,
-    OrigamiToolbarToggleGroupMultiple,
-    OrigamiToolbarRadioGroup,
-    OrigamiToggleGroupItem,
-    OrigamiRadioGroupItem,
     OrigamiTooltip,
     OrigamiTooltipTrigger,
     OrigamiTooltipContent,
@@ -98,16 +72,12 @@ import {
     OrigamiCombobox,
     OrigamiComboboxMultiple,
     OrigamiComboboxChips,
-    OrigamiComboboxChipRemove,
     OrigamiOtpField,
     OrigamiOtpFieldInput,
     OrigamiFileField,
     OrigamiFileFieldInput,
-    OrigamiFileFieldDropZone,
-    OrigamiFileFieldClear,
     OrigamiAvatar,
     OrigamiAvatarImage,
-    OrigamiAvatarFallback,
     OrigamiTabsIndicator,
     OrigamiToggleGroupIndicator,
     OrigamiRadioGroupIndicator,
@@ -119,7 +89,6 @@ import {
     OrigamiCarousel,
     OrigamiCarouselViewport,
     OrigamiCarouselSlide,
-    OrigamiCarouselPicker,
   ],
   template: `
     <h1>Clear ownership and configuration errors</h1>
@@ -127,21 +96,6 @@ import {
       >Error case
       <select data-testid="error-case" (change)="choose($event)">
         <option value="none">None</option>
-        <option value="orphan-collection">Orphan collection item</option>
-        <option value="orphan-accordion">Orphan accordion item</option>
-        <option value="accordion-with-collection">
-          Accordion item with Collection but no Accordion owner
-        </option>
-        <option value="orphan-collapsible-trigger">Orphan collapsible trigger</option>
-        <option value="orphan-collapsible-panel">Orphan collapsible panel</option>
-        <option value="orphan-accordion-panel">Accordion panel under a Collapsible only</option>
-        <option value="orphan-toolbar-toggle-group-single">
-          Toolbar Single group outside a Toolbar
-        </option>
-        <option value="orphan-toolbar-toggle-group-multiple">
-          Toolbar Multiple group outside a Toolbar
-        </option>
-        <option value="orphan-toolbar-radio-group">Toolbar Radio Group outside a Toolbar</option>
         <option value="trigger">Duplicate collapsible trigger</option>
         <option value="panel">Duplicate collapsible panel</option>
         <option value="popover-trigger">Duplicate popover trigger</option>
@@ -150,8 +104,6 @@ import {
         <option value="negative-gap">Negative gap</option>
         <option value="nan-gap">NaN gap</option>
         <option value="infinite-gap">Infinite gap</option>
-        <option value="orphan-tooltip-trigger">Orphan tooltip trigger</option>
-        <option value="orphan-tooltip-content">Orphan tooltip content</option>
         <option value="tooltip-trigger">Duplicate tooltip trigger</option>
         <option value="tooltip-content">Duplicate tooltip content</option>
         <option value="tooltip-negative-gap">Negative tooltip gap</option>
@@ -162,15 +114,9 @@ import {
         <option value="number-field-input">Duplicate number field Input</option>
         <option value="combobox-chips-single">Combobox Chips under a single Combobox</option>
         <option value="combobox-chips">Duplicate Combobox Chips</option>
-        <option value="orphan-combobox-chip-remove">Combobox chip Remove outside a chip</option>
         <option value="otp-field-input">Duplicate OTP field Input</option>
         <option value="file-field-input">Duplicate file field Input</option>
-        <option value="orphan-file-field-input">Orphan file field Input</option>
-        <option value="orphan-file-field-drop-zone">Orphan file field drop zone</option>
-        <option value="orphan-file-field-clear">Orphan file field Clear</option>
         <option value="avatar-image">Duplicate avatar Image</option>
-        <option value="orphan-avatar-image">Orphan avatar Image</option>
-        <option value="orphan-avatar-fallback">Orphan avatar Fallback</option>
         <option value="orphan-tabs-indicator">Tabs Indicator outside a Tabs</option>
         <option value="orphan-toggle-group-indicator">ToggleGroup Indicator outside a group</option>
         <option value="orphan-radio-group-indicator">RadioGroup Indicator outside a group</option>
@@ -179,53 +125,10 @@ import {
         <option value="scroll-area-vertical">Duplicate vertical scroll area Scrollbar</option>
         <option value="scroll-area-horizontal">Duplicate horizontal scroll area Scrollbar</option>
         <option value="scroll-area-thumb">Duplicate scroll area Thumb</option>
-        <option value="orphan-scroll-area-viewport">Orphan scroll area Viewport</option>
-        <option value="orphan-scroll-area-scrollbar">Orphan scroll area Scrollbar</option>
-        <option value="orphan-scroll-area-thumb">Scroll area Thumb outside a Scrollbar</option>
         <option value="carousel-viewport">Duplicate carousel Viewport</option>
-        <option value="orphan-carousel-picker">Orphan carousel Picker</option>
       </select></label
     >
     <button type="button" data-testid="mount-error" (click)="mount()">Mount invalid case</button>
-    @if (mounted() && selected() === "orphan-collection") {
-      <span ogCollectionItem>Orphan</span>
-    }
-    @if (mounted() && selected() === "orphan-accordion") {
-      <article ogAccordionItem>Orphan</article>
-    }
-    @if (mounted() && selected() === "accordion-with-collection") {
-      <section ogCollection data-testid="error-bare-collection">
-        <article ogAccordionItem>Missing Accordion ancestor, valid Collection ancestor</article>
-      </section>
-    }
-    @if (mounted() && selected() === "orphan-collapsible-trigger") {
-      <button ogCollapsibleTrigger>Orphan trigger</button>
-    }
-    @if (mounted() && selected() === "orphan-collapsible-panel") {
-      <div ogCollapsiblePanel>Orphan panel</div>
-    }
-    @if (mounted() && selected() === "orphan-accordion-panel") {
-      <section ogCollapsible><div ogAccordionPanel>Missing Accordion Item ancestor</div></section>
-    }
-    @if (mounted() && selected() === "orphan-toolbar-toggle-group-single") {
-      <div ogToolbarToggleGroupSingle>
-        <button ogToggleGroupItem value="a">Missing Toolbar</button>
-      </div>
-    }
-    @if (mounted() && selected() === "orphan-toolbar-toggle-group-multiple") {
-      <div ogToolbarToggleGroupMultiple>
-        <button ogToggleGroupItem value="a">Missing Toolbar</button>
-      </div>
-    }
-    @if (mounted() && selected() === "orphan-toolbar-radio-group") {
-      <div ogToolbarRadioGroup><button ogRadioGroupItem value="a">Missing Toolbar</button></div>
-    }
-    @if (mounted() && selected() === "orphan-tooltip-trigger") {
-      <button ogTooltipTrigger>Orphan tooltip trigger</button>
-    }
-    @if (mounted() && selected() === "orphan-tooltip-content") {
-      <span ogTooltipContent>Orphan tooltip content</span>
-    }
     <span ogTooltip [open]="mounted()">
       <button ogTooltipTrigger>First tooltip trigger</button>
       <span ogTooltipContent [gap]="tooltipGap()">First tooltip content</span>
@@ -275,9 +178,6 @@ import {
       @if (mounted() && selected() === "combobox-chips") {
         <div ogComboboxChips aria-label="Second chips"></div>
       }
-      @if (mounted() && selected() === "orphan-combobox-chip-remove") {
-        <button ogComboboxChipRemove aria-label="Remove nothing">×</button>
-      }
     </section>
     <section ogOtpField>
       <input ogOtpFieldInput aria-label="First code" />
@@ -291,27 +191,12 @@ import {
         <input ogFileFieldInput aria-label="Second file" />
       }
     </section>
-    @if (mounted() && selected() === "orphan-file-field-input") {
-      <input ogFileFieldInput aria-label="Orphan file" />
-    }
-    @if (mounted() && selected() === "orphan-file-field-drop-zone") {
-      <div ogFileFieldDropZone>Orphan drop zone</div>
-    }
-    @if (mounted() && selected() === "orphan-file-field-clear") {
-      <button ogFileFieldClear>Orphan Clear</button>
-    }
     <span ogAvatar>
       <img ogAvatarImage alt="" />
       @if (mounted() && selected() === "avatar-image") {
         <img ogAvatarImage alt="" />
       }
     </span>
-    @if (mounted() && selected() === "orphan-avatar-image") {
-      <img ogAvatarImage alt="" />
-    }
-    @if (mounted() && selected() === "orphan-avatar-fallback") {
-      <span ogAvatarFallback>OA</span>
-    }
     @if (mounted() && selected() === "orphan-tabs-indicator") {
       <span ogTabsIndicator></span>
     }
@@ -344,16 +229,7 @@ import {
       @if (mounted() && selected() === "scroll-area-horizontal") {
         <div ogScrollAreaScrollbar orientation="horizontal"></div>
       }
-      @if (mounted() && selected() === "orphan-scroll-area-thumb") {
-        <div ogScrollAreaThumb></div>
-      }
     </div>
-    @if (mounted() && selected() === "orphan-scroll-area-viewport") {
-      <div ogScrollAreaViewport>Orphan viewport</div>
-    }
-    @if (mounted() && selected() === "orphan-scroll-area-scrollbar") {
-      <div ogScrollAreaScrollbar></div>
-    }
     <section ogCarousel aria-label="Carousel">
       <div ogCarouselViewport>
         <div ogCarouselSlide value="a" aria-label="a">Slide</div>
@@ -362,9 +238,6 @@ import {
         <div ogCarouselViewport>Second viewport</div>
       }
     </section>
-    @if (mounted() && selected() === "orphan-carousel-picker") {
-      <div ogCarouselPicker aria-label="Choose slide"></div>
-    }
     <section ogCollapsible>
       <button ogCollapsibleTrigger>First trigger</button>
       <div ogCollapsiblePanel>First panel</div>

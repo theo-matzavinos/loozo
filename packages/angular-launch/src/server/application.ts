@@ -13,9 +13,6 @@ import type { Stage } from "./stages.js";
 
 /**
  * A registered procedure, as the server dispatches it.
- *
- * @remarks
- * Internal; not exported from a public entry point.
  */
 export interface RuntimeProcedure {
   readonly kind: ProcedureKind;
@@ -30,9 +27,6 @@ export interface RuntimeProcedure {
 /**
  * The runtime view of a middleware, a `middleware()` definition or a bare function; the
  * dispatcher checks what it returns.
- *
- * @remarks
- * Internal; not exported from a public entry point.
  */
 export type ChainMiddleware =
   | { readonly runEffect: (args: never) => unknown }
@@ -41,9 +35,6 @@ export type ChainMiddleware =
 
 /**
  * One namespace of a route's `.remote()`, bound to the route that declared it.
- *
- * @remarks
- * Internal; not exported from a public entry point.
  */
 export interface BoundNamespace {
   /** The namespace's procedures, keyed by name. */
@@ -79,10 +70,6 @@ export interface ApplicationBinding {
  * A route's Launch contribution chain: the own records of its ancestors that used a Launch
  * step, then its own, root first.
  *
- * @remarks
- * Internal; not exported from a public entry point.
- *
- * @param route - Any route.
  * @returns The chain, or `undefined` for a route Launch's `defineRoute` didn't make and
  * that has no Launch ancestor.
  */
@@ -98,13 +85,7 @@ export function launchChain(route: AnyRoute): readonly ContributionRecord[] | un
  * Binds each namespace of a route's `.remote()` to the route's `.use()` middleware and to
  * `stages`.
  *
- * @remarks
- * Internal; not exported from a public entry point.
- *
  * @param own - The declaring route's own record, which has a `.remote()` callback.
- * @param stages - The stages a call to one of the namespaces runs, root first.
- * @param effect - Execution bound to the root runtime, when present.
- * @returns The route's namespaces, keyed by namespace.
  */
 export function bindNamespaces(
   own: ContributionRecord,

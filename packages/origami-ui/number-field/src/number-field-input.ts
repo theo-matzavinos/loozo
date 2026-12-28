@@ -9,7 +9,6 @@ import {
   afterEveryRender,
   computed,
   inject,
-  untracked,
   ɵEVENT_REPLAY_QUEUE as EVENT_REPLAY_QUEUE,
 } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
@@ -198,7 +197,7 @@ export class OrigamiNumberFieldInput {
   /** The draft the last sync after render found; null before the first. */
   #shown: string | null = null;
   /** The Context's step count the last sync after render found. */
-  #stepsShown = untracked(this.#context.steps);
+  #stepsShown = this.#context.steps();
 
   /** @internal The draft, the server's `value` attribute. */
   protected readonly text = this.#context.text;

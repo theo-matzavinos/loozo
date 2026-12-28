@@ -86,27 +86,11 @@ function refusedUpgrade(effects: ResponseEffects, reply: Reply, channel: Channel
  * Internal: exported only from `@loozo/angular-launch/_server` for the generated
  * `handleUpgrade` in `server.generated.ts`; call that instead.
  *
- * Any path starting with `/_rpc/` is a channel request. Before any stage runs, the
- * request is refused with an HTTP response, as `handleRequest` refuses RPCs: a plain-text 400
- * `Host not allowed` when its hostname isn't in `allowedHosts`; `INVALID_INPUT` with no issues
- * unless it's a `GET` with `Upgrade: websocket` and a query of exactly `input` holding JSON;
- * and `FORBIDDEN` unless `handleRequest`'s rules prove it comes from the app's own origin or
- * one listed in `allowedOrigins`.
- *
- * A fresh request scope is then created and the call run: `RPC_NOT_FOUND` for a path that
- * isn't a channel, then the owning route's stages and `.use()` middleware, input
- * validation, procedure middleware and the handler, which returns its iterable. From then
- * on the result is an {@link Upgrade} carrying the call's headers and cookies, including
- * the stages'; setting a cookie later throws. A failure before that, including a stage
- * that throws (`INTERNAL`), is an `Upgrade` too, whose socket receives the failure frame
- * and closes with 1000.
- *
- * Until the socket is accepted the call's signal follows `request.signal`; a request that
- * aborts before the handler is reached skips the handler, and one that aborts after it
- * returned its iterable returns that iterator before its body ran. Either way the socket,
- * if accepted, closes without a frame. Afterwards the signal follows the socket closing. The
- * scope's request carries that signal, so stages' `signal` and every `request.signal` end with
- * the socket too.
+ * Any path starting with `/_rpc/` is a channel request. A request that fails the host, upgrade
+ * or origin check gets an HTTP response before any stage runs. Otherwise the call starts and
+ * the result is an {@link Upgrade} with its headers and cookies, also when the call failed:
+ * its socket then gets the failure frame once it opens, unless the caller has left. SPEC.md
+ * has the checks, and what the call's signal follows, under "Channels".
  *
  * @param application - The application binding.
  * @param request - The upgrade request, as a web `Request`.

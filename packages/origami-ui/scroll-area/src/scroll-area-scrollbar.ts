@@ -6,7 +6,6 @@ import {
   computed,
   inject,
   input,
-  untracked,
 } from "@angular/core";
 import { injectDeferred } from "@loozo/origami-ui/utils";
 import { ScrollAreaContext } from "./scroll-area-context";
@@ -121,7 +120,7 @@ export class OrigamiScrollAreaScrollbar implements OrigamiScrollAreaScrollbarOpt
   ngOnInit(): void {
     let axis: "x" | "y" = "y";
 
-    if (untracked(() => this.#options().orientation()) === "horizontal") {
+    if (this.#options().orientation() === "horizontal") {
       axis = "x";
     }
 

@@ -432,46 +432,15 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * Runs one procedure call within a request scope and produces its reply.
  *
  * @remarks
- * The shared pipeline behind {@link handleRpc} and the server-rendering backend of
- * {@link provideRenderingBackend}. Internal; not exported from a public entry point. It
- * never rejects: every failure becomes a framework failure reply, and
- * unexpected errors are logged on the server.
+ * The shared pipeline behind {@link handleRpc}, `handleChannelUpgrade` and
+ * {@link provideRenderingBackend}. Internal; not exported from a public entry point. It checks
+ * the scope, the procedure and the envelope, runs the route's stages and middleware, validates
+ * the input, then runs the procedure's middleware and handler.
  *
- * In order: the scope must belong to `application` and `request` (`INTERNAL`); the
- * path must be `/_rpc/<namespace>/<procedure>` for a registered procedure
- * (`RPC_NOT_FOUND`); a mutation, stream, channel or file in `"rendering"` mode is refused
- * (`FORBIDDEN`); a channel outside `"socket"` mode, a file outside `"get"` mode, or any other
- * kind in either of them, is `RPC_NOT_FOUND`; the
- * envelope must be strict JSON with optional `File` leaves (`INTERNAL` otherwise, such as
- * for `{ input: undefined }`, a cycle or an accessor), and exactly `{ input }`, with `File`
- * leaves only for a mutation, each with a `lastModified` that is a safe integer once
- * truncated as a browser's `File` holds it (`INVALID_INPUT` with no issues); each `File`,
- * subclasses included, reaches the schema as a base `File` with the same bytes, `name`, `type`
- * and truncated `lastModified`, read through the native accessors;
- * the owning route's stages run, root first, each at most once per scope (a stage that
- * throws `forbidden()`, `notFound()` or `redirect()` answers with that outcome, and any
- * other failure gives `INTERNAL` with the reply's `failedStage` naming it); the owning
- * route's `.use()` middleware runs with no input; the input must pass the schema
- * (`INVALID_INPUT` with the schema's issues), or be `null` without one (`INVALID_INPUT`
- * with no issues); the procedure's middleware runs with the validated input; then the
- * handler. The handler's strict JSON result is returned with status 200, and its
- * declared errors with their status. `forbidden()` thrown from middleware or the
- * handler gives `FORBIDDEN`, `notFound()` a 404 with `{ notFound: null }` and
- * `redirect()` a 303 with `{ redirect: { to } }` (plus `words` in a translated application);
- * a middleware that calls `next` twice
- * or doesn't return its result gives `INTERNAL`.
- *
- * A stream's handler returns an iterable instead of a result. Its iterator goes to
- * `start`, and the call goes on until the stream ends: the reply is then a 200 with
- * `null` body, or the failure the stream ended with. Without `start`, a stream fails
- * with `INTERNAL`.
- *
- * A channel runs like a stream, and its handler also receives `messages`, read from
- * `inbox` and validated with its message schema. A message that fails validation, or a
- * protocol violation the inbox reports, ends the call with `INVALID_INPUT`.
- *
- * A file procedure's handler must return a `Blob` (a `File` is one), the reply's body;
- * anything else gives `INTERNAL`.
+ * It never rejects: `forbidden()`, `notFound()`, `redirect()` and declared errors become their
+ * replies, and anything unexpected is logged and becomes `INTERNAL`. When a stage failed that
+ * way, the reply's `failedStage` names it. SPEC.md describes each step under "Procedures
+ * on routes", "HTTP request checks", "Streams", "Channels" and "Files".
  *
  * Stages, middleware and handlers set cookies and headers through `effects.control`; the
  * caller commits and applies them. A stage writes to the call that first ran it.
@@ -487,7 +456,8 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * @param signal - The call's abort signal. Defaults to `request`'s signal.
  * @param effects - Collects the call's cookies and headers. Defaults to fresh effects
  * nothing reads.
- * @param start - Receives a stream's or channel's iterator once its handler returned it.
+ * @param start - Receives a stream's or channel's iterator once its handler returned it; the
+ * call then goes on until it ends. Without it, a stream fails with `INTERNAL`.
  * @param inbox - A channel's incoming messages.
  * @param track - Receives each rest of the call a middleware starts with `next()`, which can
  * outlive the reply when the middleware didn't wait for it.
@@ -846,57 +816,13 @@ export function crossSiteReason(
  * @remarks
  * Internal: exported only from `@loozo/angular-launch/_server` for the generated
  * `handleRequest` in `server.generated.ts`; call that instead.
- * Any path starting with `/_rpc/` is treated as an RPC request. Its URL's hostname must
- * be in `allowedHosts`, otherwise the reply is a plain-text 400 `Host not allowed`.
  *
- * A `GET` is a file procedure call. Its query must be exactly `input` holding strict JSON,
- * otherwise the reply is `INVALID_INPUT` with no issues. A `Sec-Fetch-Site` that is present
- * and neither `same-origin` nor `none`, or a `Sec-Fetch-Dest` of `script`, `style`, `worker`,
- * `sharedworker`, `serviceworker`, `audioworklet`, `paintworklet` or `xslt`, is refused with
- * `FORBIDDEN`; `allowedOrigins` and `Origin` aren't consulted. No stage runs for these
- * refusals, and nothing reads a body. A fresh request scope is then created and the call runs:
- * any procedure but a file is `RPC_NOT_FOUND`. A 200 sends the handler's `Blob` with
- * `Content-Type` (its type when that's one valid media type, otherwise
- * `application/octet-stream`), `Content-Length`, `Content-Disposition: inline` (with a
- * `File`'s name), the call's `Cache-Control` or `private, no-store`, a `Vary` that lists the
- * call's selectors then `Cookie, Sec-Fetch-Site, Sec-Fetch-Dest`, and
- * `X-Content-Type-Options: nosniff`. Any other reply is its JSON frame.
- *
- * Any other request must be a `POST` with an `application/json` or `multipart/form-data`
- * content type and no query string, otherwise the reply is `INVALID_INPUT` with no issues.
- * It must then
- * come from the app's own origin or one listed in `allowedOrigins`, otherwise the reply is
- * `FORBIDDEN`: an `Origin` listed in `allowedOrigins` passes; otherwise `Sec-Fetch-Site`,
- * when sent, must be `same-origin`; otherwise `Origin`, when sent, must equal the request
- * URL's origin; a request with neither header is refused. A `Content-Length` of digits
- * only that exceeds `maxBodyBytes` is then refused with `PAYLOAD_TOO_LARGE`, without
- * touching the body. No stage runs for any of these refusals. A fresh request scope is
- * then created, which runs nothing and takes over the request's body (`INTERNAL` when the
- * body is disturbed or locked), and the body is read from the scope's request, counting
- * its bytes: once they exceed `maxBodyBytes`, the read stops, the body is cancelled
- * without waiting for it, and the reply is `PAYLOAD_TOO_LARGE`. A body that can't be read,
- * or isn't JSON or the multipart form a mutation with files sends, gives `INVALID_INPUT`
- * with no issues. No stage runs before the body was read and parsed, so stages,
- * middleware and handlers get a request whose body was read, and a mutation's files only
- * through its input.
- * JSON responses carry `Cache-Control: private, no-store`, `Vary: Cookie` and
- * `X-Content-Type-Options: nosniff`. Every response, the host refusal included, carries a
- * `Content-Security-Policy: sandbox` field.
- *
- * Once the call reached {@link runProcedure}, its response carries the headers and cookies the
- * call set, whatever its outcome. Launch's own headers replace the call's headers of the
- * same name, and each cookie adds a `Set-Cookie` header. The call's `Content-Length`,
- * `Content-Disposition`, `Content-Range`, `Content-Encoding`, `Transfer-Encoding`,
- * `Accept-Ranges` and `Location` are dropped, and Launch appends its `sandbox` policy beside
- * any `Content-Security-Policy` the call set.
- *
- * A stream answers like any call until its handler returns its iterable. From then on the
- * response is a 200 `text/event-stream` (see `eventStream`) with
- * `Cache-Control: private, no-store, no-transform`, `Vary: Cookie`,
- * `X-Content-Type-Options: nosniff` and `X-Accel-Buffering: no`, and the call's signal
- * also aborts when the host cancels the body. The response's cookies and headers are the
- * ones set when the handler returned its iterable: setting a cookie later throws, and
- * later header changes are ignored.
+ * Any path starting with `/_rpc/` is an RPC. Its host is checked before any stage runs. So are a
+ * `POST`'s content type, origin and the body's size and form, and a file `GET`'s query and the
+ * page that asked for it. The call then runs in a fresh request scope, and its response carries the
+ * headers and cookies it set, whatever its outcome; a stream's are the ones set when its handler
+ * returned its iterable. JSON responses carry `Vary: Cookie`. SPEC.md has the checks under "HTTP
+ * request checks" and the headers under "Response control".
  *
  * @param application - The application binding.
  * @param request - The incoming server request.
