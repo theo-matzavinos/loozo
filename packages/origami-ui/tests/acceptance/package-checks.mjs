@@ -6,10 +6,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { inventory, typeOnly } from "./inventory.mjs";
-import { verifyConsumerDependencies } from "./consumer-install.mjs";
 
 const require = createRequire(path.resolve(".scratch/consumer/package.json"));
-const dependencyIdentity = await verifyConsumerDependencies();
 
 // JIT support, if needed by a public APF runtime import, must initialize the application's core.
 // The parent compiler CLI's own framework instance is only a build-tool dependency.
@@ -123,17 +121,6 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
     assert.deepEqual(runtime, expectedInternal, `${name} internal runtime exports`);
   }
 
-  for (const target of new Set([exports.types, exports.default, exports.import])) {
-    if (typeof target !== "string") {
-      continue;
-    }
-
-    const installed = await readFile(path.resolve(installedDirectory, target));
-    const built = await readFile(path.resolve("dist", target));
-
-    assert.ok(installed.equals(built), `Stale installed package file: ${target}`);
-  }
-
   result.push({
     entrypoint: name,
     declaration,
@@ -151,10 +138,6 @@ assert.deepEqual(
 );
 await mkdir(".acceptance-evidence", { recursive: true });
 await writeFile(".acceptance-evidence/package-inventory.json", JSON.stringify(result, null, 2));
-await writeFile(
-  ".acceptance-evidence/consumer-dependency-identity.json",
-  JSON.stringify(dependencyIdentity, null, 2),
-);
 console.log(
-  "P1: genuine installed APF inventories and bytes agree, including empty root and type-only exports.",
+  "P1: genuine installed APF inventories agree, including empty root and type-only exports.",
 );

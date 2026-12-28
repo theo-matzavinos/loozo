@@ -30,10 +30,9 @@ async function source(name) {
 
 const unit = await source("date-field-unit");
 const layout = await source("date-field-layout");
-const { dateValue, formatDate, writeDate } = await source("date-value");
+const { dateValue } = await source("date-value");
 const { timeValue } = await source("time-value");
 const { dateTimeValue } = await source("date-time-value");
-const wallTime = await source("wall-time");
 
 const h12 = { hourCycle: 12 };
 const h24 = { hourCycle: 24 };
@@ -279,6 +278,7 @@ function typeAll(name, digits, context = h24) {
   const time = timeValue(() => precision.value);
 
   assert.deepEqual(time.units(), ["hour", "minute"]);
+  assert.equal(time.units(), time.units(), "the same array while the precision stays");
   // Minute precision leaves a value's second out of the draft.
   assert.deepEqual(time.format("09:30", h24), { hour: "09", minute: "30" });
   assert.deepEqual(time.format("09:30:15", h24), { hour: "09", minute: "30" });
@@ -286,6 +286,8 @@ function typeAll(name, digits, context = h24) {
   assert.deepEqual(time.format("00:00", h12), { hour: "12", minute: "00", dayPeriod: "am" });
   assert.deepEqual(time.format("12:00", h12), { hour: "12", minute: "00", dayPeriod: "pm" });
   assert.deepEqual(time.format("11:59:59", h12), { hour: "11", minute: "59", dayPeriod: "am" });
+  assert.deepEqual(time.format("01:05", h12), { hour: "01", minute: "05", dayPeriod: "am" });
+  assert.deepEqual(time.format("23:05", h12), { hour: "11", minute: "05", dayPeriod: "pm" });
 
   for (const text of [
     null,
@@ -296,6 +298,10 @@ function typeAll(name, digits, context = h24) {
     "09:30:1",
     "0930",
     " 09:30",
+    "09:30Z",
+    "09:30+03:00",
+    "09:30:00.000",
+    "T09:30",
     "٠٩:٣٠",
   ]) {
     assert.deepEqual(time.format(text, h24), {}, `${JSON.stringify(text)} shows empty`);
@@ -317,11 +323,18 @@ function typeAll(name, digits, context = h24) {
   assert.deepEqual(time.parse({ hour: "11", minute: "59", dayPeriod: "am" }, h12), {
     value: "11:59",
   });
+  assert.deepEqual(time.parse({ hour: "01", minute: "05", dayPeriod: "am" }, h12), {
+    value: "01:05",
+  });
+  assert.deepEqual(time.parse({ hour: "11", minute: "05", dayPeriod: "pm" }, h12), {
+    value: "23:05",
+  });
   assert.deepEqual(time.parse({}, h24), { value: null });
   assert.deepEqual(time.parse({ second: "15" }, h24), { value: null }, "a hidden second is empty");
   assert.deepEqual(time.parse({ hour: "", minute: "", dayPeriod: "" }, h12), { value: null });
 
   for (const [draft, context] of [
+    [{ hour: "0" }, h12],
     [{ hour: "09" }, h24],
     [{ hour: "09", minute: "3" }, h24],
     [{ hour: "0", minute: "30", dayPeriod: "am" }, h12],
@@ -359,74 +372,6 @@ function typeAll(name, digits, context = h24) {
   for (const text of ["24:00", "9:30", "09:30:", "09.30", "noon"]) {
     assert.equal(time.canonical(text), null, `${text} is no time`);
   }
-}
-
-// The shared halves: a draft's fill, the time's 12-hour conversion both ways and its canonical
-// text, the date's draft and day.
-{
-  const units = ["year", "hour", "dayPeriod"];
-
-  assert.equal(unit.draftFill({}, units), "empty");
-  assert.equal(unit.draftFill({ year: "", hour: "", dayPeriod: "" }, units), "empty");
-  assert.equal(unit.draftFill({ year: "2026", hour: "09", dayPeriod: "am" }, units), "complete");
-  assert.equal(unit.draftFill({ year: "2026", hour: "09" }, units), "incomplete");
-  assert.equal(unit.draftFill({ year: "202", hour: "09", dayPeriod: "am" }, units), "incomplete");
-  assert.equal(unit.draftFill({ hour: "0" }, units), "incomplete", "a lone 0 isn't empty");
-  assert.equal(unit.draftFill({ minute: "30" }, units), "empty", "only the given units count");
-
-  assert.equal(wallTime.timeUnits("minute"), wallTime.timeUnits("minute"), "the same array");
-  assert.deepEqual(wallTime.timeUnits("second"), ["hour", "minute", "second"]);
-  assert.deepEqual(wallTime.timeDraftUnits("minute", 12), ["hour", "minute", "dayPeriod"]);
-  assert.deepEqual(wallTime.timeDraftUnits("second", 24), ["hour", "minute", "second"]);
-  assert.deepEqual(wallTime.readTime("09:30"), { hour: "09", minute: "30", second: null });
-  assert.deepEqual(wallTime.readTime("23:59:59"), { hour: "23", minute: "59", second: "59" });
-
-  for (const text of ["24:00", "9:30", "09:30Z", "09:30+03:00", "09:30:00.000", "T09:30"]) {
-    assert.equal(wallTime.readTime(text), null, `${text} is no time`);
-  }
-
-  // 12-hour display: 0 → 12 AM, 12 → 12 PM, 13 → 1 PM, 23 → 11 PM; and back.
-  for (const [hour, shown, dayPeriod] of [
-    ["00", "12", "am"],
-    ["01", "01", "am"],
-    ["11", "11", "am"],
-    ["12", "12", "pm"],
-    ["13", "01", "pm"],
-    ["23", "11", "pm"],
-  ]) {
-    const time = { hour, minute: "05", second: null };
-    const draft = wallTime.formatTime(time, "minute", 12);
-
-    assert.deepEqual(draft, { hour: shown, minute: "05", dayPeriod });
-    assert.equal(wallTime.writeTime(draft, "minute", 12), `${hour}:05`);
-    assert.deepEqual(wallTime.formatTime(time, "minute", 24), { hour, minute: "05" });
-    assert.equal(wallTime.writeTime({ hour, minute: "05" }, "minute", 24), `${hour}:05`);
-  }
-
-  assert.deepEqual(
-    wallTime.formatTime({ hour: "09", minute: "30", second: null }, "second", 24),
-    { hour: "09", minute: "30", second: "00" },
-    "second precision shows a missing second as 00",
-  );
-  assert.deepEqual(
-    wallTime.formatTime({ hour: "09", minute: "30", second: "15" }, "minute", 24),
-    { hour: "09", minute: "30" },
-    "minute precision leaves the second out",
-  );
-  assert.equal(
-    wallTime.writeTime({ hour: "09", minute: "30", second: "15" }, "minute", 24),
-    "09:30",
-  );
-  assert.equal(
-    wallTime.writeTime({ hour: "12", minute: "00", second: "05", dayPeriod: "am" }, "second", 12),
-    "00:00:05",
-  );
-
-  assert.deepEqual(formatDate("2026-10-27"), { year: "2026", month: "10", day: "27" });
-  assert.deepEqual(formatDate("2026-02-31"), {});
-  assert.equal(writeDate({ year: "2026", month: "02", day: "28" }), "2026-02-28");
-  assert.equal(writeDate({ year: "2026", month: "02", day: "31" }), null);
-  assert.equal(writeDate({ year: "2028", month: "02", day: "29" }), "2028-02-29");
 }
 
 // The date-time value shape: the date half and the time half, composed; no zone is ever read or

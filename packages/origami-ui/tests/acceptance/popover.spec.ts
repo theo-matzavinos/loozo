@@ -3602,6 +3602,74 @@ async function latePointerJournal(page: Page): Promise<Record<string, unknown>[]
   return entries;
 }
 
+function ofStage(
+  entries: Record<string, unknown>[],
+  stage: string,
+  type: string,
+): Record<string, unknown>[] {
+  return entries.filter((entry) => entry["stage"] === stage && entry["type"] === type);
+}
+
+async function latePointerReady(page: Page): Promise<void> {
+  await expect(page.getByTestId("late-pointer-ready")).toHaveText("true");
+  await expect
+    .poll(() =>
+      page
+        .getByTestId("late-pointer-content")
+        .evaluate(
+          (node) => node.matches(":popover-open") && getComputedStyle(node).opacity !== "0",
+        ),
+    )
+    .toBe(true);
+  await expect(page.getByTestId("late-pointer-outputs")).toHaveText("[]");
+}
+
+/** The document-capture down and up of one genuine primary gesture that started on `target`. */
+function expectPointerPair(entries: Record<string, unknown>[], target: string): void {
+  const downs = ofStage(entries, "document", "pointerdown");
+  const ups = ofStage(entries, "document", "pointerup");
+
+  expect(downs).toHaveLength(1);
+  expect(ups).toHaveLength(1);
+  expect(downs[0]).toMatchObject({ trusted: true, primary: true, button: 0, target });
+  expect(ups[0]).toMatchObject({ trusted: true, primary: true, button: 0 });
+  expect(downs[0]?.["id"]).toBe(ups[0]?.["id"]);
+}
+
+test("V6 V8: a later window-bubble dismissal veto during a trusted outside pointerup emits and writes nothing", async ({
+  page,
+}, info) => {
+  await fixture(page, "popover", info);
+  await page.getByTestId("late-pointer-enable").click();
+  await page.getByTestId("late-pointer-mount-veto-up").click();
+  await latePointerReady(page);
+
+  const start = (await latePointerJournal(page)).length;
+  const outside = await page.getByTestId("late-pointer-outside").boundingBox();
+
+  if (!outside) {
+    throw new Error("Missing the outside control");
+  }
+
+  await page.mouse.move(outside.x + outside.width / 2, outside.y + outside.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+
+  const gesture = async () => (await latePointerJournal(page)).slice(start);
+
+  await expect
+    .poll(async () => ofStage(await gesture(), "after-task", "pointerup"))
+    .toEqual([expect.objectContaining({ target: "late-pointer-outside", phase: 0 })]);
+  expectPointerPair(await gesture(), "late-pointer-outside");
+  await expect(page.getByTestId("late-pointer-intent")).toHaveText("true");
+  await expect(page.getByTestId("late-pointer-outputs")).toHaveText("[]");
+  await expect
+    .poll(() =>
+      page.getByTestId("late-pointer-content").evaluate((node) => node.matches(":popover-open")),
+    )
+    .toBe(true);
+});
+
 for (const [mode, label] of [
   ["target-drag", "target"],
   ["window-drag", "later window"],
@@ -3612,17 +3680,7 @@ for (const [mode, label] of [
     await fixture(page, "popover", info);
     await page.getByTestId("late-pointer-enable").click();
     await page.getByTestId(`late-pointer-mount-${mode}`).click();
-    await expect(page.getByTestId("late-pointer-ready")).toHaveText("true");
-    await expect
-      .poll(() =>
-        page
-          .getByTestId("late-pointer-content")
-          .evaluate(
-            (node) => node.matches(":popover-open") && getComputedStyle(node).opacity !== "0",
-          ),
-      )
-      .toBe(true);
-    await expect(page.getByTestId("late-pointer-outputs")).toHaveText("[]");
+    await latePointerReady(page);
 
     const start = (await latePointerJournal(page)).length;
 
@@ -3631,49 +3689,18 @@ for (const [mode, label] of [
       .dragTo(page.getByTestId("late-pointer-drop-target"));
     await expect
       .poll(async () => {
-        let finalUps = 0;
+        const gesture = (await latePointerJournal(page)).slice(start);
 
-        for (const entry of (await latePointerJournal(page)).slice(start)) {
-          if (entry["stage"] === "after-task" && entry["type"] === "pointerup") {
-            finalUps += 1;
-          }
-        }
-
-        return finalUps;
+        return ofStage(gesture, "after-task", "pointerup").length;
       })
       .toBe(1);
 
     const entries = (await latePointerJournal(page)).slice(start);
-    const downs: Record<string, unknown>[] = [];
-    const ups: Record<string, unknown>[] = [];
-    let finalStart: Record<string, unknown> | null = null;
-
-    for (const entry of entries) {
-      if (entry["stage"] === "document" && entry["type"] === "pointerdown") {
-        downs.push(entry);
-      }
-
-      if (entry["stage"] === "document" && entry["type"] === "pointerup") {
-        ups.push(entry);
-      }
-
-      if (entry["stage"] === "after-task" && entry["type"] === "dragstart") {
-        finalStart = entry;
-      }
-    }
+    const finalStart = ofStage(entries, "after-task", "dragstart").at(-1);
 
     // The genuine dragstart was finally prevented, so no drag operation took over the gesture.
     expect(finalStart).toMatchObject({ trusted: true, phase: 0, prevented: true });
-    expect(downs).toHaveLength(1);
-    expect(ups).toHaveLength(1);
-    expect(downs[0]).toMatchObject({
-      trusted: true,
-      primary: true,
-      button: 0,
-      target: "late-pointer-drag-source",
-    });
-    expect(ups[0]).toMatchObject({ trusted: true, primary: true, button: 0 });
-    expect(downs[0]?.["id"]).toBe(ups[0]?.["id"]);
+    expectPointerPair(entries, "late-pointer-drag-source");
     // A valid outside down/up pair still dismisses exactly once.
     await expect(page.getByTestId("late-pointer-intent")).toHaveText("false");
     await expect(page.getByTestId("late-pointer-outputs")).toHaveText("[false]");

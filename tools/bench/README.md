@@ -108,7 +108,7 @@ await bench(
   "out": "…",
   "options": { "scenarios": ["100"], "samples": { … }, "timeoutMs": 1200000, … }, // plus the runner's options
   "metrics": [ { "key": "generate.ms", "label": "…", "unit": "ms", "deterministic": false, "statistic": "median", "budget": [1.3, 1000] }, … ],
-  "conditions": { … },
+  "conditions": { … }, // only when the bench declares them
   "machine": {
     "cpu": { … }, "memoryBytes": …, "os": { … },
     "node": "v24.21.0", "zlib": "…", "brotli": "…",

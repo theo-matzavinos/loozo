@@ -91,14 +91,6 @@ jobs:
       - run: pnpm run acceptance:test
         env:
           ORIGAMI_PREBUILT: ${{ startsWith(matrix.target, 'production-') && '1' || '' }}
-      # This runner's own consumer installation, engine and served build's P1 check, beside its results.
-      - if: always()
-        run: |
-          receipts=".acceptance-evidence/product/$ORIGAMI_MATRIX_TARGET-$ORIGAMI_BROWSER/receipts"
-          mkdir -p "$receipts"
-          for file in consumer-installation.json "browser-readiness-$ORIGAMI_BROWSER.json" runtime-core-bundles.json; do
-            if [ -f ".acceptance-evidence/$file" ]; then cp ".acceptance-evidence/$file" "$receipts/"; fi
-          done
       # Rooted at product/, so the twelve archives merge into one directory per shard.
       - if: always()
         uses: actions/upload-artifact@v7
@@ -119,18 +111,11 @@ jobs:
       - uses: pnpm/action-setup@v6
       - *setup-node
       - *install
-      # The summary records the versions from this consumer installation.
-      - run: pnpm run acceptance:prepare
       - uses: actions/download-artifact@v8
         with:
           pattern: origami-release-shard-*
           merge-multiple: true
           path: packages/origami-ui/.acceptance-evidence/product/
-      - uses: actions/download-artifact@v8
-        with:
-          name: origami-release-checks
-          path: ${{ runner.temp }}/checks
-      - run: cp "$RUNNER_TEMP/checks/browser-readiness.json" .acceptance-evidence/
       - run: node tests/acceptance/matrix-summary.mjs
       - if: always()
         uses: actions/upload-artifact@v7

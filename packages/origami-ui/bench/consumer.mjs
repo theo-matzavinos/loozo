@@ -2,7 +2,7 @@
 // workload, with one build configuration per workload. Angular comes from this package's
 // dependencies and `@loozo/origami-ui` is the built dist/, linked as the router bench links its
 // package.
-import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -105,6 +105,35 @@ async function linkConsumer(consumer) {
   await writeJson(join(consumer, "tsconfig.json"), tsconfig);
 }
 
+// The workload that renders every other one but baseline, by its own selector.
+async function writeAll(directory) {
+  const names = [];
+
+  for (const file of await readdir(workloadsDirectory)) {
+    if (file.endsWith(".ts") && file !== "baseline.ts") {
+      names.push(file.replace(/\.ts$/, ""));
+    }
+  }
+
+  const imports = names.map((name, index) => `import { Workload as W${index} } from "./${name}";`);
+  const classes = names.map((_, index) => `W${index}`);
+  const tags = names.map((name) => `<bench-${name} />`);
+
+  await writeFile(
+    join(directory, "all.ts"),
+    `import { Component } from "@angular/core";
+${imports.join("\n")}
+
+@Component({
+  selector: "bench-root",
+  imports: [${classes.join(", ")}],
+  template: \`${tags.join("")}\`,
+})
+export class Workload {}
+`,
+  );
+}
+
 // Creates the consumer with a configuration per workload name, each replacing src/workload.ts
 // with src/workloads/<name>.ts and writing to dist/<name>. The default configuration builds the
 // first workload.
@@ -114,6 +143,7 @@ export async function createConsumer(consumer, workloads) {
   const source = join(consumer, "src");
 
   await cp(workloadsDirectory, join(source, "workloads"), { recursive: true });
+  await writeAll(join(source, "workloads"));
   await cp(join(workloadsDirectory, `${workloads[0]}.ts`), join(source, "workload.ts"));
   await writeFile(join(source, "main.ts"), main);
   await writeFile(join(source, "index.html"), index);

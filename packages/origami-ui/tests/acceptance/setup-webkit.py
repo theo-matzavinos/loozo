@@ -129,16 +129,6 @@ for filename in targets:
     result = subprocess.run(["ldd", "-r", str(filename)], env=environment, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert result.returncode == 0 and "not found" not in result.stdout and "undefined symbol" not in result.stdout, result.stdout
-files = []
-links = []
-for filename in sorted(root.rglob("*")):
-    if filename.is_symlink():
-        links.append(f"{filename.relative_to(root)} -> {os.readlink(filename)}")
-    elif filename.is_file():
-        checksum = hashlib.sha256(filename.read_bytes()).hexdigest()
-        files.append(f"{checksum}  {filename.relative_to(root)}")
-(metadata / "extracted-files.sha256").write_text("\n".join(files) + "\n")
-(metadata / "extracted-symlinks.txt").write_text("\n".join(links) + "\n")
 receipt = {"status": "authenticated-relocations-passed",
            "manifestSha256": hashlib.sha256(manifest_data).hexdigest(),
            "signingFingerprint": FINGERPRINT, "packages": packages,

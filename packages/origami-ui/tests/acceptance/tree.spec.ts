@@ -3,7 +3,7 @@ import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
 import { attachFile, bootstrapHeld, fixture } from "./observation.js";
 
-// Tree (section 49, TR). TR1's Node half is ssr-checks.mjs and tree-checks.mjs; its package,
+// Tree (section 49, TR). TR1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
 
 type Attributes = Record<string, string | null>;

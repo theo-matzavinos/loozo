@@ -8,7 +8,7 @@ import {
   stopRetentionObservation,
 } from "./observation.js";
 
-// Rating (section 47, RT). RT1's Node half is ssr-checks.mjs and rating-checks.mjs; its package,
+// Rating (section 47, RT). RT1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
 
 type Attributes = Record<string, string | null>;

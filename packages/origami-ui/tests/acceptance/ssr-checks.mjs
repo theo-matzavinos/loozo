@@ -29,6 +29,7 @@ const fixtures = [
   "autocomplete-deferred",
   "navigation-menu-server",
   "navigation-menu-deferred",
+  "password-field-server",
   "color-server",
   "color-deferred",
   "splitter-deferred",
@@ -1347,4 +1348,44 @@ for (const [hydration, providers, component, selector] of reorderHydrations) {
   console.log(
     `DN9 ${hydration}: server Instructions carry their text and ID, Grips name them or keep an authored description, Status renders empty and end Move buttons disabled; zero ErrorHandler calls.`,
   );
+}
+
+// PW1: the server always renders the password hidden, whatever the Options or an authored `type`
+// say: `type="password"`, `aria-pressed="false"`, no `data-visible`, and State `visible()` false.
+{
+  const { PasswordFieldServer } = await fixture("password-field-server");
+  const { html, errors } = await render(PasswordFieldServer, "password-field-server", []);
+
+  assert.deepEqual(errors, [], "PW1: the server render reports no error");
+
+  for (const input of ["model-input", "composer-input", "authored-text", "authored-number-input"]) {
+    const [tag] = html.match(new RegExp(`<input[^>]*data-testid="${input}"[^>]*>`)) ?? [];
+
+    assert.ok(tag, `PW1 ${input} is rendered`);
+    // The raw tag: a parsed one keeps only the first of two `type` attributes.
+    assert.deepEqual(tag.match(/\stype="[^"]*"/g), [' type="password"'], `PW1 ${input} type`);
+
+    const attributes = attributesOf(html, input);
+
+    assert.equal(attributes.get("spellcheck"), "false", `PW1 ${input} spellcheck`);
+    assert.equal(attributes.get("autocapitalize"), "off", `PW1 ${input} autocapitalize`);
+    assert.equal(attributes.get("autocorrect"), "off", `PW1 ${input} autocorrect`);
+    assert.match(attributes.get("id"), /^og-password-field-input-s\d+$/, `PW1 ${input} ID`);
+  }
+
+  for (const name of ["model", "composer"]) {
+    const toggle = attributesOf(html, `${name}-toggle`);
+
+    assert.equal(toggle.get("aria-pressed"), "false", `PW1 ${name} unpressed on the server`);
+    assert.equal(toggle.get("type"), "button", `PW1 ${name} Toggle type`);
+    assert.equal(
+      toggle.get("aria-controls"),
+      attributesOf(html, `${name}-input`).get("id"),
+      `PW1 ${name} Toggle controls its Input`,
+    );
+  }
+
+  assert.doesNotMatch(html, /data-visible/, "PW1: no visible marker on the server");
+  assert.equal(textOf(html, "model-state"), "false", "PW1: State visible() is false on the server");
+  console.log("PW1: the server renders every password hidden; zero ErrorHandler calls.");
 }
