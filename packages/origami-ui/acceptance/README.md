@@ -10,10 +10,10 @@ loozo explicitly skipped the formal Baseline audit on 2026-10-11. No Baseline qu
 
 The handwritten consumers the cases name (`CoreConsumer`, `CompositionConsumer`, `PopoverConsumer` and the two hydration ones) live in [`examples/origami-ui/src/fixtures/seeds`](../../../examples/origami-ui/src/fixtures/seeds/), where the gate runs them.
 
-| File       | Purpose                                                                                             |
-| ---------- | --------------------------------------------------------------------------------------------------- |
-| `types.ts` | Compile-only positive provider/signature checks and negative readonly/mode/Content-migration checks |
-| `CASES.md` | Explicit inputs, actions and observable expected outcomes for the complete contract                 |
+| File       | Purpose                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| `types.ts` | Compile-only positive provider/signature checks and negative readonly/mode/Content Options checks |
+| `CASES.md` | Explicit inputs, actions and observable expected outcomes for the complete contract               |
 
 These seeds are deliberately small. The case definitions call for further variants: all Options tokens with both provider kinds, animation modes, cardinality/remount, writing modes/fallback geometry, trusted gesture variants and nested root/part boundaries. [`tests/acceptance`](../tests/acceptance/README.md) adds them. A seed alone is not executed case coverage, and a specified variant counts as covered only once the gate executes it.
 
