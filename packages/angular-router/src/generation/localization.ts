@@ -188,7 +188,8 @@ function invalidity(text: string): string | undefined {
 
 // The tree Angular's inliner builds for one locale: every declaration copied with its static
 // words mapped, parent, children and target rewired, id and source kept. Copies, since
-// selections() sets `full` on what it reads.
+// selections() sets `full` and `anchorLeaf` on empty leaves. Keep the authored `path` for
+// emptiness checks. Validation uses translated segments, effective paths and outlet anchors.
 function translatedView(sources: Sources, text: (word: string) => string): Sources {
   function map(segments: readonly Segment[]): readonly Segment[] {
     const result: Segment[] = [];
@@ -204,26 +205,9 @@ function translatedView(sources: Sources, text: (word: string) => string): Sourc
     return result;
   }
 
-  function authored(segments: readonly Segment[]): string {
-    const parts: string[] = [];
-
-    for (const segment of segments) {
-      if (segment.kind === "static") {
-        parts.push(segment.text);
-      } else if (segment.kind === "catchall") {
-        parts.push(`$${segment.name}[]`);
-      } else {
-        parts.push(`$${segment.name}`);
-      }
-    }
-
-    return parts.join("/");
-  }
-
   const copies = new Map<Declaration, Declaration>();
 
   for (const declaration of sources.declarations) {
-    const segments = map(declaration.segments);
     let branch = declaration.branch;
 
     // The anchor holds source words, like `effective`; the outlet name is never translated.
@@ -233,8 +217,7 @@ function translatedView(sources: Sources, text: (word: string) => string): Sourc
 
     copies.set(declaration, {
       ...declaration,
-      path: authored(segments),
-      segments,
+      segments: map(declaration.segments),
       effective: map(declaration.effective),
       branch,
       children: [],
