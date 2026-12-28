@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { existsSync, globSync } from "node:fs";
+import { globSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
@@ -140,12 +139,7 @@ function applicabilitySkip(file, title, hydration) {
 // The complete product inventory, discovered from the same configuration with no selection.
 const environment = { ...process.env, ORIGAMI_SUITE: "product" };
 
-for (const name of [
-  "ORIGAMI_MATRIX_TARGET",
-  "ORIGAMI_BROWSER",
-  "ORIGAMI_SHARD",
-  "ORIGAMI_FORENSIC",
-]) {
+for (const name of ["ORIGAMI_MATRIX_TARGET", "ORIGAMI_BROWSER", "ORIGAMI_SHARD"]) {
   delete environment[name];
 }
 
@@ -244,66 +238,12 @@ for (const id of executed.keys()) {
   }
 }
 
-// Release evidence: the source revision (and whether it was dirty), engine and dependency versions.
-const require = createRequire(path.resolve(".scratch/consumer/package.json"));
-const versions = {};
-
-for (const name of ["@angular/core", "@loozo/origami-ui", "@floating-ui/dom"]) {
-  const manifest = JSON.parse(await readFile(require.resolve(`${name}/package.json`), "utf8"));
-
-  versions[name] = manifest.version;
-}
-
-const playwright = JSON.parse(await readFile("node_modules/playwright/package.json", "utf8"));
-
-versions.playwright = playwright.version;
-versions.node = process.version;
-
-// The commit tier's readiness checks chromium only and writes that engine's receipt.
-const readinessFile =
-  tier === "commit"
-    ? ".acceptance-evidence/browser-readiness-chromium.json"
-    : ".acceptance-evidence/browser-readiness.json";
-let browsers = null;
-
-if (existsSync(readinessFile)) {
-  browsers = JSON.parse(await readFile(readinessFile, "utf8"));
-}
-
-// A CI gate's shard ran on its own runner: its consumer installation and engine readiness.
-const shards = {};
-
-for (const file of files) {
-  const receipts = path.join(path.dirname(file), "receipts");
-
-  if (!existsSync(receipts)) {
-    continue;
-  }
-
-  const shard = {};
-
-  for (const name of globSync("*.json", { cwd: receipts }).sort()) {
-    shard[name] = JSON.parse(await readFile(path.join(receipts, name), "utf8"));
-  }
-
-  shards[path.basename(path.dirname(file))] = shard;
-}
-
 const summary = {
   tier,
   commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   uncommitted: execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" })
     .split("\n")
     .filter(Boolean),
-  // Who wrote each receipt: this process's consumer installation, and the readiness run beside it.
-  producers: {
-    versions: "the consumer installation this summary ran in",
-    browsers: `${readinessFile} (${tier === "commit" ? "chromium" : "all-engine"} readiness)`,
-    shards: "each result directory's receipts/, written by the run that produced it",
-  },
-  versions,
-  browsers,
-  shards,
   files: files.map((file) => path.resolve(file)),
   discovered: discovered.size,
   executed: executed.size,
