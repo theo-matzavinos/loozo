@@ -179,8 +179,10 @@ for (const name of ['@loozo/angular-launch/_generated','@loozo/angular-launch/_t
 assert.throws(()=>require.resolve('@loozo/angular-launch/generation'),/not exported|ERR_PACKAGE_PATH_NOT_EXPORTED/);
 // The installed package's own generation, as its builders run it.
 const launchRoot=dirname(require.resolve('@loozo/angular-launch/package.json'));
-const {runGeneration}=await import(pathToFileURL(launchRoot+'/generation/run.js').href);
-const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,stopped,'packed check');
+const {createCompilerState,runGeneration}=await import(pathToFileURL(launchRoot+'/generation/run.js').href);
+// One compiler state for both runs, so the second one is a warm pass on the installed router.
+const compiler=createCompilerState();
+const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,stopped,'packed check',compiler);
 // The installed serve builder links against the installed router's seam, so an export it imports
 // that the router tarball lacks fails here.
 const serveBuilder=(await import(pathToFileURL(launchRoot+'/builders/serve.js').href)).default;
