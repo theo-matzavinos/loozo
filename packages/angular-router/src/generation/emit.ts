@@ -84,12 +84,7 @@ export function emit(
     names.set(declaration, name);
   }
 
-  const byIdentity = new Map(declarations.map((declaration) => [declaration.id, declaration]));
-  const winners = new Map<Declaration, Declaration>();
-
-  for (const [origin, target] of parentTargets(sources, selected)) {
-    winners.set(byIdentity.get(origin)!, byIdentity.get(target)!);
-  }
+  const winners = parentTargets(sources, selected);
 
   function destinationFile(declaration: Declaration): string {
     return resolve(dirname(declaration.file), "destination.generated.ts");

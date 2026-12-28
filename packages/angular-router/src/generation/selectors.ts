@@ -8,8 +8,8 @@ import type { Declaration, Sources } from "./sources.js";
 export function parentTargets(
   sources: Sources,
   selected: ReadonlyMap<string, Declaration>,
-): Map<string, string> {
-  const result = new Map<string, string>();
+): Map<Declaration, Declaration> {
+  const result = new Map<Declaration, Declaration>();
 
   for (const origin of sources.declarations) {
     if (!origin.retained || origin.effective.length === 0 || origin.outlet !== undefined) {
@@ -40,7 +40,7 @@ export function parentTargets(
     const target = selected.get(key);
 
     if (target) {
-      result.set(origin.id, target.id);
+      result.set(origin, target);
     }
   }
 
