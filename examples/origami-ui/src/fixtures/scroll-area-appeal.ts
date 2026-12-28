@@ -17,11 +17,7 @@ import {
 } from "@loozo/origami-ui/scroll-area";
 import { ScrollAreaStateProbe, ScrollBar, scrollAreaRecipe } from "./scroll-area.js";
 
-const rows: number[] = [];
-
-for (let row = 0; row < 20; row++) {
-  rows.push(row);
-}
+const rows = Array.from({ length: 20 }, (_, index) => index);
 
 /**
  * The etias appeal panel's shape: an OnPush composer of the root whose content switches between a

@@ -7,7 +7,6 @@ import {
   OrigamiCalendarRange,
   OrigamiMonthCalendar,
 } from "@loozo/origami-ui/calendar";
-import { CalendarDayRows } from "./calendar-selection.js";
 import { CalendarViewRows } from "./calendar-views.js";
 
 // Calendar case CA50: the selected description of each root. Controls the tests use as script
@@ -26,7 +25,6 @@ import { CalendarViewRows } from "./calendar-views.js";
     OrigamiMonthCalendar,
     OrigamiCalendarGrid,
     OrigamiCalendarCell,
-    CalendarDayRows,
     CalendarViewRows,
   ],
   template: `
@@ -76,7 +74,7 @@ import { CalendarViewRows } from "./calendar-views.js";
       >
         <table
           ogCalendarGrid
-          calendarDayRows
+          calendarViewRows
           data-testid="sm-grid"
           [weekdays]="sm.state.weekdays()"
           [weeks]="sm.state.weeks()"
@@ -94,7 +92,7 @@ import { CalendarViewRows } from "./calendar-views.js";
       >
         <table
           ogCalendarGrid
-          calendarDayRows
+          calendarViewRows
           data-testid="sr-grid"
           [weekdays]="sr.state.weekdays()"
           [weeks]="sr.state.weeks()"

@@ -1,4 +1,4 @@
-import { Component, Directive, inject, signal } from "@angular/core";
+import { Component, signal } from "@angular/core";
 import {
   OrigamiPopover,
   OrigamiPopoverAnchor,
@@ -7,7 +7,6 @@ import {
 import {
   OrigamiToggleGroupSingle,
   OrigamiToggleGroupItem,
-  OrigamiToggleGroupState,
 } from "@loozo/origami-ui/toggle-group";
 import {
   OrigamiToolbar,
@@ -24,17 +23,12 @@ import {
   OrigamiMenuSub,
   OrigamiMenuSubTrigger,
 } from "@loozo/origami-ui/menu";
+import { ToggleGroupProbe } from "./toggle-group-cases.js";
 
 // K2 keyboard, vertical and reading direction, the K3 Toolbar groups, the K4 focus repair, the K7
 // standalone group in Popover Content, the K10 disabled Toolbar Popover Trigger and the K12–K14
 // tab stop while focus is in a Toolbar Popover Trigger's own Content, and the K15 and MN52 Toolbar
 // Menu Triggers, beside the core seed's Toolbar. Each case is identified by `data-toolbar-case`.
-
-/** A Toolbar group's effective orientation, read from its State. */
-@Directive({ selector: "[toolbarGroupProbe]", exportAs: "toolbarGroupProbe" })
-export class ToolbarGroupProbe {
-  readonly state = inject(OrigamiToggleGroupState);
-}
 
 /** A Toolbar Single group rendered through a child component's own template inside a Toolbar. */
 @Component({
@@ -69,7 +63,7 @@ export class ToolbarAlignment {
     OrigamiToolbarPopoverTrigger,
     OrigamiPopoverAnchor,
     OrigamiPopoverContent,
-    ToolbarGroupProbe,
+    ToggleGroupProbe,
     ToolbarAlignment,
     OrigamiToolbarMenuTrigger,
     OrigamiMenu,
@@ -112,7 +106,7 @@ export class ToolbarAlignment {
             <button ogToggleGroupItem value="b" data-role="b">B</button>
             <button ogToggleGroupItem value="i" data-role="i">I</button>
             <button ogToggleGroupItem value="u" data-role="u">U</button>
-            <span toolbarGroupProbe #marksProbe="toolbarGroupProbe"></span>
+            <span toggleGroupProbe #marksProbe="toggleGroupProbe"></span>
             <output data-role="marks-orientation">{{ marksProbe.state.orientation() }}</output>
           </div>
         } @else {

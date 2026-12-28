@@ -7,6 +7,7 @@ It isn't a demo or a starter. Each route is a fixture for a group of acceptance 
 | Path                                   | Contents                                                                                                  |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `src/routes.ts`, `src/routes.eager.ts` | One lazy route per fixture page, for the incremental and the eager builds                                 |
+| `src/shared-routes.ts`                 | The pages both builds load the same way                                                                   |
 | `src/fixtures/`                        | The fixtures, plus `server-*.ts` fixtures that only the Node SSR checks compile                           |
 | `src/fixtures/seeds/`                  | The handwritten consumers that [the acceptance cases](../../packages/origami-ui/acceptance/CASES.md) name |
 | `src/app-config.ts`                    | Incremental hydration, the default                                                                        |

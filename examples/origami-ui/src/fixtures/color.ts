@@ -33,7 +33,6 @@ import {
 import {
   ColorExistingSlider,
   ColorFactoryPicker,
-  ColorLiveSlider,
   ReplacementColor,
   describeColor,
 } from "./color-composer.js";
@@ -93,7 +92,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
   imports: [
     ColorExistingSlider,
     ColorLifetimes,
-    ColorLiveSlider,
     ColorFactoryPicker,
     FormField,
     OrigamiColorPicker,
@@ -444,7 +442,7 @@ const initial = OrigamiColor.hsb(210, 70, 40);
     <section>
       <h2>A part disabled live</h2>
       <div ogColorPicker #livePicker="ogColorPicker" [(value)]="values.live">
-        <div colorLiveSlider #liveSlider="colorLiveSlider" channel="hue">
+        <div colorExistingSlider #liveSlider="colorExistingSlider" channel="hue">
           <div ogColorSliderTrack>
             <div ogColorSliderThumb aria-label="Hue" data-testid="live-hue-thumb"></div>
           </div>
@@ -668,7 +666,7 @@ export class ColorFixture implements ReplacementColor {
   readonly partEvents = signal<readonly string[]>([]);
   readonly partSlider = viewChild<OrigamiColorSlider>("partSlider");
   // CP12: the live part and its picker, which the test drives in one task through `colorFixture`.
-  readonly liveSlider = viewChild<ColorLiveSlider>("liveSlider");
+  readonly liveSlider = viewChild<ColorExistingSlider>("liveSlider");
   readonly livePicker = viewChild<OrigamiColorPicker>("livePicker");
   readonly logs: Record<Log, WritableSignal<readonly string[]>> = {
     picker: signal([]),

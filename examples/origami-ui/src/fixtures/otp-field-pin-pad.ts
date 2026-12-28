@@ -9,12 +9,30 @@ import {
 } from "@angular/core";
 import { OrigamiField, OrigamiFieldDescription, OrigamiFieldError } from "@loozo/origami-ui/field";
 import { OrigamiOtpField, OrigamiOtpFieldInput } from "@loozo/origami-ui/otp-field";
+import type { OrigamiOtpFieldState } from "@loozo/origami-ui/otp-field";
 import { injectUniqueId } from "@loozo/origami-ui/utils";
 
 // OTP field consumer flow (OT7, OT10): a PIN composite shaped like a point-of-sale sign-in's, an
 // OTP field over an on-screen keypad, inside a page that switches between its steps.
 
 const CODE = /^[0-9]{6}$/;
+
+/** The cells' caret and selection flags: `c` caret, `s` selected, `.` neither. */
+export function cellMarks(state: OrigamiOtpFieldState): string {
+  let marks = "";
+
+  for (const cell of state.cells()) {
+    if (cell.caret) {
+      marks += "c";
+    } else if (cell.selected) {
+      marks += "s";
+    } else {
+      marks += ".";
+    }
+  }
+
+  return marks;
+}
 
 /** The step's heading, which names the composite's Input. */
 @Component({
@@ -184,7 +202,7 @@ export class Keypad {
       </div>
     </div>
     <output data-testid="pin-pad-cells">{{ filled(otp) }}</output>
-    <output data-testid="pin-pad-marks">{{ marks(otp) }}</output>
+    <output data-testid="pin-pad-marks">{{ marks(otp.state) }}</output>
     <div aria-live="assertive" aria-atomic="true">
       <ng-content select="acceptance-pin-error" />
     </div>
@@ -212,22 +230,7 @@ export class PinInput {
     return count;
   }
 
-  /** The cells' caret and selection flags: `c` caret, `s` selected, `.` neither. */
-  protected marks(otp: OrigamiOtpField): string {
-    let marks = "";
-
-    for (const cell of otp.state.cells()) {
-      if (cell.caret) {
-        marks += "c";
-      } else if (cell.selected) {
-        marks += "s";
-      } else {
-        marks += ".";
-      }
-    }
-
-    return marks;
-  }
+  protected readonly marks = cellMarks;
 
   /** A native edit: typing, paste, autofill, an input method. Always a code. */
   protected edited(code: string, complete: boolean): void {

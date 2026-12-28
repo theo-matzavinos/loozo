@@ -4,11 +4,7 @@ import { Component, PLATFORM_ID, inject, input } from "@angular/core";
 // SA19's content, used both outside and inside its `@defer` blocks, so it lives apart from the
 // areas that only the blocks use (`scroll-area-hydration-parts.ts`), which stay lazily loaded.
 
-const lines: number[] = [];
-
-for (let line = 0; line < 30; line++) {
-  lines.push(line);
-}
+const lines = Array.from({ length: 30 }, (_, index) => index);
 
 const sentence =
   "an ordinary sentence long enough to overflow the viewport sideways on one line, which wraps at its width";

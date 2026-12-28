@@ -44,6 +44,77 @@ import {
   OrigamiSliderTrack,
 } from "@loozo/origami-ui/slider";
 
+function flip(value: boolean): boolean {
+  return !value;
+}
+
+function otherOrientation(orientation: OrigamiSliderOrientation): OrigamiSliderOrientation {
+  if (orientation === "vertical") {
+    return "horizontal";
+  }
+
+  return "vertical";
+}
+
+function increment(value: number): number {
+  return value + 1;
+}
+
+const thumbStyles = `
+    .thumb {
+      position: absolute;
+      inset-block-start: 2px;
+      inset-inline-start: var(--og-slider-percent);
+      inline-size: 20px;
+      block-size: 20px;
+      margin-inline-start: -10px;
+      border-radius: 50%;
+      background: #eeeeee;
+    }
+`;
+
+/** The rules the single and the range slider pages share. */
+const sliderStyles = `
+    section {
+      margin-block: 24px;
+    }
+
+    .slider {
+      margin-inline: 80px;
+    }
+
+    .track {
+      position: relative;
+      inline-size: 400px;
+      block-size: 24px;
+      border-radius: 12px;
+      background: #333333;
+      touch-action: pan-y;
+    }
+
+    .vertical .track {
+      inline-size: 24px;
+      block-size: 400px;
+      touch-action: pan-x;
+    }
+
+    .vertical .thumb {
+      inset-block-start: auto;
+      inset-block-end: var(--og-slider-percent);
+      inset-inline-start: 2px;
+      margin-inline-start: 0;
+      margin-block-end: -10px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    ${thumbStyles}
+`;
+
 /**
  * A descendant of the Thumb reading its Slider State through DI; it logs each State commit as
  * `payload/value/dragging`, read inside the subscriber.
@@ -220,18 +291,7 @@ function sameArray(payload: readonly number[], value: readonly number[]): string
   selector: "acceptance-range-late-thumb",
   imports: [OrigamiSliderThumb],
   template: `<div class="thumb" ogSliderThumb data-testid="late-thumb-0" aria-label="Low"></div>`,
-  styles: `
-    .thumb {
-      position: absolute;
-      inset-block-start: 2px;
-      inset-inline-start: var(--og-slider-percent);
-      inline-size: 20px;
-      block-size: 20px;
-      margin-inline-start: -10px;
-      border-radius: 50%;
-      background: #eeeeee;
-    }
-  `,
+  styles: thumbStyles,
 })
 export class RangeLateThumb {}
 
@@ -644,22 +704,7 @@ export class FactoryRange {}
     </section>
   `,
   styles: `
-    section {
-      margin-block: 24px;
-    }
-
-    .slider {
-      margin-inline: 80px;
-    }
-
-    .track {
-      position: relative;
-      inline-size: 400px;
-      block-size: 24px;
-      border-radius: 12px;
-      background: #333333;
-      touch-action: pan-y;
-    }
+    ${sliderStyles}
 
     .fill {
       position: absolute;
@@ -668,17 +713,6 @@ export class FactoryRange {}
       inset-inline-end: calc(100% - var(--og-slider-end));
       border-radius: 12px;
       background: #3b82f6;
-    }
-
-    .thumb {
-      position: absolute;
-      inset-block-start: 2px;
-      inset-inline-start: var(--og-slider-percent);
-      inline-size: 20px;
-      block-size: 20px;
-      margin-inline-start: -10px;
-      border-radius: 50%;
-      background: #eeeeee;
     }
 
     .thumb:focus-visible {
@@ -691,34 +725,17 @@ export class FactoryRange {}
       visibility: hidden;
     }
 
-    .vertical .track {
-      inline-size: 24px;
-      block-size: 400px;
-      touch-action: pan-x;
-    }
-
     .vertical .fill {
       inset-inline: 0;
       inset-block-start: calc(100% - var(--og-slider-end));
       inset-block-end: var(--og-slider-start);
     }
-
-    .vertical .thumb {
-      inset-block-start: auto;
-      inset-block-end: var(--og-slider-percent);
-      inset-inline-start: 2px;
-      margin-inline-start: 0;
-      margin-block-end: -10px;
-    }
-
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
   `,
 })
 export class SliderRangeFixture {
+  protected readonly flip = flip;
+  protected readonly otherOrientation = otherOrientation;
+  protected readonly increment = increment;
   readonly presets = rangePresets;
   readonly rangeValue = signal<readonly number[]>([20, 80]);
   readonly rangeMin = signal(0);
@@ -826,22 +843,6 @@ export class SliderRangeFixture {
 
   log(entries: WritableSignal<string[]>, ...parts: unknown[]): void {
     entries.update((list) => [...list, parts.join("/")]);
-  }
-
-  flip(value: boolean): boolean {
-    return !value;
-  }
-
-  increment(value: number): number {
-    return value + 1;
-  }
-
-  otherOrientation(orientation: OrigamiSliderOrientation): OrigamiSliderOrientation {
-    if (orientation === "vertical") {
-      return "horizontal";
-    }
-
-    return "vertical";
   }
 }
 
@@ -1218,22 +1219,7 @@ export class SliderRangeFixture {
     <acceptance-slider-range />
   `,
   styles: `
-    section {
-      margin-block: 24px;
-    }
-
-    .slider {
-      margin-inline: 80px;
-    }
-
-    .track {
-      position: relative;
-      inline-size: 400px;
-      block-size: 24px;
-      border-radius: 12px;
-      background: #333333;
-      touch-action: pan-y;
-    }
+    ${sliderStyles}
 
     .track-text {
       position: absolute;
@@ -1249,17 +1235,6 @@ export class SliderRangeFixture {
       inline-size: var(--og-slider-percent);
       border-radius: 12px;
       background: #3b82f6;
-    }
-
-    .thumb {
-      position: absolute;
-      inset-block-start: 2px;
-      inset-inline-start: var(--og-slider-percent);
-      inline-size: 20px;
-      block-size: 20px;
-      margin-inline-start: -10px;
-      border-radius: 50%;
-      background: #eeeeee;
     }
 
     .thumb:focus-visible {
@@ -1280,12 +1255,6 @@ export class SliderRangeFixture {
       inline-size: 1200px;
     }
 
-    .vertical .track {
-      inline-size: 24px;
-      block-size: 400px;
-      touch-action: pan-x;
-    }
-
     .vertical .track.collapsed {
       block-size: 0;
     }
@@ -1296,23 +1265,12 @@ export class SliderRangeFixture {
       inline-size: auto;
       block-size: var(--og-slider-percent);
     }
-
-    .vertical .thumb {
-      inset-block-start: auto;
-      inset-block-end: var(--og-slider-percent);
-      inset-inline-start: 2px;
-      margin-inline-start: 0;
-      margin-block-end: -10px;
-    }
-
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
   `,
 })
 export class SliderFixture {
+  protected readonly flip = flip;
+  protected readonly otherOrientation = otherOrientation;
+  protected readonly increment = increment;
   readonly attached = signal(false);
   readonly writes = [7.3, 150, -5, Number.NaN, 40, 0.3];
   readonly mainValue = signal(40);
@@ -1419,22 +1377,6 @@ export class SliderFixture {
 
   #append(entry: string): void {
     this.lifetimeLog.update((entries) => [...entries, entry]);
-  }
-
-  flip(value: boolean): boolean {
-    return !value;
-  }
-
-  otherOrientation(orientation: OrigamiSliderOrientation): OrigamiSliderOrientation {
-    if (orientation === "vertical") {
-      return "horizontal";
-    }
-
-    return "vertical";
-  }
-
-  increment(value: number): number {
-    return value + 1;
   }
 
   configure(lowest: number | undefined, highest: number | undefined, step: number): void {

@@ -3,9 +3,8 @@ import type { Page } from "playwright/test";
 import { pauseExitOnStart } from "./animations.js";
 import { bootstrapHeld } from "./observation.js";
 
-// Section 22's Swipe handle, cases SW: `dialog-swipe`, `dialog-swipe-reentry` (SW19) and
-// `dialog-swipe-split` (SW13). Mouse drags run in every engine; trusted touch and pen run in
-// Chromium only, through CDP.
+// Section 22's Swipe handle, cases SW: `dialog-swipe` and `dialog-swipe-split` (SW13). Mouse
+// drags run in every engine; trusted touch and pen run in Chromium only, through CDP.
 
 type Sheet =
   | "side"
@@ -1784,53 +1783,31 @@ test("SW18: the up's own position counts toward half, and in a mouse chord only 
 test("SW19: with a Popover open whose close output opens a Dialog nested in the sheet, a swipe closes only the Popover as Escape does, leaving the nested Dialog modal and rendered", async ({
   page,
 }) => {
+  const popover = page.locator("#side-popover:popover-open");
+  const inner = page.locator("#inner-sheet");
+
   for (const method of ["swipe", "Escape"] as const) {
-    await page.goto("/dialog-swipe-reentry");
-    await expect(page.locator("#reentry-outer:modal")).toHaveCount(1);
-    await page.waitForFunction(
-      () => typeof Reflect.get(window, "openReentryPopover") === "function",
-    );
-    await page.evaluate(() => Reflect.get(window, "openReentryPopover")());
-    await expect(page.locator("#reentry-popover:popover-open")).toHaveCount(1);
+    await page.goto("/dialog-swipe");
+    await open(page, "side");
+    await hook(page, "popover-opens-inner");
+    await hook(page, "show-popover");
+    await expect(popover).toHaveCount(1);
 
     if (method === "swipe") {
-      const box = (await page.locator("#reentry-handle").boundingBox())!;
-      const x = box.x + 32;
-      const y = box.y + 16;
-
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x + 180, y);
-      await expect(page.locator("#reentry-outer")).toHaveAttribute("data-swiping");
+      await drag(page, "side", [180]);
+      await expect(content(page, "side")).toHaveAttribute("data-swiping");
       await page.mouse.up();
     } else {
       await page.keyboard.press("Escape");
     }
 
-    await expect(page.locator("#reentry-popover:popover-open")).toHaveCount(0);
-    await expect(page.locator("#reentry-inner:modal")).toHaveCount(1);
+    await expect(popover).toHaveCount(0);
+    await expect(page.locator("#inner-sheet:modal")).toHaveCount(1);
     await page.evaluate(() => new Promise(requestAnimationFrame));
-
-    const observed = await page.evaluate(() => {
-      const outer = document.querySelector<HTMLDialogElement>("#reentry-outer")!;
-      const inner = document.querySelector<HTMLDialogElement>("#reentry-inner")!;
-
-      return {
-        state: document.querySelector("#reentry-state")!.textContent!.trim(),
-        outerModal: outer.matches(":modal"),
-        outerX: outer.style.getPropertyValue("--og-dialog-swipe-x"),
-        innerRendered:
-          inner.getClientRects().length > 0 && getComputedStyle(inner).visibility === "visible",
-        errors: Reflect.get(window, "reentryErrors") as string[],
-      };
-    });
-
-    expect(observed).toMatchObject({
-      state: "true,false,true",
-      outerModal: true,
-      outerX: "",
-      innerRendered: true,
-      errors: [],
-    });
+    await expect(inner).toBeVisible();
+    await expect(page.locator("#side-popover-requested")).toHaveText("false");
+    await expect(requested(page, "side")).toHaveText("true");
+    await expect(page.locator("#inner-requested")).toHaveText("true");
+    expect(await read(page, "side")).toMatchObject({ modal: true, open: true, x: "" });
   }
 });

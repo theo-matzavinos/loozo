@@ -13,7 +13,7 @@ import {
 } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { FormField, disabled, form, readonly, required, submit } from "@angular/forms/signals";
-import type { FieldState, FormValueControl } from "@angular/forms/signals";
+import type { FormValueControl } from "@angular/forms/signals";
 import {
   OrigamiDateField,
   OrigamiDateFieldInput,
@@ -27,6 +27,7 @@ import {
   OrigamiFieldError,
   OrigamiFieldLabel,
 } from "@loozo/origami-ui/field";
+import { errorKinds } from "./error-kinds.js";
 
 // Date field cases (DF). Controls the tests use as script actions are buttons.
 
@@ -126,26 +127,6 @@ export class SignalComposer {
   readonly state = inject(OrigamiDateFieldState);
 }
 
-function errorKinds(state: FieldState<string | null>): string {
-  const kinds: string[] = [];
-
-  for (const error of state.errors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
-function parseKinds(state: OrigamiDateFieldState): string {
-  const kinds: string[] = [];
-
-  for (const error of state.parseErrors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
 /**
  * Date fields under a locale that is `el` on the server and `en-US` in the browser: the hydrated
  * root keeps the server's layout from its seed; the browser-created one is `en-US`. The Han root's
@@ -215,8 +196,8 @@ export class DateFieldSeedCases {
       <h2>Direct, in a Field</h2>
       <!-- The controls come first: the Error appearing on blur must not move them mid-click. -->
       <output data-testid="direct-value">{{ model().direct }}</output>
-      <output data-testid="direct-errors">{{ kinds(dates.direct()) }}</output>
-      <output data-testid="direct-parse">{{ parse(direct.state) }}</output>
+      <output data-testid="direct-errors">{{ kinds(dates.direct().errors()) }}</output>
+      <output data-testid="direct-parse">{{ kinds(direct.state.parseErrors()) }}</output>
       <output data-testid="direct-touched">{{ dates.direct().touched() }}</output>
       <output data-testid="direct-writes">{{ directWrites() }}</output>
       <button type="button" data-testid="direct-clear" (click)="direct.clear()">Clear</button>
@@ -273,8 +254,8 @@ export class DateFieldSeedCases {
         <date-segments />
       </div>
       <output data-testid="composed-value">{{ model().composed }}</output>
-      <output data-testid="composed-errors">{{ kinds(dates.composed()) }}</output>
-      <output data-testid="composed-parse">{{ parse(composer.state) }}</output>
+      <output data-testid="composed-errors">{{ kinds(dates.composed().errors()) }}</output>
+      <output data-testid="composed-parse">{{ kinds(composer.state.parseErrors()) }}</output>
       <output data-testid="composed-own-value">{{ composer.field.value() ?? "null" }}</output>
       <output data-testid="composed-touched">{{ dates.composed().touched() }}</output>
       <output data-testid="composed-writes">{{ composedWrites() }}</output>
@@ -309,8 +290,8 @@ export class DateFieldSeedCases {
         <date-segments />
       </div>
       <output data-testid="linked-value">{{ model().linked }}</output>
-      <output data-testid="linked-errors">{{ kinds(dates.linked()) }}</output>
-      <output data-testid="linked-parse">{{ parse(linked.state) }}</output>
+      <output data-testid="linked-errors">{{ kinds(dates.linked().errors()) }}</output>
+      <output data-testid="linked-parse">{{ kinds(linked.state.parseErrors()) }}</output>
       <button type="button" data-testid="linked-reset-same" (click)="dates.linked().reset()">
         Reset
       </button>
@@ -333,12 +314,12 @@ export class DateFieldSeedCases {
         <date-segments />
       </div>
       <output data-testid="plain-value">{{ plainValue() }}</output>
-      <output data-testid="plain-parse">{{ parse(plain.state) }}</output>
+      <output data-testid="plain-parse">{{ kinds(plain.state.parseErrors()) }}</output>
       <div signalComposer #signalled="signalComposer" data-testid="signal-root">
         <date-segments />
       </div>
       <output data-testid="signal-value">{{ signalled.state.value() }}</output>
-      <output data-testid="signal-parse">{{ parse(signalled.state) }}</output>
+      <output data-testid="signal-parse">{{ kinds(signalled.state.parseErrors()) }}</output>
 
       <h2>Typing</h2>
       <div
@@ -361,7 +342,7 @@ export class DateFieldSeedCases {
       </div>
       <output data-testid="typing-value">{{ typingValue() ?? "null" }}</output>
       <output data-testid="typing-writes">{{ typingWrites() }}</output>
-      <output data-testid="typing-parse">{{ parse(typing.state) }}</output>
+      <output data-testid="typing-parse">{{ kinds(typing.state.parseErrors()) }}</output>
       <output data-testid="typing-state-segments">{{ partTexts(typing.state) }}</output>
       <button type="button" data-testid="typing-write-day" (click)="typingValue.set('2026-12-25')">
         Write 2026-12-25
@@ -431,7 +412,6 @@ export class DateFieldFixture {
   readonly typingLocale = signal("en-US");
   readonly laterShown = signal(false);
   readonly kinds = errorKinds;
-  readonly parse = parseKinds;
 
   partTexts(state: OrigamiDateFieldState): string {
     const texts: string[] = [];

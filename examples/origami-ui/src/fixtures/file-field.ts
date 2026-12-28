@@ -1,10 +1,8 @@
 import {
   Component,
-  DOCUMENT,
   Directive,
   ElementRef,
   PLATFORM_ID,
-  PendingTasks,
   afterNextRender,
   booleanAttribute,
   inject,
@@ -15,7 +13,7 @@ import {
 import type { AfterViewInit } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { FormField, disabled, form, required, submit, validate } from "@angular/forms/signals";
-import type { FieldState, FormValueControl } from "@angular/forms/signals";
+import type { FormValueControl } from "@angular/forms/signals";
 import {
   OrigamiField,
   OrigamiFieldDescription,
@@ -30,6 +28,8 @@ import {
   OrigamiFileFieldOptions,
   OrigamiFileFieldState,
 } from "@loozo/origami-ui/file-field";
+import { errorKinds } from "./error-kinds.js";
+import { holdStability } from "./hold-stability.js";
 
 // File field cases (FF). Controls the tests use as script actions are buttons. No document
 // `dragover` or `drop` listener anywhere on this route: the zones' own cancellation is the only
@@ -62,37 +62,8 @@ function notOfType(file: File | null, extensions: readonly string[]): { kind: st
   return { kind: "fileType" };
 }
 
-function errorKinds(state: FieldState<File | null>): string {
-  const kinds: string[] = [];
-
-  for (const error of state.errors()) {
-    kinds.push(error.kind);
-  }
-
-  return kinds.join(",");
-}
-
 function nameOf(file: File | null): string {
   return file?.name ?? "null";
-}
-
-/**
- * In the browser, with `?hold-stability` in the URL, a pending task that keeps the application
- * unstable until the returned function runs: eager hydration replays the events that reached the
- * server's elements only once the application is stable (FF7). Null otherwise.
- */
-function holdStability(): (() => void) | null {
-  if (!isPlatformBrowser(inject(PLATFORM_ID))) {
-    return null;
-  }
-
-  const query = new URLSearchParams(inject(DOCUMENT).location.search);
-
-  if (!query.has("hold-stability")) {
-    return null;
-  }
-
-  return inject(PendingTasks).add();
 }
 
 /**
@@ -280,7 +251,7 @@ export class FocusThenLeave implements AfterViewInit {
       <!-- The controls come first: the Error appearing on blur must not move them mid-click. -->
       <output data-testid="billing-value">{{ name(billing.invoice().value()) }}</output>
       <output data-testid="billing-root-value">{{ name(billingPicker.state.value()) }}</output>
-      <output data-testid="billing-errors">{{ kinds(billing.invoice()) }}</output>
+      <output data-testid="billing-errors">{{ kinds(billing.invoice().errors()) }}</output>
       <output data-testid="billing-touched">{{ billing.invoice().touched() }}</output>
       <output data-testid="billing-writes">{{ billingWrites() }}</output>
       <output data-testid="billing-touches">{{ billingTouches() }}</output>
@@ -490,7 +461,7 @@ export class FocusThenLeave implements AfterViewInit {
       <h2>Composer through hostDirectives</h2>
       <output data-testid="composed-value">{{ name(composedForm.file().value()) }}</output>
       <output data-testid="composed-touched">{{ composedForm.file().touched() }}</output>
-      <output data-testid="composed-errors">{{ kinds(composedForm.file()) }}</output>
+      <output data-testid="composed-errors">{{ kinds(composedForm.file().errors()) }}</output>
       <button
         type="button"
         data-testid="composed-focus"

@@ -1,7 +1,6 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
   Component,
-  Directive,
   PLATFORM_ID,
   computed,
   inject,
@@ -24,22 +23,10 @@ import type { OrigamiSortDescriptor } from "@loozo/origami-ui/sort";
 import { parseRouteSort, sortParams } from "./sort-links.js";
 import { SortStateProbe, format } from "./sort.js";
 
-/**
- * A dormancy marker the fixture owns: `data-block-hydrated` is absent in server HTML and in a
- * still-dehydrated block, and set once the element's block renders in the browser.
- */
-@Directive({
-  selector: "[sortBlockHydrated]",
-  host: { "[attr.data-block-hydrated]": "browser" },
-})
-export class SortBlockHydrated {
-  protected readonly browser = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-}
-
 /** A header row of button headers, one per column, for a root outside its block. */
 @Component({
   selector: "tr[sortHeaderRow]",
-  imports: [OrigamiSortHeader, OrigamiSortButton, SortBlockHydrated],
+  imports: [OrigamiSortHeader, OrigamiSortButton],
   template: `
     @for (column of columns(); track column) {
       <th
@@ -50,7 +37,7 @@ export class SortBlockHydrated {
       >
         <button
           ogSortButton
-          sortBlockHydrated
+          [attr.data-block-hydrated]="hydrated"
           [attr.data-testid]="prefix() + '-' + column"
           (click)="pressed.emit(column)"
         >
@@ -61,6 +48,8 @@ export class SortBlockHydrated {
   `,
 })
 export class SortHeaderRow {
+  /** `data-block-hydrated`: absent in server HTML and in a still-dehydrated block. */
+  protected readonly hydrated = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly columns = input.required<readonly string[]>();
   readonly prefix = input.required<string>();
   /** Each click the consumer's own listener receives, by column. */
@@ -70,7 +59,7 @@ export class SortHeaderRow {
 /** A header row holding the consumer's RouterLink, for a route-bound root outside its block. */
 @Component({
   selector: "tr[sortLinkHeaderRow]",
-  imports: [OrigamiSortHeader, RouterLink, SortBlockHydrated],
+  imports: [OrigamiSortHeader, RouterLink],
   template: `
     <th
       ogSortHeader
@@ -82,7 +71,7 @@ export class SortHeaderRow {
       <a
         routerLink="."
         queryParamsHandling="merge"
-        sortBlockHydrated
+        [attr.data-block-hydrated]="hydrated"
         data-testid="link-name"
         [queryParams]="sortParams(header.state.next(), 'linkSort')"
         (click)="pressed.emit()"
@@ -93,6 +82,8 @@ export class SortHeaderRow {
   `,
 })
 export class SortLinkHeaderRow {
+  /** `data-block-hydrated`: absent in server HTML and in a still-dehydrated block. */
+  protected readonly hydrated = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   protected readonly sortParams = sortParams;
   readonly pressed = output<void>();
 }
@@ -106,7 +97,6 @@ export class SortLinkHeaderRow {
     OrigamiSort,
     OrigamiSortHeader,
     OrigamiSortButton,
-    SortBlockHydrated,
     SortHeaderRow,
     SortLinkHeaderRow,
     SortStateProbe,
@@ -281,7 +271,7 @@ export class SortLinkHeaderRow {
           <thead>
             <tr>
               <th ogSortHeader column="name" scope="col" data-testid="sibling-a-name-header">
-                <button ogSortButton sortBlockHydrated data-testid="sibling-a-name">Name</button>
+                <button ogSortButton [attr.data-block-hydrated]="hydrated" data-testid="sibling-a-name">Name</button>
               </th>
             </tr>
           </thead>
@@ -302,7 +292,7 @@ export class SortLinkHeaderRow {
           <thead>
             <tr>
               <th ogSortHeader column="name" scope="col" data-testid="sibling-b-name-header">
-                <button ogSortButton sortBlockHydrated data-testid="sibling-b-name">Name</button>
+                <button ogSortButton [attr.data-block-hydrated]="hydrated" data-testid="sibling-b-name">Name</button>
               </th>
             </tr>
           </thead>
@@ -349,7 +339,7 @@ export class SortLinkHeaderRow {
                         scope="col"
                         data-testid="nest-inner-name-header"
                       >
-                        <button ogSortButton sortBlockHydrated data-testid="nest-inner-name">
+                        <button ogSortButton [attr.data-block-hydrated]="hydrated" data-testid="nest-inner-name">
                           Name
                         </button>
                       </th>
@@ -369,6 +359,8 @@ export class SortLinkHeaderRow {
   `,
 })
 export class SortBlockFixture {
+  /** `data-block-hydrated`: absent in server HTML and in a still-dehydrated block. */
+  protected readonly hydrated = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   protected readonly format = format;
   readonly attached = signal(false);
   readonly columns = ["name", "submitted", "status"] as const;
