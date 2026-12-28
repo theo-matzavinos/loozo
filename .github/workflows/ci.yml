@@ -52,10 +52,10 @@ jobs:
       # The docs-content tool sits outside packages/*; its tests read Origami's dist/.
       - run: pnpm --filter @loozo/docs-content run typecheck
       - run: pnpm --filter @loozo/docs-content run test
-      # The rest of the root test script: the packages without a job below, so a new package's tests
-      # run here, then the scripts' and tools' tests.
-      - run: pnpm --filter './packages/*' --filter '!@loozo/angular-router' --filter '!@loozo/angular-launch' --filter '!@loozo/origami-ui' run test
+      # The rest of the root test script: the scripts' and tools' tests, then the packages without a
+      # job below, so a new package's tests run here.
       - run: node --test 'scripts/*.test.mjs' 'tools/{bench,origami-lint,test-compiler}/*.test.mjs'
+      - run: pnpm --filter './packages/*' --filter '!@loozo/angular-router' --filter '!@loozo/angular-launch' --filter '!@loozo/origami-ui' run test
 
   # `pnpm test`, one job per slow suite. With static they run every step of the root test script;
   # the four router ones are the router's own `test` script. They are separate jobs, not a matrix,
