@@ -10,6 +10,9 @@ import { createRequestScope, handleRpc, runProcedure } from "../dist/server/gene
 import { bound } from "./fixtures/application.mjs";
 import { injectClient } from "../dist/remote-client.js";
 import { RpcError } from "../dist/index.js";
+import { logged } from "./fixtures/console-errors.mjs";
+import { events } from "./fixtures/events.mjs";
+import { post } from "./fixtures/post.mjs";
 
 const application = {
   id: "launch-stream-test-app",
@@ -49,44 +52,8 @@ const signedIn = middleware(async ({ context, next }) => {
   return next();
 });
 
-function post(path, input, { cookie = "alice" } = {}) {
-  const headers = { origin: "http://test", "content-type": "application/json" };
-
-  if (cookie !== null) {
-    headers.cookie = cookie;
-  }
-
-  return new Request(`http://test${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ input }),
-  });
-}
-
 function handle(namespaces, request) {
   return handleRpc(bound(application, namespaces), request, { allowedHosts: ["test"] });
-}
-
-async function events(response) {
-  const text = await response.text();
-
-  return text.split("\n\n").filter((event) => event !== "");
-}
-
-// Runs `run` with console.error captured, returning what it logged.
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 test("a stream answers with one value event per yield, then end, as an uncached event stream", async () => {
@@ -187,7 +154,7 @@ test("failures before the handler returns are ordinary replies; later ones end t
   const internal =
     'event: error\ndata: {"status":500,"error":{"code":"INTERNAL","message":"Internal server error","data":null}}';
   let thrown;
-  const thrownLog = await logged(async () => {
+  const { entries: thrownLog } = await logged(async () => {
     thrown = await events(await handle(namespaces, post("/_rpc/live/fail", 2)));
   });
 
@@ -342,7 +309,7 @@ test("a failure in the handler's pending step reaches middleware even when the b
   await new Promise((resolve) => setImmediate(resolve));
   await reader.cancel(new Error("client went away"));
 
-  const log = await logged(async () => {
+  const { entries: log } = await logged(async () => {
     gate.reject(new Error("database failed"));
     await new Promise((resolve) => setImmediate(resolve));
   });
@@ -408,7 +375,7 @@ test("custom iterators: a next() that throws fails the stream, and a cancelled s
   };
 
   let thrown;
-  const log = await logged(async () => {
+  const { entries: log } = await logged(async () => {
     thrown = await events(await handle(namespaces, post("/_rpc/live/throwing", null)));
   });
 
@@ -480,7 +447,7 @@ test("custom iterators: a value that isn't strict JSON fails the call with INTER
     seen.length = 0;
 
     try {
-      const log = await logged(async () => {
+      const { entries: log } = await logged(async () => {
         const response = await handle(
           namespaces,
           new Request(post(`/_rpc/live/${name}`, null), { signal: request.signal }),
