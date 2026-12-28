@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import type { Token } from "markdown-it";
 
@@ -115,6 +115,18 @@ export function findSnippetEmbed(
 
   if (view !== "source" && view !== "both" && view !== "playground") {
     throw new SourceError(file, line, `unknown snippet view "${view}": ${href}`);
+  }
+
+  // A symlink inside snippets/ must not publish a file from elsewhere.
+  if (
+    existsSync(target) &&
+    !realpathSync(target).startsWith(`${realpathSync(packageDir)}${sep}snippets${sep}`)
+  ) {
+    throw new SourceError(
+      file,
+      line,
+      `snippet resolves outside this package's snippets/ directory: ${href}`,
+    );
   }
 
   const caption = relative(packageDir, target).split(sep).join("/");

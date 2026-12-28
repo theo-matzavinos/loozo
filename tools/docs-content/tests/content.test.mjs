@@ -476,6 +476,22 @@ for (const [name, embed, message] of embedFailures) {
   });
 }
 
+test("fails the content step on a snippet symlink that leaves the package", async () => {
+  const root = await brokenFixture(async (dir) => {
+    const readme = join(dir, "packages/widgets/README.md");
+    const source = await readFile(readme, "utf8");
+
+    await writeFile(join(dir, "outside.ts"), "export const outside = 1;\n");
+    await symlink(join(dir, "outside.ts"), join(dir, "packages/widgets/snippets/escape.ts"));
+    await writeFile(readme, source.replace("[](snippets/example.ts)", "[](snippets/escape.ts)"));
+  });
+
+  await assert.rejects(
+    buildContent({ root, commit }),
+    /README\.md:20: snippet resolves outside this package's snippets\/ directory: snippets\/escape\.ts/,
+  );
+});
+
 test("fails on a region that is opened again before it ends", async () => {
   const root = await brokenFixture(async (dir) => {
     const snippet = join(dir, "packages/widgets/snippets/example.ts");

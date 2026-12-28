@@ -397,7 +397,7 @@ function resolveHref(
   const readme = context.readmes.get(target);
 
   if (readme !== undefined) {
-    if (hash === "") {
+    if (hash === "" || hash === "#") {
       return { href: readme.href, docs: true };
     }
 
