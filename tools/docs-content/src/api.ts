@@ -391,7 +391,10 @@ function toApiSignature(
   return {
     html: highlightSignature(context, origin, callSignature(prefix, signature), hidden),
     descriptionHtml,
-    params: signature.params.map((param) => toApiParam(param, render)),
+    // A `this` parameter only types the receiver; no caller passes it.
+    params: signature.params
+      .filter((param) => param.name !== "this")
+      .map((param) => toApiParam(param, render)),
     returnsHtml: render(findTag(signature.jsdocTags, "returns")?.comment ?? ""),
     throwsHtml: renderTags(signature.jsdocTags, "throws", render),
   };
