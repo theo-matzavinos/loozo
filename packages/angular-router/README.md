@@ -989,7 +989,7 @@ pnpm run typecheck:consumers   # consumer typecheck and compiler cases against t
 pnpm run test                  # node tests, oracles, snippet check, then the consumer typecheck (build first)
 ```
 
-`build` regenerates `schemas/application.json` from the installed `@angular/build`; `pnpm test` fails when the committed schema is stale.
+`build` generates the builder schemas in `schemas/`, which git ignores, from the installed `@angular/build`, and fails when Angular adds an option with one of the router's names or changes its `conditions` option.
 
 The oracles (`tests/*.oracle.test.ts`, [`@tanstack/oracles`](https://github.com/TanStack/oracles)) state `createUrl`'s and the search-key declaration's laws and check them against generated declarations and values; `pnpm run test:oracles` runs them alone. [`AGENTS.md`](AGENTS.md) holds the rules for changing them and the gap-check command.
 

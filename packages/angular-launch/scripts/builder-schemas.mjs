@@ -5,13 +5,11 @@
 //   dev server validates the build target against it.
 // - schemas/serve.json: the dev-server schema with the serve builder's poll. Its defaults equal the ones the
 //   dev server applies itself when serve schedules it, so applying them first changes nothing.
-// Run by the package build; tests/schema.test.mjs fails when a committed file is stale.
-import { readFile, writeFile } from "node:fs/promises";
+// Run by the package build, which writes them again each time; git ignores them.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-
-const printWidth = 100;
 
 export async function angularSchema(builder) {
   const require = createRequire(import.meta.url);
@@ -35,7 +33,7 @@ export async function angularSchema(builder) {
   };
 }
 
-export async function applicationSchema() {
+async function applicationSchema() {
   const [angular, launchText] = await Promise.all([
     angularSchema("application"),
     readFile(new URL("launch-options.json", import.meta.url), "utf8"),
@@ -58,7 +56,7 @@ export async function applicationSchema() {
     );
   }
 
-  const schema = {
+  return {
     $schema: angular.$schema,
     $comment: angular.$comment,
     ...angular.schema,
@@ -74,11 +72,9 @@ export async function applicationSchema() {
     },
     required: [...launch.required, ...angular.schema.required],
   };
-
-  return `${format(schema, "")}\n`;
 }
 
-export async function serveSchema() {
+async function serveSchema() {
   const angular = await angularSchema("dev-server");
   const properties = { ...angular.schema.properties };
 
@@ -100,76 +96,21 @@ export async function serveSchema() {
     oneOf: [{ type: "number", exclusiveMinimum: 0 }, { const: false }],
   };
 
-  const schema = {
+  return {
     $schema: angular.$schema,
     $comment: angular.$comment,
     ...angular.schema,
     properties,
   };
-
-  return `${format(schema, "")}\n`;
-}
-
-// JSON as the repository formatter prints it: objects expanded, primitive arrays inline when they fit.
-function format(value, indent, prefix = "", suffix = "") {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-
-  const inner = `${indent}  `;
-  const lines = [];
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return "[]";
-    }
-
-    const items = [];
-    let primitive = true;
-
-    for (const item of value) {
-      items.push(JSON.stringify(item));
-      primitive &&= item === null || typeof item !== "object";
-    }
-
-    const inline = `[${items.join(", ")}]`;
-
-    if (primitive && indent.length + prefix.length + inline.length + suffix.length <= printWidth) {
-      return inline;
-    }
-
-    for (const item of value) {
-      lines.push(`${inner}${format(item, inner)}`);
-    }
-
-    return `[\n${lines.join(",\n")}\n${indent}]`;
-  }
-
-  const entries = Object.entries(value);
-
-  if (entries.length === 0) {
-    return "{}";
-  }
-
-  for (const [index, [key, item]] of entries.entries()) {
-    const property = `${JSON.stringify(key)}: `;
-    let comma = ",";
-
-    if (index === entries.length - 1) {
-      comma = "";
-    }
-
-    lines.push(`${inner}${property}${format(item, inner, property, comma)}`);
-  }
-
-  return `{\n${lines.join(",\n")}\n${indent}}`;
 }
 
 if (import.meta.main) {
+  const directory = fileURLToPath(new URL("../schemas/", import.meta.url));
   const [application, serve] = await Promise.all([applicationSchema(), serveSchema()]);
 
+  await mkdir(directory, { recursive: true });
   await Promise.all([
-    writeFile(fileURLToPath(new URL("../schemas/application.json", import.meta.url)), application),
-    writeFile(fileURLToPath(new URL("../schemas/serve.json", import.meta.url)), serve),
+    writeFile(join(directory, "application.json"), `${JSON.stringify(application, null, 2)}\n`),
+    writeFile(join(directory, "serve.json"), `${JSON.stringify(serve, null, 2)}\n`),
   ]);
 }
