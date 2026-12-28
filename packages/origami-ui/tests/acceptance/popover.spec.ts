@@ -1539,6 +1539,7 @@ test("V6: genuine completed HTML drag preserves intent; only a subsequent valid 
       await expect(page.getByTestId("native-intent")).toHaveText("false");
       await nativeOpen(page);
     } else {
+      expect(first).toContainEqual(expect.objectContaining({ type: "pointerup", trusted: true }));
       await expect(page.getByTestId("native-intent")).toHaveText("true");
       await expectNativeOpen(page, true);
     }
