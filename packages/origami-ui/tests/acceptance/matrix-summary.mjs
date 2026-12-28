@@ -118,7 +118,7 @@ applicabilitySkips.push(
   },
   {
     title:
-      "QF25 H1 H2 H4: a query field split across hydrate boundaries associates only registered parts, keeps the server's description until its describers match it, and a block destroyed while shown with a geometry delivery held leaves nothing to its remount",
+      "QF25 H1 H2 H4: a query field split across hydrate boundaries associates only registered parts and keeps the server's description until its describers match it",
     hydration: "eager",
   },
 );

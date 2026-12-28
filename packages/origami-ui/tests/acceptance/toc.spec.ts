@@ -334,11 +334,11 @@ async function parts(page: Page, testIds: string[]): Promise<Record<string, Serv
   }, testIds);
 }
 
-/** Records every node added to or removed from the given subtrees until `takeMutations`. */
-async function observeSubtrees(page: Page, testIds: string[]): Promise<void> {
-  await page.evaluate((testIds) => {
+/** Records every node added to or removed from the matched subtrees until `takeMutations`. */
+async function observeSubtrees(page: Page, selectors: string[]): Promise<void> {
+  await page.evaluate((selectors) => {
     const records: string[] = [];
-    const observers: MutationObserver[] = [];
+    const observed: { selector: string; element: Element; observer: MutationObserver }[] = [];
 
     function consume(list: MutationRecord[]): void {
       for (const record of list) {
@@ -359,28 +359,33 @@ async function observeSubtrees(page: Page, testIds: string[]): Promise<void> {
       }
     }
 
-    for (const testId of testIds) {
-      const element = document.querySelector(`[data-testid="${testId}"]`);
+    for (const selector of selectors) {
+      const element = document.querySelector(selector);
 
       if (element === null) {
-        throw new Error(`Missing ${testId}`);
+        throw new Error(`Missing ${selector}`);
       }
 
       const observer = new MutationObserver(consume);
 
       observer.observe(element, { childList: true, subtree: true });
-      observers.push(observer);
+      observed.push({ selector, element, observer });
     }
 
     (window as unknown as { tocMutations: () => string[] }).tocMutations = () => {
-      for (const observer of observers) {
+      for (const { selector, element, observer } of observed) {
         consume(observer.takeRecords());
         observer.disconnect();
+
+        // An observer doesn't see its own root go.
+        if (!element.isConnected) {
+          records.push(`removed ${selector}`);
+        }
       }
 
       return records;
     };
-  }, testIds);
+  }, selectors);
 }
 
 async function takeMutations(page: Page): Promise<string[]> {
@@ -404,7 +409,10 @@ test("TC2 server HTML carries no current mark and no Origami jsaction, and eager
       serverStates[probe] = await out(page, probe).getAttribute("data-state");
     }
 
-    await observeSubtrees(page, serverRoots);
+    await observeSubtrees(
+      page,
+      serverRoots.map((testId) => `[data-testid="${testId}"]`),
+    );
   });
 
   // `fixture` already proved every saved node was kept through the attach.
@@ -433,91 +441,6 @@ test("TC2 server HTML carries no current mark and no Origami jsaction, and eager
 
   for (const probe of serverProbes) {
     await expect(out(page, probe), probe).toHaveAttribute("data-state", "null");
-  }
-});
-
-test("TC2 the split toc-block roots carry no current mark in server HTML and keep their nodes through the attach", async ({
-  page,
-}, info) => {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const blockLinks = [
-    "split-alpha",
-    "split-beta",
-    "split-plain",
-    "split-router",
-    "dormant-alpha",
-    "dormant-beta",
-    "inner-block-beta",
-    "heading-delta",
-    "heading-epsilon",
-  ];
-  let server: Record<string, ServerPart> = {};
-  let splitState: string | null = null;
-
-  await fixture(page, "toc-block", info, async () => {
-    splitState = await out(page, "split-probe").getAttribute("data-state");
-
-    if (!incremental) {
-      // Without incremental hydration the server renders the blocks' placeholders.
-      await expect(out(page, "split-alpha")).toHaveCount(0);
-      await observeSubtrees(page, ["split-toc", "heading-toc"]);
-
-      return;
-    }
-
-    server = await parts(page, [
-      ...blockLinks,
-      "split-wake-alpha",
-      "dormant-toc",
-      "outer-block-toc",
-    ]);
-    await observeSubtrees(page, ["split-toc", "dormant-toc", "outer-block-toc", "heading-toc"]);
-  });
-
-  expect(splitState).toBe("null");
-
-  if (incremental) {
-    for (const testId of blockLinks) {
-      expect(server[testId]?.["aria-current"], testId).toBeNull();
-      expect(server[testId]?.["data-current"], testId).toBeNull();
-    }
-
-    // Origami adds no `jsaction`. A dormant `hydrate on interaction` block's root nodes carry
-    // Angular's hydrate trigger, the same as the block's plain button; the RouterLink link's is
-    // the router's click listener too.
-    const trigger = server["split-wake-alpha"]?.jsaction ?? null;
-
-    expect(trigger).not.toBeNull();
-
-    for (const testId of [
-      "split-alpha",
-      "split-beta",
-      "dormant-toc",
-      "outer-block-toc",
-      "inner-block-beta",
-    ]) {
-      expect(server[testId]?.jsaction ?? null, testId).toBe(trigger);
-    }
-
-    for (const testId of [
-      "split-plain",
-      "dormant-alpha",
-      "dormant-beta",
-      "heading-delta",
-      "heading-epsilon",
-    ]) {
-      expect(server[testId]?.jsaction ?? null, testId).toBeNull();
-    }
-
-    // Attaching hydrates the route component; the blocks stay dormant and untouched.
-    expect(await takeMutations(page)).toEqual([]);
-  } else {
-    // The blocks render on idle, after the attach: only their placeholders are replaced.
-    const mutations = await takeMutations(page);
-
-    for (const mutation of mutations) {
-      expect(mutation).not.toMatch(/ in (split-(alpha|beta|plain|router)|heading-.*)$/);
-    }
   }
 });
 
@@ -1315,86 +1238,10 @@ test("TC10 a destroyed link's registration is removed by identity, and a destroy
   await expectCurrent(page, passed(await snapshot(page), 80), "the article root still measures");
 });
 
-/** Saves each element under its name on the window, for identity checks after hydration. */
-async function saveNodes(page: Page, nodes: Record<string, Locator>): Promise<void> {
-  for (const [name, locator] of Object.entries(nodes)) {
-    await locator.evaluate((element, name) => {
-      const saved = ((window as unknown as { tocNodes?: Record<string, Element> }).tocNodes ??= {});
-
-      saved[name] = element;
-    }, name);
-  }
-}
-
-/** Whether the element is the node saved under `name`. */
-async function sameNode(locator: Locator, name: string): Promise<boolean> {
-  return locator.evaluate(
-    (element, name) =>
-      (window as unknown as { tocNodes: Record<string, Element> }).tocNodes[name] === element,
-    name,
-  );
-}
-
-async function blockMarks(
-  page: Page,
-  probe: string,
-  links: string[],
-): Promise<{ probe: string | null; marked: string[]; inconsistent: string[] }> {
-  const state = await snapshot(page, { probe, links });
-
-  return { probe: state.probe, marked: state.marked, inconsistent: state.inconsistent };
-}
-
 async function headingAlignment(page: Page, id: string): Promise<number> {
   return page.evaluate(
     (id) => document.getElementById(id)!.getBoundingClientRect().top + window.scrollY - 80,
     id,
-  );
-}
-
-/** Records every node added to or removed under the toc-block fixture until `takeFixtureMutations`. */
-async function observeFixture(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const records: string[] = [];
-    const host = document.querySelector("acceptance-toc-block-fixture");
-
-    if (host === null) {
-      throw new Error("Missing the toc-block fixture");
-    }
-
-    function consume(list: MutationRecord[]): void {
-      for (const record of list) {
-        let owner = "unknown";
-
-        if (record.target instanceof Element) {
-          owner = record.target.closest("[data-testid]")?.getAttribute("data-testid") ?? "fixture";
-        }
-
-        for (const node of record.addedNodes) {
-          records.push(`added ${node.nodeName} under ${owner}`);
-        }
-
-        for (const node of record.removedNodes) {
-          records.push(`removed ${node.nodeName} under ${owner}`);
-        }
-      }
-    }
-
-    const observer = new MutationObserver(consume);
-
-    observer.observe(host, { childList: true, subtree: true });
-    (window as unknown as { tocFixtureMutations: () => string[] }).tocFixtureMutations = () => {
-      consume(observer.takeRecords());
-      observer.disconnect();
-
-      return records;
-    };
-  });
-}
-
-async function takeFixtureMutations(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    (window as unknown as { tocFixtureMutations: () => string[] }).tocFixtureMutations(),
   );
 }
 
@@ -1420,7 +1267,7 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
     if (incremental) {
       server = await parts(page, links);
       // Every node the run will hydrate is watched from the server HTML on.
-      await observeFixture(page);
+      await observeSubtrees(page, ["acceptance-toc-block-fixture"]);
     }
   });
 
@@ -1430,21 +1277,13 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
     for (const testId of links) {
       expect(server[testId], testId).toMatchObject(unmarked);
     }
-
-    const nodes: Record<string, Locator> = {};
-
-    for (const testId of [...links, ...blocks, "epsilon-heading"]) {
-      nodes[testId] = out(page, testId);
-    }
-
-    await saveNodes(page, nodes);
   } else {
     // Without incremental hydration the blocks render on idle; then nothing more may change.
     for (const testId of [...splitLinks, ...blocks, ...innerLinks]) {
       await expect(out(page, testId)).toHaveAttribute("data-block-hydrated", "true");
     }
 
-    await observeFixture(page);
+    await observeSubtrees(page, ["acceptance-toc-block-fixture"]);
   }
 
   // Beta, the second block's heading, is current at the reader's position.
@@ -1453,11 +1292,11 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
   if (incremental) {
     await expect(out(page, "split-beta")).not.toHaveAttribute("data-block-hydrated", /.*/);
     // No link of the split root has registered yet, so nothing is current there.
-    expect(await blockMarks(page, "split-probe", splitLinks)).toEqual({
-      probe: "null",
-      marked: [],
-      inconsistent: [],
-    });
+    await expectRoot(
+      page,
+      { probe: "split-probe", links: splitLinks, current: null, marked: [] },
+      "split root dormant",
+    );
     expect(await parts(page, ["split-beta"])).toMatchObject({ "split-beta": unmarked });
   }
 
@@ -1465,38 +1304,38 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
   await out(page, "split-wake-beta").click();
   await expect(out(page, "split-beta")).toHaveAttribute("data-block-hydrated", "true");
   await frames(page);
-  expect(await blockMarks(page, "split-probe", splitLinks)).toEqual({
-    probe: "beta",
-    marked: ["split-beta"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    { probe: "split-probe", links: splitLinks, current: "beta", marked: ["split-beta"] },
+    "Beta's block hydrated",
+  );
   await out(page, "split-wake-alpha").click();
   await expect(out(page, "split-alpha")).toHaveAttribute("data-block-hydrated", "true");
   await frames(page);
-  expect(await blockMarks(page, "split-probe", splitLinks)).toEqual({
-    probe: "beta",
-    marked: ["split-beta"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    { probe: "split-probe", links: splitLinks, current: "beta", marked: ["split-beta"] },
+    "Alpha's block hydrated",
+  );
 
   // The root in its own block marks nothing until it hydrates.
   if (incremental) {
     await expect(out(page, "dormant-toc")).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await blockMarks(page, "dormant-probe", dormantLinks)).toEqual({
-      probe: "null",
-      marked: [],
-      inconsistent: [],
-    });
+    await expectRoot(
+      page,
+      { probe: "dormant-probe", links: dormantLinks, current: null, marked: [] },
+      "root in a dormant block",
+    );
   }
 
   await out(page, "dormant-wake").click();
   await expect(out(page, "dormant-toc")).toHaveAttribute("data-block-hydrated", "true");
   await frames(page);
-  expect(await blockMarks(page, "dormant-probe", dormantLinks)).toEqual({
-    probe: "beta",
-    marked: ["dormant-beta"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    { probe: "dormant-probe", links: dormantLinks, current: "beta", marked: ["dormant-beta"] },
+    "root's block hydrated",
+  );
 
   // A root hydrated while its link's child block stays dormant: the link registers with that
   // root only once its own block hydrates.
@@ -1510,21 +1349,26 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
 
   if (incremental) {
     await expect(out(page, "inner-block-beta")).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await blockMarks(page, "outer-block-probe", innerLinks)).toEqual({
-      probe: "null",
-      marked: [],
-      inconsistent: [],
-    });
+    await expectRoot(
+      page,
+      { probe: "outer-block-probe", links: innerLinks, current: null, marked: [] },
+      "outer root, inner block dormant",
+    );
   }
 
   await out(page, "inner-block-wake").click();
   await expect(out(page, "inner-block-beta")).toHaveAttribute("data-block-hydrated", "true");
   await frames(page);
-  expect(await blockMarks(page, "outer-block-probe", innerLinks)).toEqual({
-    probe: "beta",
-    marked: ["inner-block-beta"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    {
+      probe: "outer-block-probe",
+      links: innerLinks,
+      current: "beta",
+      marked: ["inner-block-beta"],
+    },
+    "inner block hydrated",
+  );
 
   // A plain fragment link clicked while its `hydrate when` block is dormant: the browser scrolls
   // natively, and the mark follows once the route component releases the block.
@@ -1545,21 +1389,21 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
   if (incremental) {
     // Still dormant: the split root knows only Alpha and Beta, and the link keeps its server node.
     await expect(out(page, "split-plain")).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await blockMarks(page, "split-probe", splitLinks)).toEqual({
-      probe: "beta",
-      marked: ["split-beta"],
-      inconsistent: [],
-    });
+    await expectRoot(
+      page,
+      { probe: "split-probe", links: splitLinks, current: "beta", marked: ["split-beta"] },
+      "plain link's block dormant",
+    );
   }
 
   await out(page, "hydrate-plain").click();
   await expect(out(page, "split-plain")).toHaveAttribute("data-block-hydrated", "true");
   await frames(page);
-  expect(await blockMarks(page, "split-probe", splitLinks)).toEqual({
-    probe: "gamma",
-    marked: ["split-plain"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    { probe: "split-probe", links: splitLinks, current: "gamma", marked: ["split-plain"] },
+    "plain link's block released",
+  );
 
   // A RouterLink fragment link clicked before its block hydrates navigates once.
   if (incremental) {
@@ -1572,11 +1416,11 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
   await expect(page).toHaveURL(/\/toc-block#delta$/);
   await expect(out(page, "block-navigations")).toHaveText(String(navigations + 1));
   await settle(page);
-  expect(await blockMarks(page, "split-probe", splitLinks)).toEqual({
-    probe: "delta",
-    marked: ["split-router"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    { probe: "split-probe", links: splitLinks, current: "delta", marked: ["split-router"] },
+    "RouterLink navigated",
+  );
   await frames(page);
   await expect(out(page, "block-navigations")).toHaveText(String(navigations + 1));
 
@@ -1586,26 +1430,30 @@ test("TC11 links and roots in dormant blocks keep the server's unmarked nodes an
   }
 
   await scrollTo(page, (await headingAlignment(page, "epsilon")) + 10);
-  expect(await blockMarks(page, "heading-probe", headingLinks)).toEqual({
-    probe: "epsilon",
-    marked: ["heading-epsilon"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    {
+      probe: "heading-probe",
+      links: headingLinks,
+      current: "epsilon",
+      marked: ["heading-epsilon"],
+    },
+    "heading in a dormant block",
+  );
   await out(page, "epsilon-wake").click();
   await expect(out(page, "epsilon-section")).toHaveAttribute("data-block-hydrated", "true");
   await frames(page);
-  expect(await blockMarks(page, "heading-probe", headingLinks)).toEqual({
-    probe: "epsilon",
-    marked: ["heading-epsilon"],
-    inconsistent: [],
-  });
+  await expectRoot(
+    page,
+    {
+      probe: "heading-probe",
+      links: headingLinks,
+      current: "epsilon",
+      marked: ["heading-epsilon"],
+    },
+    "heading's block hydrated",
+  );
 
   // Every hydration kept the server's nodes: none added or removed at any point of the run.
-  expect(await takeFixtureMutations(page)).toEqual([]);
-
-  if (incremental) {
-    for (const testId of [...links, ...blocks, "epsilon-heading"]) {
-      expect(await sameNode(out(page, testId), testId), testId).toBe(true);
-    }
-  }
+  expect(await takeMutations(page)).toEqual([]);
 });

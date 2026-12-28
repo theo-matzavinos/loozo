@@ -177,7 +177,7 @@ export class NumberFieldContext {
 
   /** Registers the Input from its `ngOnInit`; a second fails. */
   registerInput(input: NumberFieldInputRegistration, destroyRef: DestroyRef): void {
-    if (untracked(this.#input) !== null) {
+    if (this.#input() !== null) {
       throw new Error("Number field supports only one mounted Input.");
     }
 

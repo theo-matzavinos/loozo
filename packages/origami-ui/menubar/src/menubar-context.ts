@@ -18,7 +18,7 @@ export interface MenubarRegistration {
 
 /** Whether a move can reach `control`: enabled, or disabled but focusable, read live. */
 function reachable(control: MenubarRegistration): boolean {
-  return !untracked(control.disabled) || untracked(control.focusable);
+  return !control.disabled() || control.focusable();
 }
 
 /** A point in viewport coordinates. */
@@ -188,7 +188,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
     this.#pointer = { x: event.clientX, y: event.clientY };
 
-    if (untracked(control.disabled) || untracked(control.menu.open) || !this.anyOpen()) {
+    if (control.disabled() || control.menu.open() || !this.anyOpen()) {
       return;
     }
 
@@ -217,7 +217,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
    * focusable disabled one settles.
    */
   #go(target: MenubarRegistration, edge: "first" | null): void {
-    if (!untracked(target.disabled)) {
+    if (!target.disabled()) {
       target.menu.enter(edge, "keyboard");
 
       return;

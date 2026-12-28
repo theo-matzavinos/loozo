@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, ElementRef, computed, inject, untracked } from "@angular/core";
+import { DestroyRef, Directive, ElementRef, computed, inject } from "@angular/core";
 import { OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { ɵOrigamiRovingFocusContext } from "@loozo/origami-ui/collection";
 import { ɵOrigamiMenuRoot } from "@loozo/origami-ui/menu";
@@ -88,7 +88,7 @@ export class ɵOrigamiMenubarControl {
       return;
     }
 
-    if (!disabled && !untracked(this.#control.menu.open)) {
+    if (!disabled && !this.#control.menu.open()) {
       return;
     }
 

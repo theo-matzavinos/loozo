@@ -67,7 +67,6 @@ export interface HoverCardHooks {
     disabled?: boolean;
     openDelay?: number;
     closeDelay?: number;
-    trigger?: boolean;
     removable?: boolean;
   }): void;
   /** Writes the main card's own `open` model, in force at once. */
@@ -83,10 +82,8 @@ export interface HoverCardHooks {
   factory(
     state: Partial<Record<"open" | "disabled", boolean>> & {
       openDelay?: number | undefined;
-      closeDelay?: number | undefined;
     },
   ): void;
-  twin(state: { a?: boolean; b?: boolean }): void;
   /** Runs change detection now, as a listener that renders synchronously would. */
   tick(): void;
   /**
@@ -191,20 +188,17 @@ export class FactoryHoverCardContent {}
           [openDelay]="mainOpenDelay()"
           [closeDelay]="mainCloseDelay()"
         >
-          @if (mainTrigger()) {
-            <a
-              ogHoverCardTrigger
-              href="#people-ada"
-              id="ada-link"
-              class="link"
-              data-testid="main-trigger"
-              (click)="$event.preventDefault()"
-              >&#64;ada</a
-            >
-          }
+          <a
+            ogHoverCardTrigger
+            href="#people-ada"
+            id="ada-link"
+            class="link"
+            data-testid="main-trigger"
+            (click)="$event.preventDefault()"
+            >&#64;ada</a
+          >
           <span
             ogHoverCardContent
-            #mainCard="ogHoverCardContent"
             class="card"
             role="dialog"
             aria-labelledby="ada-link"
@@ -267,12 +261,10 @@ export class FactoryHoverCardContent {}
             @if (mainRemovable()) {
               <button type="button" data-testid="main-removable">Dismiss</button>
             }
-            <span data-testid="main-card-state">{{ mainCard.state.open() }}</span>
           </span>
         </span>
         and merged on Tuesday after a long discussion about the rendering pipeline.
       </p>
-      <output data-testid="main-state">{{ main.state.open() }}</output>
       <input data-testid="outside-input" aria-label="Outside field" />
       <button type="button" data-testid="after">After</button>
     </section>
@@ -389,8 +381,7 @@ export class FactoryHoverCardContent {}
         ogHoverCard
         [openDelay]="80"
         [closeDelay]="80"
-        [open]="twinA()"
-        (openChange)="twinA.set($event); record('twin-a', $event)"
+        (openChange)="record('twin-a', $event)"
       >
         <a
           ogHoverCardTrigger
@@ -413,8 +404,7 @@ export class FactoryHoverCardContent {}
         ogHoverCard
         [openDelay]="80"
         [closeDelay]="80"
-        [open]="twinB()"
-        (openChange)="twinB.set($event); record('twin-b', $event)"
+        (openChange)="record('twin-b', $event)"
       >
         <a
           ogHoverCardTrigger
@@ -554,9 +544,6 @@ export class FactoryHoverCardContent {}
               >
             </span>
           </p>
-          <button type="button" data-testid="dialog-close" (click)="dialogOpen.set(false)">
-            Close
-          </button>
         </dialog>
       </div>
     </section>
@@ -644,7 +631,6 @@ export class HoverCardFixture {
   readonly mainDisabled = signal(false);
   readonly mainOpenDelay = signal(200);
   readonly mainCloseDelay = signal(150);
-  readonly mainTrigger = signal(true);
   readonly mainRemovable = signal(true);
   readonly outerOpen = signal(false);
   readonly outerAnchor = signal(true);
@@ -654,8 +640,6 @@ export class HoverCardFixture {
   readonly lifeTrigger = signal(true);
   readonly lifeContent = signal(true);
   readonly lifeOpen = signal(false);
-  readonly twinA = signal(false);
-  readonly twinB = signal(false);
   readonly dialogOpen = signal(false);
   readonly secondTrigger = signal(false);
   readonly secondContent = signal(false);
@@ -672,7 +656,6 @@ export class HoverCardFixture {
       writeIfDefined(this.mainDisabled, state.disabled);
       writeIfDefined(this.mainOpenDelay, state.openDelay);
       writeIfDefined(this.mainCloseDelay, state.closeDelay);
-      writeIfDefined(this.mainTrigger, state.trigger);
       writeIfDefined(this.mainRemovable, state.removable);
     },
     mainWrite: (open) => {
@@ -697,14 +680,6 @@ export class HoverCardFixture {
       if ("openDelay" in state) {
         this.#factory.openDelay.set(state.openDelay as number);
       }
-
-      if ("closeDelay" in state) {
-        this.#factory.closeDelay.set(state.closeDelay as number);
-      }
-    },
-    twin: (state) => {
-      writeIfDefined(this.twinA, state.a);
-      writeIfDefined(this.twinB, state.b);
     },
     tick: () => {
       this.#application.tick();

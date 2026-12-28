@@ -1,5 +1,6 @@
 import { test, expect } from "./contract-test.js";
-import type { Page, TestInfo } from "playwright/test";
+import type { Page } from "playwright/test";
+import { pauseExitOnStart } from "./animations.js";
 import { bootstrapHeld } from "./observation.js";
 
 // Section 22's Swipe handle, cases SW: `dialog-swipe` and `dialog-swipe-split` (SW13). Mouse
@@ -17,14 +18,6 @@ type Sheet =
   | "options"
   | "mounted";
 type Point = { x: number; y: number };
-
-/**
- * The reduced-motion projects run this spec too: the fixture drops its transitions and exits
- * there, so the cases that measure them check the immediate close instead.
- */
-function isReduced(info: TestInfo): boolean {
-  return info.project.metadata.motion === "reduce";
-}
 
 const verticalSheets: readonly Sheet[] = ["bottom", "thin", "alert", "mounted"];
 
@@ -422,7 +415,7 @@ for (const sheet of ["side", "bottom"] as const) {
 
   test(`SW2: a release past half on the ${sheet} sheet starts its exit from the last drag position, modal throughout, then closes once and returns focus`, async ({
     page,
-  }, info) => {
+  }) => {
     const last = sheet === "side" ? 180 : 225;
 
     // The exit's starting value, read from its effect at time zero.
@@ -499,10 +492,6 @@ for (const sheet of ["side", "bottom"] as const) {
     expect(dragged.offset).toBe(last);
     expect(probe.closes).toBe(1);
 
-    if (isReduced(info)) {
-      return;
-    }
-
     expect(exitStart).not.toBeNull();
     expect(exitStart!.property).toBe(`${last}px`);
     expect(exitStart!.animations).toContain(sheet === "side" ? "CSSTransition" : "CSSAnimation");
@@ -517,7 +506,7 @@ for (const sheet of ["side", "bottom"] as const) {
 
 test("SW3: a short slow release springs back, stays modal, never leaves and clears its swipe state", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
   await arm(page, "side");
@@ -535,11 +524,7 @@ test("SW3: a short slow release springs back, stays modal, never leaves and clea
   const between = after.find((frame) => frame.offset > 0 && frame.offset < before.offset);
 
   expect(before.offset).toBe(80);
-
-  if (!isReduced(info)) {
-    expect(between).toBeDefined();
-  }
-
+  expect(between).toBeDefined();
   expect(after.some((frame) => frame.leaving || !frame.modal)).toBe(false);
 });
 
@@ -1256,7 +1241,7 @@ test.describe("SW9", () => {
 
 test("SW10: Escape mid-drag closes from rest and the later up does nothing; an inner Dialog opened, or a close and reopen, mid-drag makes a release past half spring back", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "bottom");
   await arm(page, "bottom");
@@ -1301,10 +1286,7 @@ test("SW10: Escape mid-drag closes from rest and the later up does nothing; an i
     await expectClosed(page, "side");
   }
 
-  if (!isReduced(info)) {
-    expect(escaped.leavingVars).toBe("");
-  }
-
+  expect(escaped.leavingVars).toBe("");
   expect(final).toMatchObject({ open: false, modal: false, swiping: false, y: "" });
   expect(reopened).toMatchObject({ open: true, modal: true, offset: 0, swiping: false });
 });
@@ -1405,11 +1387,9 @@ test("SW11: a handle destroyed by the swipe still exits from the offset; a press
   expect(activeBefore).toMatchObject({ offset: 80, swiping: true });
   expect(activeRemoved).toMatchObject({ swiping: false, x: "", y: "" });
   // The handle is gone by the first leaving frame, and the offset was kept for the exit.
-  if (!isReduced(info)) {
-    expect(destroyed.leavingVars).toBe("180px0px");
-    expect(first).not.toBeNull();
-    expect(first!.handlePresent).toBe(false);
-  }
+  expect(destroyed.leavingVars).toBe("180px0px");
+  expect(first).not.toBeNull();
+  expect(first!.handlePresent).toBe(false);
 
   expect(captures).toBe(0);
   expect(before).toMatchObject({ offset: 80, swiping: true, x: "80px" });
@@ -1420,7 +1400,7 @@ test("SW11: a handle destroyed by the swipe still exits from the offset; a press
 for (const sheet of ["rtl", "local"] as const) {
   test(`SW12: an inline-end handle ${sheet === "rtl" ? "in a right-to-left Dialog drags and exits left" : "in a local dir=ltr sheet of a right-to-left page drags and exits right"}, never behind the dragged offset`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.goto("/dialog-swipe");
 
     if (sheet === "local") {
@@ -1451,10 +1431,6 @@ for (const sheet of ["rtl", "local"] as const) {
     expect(rest.direction).toBe(sheet === "rtl" ? "rtl" : "ltr");
     expect(sheet === "rtl" ? rest.left : rest.right).toBe(sheet === "rtl" ? 0 : rest.viewport);
     expect(dragged.offset).toBe(180 * sign);
-
-    if (isReduced(info)) {
-      return;
-    }
 
     expect(leaving.length).toBeGreaterThan(0);
     expect(behind).toEqual([]);
@@ -1554,7 +1530,7 @@ test("SW13: a Swipe handle keeps its server element through hydration; a press b
 
 test("SW14: a swipe dismisses an opener-mounted sheet through a hostDirectives composer's direction; its closed resolves after the exit tears it down", async ({
   page,
-}, info) => {
+}) => {
   await page.goto("/dialog-swipe");
   await page.locator("#mounted-trigger").click();
   await expect(content(page, "mounted")).toHaveAttribute("open");
@@ -1598,10 +1574,6 @@ test("SW14: a swipe dismisses an opener-mounted sheet through a hostDirectives c
   expect(dragged).toMatchObject({ offset: 225, swiping: true });
   expect(pending).toBe("false");
   expect(resolution.present).toBe(false);
-  if (isReduced(info)) {
-    return;
-  }
-
   expect(probe.finished).toBeGreaterThan(up.at + 250);
   expect(resolution.at).toBeGreaterThanOrEqual(probe.finished - 1);
 });
@@ -1700,41 +1672,25 @@ for (const sheet of ["side", "bottom"] as const) {
 
 test("SW17: reopening during a swipe's exit clears the kept offset, and the sheet returns to rest", async ({
   page,
-}, info) => {
-  if (isReduced(info)) {
-    info.annotations.push({
-      type: "handler-check",
-      description: "Under reduced motion the fixture's sheets have no exit to reopen during",
-    });
-
-    return;
-  }
-
+}) => {
   await page.goto("/dialog-swipe");
   await open(page, "side");
-  await content(page, "side").evaluate((dialog: HTMLDialogElement) => {
-    const observer = new MutationObserver(() => {
-      if (!dialog.hasAttribute("data-leaving")) {
-        return;
-      }
-
-      observer.disconnect();
-      Object.assign(window, {
-        reversedExit: {
-          x: dialog.style.getPropertyValue("--og-dialog-swipe-x"),
-          modal: dialog.matches(":modal"),
-        },
-      });
-      document.querySelector<HTMLButtonElement>("#reopen-root")!.click();
-    });
-
-    observer.observe(dialog, { attributes: true, attributeFilter: ["data-leaving"] });
-  });
+  await pauseExitOnStart(content(page, "side"));
   await drag(page, "side", [12, 180]);
   await page.mouse.up();
-  await expect
-    .poll(() => page.evaluate(() => Reflect.get(window, "reversedExit")))
-    .toMatchObject({ x: "180px", modal: true });
+  await expect(content(page, "side")).toHaveAttribute("data-leaving");
+  expect(await read(page, "side")).toMatchObject({ x: "180px", modal: true });
+
+  // Read with the click, so the reopen certainly lands during the exit.
+  const during = await content(page, "side").evaluate((node) => {
+    const state = { leaving: node.hasAttribute("data-leaving"), modal: node.matches(":modal") };
+
+    document.querySelector<HTMLButtonElement>("#reopen-root")!.click();
+
+    return state;
+  });
+
+  expect(during).toEqual({ leaving: true, modal: true });
   await expectRest(page, "side");
 });
 

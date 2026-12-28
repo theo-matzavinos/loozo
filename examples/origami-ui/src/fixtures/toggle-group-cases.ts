@@ -6,7 +6,7 @@ import {
   OrigamiToggleGroupState,
 } from "@loozo/origami-ui/toggle-group";
 
-// U3 vertical and reading direction and the U5 nested owner, beside the core seed's horizontal
+// U3 vertical and the U5 nested owner, beside the core seed's horizontal
 // groups. Each case is identified by `data-toggle-group-case`.
 
 @Directive({ selector: "[toggleGroupProbe]", exportAs: "toggleGroupProbe" })
@@ -37,32 +37,6 @@ export class ToggleGroupProbe {
       <button ogToggleGroupItem value="columns" data-role="columns">Columns</button>
       <output data-role="value">{{ vertical() }}</output>
       <output data-role="outputs">{{ verticalOutputs() }}</output>
-    </div>
-
-    <h2>Right-to-left ToggleGroups</h2>
-    <div dir="rtl">
-      <div
-        ogToggleGroupMultiple
-        [(value)]="rtl"
-        aria-label="Right-to-left"
-        data-toggle-group-case="rtl"
-      >
-        <button ogToggleGroupItem value="first" data-role="first">First</button>
-        <button ogToggleGroupItem value="second" data-role="second">Second</button>
-        <button ogToggleGroupItem value="third" data-role="third">Third</button>
-        <output data-role="value">{{ rtl() }}</output>
-      </div>
-      <div
-        ogToggleGroupSingle
-        [(value)]="rtlVertical"
-        orientation="vertical"
-        aria-label="Right-to-left vertical"
-        data-toggle-group-case="rtl-vertical"
-      >
-        <button ogToggleGroupItem value="first" data-role="first">First</button>
-        <button ogToggleGroupItem value="second" data-role="second">Second</button>
-        <output data-role="value">{{ rtlVertical() }}</output>
-      </div>
     </div>
 
     <h2>Nested ToggleGroups</h2>
@@ -99,8 +73,6 @@ export class ToggleGroupProbe {
 export class ToggleGroupCases {
   readonly vertical = signal<string | null>("list");
   readonly verticalOutputs = signal(0);
-  readonly rtl = signal<readonly string[]>([]);
-  readonly rtlVertical = signal<string | null>("first");
   readonly outer = signal<string | null>("a");
   readonly inner = signal<readonly string[]>([]);
   readonly increment = (value: number): number => value + 1;

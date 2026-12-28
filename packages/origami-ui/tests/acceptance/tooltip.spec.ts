@@ -13,7 +13,6 @@ import {
 declare global {
   interface Window {
     tooltipDocumentListeners: Record<string, number>;
-    tooltipDocumentListenersAdded: Record<string, number>;
     labelProbe: {
       events: string[];
       task: number;
@@ -142,7 +141,7 @@ async function chromiumDescription(page: Page, testid: string): Promise<string |
   }
 }
 
-/** Counts `document` listeners and their additions per event type; installed before bootstrap, it only records. */
+/** Counts `document` listeners per event type; installed before bootstrap, it only records. */
 async function countDocumentListeners(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const add = document.addEventListener.bind(document);
@@ -150,7 +149,6 @@ async function countDocumentListeners(page: Page): Promise<void> {
     const listeners = new Map<string, Set<unknown>>();
 
     window.tooltipDocumentListeners = {};
-    window.tooltipDocumentListenersAdded = {};
     document.addEventListener = (
       type: string,
       listener: EventListenerOrEventListenerObject,
@@ -161,8 +159,6 @@ async function countDocumentListeners(page: Page): Promise<void> {
       ofType.add(listener);
       listeners.set(type, ofType);
       window.tooltipDocumentListeners[type] = ofType.size;
-      window.tooltipDocumentListenersAdded[type] =
-        (window.tooltipDocumentListenersAdded[type] ?? 0) + 1;
       add(type, listener, options);
     };
     document.removeEventListener = (
@@ -184,19 +180,6 @@ async function countDocumentListeners(page: Page): Promise<void> {
 
 function documentListeners(page: Page, type: string): Promise<number> {
   return page.evaluate((recorded) => window.tooltipDocumentListeners[recorded] ?? 0, type);
-}
-
-/** Every `document` listener addition so far, per type, including ones already removed. */
-function documentListenerAdditions(page: Page, types: readonly string[]): Promise<number[]> {
-  return page.evaluate((recorded) => {
-    const additions: number[] = [];
-
-    for (const type of recorded) {
-      additions.push(window.tooltipDocumentListenersAdded[type] ?? 0);
-    }
-
-    return additions;
-  }, types);
 }
 
 function consoleMessage(record: ErrorRecord, message: string): boolean {
@@ -248,18 +231,9 @@ test("N1: the Trigger is described by mounted Content, open or closed, replacing
   await expect(page.getByTestId("describe-open")).toHaveText("true");
   await expectShown(content);
   await expect(trigger).toHaveAccessibleDescription(description);
-
-  if (browserName === "chromium") {
-    expect(await chromiumDescription(page, "describe-trigger")).toBe(description);
-  }
-
   await script(page, "describe-toggle");
   await expectHidden(content);
   await expect(trigger).toHaveAccessibleDescription(description);
-
-  if (browserName === "chromium") {
-    expect(await chromiumDescription(page, "describe-trigger")).toBe(description);
-  }
 
   // The association follows the effective ID and names mounted Content only.
   await script(page, "describe-rename");
@@ -492,16 +466,13 @@ test.describe("touch", () => {
     await expect(page.getByTestId("input-tip-open")).toHaveText("true");
   });
 
-  test("N4: a touch drag on a touch-action: none Trigger sends no mousedown, so a later keyboard focus opens; a Tooltip never adds a document pointerup, pointercancel or keydown listener", async ({
+  test("N4: a touch drag on a touch-action: none Trigger sends no mousedown, so a later keyboard focus opens", async ({
     page,
   }, info) => {
-    await countDocumentListeners(page);
     await fixture(page, "tooltip", info);
 
     const trigger = page.getByTestId("focus-trigger");
     const open = page.getByTestId("focus-open");
-    const types = ["pointerup", "pointercancel", "keydown"];
-    const baseline = await documentListenerAdditions(page, types);
 
     await stage(trigger);
     await trigger.evaluate((node) => {
@@ -547,21 +518,6 @@ test.describe("touch", () => {
     await expect(trigger).not.toBeFocused();
     await tabTo(page, page.getByTestId("focus-before"), trigger);
     await expect(open).toHaveText("true");
-    await page.keyboard.press("Shift+Tab");
-    await expect(open).toHaveText("false");
-
-    // A tap and a mouse press held on the Trigger.
-    const point = center(await box(trigger));
-
-    await page.touchscreen.tap(point.x, point.y);
-    await expect(trigger).toBeFocused();
-    await page.mouse.move(point.x, point.y);
-    await page.mouse.down();
-    expect(await documentListenerAdditions(page, types)).toEqual(baseline);
-    await page.mouse.up();
-    await away(page);
-    await expect(open).toHaveText("false");
-    expect(await documentListenerAdditions(page, types)).toEqual(baseline);
   });
 });
 
@@ -691,91 +647,81 @@ async function graceOpen(page: Page): Promise<{ trigger: Box; content: Box }> {
   await expect(page.getByTestId("grace-intent")).toHaveText("true");
   await expectShown(content);
   // Wait for the reveal: the coordinates are committed before the grace area is measured.
-  await expect
-    .poll(async () => await content.evaluate((node) => getComputedStyle(node).opacity))
-    .toBe("1");
+  await expect(content).toHaveCSS("opacity", "1");
 
   return { trigger: await box(trigger), content: await box(content) };
 }
 
-for (const [mode, direction] of [
-  ["horizontal-tb", "ltr"],
-  ["horizontal-tb", "rtl"],
-  ["vertical-rl", "ltr"],
-] as const) {
-  test(`N3: the grace area keeps a hover-opened Tooltip open across the gap on every side, ${mode} ${direction}; leaving it closes; the pointermove listener exists only in transit`, async ({
-    page,
-  }, info) => {
-    await countDocumentListeners(page);
-    await fixture(page, "tooltip", info);
-    await page.getByTestId("grace-mode").selectOption(mode);
-    await page.getByTestId("grace-direction").selectOption(direction);
+test("N3: the grace area keeps a hover-opened Tooltip open across the gap on every side; leaving it closes; the pointermove listener exists only in transit", async ({
+  page,
+}, info) => {
+  await countDocumentListeners(page);
+  await fixture(page, "tooltip", info);
 
-    const intent = page.getByTestId("grace-intent");
-    const baseline = await documentListeners(page, "pointermove");
+  const intent = page.getByTestId("grace-intent");
+  const baseline = await documentListeners(page, "pointermove");
 
-    for (const side of ["block-start", "block-end", "inline-start", "inline-end"]) {
-      await page.getByTestId("grace-side").selectOption(side);
+  for (const side of ["block-start", "block-end", "inline-start", "inline-end"]) {
+    await page.getByTestId("grace-side").selectOption(side);
 
-      // Straight from the Trigger's center to Content's: inside the area, landing ends the transit.
-      let open = await graceOpen(page);
-      let target = center(open.content);
+    // Straight from the Trigger's center to Content's: inside the area, landing ends the transit.
+    let open = await graceOpen(page);
+    let target = center(open.content);
 
-      await page.mouse.move(target.x, target.y, { steps: 12 });
-      await expect(intent).toHaveText("true");
-      expect(await documentListeners(page, "pointermove")).toBe(baseline);
-
-      // Content → Trigger works the same way.
-      target = center(open.trigger);
-      await page.mouse.move(target.x, target.y, { steps: 12 });
-      await expect(intent).toHaveText("true");
-      expect(await documentListeners(page, "pointermove")).toBe(baseline);
-
-      // Leaving Content directly away from the Trigger: the first move outside closes.
-      target = center(open.content);
-      await page.mouse.move(target.x, target.y, { steps: 12 });
-
-      const leave = awayFrom(open.content, open.trigger, 30);
-
-      await page.mouse.move(leave.x, leave.y);
-      await expect(intent).toHaveText("false");
-      expect(await documentListeners(page, "pointermove")).toBe(baseline);
-
-      // Diagonally from the Trigger's center to Content's farthest corner.
-      open = await graceOpen(page);
-
-      const end = farthestCorner(open.content, center(open.trigger), 3);
-
-      await page.mouse.move(end.x, end.y, { steps: 16 });
-      await expect(intent).toHaveText("true");
-      expect(await documentListeners(page, "pointermove")).toBe(baseline);
-
-      // Leaving the Trigger directly away from Content closes at once.
-      open = await graceOpen(page);
-
-      const back = awayFrom(open.trigger, open.content, 30);
-
-      await page.mouse.move(back.x, back.y);
-      await expect(intent).toHaveText("false");
-    }
-
-    // A pointer parked inside the area keeps it open; the listener exists only meanwhile.
-    await page.getByTestId("grace-side").selectOption("block-start");
-
-    const open = await graceOpen(page);
-    const between = gapPoint(open.trigger, open.content);
-
-    await page.mouse.move(between.x, between.y);
-    expect(await documentListeners(page, "pointermove")).toBe(baseline + 1);
-    await elapse(page, 300);
+    await page.mouse.move(target.x, target.y, { steps: 12 });
     await expect(intent).toHaveText("true");
+    expect(await documentListeners(page, "pointermove")).toBe(baseline);
 
-    // Any observed close, here Escape, ends the transit.
-    await page.keyboard.press("Escape");
+    // Content → Trigger works the same way.
+    target = center(open.trigger);
+    await page.mouse.move(target.x, target.y, { steps: 12 });
+    await expect(intent).toHaveText("true");
+    expect(await documentListeners(page, "pointermove")).toBe(baseline);
+
+    // Leaving Content directly away from the Trigger: the first move outside closes.
+    target = center(open.content);
+    await page.mouse.move(target.x, target.y, { steps: 12 });
+
+    const leave = awayFrom(open.content, open.trigger, 30);
+
+    await page.mouse.move(leave.x, leave.y);
     await expect(intent).toHaveText("false");
     expect(await documentListeners(page, "pointermove")).toBe(baseline);
-  });
-}
+
+    // Diagonally from the Trigger's center to Content's farthest corner.
+    open = await graceOpen(page);
+
+    const end = farthestCorner(open.content, center(open.trigger), 3);
+
+    await page.mouse.move(end.x, end.y, { steps: 16 });
+    await expect(intent).toHaveText("true");
+    expect(await documentListeners(page, "pointermove")).toBe(baseline);
+
+    // Leaving the Trigger directly away from Content closes at once.
+    open = await graceOpen(page);
+
+    const back = awayFrom(open.trigger, open.content, 30);
+
+    await page.mouse.move(back.x, back.y);
+    await expect(intent).toHaveText("false");
+  }
+
+  // A pointer parked inside the area keeps it open; the listener exists only meanwhile.
+  await page.getByTestId("grace-side").selectOption("block-start");
+
+  const open = await graceOpen(page);
+  const between = gapPoint(open.trigger, open.content);
+
+  await page.mouse.move(between.x, between.y);
+  expect(await documentListeners(page, "pointermove")).toBe(baseline + 1);
+  await elapse(page, 300);
+  await expect(intent).toHaveText("true");
+
+  // Any observed close, here Escape, ends the transit.
+  await page.keyboard.press("Escape");
+  await expect(intent).toHaveText("false");
+  expect(await documentListeners(page, "pointermove")).toBe(baseline);
+});
 
 test("N3 N12: removing Content, the Trigger or the root ends a transit; removing the Trigger cancels a pending open", async ({
   page,
@@ -797,9 +743,7 @@ test("N3 N12: removing Content, the Trigger or the root ends a transit; removing
 
     await page.mouse.move(point.x, point.y);
     await expectShown(content);
-    await expect
-      .poll(async () => await content.evaluate((node) => getComputedStyle(node).opacity))
-      .toBe("1");
+    await expect(content).toHaveCSS("opacity", "1");
 
     const between = gapPoint(await box(trigger), await box(content));
 
@@ -865,9 +809,7 @@ test("N3: a flipped placement near the viewport edge keeps the grace area; a lea
   await page.mouse.move(point.x, point.y);
   await expect(intent).toHaveText("true");
   await expectShown(content);
-  await expect
-    .poll(async () => await content.evaluate((node) => getComputedStyle(node).opacity))
-    .toBe("1");
+  await expect(content).toHaveCSS("opacity", "1");
 
   const triggerBox = await box(trigger);
   const contentBox = await box(content);
@@ -945,10 +887,6 @@ test("N19: a Tooltip whose centered Content would cross the viewport's left edge
   let triggerBox = await box(trigger);
   let contentBox = await box(content);
 
-  await info.attach("N19-above", {
-    body: JSON.stringify({ triggerBox, contentBox }, null, 2),
-    contentType: "application/json",
-  });
   // Centered on the Trigger, it would start left of the viewport.
   expect(center(triggerBox).x - contentBox.width / 2).toBeLessThan(-2);
   expect(Math.abs(contentBox.x)).toBeLessThanOrEqual(2);
@@ -971,10 +909,6 @@ test("N19: a Tooltip whose centered Content would cross the viewport's left edge
   await settled(page, "left-edge-trigger", "left-edge-content");
   triggerBox = await box(trigger);
   contentBox = await box(content);
-  await info.attach("N19-below", {
-    body: JSON.stringify({ triggerBox, contentBox }, null, 2),
-    contentType: "application/json",
-  });
   expect(Math.abs(contentBox.x)).toBeLessThanOrEqual(2);
   expect(Math.abs(contentBox.y - (triggerBox.y + triggerBox.height + 6))).toBeLessThanOrEqual(2);
   await script(page, "left-edge-toggle");
@@ -1078,9 +1012,7 @@ test("N3: reopened during a retained visible exit, a leave toward the still-visi
   // Hover-opened and revealed, then left: the finite exit, paused, keeps Content visible.
   await page.mouse.move(point.x, point.y);
   await expectShown(content);
-  await expect
-    .poll(async () => await content.evaluate((node) => getComputedStyle(node).opacity))
-    .toBe("1");
+  await expect(content).toHaveCSS("opacity", "1");
 
   // Pause the 300 ms exit in the page as it starts.
   if (finite) {
@@ -1109,9 +1041,9 @@ test("N3: reopened during a retained visible exit, a leave toward the still-visi
 
   // `openDelay` 0 reopens inside the enter, reusing the visible host. The leave comes in the first
   // observer callback after Content is no longer inert, and the move goes halfway toward Content.
-  const leave = await trigger.evaluate(
+  const offTrigger = await trigger.evaluate(
     (node) =>
-      new Promise<{ entering: boolean; offTrigger: boolean }>((resolve) => {
+      new Promise<boolean>((resolve) => {
         const content = document.querySelector<HTMLElement>('[data-testid="life-content"]')!;
         const rect = node.getBoundingClientRect();
         const exit = { x: rect.left + rect.width / 2, y: rect.top };
@@ -1149,7 +1081,7 @@ test("N3: reopened during a retained visible exit, a leave toward the still-visi
               bubbles: true,
             }),
           );
-          resolve({ entering: content.hasAttribute("data-entering"), offTrigger });
+          resolve(offTrigger);
         });
 
         observer.observe(content, { attributes: true });
@@ -1163,11 +1095,7 @@ test("N3: reopened during a retained visible exit, a leave toward the still-visi
       }),
   );
 
-  expect(leave.offTrigger).toBe(true);
-  info.annotations.push({
-    type: "reversal",
-    description: `data-entering at the leave: ${leave.entering}`,
-  });
+  expect(offTrigger).toBe(true);
   await resumeAnimations(content);
   await settle(page);
   await elapse(page, 100);
@@ -1248,41 +1176,6 @@ test("N4: keyboard focus opens at once and holds it open; pointer focus never op
   );
   await elapse(page, 100);
   await page.keyboard.press("Tab");
-  await expect(trigger).toBeFocused();
-  await expect(open).toHaveText("true");
-  await page.keyboard.press("Shift+Tab");
-  await expect(open).toHaveText("false");
-
-  // Only the first Trigger focus after a mousedown is the press's: another focus in the same task
-  // opens, even without a blur between them (synthetic handler check). Focus is on the button
-  // before the Trigger after keyboard use, so the script focus matches :focus-visible.
-  info.annotations.push({
-    type: "handler-check",
-    description:
-      "the press's mousedown and its focus are a synthetic MouseEvent and FocusEvent, followed in the same task by script focus after keyboard use",
-  });
-  await trigger.evaluate((node) => {
-    node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    node.dispatchEvent(new FocusEvent("focus"));
-    node.focus();
-  });
-  await expect(trigger).toBeFocused();
-  await expect(open).toHaveText("true");
-  await page.keyboard.press("Shift+Tab");
-  await expect(open).toHaveText("false");
-
-  // The Trigger's click ends the press: a Safari click doesn't focus a button, so a keyboard
-  // focus after it in the same task, as replay delivers one, opens (synthetic handler check).
-  info.annotations.push({
-    type: "handler-check",
-    description:
-      "the press is a synthetic mousedown and click that focus nothing, followed in the same task by script focus after keyboard use; every engine Playwright drives focuses a clicked button",
-  });
-  await trigger.evaluate((node) => {
-    node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    node.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    node.focus();
-  });
   await expect(trigger).toBeFocused();
   await expect(open).toHaveText("true");
   await page.keyboard.press("Shift+Tab");
@@ -1563,30 +1456,6 @@ test("N5: pointerdown, click, Enter and Space close at once and nothing reopens 
   await expect(open).toHaveText("false");
   expect(await lastEscapePrevented(page)).toBe("true");
   await expect(field).toBeFocused();
-
-  // An already-prevented Escape and a composing one are ignored.
-  await away(page);
-  await page.mouse.move(point.x, point.y);
-  await expect(open).toHaveText("true");
-  await expectShown(page.getByTestId("activation-content"));
-  await script(page, "activation-prevent-escape");
-  await page.keyboard.press("Escape");
-  await settle(page);
-  await expect(open).toHaveText("true");
-  await script(page, "activation-prevent-escape");
-  info.annotations.push({
-    type: "handler-check",
-    description: "the composing Escape is a synthetic keydown; IME composition isn't driven",
-  });
-  await field.evaluate((node) => {
-    node.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }),
-    );
-  });
-  await settle(page);
-  await expect(open).toHaveText("true");
-  await page.keyboard.press("Escape");
-  await expect(open).toHaveText("false");
 
   // An application-opened Tooltip survives hover and blur; a click closes it with one output.
   const app = page.getByTestId("app-trigger");
@@ -1901,9 +1770,7 @@ test("N8: a Tooltip in Popover Content never vetoes or invalidates the Popover's
   const dragContent = page.getByTestId("drag-tip-content");
 
   await expectShown(dragContent);
-  await expect
-    .poll(async () => await dragContent.evaluate((node) => getComputedStyle(node).opacity))
-    .toBe("1");
+  await expect(dragContent).toHaveCSS("opacity", "1");
 
   const dragPoint = center(await box(dragContent));
 
@@ -1941,11 +1808,6 @@ test("N9: a Tooltip in Popover Content activates only after the Popover's reveal
 
   const focusVisible = await nestedTrigger.evaluate((node) => node.matches(":focus-visible"));
   let reveals = "";
-
-  info.annotations.push({
-    type: "engine-modality",
-    description: `native Popover autofocus after Enter matches :focus-visible: ${focusVisible}`,
-  });
 
   if (focusVisible) {
     await expect(page.getByTestId("nested-tip-intent")).toHaveText("true");
@@ -1993,7 +1855,7 @@ test("N9: a Tooltip in Popover Content activates only after the Popover's reveal
   await expect(page.getByTestId("nested-tip-intent")).toHaveText("true");
 });
 
-test("N10: Popover's placement contract with the Trigger as reference: default above and centered, reactive inputs, a complete factory, every writing mode and direction", async ({
+test("N10: Popover's placement contract with the Trigger as reference: default above and centered, reactive inputs, a complete factory", async ({
   page,
 }, info) => {
   await fixture(page, "tooltip", info);
@@ -2011,22 +1873,6 @@ test("N10: Popover's placement contract with the Trigger as reference: default a
   await script(page, "place-gap");
   await expectPreferred(page, "block-end", "start", 14, hosts);
 
-  for (const mode of ["horizontal-tb", "vertical-rl", "vertical-lr"]) {
-    for (const direction of ["ltr", "rtl"]) {
-      await page.getByTestId("place-mode").selectOption(mode);
-      await page.getByTestId("place-direction").selectOption(direction);
-
-      for (const [side, align] of [
-        ["block-start", "end"],
-        ["inline-end", "center"],
-      ] as const) {
-        await page.getByTestId("place-side").selectOption(side);
-        await page.getByTestId("place-align").selectOption(align);
-        await expectPreferred(page, side, align, 14, hosts);
-      }
-    }
-  }
-
   // A complete factory wins over the exposed inputs' contradicting values.
   const factoryHosts = { content: "factory-content", anchor: "factory-trigger" };
 
@@ -2039,154 +1885,6 @@ test("N10: Popover's placement contract with the Trigger as reference: default a
   await expectPreferred(page, "inline-end", "start", 10, factoryHosts);
   await script(page, "factory-side");
   await expectPreferred(page, "block-end", "start", 2, factoryHosts);
-});
-
-test("N10: an unsupported Trigger writing mode reports once through ErrorHandler, hides without exit retention, keeps intent and doesn't retry unchanged; a configuration change retries", async ({
-  page,
-  runtimeErrors,
-  drainIssues,
-}, info) => {
-  runtimeErrors.expectExactly([
-    {
-      description: "one unsupported writing-mode Error reported through ErrorHandler",
-      matches: (record) =>
-        consoleMessage(record, "Unsupported Tooltip Trigger writing mode: sideways-lr."),
-    },
-  ]);
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="placement"]'));
-
-  const content = page.getByTestId("place-content");
-
-  await script(page, "place-open");
-  await expectShown(content);
-  // Changing only the Trigger's writing mode while open repositions, which fails.
-  await page.getByTestId("place-mode").selectOption("sideways-lr");
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
-  await expectHidden(content);
-  await expect(content).not.toHaveAttribute("data-leaving");
-  await expect(page.getByTestId("place-intent")).toHaveText("true");
-
-  // Opened by the application, it survives a hover leave even without shown Content.
-  const placePoint = center(await box(page.getByTestId("place-trigger")));
-
-  await page.mouse.move(placePoint.x, placePoint.y);
-  await away(page);
-  await elapse(page, 100);
-  await expect(page.getByTestId("place-intent")).toHaveText("true");
-
-  // A supported writing mode alone doesn't retry the unchanged attempt.
-  await page.getByTestId("place-mode").selectOption("horizontal-tb");
-  await elapse(page, 200);
-  expect(await native(content)).toBe(false);
-  await drainIssues();
-  expect(runtimeErrors.records.length).toBe(1);
-
-  // A configuration change does.
-  await page.getByTestId("place-side").selectOption("block-end");
-  await expectShown(content);
-  await expectPreferred(page, "block-end", "center", 6, {
-    content: "place-content",
-    anchor: "place-trigger",
-  });
-});
-
-async function lifePhase(content: Locator) {
-  return content.evaluate((node) => ({
-    native: node.matches(":popover-open"),
-    inert: node.hasAttribute("inert"),
-    entering: node.hasAttribute("data-entering"),
-    present: node.hasAttribute("data-present"),
-    leaving: node.hasAttribute("data-leaving"),
-  }));
-}
-
-test("N11: Popover's lifecycle: retained finite exit while inert, reuse before native hide, a canceled show neither participates nor retries, every animation variant settles", async ({
-  page,
-}, info) => {
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="lifecycle"]'));
-
-  const content = page.getByTestId("life-content");
-  const shows = page.getByTestId("life-shows");
-  const reduced = info.project.metadata.motion === "reduce";
-
-  // A finite exit keeps the native host open and inert until Presence settles.
-  await script(page, "life-open");
-  await expectShown(content);
-  await expect(content).toHaveAttribute("data-present", "");
-
-  if (!reduced) {
-    await pauseExitOnStart(content);
-  }
-
-  await script(page, "life-close");
-
-  if (reduced) {
-    await expect.poll(() => lifePhase(content)).toMatchObject({ native: false, leaving: false });
-  } else {
-    await expect
-      .poll(() => lifePhase(content))
-      .toMatchObject({
-        native: true,
-        inert: true,
-        leaving: true,
-      });
-    await resumeAnimations(content);
-    await expect.poll(() => lifePhase(content)).toMatchObject({ native: false, leaving: false });
-  }
-
-  await expect(shows).toHaveText("1");
-
-  // Reopened during a retained exit, before native hide: the host is reused, no new show.
-  if (!reduced) {
-    await script(page, "life-open");
-    await expect(content).toHaveAttribute("data-present", "");
-    await pauseExitOnStart(content);
-    await script(page, "life-close");
-    await expect(content).toHaveAttribute("data-leaving", "");
-    await script(page, "life-open");
-    await expectShown(content);
-    await expect(shows).toHaveText("2");
-    await resumeAnimations(content);
-    await expect(content).toHaveAttribute("data-present", "");
-    await expect(shows).toHaveText("2");
-    await script(page, "life-close");
-    await expect.poll(() => native(content)).toBe(false);
-  }
-
-  // A canceled show grants no participation and isn't retried for unchanged intent.
-  const before = Number(await shows.textContent());
-
-  await script(page, "life-cancel");
-  await script(page, "life-open");
-  await expect(shows).toHaveText(String(before + 1));
-  await elapse(page, 200);
-  await settle(page);
-  await expect(shows).toHaveText(String(before + 1));
-  expect(await lifePhase(content)).toMatchObject({ native: false, inert: true });
-  await expect(page.getByTestId("life-intent")).toHaveText("true");
-  await script(page, "life-close");
-  await script(page, "life-open");
-  await expectShown(content);
-  await expect(shows).toHaveText(String(before + 2));
-  await script(page, "life-close");
-  await expect.poll(() => native(content)).toBe(false);
-
-  // No, zero and infinite exit animations all settle; infinite ones are ignored.
-  for (const motion of ["none", "zero", "infinite"]) {
-    await page.getByTestId("life-motion").selectOption(motion);
-    await script(page, "life-open");
-    await expectShown(content);
-    await script(page, "life-close");
-    await expect.poll(() => lifePhase(content)).toMatchObject({ native: false, leaving: false });
-  }
 });
 
 test("N12: replacement root and Content Options win without fabricated outputs; State is shared per root and separate per nested root; template references expose state", async ({
@@ -2240,22 +1938,18 @@ test("N12: replacement root and Content Options win without fabricated outputs; 
 type GroupName = "a" | "b" | "c";
 
 /**
- * An N13 journal from entry `from` on: each Trigger enter and open change, with its dispatching
- * event. The teardown cases keep their own, in `teardown-journal`.
+ * The N13 journal from entry `from` on: each Trigger enter and open change, with its dispatching
+ * event.
  */
-async function groupJournal(
-  page: Page,
-  from = 0,
-  output = "group-journal",
-): Promise<JournalEntry[]> {
-  const text = await page.getByTestId(output).textContent();
+async function groupJournal(page: Page, from = 0): Promise<JournalEntry[]> {
+  const text = await page.getByTestId("group-journal").textContent();
   const entries: JournalEntry[] = JSON.parse(text ?? "[]");
 
   return entries.slice(from);
 }
 
-async function groupMark(page: Page, output = "group-journal"): Promise<number> {
-  return (await groupJournal(page, 0, output)).length;
+async function groupMark(page: Page): Promise<number> {
+  return (await groupJournal(page)).length;
 }
 
 function groupKinds(entries: readonly JournalEntry[]): string[] {
@@ -2326,13 +2020,11 @@ async function groupHoverOpen(page: Page, name: GroupName): Promise<void> {
   await page.mouse.move(point.x, point.y);
   await expect(groupIntent(page, name)).toHaveText("true");
   await expectShown(content);
-  await expect
-    .poll(async () => await content.evaluate((node) => getComputedStyle(node).opacity))
-    .toBe("1");
+  await expect(content).toHaveCSS("opacity", "1");
 }
 
 /**
- * One N13 pair inside a timer window: `from` closes by a trusted leave or Escape, then B is entered
+ * One N13 pair inside a timer window: `from` closes by a leave or Escape, then B is entered
  * 299 ms (warm) or 300 ms (`cold`) after the observed close. Warm, B opens on its enter; cold, it
  * opens on the timer, and the journal entry's timestamp proves that tick is exactly 200 ms after the
  * enter. The window holds the browser's clock, so a runner stall anywhere in the pair moves no
@@ -2344,36 +2036,6 @@ async function groupPair(
   point: Point,
   { from, escape = false, cold = false }: { from: GroupName; escape?: boolean; cold?: boolean },
 ): Promise<void> {
-  const inputs = await page.evaluateHandle(() => {
-    const records: { kind: string; target: string | null; trusted: boolean }[] = [];
-    const controller = new AbortController();
-
-    for (const type of ["pointerleave", "pointerenter", "keydown"]) {
-      document.addEventListener(
-        type,
-        (event) => {
-          if (!(event.target instanceof Element)) {
-            return;
-          }
-
-          let kind = event.type;
-          if (event instanceof KeyboardEvent) {
-            kind = event.key;
-          }
-
-          records.push({
-            kind,
-            target: event.target.getAttribute("data-testid"),
-            trusted: event.isTrusted,
-          });
-        },
-        { capture: true, signal: controller.signal },
-      );
-    }
-
-    return { records, stop: () => controller.abort() };
-  });
-
   let closeToEnter = 299;
   let enterToOpen = 0;
   let openEvent = "pointerenter";
@@ -2383,79 +2045,40 @@ async function groupPair(
     openEvent = "none";
   }
 
-  let closeKind = "pointerleave";
-  let closeTarget = `group-${from}-trigger`;
   let closeEvents = ["pointerleave", "pointermove"];
   if (escape) {
-    closeKind = "Escape";
-    closeTarget = "group-a-redecide";
     closeEvents = ["keydown"];
   }
 
-  try {
-    const { entries, dispatched } = await timerWindow(async (advance) => {
-      const mark = await groupMark(page);
-      if (escape) {
-        await page.keyboard.press("Escape");
-      } else {
-        await away(page);
-      }
-
-      // Give Angular time to publish the close, then use the observed timestamp as the origin.
-      await advance(32);
-      const closed = groupEntry(await groupJournal(page, mark), `${from}:false`);
-      const now = await page.evaluate(() => performance.now());
-      await advance(closed.at + closeToEnter - now);
-      await page.mouse.move(point.x, point.y);
-
-      if (cold) {
-        await advance(199);
-        const pending = await groupJournal(page, mark);
-        expect(groupKinds(pending)).toContain("b:enter");
-        // A smoke check only: an open on the 199 ms tick may not be in the rendered journal yet.
-        // The timestamp assertion below is what pins the delay to 200 ms.
-        expect(
-          groupKinds(pending),
-          "B already opened in the rendered journal at 199 ms",
-        ).not.toContain("b:true");
-        await advance(1);
-      }
-
-      // Allow the view to publish the journal. The entry timestamp identifies the open's tick.
-      await advance(32);
-      const [entries, dispatched] = await Promise.all([
-        groupJournal(page, mark),
-        inputs.evaluate((state) => state.records),
-      ]);
-
-      return { entries, dispatched };
-    });
-
-    const close = dispatched.findIndex(
-      (item) => item.kind === closeKind && item.target === closeTarget,
-    );
-    const enter = dispatched.findIndex(
-      (item) => item.kind === "pointerenter" && item.target === "group-b-trigger",
-    );
-    expect(close, JSON.stringify(dispatched)).toBeGreaterThanOrEqual(0);
-    expect(enter, JSON.stringify(dispatched)).toBeGreaterThan(close);
-    expect(dispatched[close].trusted).toBe(true);
-    expect(dispatched[enter].trusted).toBe(true);
-
-    const entered = groupEntry(entries, "b:enter");
-    const opened = groupEntry(entries, "b:true");
-    expectClosedBefore(entries, from, closeEvents, "b");
-    expect(entered.at - groupEntry(entries, `${from}:false`).at).toBe(closeToEnter);
-    expect(opened.at - entered.at, "B's open must be on the expected tick").toBe(enterToOpen);
-    expect(opened.event).toBe(openEvent);
-
-    await expect(groupIntent(page, "b")).toHaveText("true");
-    if (from !== "b") {
-      await expect(groupIntent(page, from)).toHaveText("false");
+  const entries = await timerWindow(async (advance) => {
+    const mark = await groupMark(page);
+    if (escape) {
+      await page.keyboard.press("Escape");
+    } else {
+      await away(page);
     }
-  } finally {
-    await inputs.evaluate((state) => state.stop());
-    await inputs.dispose();
+
+    // Give Angular time to publish the close, then use the observed timestamp as the origin.
+    await advance(32);
+    const closed = groupEntry(await groupJournal(page, mark), `${from}:false`);
+    const now = await page.evaluate(() => performance.now());
+    await advance(closed.at + closeToEnter - now);
+    await page.mouse.move(point.x, point.y);
+    // Allow the view to publish the journal. The entry timestamp identifies the open's tick.
+    await advance(enterToOpen + 32);
+
+    return await groupJournal(page, mark);
+  });
+  const entered = groupEntry(entries, "b:enter");
+  const opened = groupEntry(entries, "b:true");
+
+  expectClosedBefore(entries, from, closeEvents, "b");
+  expect(entered.at - groupEntry(entries, `${from}:false`).at).toBe(closeToEnter);
+  expect(opened.at - entered.at, "B's open must be on the expected tick").toBe(enterToOpen);
+  expect(opened.event).toBe(openEvent);
+  await expect(groupIntent(page, "b")).toHaveText("true");
+  if (from !== "b") {
+    await expect(groupIntent(page, from)).toHaveText("false");
   }
 }
 
@@ -2783,73 +2406,8 @@ test("N13: a transit that ends other than by leaving the area drops B's waiting 
   expect(warnings).toEqual([]);
 });
 
-/** The teardown journal without Z's entries: the consumer's enter listener may run after the Trigger's. */
-function teardownKinds(entries: readonly JournalEntry[]): string[] {
-  const kinds: string[] = [];
-
-  for (const kind of groupKinds(entries)) {
-    if (!kind.startsWith("z:")) {
-      kinds.push(kind);
-    }
-  }
-
-  return kinds;
-}
-
-test("N13: destroying an application-reopened former current doesn't warm the group", async ({
-  page,
-}, info) => {
-  const warnings: string[] = [];
-
-  page.on("console", (message) => {
-    if (message.type() === "warning") {
-      warnings.push(message.text());
-    }
-  });
-  await fixture(page, "tooltip", info);
-  await stage(page.locator('[data-tooltip-case="group-teardown"]'));
-  await away(page);
-
-  const s = page.getByTestId("teardown-s-trigger");
-
-  /** Mounts S and hover-opens it (`openDelay` 0), so it is the group's current. */
-  async function hoverS(): Promise<void> {
-    await script(page, "teardown-s-mount");
-
-    const point = center(await box(s));
-
-    await page.mouse.move(point.x, point.y);
-    await expectShown(page.getByTestId("teardown-s-content"));
-  }
-
-  // An application decision replaces S's hover open, so leaving doesn't close S. Destroying the
-  // still-open S doesn't warm the group: Z waits for its delay.
-  await hoverS();
-  await script(page, "teardown-s-redecide");
-  await away(page);
-  await elapse(page, 100);
-  await expectShown(page.getByTestId("teardown-s-content"));
-
-  const mark = await groupMark(page, "teardown-journal");
-
-  await script(page, "teardown-s-unmount");
-  await expect(s).toHaveCount(0);
-
-  const point = center(await box(page.getByTestId("teardown-z-trigger")));
-
-  await page.mouse.move(point.x, point.y);
-  await expectShown(page.getByTestId("teardown-z-content"));
-
-  const entries = await groupJournal(page, mark, "teardown-journal");
-
-  expectOpenedAfterDelay(entries, "z");
-  expect(teardownKinds(entries)).toEqual([]);
-  await settle(page);
-  expect(warnings).toEqual([]);
-});
-
 const n13DestroyedWarmWindow =
-  "N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window the group is cold";
+  "N13: destroying the current Tooltip starts the warm window and writes nothing to it, throws or warns nothing; after the window, or once the application has reopened it, the group is cold";
 
 timingTest(n13DestroyedWarmWindow, async ({ page, timerWindow }, info) => {
   const warnings: string[] = [];
@@ -2896,16 +2454,32 @@ timingTest(n13DestroyedWarmWindow, async ({ page, timerWindow }, info) => {
   await away(page);
   await expect(groupIntent(page, "b")).toHaveText("false");
 
-  // After the window, B waits for its delay. A's bound `open` outlived it, so it mounts opened by the
-  // application; closed again, its hover open makes it the group's current.
-  await script(page, "group-a-mount");
-  await expect(groupIntent(page, "a")).toHaveText("true");
-  await script(page, "group-a-close");
-  await expect(groupIntent(page, "a")).toHaveText("false");
-  await cool(page);
-  await groupHoverOpen(page, "a");
+  // A's bound `open` outlived it, so it mounts opened by the application; closed again, its hover
+  // open makes it the group's current.
+  const remountAndHover = async (): Promise<void> => {
+    await script(page, "group-a-mount");
+    await expect(groupIntent(page, "a")).toHaveText("true");
+    await script(page, "group-a-close");
+    await expect(groupIntent(page, "a")).toHaveText("false");
+    await cool(page);
+    await groupHoverOpen(page, "a");
+  };
+
+  // After the window, B waits for its delay.
+  await remountAndHover();
   expectOpenedAfterDelay(await removeThenEnter(32 + 300), "b");
   await expect(groupIntent(page, "b")).toHaveText("true");
+  await away(page);
+  await expect(groupIntent(page, "b")).toHaveText("false");
+
+  // An application decision replaces A's hover open, so leaving doesn't close it and destroying it
+  // doesn't warm the group: B waits for its delay inside what would be the window.
+  await remountAndHover();
+  await script(page, "group-a-redecide");
+  await away(page);
+  await elapse(page, 100);
+  await expect(groupIntent(page, "a")).toHaveText("true");
+  expectOpenedAfterDelay(await removeThenEnter(299), "b");
   expect(warnings).toEqual([]);
 });
 

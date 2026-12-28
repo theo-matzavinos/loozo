@@ -9,7 +9,6 @@ import {
   input,
   linkedSignal,
   model,
-  untracked,
 } from "@angular/core";
 import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
@@ -181,7 +180,7 @@ export class OrigamiDateTimePickerState {
         field: {
           focus: (focusOptions) => dateTimeField.focus(focusOptions),
           chosen: () => {
-            const chosen = untracked(day);
+            const chosen = day();
 
             // A completed choice always leaves a day: the Calendar wrote it or it was selected.
             if (chosen === null || dateTimeField.ɵchooseDay(chosen)) {

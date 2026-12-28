@@ -1205,7 +1205,6 @@ export class SliderRangeFixture {
         data-testid="vertical-rtl"
         orientation="vertical"
         [(value)]="verticalRtlValue"
-        (valueChange)="verticalRtlWrites.update(increment)"
         (valueCommit)="log(verticalRtlCommits, $event, verticalRtlValue())"
       >
         <div class="track" ogSliderTrack data-testid="vertical-rtl-track">
@@ -1214,7 +1213,6 @@ export class SliderRangeFixture {
         </div>
       </div>
       <output data-testid="vertical-rtl-value">{{ verticalRtlValue() }}</output>
-      <output data-testid="vertical-rtl-writes">{{ verticalRtlWrites() }}</output>
       <output data-testid="vertical-rtl-commits">{{ verticalRtlCommits().join(" ") }}</output>
     </section>
 
@@ -1290,7 +1288,6 @@ export class SliderFixture {
   readonly verticalWrites = signal(0);
   readonly verticalCommits = signal<string[]>([]);
   readonly verticalRtlValue = signal(40);
-  readonly verticalRtlWrites = signal(0);
   readonly verticalRtlCommits = signal<string[]>([]);
   readonly lifetimeRoot = signal(true);
   readonly lifetimeThumb = signal(true);

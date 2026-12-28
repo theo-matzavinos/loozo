@@ -990,6 +990,44 @@ test("after accept, the request aborting leaves the call's signals live; the soc
   }
 });
 
+test("a socket that closes before it opens never asks the handler for a value", async () => {
+  let asked = 0;
+  let returned = 0;
+  const namespaces = {
+    chat: {
+      build: ({ channel }) => ({
+        values: channel({
+          message: anySchema,
+          handler: () => ({
+            [Symbol.asyncIterator]: () => ({
+              next: async () => {
+                asked += 1;
+
+                return { value: asked, done: false };
+              },
+              return: async () => {
+                returned += 1;
+
+                return { value: undefined, done: true };
+              },
+            }),
+          }),
+        }),
+      }),
+    },
+  };
+  const upgrade = await handle(namespaces, upgradeRequest("/_rpc/chat/values"));
+  const socket = new BrowserSocket();
+
+  upgrade.accept(socket);
+  socket.leave();
+  // A host may still deliver the open event it had queued.
+  socket.dispatchEvent(new Event("open"));
+  await until(() => returned === 1, "the iterator's return");
+  assert.equal(asked, 0);
+  assert.deepEqual(socket.sent, []);
+});
+
 test("a client that leaves before accept: the handler doesn't run and next() resolves", async () => {
   const seen = [];
   let gate;

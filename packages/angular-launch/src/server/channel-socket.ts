@@ -56,26 +56,8 @@ export interface ChannelSocket {
  * Creates one channel call's side of its websocket.
  *
  * @remarks
- * Internal. After `accept`, it sends one `{"value":v}` frame per yielded value, then, once
- * the whole call settled, `{"end":null}` or the failure frame, and closes with 1000.
- *
- * Flow control is two credit windows. The server sends at most {@link valueWindow} values
- * the caller hasn't granted back with `{"ready":n}`, and pulls the handler's next value only
- * with credit and while the socket buffers less than {@link bufferedMark} bytes, checking
- * every {@link bufferedPollMs} ms. The caller sends at most {@link messageWindow} messages
- * the handler hasn't read; the server grants `{"ready":n}` once the handler read half a
- * window since the last grant, but holds it back while the socket buffers {@link bufferedMark}
- * bytes or more, checking every {@link bufferedPollMs} ms, then grants everything read since
- * in one frame.
- *
- * A binary or malformed frame, a message beyond the caller's credit or a grant for more
- * values than are outstanding ends the call with `INVALID_INPUT`, as does a message that
- * fails validation. Frames arriving after the handler finished are dropped.
- *
- * When the socket closes, or the request goes away before `accept`, the call's signal
- * aborts, `messages` ends after the messages already received, and the handler's pending
- * step is awaited and its iterator returned, as for a stream. A generator suspended at its
- * `yield` for want of credit returns at once.
+ * Internal. SPEC.md "Channels" has the frames, the two credit windows and what ends the call.
+ * A generator suspended at its `yield` for want of credit returns at once when the call stops.
  *
  * @param requestSignal - The upgrade request's signal, followed until `accept`.
  * @param isWorkRunning - Whether work the call's middleware started with `next()` still runs,
@@ -412,14 +394,6 @@ export function createChannelSocket(
     }
   }
 
-  function begin(): void {
-    if (closed) {
-      return;
-    }
-
-    void pump();
-  }
-
   return {
     inbox: {
       next() {
@@ -493,13 +467,13 @@ export function createChannelSocket(
       accepted.addEventListener("close", onClose);
 
       if (accepted.readyState === connecting) {
-        accepted.addEventListener("open", begin, { once: true });
+        accepted.addEventListener("open", () => void pump(), { once: true });
 
         return;
       }
 
       if (accepted.readyState === open) {
-        begin();
+        void pump();
       }
     },
   };
