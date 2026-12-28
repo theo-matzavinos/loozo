@@ -13,7 +13,7 @@ interface Suggestion extends OrigamiQuerySuggestion {
   readonly label: string;
 }
 
-const invalid: OrigamiQueryAnalysis<Suggestion> = {
+const sample: OrigamiQueryAnalysis<Suggestion> = {
   query: "report staus:open",
   caret: 12,
   tokens: [
@@ -24,16 +24,6 @@ const invalid: OrigamiQueryAnalysis<Suggestion> = {
     { start: 7, end: 12, insert: "status", label: "status" },
     { start: 7, end: 12, insert: "sort", label: "sort" },
   ],
-};
-
-const valid: OrigamiQueryAnalysis<Suggestion> = {
-  query: "report staus:open",
-  caret: 12,
-  tokens: [
-    { start: 0, end: 6 },
-    { start: 7, end: 17, qualifier: { start: 7, end: 12 } },
-  ],
-  suggestions: [],
 };
 
 @Component({
@@ -71,27 +61,20 @@ const valid: OrigamiQueryAnalysis<Suggestion> = {
         }
       </div>
     </div>
-    <button type="button" (click)="shape.set(shape() === invalid ? valid : invalid)">
-      Swap the analysis
-    </button>
   `,
 })
 export class Workload {
-  protected readonly invalid = invalid;
-  protected readonly valid = valid;
   readonly query = signal("report staus:open");
   readonly caret = signal<number | null>(12);
-  readonly shape = signal(invalid);
   /** The held caret, published as null when it lies past the analysed query's end. */
   readonly analysis = computed((): OrigamiQueryAnalysis<Suggestion> => {
-    const shape = this.shape();
     const held = this.caret();
     let caret: number | null = null;
 
-    if (held !== null && held <= shape.query.length) {
+    if (held !== null && held <= sample.query.length) {
       caret = held;
     }
 
-    return { ...shape, caret };
+    return { ...sample, caret };
   });
 }

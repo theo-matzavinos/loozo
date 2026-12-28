@@ -124,8 +124,8 @@
     "bundle.origami.raw": 700
   },
   "all": {
-    "bundle.added.brotli": 146200,
-    "bundle.origami.raw": 506600,
+    "bundle.added.brotli": 143500,
+    "bundle.origami.raw": 492100,
     "build.ms": 3000,
     "typecheck.ngcMs": 1600,
     "typecheck.instantiations": 6600
@@ -139,8 +139,8 @@
     "bundle.origami.raw": 2100
   },
   "query-field": {
-    "bundle.added.brotli": 35100,
-    "bundle.origami.raw": 60900
+    "bundle.added.brotli": 34700,
+    "bundle.origami.raw": 58800
   },
   "pagination": {
     "bundle.added.brotli": 9700,
