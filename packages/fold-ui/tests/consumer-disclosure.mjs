@@ -194,6 +194,11 @@ function assertMotion({ motion, start, middle }, from, to, label) {
     between(middle.opacity, from.opacity, to.opacity, 0.01),
     `${evidence} (no opacity between)`,
   );
+
+  const grown = (middle.height - from.height) / (to.height - from.height);
+  const faded = (middle.opacity - from.opacity) / (to.opacity - from.opacity);
+
+  assert.ok(Math.abs(grown - faded) < 0.02, `${evidence} (height and opacity out of step)`);
   assert.deepEqual([middle.phases, middle.clip], [phase, "hidden"], `${evidence} (phase, clip)`);
 }
 
