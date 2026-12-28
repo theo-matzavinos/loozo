@@ -16,17 +16,19 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
   const hydration = inject(hydrationWindow);
   const client = inject(QueryClient);
 
+  // Read per call, in query-core's merge order, so the client's defaults decide even when they
+  // change later. `defaultQueryOptions` would also run the client's `queryKeyHashFn`.
+  function defaultsFor(queryKey: readonly unknown[]) {
+    return { ...client.getDefaultOptions().queries, ...client.getQueryDefaults(queryKey) };
+  }
+
   // An arrow function keeps the null check's narrowing; a function declaration is hoisted.
   const refetchOnMount = (query: Query): boolean | "always" => {
     if (hydration.open) {
       return false;
     }
 
-    const defaults = {
-      ...client.getDefaultOptions().queries,
-      ...client.getQueryDefaults(query.queryKey),
-    };
-    const fallback = defaults.refetchOnMount;
+    const fallback = defaultsFor(query.queryKey).refetchOnMount;
 
     if (typeof fallback === "function") {
       return fallback(query);
@@ -39,8 +41,8 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
     return fallback;
   };
 
-  // Resolved per call, in query-core's merge order, so the client's default (the adapter's
-  // `false` on the server) applies to everything but the server's answers.
+  // The client's default (the adapter's `false` on the server) applies to everything but the
+  // server's answers.
   function retryFor(queryKey: readonly unknown[]) {
     return (failures: number, error: DefaultError): boolean => {
       if (
@@ -51,11 +53,7 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
         return false;
       }
 
-      const defaults = {
-        ...client.getDefaultOptions().queries,
-        ...client.getQueryDefaults(queryKey),
-      };
-      const fallback = defaults.retry;
+      const fallback = defaultsFor(queryKey).retry;
 
       if (typeof fallback === "function") {
         return fallback(failures, error);
@@ -73,16 +71,12 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
     };
   }
 
-  // Resolved per call like `retry`, so the client's default still decides: `false` shares
-  // nothing and a function is the consumer's own sharing. Otherwise TanStack's default
-  // sharing, through the copy above that keeps a "__proto__" key as data.
+  // The client's default still decides: `false` shares nothing and a function is the consumer's
+  // own sharing. Otherwise TanStack's default sharing, through the copy above that keeps a
+  // "__proto__" key as data.
   function structuralSharingFor(queryKey: readonly unknown[]) {
     return (old: unknown, data: unknown): unknown => {
-      const defaults = {
-        ...client.getDefaultOptions().queries,
-        ...client.getQueryDefaults(queryKey),
-      };
-      const fallback = defaults.structuralSharing;
+      const fallback = defaultsFor(queryKey).structuralSharing;
 
       if (fallback === false) {
         return data;
@@ -93,6 +87,17 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
       }
 
       return replaceEqualDeep(old, data);
+    };
+  }
+
+  function optionsFor(queryKey: readonly unknown[], overrides: object, queryFn: unknown) {
+    return {
+      retry: retryFor(queryKey),
+      refetchOnMount,
+      structuralSharing: structuralSharingFor(queryKey),
+      ...overrides,
+      queryKey,
+      queryFn,
     };
   }
 
@@ -131,19 +136,10 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
       if (!method.input) {
         group[name] = {
           key: procedureKey,
-          queryOptions: (overrides: object = {}) => {
-            const queryKey = procedureKey();
-
-            return {
-              retry: retryFor(queryKey),
-              refetchOnMount,
-              structuralSharing: structuralSharingFor(queryKey),
-              ...overrides,
-              queryKey,
-              queryFn: ({ signal }: QueryFunctionContext) =>
-                callable({ signal, transferCache: false }),
-            };
-          },
+          queryOptions: (overrides: object = {}) =>
+            optionsFor(procedureKey(), overrides, ({ signal }: QueryFunctionContext) =>
+              callable({ signal, transferCache: false }),
+            ),
         };
 
         continue;
@@ -159,29 +155,14 @@ export const createQueries: CreateQueries = (rpc, namespaces) => {
         },
         queryOptions: (input: unknown, overrides: object = {}) => {
           if (input === skipToken) {
-            const queryKey = procedureKey();
-
-            return {
-              retry: retryFor(queryKey),
-              refetchOnMount,
-              structuralSharing: structuralSharingFor(queryKey),
-              ...overrides,
-              queryKey,
-              queryFn: skipToken,
-            };
+            return optionsFor(procedureKey(), overrides, skipToken);
           }
 
-          const queryKey = ["launch", namespace, name, input];
-
-          return {
-            retry: retryFor(queryKey),
-            refetchOnMount,
-            structuralSharing: structuralSharingFor(queryKey),
-            ...overrides,
-            queryKey,
-            queryFn: ({ signal }: QueryFunctionContext) =>
-              callable(input, { signal, transferCache: false }),
-          };
+          return optionsFor(
+            ["launch", namespace, name, input],
+            overrides,
+            ({ signal }: QueryFunctionContext) => callable(input, { signal, transferCache: false }),
+          );
         },
       };
     }
