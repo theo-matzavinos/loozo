@@ -389,7 +389,6 @@ export class ReorderContext {
       this.#endSession();
       this.#endDrag();
       this.#clearLatch();
-      this.#touches.complete();
     });
 
     // A grab or drag whose list, item or permissions changed underneath ends without a write.
@@ -1340,11 +1339,7 @@ export class ReorderContext {
 
   /** The item's index among the participating items' elements in DOM order, or −1. */
   #renderedIndex(record: ReorderItemRecord): RenderedIndex {
-    const elements: HTMLElement[] = [];
-
-    for (const participant of this.mounted()) {
-      elements.push(participant.element);
-    }
+    const elements = this.mounted().map((participant) => participant.element);
 
     elements.sort(ɵdocumentOrder);
 
