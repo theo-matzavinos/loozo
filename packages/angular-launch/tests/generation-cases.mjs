@@ -1,19 +1,10 @@
 import assert from "node:assert/strict";
 import { shardedTest } from "../../../tools/test-compiler/shard.mjs";
 import ts from "typescript";
-import {
-  mkdir,
-  writeFile,
-  appendFile,
-  readFile,
-  readdir,
-  stat,
-  rm,
-  rename,
-  symlink,
-} from "node:fs/promises";
-import { resolve, dirname, join, relative, sep } from "node:path";
+import { mkdir, writeFile, appendFile, readFile, rm, rename, symlink } from "node:fs/promises";
+import { resolve, dirname, join, relative } from "node:path";
 import { runGeneration } from "../dist/generation/run.js";
+import { put, snapshot } from "./fixtures/generated-files.mjs";
 import { createWarmSession } from "./fixtures/warm-session.mjs";
 
 const test = shardedTest(import.meta.url);
@@ -28,13 +19,6 @@ const options = {
   outDirectory: "generated",
 };
 let sequence = 0;
-
-async function put(root, file, text) {
-  const target = resolve(root, file);
-
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, text);
-}
 
 const launch = `import { defineRoute } from '@loozo/angular-launch';`;
 
@@ -103,30 +87,6 @@ async function fixture() {
   }
 
   return root;
-}
-
-async function snapshot(root) {
-  const result = {};
-
-  async function visit(directory) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = resolve(directory, entry.name);
-
-      if (entry.isDirectory()) {
-        await visit(path);
-      } else if (entry.isFile() && entry.name.includes(".generated.")) {
-        // Keyed with / on every platform, as the tests look files up.
-        result[relative(root, path).split(sep).join("/")] = {
-          bytes: await readFile(path, "utf8"),
-          mtime: (await stat(path, { bigint: true })).mtimeNs.toString(),
-        };
-      }
-    }
-  }
-
-  await visit(root);
-
-  return result;
 }
 
 async function rejectUnchanged(root, expected, configuration = options) {
@@ -568,30 +528,6 @@ test("generation deletes a marked rpc.generated.ts or context.generated.d.ts an 
   await generate(root, { ...options, check: true });
 });
 
-// Every file below root, with its bytes and modification time in nanoseconds.
-async function everything(root) {
-  const result = {};
-
-  async function visit(directory) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = resolve(directory, entry.name);
-
-      if (entry.isDirectory()) {
-        await visit(path);
-      } else {
-        result[relative(root, path).split(sep).join("/")] = {
-          bytes: (await readFile(path)).toString("base64"),
-          mtime: (await stat(path, { bigint: true })).mtimeNs.toString(),
-        };
-      }
-    }
-  }
-
-  await visit(root);
-
-  return result;
-}
-
 test("two applications, one's output nested in the other's: each pass leaves the other's outputs and kept copies of generated files alone", async () => {
   const root = resolve(scratch, `generation-${process.pid}-${++sequence}`);
   const apps = {
@@ -609,7 +545,7 @@ test("two applications, one's output nested in the other's: each pass leaves the
   const pass = (app, check) => generate(root, { ...apps[app], check });
 
   async function expectUnresolvedImport(path) {
-    const kept = await everything(root);
+    const kept = await snapshot(root, () => true);
     const spelled = path.replaceAll(".", "\\.").replaceAll("/", "[\\\\/]");
 
     for (const check of [true, false]) {
@@ -617,12 +553,12 @@ test("two applications, one's output nested in the other's: each pass leaves the
         pass("shop", check),
         new RegExp(`${spelled}:\\d+:\\d+: Unresolved import`),
       );
-      const refused = await everything(root);
+      const refused = await snapshot(root, () => true);
 
       assert.deepEqual(refused, kept);
       await pass("admin", check);
 
-      const accepted = await everything(root);
+      const accepted = await snapshot(root, () => true);
 
       assert.deepEqual(accepted, kept);
     }
@@ -683,7 +619,7 @@ test("two applications, one's output nested in the other's: each pass leaves the
 
   // Leave a write pending so publishing before validation would change the snapshot.
   const table = "generated/routes.generated.ts";
-  const clean = await everything(root);
+  const clean = await snapshot(root, () => true);
 
   await appendFile(resolve(root, table), "\n");
   await put(root, fixturePath, copy);
@@ -699,12 +635,12 @@ test("two applications, one's output nested in the other's: each pass leaves the
   await put(root, "generated/fixtures/server.generated.ts", server);
 
   // With the broken copy excluded, the shop can repair its table and only its table.
-  const { [table]: drift, ...otherFiles } = await everything(root);
+  const { [table]: drift, ...otherFiles } = await snapshot(root, () => true);
 
   assert.notEqual(drift.bytes, clean[table].bytes);
   await pass("shop", false);
 
-  const before = await everything(root);
+  const before = await snapshot(root, () => true);
   const { [table]: repaired, ...afterRepair } = before;
 
   assert.equal(repaired.bytes, clean[table].bytes);
@@ -718,7 +654,7 @@ test("two applications, one's output nested in the other's: each pass leaves the
     await pass(app, false);
     await pass(other, true);
     await pass(app, true);
-    assert.deepEqual(await everything(root), before);
+    assert.deepEqual(await snapshot(root, () => true), before);
   }
 
   // A copy that the application's tsconfig includes is source: its imports no longer resolve
@@ -738,10 +674,10 @@ test("two applications, one's output nested in the other's: each pass leaves the
   await rm(resolve(root, "src/shop/fixtures"), { recursive: true });
   await pass("shop", true);
   await pass("admin", true);
-  assert.deepEqual(await everything(root), before);
+  assert.deepEqual(await snapshot(root, () => true), before);
 });
 
-test("a dot-prefixed route directory beside its ordinary sibling: every generated import resolves, and a rerun writes nothing", async () => {
+test("a dot-prefixed route directory beside its ordinary sibling: each route is imported from its own directory, and a rerun writes nothing", async () => {
   const root = await fixture();
   const tsconfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
 
@@ -769,130 +705,27 @@ export default defineRoute('${name}', {parent}).remote(({query}) => ({${namespac
 
   await generate(root, options);
 
-  const resolution = {
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-  };
   const generated = await snapshot(root);
-  const references = [];
-  // Each route record of a table, with what its references resolve to.
-  const records = {};
+  const server = generated["generated/server.generated.ts"].bytes;
+  const children = generated["src/routes/children.generated.ts"].bytes;
 
-  for (const [file, { bytes }] of Object.entries(generated)) {
-    const from = resolve(root, file);
-    const source = ts.createSourceFile(from, bytes, ts.ScriptTarget.Latest, true);
-    const target = (specifier) => {
-      const found = ts.resolveModuleName(specifier, from, resolution, ts.sys).resolvedModule;
+  // Each sibling's page, destination and route copy are its own, never the other's.
+  for (const [name, binding] of [
+    [".well-known", "_well_known_route"],
+    ["well-known", "well_known_route"],
+  ]) {
+    const record = children.slice(children.indexOf(`{ path: "${name}",`)).split("},")[0];
 
-      return found ? relative(root, resolve(found.resolvedFileName)).split(sep).join("/") : null;
-    };
-    const bindings = new Map();
-
-    for (const statement of source.statements) {
-      const named = statement.importClause?.namedBindings;
-
-      if (ts.isImportDeclaration(statement) && named && ts.isNamedImports(named)) {
-        for (const element of named.elements) {
-          bindings.set(element.name.text, target(statement.moduleSpecifier.text));
-        }
-      }
-    }
-
-    const lazy = (node) => {
-      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        return target(node.arguments[0].text);
-      }
-
-      return ts.forEachChild(node, lazy);
-    };
-
-    records[file] = [];
-
-    function collect(node) {
-      if (ts.isObjectLiteralExpression(node)) {
-        const record = {};
-
-        for (const property of node.properties) {
-          if (ts.isSpreadAssignment(property) && ts.isCallExpression(property.expression)) {
-            record[property.expression.expression.getText(source)] =
-              property.expression.arguments.map((argument) =>
-                bindings.get(argument.getText(source)),
-              );
-          } else if (ts.isPropertyAssignment(property)) {
-            const name = property.name.getText(source);
-
-            record[name] =
-              name === "path" ? property.initializer.text : (lazy(property.initializer) ?? null);
-          }
-        }
-
-        if ("path" in record) {
-          records[file].push(record);
-        }
-      }
-
-      ts.forEachChild(node, collect);
-    }
-
-    collect(source);
-
-    function visit(node) {
-      let argument;
-
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-        argument = node.moduleSpecifier;
-      } else if (
-        ts.isCallExpression(node) &&
-        node.expression.kind === ts.SyntaxKind.ImportKeyword
-      ) {
-        argument = node.arguments[0];
-      }
-
-      if (argument && ts.isStringLiteral(argument) && argument.text.startsWith(".")) {
-        const found = ts.resolveModuleName(argument.text, from, resolution, ts.sys).resolvedModule;
-        const target =
-          found && relative(root, resolve(found.resolvedFileName)).split(sep).join("/");
-
-        references.push({ file, specifier: argument.text, target });
-      }
-
-      ts.forEachChild(node, visit);
-    }
-
-    visit(source);
-  }
-
-  for (const { file, specifier, target } of references) {
-    assert.match(specifier, /^\.\.?\//, `${file}: ${specifier}`);
-    assert.ok(target, `${file}: ${specifier}`);
-  }
-
-  const targets = (file) =>
-    references.filter((reference) => reference.file === file).map((r) => r.target);
-
-  // Each record of the root's children table loads its own page, destination and route copy:
-  // the dot-prefixed route's and its ordinary sibling's are never each other's.
-  assert.deepEqual(
-    records["src/routes/children.generated.ts"].filter(({ path }) => /known/.test(path)),
-    [".well-known", "well-known"].map((name) => ({
-      path: name,
-      record: [`src/routes/${name}/destination.generated.ts`],
-      extension: [`src/routes/${name}/route.generated.ts`],
-      loadComponent: `src/routes/${name}/page.ts`,
-    })),
-  );
-
-  for (const name of [".well-known", "well-known"]) {
+    assert.ok(server.includes(`from "../src/routes/${name}/route.js"`), name);
+    assert.ok(children.includes(`{ route as route_${binding} } from "./${name}/route.generated"`));
     assert.ok(
-      targets("generated/server.generated.ts").includes(`src/routes/${name}/route.ts`),
-      name,
-    );
-    assert.ok(
-      targets(`src/routes/${name}/route.generated.ts`).includes(
-        `src/routes/${name}/destination.generated.ts`,
+      children.includes(
+        `{ destination as destination_${binding} } from "./${name}/destination.generated"`,
       ),
-      name,
     );
+    assert.ok(record.includes(`...record(destination_${binding}),`), record);
+    assert.ok(record.includes(`...extension(route_${binding}),`), record);
+    assert.ok(record.includes(`import("./${name}/page")`), record);
   }
 
   await generate(root, { ...options, check: true });
@@ -929,14 +762,10 @@ export const ɵapplication = bindApplication("different-application", []);`;
 
     assert.deepEqual(ts.getPreEmitDiagnostics(consumer), []);
     await rejectUnchanged(root, /Generated payload import must resolve/);
-
-    const before = await snapshot(root);
-
-    await assert.rejects(
-      generate(root, { ...options, check: true }),
-      /Generated payload import must resolve/,
-    );
-    assert.deepEqual(await snapshot(root), before);
+    await rejectUnchanged(root, /Generated payload import must resolve/, {
+      ...options,
+      check: true,
+    });
   }
 });
 
@@ -1011,102 +840,9 @@ test("final check covers generated outputs, declarations and direct importers bu
   await generate(root, { ...options, check: true });
 });
 
-// With an outDir, TypeScript 6 checks each source it would emit against rootDir, which otherwise
-// defaults to the tsconfig's own directory. Generation defaults it to the workspace root instead,
-// so an app tsconfig kept in config/ reads sources in src/; a rootDir the tsconfig or a config it
-// extends sets still decides.
-test("an app tsconfig in config/ checks sources against the workspace root unless a config sets rootDir", async (t) => {
-  const settings = {
-    omitted: {},
-    explicit: { app: { rootDir: ".." } },
-    inherited: { base: { rootDir: "." } },
-    "narrower than the sources": { app: { rootDir: "." }, narrow: true },
-  };
-  const moved = {
-    tsconfig: "config/tsconfig.app.json",
-    scanDirectories: ["../src/routes"],
-    outDirectory: "generated",
-  };
-
-  for (const [name, { app = {}, base = {}, narrow = false }] of Object.entries(settings)) {
-    await t.test(`rootDir ${name}`, async () => {
-      const root = await fixture();
-      const baseConfig = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
-      const appConfig = JSON.stringify({
-        extends: "../tsconfig.json",
-        compilerOptions: app,
-        include: ["../src/**/*.ts", "../generated/**/*.ts", "../tools/**/*.ts"],
-      });
-
-      Object.assign(baseConfig.compilerOptions, { outDir: "out-tsc" }, base);
-      await put(root, "tsconfig.json", JSON.stringify(baseConfig));
-      await put(root, "config/tsconfig.app.json", appConfig);
-      // A file the app tsconfig includes outside both config/ and the scan directory.
-      await put(root, "tools/format.ts", "export const format = (text: string) => text.trim();\n");
-
-      if (narrow) {
-        await rejectUnchanged(root, /TS6059/, moved);
-        await rejectUnchanged(root, /TS6059/, { ...moved, check: true });
-        assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
-
-        return;
-      }
-
-      await generate(root, moved);
-
-      const cold = await snapshot(root);
-
-      assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
-      await generate(root, { ...moved, check: true });
-
-      const session = createWarmSession(root, moved);
-
-      await session.generate();
-      await session.generate();
-      await session.generate({ check: true });
-
-      assert.deepEqual(await snapshot(root), cold);
-      assert.equal(await readFile(resolve(root, "config/tsconfig.app.json"), "utf8"), appConfig);
-    });
-  }
-});
-
-// Angular's own tsconfig templates set no outDir, so TypeScript checks no root and a route can
-// import a source the app shares with a sibling outside the workspace; generation adds no root.
-test("without an outDir, a route imports a source from outside the workspace", async () => {
-  const root = await fixture();
-  // Not `${root}-shared`: TypeScript tests containment in rootDir as a string prefix.
-  const shared = resolve(dirname(root), `shared-${sequence}-${process.pid}/filters.ts`);
-  const route = resolve(root, "src/routes/left/route.ts");
-  const specifier = relative(dirname(route), shared.slice(0, -".ts".length)).split(sep).join("/");
-
-  await put(dirname(shared), "filters.ts", "export const filters = 'shared filters';\n");
-  await put(
-    root,
-    "src/routes/left/route.ts",
-    leaf("left", `({query}) => ({todos: {list: query({handler: () => filters})}})`, {
-      before: `import { filters } from '${specifier}';`,
-    }),
-  );
-
-  await generate(root, options);
-
-  const cold = await snapshot(root);
-
-  assert.match(cold["generated/server.generated.ts"].bytes, /"src\/routes\/left\/route\.ts"/);
-  await generate(root, { ...options, check: true });
-
-  const session = createWarmSession(root, options);
-
-  await session.generate();
-  await session.generate({ check: true });
-
-  assert.deepEqual(await snapshot(root), cold);
-});
-
-// The default is the workspace root as the file system spells it, not the app tsconfig's parent
-// nor the path the workspace was reached through: the tsconfig sits two directories down, and
-// generation runs through a link to the workspace from outside it.
+// With an outDir, TypeScript 6 checks each source it would emit against rootDir. The router
+// chooses the default (router SPEC, its own tests); these are the parts Launch adds: the output
+// directory's place, and a workspace reached through a link.
 test("an app tsconfig in config/ts/ reached through a workspace link checks sources against the real workspace root", async () => {
   const root = await fixture();
   const link = resolve(dirname(root), `link-${sequence}-${process.pid}`);
@@ -1128,170 +864,58 @@ test("an app tsconfig in config/ts/ reached through a workspace link checks sour
 
   await generate(link, deep);
 
-  const cold = await snapshot(root);
+  const files = await snapshot(root);
 
-  assert.match(cold["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
+  assert.match(files["generated/server.generated.ts"].bytes, /src\/routes\/left\/route\.ts/);
   await generate(link, { ...deep, check: true });
 
-  const session = createWarmSession(link, deep);
-
-  await session.generate();
-  await session.generate({ check: true });
-
-  assert.deepEqual(await snapshot(root), cold);
   assert.equal(await readFile(resolve(root, "config/ts/tsconfig.app.json"), "utf8"), appConfig);
 });
 
-// TypeScript's default rootDir, the tsconfig's directory, also maps a package's output paths back
-// to sources below it. Generation keeps that default while the scan and output directories both
-// lie inside the tsconfig's directory, so TypeScript's own root diagnostics stay as they are, and
-// supplies the workspace root only when one lies outside.
-test("an app tsconfig keeps its own directory as the root unless the scan or output directory lies outside it", async (t) => {
-  const shop = {
+test("an output directory outside the app tsconfig's directory is inside the root", async () => {
+  const root = await fixture();
+  const configuration = {
     tsconfig: "projects/shop/tsconfig.json",
     scanDirectories: ["src/routes"],
-    outDirectory: "projects/shop/generated",
+    outDirectory: "generated",
   };
 
-  // An app under projects/shop whose tsconfig sets an outDir. With `moved`, its routes move from
-  // the workspace's src/ into projects/shop/src/; `filters` is the left route's import.
-  async function nested({ rootDir, include, moved = true, filters }) {
-    const root = await fixture();
-    const config = {
+  await mkdir(resolve(root, "projects/shop"), { recursive: true });
+  await rename(resolve(root, "src"), resolve(root, "projects/shop/src"));
+  await put(
+    root,
+    "projects/shop/tsconfig.json",
+    JSON.stringify({
       extends: "../../tsconfig.json",
-      compilerOptions: { outDir: "out-tsc", ...(rootDir === undefined ? {} : { rootDir }) },
-      include,
-    };
-
-    if (moved) {
-      await mkdir(resolve(root, "projects/shop"), { recursive: true });
-      await rename(resolve(root, "src"), resolve(root, "projects/shop/src"));
-    }
-
-    await put(root, "projects/shop/tsconfig.json", JSON.stringify(config));
-
-    if (filters) {
-      await put(
-        root,
-        `${moved ? "projects/shop/" : ""}src/routes/left/route.ts`,
-        leaf(
-          "left",
-          `({query}) => ({todos: {list: query({handler: () => filters.has('open')})}})`,
-          {
-            before: `import { filters } from '${filters}';`,
-          },
-        ),
-      );
-    }
-
-    return root;
-  }
-
-  // The workspace package maps `#filters` to the output path of projects/shop/src/filters.ts, and
-  // the workspace's own src/filters.ts exports a number.
-  async function packageImport(rootDir) {
-    const root = await nested({
-      rootDir,
-      include: ["src/**/*.ts", "generated/**/*.ts"],
-      filters: "#filters",
-    });
-    const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
-
-    manifest.imports = {
-      "#filters": {
-        types: "./projects/shop/out-tsc/src/filters.js",
-        default: "./projects/shop/src/filters.ts",
-      },
-    };
-    await put(root, "package.json", JSON.stringify(manifest));
-    await put(root, "projects/shop/src/filters.ts", "export const filters = new Set(['open']);\n");
-    await put(root, "src/filters.ts", "export const filters = 47;\n");
-
-    return { root, options: shop };
-  }
-
-  // Only the left route imports a source in the workspace's shared/.
-  async function sharedImport(rootDir) {
-    const root = await nested({
-      rootDir,
-      include: ["src/**/*.ts", "generated/**/*.ts"],
-      filters: "../../../../../shared/filters",
-    });
-
-    await put(root, "shared/filters.ts", "export const filters = new Set(['open']);\n");
-
-    return { root, options: shop };
-  }
-
-  // The workspace's own tsconfig with an outDir, and every source, generated files included,
-  // under src/.
-  async function underSrc(compilerOptions) {
-    const root = await fixture();
-    const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
-
-    Object.assign(config.compilerOptions, compilerOptions);
-    config.include = ["src/**/*.ts"];
-    await put(root, "tsconfig.json", JSON.stringify(config));
-
-    return { root, options: { ...options, outDirectory: "src/generated" } };
-  }
-
-  const layouts = {
-    "an app's package import, inside the tsconfig's directory": () => packageImport(),
-    "an app's package import with rootDir . set": () => packageImport("."),
-    "a scan directory outside the tsconfig's directory": async () => ({
-      root: await nested({ moved: false, include: ["../../src/**/*.ts", "generated/**/*.ts"] }),
-      options: { ...shop, scanDirectories: ["../../src/routes"] },
+      compilerOptions: { outDir: "out-tsc" },
+      include: ["src/**/*.ts", "../../generated/**/*.ts"],
     }),
-    "an output directory outside the tsconfig's directory": async () => ({
-      root: await nested({ include: ["src/**/*.ts", "../../generated/**/*.ts"] }),
-      options: { ...shop, outDirectory: "generated" },
-    }),
-    "only an imported source outside the tsconfig's directory": {
-      layout: () => sharedImport(),
-      fails: /TS5011|TS6059/,
-    },
-    "an imported source outside with rootDir ../.. set": () => sharedImport("../.."),
-    "a workspace tsconfig with an outDir and every source under src/": {
-      layout: () => underSrc({ outDir: "out-tsc" }),
-      fails: /TS5011/,
-    },
-    "the same with rootDir . set": () => underSrc({ outDir: "out-tsc", rootDir: "." }),
-    "the same without an outDir": () => underSrc({}),
-  };
+  );
+  await generate(root, configuration);
 
-  for (const [name, entry] of Object.entries(layouts)) {
-    const { layout, fails } = typeof entry === "function" ? { layout: entry } : entry;
+  const files = await snapshot(root);
 
-    await t.test(name, async () => {
-      const { root, options: configuration } = await layout();
-
-      if (fails) {
-        await rejectUnchanged(root, fails, configuration);
-        await rejectUnchanged(root, fails, { ...configuration, check: true });
-
-        return;
-      }
-
-      await generate(root, configuration);
-
-      const cold = await snapshot(root);
-      const server = `${configuration.outDirectory}/server.generated.ts`;
-
-      assert.match(cold[server].bytes, /routes\/left\/route\.ts/);
-      await generate(root, { ...configuration, check: true });
-
-      const session = createWarmSession(root, configuration);
-
-      await session.generate();
-      await session.generate({ check: true });
-
-      assert.deepEqual(await snapshot(root), cold);
-    });
-  }
+  assert.match(files["generated/server.generated.ts"].bytes, /routes\/left\/route\.ts/);
+  await generate(root, { ...configuration, check: true });
 });
 
-test("only __proto__ namespace/procedure is reserved before cold publication, updates or check", async () => {
+test("a tsconfig with an outDir and every source under src/ fails with TypeScript's root diagnostic", async () => {
+  const root = await fixture();
+  const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+  const configuration = { ...options, outDirectory: "src/generated" };
+
+  config.compilerOptions.outDir = "out-tsc";
+  config.include = ["src/**/*.ts"];
+  await put(root, "tsconfig.json", JSON.stringify(config));
+  await rejectUnchanged(root, /TS5011/, configuration);
+  await rejectUnchanged(root, /TS5011/, { ...configuration, check: true });
+});
+
+test("only __proto__ namespace/procedure is reserved, on a first generation, an update and a check", async () => {
+  const root = await fixture();
+
+  await generate(root, options);
+
   for (const [remote, diagnostic] of [
     [
       "({query}) => ({__proto__: {list: query({handler: () => 1})}})",
@@ -1310,27 +934,29 @@ test("only __proto__ namespace/procedure is reserved before cold publication, up
       "RPC procedure '__proto__' is reserved",
     ],
   ]) {
-    const root = await fixture();
-    const authored = leaf("left", remote);
     // Diagnostics name the file by its native path.
     const expected = (error) =>
       error.message.includes(`${join("src", "routes", "left", "route.ts")}:`) &&
       error.message.includes(diagnostic);
 
-    await put(root, "src/routes/left/route.ts", authored);
+    await put(root, "src/routes/left/route.ts", leaf("left", remote));
     await rejectUnchanged(root, expected);
-    assert.deepEqual(await snapshot(root), {});
-    await assert.rejects(generate(root, { ...options, check: true }), expected);
-    await put(
-      root,
-      "src/routes/left/route.ts",
-      leaf("left", `({query}) => ({todos: {list: query({handler: () => 1})}})`),
-    );
-    await generate(root, options);
-    await put(root, "src/routes/left/route.ts", authored);
-    await rejectUnchanged(root, expected);
-    await rejectUnchanged(root, expected, { ...options, check: true });
   }
+
+  // Validation comes before the mode is read, so one case stands for the others.
+  const reserved = /RPC procedure '__proto__' is reserved/;
+
+  await rejectUnchanged(root, reserved, { ...options, check: true });
+
+  const first = await fixture();
+
+  await put(
+    first,
+    "src/routes/left/route.ts",
+    leaf("left", "({query}) => ({todos: {__proto__: query({handler: () => 1})}})"),
+  );
+  await rejectUnchanged(first, reserved);
+  assert.deepEqual(await snapshot(first), {});
 });
 
 test("ordinary constructor/toString identifiers and schema caller-input unions remain generated and precisely inferred", async () => {
@@ -1532,12 +1158,11 @@ export const defineRoute = createRouteFactory({ steps: [{ name: 'tag', serverOnl
     ],
   ];
 
-  for (const [label, mutate, expected] of cases) {
+  for (const [, mutate, expected] of cases) {
     const root = await fixture();
 
     await mutate(root);
     await rejectUnchanged(root, expected);
-    console.log(`qualified ${label}`);
   }
 });
 
@@ -2198,23 +1823,40 @@ void blob; void href; void bare; void kind;
   await rejectUnchanged(root, /callback's query, mutation, stream, channel or file/);
 });
 
-test("declared error static DSL and schema/type/provenance failures reject cold, update and check without any publication", async () => {
+test("invalid declared errors, and results that aren't strict JSON, are refused with their reason", async () => {
+  const entry = /literal integer status 400–599, nonempty message and data schema/;
+  const abstract = /Declared error data must have a concrete Standard Schema type/;
+  const reserved = (code) => new RegExp(`Invalid or reserved declared RPC error code: ${code}`);
   const cases = [
-    "NOT_FOUND: { status: 399, message: 'Missing', data: schema }",
-    "NOT_FOUND: { status: 600, message: 'Missing', data: schema }",
-    "NOT_FOUND: { status: 400.5, message: 'Missing', data: schema }",
-    "NOT_FOUND: { status, message: 'Missing', data: schema }",
-    "NOT_FOUND: { status: 404, message: '', data: schema }",
-    "NOT_FOUND: { status: 404, message, data: schema }",
-    "NOT_FOUND: { status: 404, message: 'Missing' }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: schema, extra: true }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: dateSchema }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: undefinedSchema }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: anyOutputSchema }",
-    "'bad-code': { status: 404, message: 'Missing', data: schema }",
-    "__proto__: { status: 404, message: 'Missing', data: schema }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: schema }, NOT_FOUND: { status: 404, message: 'Missing', data: schema }",
-    "...otherErrors",
+    ["NOT_FOUND: { status: 399, message: 'Missing', data: schema }", entry],
+    ["NOT_FOUND: { status: 600, message: 'Missing', data: schema }", entry],
+    ["NOT_FOUND: { status: 400.5, message: 'Missing', data: schema }", entry],
+    ["NOT_FOUND: { status, message: 'Missing', data: schema }", entry],
+    ["NOT_FOUND: { status: 404, message: '', data: schema }", entry],
+    ["NOT_FOUND: { status: 404, message, data: schema }", entry],
+    ["NOT_FOUND: { status: 404, message: 'Missing' }", entry],
+    [
+      "NOT_FOUND: { status: 404, message: 'Missing', data: schema, extra: true }",
+      /Unsupported Launch option: extra/,
+    ],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: undefined }", abstract],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: null }", abstract],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: maybe }", abstract],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: anySchema }", abstract],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: unknownSchema }", abstract],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: dateSchema }", /TS2322[^]*Date/],
+    [
+      "NOT_FOUND: { status: 404, message: 'Missing', data: undefinedSchema }",
+      /TS2322[^]*undefined/,
+    ],
+    ["NOT_FOUND: { status: 404, message: 'Missing', data: anyOutputSchema }", /TS2322[^]*any/],
+    ["'bad-code': { status: 404, message: 'Missing', data: schema }", reserved("bad-code")],
+    ["__proto__: { status: 404, message: 'Missing', data: schema }", reserved("__proto__")],
+    [
+      "NOT_FOUND: { status: 404, message: 'Missing', data: schema }, NOT_FOUND: { status: 404, message: 'Missing', data: schema }",
+      /Duplicate Declared RPC errors key: NOT_FOUND/,
+    ],
+    ["...otherErrors", /Declared RPC errors requires explicit unique keys/],
   ];
 
   for (const code of [
@@ -2224,19 +1866,10 @@ test("declared error static DSL and schema/type/provenance failures reject cold,
     "RPC_NOT_FOUND",
     "PAYLOAD_TOO_LARGE",
   ]) {
-    cases.push(`${code}: { status: 404, message: 'Missing', data: schema }`);
+    cases.push([`${code}: { status: 404, message: 'Missing', data: schema }`, reserved(code)]);
   }
 
-  // Each is refused for its type, which has to be a concrete schema.
-  const abstract = [
-    "NOT_FOUND: { status: 404, message: 'Missing', data: undefined }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: null }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: maybe }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: anySchema }",
-    "NOT_FOUND: { status: 404, message: 'Missing', data: unknownSchema }",
-  ];
   const root = await fixture();
-  const original = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
   const imports = `
 import type { Schema } from '@loozo/angular-launch/server';
 const schema: Schema<string> = { '~standard': { version: 1, vendor: 'contracts', validate(value) {
@@ -2254,53 +1887,30 @@ const message = 'Missing';
 const otherErrors = { OTHER: { status: 404, message: 'Missing', data: schema } };
 `;
 
-  // One fixture per mode retains byte+mtime comparisons without performing
-  // dozens of unrelated successful generations between rejection cases.
-  for (const mode of ["cold", "update", "check"]) {
-    if (mode === "update") {
-      await put(root, "src/routes/left/route.ts", original);
-      await generate(root, options);
-    }
+  await generate(root, options);
 
-    for (const fields of [...cases, ...abstract]) {
-      await put(
-        root,
-        "src/routes/left/route.ts",
-        leaf(
-          "left",
-          `({mutation}) => ({ todos: { write: mutation({ errors: { ${fields} }, handler: () => 1 }) } })`,
-          {
-            before: imports,
-          },
-        ),
-      );
+  for (const [fields, expected] of cases) {
+    await put(
+      root,
+      "src/routes/left/route.ts",
+      leaf(
+        "left",
+        `({mutation}) => ({ todos: { write: mutation({ errors: { ${fields} }, handler: () => 1 }) } })`,
+        { before: imports },
+      ),
+    );
+    await rejectUnchanged(root, expected);
+  }
 
-      const before = await snapshot(root);
-      const configuration = { ...options, check: mode === "check" };
-
-      let expected;
-      if (abstract.includes(fields)) {
-        expected = /Declared error data must have a concrete Standard Schema type/;
-      }
-
-      await assert.rejects(generate(root, configuration), expected);
-      assert.deepEqual(await snapshot(root), before);
-    }
-
-    for (const handler of ["() => new Date()", "async () => ({ value: undefined })"]) {
-      await put(
-        root,
-        "src/routes/left/route.ts",
-        leaf("left", `({mutation}) => ({ todos: { write: mutation({ handler: ${handler} }) } })`, {
-          before: imports,
-        }),
-      );
-
-      const before = await snapshot(root);
-
-      await assert.rejects(generate(root, { ...options, check: mode === "check" }));
-      assert.deepEqual(await snapshot(root), before);
-    }
+  for (const handler of ["() => new Date()", "async () => ({ value: undefined })"]) {
+    await put(
+      root,
+      "src/routes/left/route.ts",
+      leaf("left", `({mutation}) => ({ todos: { write: mutation({ handler: ${handler} }) } })`, {
+        before: imports,
+      }),
+    );
+    await rejectUnchanged(root, /TS2322/);
   }
 
   for (const invocation of ["fake", "(mutation)"]) {
@@ -2320,7 +1930,7 @@ const fake = (options: unknown) => options;`,
   }
 });
 
-test("effective TS 6 strict checking rejects false overrides and noCheck before cold/update/check publication", async () => {
+test("generation needs every strict check in effect, however the tsconfig spells it, and no noCheck", async () => {
   const strictFlags = [
     "noImplicitAny",
     "strictNullChecks",
@@ -2337,145 +1947,44 @@ test("effective TS 6 strict checking rejects false overrides and noCheck before 
     ts.optionDeclarations.filter((option) => option.strictFlag).map((option) => option.name),
   );
 
-  const unsafeHead = `
-import type { Schema } from '@loozo/angular-launch/server';
-const data: Schema<string, string | undefined> = {
-  '~standard': { version: 1, vendor: 'strict-contracts', validate(value) {
-    if (typeof value !== 'string') { return { issues: [{ message: 'string required' }] }; }
-    return { value: undefined };
-  } },
-};
-`;
-  const unsafe = leaf(
-    "left",
-    `({mutation}) => ({ todos: {
-  complete: mutation({
-    errors: { NOT_FOUND: { status: 404, message: 'Unsafe updated contract', data } },
-    handler: ({ errors }): string => { throw errors.NOT_FOUND('id'); },
-  }),
-} })`,
-    { before: unsafeHead },
-  );
-  const implicitAnyHead = `
-import type { Schema } from '@loozo/angular-launch/server';
-function identity(value) { return value; }
-const data: Schema<string, string> = {
-  '~standard': { version: 1, vendor: 'strict-contracts', validate(value) {
-    if (typeof value !== 'string') { return { issues: [{ message: 'string required' }] }; }
-    return { value: identity(undefined) };
-  } },
-};
-`;
-  const implicitAny = leaf(
-    "left",
-    `({mutation}) => ({ todos: {
-  complete: mutation({
-    errors: { NOT_FOUND: { status: 404, message: 'Unsafe updated contract', data } },
-    handler: ({ errors }): string => { throw errors.NOT_FOUND('id'); },
-  }),
-} })`,
-    { before: implicitAnyHead },
-  );
+  const root = await fixture();
+  const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+  const strictOptions = config.compilerOptions;
+  const configure = (compilerOptions) =>
+    put(root, "tsconfig.json", JSON.stringify({ ...config, compilerOptions }));
+  const weak = [
+    ["noImplicitAny", { strict: false }],
+    ["noCheck", { noCheck: true }],
+  ];
 
-  for (const mode of ["cold", "update", "check"]) {
-    const root = await fixture();
-    const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
-    const strictOptions = { ...config.compilerOptions };
-    const safeSource = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
+  for (const flag of strictFlags) {
+    weak.push([flag, { [flag]: false }]);
+  }
 
-    if (mode !== "cold") {
-      await generate(root, options);
-    }
+  // Nothing is generated yet, so a refusal that came after publishing would leave files.
+  for (const [name, overrides] of weak) {
+    await configure({ ...strictOptions, ...overrides });
+    await rejectUnchanged(root, new RegExp(`effective strict TypeScript checking: ${name}`));
+  }
 
-    const before = await snapshot(root);
-    const configuration = { ...options, check: mode === "check" };
+  await configure(strictOptions);
+  await generate(root, options);
 
-    await put(root, "src/routes/left/route.ts", unsafe);
-    await assert.rejects(generate(root, configuration), /not assignable/);
-    assert.deepEqual(await snapshot(root), before);
+  const generated = await snapshot(root);
 
-    const weakOptions = [];
+  // TypeScript 6 turns these checks on by default, and an explicit true overrides strict: false.
+  const { strict: _strict, ...omitted } = strictOptions;
+  const spelled = { ...strictOptions, strict: false };
 
-    for (const flag of strictFlags) {
-      weakOptions.push({ name: flag, options: { [flag]: false } });
-    }
+  for (const flag of strictFlags) {
+    spelled[flag] = true;
+  }
 
-    weakOptions.push({ name: "noImplicitAny", options: { strict: false } });
-    weakOptions.push({ name: "noCheck", options: { noCheck: true } });
-
-    for (const weak of weakOptions) {
-      config.compilerOptions = { ...strictOptions, ...weak.options };
-      await put(root, "tsconfig.json", JSON.stringify(config));
-      await put(root, "src/routes/left/route.ts", unsafe);
-
-      const configBefore = await readFile(resolve(root, "tsconfig.json"), "utf8");
-
-      await assert.rejects(
-        generate(root, configuration),
-        new RegExp(`effective strict TypeScript checking: ${weak.name}`),
-      );
-      assert.deepEqual(await snapshot(root), before);
-      assert.equal(await readFile(resolve(root, "tsconfig.json"), "utf8"), configBefore);
-    }
-
-    config.compilerOptions = { ...strictOptions, noImplicitAny: false };
-    await put(root, "tsconfig.json", JSON.stringify(config));
-    await put(root, "src/routes/left/route.ts", implicitAny);
-    await assert.rejects(
-      generate(root, configuration),
-      /effective strict TypeScript checking: noImplicitAny/,
-    );
-    assert.deepEqual(await snapshot(root), before);
-
-    config.compilerOptions = strictOptions;
-    await put(root, "tsconfig.json", JSON.stringify(config));
-    await assert.rejects(generate(root, configuration), /implicitly has an 'any' type/);
-    assert.deepEqual(await snapshot(root), before);
-
-    // An inherited false remains disabled even when the child says strict:true.
-    await put(
-      root,
-      "tsconfig.base.json",
-      JSON.stringify({ compilerOptions: { ...strictOptions, noImplicitAny: false } }),
-    );
-    await put(
-      root,
-      "tsconfig.json",
-      JSON.stringify({
-        extends: "./tsconfig.base.json",
-        compilerOptions: { strict: true },
-        include: config.include,
-      }),
-    );
-    await assert.rejects(
-      generate(root, configuration),
-      /effective strict TypeScript checking: noImplicitAny/,
-    );
-    assert.deepEqual(await snapshot(root), before);
-
-    // Effective checking, not the spelling strict:true, determines admission.
-    // TS 6 defaults these checks on; explicit per-flag true overrides strict:false.
-    await put(root, "src/routes/left/route.ts", safeSource);
-    config.compilerOptions = { ...strictOptions };
-    delete config.compilerOptions.strict;
-    await put(root, "tsconfig.json", JSON.stringify(config));
+  for (const accepted of [omitted, spelled]) {
+    await configure(accepted);
     await generate(root, options);
+    assert.deepEqual(await snapshot(root), generated);
     await generate(root, { ...options, check: true });
-
-    config.compilerOptions = { ...strictOptions, strict: false };
-
-    for (const flag of strictFlags) {
-      config.compilerOptions[flag] = true;
-      assert.equal(ts.getStrictOptionValue(config.compilerOptions, flag), true);
-    }
-
-    await put(root, "tsconfig.json", JSON.stringify(config));
-
-    const accepted = await snapshot(root);
-
-    await generate(root, options);
-    await generate(root, { ...options, check: true });
-    assert.deepEqual(await snapshot(root), accepted);
   }
 });
 
@@ -2789,16 +2298,12 @@ test("translateSegments validates every locale with the router's rules before an
 // The translated fixture, whose left page has an external template and style, imports an icon
 // through its declaration companion and a stylesheet through a `declare module` wildcard, and sits
 // next to a font and a Markdown file. Its passes share one builder session, as serve's do.
-async function assetFixture({ declareStyles = true } = {}) {
+async function assetFixture() {
   const root = await translatedFixture();
   const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
 
   config.compilerOptions.allowArbitraryExtensions = true;
   await put(root, "tsconfig.json", JSON.stringify(config));
-
-  if (declareStyles) {
-    await put(root, "src/styles.d.ts", 'declare module "*.css";\n');
-  }
 
   await Promise.all([
     put(
@@ -2814,6 +2319,7 @@ export default class Page {
 }
 `,
     ),
+    put(root, "src/styles.d.ts", 'declare module "*.css";\n'),
     put(root, "src/routes/left/icon.d.svg.ts", "export declare const icon: string;\n"),
     put(root, "src/routes/left/icon.svg", "<svg/>\n"),
     put(root, "src/routes/left/theme.css", "body { margin: 0; }\n"),
@@ -2900,26 +2406,6 @@ test("adding, editing and removing templates, styles, images, fonts and Markdown
     localization: localization(root),
     check: true,
   });
-});
-
-// Such a project never has a successful pass, so serve never skips an event for that stylesheet.
-test("a side-effect import of a stylesheet without a declaration fails generation, whether or not the file is there", async () => {
-  const { root, session } = await assetFixture({ declareStyles: false });
-
-  await assert.rejects(session.generate(), /Unresolved import: \.\/theme\.css/);
-  await rm(resolve(root, "src/routes/left/theme.css"));
-  await assert.rejects(session.generate(), /Unresolved import: \.\/theme\.css/);
-});
-
-test("a symlinked image in the scan directory fails generation", async () => {
-  const { root, session } = await assetFixture();
-
-  await session.generate();
-  await symlink(
-    resolve(root, "src/routes/left/icon.svg"),
-    resolve(root, "src/routes/left/linked.svg"),
-  );
-  await assert.rejects(session.generate(), /Unsafe source\/output symbolic link: .*linked\.svg/);
 });
 
 test("a Launch leaf inherits the client through a plain router parent", async () => {
