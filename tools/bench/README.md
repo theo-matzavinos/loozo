@@ -186,11 +186,11 @@ node tools/bench/budgets.mjs check  <results.json> <budgets.json> [--determinist
 
 The `bench` job in `.github/workflows/ci.yml` checks the deterministic budgets (bytes, counts, TypeScript instantiations) on every pull request. Timings never run in CI. Each matrix entry is its own required check and runs only when the pull request reaches its package (the `affected` job); otherwise it skips its steps and passes. A change under `tools/bench/` or `.github/` reaches all three.
 
-| Check             | Runs, after installing and building the package                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bench (router)`  | `pnpm --dir packages/angular-router run bench --deterministic --check --out "$RUNNER_TEMP/bench/router"`                                                                 |
-| `bench (launch)`  | `pnpm --dir packages/angular-router run bench --workload launch --deterministic --check --out "$RUNNER_TEMP/bench/launch"`                                               |
-| `bench (origami)` | `pnpm --dir packages/origami-ui run bench:build --deterministic --check --out "$RUNNER_TEMP/bench/build"`, then Chromium and `bench:runtime` the same way into `runtime` |
+| Check             | Runs, after installing and building the package                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `bench (router)`  | `pnpm --dir packages/angular-router run bench --deterministic --check --out "$RUNNER_TEMP/bench/router"`                   |
+| `bench (launch)`  | `pnpm --dir packages/angular-router run bench --workload launch --deterministic --check --out "$RUNNER_TEMP/bench/launch"` |
+| `bench (origami)` | `pnpm --dir packages/origami-ui run bench:build --deterministic --check --out "$RUNNER_TEMP/bench/build"`                  |
 
 The commands pass no `--scenarios`, so each runs its runner's default list, which is what its budgets file holds. A run can't pass incompletely: a budget left unmeasured, a deterministic metric without a budget or a failed phase fails it ([Checking](#checking)). Node comes from `engines.node` through `node-version-file`, pnpm from `devEngines`, and Angular and TypeScript from the lockfile, so CI measures with the toolchain the budgets were recorded with; `results.machine` records the versions, including Node's `zlib` and `brotli`. A toolchain bump that changes bytes or instantiations fails its own pull request, which re-records the budgets.
 
@@ -200,9 +200,6 @@ Each entry uploads an artifact, `bench-router`, `bench-launch` or `bench-origami
 bench-origami/
   build/results.json
   build/<scenario>/logs/…
-  runtime/results.json
-  runtime/build.log
-  runtime/server.log
 bench-router/
   router/results.json
   router/<route count>/logs/…

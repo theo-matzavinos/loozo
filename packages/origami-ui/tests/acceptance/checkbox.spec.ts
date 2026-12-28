@@ -425,3 +425,28 @@ test("J13: a click on J12's mixed parent before the checkbox route hydrates is r
   await assertReferences(page, info);
   await stopRetentionObservation(page);
 });
+
+test("J14: no Checkbox of a destroyed list of 100 stays in memory after a garbage collection", async ({
+  page,
+}, info) => {
+  await fixture(page, "checkbox", info);
+
+  const list = page.getByTestId("list");
+  const live = page.getByTestId("live");
+
+  await page.getByTestId("toggle-list").click();
+  await expect(list.getByRole("checkbox")).toHaveCount(100);
+  await page.getByTestId("count-live").click();
+  await expect(live).toHaveText("100 of 100");
+  await page.getByTestId("toggle-list").click();
+  await expect(list).toHaveCount(0);
+
+  // The DevTools protocol's collection is Chromium's.
+  if (info.project.use.browserName === "chromium") {
+    const session = await page.context().newCDPSession(page);
+
+    await session.send("HeapProfiler.collectGarbage");
+    await page.getByTestId("count-live").click();
+    await expect(live).toHaveText("0 of 100");
+  }
+});
