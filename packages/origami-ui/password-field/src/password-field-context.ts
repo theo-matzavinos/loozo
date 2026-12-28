@@ -48,7 +48,7 @@ export class PasswordFieldContext {
 
   /**
    * Registers the Input from its `ngOnInit`; a second fails. In the browser, an accepted
-   * registration listens, until the same registration is removed, for a `submit` or `reset` whose
+   * registration listens, until it is removed, for a `submit` or `reset` whose
    * target is the Input's current form (document, capture phase) and for `pagehide` (window), each
    * of which remasks.
    */
@@ -71,10 +71,6 @@ export class PasswordFieldContext {
     };
 
     destroyRef.onDestroy(() => {
-      if (untracked(this.#input) !== input) {
-        return;
-      }
-
       // The node may stay connected after its view is destroyed, during a leave animation: it is
       // masked now, since no effect or remask reaches it any more.
       input.element.type = "password";

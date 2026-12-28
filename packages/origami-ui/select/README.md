@@ -75,7 +75,7 @@ There's no select-all or Ctrl+A, Shift range selection, chips or Clear part.
 
 `T` is a string, number or boolean, inferred from what you bind to `value`, so a `signal<number | null>` gives a number Select and `valueChange` emits numbers. Options compare their `value` with the Select's by `===`, without conversion: an option with `value="1"` is the string `"1"` and never matches the number `1`; bind `[value]="1"` instead. Angular doesn't check an option's type against the Select's, so a mismatch shows up only as an option that is never selected. `false` and `0` are values like any other; only `null` means nothing is selected.
 
-Every option needs an explicit `value`. Values should be distinct; every option whose value is the Select's value is selected.
+Every option needs an explicit `value`. Values should be distinct, and `NaN` isn't supported; every option whose value is the Select's value is selected.
 
 ## Keyboard
 

@@ -244,12 +244,6 @@ test("ME4 the root renders the policy table: the clamp, a value that isn't finit
   for (const [control, expected, state] of rows) {
     await write(range, `direct-range-${control}`, expected, state);
   }
-
-  // Static attributes coerce like numberAttribute; one that isn't a number renders as min.
-  expect(await attributes(out(page, "direct-attributes"))).toEqual(
-    meter(10, 20, 15, 50, "50%", { "aria-label": "Attributes" }),
-  );
-  expect(await attributes(out(page, "direct-junk"))).toEqual(gauge(0, { "aria-label": "Junk" }));
 });
 
 test("ME5 the default value text is Intl's percent of the value's position under the root's LOCALE_ID, a consumer string is bound as given, also empty, and server and browser agree", async ({

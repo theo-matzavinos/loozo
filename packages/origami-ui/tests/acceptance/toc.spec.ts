@@ -1095,20 +1095,29 @@ test("TC8 adding, retargeting, replacing and removing links and linking a missin
 test("TC8 a link outside any root fails through DI with NG0201, reported through the ErrorHandler", async ({
   page,
   drainIssues,
-  issues,
+  runtimeErrors,
 }, info) => {
   await fixture(page, "toc", info);
   await drainIssues();
-  expect(issues).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "unrooted ogTocLink" });
+  expect(runtimeErrors.records).toEqual([]);
+  runtimeErrors.expectExactly([
+    {
+      description: "unrooted ogTocLink",
+      // Firefox's console text is only "ERROR Error": the message is in the arguments.
+      matches: (record) =>
+        record.source === "console" &&
+        record.text.startsWith("ERROR") &&
+        /NG0201/.test(`${record.text}\n${JSON.stringify(record.arguments)}`),
+    },
+  ]);
   await out(page, "unrooted-toggle").click();
   await expect
     .poll(async () => {
       await drainIssues();
 
-      return issues.join("\n");
+      return runtimeErrors.records.length;
     })
-    .toMatch(/^console: ERROR[\s\S]*NG0201/m);
+    .toBe(1);
   await expect(out(page, "unrooted-link")).toHaveCount(0);
 });
 

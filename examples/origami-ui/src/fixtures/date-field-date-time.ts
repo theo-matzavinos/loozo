@@ -159,15 +159,6 @@ export class DateTimeFieldSeedCases {
           </p>
         }
       </div>
-      @if (twinShown()) {
-        <div ogDateTimeField value="2026-10-27T09:30" data-testid="late-twin-root">
-          <date-segments group="late-twin-group" />
-        </div>
-      }
-      <button type="button" data-testid="show-twin" (click)="twinShown.set(true)">
-        Show a browser-created twin
-      </button>
-
       <h2>Composer model (en-GB)</h2>
       <div
         dateTimeComposer
@@ -348,7 +339,6 @@ export class DateTimeFieldFixture {
     required(path.direct);
   });
   readonly directWrites = signal(0);
-  readonly twinShown = signal(false);
   readonly layoutWrites = signal(0);
   readonly layoutPrecision = signal<"minute" | "second">("minute");
   readonly layoutCycle = signal<12 | 24 | null>(null);

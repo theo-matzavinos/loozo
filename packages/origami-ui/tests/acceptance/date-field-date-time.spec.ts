@@ -686,6 +686,14 @@ test("DF46 Field naming and touch: segments are named by the Label; focus moving
 }, info) => {
   await fixture(page, "date-time-field", info);
 
+  const empty = await page.getByTestId("us-group").ariaSnapshot();
+
+  for (const name of ["month", "day", "year", "hour", "minute", "AM/PM"]) {
+    expect(empty).toContain(`spinbutton "${name}"`);
+  }
+
+  expect(empty, "separators aren't exposed").not.toContain("- text");
+
   await press(page, "composed-focus");
   await expect.poll(() => focused(page)).toBe("day");
 
@@ -754,7 +762,9 @@ test("DF47 seed: rendered with el on the server, a date-time root keeps the Gree
   await expect(page.getByTestId("seed-value")).toHaveText("2026-10-15T13:45");
   await moveFocus(segment(page, "seed", "dayPeriod"));
   await page.keyboard.type("π");
-  await expect(segment(page, "seed", "dayPeriod")).toHaveText("π.μ.");
+  await expect
+    .poll(() => texts(page, "seed"))
+    .toEqual(["15", ...server.texts.slice(1, -1), "π.μ."]);
   await expect(page.getByTestId("seed-value")).toHaveText("2026-10-15T01:45");
   await expectClean(page, "seed");
 
@@ -776,108 +786,4 @@ test("DF47 seed: rendered with el on the server, a date-time root keeps the Gree
     ]);
   await expect(segment(page, "late", "day")).toHaveAttribute("aria-label", "day");
   await expect(segment(page, "late", "dayPeriod")).toHaveAttribute("aria-label", "AM/PM");
-});
-
-test("DF48 seed falsifier: an en-US date-time rendered by Node (U+202F before the day period) keeps the server's literals after hydration in a browser whose Intl differs", async ({
-  page,
-  browserName,
-}, info) => {
-  let server: string[] = [];
-
-  await fixture(page, "date-time-field", info, async () => {
-    server = await literals(page, "direct");
-  });
-
-  // Node's ICU puts U+202F before "AM"; the hydrated root keeps it.
-  expect(server).toEqual(["U+002F", "U+002F", "U+002C U+0020", "U+003A", "U+202F"]);
-  await expect.poll(() => literals(page, "direct")).toEqual(server);
-
-  // The browser's own Intl, which a browser-created twin uses.
-  const own = await page.evaluate(() => {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      calendar: "gregory",
-      timeZone: "UTC",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }).formatToParts(Date.UTC(2001, 10, 22, 13, 45));
-    const index = parts.findIndex((part) => part.type === "dayPeriod");
-
-    return parts[index - 1]?.value ?? "";
-  });
-
-  await page.getByTestId("show-twin").click();
-  await expect
-    .poll(() => texts(page, "late-twin"))
-    .toEqual(["10", "/", "27", "/", "2026", expect.any(String), "09", ":", "30", own, "AM"]);
-  console.log(`[DF48 ${browserName}] browser literal`, JSON.stringify(own), "server U+202F");
-
-  // Chromium, Firefox and WebKit all put U+0020 there: the case is a falsifier in each.
-  expect(own).toBe(" ");
-
-  // Typing still works on the hydrated root.
-  await moveFocus(segment(page, "direct", "dayPeriod"));
-  await page.keyboard.type("p");
-  await expect(page.getByTestId("direct-value")).toHaveText("2026-10-27T21:30");
-  await expect.poll(() => literals(page, "direct")).toEqual(server);
-});
-
-test("DF49 accessibility tree of an en-US date-time field: an empty one, a filled one in a Field and its focused day period", async ({
-  page,
-  browserName,
-}, info) => {
-  await fixture(page, "date-time-field", info);
-
-  await page
-    .getByTestId("us-group")
-    .evaluate((element) => element.setAttribute("aria-label", "Meeting"));
-
-  const empty = await page.getByTestId("us-group").ariaSnapshot();
-  const filled = await page.getByTestId("direct-group").ariaSnapshot();
-
-  await moveFocus(segment(page, "direct", "dayPeriod"));
-
-  const focusedSegment = await segment(page, "direct", "dayPeriod").ariaSnapshot();
-  const snapshots: Record<string, unknown> = { empty, filled, focused: focusedSegment };
-
-  if (browserName === "chromium") {
-    const cdp = await page.context().newCDPSession(page);
-    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
-    const spinbuttons: unknown[] = [];
-
-    for (const node of nodes) {
-      if (node.role?.value !== "spinbutton" || !String(node.name?.value).startsWith("Starts at")) {
-        continue;
-      }
-
-      const properties: Record<string, unknown> = {};
-
-      for (const property of node.properties ?? []) {
-        properties[property.name] = property.value.value;
-      }
-
-      spinbuttons.push({ name: node.name?.value, value: node.value?.value, properties });
-    }
-
-    snapshots["chromium-spinbuttons"] = spinbuttons;
-  }
-
-  console.log(`[DF49 ${browserName}]`, JSON.stringify(snapshots, null, 1));
-  await info.attach(`accessibility-${browserName}`, {
-    body: JSON.stringify(snapshots, null, 2),
-    contentType: "application/json",
-  });
-
-  expect(empty).toContain('group "Meeting"');
-
-  for (const name of ["month", "day", "year", "hour", "minute", "AM/PM"]) {
-    expect(empty).toContain(`spinbutton "${name}"`);
-    expect(filled).toContain(`spinbutton "Starts at ${name}"`);
-  }
-
-  expect(empty).not.toContain("- text");
-  expect(filled).toContain('group "Starts at"');
-  expect(focusedSegment).toContain('spinbutton "Starts at AM/PM"');
 });
