@@ -435,7 +435,12 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
         continue;
       }
 
-      node.focus();
+      // The native method, also on an element whose own `focus` was replaced.
+      if (node instanceof HTMLElement) {
+        HTMLElement.prototype.focus.call(node);
+      } else {
+        SVGElement.prototype.focus.call(node);
+      }
 
       if (document.activeElement !== scroller) {
         return;
