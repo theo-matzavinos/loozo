@@ -76,11 +76,8 @@ const stepLabels = {
           <table
             ogCalendarGrid
             calendarViewRows
-            view="days"
             [weekdays]="appeal.state.weekdays()"
             [weeks]="appeal.state.weeks()"
-            [months]="[]"
-            [years]="[]"
           ></table>
         </div>
         <p ogFieldDescription>On or after 5 October, except 28 October.</p>
@@ -154,11 +151,8 @@ const stepLabels = {
           <table
             ogCalendarGrid
             calendarViewRows
-            view="days"
             [weekdays]="delivery.state.weekdays()"
             [weeks]="delivery.state.weeks()"
-            [months]="[]"
-            [years]="[]"
           ></table>
         </div>
       </div>
@@ -184,11 +178,8 @@ const stepLabels = {
           <table
             ogCalendarGrid
             calendarViewRows
-            view="days"
             [weekdays]="trip.state.weekdays()"
             [weeks]="trip.state.weeks()"
-            [months]="[]"
-            [years]="[]"
           ></table>
         </div>
       </div>

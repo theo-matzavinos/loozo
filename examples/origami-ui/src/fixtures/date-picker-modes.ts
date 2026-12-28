@@ -16,7 +16,7 @@ import {
   OrigamiMonthPicker,
 } from "@loozo/origami-ui/date-picker";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
-import { CalendarViewRows } from "./calendar-views.js";
+import { CalendarViewRows, rangeText } from "./calendar-views.js";
 
 // Date picker cases DP18–DP24 (section 27): the range, multiple and month roots. Each authors its
 // Content before its Trigger, inside a Field, bound by Signal Forms. Controls the tests use as
@@ -244,12 +244,5 @@ export class DatePickerModes {
   readonly moView = signal<"months" | "years">("months");
   readonly moValueChanges = signal(0);
   readonly moTouches = signal(0);
-
-  rangeText(range: OrigamiDateRange | null): string {
-    if (range === null) {
-      return "null";
-    }
-
-    return `${range.start} ${range.end}`;
-  }
+  readonly rangeText = rangeText;
 }

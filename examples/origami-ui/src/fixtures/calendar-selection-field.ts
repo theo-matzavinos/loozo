@@ -8,7 +8,7 @@ import {
 } from "@loozo/origami-ui/calendar";
 import type { OrigamiDateRange } from "@loozo/origami-ui/calendar";
 import { OrigamiField, OrigamiFieldDescription, OrigamiFieldLabel } from "@loozo/origami-ui/field";
-import { CalendarDayRows, rangeText } from "./calendar-selection.js";
+import { CalendarViewRows, rangeText } from "./calendar-views.js";
 
 // Calendar case CA29: Signal Forms and Field for several days and a range. Controls the tests use
 // as script actions are buttons.
@@ -28,7 +28,7 @@ function flip(value: boolean): boolean {
     OrigamiCalendarRange,
     OrigamiCalendarGrid,
     OrigamiCalendarHeading,
-    CalendarDayRows,
+    CalendarViewRows,
   ],
   template: `
     <section>
@@ -46,7 +46,7 @@ function flip(value: boolean): boolean {
           <h3 ogCalendarHeading id="trip-heading">{{ trip.state.heading() }}</h3>
           <table
             ogCalendarGrid
-            calendarDayRows
+            calendarViewRows
             data-testid="trip-grid"
             [weekdays]="trip.state.weekdays()"
             [weeks]="trip.state.weeks()"
@@ -69,7 +69,7 @@ function flip(value: boolean): boolean {
           <h3 ogCalendarHeading id="stay-heading">{{ stay.state.heading() }}</h3>
           <table
             ogCalendarGrid
-            calendarDayRows
+            calendarViewRows
             data-testid="stay-grid"
             [weekdays]="stay.state.weekdays()"
             [weeks]="stay.state.weeks()"
