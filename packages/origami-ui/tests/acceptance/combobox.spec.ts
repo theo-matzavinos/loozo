@@ -2497,22 +2497,16 @@ test("CB43 H3: a chip's keys before its ngOnInit, while it isn't registered, sta
 
 /** Whether `option` lies inside `list`'s scrollport, within a pixel. */
 function insideList(list: Locator, option: Locator): () => Promise<boolean> {
-  return async () => {
-    const id = await option.getAttribute("id");
+  return async () =>
+    list.evaluate(
+      (node, row) => {
+        const bounds = node.getBoundingClientRect();
+        const rect = row.getBoundingClientRect();
 
-    return list.evaluate((node, optionId) => {
-      const row = document.getElementById(optionId ?? "");
-
-      if (row === null) {
-        return false;
-      }
-
-      const bounds = node.getBoundingClientRect();
-      const rect = row.getBoundingClientRect();
-
-      return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
-    }, id);
-  };
+        return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+      },
+      await option.elementHandle(),
+    );
 }
 
 test("CB26: a click on the only match of a filtered search reveals it once the cleared query renders the whole list: the active option is inside Content's scrollport and the page doesn't scroll", async ({
