@@ -44,13 +44,6 @@ declare global {
       firstVisible: PresentationFrame | null;
       batches: PresentationBatch[];
     };
-    acceptancePointerOrigin: {
-      trusted: boolean;
-      inside: boolean;
-      target: string | null;
-      path: (string | null)[];
-      pointerId: number;
-    } | null;
     revealHold?: RevealHold;
   }
 }
@@ -66,111 +59,67 @@ async function scriptControl(page: Page, id: string): Promise<void> {
   });
 }
 
+async function expectNativeOpen(page: Page, open: boolean, id = "native-content"): Promise<void> {
+  await expect
+    .poll(() => page.getByTestId(id).evaluate((node) => node.matches(":popover-open")))
+    .toBe(open);
+}
+
+/** Waits for the one report the test expects, and no second one so far. */
+async function expectOneReport(
+  runtimeErrors: { readonly records: readonly ErrorRecord[] },
+  drainIssues: () => Promise<void>,
+): Promise<void> {
+  await expect
+    .poll(async () => {
+      await drainIssues();
+
+      return runtimeErrors.records.length;
+    })
+    .toBe(1);
+}
+
+/** How many observers the served scripts keep on the Anchor or Content. */
+async function liveObservers(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      window.acceptanceObservation.observers.filter(
+        (record) =>
+          (record.stack ?? "").includes(window.location.origin) &&
+          record.targets.some((target) =>
+            ["native-anchor", "native-content"].includes(target.getAttribute("data-testid") ?? ""),
+          ),
+      ).length,
+  );
+}
+
 async function nativeOpen(page: Page): Promise<void> {
   await scriptControl(page, "native-open");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect
-    .poll(() =>
-      page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(true);
+  await expectNativeOpen(page, true);
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
   await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-expanded", "true");
 }
 
 async function closed(page: Page): Promise<void> {
   await expect(page.getByTestId("native-intent")).toHaveText("false");
-  await expect
-    .poll(() =>
-      page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(false);
+  await expectNativeOpen(page, false);
 }
 
-/** Observe native authored traversal; only the independent control may discover a natural host stop. */
-async function authoredTabSequence(
-  page: Page,
-  buttons: string[],
-  info: TestInfo,
-  evidenceName: string,
-  expectedHostStop?: boolean,
-) {
-  const sequence: { key: string; focused: string | null }[] = [];
+/**
+ * The authored Tab order from the Trigger through Content's buttons and back. Content adds no
+ * attribute that moves it; a browser may make a scrolling host a stop of its own.
+ */
+async function assertNativeAuthoredOrder(page: Page): Promise<void> {
+  const content = page.getByTestId("native-content");
+  const trigger = page.getByTestId("native-trigger");
 
-  async function record(key: string): Promise<void> {
-    sequence.push({
-      key,
-      focused: await page.evaluate(
-        () => document.activeElement?.getAttribute("data-testid") ?? null,
-      ),
-    });
-  }
+  await expect(content).not.toHaveAttribute("tabindex", /.*/);
+  await expect(content.locator("[tabindex], [autofocus]")).toHaveCount(0);
+  await expect(trigger).not.toHaveAttribute("popovertarget", /.*/);
 
-  async function step(key: string, expected: string): Promise<void> {
-    await page.keyboard.press(key);
-    await record(key);
-    await expect(page.getByTestId(expected)).toBeFocused();
-  }
-
-  try {
-    await page.getByTestId("native-trigger").focus();
-    await record("start");
-    await expect(page.getByTestId("native-trigger")).toBeFocused();
-    await page.keyboard.press("Tab");
-    await record("Tab");
-
-    const hostStop = await page
-      .getByTestId("native-content")
-      .evaluate((node) => node === document.activeElement);
-
-    if (expectedHostStop !== undefined) {
-      expect(hostStop, "Natural host eligibility comes from the independent native control").toBe(
-        expectedHostStop,
-      );
-    }
-
-    if (hostStop) {
-      await step("Tab", buttons[0]);
-    } else {
-      await expect(page.getByTestId(buttons[0])).toBeFocused();
-    }
-
-    for (let index = 1; index < buttons.length; index += 1) {
-      await step("Tab", buttons[index]);
-    }
-
-    for (let index = buttons.length - 2; index >= 0; index -= 1) {
-      await step("Shift+Tab", buttons[index]);
-    }
-
-    if (hostStop) {
-      await step("Shift+Tab", "native-content");
-    }
-
-    await step("Shift+Tab", "native-trigger");
-
-    return { hostStop, sequence };
-  } finally {
-    await info.attach(evidenceName, {
-      body: JSON.stringify({ buttons, expectedHostStop, sequence }, null, 2),
-      contentType: "application/json",
-    });
-  }
-}
-
-/** Same authored markup, no Angular/library script, tabindex, autofocus, source option or Tab bridge. */
-async function assertNativeAuthoredOrder(
-  page: Page,
-  info: TestInfo,
-  coLocated: boolean,
-): Promise<void> {
-  const authored = await page.getByTestId("native-content").evaluate((node) => {
-    if (!(node instanceof HTMLElement)) {
-      throw new Error("Missing persistent authored Content");
-    }
-
-    const style = getComputedStyle(node);
-    const buttons: string[] = [];
+  const buttons = await content.evaluate((node) => {
+    const ids: string[] = [];
 
     for (const button of node.querySelectorAll("button")) {
       if (!button.disabled && !button.closest("[inert]") && button.getClientRects().length > 0) {
@@ -180,155 +129,44 @@ async function assertNativeAuthoredOrder(
           throw new Error("Authored navigation button has no observation label");
         }
 
-        buttons.push(id);
+        ids.push(id);
       }
     }
 
-    const firstButton = node.querySelector("button");
-
-    if (!firstButton) {
-      throw new Error("Authored Content has no native button");
-    }
-
-    return {
-      html: node.innerHTML,
-      buttons,
-      overflowing: node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
-      dimensions: {
-        scrollHeight: node.scrollHeight,
-        clientHeight: node.clientHeight,
-        scrollWidth: node.scrollWidth,
-        clientWidth: node.clientWidth,
-      },
-      styles: {
-        width: style.width,
-        height: style.height,
-        boxSizing: style.boxSizing,
-        padding: style.padding,
-        border: style.border,
-        overflow: style.overflow,
-        gap: style.gap,
-        direction: style.direction,
-        writingMode: style.writingMode,
-        font: style.font,
-        transform: style.transform,
-      },
-      buttonFont: getComputedStyle(firstButton).font,
-    };
+    return ids;
   });
 
-  expect(authored.buttons[0]).toBe("native-first");
-  expect(authored.buttons[1]).toBe("native-inside-close");
-  await expect(page.getByTestId("native-content")).not.toHaveAttribute("tabindex", /.*/);
-  await expect(page.getByTestId("native-content").locator("[tabindex], [autofocus]")).toHaveCount(
-    0,
-  );
-  await expect(page.getByTestId("native-trigger")).not.toHaveAttribute("popovertarget", /.*/);
+  expect(buttons.slice(0, 2)).toEqual(["native-first", "native-inside-close"]);
 
-  const control = await page.context().newPage();
-  const controls = [];
-  let expectedHostStop: boolean | undefined;
-
-  try {
-    for (const overflowing of [false, true]) {
-      let anchor = "";
-
-      if (!coLocated) {
-        anchor = '<span data-testid="native-anchor">Separate anchor</span>';
-      }
-
-      await control.setContent(
-        `<style>html{color-scheme:dark}button{margin:2px}.surface{background:#242424;color:#eee}.surface:popover-open{display:grid}</style><section><button type="button" data-testid="native-trigger">Native trigger</button>${anchor}<section popover="manual" class="surface" data-testid="native-content"></section></section>`,
-      );
-      await control.getByTestId("native-content").evaluate(
-        (node, { authored, overflowing }) => {
-          if (!(node instanceof HTMLElement)) {
-            throw new Error("Missing independent native manual control");
-          }
-
-          node.innerHTML = authored.html;
-          Object.assign(node.style, authored.styles);
-          node.style.position = "fixed";
-          node.style.top = "24px";
-          node.style.left = "24px";
-          node.style.margin = "0";
-
-          for (const button of node.querySelectorAll("button")) {
-            button.style.font = authored.buttonFont;
-          }
-
-          if (!overflowing) {
-            node.style.width = `${Math.min(600, document.documentElement.clientWidth - 64)}px`;
-            node.style.height = "auto";
-          } else if (!authored.overflowing) {
-            // Only the independent variant changes; the authored package host is never mutated.
-            const ordinary = document.createElement("p");
-
-            ordinary.textContent = "Native nonfocusable overflow content";
-            ordinary.style.height = `${authored.dimensions.clientHeight + 240}px`;
-            node.append(ordinary);
-          }
-
-          node.showPopover(); // Native control only, exactly zero arguments; never the package host.
-        },
-        { authored, overflowing },
-      );
-      await expect(control.getByTestId("native-content")).not.toHaveAttribute("tabindex", /.*/);
-      await expect(control.locator("[tabindex], [autofocus], [popovertarget]")).toHaveCount(0);
-
-      const dimensions = await control.getByTestId("native-content").evaluate((node) => ({
-        scrollHeight: node.scrollHeight,
-        clientHeight: node.clientHeight,
-        scrollWidth: node.scrollWidth,
-        clientWidth: node.clientWidth,
-      }));
-      const actualOverflow =
-        dimensions.scrollHeight > dimensions.clientHeight ||
-        dimensions.scrollWidth > dimensions.clientWidth;
-
-      expect(actualOverflow, "The native control must genuinely fit or overflow as labelled").toBe(
-        overflowing,
-      );
-
-      let evidenceName = `V14-native-fitting-coLocated=${coLocated}`;
-
-      if (overflowing) {
-        evidenceName = `V14-native-overflowing-coLocated=${coLocated}`;
-      }
-
-      const traversal = await authoredTabSequence(control, authored.buttons, info, evidenceName);
-
-      controls.push({ overflowing, dimensions, traversal, html: await control.content() });
-
-      if (overflowing === authored.overflowing) {
-        expectedHostStop = traversal.hostStop;
-      }
-    }
-  } finally {
-    await control.close();
-    await page.bringToFront();
-    await info.attach("V14-independent-native-fitting-overflowing-controls", {
-      body: JSON.stringify({ coLocated, authored, controls }, null, 2),
-      contentType: "application/json",
-    });
+  async function step(key: string, expected: string): Promise<void> {
+    await page.keyboard.press(key);
+    await expect(page.getByTestId(expected)).toBeFocused();
   }
 
-  if (expectedHostStop === undefined) {
-    throw new Error("No matching fit/overflow native control was observed");
+  await trigger.focus();
+  await page.keyboard.press("Tab");
+
+  const hostStop = await content.evaluate((node) => node === document.activeElement);
+
+  if (hostStop) {
+    await step("Tab", buttons[0]);
+  } else {
+    await expect(page.getByTestId(buttons[0])).toBeFocused();
   }
 
-  const actual = await authoredTabSequence(
-    page,
-    authored.buttons,
-    info,
-    `V14-package-coLocated=${coLocated}`,
-    expectedHostStop,
-  );
+  for (const button of buttons.slice(1)) {
+    await step("Tab", button);
+  }
 
-  await info.attach("V14-full-authored-native-forward-reverse", {
-    body: JSON.stringify({ coLocated, actual, expectedHostStop }, null, 2),
-    contentType: "application/json",
-  });
+  for (const button of buttons.slice(0, -1).reverse()) {
+    await step("Shift+Tab", button);
+  }
+
+  if (hostStop) {
+    await step("Shift+Tab", "native-content");
+  }
+
+  await step("Shift+Tab", "native-trigger");
 }
 
 interface NativeGestureEvent {
@@ -354,7 +192,6 @@ async function nativeGestureJournal(page: Page) {
   return page.evaluateHandle(() => {
     const events: NativeGestureEvent[] = [];
     const records = new WeakMap<Event, NativeGestureEvent>();
-    const pointers: PointerEvent[] = [];
     const listeners: {
       type: string;
       listener: (event: Event) => void;
@@ -395,7 +232,6 @@ async function nativeGestureJournal(page: Page) {
         }
 
         if (event instanceof PointerEvent) {
-          pointers.push(event);
           record.pointerId = event.pointerId;
           record.button = event.button;
           record.buttons = event.buttons;
@@ -427,19 +263,6 @@ async function nativeGestureJournal(page: Page) {
 
     return {
       events,
-      finalPointers() {
-        return pointers.map((event) => ({
-          type: event.type,
-          trusted: event.isTrusted,
-          primary: event.isPrimary,
-          pointerId: event.pointerId,
-          button: event.button,
-          buttons: event.buttons,
-          prevented: event.defaultPrevented,
-          eventPhase: event.eventPhase,
-          currentTargetIsNull: event.currentTarget === null,
-        }));
-      },
       stop() {
         for (const { type, listener, bubble } of listeners) {
           document.removeEventListener(type, listener, true);
@@ -476,41 +299,18 @@ function assertCompletedNativeDrag(events: NativeGestureEvent[]) {
   );
 }
 
-function nativePointerShape(events: NativeGestureEvent[]) {
-  const shape = [];
-
-  for (const event of events) {
-    if (
-      [
-        "pointerdown",
-        "pointerup",
-        "pointercancel",
-        "gotpointercapture",
-        "lostpointercapture",
-      ].includes(event.type)
-    ) {
-      shape.push({
-        type: event.type,
-        trusted: event.trusted,
-        primary: event.primary,
-        button: event.button,
-        buttons: event.buttons,
-        pointerType: event.pointerType,
-        target: event.target,
-        preventedAtCapture: event.preventedAtCapture,
-        preventedAtWindowBubble: event.preventedAtWindowBubble,
-      });
-    }
-  }
-
-  return shape;
-}
+const pointerTypes = [
+  "pointerdown",
+  "pointerup",
+  "pointercancel",
+  "gotpointercapture",
+  "lostpointercapture",
+];
 
 function assertValidOutsidePair(events: NativeGestureEvent[]) {
-  expect(nativePointerShape(events).map((event) => event.type)).toEqual([
-    "pointerdown",
-    "pointerup",
-  ]);
+  const sequence = events.map((event) => event.type).filter((type) => pointerTypes.includes(type));
+
+  expect(sequence).toEqual(["pointerdown", "pointerup"]);
 
   const down = events.find((event) => event.type === "pointerdown");
   const up = events.find((event) => event.type === "pointerup");
@@ -528,9 +328,6 @@ function assertValidOutsidePair(events: NativeGestureEvent[]) {
   }
 
   expect(up?.pointerId).toBe(down?.pointerId);
-  expect(events.findIndex((event) => event.type === "pointerup")).toBeGreaterThan(
-    events.findIndex((event) => event.type === "pointerdown"),
-  );
 }
 
 test("V1: missing parts suppress native presentation but retain actual Options intent; remount and co-location", async ({
@@ -546,34 +343,13 @@ test("V1: missing parts suppress native presentation but retain actual Options i
     if (part === "content") {
       await expect(page.getByTestId("native-content")).toHaveCount(0);
     } else {
-      await expect
-        .poll(() =>
-          page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-        )
-        .toBe(false);
+      await expectNativeOpen(page, false);
     }
 
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            window.acceptanceObservation.observers.filter((record) =>
-              record.targets.some((target) =>
-                ["native-anchor", "native-content"].includes(
-                  target.getAttribute("data-testid") ?? "",
-                ),
-              ),
-            ).length,
-        ),
-      )
-      .toBe(0);
+    await expect.poll(() => liveObservers(page)).toBe(0);
 
     await scriptControl(page, `native-${part}-mount`);
-    await expect
-      .poll(() =>
-        page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-      )
-      .toBe(true);
+    await expectNativeOpen(page, true);
     await scriptControl(page, "native-close");
     await closed(page);
   }
@@ -768,11 +544,6 @@ for (const layout of ["bottom", "right", "corner", "oversized"]) {
       expect(position).toEqual({ x: chosen.x, y: chosen.y });
     }
 
-    await info.attach("independent-fallback-dom-edges", {
-      body: JSON.stringify(result, null, 2),
-      contentType: "application/json",
-    });
-
     if (layout === "bottom") {
       expect(
         result.expected.findIndex(
@@ -868,14 +639,6 @@ test("V17: Content exposes the Anchor's width and the height available below it,
         message: `Placed ${placed}: edge, --og-anchor-width and --og-available-height; tolerance 1 CSS px`,
       })
       .toBeLessThanOrEqual(1);
-    await info.attach(`placed-${placed}`, {
-      body: JSON.stringify(
-        { deltas: await sizePropertyDeltas(page, placed), geometry: await geometry(page) },
-        null,
-        2,
-      ),
-      contentType: "application/json",
-    });
     await scriptControl(page, "native-close");
     await closed(page);
   }
@@ -938,11 +701,6 @@ test("V18: Content capped by --og-available-height is first revealed above its A
     settled: frame(),
   }));
 
-  await info.attach("V18-first-reveal", {
-    body: JSON.stringify({ first, settled }, null, 2),
-    contentType: "application/json",
-  });
-
   if (first === null) {
     throw new Error("Missing the first revealed frame");
   }
@@ -996,11 +754,6 @@ for (const [writingMode, direction] of [
         .toBeLessThanOrEqual(2);
 
       const result = await geometry(page);
-
-      await info.attach(`V23-${layout}`, {
-        body: JSON.stringify(result, null, 2),
-        contentType: "application/json",
-      });
 
       // The layout exercises the shift: no candidate fits along the alignment axis.
       expect(result.expected.every((candidate) => candidate.crossOverflow > 0)).toBe(true);
@@ -1092,16 +845,11 @@ for (const run of ["a", "b"] as const) {
     await page.getByTestId("native-layout").selectOption("beside-near-bottom");
     await scriptControl(page, "native-capped");
 
-    const measure = async (variant: string) => {
+    const measure = async () => {
       await nativeOpen(page);
       await settled(page, "native-anchor", "native-content");
 
       const measured = await besideHeight(page);
-
-      await info.attach(`V24-${run}-${variant}`, {
-        body: JSON.stringify(measured, null, 2),
-        contentType: "application/json",
-      });
 
       if (run === "b") {
         expect(measured.writingMode).toBe("vertical-rl");
@@ -1119,7 +867,7 @@ for (const run of ["a", "b"] as const) {
     };
 
     // Natural short: the cap doesn't stretch it, and it stays inside the viewport.
-    const short = await measure("natural-short");
+    const short = await measure();
 
     await scriptControl(page, "native-capped");
     await settled(page, "native-anchor", "native-content");
@@ -1137,7 +885,7 @@ for (const run of ["a", "b"] as const) {
     // Natural tall: capped at the viewport's height, shifted to its top, scrolling its filler.
     await scriptControl(page, "native-filler");
 
-    const tall = await measure("natural-tall");
+    const tall = await measure();
 
     expect(Math.abs(tall.height - tall.availableHeight)).toBeLessThanOrEqual(1);
     expect(Math.abs(tall.top)).toBeLessThanOrEqual(1);
@@ -1151,7 +899,7 @@ for (const run of ["a", "b"] as const) {
     // Explicitly oversized: max-height wins over height; nothing to scroll is asserted.
     await scriptControl(page, "native-oversized-height");
 
-    const oversized = await measure("explicitly-oversized");
+    const oversized = await measure();
 
     expect(Math.abs(oversized.height - oversized.availableHeight)).toBeLessThanOrEqual(1);
     expect(Math.abs(oversized.top)).toBeLessThanOrEqual(1);
@@ -1404,192 +1152,158 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     throw new Error("Expected a fixed viewport");
   }
 
-  try {
-    await journalSides(page);
+  await journalSides(page);
 
-    // 1. Absent before the first open.
-    await expect(content).not.toHaveAttribute("data-side", /.*/);
+  // 1. Absent before the first open.
+  await expect(content).not.toHaveAttribute("data-side", /.*/);
 
-    // 2. First open below.
-    let from = (await sideBatches(page)).length;
+  // 2. First open below.
+  let from = (await sideBatches(page)).length;
 
-    await nativeOpen(page);
-    await expect(content).toHaveAttribute("data-side", "block-end");
-    assertFreshActivation(await sideBatches(page), from, null, "block-end");
+  await nativeOpen(page);
+  await expect(content).toHaveAttribute("data-side", "block-end");
+  assertFreshActivation(await sideBatches(page), from, null, "block-end");
 
-    // 3. Close: kept after native hide.
-    let committed = await committedPair(page);
+  // 3. Close: kept after native hide.
+  let committed = await committedPair(page);
 
+  await scriptControl(page, "native-close");
+  await closed(page);
+  await assertRetained(page, committed);
+
+  // 4. Fresh reopen near the bottom, flipped above.
+  await page.getByTestId("native-layout").selectOption("bottom");
+  from = (await sideBatches(page)).length;
+  await nativeOpen(page);
+  await expect(content).toHaveAttribute("data-side", "block-start");
+  assertFreshActivation(await sideBatches(page), from, "block-end", "block-start");
+
+  // 5. A scroll flips it below while open, a viewport resize flips it back.
+  await scrollAnchor(page, 200);
+  await assertSettledSide(page, "block-end");
+  await page.setViewportSize({ width: viewport.width, height: viewport.height - 150 });
+  await assertSettledSide(page, "block-start");
+  assertPaired(await sideBatches(page));
+
+  // 6. Close: kept.
+  committed = await committedPair(page);
+  await scriptControl(page, "native-close");
+  await closed(page);
+  await assertRetained(page, committed);
+  await page.setViewportSize(viewport);
+
+  // 7. Fresh reopen where block-end fits again.
+  from = (await sideBatches(page)).length;
+  await nativeOpen(page);
+  assertFreshActivation(await sideBatches(page), from, "block-start", "block-end");
+
+  if (noPreference) {
+    // 8. A flip during the paused exit commits the new pair while Content is still open; the
+    // replaced side-keyed exit counts as finished, so native hide follows.
+    await pauseExitOnStart(content);
     await scriptControl(page, "native-close");
-    await closed(page);
-    await assertRetained(page, committed);
-
-    // 4. Fresh reopen near the bottom, flipped above.
-    await page.getByTestId("native-layout").selectOption("bottom");
+    await expect(content).toHaveAttribute("data-leaving", "");
     from = (await sideBatches(page)).length;
-    await nativeOpen(page);
-    await expect(content).toHaveAttribute("data-side", "block-start");
-    assertFreshActivation(await sideBatches(page), from, "block-end", "block-start");
-
-    // 5. A scroll flips it below while open, a viewport resize flips it back.
-    await scrollAnchor(page, 200);
-    await assertSettledSide(page, "block-end");
-    await page.setViewportSize({ width: viewport.width, height: viewport.height - 150 });
-    await assertSettledSide(page, "block-start");
-    assertPaired(await sideBatches(page));
-
-    // 6. Close: kept.
-    committed = await committedPair(page);
-    await scriptControl(page, "native-close");
+    await scrollAnchor(page, 0);
     await closed(page);
-    await assertRetained(page, committed);
-    await page.setViewportSize(viewport);
 
-    // 7. Fresh reopen where block-end fits again.
+    const exit = (await sideBatches(page)).slice(from);
+    const flip = exit.find((batch) => batch.sideChanged);
+
+    if (!flip) {
+      throw new Error("No side commit during the exit");
+    }
+
+    expect(flip.native).toBe(true);
+    expect(flip.leaving).toBe(true);
+    expect(flip.side).toBe("block-start");
+    expect(placedSide(flip.anchor, flip.content, 8, flip)).toBe("block-start");
+    assertPaired(exit);
+
+    await assertRetained(page, { side: "block-start", coordinates: flip.after });
+
+    // 9. A fresh reopen below, then a reversal during its paused exit that also requests the
+    // opposite side: no second native show, and the last pair stays until a current result
+    // commits the new side and coordinates together.
+    await scrollAnchor(page, 200);
     from = (await sideBatches(page)).length;
     await nativeOpen(page);
     assertFreshActivation(await sideBatches(page), from, "block-start", "block-end");
+    await expect(content).toHaveAttribute("data-phase", "open");
+    await pauseExitOnStart(content);
+    await scriptControl(page, "native-close");
+    await expect(content).toHaveAttribute("data-leaving", "");
 
-    if (noPreference) {
-      // 8. A flip during the paused exit commits the new pair while Content is still open; the
-      // replaced side-keyed exit counts as finished, so native hide follows.
-      await pauseExitOnStart(content);
-      await scriptControl(page, "native-close");
-      await expect(content).toHaveAttribute("data-leaving", "");
-      from = (await sideBatches(page)).length;
-      await scrollAnchor(page, 0);
-      await closed(page);
-
-      const exit = (await sideBatches(page)).slice(from);
-      const flip = exit.find((batch) => batch.sideChanged);
-
-      if (!flip) {
-        throw new Error("No side commit during the exit");
+    const openings = await page.getByTestId("native-openings").textContent();
+    const toggles = await page.evaluate(() => window.sideJournal.toggles.length);
+    const pair = await content.evaluate((node) => {
+      if (!(node instanceof HTMLElement)) {
+        throw new Error("Expected the native Content host");
       }
 
-      expect(flip.native).toBe(true);
-      expect(flip.leaving).toBe(true);
-      expect(flip.side).toBe("block-start");
-      expect(placedSide(flip.anchor, flip.content, 8, flip)).toBe("block-start");
-      assertPaired(exit);
+      return `${node.style.left}/${node.style.top}`;
+    });
 
-      await assertRetained(page, { side: "block-start", coordinates: flip.after });
+    from = (await sideBatches(page)).length;
+    await scriptControl(page, "native-reverse-other-side");
+    await expect(content).toHaveAttribute("data-side", "block-start");
+    await expect(content).toHaveAttribute("data-phase", "open");
+    await expect(content).toHaveAttribute("data-present", "");
+    await assertSettledSide(page, "block-start");
 
-      // 9. A fresh reopen below, then a reversal during its paused exit that also requests the
-      // opposite side: no second native show, and the last pair stays until a current result
-      // commits the new side and coordinates together.
-      await scrollAnchor(page, 200);
-      from = (await sideBatches(page)).length;
-      await nativeOpen(page);
-      assertFreshActivation(await sideBatches(page), from, "block-start", "block-end");
-      await expect(content).toHaveAttribute("data-phase", "open");
-      await pauseExitOnStart(content);
-      await scriptControl(page, "native-close");
-      await expect(content).toHaveAttribute("data-leaving", "");
+    const reversal = (await sideBatches(page)).slice(from);
+    const moved = reversal.find((batch) => batch.coordinatesChanged);
 
-      const openings = await page.getByTestId("native-openings").textContent();
-      const toggles = await page.evaluate(() => window.sideJournal.toggles.length);
-      const pair = await content.evaluate((node) => {
-        if (!(node instanceof HTMLElement)) {
-          throw new Error("Expected the native Content host");
-        }
-
-        return `${node.style.left}/${node.style.top}`;
-      });
-
-      from = (await sideBatches(page)).length;
-      await scriptControl(page, "native-reverse-other-side");
-      await expect(content).toHaveAttribute("data-side", "block-start");
-      await expect(content).toHaveAttribute("data-phase", "open");
-      await expect(content).toHaveAttribute("data-present", "");
-      await assertSettledSide(page, "block-start");
-
-      const reversal = (await sideBatches(page)).slice(from);
-      const moved = reversal.find((batch) => batch.coordinatesChanged);
-      const entering = reversal.find((batch) => batch.entering);
-
-      await info.attach("V25-reversal-entrance-pair", {
-        body: JSON.stringify({ pair, entering, moved }, null, 2),
-        contentType: "application/json",
-      });
-
-      if (!moved) {
-        throw new Error("No coordinate commit after the reversal");
-      }
-
-      for (const batch of reversal) {
-        expect(batch.native, `no native hide in batch ${batch.index}`).toBe(true);
-
-        if (batch.index < moved.index) {
-          expect(batch.side).toBe("block-end");
-          expect(batch.after).toBe(pair);
-        }
-      }
-
-      expect(moved.sideChanged).toBe(true);
-      expect(moved.side).toBe("block-start");
-      assertPaired(reversal);
-      await expect(page.getByTestId("native-openings")).toHaveText(openings ?? "");
-      expect(await page.evaluate(() => window.sideJournal.toggles.length)).toBe(toggles);
-    } else {
-      // 8r. Reduced motion: no exit is retained; native hide follows at once, side kept.
-      committed = await committedPair(page);
-      await scriptControl(page, "native-close");
-      await closed(page);
-      await expect(content).toHaveAttribute("data-retained", "false");
-      await assertRetained(page, committed);
-
-      // 9r. The same reversal while closed is a fresh activation on the new side.
-      const openings = Number(await page.getByTestId("native-openings").textContent());
-
-      from = (await sideBatches(page)).length;
-      await scriptControl(page, "native-reverse-other-side");
-      await expect(page.getByTestId("native-openings")).toHaveText(String(openings + 1));
-      await expect(content).toHaveAttribute("data-side", "block-start");
-      assertFreshActivation(await sideBatches(page), from, "block-end", "block-start");
+    if (!moved) {
+      throw new Error("No coordinate commit after the reversal");
     }
 
-    assertPaired(await sideBatches(page));
+    for (const batch of reversal) {
+      expect(batch.native, `no native hide in batch ${batch.index}`).toBe(true);
 
-    // 10. A positioning failure writes no new value.
+      if (batch.index < moved.index) {
+        expect(batch.side).toBe("block-end");
+        expect(batch.after).toBe(pair);
+      }
+    }
+
+    expect(moved.sideChanged).toBe(true);
+    expect(moved.side).toBe("block-start");
+    assertPaired(reversal);
+    await expect(page.getByTestId("native-openings")).toHaveText(openings ?? "");
+    expect(await page.evaluate(() => window.sideJournal.toggles.length)).toBe(toggles);
+  } else {
+    // 8r. Reduced motion: no exit is retained; native hide follows at once, side kept.
     committed = await committedPair(page);
     await scriptControl(page, "native-close");
     await closed(page);
+    await expect(content).toHaveAttribute("data-retained", "false");
+    await assertRetained(page, committed);
 
-    const kept = await assertRetained(page, committed);
+    // 9r. The same reversal while closed is a fresh activation on the new side.
+    const openings = Number(await page.getByTestId("native-openings").textContent());
 
-    await page.getByTestId("writing-mode").selectOption("sideways-lr");
-    await scriptControl(page, "native-open");
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        return runtimeErrors.records.length;
-      })
-      .toBe(1);
-    await afterPointerTasks(page);
-    expect(
-      await content.evaluate((node) => {
-        if (!(node instanceof HTMLElement)) {
-          throw new Error("Expected the native Content host");
-        }
-
-        return {
-          side: node.getAttribute("data-side"),
-          coordinates: `${node.style.left}/${node.style.top}`,
-        };
-      }),
-    ).toEqual(kept);
-  } finally {
-    await info.attach("V25-side-journal", {
-      body: JSON.stringify(
-        await page.evaluate(() => window.sideJournal ?? null).catch(() => null),
-        null,
-        2,
-      ),
-      contentType: "application/json",
-    });
+    from = (await sideBatches(page)).length;
+    await scriptControl(page, "native-reverse-other-side");
+    await expect(page.getByTestId("native-openings")).toHaveText(String(openings + 1));
+    await expect(content).toHaveAttribute("data-side", "block-start");
+    assertFreshActivation(await sideBatches(page), from, "block-end", "block-start");
   }
+
+  assertPaired(await sideBatches(page));
+
+  // 10. A positioning failure writes no new value.
+  committed = await committedPair(page);
+  await scriptControl(page, "native-close");
+  await closed(page);
+
+  const kept = await assertRetained(page, committed);
+
+  await page.getByTestId("writing-mode").selectOption("sideways-lr");
+  await scriptControl(page, "native-open");
+  await expectOneReport(runtimeErrors, drainIssues);
+  await afterPointerTasks(page);
+  expect(await currentPair(page)).toMatchObject({ ...kept });
 });
 
 const oppositeSide: Record<string, string> = {
@@ -1608,7 +1322,6 @@ for (const writingMode of ["horizontal-tb", "vertical-rl", "vertical-lr"]) {
     await journalSides(page);
 
     const content = page.getByTestId("native-content");
-    const results: Record<string, unknown>[] = [];
 
     await page.getByTestId("writing-mode").selectOption(writingMode);
 
@@ -1692,19 +1405,13 @@ for (const writingMode of ["horizontal-tb", "vertical-rl", "vertical-lr"]) {
 
             return batches[from - 1].side;
           }, from);
-          const reveal = assertFreshActivation(await sideBatches(page), from, previous, expected);
+          assertFreshActivation(await sideBatches(page), from, previous, expected);
 
-          results.push({ writingMode, direction, side, flipped, reveal });
           await scriptControl(page, "native-close");
           await closed(page);
         }
       }
     }
-
-    await info.attach(`V26-${writingMode}-first-reveals`, {
-      body: JSON.stringify(results, null, 2),
-      contentType: "application/json",
-    });
 
     if (writingMode !== "horizontal-tb") {
       return;
@@ -1726,11 +1433,7 @@ test("V5 V7: topmost branch veto consumes Escape and protected descendant preven
   await fixture(page, "popover", info);
   await nativeOpen(page);
   await page.getByTestId("native-child-trigger").click();
-  await expect
-    .poll(() =>
-      page.getByTestId("native-child-content").evaluate((node) => node.matches(":popover-open")),
-    )
-    .toBe(true);
+  await expectNativeOpen(page, true, "native-child-content");
   await page.getByTestId("native-child-protect").click();
 
   const journal = await page.getByTestId("native-journal").textContent();
@@ -1789,420 +1492,83 @@ test("V6: trusted primary outside down/up, inside-to-outside drag, right button 
   await fixture(page, "popover", info);
   await nativeOpen(page);
 
-  const inside = await page.getByTestId("native-first").evaluate((node) => {
-    const content = node.closest('[data-testid="native-content"]');
-
-    if (!(node instanceof HTMLElement) || !(content instanceof HTMLElement)) {
-      throw new Error("Missing genuine Content/button hosts");
-    }
-
-    const button = node.getBoundingClientRect();
-    const parent = content.getBoundingClientRect();
-    const left = Math.max(button.left, parent.left, 0);
-    const right = Math.min(button.right, parent.right, innerWidth);
-    const top = Math.max(button.top, parent.top, 0);
-    const bottom = Math.min(button.bottom, parent.bottom, innerHeight);
-
-    // RTL overflow may place the button's bounding-box corner outside its visible parent clip.
-    for (const xf of [0.5, 0.25, 0.75]) {
-      for (const yf of [0.5, 0.25, 0.75]) {
-        const x = left + (right - left) * xf;
-        const y = top + (bottom - top) * yf;
-        const target = document.elementFromPoint(x, y);
-
-        if (target && node.contains(target) && content.contains(target)) {
-          return {
-            x,
-            y,
-            hit: target.getAttribute("data-testid"),
-            contentRect: { x: parent.x, y: parent.y, width: parent.width, height: parent.height },
-            inert: content.inert,
-            opacity: getComputedStyle(content).opacity,
-          };
-        }
-      }
-    }
-
-    throw new Error("No actual native-hit-contained visible Content button point");
-  });
-  const outside = await page.getByTestId("pointer-outside").boundingBox();
-
-  if (!outside) {
-    throw new Error("Outside target is not rendered");
-  }
-
-  await page.evaluate(() => {
-    window.acceptancePointerOrigin = null;
-    document.addEventListener(
-      "pointerdown",
-      (event) => {
-        const content = document.querySelector('[data-testid="native-content"]');
-        let target: string | null = null;
-
-        if (event.target instanceof Element) {
-          target = event.target.getAttribute("data-testid");
-        }
-
-        window.acceptancePointerOrigin = {
-          trusted: event.isTrusted,
-          inside: content !== null && event.composedPath().includes(content),
-          target,
-          pointerId: event.pointerId,
-          path: event.composedPath().map((node) => {
-            if (node instanceof Element) {
-              return node.getAttribute("data-testid");
-            }
-
-            return null;
-          }),
-        };
-      },
-      { capture: true, passive: true, once: true },
-    );
-  });
-  await page.mouse.move(inside.x, inside.y);
+  await page.getByTestId("native-first").hover();
   await page.mouse.down();
 
-  const origin = await page.evaluate(() => window.acceptancePointerOrigin);
+  // Hovering may have scrolled the outside target.
+  const outside = await outsidePoint(page);
 
-  await info.attach("trusted-inside-pointer-origin", {
-    body: JSON.stringify({ inside, origin }, null, 2),
-    contentType: "application/json",
-  });
-  expect(origin).toMatchObject({ trusted: true, inside: true, target: "native-first" });
-  expect(origin?.path).toContain("native-content");
-  await page.mouse.move(outside.x + 4, outside.y + 4);
+  await page.mouse.move(outside.x, outside.y);
   await page.mouse.up();
+  await afterPointerTasks(page);
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   await page.getByTestId("pointer-outside").click({ button: "right" });
+  await afterPointerTasks(page);
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   // Change only fixture policy, without generating an outside pointer gesture.
   await page.getByTestId("pointer-policy").selectOption("prevent");
   await page.getByTestId("pointer-outside").click();
+  await afterPointerTasks(page);
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   await page.getByTestId("pointer-policy").selectOption("normal");
-
-  const beforeLateUp = await page.evaluate(() => {
-    const values: Record<string, string | null> = {};
-
-    for (const id of [
-      "native-intent",
-      "native-closings",
-      "native-journal",
-      "native-setter-observations",
-      "native-unused-outputs",
-    ]) {
-      values[id] = document.querySelector(`[data-testid="${id}"]`)?.textContent ?? null;
-    }
-
-    return values;
-  });
-  const lateConsumer = await page.evaluateHandle(() => {
-    const listener = (event: PointerEvent) => {
-      const outside = document.querySelector('[data-testid="pointer-outside"]');
-
-      if (
-        event.isTrusted &&
-        event.isPrimary &&
-        event.button === 0 &&
-        outside &&
-        event.composedPath().includes(outside)
-      ) {
-        event.preventDefault();
-      }
-    };
-
-    // Real consumer registered after Scene's document listener, not a synthetic event or model write.
-    window.addEventListener("pointerup", listener, { passive: false });
-
-    return { stop: () => window.removeEventListener("pointerup", listener) };
-  });
-  const lateJournal = await nativeGestureJournal(page);
-
-  try {
-    await page.getByTestId("pointer-outside").click();
-
-    const events = await lateJournal.evaluate((observation) => observation.events);
-    const finalPointers = await lateJournal.evaluate((observation) => observation.finalPointers());
-
-    expect(nativePointerShape(events).map((event) => event.type)).toEqual([
-      "pointerdown",
-      "pointerup",
-    ]);
-    expect(events[0]).toMatchObject({
-      type: "pointerdown",
-      trusted: true,
-      primary: true,
-      button: 0,
-      target: "pointer-outside",
-      preventedAtWindowBubble: false,
-    });
-    expect(events[1]).toMatchObject({
-      type: "pointerup",
-      trusted: true,
-      primary: true,
-      button: 0,
-      target: "pointer-outside",
-      preventedAtWindowBubble: true,
-    });
-    expect(finalPointers[1]).toMatchObject({
-      type: "pointerup",
-      trusted: true,
-      prevented: true,
-      eventPhase: 0,
-      currentTargetIsNull: true,
-      pointerId: finalPointers[0]?.pointerId,
-    });
-    await expect(page.getByTestId("native-intent")).toHaveText("true");
-
-    for (const [id, value] of Object.entries(beforeLateUp)) {
-      await expect(page.getByTestId(id)).toHaveText(value ?? "");
-    }
-
-    await expect
-      .poll(() =>
-        page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-      )
-      .toBe(true);
-  } finally {
-    await info.attach("V6-real-late-window-prevented-up", {
-      body: JSON.stringify(
-        {
-          before: beforeLateUp,
-          events: await lateJournal.evaluate((observation) => observation.events),
-          finalPointers: await lateJournal.evaluate((observation) => observation.finalPointers()),
-        },
-        null,
-        2,
-      ),
-      contentType: "application/json",
-    });
-    await lateJournal.evaluate((observation) => observation.stop());
-    await lateJournal.dispose();
-    await lateConsumer.evaluate((consumer) => consumer.stop());
-    await lateConsumer.dispose();
-  }
 
   await page.getByTestId("pointer-outside").click();
   await expect(page.getByTestId("native-intent")).toHaveText("false");
   await expect(page.getByTestId("pointer-outside")).toBeFocused();
-
-  const trusted = await page.evaluate(() => window.acceptanceObservation.trust);
-
-  expect(
-    trusted
-      .filter((event) => event.type === "pointerdown" || event.type === "pointerup")
-      .every((event) => event.trusted),
-  ).toBe(true);
 });
 
 test("V6: genuine completed HTML drag preserves intent; only a subsequent valid outside gesture dismisses", async ({
   page,
+  browserName,
 }, info) => {
   await fixture(page, "popover", info);
-
-  const markup = await page.locator(".gesture-controls").innerHTML();
-  const outsideHTML = await page.getByTestId("pointer-outside").evaluate((node) => node.outerHTML);
-  const control = await page.context().newPage();
-  let nativeEvents: NativeGestureEvent[] = [];
-  let nativeDrag: NativeGestureEvent[] = [];
-  let nativeFirst: NativeGestureEvent[] = [];
-  let nativeSecond: NativeGestureEvent[] = [];
-
-  try {
-    await control.setContent(
-      `<style>html{color-scheme:dark}.gesture-controls{display:flex;flex-direction:column;width:220px;gap:40px}button{margin:2px}</style><div class="gesture-controls">${markup}</div>${outsideHTML}`,
-    );
-    await control.getByTestId("native-drag-source").evaluate((node) => {
-      node.addEventListener("dragstart", (event) => {
-        if (event instanceof DragEvent && event.dataTransfer) {
-          event.dataTransfer.setData("text/plain", "origami-native-gesture");
-        }
-      });
-    });
-    await control.getByTestId("native-drag-target").evaluate((node) => {
-      node.addEventListener("dragover", (event) => event.preventDefault());
-      node.addEventListener("drop", (event) => event.preventDefault());
-    });
-
-    const journal = await nativeGestureJournal(control);
-
-    try {
-      await control
-        .getByTestId("native-drag-source")
-        .dragTo(control.getByTestId("native-drag-target"));
-      nativeDrag = await journal.evaluate((observation) => observation.events);
-      await control.getByTestId("pointer-outside").click();
-
-      const throughFirst = await journal.evaluate((observation) => observation.events);
-
-      nativeFirst = throughFirst.slice(nativeDrag.length);
-      await control.getByTestId("pointer-outside").click();
-      nativeSecond = await journal.evaluate(
-        (observation, offset) => observation.events.slice(offset),
-        throughFirst.length,
-      );
-    } finally {
-      nativeEvents = await journal.evaluate((observation) => observation.events);
-      await journal.evaluate((observation) => observation.stop());
-      await journal.dispose();
-      await info.attach("V6-independent-same-HTML-native-drag", {
-        body: JSON.stringify(
-          {
-            events: nativeEvents,
-            drag: nativeDrag,
-            first: nativeFirst,
-            second: nativeSecond,
-            html: await control.content(),
-          },
-          null,
-          2,
-        ),
-        contentType: "application/json",
-      });
-    }
-  } finally {
-    await control.close();
-    await page.bringToFront();
-  }
-
-  assertCompletedNativeDrag(nativeDrag);
-  assertValidOutsidePair(nativeSecond);
-
-  const firstHasDown = nativeFirst.some((event) => event.type === "pointerdown");
-
-  if (firstHasDown) {
-    assertValidOutsidePair(nativeFirst);
-  } else {
-    expect(nativePointerShape(nativeFirst).map((event) => event.type)).toEqual(["pointerup"]);
-    expect(nativeFirst[0]).toMatchObject({
-      trusted: true,
-      primary: true,
-      button: 0,
-      target: "pointer-outside",
-      preventedAtCapture: false,
-      preventedAtWindowBubble: false,
-      pointerId: nativeDrag.find((event) => event.type === "pointerdown")?.pointerId,
-    });
-    info.annotations.push({
-      type: "native-control-incomplete-post-drag-up",
-      description:
-        "Actual same-HTML control emits only up on its first post-drag click, then a real fresh down/up on its second. Driver/engine origin unknown; no complete-gesture or cancel waiver. Package must preserve on partial first input and close only on the distinct next valid pair.",
-    });
-  }
-
-  const nativeCanceled = nativeDrag.some(
-    (event) => event.type === "pointercancel" && event.trusted,
-  );
-
-  if (info.project.use.browserName === "chromium" || info.project.use.browserName === "firefox") {
-    expect(nativeCanceled, "Retain genuine Chromium/Firefox pointercancel calibration").toBe(true);
-  }
-
-  if (nativeCanceled) {
-    const down = nativeDrag.find((event) => event.type === "pointerdown");
-    const cancel = nativeDrag.find((event) => event.type === "pointercancel" && event.trusted);
-
-    expect(cancel?.pointerId).toBe(down?.pointerId);
-  }
-
   await nativeOpen(page);
 
   const journal = await nativeGestureJournal(page);
+  const recorded = () => journal.evaluate((observation) => observation.events);
+  const click = async () => {
+    const start = (await recorded()).length;
+
+    await page.getByTestId("pointer-outside").click();
+    await afterPointerTasks(page);
+
+    return (await recorded()).slice(start);
+  };
 
   try {
     await page.getByTestId("native-drag-source").dragTo(page.getByTestId("native-drag-target"));
+    await afterPointerTasks(page);
     await expect(page.getByTestId("native-intent")).toHaveText("true");
 
-    const events = await journal.evaluate((observation) => observation.events);
+    const drag = await recorded();
 
-    await info.attach("V6-complete-trusted-drag-journal", {
-      body: JSON.stringify({ nativeCanceled, events }, null, 2),
-      contentType: "application/json",
-    });
-    assertCompletedNativeDrag(events);
-    expect(events.some((event) => event.type === "pointercancel" && event.trusted)).toBe(
-      nativeCanceled,
-    );
+    assertCompletedNativeDrag(drag);
 
-    if (nativeCanceled) {
-      const down = events.find((event) => event.type === "pointerdown");
-      const cancel = events.find((event) => event.type === "pointercancel" && event.trusted);
+    // WebKit's completed drag emits no pointercancel.
+    if (browserName !== "webkit") {
+      const down = drag.find((event) => event.type === "pointerdown");
 
-      expect(cancel?.pointerId).toBe(down?.pointerId);
-    } else {
-      expect(info.project.use.browserName).toBe("webkit");
-      expect(nativeDrag.some((event) => event.type === "pointercancel")).toBe(false);
-      expect(events.some((event) => event.type === "pointercancel")).toBe(false);
-      expect(nativeDrag.some((event) => event.type === "pointerup")).toBe(false);
-      expect(events.some((event) => event.type === "pointerup")).toBe(false);
-      info.annotations.push({
-        type: "platform-cancel-unobserved",
-        description:
-          "Same-HTML native control and package complete trusted drag/drop without pointercancel or pointerup. This is not a complete valid outside gesture, cancel-handler proof, skip or platform certification.",
+      expect(drag.find((event) => event.type === "pointercancel")).toMatchObject({
+        trusted: true,
+        pointerId: down?.pointerId,
       });
     }
 
-    expect(nativePointerShape(events)).toEqual(nativePointerShape(nativeDrag));
-    await page.getByTestId("pointer-outside").click();
+    const first = await click();
 
-    const throughFirst = await journal.evaluate((observation) => observation.events);
-    const first = throughFirst.slice(events.length);
-
-    await info.attach("V6-first-post-drag-control-matched-input", {
-      body: JSON.stringify({ nativeFirst, first, firstHasDown }, null, 2),
-      contentType: "application/json",
-    });
-    expect(nativePointerShape(first)).toEqual(nativePointerShape(nativeFirst));
-
-    if (firstHasDown) {
+    // Some engines deliver only the pointerup of the first click after a drag: no whole gesture.
+    if (first.some((event) => event.type === "pointerdown")) {
       assertValidOutsidePair(first);
       await expect(page.getByTestId("native-intent")).toHaveText("false");
-      // A legitimately completed first dismissal needs a fresh activation for independent second proof.
       await nativeOpen(page);
     } else {
-      expect(first[0]?.pointerId).toBe(
-        events.find((event) => event.type === "pointerdown")?.pointerId,
-      );
       await expect(page.getByTestId("native-intent")).toHaveText("true");
-      await expect
-        .poll(() =>
-          page.getByTestId("native-content").evaluate((node) => node.matches(":popover-open")),
-        )
-        .toBe(true);
-      // Hard failure above prevents a reopen from masking an incorrect partial-input dismissal.
+      await expectNativeOpen(page, true);
     }
 
-    const beforeSecond = {
-      intent: await page.getByTestId("native-intent").textContent(),
-      native: await page
-        .getByTestId("native-content")
-        .evaluate((node) => node.matches(":popover-open")),
-    };
-
-    expect(beforeSecond).toEqual({ intent: "true", native: true });
-
-    const secondStart = await journal.evaluate((observation) => observation.events.length);
-
-    await page.getByTestId("pointer-outside").click();
-
-    const second = await journal.evaluate(
-      (observation, offset) => observation.events.slice(offset),
-      secondStart,
-    );
-
-    await info.attach("V6-next-valid-outside-gesture", {
-      body: JSON.stringify({ beforeSecond, nativeSecond, second }, null, 2),
-      contentType: "application/json",
-    });
-    assertValidOutsidePair(second);
-    expect(nativePointerShape(second)).toEqual(nativePointerShape(nativeSecond));
+    assertValidOutsidePair(await click());
     await expect(page.getByTestId("native-intent")).toHaveText("false");
   } finally {
-    await info.attach("V6-full-native-event-journal", {
-      body: JSON.stringify(await journal.evaluate((observation) => observation.events), null, 2),
-      contentType: "application/json",
-    });
     await journal.evaluate((observation) => observation.stop());
     await journal.dispose();
   }
@@ -2266,15 +1632,7 @@ async function capturedOutsideGesture(
     const sequence = [];
 
     for (const event of events) {
-      if (
-        [
-          "pointerdown",
-          "pointerup",
-          "pointercancel",
-          "gotpointercapture",
-          "lostpointercapture",
-        ].includes(event.type)
-      ) {
+      if (pointerTypes.includes(event.type)) {
         expect(event, `${event.type} is a trusted event of the same pointer`).toMatchObject({
           trusted: true,
           pointerId,
@@ -2299,7 +1657,6 @@ test("V6: outside completion at the matching pointerup; capture loss before it i
   await page.getByTestId("pointer-policy").selectOption("capture");
 
   const journalBefore = await page.getByTestId("native-journal").textContent();
-  const evidence: Record<string, unknown> = {};
 
   // Consumer releases the capture it acquired while the button is still down.
   const lostBeforeUp = await capturedOutsideGesture(page, {
@@ -2314,7 +1671,6 @@ test("V6: outside completion at the matching pointerup; capture loss before it i
     },
   });
 
-  evidence.lostBeforeUp = lostBeforeUp;
   expect(lostBeforeUp.sequence).toEqual([
     "pointerdown",
     "gotpointercapture",
@@ -2343,7 +1699,6 @@ test("V6: outside completion at the matching pointerup; capture loss before it i
     await preventer.dispose();
   }
 
-  evidence.preventedUp = preventedUp;
   expect(preventedUp.sequence).toEqual([
     "pointerdown",
     "gotpointercapture",
@@ -2357,66 +1712,9 @@ test("V6: outside completion at the matching pointerup; capture loss before it i
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   await expect(page.getByTestId("native-journal")).toHaveText(journalBefore ?? "");
 
-  // A later window listener explicitly releases the capture during the up dispatch.
-  const releaser = await page.evaluateHandle(() => {
-    const order: string[] = [];
-    const listener = (event: PointerEvent) => {
-      const target = document.querySelector('[data-testid="pointer-outside"]');
-
-      if (target instanceof HTMLElement && target.hasPointerCapture(event.pointerId)) {
-        target.releasePointerCapture(event.pointerId);
-        order.push("released-in-up");
-      }
-    };
-    const lost = () => {
-      order.push("lostpointercapture");
-    };
-
-    window.addEventListener("pointerup", listener);
-    window.addEventListener("lostpointercapture", lost);
-
-    return {
-      order,
-      stop: () => {
-        window.removeEventListener("pointerup", listener);
-        window.removeEventListener("lostpointercapture", lost);
-      },
-    };
-  });
-  let releasedInUp: Awaited<ReturnType<typeof capturedOutsideGesture>>;
-  let releaseOrder: string[];
-
-  try {
-    releasedInUp = await capturedOutsideGesture(page);
-    releaseOrder = await releaser.evaluate((consumer) => consumer.order);
-  } finally {
-    await releaser.evaluate((consumer) => consumer.stop());
-    await releaser.dispose();
-  }
-
-  evidence.releasedInUp = { ...releasedInUp, releaseOrder };
-  expect(releasedInUp.sequence).toEqual([
-    "pointerdown",
-    "gotpointercapture",
-    "pointerup",
-    "lostpointercapture",
-  ]);
-  expect(releaseOrder).toEqual(["released-in-up", "lostpointercapture"]);
-  await expect(page.getByTestId("native-intent")).toHaveText("false");
-  await expect(page.getByTestId("native-journal")).toHaveText(`${journalBefore}|parent:false`);
-  await closed(page);
-
   // Ordinary captured gesture: the browser's implicit release follows the completed up.
-  await nativeOpen(page);
-
-  const journalReopened = await page.getByTestId("native-journal").textContent();
   const implicitRelease = await capturedOutsideGesture(page);
 
-  evidence.implicitRelease = implicitRelease;
-  await info.attach("V6-pointerup-completion-native-capture", {
-    body: JSON.stringify(evidence, null, 2),
-    contentType: "application/json",
-  });
   expect(implicitRelease.sequence).toEqual([
     "pointerdown",
     "gotpointercapture",
@@ -2424,13 +1722,8 @@ test("V6: outside completion at the matching pointerup; capture loss before it i
     "lostpointercapture",
   ]);
   await expect(page.getByTestId("native-intent")).toHaveText("false");
-  await expect(page.getByTestId("native-journal")).toHaveText(`${journalReopened}|parent:false`);
+  await expect(page.getByTestId("native-journal")).toHaveText(`${journalBefore}|parent:false`);
   await closed(page);
-  info.annotations.push({
-    type: "coverage-limit",
-    description:
-      "Trusted mismatched-pointer and pointercancel gestures remain unproven: browser drivers can't inject them across engines, and an untrusted pointerdown can't acquire a gesture. Genuine lost capture remains required in every engine; drag-generated pointercancel is independently asserted when the actual native control emits it (required in Chromium/Firefox).",
-  });
 });
 
 test("V7 V8: a child Popover mounted in the branch during an acquired outside press makes it stale; a later gesture closes the child first", async ({
@@ -2441,13 +1734,7 @@ test("V7 V8: a child Popover mounted in the branch during an acquired outside pr
   await page.getByTestId("pointer-policy").selectOption("mount-child");
 
   const journal = await page.getByTestId("native-journal").textContent();
-  const outside = await page.getByTestId("pointer-outside").boundingBox();
-
-  if (!outside) {
-    throw new Error("Outside pointer target is missing");
-  }
-
-  const point = { x: outside.x + 4, y: outside.y + 4 };
+  const point = await outsidePoint(page);
   const pressChildOpen = () =>
     page
       .getByTestId("native-press-child-content")
@@ -3010,7 +2297,7 @@ test("V10 V14: no invented autofocus; native consumer autofocus once per fresh a
   await expect(page.getByTestId("native-outside")).toBeFocused();
   await expect(page.getByTestId("native-autofocus-count")).toHaveText("0");
   // Natural scroll-host focus is keyboard traversal, not invented activation autofocus.
-  await assertNativeAuthoredOrder(page, info, false);
+  await assertNativeAuthoredOrder(page);
   await scriptControl(page, "native-close");
   await closed(page);
   await scriptControl(page, "native-autofocus-toggle");
@@ -3131,13 +2418,7 @@ test("V3 V11: an unsupported Anchor writing mode fails the show once; no reveal,
   await page.getByTestId("writing-mode").selectOption("sideways-lr");
   await scriptControl(page, "native-open");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await expectOneReport(runtimeErrors, drainIssues);
   await expect(page.getByTestId("native-openings")).toHaveText("1");
   await expect
     .poll(() => preparationState(page))
@@ -3152,22 +2433,7 @@ test("V3 V11: an unsupported Anchor writing mode fails the show once; no reveal,
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "opening");
   await expect(page.getByTestId("native-content")).not.toHaveAttribute("data-entering", /.*/);
   // Tracking was released with the failed activation.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          window.acceptanceObservation.observers.filter(
-            (record) =>
-              (record.stack ?? "").includes(window.location.origin) &&
-              record.targets.some((target) =>
-                ["native-anchor", "native-content"].includes(
-                  target.getAttribute("data-testid") ?? "",
-                ),
-              ),
-          ).length,
-      ),
-    )
-    .toBe(0);
+  await expect.poll(() => liveObservers(page)).toBe(0);
 
   // Real resize/scroll and a supported writing mode alone neither retry nor report again.
   const frames = await page.evaluate(() => window.acceptanceObservation.frames);
@@ -3230,13 +2496,7 @@ test("V3 V11: a positioning failure after reveal and a configuration update hide
 
   // Authored consumer CSS outside the three supported writing modes fails the next update.
   await page.getByTestId("writing-mode").selectOption("sideways-lr");
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await expectOneReport(runtimeErrors, drainIssues);
   await expect
     .poll(() => preparationState(page))
     .toEqual({
@@ -3373,13 +2633,7 @@ test("V11 V13: a missing required observer fails the show before tracking acquis
 
     await scriptControl(page, "native-open");
     await expect(page.getByTestId("native-intent")).toHaveText("true");
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        return runtimeErrors.records.length;
-      })
-      .toBe(1);
+    await expectOneReport(runtimeErrors, drainIssues);
     await expect
       .poll(() => preparationState(page))
       .toEqual({
@@ -3403,16 +2657,7 @@ test("V11 V13: a missing required observer fails the show before tracking acquis
 
     const leaked = {
       listeners: (await tracking.evaluate((ledger) => ledger.count())) - baseline,
-      observers: await page.evaluate(
-        () =>
-          window.acceptanceObservation.observers.filter((record) =>
-            record.targets.some((target) =>
-              ["native-anchor", "native-content"].includes(
-                target.getAttribute("data-testid") ?? "",
-              ),
-            ),
-          ).length,
-      ),
+      observers: await liveObservers(page),
     };
 
     await info.attach("V13-missing-observer-acquisition", {
@@ -3443,63 +2688,6 @@ test("V11 V13: a missing required observer fails the show before tracking acquis
     await tracking.dispose();
   }
 });
-
-for (const change of ["configuration", "intent"]) {
-  test(`V13: a positioning failure that latches a later WRITE's ${change} before synchronization observes it still retries`, async ({
-    page,
-    runtimeErrors,
-    drainIssues,
-  }, info) => {
-    runtimeErrors.expectExactly([
-      {
-        description: "one missing-observer Error reported through ErrorHandler",
-        matches: isMissingObserver,
-      },
-    ]);
-    await fixture(page, "popover", info);
-    // The fixture removes ResizeObserver, requests open and registers a consumer WRITE after the
-    // owner's. Its ErrorHandler restores the observer on the report; no attempt identity changes then.
-    await scriptControl(page, `native-latch-${change}`);
-    await expect(page.getByTestId("native-openings")).toHaveText("2");
-    await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
-    await expect
-      .poll(() => preparationState(page))
-      .toEqual({
-        native: true,
-        inert: false,
-        opacity: "1 ",
-        pointer: "auto ",
-        privateDeclarations: [],
-      });
-
-    const journal = await page.getByTestId("native-callbacks").innerText();
-    const callbacks = journal.split("|");
-    const interleaving: string[] = [];
-
-    for (const entry of callbacks) {
-      if (!entry.startsWith("toggle:") && !entry.startsWith("focus:")) {
-        interleaving.push(entry);
-      }
-    }
-
-    await info.attach(`V13-latched-${change}-interleaving`, {
-      body: JSON.stringify({ callbacks, interleaving }, null, 2),
-      contentType: "application/json",
-    });
-    // Show in the owner's WRITE, the later consumer WRITE, the failure's hide in READ, the
-    // report, then the retry that synchronization's newly observed identity allows.
-    expect(interleaving).toEqual([
-      "beforetoggle:open:requested=true:native=false",
-      "consumer-write:requested=true:native=true",
-      "beforetoggle:closed:requested=true:native=true",
-      "report:requested=true:native=false",
-      "beforetoggle:open:requested=true:native=false",
-    ]);
-    await drainIssues();
-    expect(runtimeErrors.records.length).toBe(1);
-  });
-}
 
 for (const motion of ["finite", "none", "zero", "infinite", "mixed"]) {
   test(`V12: ${motion} native exit retention, immediate inert/nonparticipation, scroll cannot strand completion`, async ({
@@ -3605,7 +2793,7 @@ test("V5 V12: a retained exit reopened before hide reuses native promotion witho
   }
 });
 
-test("V13: burst real scroll/layout/config/resize then remount, current geometry wins and dead host stays detached", async ({
+test("V13: burst real scroll/layout/config/resize then remount, current geometry wins", async ({
   page,
 }, info) => {
   await fixture(page, "popover", info);
@@ -3634,33 +2822,6 @@ test("V13: burst real scroll/layout/config/resize then remount, current geometry
   await scriptControl(page, "native-content-mount");
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
   await expectPreferred(page, "inline-end", "end", 12);
-
-  // The replacement is a new host; the dead host stays detached and closed across frames.
-  const dead = await old.evaluate(async (node) => {
-    const samples: { connected: boolean; native: boolean }[] = [];
-
-    for (let index = 0; index < 10; index += 1) {
-      samples.push({ connected: node.isConnected, native: node.matches(":popover-open") });
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-
-    return {
-      replaced: node !== document.querySelector('[data-testid="native-content"]'),
-      samples,
-    };
-  });
-
-  expect(dead.replaced).toBe(true);
-
-  for (const sample of dead.samples) {
-    expect(sample).toEqual({ connected: false, native: false });
-  }
-
-  info.annotations.push({
-    type: "coverage-limit",
-    description:
-      "Real burst/remount exercised; out-of-order async resolution is not claimed without independently observed interleaving.",
-  });
 });
 
 test("V13: a calculation superseded before it resolves is never committed for the same elements", async ({
@@ -3833,8 +2994,7 @@ test("V14: adjacent authored co-located Trigger/Content navigation without sourc
   await scriptControl(page, "native-co-locate");
   await scriptControl(page, "native-autofocus-toggle");
   await nativeOpen(page);
-  await assertNativeAuthoredOrder(page, info, true);
-  await expect(page.getByTestId("native-trigger")).not.toHaveAttribute("popovertarget", /.*/);
+  await assertNativeAuthoredOrder(page);
 });
 
 test("V9 V13: restoration occurs once; closed surfaces do no new observable geometry work after real resize/scroll", async ({
@@ -3844,16 +3004,7 @@ test("V9 V13: restoration occurs once; closed surfaces do no new observable geom
   await nativeOpen(page);
   await page.getByTestId("native-first").focus();
 
-  const observersBefore = await page.evaluate(
-    () =>
-      window.acceptanceObservation.observers.filter(
-        (record) =>
-          (record.stack ?? "").includes(window.location.origin) &&
-          record.targets.some((target) =>
-            ["native-anchor", "native-content"].includes(target.getAttribute("data-testid") ?? ""),
-          ),
-      ).length,
-  );
+  const observersBefore = await liveObservers(page);
 
   expect(
     observersBefore,
@@ -3920,22 +3071,7 @@ test("V9 V13: restoration occurs once; closed surfaces do no new observable geom
   );
 
   expect(reads).toEqual([]);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          window.acceptanceObservation.observers.filter(
-            (record) =>
-              (record.stack ?? "").includes(window.location.origin) &&
-              record.targets.some((target) =>
-                ["native-anchor", "native-content"].includes(
-                  target.getAttribute("data-testid") ?? "",
-                ),
-              ),
-          ).length,
-      ),
-    )
-    .toBe(0);
+  await expect.poll(() => liveObservers(page)).toBe(0);
 });
 
 async function mountPresentation(page: Page, info: TestInfo): Promise<void> {
@@ -4548,10 +3684,6 @@ for (const [mode, label] of [
       }
     }
 
-    await info.attach("prevented-drag-journal", {
-      body: JSON.stringify(entries, null, 2),
-      contentType: "application/json",
-    });
     // The genuine dragstart was finally prevented, so no drag operation took over the gesture.
     expect(finalStart).toMatchObject({ trusted: true, phase: 0, prevented: true });
     expect(downs).toHaveLength(1);

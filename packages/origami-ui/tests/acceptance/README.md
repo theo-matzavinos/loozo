@@ -295,7 +295,7 @@ Further rules:
 These stay open and must be reported as such, not as passes:
 
 - **L4/A3:** native find-in-page is unproven where not observed. Trusted fragment navigation is asserted wherever `onbeforematch` exists; disabled-native enhancement is unproven.
-- **V6:** trusted mismatched-pointer/device gestures are unproven. WebKit's completed native drag emits no pointercancel and is annotated `platform-cancel-unobserved`.
+- **V6:** trusted mismatched-pointer and injected pointercancel gestures are unproven: browser drivers can't send them across engines. The pointercancel of a native drag is asserted in Chromium and Firefox; WebKit's completed drag emits none.
 - **V13:** out-of-order asynchronous geometry resolution is unproven without recorded interleaving.
 - **V10:** the browser paint probe is a real frame sample, not universal physical-display certification.
 
