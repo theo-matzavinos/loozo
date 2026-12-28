@@ -692,8 +692,9 @@ test("CR12 a destination the browser refuses, stopping 40 px short after the one
   await rests(page, "c");
   expect(changes(await log(page))).toEqual(["valueChange c"]);
 
-  // The re-send starts late too (60 ms, past two frames): its stillness check waits as long as
-  // the first write's, so the move stays in progress until it lands, never resting in between.
+  // The re-send starts late too, three frames and 60 ms after it's written: its stillness check
+  // waits as long as the first write's, so the move stays in progress until it lands, never
+  // resting in between.
   await open(page, info, "initial=b");
   await rests(page, "b");
   await page.getByTestId("viewport").evaluate((viewport) => {
@@ -716,7 +717,21 @@ test("CR12 a destination the browser refuses, stopping 40 px short after the one
       }
 
       if (calls === 2) {
-        setTimeout(() => Reflect.apply(native, this, args), 60);
+        const written = performance.now();
+        let frames = 0;
+        const start = () => {
+          frames += 1;
+
+          if (frames < 3 || performance.now() - written < 60) {
+            requestAnimationFrame(start);
+
+            return;
+          }
+
+          Reflect.apply(native, this, args);
+        };
+
+        requestAnimationFrame(start);
 
         return;
       }
@@ -733,6 +748,16 @@ test("CR12 a destination the browser refuses, stopping 40 px short after the one
   expect(states.filter((state) => state.includes("still"))).toEqual([states.at(-1)]);
   expect(changes(await log(page))).toEqual(["valueChange c"]);
 });
+
+/** What CR14's wheel met, in the browser's own terms. */
+interface WheelRecord {
+  /** Whether the first wheel arrived while the jump moved. */
+  during: boolean | null;
+  /** The slide nearest to where the browser's motion ended after the wheel. */
+  ended: string | null;
+  /** The carousel asked for another smooth scroll after the wheel moved the viewport. */
+  resent: boolean;
+}
 
 test("CR14 a backwards wheel during a picker jump takes the move over: the slide where the browser settles is committed with one write after the jump's", async ({
   page,
@@ -753,6 +778,7 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
   // press; wheel once the viewport has visibly left a. A capture listener records where the
   // wheel arrived: a wheel that missed the move is another attempt.
   let during = false;
+  let jumpWon = false;
 
   for (let attempt = 0; attempt < 5 && !during; attempt += 1) {
     if (attempt > 0) {
@@ -761,43 +787,62 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
 
     const box = (await page.getByTestId("viewport").boundingBox())!;
 
+    // Capture listeners, so each reads what the browser did before the carousel answers.
     await page.evaluate(() => {
       const viewport = document.querySelector<HTMLElement>("[data-testid=viewport]")!;
       const root = viewport.closest<HTMLElement>("[data-testid=carousel]")!;
-      const f = viewport.querySelector<HTMLElement>('[data-slide="f"]')!;
-      const end = f.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
-      const record = window as { wheelDuring?: boolean; pulledBack?: boolean };
+      const slides = [...viewport.querySelectorAll<HTMLElement>("[data-slide]")];
+      const distance = (slide: HTMLElement) =>
+        slide.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
+      const end = distance(slides.find((slide) => slide.dataset["slide"] === "f")!);
+      const scrollTo = viewport.scrollTo;
+      const record: WheelRecord = { during: null, ended: null, resent: false };
       // Chromium applies a wheel's scroll before its listeners run: judge by the offset the last
       // scroll before the wheel left.
       let last = 0;
-      let peak: number | null = null;
+      let scrolled = false;
 
+      (window as unknown as { wheelRecord: WheelRecord }).wheelRecord = record;
       viewport.addEventListener(
         "scroll",
         () => {
           last = Math.abs(viewport.scrollLeft);
-
-          // The move only advances: any later drop from the furthest offset is the wheel's.
-          if (peak !== null) {
-            peak = Math.max(peak, last);
-
-            if (last < peak - 20) {
-              record.pulledBack = true;
-            }
-          }
+          scrolled = record.during !== null;
         },
-        { passive: true },
+        { capture: true, passive: true },
       );
       viewport.addEventListener(
         "wheel",
         () => {
-          if (record.wheelDuring === undefined) {
-            record.wheelDuring = root.hasAttribute("data-moving") && last > 1 && last < end - 1;
-            peak = last;
-          }
+          record.during ??= root.hasAttribute("data-moving") && last > 1 && last < end - 1;
         },
         { capture: true, passive: true },
       );
+      // Where the browser's own motion ended, the last time it did while the move was live.
+      viewport.addEventListener(
+        "scrollend",
+        () => {
+          if (scrolled && root.hasAttribute("data-moving")) {
+            const nearest = slides.reduce((one, other) =>
+              Math.abs(distance(other)) < Math.abs(distance(one)) ? other : one,
+            );
+
+            record.ended = nearest.dataset["slide"]!;
+          }
+        },
+        { capture: true },
+      );
+      // A takeover starts at the first scroll after the wheel and aligns instantly when it ends;
+      // any other scroll the carousel asks for sends the move again.
+      viewport.scrollTo = function (this: HTMLElement, ...args: unknown[]) {
+        const [options] = args as [ScrollToOptions?];
+
+        if (scrolled && options?.behavior !== "instant") {
+          record.resent = true;
+        }
+
+        Reflect.apply(scrollTo, this, args);
+      } as HTMLElement["scrollTo"];
     });
     await page.locator("#pick-f").focus();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -815,41 +860,56 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
     await page.mouse.wheel(-1300, 0);
     // Chromium resolves the wheel before the page's listeners have run.
     await page.waitForFunction(
-      () => (window as { wheelDuring?: boolean }).wheelDuring !== undefined,
+      () => (window as unknown as { wheelRecord: WheelRecord }).wheelRecord.during !== null,
     );
     // Engines snap after the wheel with an animation of their own; wait for the move to end.
-    await expect.poll(async () => (await snapshot(page)).moving, { timeout: 4000 }).toBe(false);
-    // The wheel arrived mid-move and scrolled the viewport back (WebKit can let the move's own
-    // motion win instead, which is the browser's choice, not a takeover).
-    during = await page.evaluate(() => {
-      const record = window as { wheelDuring?: boolean; pulledBack?: boolean };
+    await expect
+      .poll(
+        async () => {
+          const state = await snapshot(page);
 
-      return record.wheelDuring === true && record.pulledBack === true;
-    });
+          return [
+            state.moving,
+            state.interactive !== "" && state.interactive === state.current,
+            state.requested === state.current,
+            state.snapError <= 1,
+          ];
+        },
+        { timeout: 4000 },
+      )
+      .toEqual([false, true, true, true]);
+    await page.waitForTimeout(300);
+
+    const settled = (await snapshot(page)).current;
+    const outcome = await page.evaluate(
+      () => (window as unknown as { wheelRecord: WheelRecord }).wheelRecord,
+    );
+
+    if (outcome.during !== true) {
+      continue;
+    }
+
+    // Once the wheel took the move over, the carousel rests where the browser's motion ended.
+    expect(outcome.resent).toBe(false);
+    expect(settled).toBe(outcome.ended);
+
+    if (settled !== "f") {
+      // The takeover commits that slide with one write.
+      during = true;
+      expect(changes(await log(page))).toEqual(["valueChange f", `valueChange ${settled}`]);
+    } else if (info.project.name.startsWith("webkit")) {
+      // WebKit can let the move's own motion win over a wheel that arrives during it. That is the
+      // browser's choice: the jump alone rests on f.
+      expect(changes(await log(page))).toEqual(["valueChange f"]);
+      jumpWon = true;
+    }
   }
 
-  expect(during).toBe(true);
-  await expect
-    .poll(
-      async () => {
-        const state = await snapshot(page);
+  if (!during && jumpWon) {
+    info.annotations.push({ type: "browser motion", description: "the jump won over each wheel" });
+  }
 
-        return [
-          state.moving,
-          state.interactive !== "" && state.interactive === state.current,
-          state.requested === state.current,
-          state.snapError <= 1,
-        ];
-      },
-      { timeout: 4000 },
-    )
-    .toEqual([false, true, true, true]);
-  await page.waitForTimeout(300);
-  const settled = (await snapshot(page)).current;
-
-  // The gesture pulls back short of f, so the takeover commits its own slide with one write.
-  expect(settled).not.toBe("f");
-  expect(changes(await log(page))).toEqual(["valueChange f", `valueChange ${settled}`]);
+  expect(during || jumpWon).toBe(true);
 
   // A move hidden right after the wheel's first scroll (taken over when that scroll is the
   // wheel's) still completes, on its target: no width has no nearest slide. The browser may continue the gesture after the reveal
@@ -1356,6 +1416,7 @@ test("CR26 a carousel destroyed at rest and mounted again rests on the requested
   await hooks(page, (fixture) => fixture.show(false));
   await expect(page.getByTestId("carousel")).not.toBeAttached();
   await hooks(page, (fixture) => fixture.show(true));
+  await expect(page.getByTestId("carousel")).toBeAttached();
   await rests(page, "b");
   expect(changes(await log(page))).toEqual(["valueChange b"]);
 

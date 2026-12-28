@@ -1001,7 +1001,6 @@ test("HC13 delays: 0 opens in the entering event, 0.5 in a later task; NaN, ±In
   runtimeErrors,
   drainIssues,
 }, info) => {
-  info.annotations.push({ type: "expected-error", description: "invalid delays" });
   await fixture(page, "hover-card", info);
   await stage(page, "main-stage");
   await away(page);
@@ -1032,9 +1031,17 @@ test("HC13 delays: 0 opens in the entering event, 0.5 in a later task; NaN, ±In
   }
 
   // Scheduling in a template listener: Angular reports each through the application's handler.
+  const invalidDelays = [Number.NaN, Infinity, -Infinity, -1, MAX_DELAY + 1];
   let expected = 0;
 
-  for (const openDelay of [Number.NaN, Infinity, -Infinity, -1, MAX_DELAY + 1]) {
+  runtimeErrors.expectExactly(
+    [...invalidDelays, undefined].map((openDelay) => ({
+      description: `openDelay ${openDelay}`,
+      matches: (record) => consoleRangeError(record, delayMessage("openDelay")),
+    })),
+  );
+
+  for (const openDelay of invalidDelays) {
     await hooks(page, "main", { openDelay });
     await page.mouse.move(point.x, point.y);
     expected += 1;
@@ -1110,16 +1117,6 @@ test("HC13 delays: 0 opens in the entering event, 0.5 in a later task; NaN, ±In
   await page.mouse.move(point.x, point.y);
   await away(page);
   await expectHidden(content);
-
-  await drainIssues();
-
-  for (const record of runtimeErrors.records) {
-    const isDelayError =
-      consoleRangeError(record, delayMessage("openDelay")) ||
-      consoleRangeError(record, delayMessage("closeDelay"));
-
-    expect(isDelayError, record.text).toBe(true);
-  }
 });
 
 test("HC14 focus holds: Trigger to Content to Trigger by keyboard at closeDelay 0 stays open; focus inside holds against a pointer leave; removing the focused descendant releases the hold", async ({
@@ -1452,43 +1449,33 @@ test("HC20 destroying the root during a pending open or a pending close writes n
   expect(await fixtureErrors(page)).toEqual([]);
 });
 
-test("HC21 a second mounted Trigger or Content fails clearly through ErrorHandler", async ({
-  page,
-  runtimeErrors,
-  drainIssues,
-}, info) => {
-  await fixture(page, "hover-card", info);
-  await drainIssues();
-  expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "second Trigger, second Content" });
+// Each part gets its own page: the failed Trigger stops the root from rendering a second Content.
+for (const [part, message] of [
+  ["Trigger", "Popover supports only one mounted anchor."],
+  ["Content", "Popover supports only one mounted content."],
+] as const) {
+  test(`HC21 a second mounted ${part} fails clearly through ErrorHandler`, async ({
+    page,
+    runtimeErrors,
+    drainIssues,
+  }, info) => {
+    await fixture(page, "hover-card", info);
+    await drainIssues();
+    expect(runtimeErrors.records).toEqual([]);
 
-  const messages = [
-    "Popover supports only one mounted anchor.",
-    "Hover card supports only one mounted trigger.",
-    "Popover supports only one mounted content.",
-    "Hover card supports only one mounted content.",
-  ];
-
-  for (const control of ["mount-second-trigger", "mount-second-content"]) {
-    const before = runtimeErrors.records.length;
-
-    await page.getByTestId(control).click();
+    runtimeErrors.expectExactly([
+      { description: message, matches: (record) => consoleMessage(record, message) },
+    ]);
+    await page.getByTestId(`mount-second-${part.toLowerCase()}`).click();
     await expect
       .poll(async () => {
         await drainIssues();
 
         return runtimeErrors.records.length;
       })
-      .toBeGreaterThan(before);
-  }
-
-  for (const record of runtimeErrors.records) {
-    expect(
-      messages.some((message) => consoleMessage(record, message)),
-      record.text,
-    ).toBe(true);
-  }
-});
+      .toBe(1);
+  });
+}
 
 test("HC22 a composer whose Options a factory replaces opens by hover after the factory delay, opens and closes by factory writes, and stays closed while the factory disables it; factory Content Options place it above with their id", async ({
   page,
