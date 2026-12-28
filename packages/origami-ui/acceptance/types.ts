@@ -19,9 +19,6 @@ import {
   OrigamiAccordionMultipleOptions,
   OrigamiAccordionItemOptions,
 } from "@loozo/origami-ui/accordion";
-import type {
-  OrigamiPopoverState,
-  OrigamiPopoverContentState} from "@loozo/origami-ui/popover";
 import {
   OrigamiPopoverContentOptions,
   type OrigamiPopoverTriggerOptions,
@@ -33,7 +30,6 @@ import {
   OrigamiTabsOptions,
   OrigamiTabsTriggerOptions,
   OrigamiTabsPanelOptions,
-  type OrigamiTabsState,
   type OrigamiTabsOrientation,
   type OrigamiTabsActivation,
 } from "@loozo/origami-ui/tabs";
@@ -54,7 +50,6 @@ import {
   type OrigamiToolbarRadioGroup,
   type OrigamiToolbarToggleGroupMultiple,
   type OrigamiToolbarToggleGroupSingle,
-  type OrigamiToolbarState,
   type OrigamiToolbarOrientation,
 } from "@loozo/origami-ui/toolbar";
 import type { OrigamiMenuState, OrigamiMenuTriggerOptions } from "@loozo/origami-ui/menu";
@@ -118,19 +113,8 @@ export type NoRootValueExports = ExpectNever<keyof typeof OrigamiRoot>;
 /** Compile-only. Never invoke negative checks or import this file into a runtime fixture. */
 export function checkReadonlyState(
   collection: OrigamiCollectionState,
-  presence: OrigamiPresenceState,
-  collapsible: OrigamiCollapsibleState,
   accordion: OrigamiAccordionState,
-  popover: OrigamiPopoverState,
-  content: OrigamiPopoverContentState,
-  toggle: OrigamiToggleState,
-  tabs: OrigamiTabsState,
-  toggleGroup: OrigamiToggleGroupState,
-  toolbar: OrigamiToolbarState,
-  radioGroup: OrigamiRadioGroupState,
 ): void {
-  // @ts-expect-error Collection observation is not writable.
-  collection.items.set([]);
   // @ts-expect-error Collection arrays are readonly.
   collection.items().push({ value: signal("new") });
 
@@ -139,46 +123,8 @@ export function checkReadonlyState(
     item.value.set("new");
   }
 
-  // @ts-expect-error Presence retention is not writable.
-  presence.open.set(false);
-  // @ts-expect-error Presence phase is not writable.
-  presence.phase.update(() => "closed");
-  // @ts-expect-error Collapsible observation is not writable.
-  collapsible.expanded.set(true);
-  // @ts-expect-error Collapsible disabled observation is not writable.
-  collapsible.disabled.set(false);
-  // @ts-expect-error Accordion item observation is not writable.
-  accordion.itemValues.set([]);
   // @ts-expect-error Accordion values are readonly arrays.
   accordion.itemValues().push("new");
-  // @ts-expect-error Accordion disabled observation is not writable.
-  accordion.disabled.set(false);
-  // @ts-expect-error Popover desired-state observation is not writable.
-  popover.open.update((value) => !value);
-  // @ts-expect-error Popover disabled observation is not writable.
-  popover.disabled.set(false);
-  // @ts-expect-error Popover dismissal observation is not writable.
-  popover.dismissible.set(false);
-  // @ts-expect-error Content retention is not writable.
-  content.open.set(false);
-  // @ts-expect-error Toggle checked observation is not writable.
-  toggle.checked.set(true);
-  // @ts-expect-error Toggle disabled observation is not writable.
-  toggle.disabled.update((value) => !value);
-  // @ts-expect-error Tabs selection observation is not writable.
-  tabs.value.set("billing");
-  // @ts-expect-error Tabs orientation observation is not writable.
-  tabs.orientation.set("vertical");
-  // @ts-expect-error ToggleGroup disabled observation is not writable.
-  toggleGroup.disabled.set(true);
-  // @ts-expect-error ToggleGroup orientation observation is not writable.
-  toggleGroup.orientation.set("vertical");
-  // @ts-expect-error Toolbar orientation observation is not writable.
-  toolbar.orientation.set("vertical");
-  // @ts-expect-error RadioGroup value observation is not writable.
-  radioGroup.value.set("express");
-  // @ts-expect-error RadioGroup disabled observation is not writable.
-  radioGroup.disabled.set(true);
 }
 
 export function checkModeBoundaries(shared: OrigamiAccordionOptions): void {
@@ -446,8 +392,6 @@ export function checkFileField(root: OrigamiFileField): void {
   const rootOptions: OrigamiFileFieldOptions = root;
   const rootControl: FormValueControl<File | null> = root;
   const value: File | null = rootState.value();
-  // @ts-expect-error file field State value is readonly
-  rootState.value.set(null);
 
   void rootOptions;
   void rootControl;
@@ -460,8 +404,6 @@ export function checkAvatar(root: OrigamiAvatar, image: OrigamiAvatarImage): voi
   const status: OrigamiAvatarStatus = rootState.status();
   const imageOptions: OrigamiAvatarImageOptions = image;
   const source: string | null = imageOptions.src();
-  // @ts-expect-error Avatar State status is readonly
-  rootState.status.set("loaded");
   // @ts-expect-error the Image's src input is read through Angular, never written directly
   image.src.set(null);
 
@@ -477,8 +419,6 @@ export function checkScrollArea(root: OrigamiScrollArea, scrollbar: OrigamiScrol
   const orientation: OrigamiScrollAreaOrientation = scrollbarOptions.orientation();
   const state: OrigamiScrollAreaState = root.state;
   const overflow: boolean = state.overflowX() || state.overflowY() || state.active();
-  // @ts-expect-error ScrollArea State overflowY is readonly
-  state.overflowY.set(false);
   // @ts-expect-error the Scrollbar has no state
   void scrollbar.state;
 

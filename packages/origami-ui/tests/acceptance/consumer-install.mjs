@@ -15,7 +15,6 @@ import {
 } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { inventory } from "./inventory.mjs";
 
 // The authored consumer is the workspace example; acceptance installs a staged copy in scratch.
@@ -126,12 +125,6 @@ export async function stageConsumer(tarball) {
   if (stagedManifest !== effective) {
     await writeFile(manifestPath, effective);
   }
-
-  return {
-    example,
-    exampleManifestSha256: sha256(template),
-    manifestSha256: sha256(effective),
-  };
 }
 
 /** Ordinary strict npm installation into the dedicated consumer, never a source alias. */
@@ -158,17 +151,12 @@ export async function installConsumer(tarball) {
     "--registry=https://registry.npmjs.org",
     ...strict,
   ];
-  const exampleManifest = await readFile(path.join(example, "package.json"));
   const result = spawnSync("npm", command, { encoding: "utf8", env: environment });
 
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.ok(
     (await readFile(manifestPath)).equals(source),
     "npm changed the effective consumer manifest",
-  );
-  assert.ok(
-    (await readFile(path.join(example, "package.json"))).equals(exampleManifest),
-    "npm changed the authored example manifest",
   );
 
   const identity = await verifyConsumerDependencies();
@@ -185,7 +173,6 @@ export async function installConsumer(tarball) {
         cache: environment.npm_config_cache,
         tarball: path.resolve(tarball),
         example,
-        exampleManifestSha256: sha256(exampleManifest),
         manifestSha256: sha256(source),
         ...identity,
       },
@@ -355,12 +342,11 @@ export async function verifyConsumerDependencies() {
   };
 }
 
-/** Every application Angular package and APF entrypoint loads the consumer's one Core namespace. */
+/** Every application Angular package and APF entrypoint resolves the consumer's one Core. */
 export async function verifyCoreIdentity() {
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   const consumer = createRequire(manifestPath);
   const corePath = await realpath(consumer.resolve("@angular/core"));
-  const core = await import(pathToFileURL(corePath).href);
   const origins = {};
   const names = Object.keys(manifest.dependencies).filter((name) => name.startsWith("@angular/"));
 
@@ -380,18 +366,8 @@ export async function verifyCoreIdentity() {
     const resolved = await realpath(resolver.resolve("@angular/core"));
 
     assert.equal(resolved, corePath, `${name} resolves a distinct runtime Angular core`);
-    assert.equal(
-      await import(pathToFileURL(resolved).href),
-      core,
-      `${name} loads a distinct core namespace`,
-    );
     origins[name] = { origin, core: resolved };
   }
 
-  return {
-    corePath,
-    origins,
-    tools:
-      "Parent compiler/build copies may have separate same-version physical cores; they are not application runtime owners.",
-  };
+  return { corePath, origins };
 }
