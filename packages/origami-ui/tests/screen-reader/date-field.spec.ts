@@ -3,17 +3,19 @@ import type { Locator, Page } from "@playwright/test";
 import type { Run } from "./reader-test.js";
 
 // Records what each reader says while the keyboard drives the date and time fields on
-// /date-field-speech, a page with nothing live: entering a required date field in a Field,
-// typing a date digit by digit, the month's name, the arrow, Home/End, Delete and Backspace keys,
-// the required and invalid-date errors, and a 12-hour time field's hour, minute and AM/PM. Same rules
+// /date-field-speech, a page with nothing live: entering a required date field in a Field, typing a
+// date digit by digit, the month's name, the arrow, Home/End, Delete and Backspace keys, the
+// required and invalid-date errors, and a 12-hour time field's hour, minute and AM/PM. Same rules
 // as menu.spec.ts: speech is never asserted, every key and focus is its own captured step, a step's
 // action waits only for the first DOM change proving it happened, and state is checked outside the
-// captures. In d1–d4 the keys are Playwright's, sent to the page, which bypasses the reader. d6 and d7 send
-// them through the reader instead, as a person's keys reach it: NVDA switches to focus mode by
-// itself when focus lands on a segment, and each of their steps waits for the key's DOM change, so
-// a key NVDA kept in browse mode (a digit there jumps to a heading) fails its step. d8
-// sends Home and End through the reader and waits for no outcome: the steps record which segment has
-// focus afterwards and its value, the evidence behind the readme's note about them.
+// captures. In d1–d4 the keys are Playwright's, sent to the page, which bypasses the reader. d6 and
+// d7 send them through the reader instead, as a person's keys reach it: NVDA switches to focus mode
+// by itself when focus lands on a segment, and each of their steps waits for the key's DOM change,
+// so a key NVDA kept in browse mode (a digit there jumps to a heading) fails its step. d8 sends
+// Home and End through the reader and waits for no outcome: the steps record which segment has
+// focus afterwards and its value, the evidence behind the readme's note about them. The order of
+// the key and VoiceOver's focus move, and the same move on static spinbuttons without Origami, were
+// settled by the event trace and probes in commit 999cc918.
 
 type Unit = "month" | "day" | "year" | "hour" | "minute" | "dayPeriod";
 
