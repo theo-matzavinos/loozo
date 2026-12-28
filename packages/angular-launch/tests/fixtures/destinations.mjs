@@ -1,5 +1,5 @@
 // Genuine destinations for redirect() in tests, defined the way a destination.generated.ts
-// defines them. `translated` gives a German build's text for each local static segment.
+// defines them.
 import { defineDestination, numberParam, stringParam } from "@loozo/angular-router/_core";
 
 export const root = defineDestination("", {}, "src/routes/route.ts");
@@ -33,13 +33,6 @@ export const pathless = defineDestination(
   { parent: docs },
   "src/routes/docs/+pathless/route.ts",
 );
-export const special = defineDestination("(x)/ä", {}, "src/routes/(x)/ä/route.ts");
-
-/** The sign-in destination as a German build defines it. */
-export const signInGerman = defineDestination("sign-in", {}, "src/routes/sign-in/route.ts", [
-  "anmelden",
-]);
-
 // Named-outlet destinations: a nested branch below a static and below a dynamic anchor, a
 // root branch whose outlet name is also a route word, a catchall branch and a branch with no
 // static segment.

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearTranslations, loadTranslations, ɵ$localize as angular } from "@angular/localize";
+import { ɵ$localize as angular, clearTranslations, loadTranslations } from "@angular/localize";
 import { segmentMessage } from "@loozo/angular-router/_generation";
-import { swap } from "../dist/redirect-translation.js";
 
 // Each import is a fresh module instance, so each case installs into the globalThis it sets up.
 let instance = 0;
@@ -70,27 +69,21 @@ test("expressions, escaped colons and plain templates join as Angular's tag join
   assert.throws(() => evaluate(tag, "$localize`:unterminated`"), /Unterminated \$localize/);
 });
 
-test("a translate hook applies first, as loadTranslations attaches it", async () => {
+test("the installed tag returns source text after loadTranslations", async () => {
   const tag = await install(undefined);
-  const hook = (parts, expressions) => {
-    const translated = Object.assign(["Hallo ", ""], { raw: ["Hallo ", ""] });
+  const message = "$localize`:@@route.sign-in:sign-in`";
 
-    return [translated, [expressions[0]]];
-  };
-
-  tag.translate = hook;
-  angular.translate = hook;
+  loadTranslations({ "route.sign-in": "anmelden" });
 
   try {
-    const template = "$localize`:@@greeting:Hello ${name}`";
+    assert.equal(evaluate(tag, message), "sign-in");
 
-    assert.equal(evaluate(tag, template, { name: "Ada" }), "Hallo Ada");
-    assert.equal(
-      evaluate(tag, template, { name: "Ada" }),
-      evaluate(angular, template, { name: "Ada" }),
-    );
+    // The catalog does translate the message for Angular's own tag.
+    angular.translate = tag.translate;
+    assert.equal(evaluate(angular, message), "anmelden");
   } finally {
     delete angular.translate;
+    clearTranslations();
   }
 });
 
@@ -106,33 +99,4 @@ test("an existing tag is kept, and an existing { locale } object is replaced kee
   assert.equal(evaluate(tag, segmentMessage("sign-in")), "sign-in");
 
   assert.equal((await install({})).locale, undefined);
-});
-
-// Unsupported, documented: a host whose existing $localize translates. The installer keeps it,
-// so the server writes translated words at the listed positions, and the German table, which
-// maps canonical words, translates them again.
-test("a runtime-translating host tag is kept, and its redirects are translated twice", async () => {
-  globalThis.$localize = angular;
-
-  try {
-    loadTranslations({ "route.segment.sign-in": "anmelden" });
-
-    const tag = await install(angular);
-
-    assert.equal(tag, angular);
-
-    const to = `/${evaluate(tag, segmentMessage("sign-in"))}`;
-    const german = new Map([
-      ["sign-in", "anmelden"],
-      ["anmelden", "empfangen"],
-    ]);
-
-    assert.equal(to, "/anmelden");
-    // A translated word equal to another canonical word reaches that route's German path.
-    assert.equal(swap(german, to, [0]), "/empfangen");
-    // A translated word the table doesn't know stays, and the German build can't match it.
-    assert.equal(swap(new Map([["sign-in", "anmelden"]]), "/einloggen", [0]), "/einloggen");
-  } finally {
-    clearTranslations();
-  }
 });

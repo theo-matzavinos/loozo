@@ -1,5 +1,4 @@
 import {
-  ChangeDetectionStrategy,
   Component,
   Directive,
   LOCALE_ID,
@@ -40,7 +39,6 @@ export class ProgressStateProbe {
  */
 @Component({
   selector: "progress-step-bar",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ProgressStateProbe],
   hostDirectives: [{ directive: OrigamiProgress, inputs: ["value", "max", "valueText: label"] }],
   host: { class: "step-bar", "[attr.aria-labelledby]": "titleId()" },
@@ -206,7 +204,6 @@ const maxWrites: readonly Write[] = [
       <button type="button" data-testid="warning-toggle" (click)="hasWarning.set(!hasWarning())">
         Toggle the warning step
       </button>
-      <output data-testid="warning-state">{{ hasWarning() }}</output>
     </section>
 
     <section>

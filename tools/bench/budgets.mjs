@@ -112,7 +112,7 @@ export function exceeds(value, max, rule) {
   return value > max;
 }
 
-// D20: the growth the factor allows, on the value's magnitude, so a negative baseline isn't
+// The growth the factor allows, on the value's magnitude, so a negative baseline isn't
 // tightened. Identical to value × factor for value ≥ 0.
 export function maximum(value, [factor, step]) {
   return ceilToStep(value + Math.abs(value) * (factor - 1), step);

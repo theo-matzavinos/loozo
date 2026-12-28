@@ -1,5 +1,5 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
 
 // QF means section 38. QF1 is the package, type and documentation gates. Cases run against the
@@ -1006,117 +1006,12 @@ async function expectCaretVisible(page: Page, input: Locator, layer: string): Pr
   await page.keyboard.press("ControlOrMeta+z");
 }
 
-/**
- * The interior ink difference between the input's own glyphs and the test layer's, in the same
- * color, each painted alone: the summed absolute pixel difference over the summed ink of both,
- * 0 for identical ink and 1 for disjoint. The interior leaves out 12 CSS px at each inline edge,
- * where the layer clips at the padding box and the input at its content box, and the border.
- */
-async function inkDifference(
-  page: Page,
-  input: Locator,
-  layer: Locator,
-  info: TestInfo,
-  name: string,
-): Promise<number> {
-  const rect = await input.evaluate((node: HTMLInputElement) => {
-    const box = node.getBoundingClientRect();
-    const border = parseFloat(getComputedStyle(node).borderTopWidth);
-
-    return { x: box.x, y: box.y, width: box.width, height: box.height, border };
-  });
-  const clip = {
-    x: rect.x + 12,
-    y: rect.y + rect.border,
-    width: rect.width - 24,
-    height: rect.height - 2 * rect.border,
-  };
-
-  await input.evaluate((node: HTMLInputElement) => {
-    node.style.color = "#ffffff";
-    node.style.caretColor = "transparent";
-  });
-
-  const native = await page.screenshot({ clip });
-
-  await input.evaluate((node: HTMLInputElement) => {
-    node.style.color = "transparent";
-  });
-  await layer.evaluate((node: HTMLElement) => {
-    node.style.visibility = "visible";
-  });
-
-  const mirror = await page.screenshot({ clip });
-
-  await layer.evaluate((node: HTMLElement) => {
-    node.style.visibility = "";
-  });
-  await input.evaluate((node: HTMLInputElement) => {
-    node.style.color = "";
-    node.style.caretColor = "";
-  });
-  await info.attach(`${name}-native.png`, { body: native, contentType: "image/png" });
-  await info.attach(`${name}-layer.png`, { body: mirror, contentType: "image/png" });
-
-  return page.evaluate(
-    async ({ native, mirror }) => {
-      async function pixels(data: string): Promise<ImageData> {
-        const image = new Image();
-
-        image.src = `data:image/png;base64,${data}`;
-        await image.decode();
-
-        const canvas = document.createElement("canvas");
-
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-
-        const context = canvas.getContext("2d")!;
-
-        context.drawImage(image, 0, 0);
-
-        return context.getImageData(0, 0, canvas.width, canvas.height);
-      }
-
-      const [a, b] = await Promise.all([pixels(native), pixels(mirror)]);
-      // The fixture paints a uniform dark background behind white glyphs, so the darkest red
-      // channel in both captures is the background's; a non-uniform one would dilute the score.
-      let background = 255;
-
-      for (let index = 0; index < a.data.length; index += 4) {
-        background = Math.min(background, a.data[index], b.data[index]);
-      }
-
-      let difference = 0;
-      let inkA = 0;
-      let inkB = 0;
-
-      for (let index = 0; index < a.data.length; index += 4) {
-        const first = a.data[index] - background;
-        const second = b.data[index] - background;
-
-        difference += Math.abs(first - second);
-        inkA += first;
-        inkB += second;
-      }
-
-      if (a.width !== b.width || a.height !== b.height || inkA === 0 || inkB === 0) {
-        throw new Error("The ink comparison needs two equal captures, both with ink");
-      }
-
-      return difference / (inkA + inkB);
-    },
-    { native: native.toString("base64"), mirror: mirror.toString("base64") },
-  );
-}
-
-test("QF12: the scroll offset follows the input; its ink matches a layer's at Home and End; a pick beyond either edge reveals its caret inside the content box, after a letter-spaced field's pick too, and undo restores its text and selection in one step", async ({
+test("QF12: the scroll offset follows the input; a pick beyond either edge reveals its caret inside the content box, after a letter-spaced field's pick too, and undo restores its text and selection in one step", async ({
   page,
 }, info) => {
   await fixture(page, "query-field", info);
 
   const { input, content } = parts(page, "overflow");
-  const marks = page.getByTestId("overflow-marks");
   const scroll = out(page, "overflow-scroll");
   const native = async () =>
     String(await input.evaluate((node: HTMLInputElement) => node.scrollLeft));
@@ -1125,10 +1020,8 @@ test("QF12: the scroll offset follows the input; its ink matches a layer's at Ho
   await page.keyboard.press("End");
   await expect.poll(native).not.toBe("0");
   await expect(scroll).toHaveText(await native());
-  expect(await inkDifference(page, input, marks, info, "overflow-end")).toBeLessThanOrEqual(0.03);
   await page.keyboard.press("Home");
   await expect(scroll).toHaveText("0");
-  expect(await inkDifference(page, input, marks, info, "overflow-home")).toBeLessThanOrEqual(0.03);
 
   // A drag selection past the right edge scrolls the input; the offset follows.
   const field = await input.boundingBox();

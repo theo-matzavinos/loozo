@@ -39,7 +39,7 @@ export class NumberFieldDraft {
     // F3: Angular 22.2.2 uses only a model's `value()` and `value.set`, which every
     // WritableSignal has. Guarded by NF6 with a directive model, a composer's model, a
     // linkedSignal and a plain signal().
-    const draft = transformedValue(this.#options.value as unknown as ModelSignal<number | null>, {
+    const draft = transformedValue(this.#options.value as ModelSignal<number | null>, {
       parse: (raw: string) => {
         // Writes no value and no error: `transformedValue` then clears the parse errors.
         if (this.#refreshing) {

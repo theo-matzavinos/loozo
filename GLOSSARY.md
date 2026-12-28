@@ -1,6 +1,6 @@
 # loozo packages
 
-Terms for the router's typed routes and the packages built on them, for Origami's query field, Combobox, Autocomplete, Dialog, colour parts and Carousel, and for its Splitter.
+Terms the packages' code and docs use.
 
 ## Language
 

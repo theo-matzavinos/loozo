@@ -20,7 +20,7 @@ import {
 } from "@loozo/origami-ui/autocomplete";
 import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/popover";
 
-// Replaced Options (brief-4 F3): consumers compose the root, Input, Content and Item through
+// Replaced Options: consumers compose the root, Input, Content and Item through
 // `hostDirectives`, exposing their own inputs with contradicting values, and replace their
 // Options with ordinary signals: by factories in one case and by existing providers in the other.
 // IDs derive from the case, so server and client agree.

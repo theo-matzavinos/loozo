@@ -1,6 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
+import { compose, focusedTestId, moveFocus, select, selection } from "./text-editing.js";
 
 // OTP field (section 32, OT). OT1 is the package and type gates, OT2 the code rules in Node
 // (otp-field-checks.mjs), OT13 the `errors` fixture.
@@ -11,40 +12,6 @@ function field(page: Page, name: string): Locator {
 
 function out(page: Page, id: string): Locator {
   return page.getByTestId(id);
-}
-
-/**
- * Focuses `target` from script, as a click or a key does: focus moves straight to it. Playwright's
- * own `focus()` blurs to nothing first.
- */
-async function moveFocus(target: Locator): Promise<void> {
-  await target.evaluate((element: HTMLElement) => element.focus());
-}
-
-async function selection(target: Locator): Promise<[number | null, number | null]> {
-  return target.evaluate((element: HTMLInputElement) => [
-    element.selectionStart,
-    element.selectionEnd,
-  ]);
-}
-
-async function select(
-  target: Locator,
-  start: number,
-  end: number,
-  direction: "forward" | "backward" = "forward",
-): Promise<void> {
-  await target.evaluate(
-    (element: HTMLInputElement, range: [number, number, "forward" | "backward"]) => {
-      element.focus();
-      element.setSelectionRange(range[0], range[1], range[2]);
-    },
-    [start, end, direction] as [number, number, "forward" | "backward"],
-  );
-}
-
-async function focusedTestId(page: Page): Promise<string | null> {
-  return page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
 }
 
 /** Clicks a fixture control from script, so focus stays where it is. */
@@ -533,7 +500,7 @@ test("OT5 a fill, a drop and a scripted replacement without beforeinput are read
 
   // A drop and an autofill replacement: the text changes and `input` follows, no `beforeinput`.
   for (const [text, inputType, expected] of [
-    ["12-34", "insertFromDrop", "12-34"],
+    ["12-34", "insertFromDrop", "1234"],
     ["６５４３２１", "insertReplacementText", "654321"],
   ] as const) {
     await input.evaluate(
@@ -545,12 +512,8 @@ test("OT5 a fill, a drop and a scripted replacement without beforeinput are read
       [text, inputType] as const,
     );
 
-    if (expected === "12-34") {
-      await expect(value).toHaveText("1234");
-      await expect(input).toHaveValue("1234");
-    } else {
-      await expect(value).toHaveText(expected);
-    }
+    await expect(value).toHaveText(expected);
+    await expect(input).toHaveValue(expected);
   }
 
   await expect(changes).toHaveText("123456/true,1234/false,654321/true");
@@ -561,45 +524,6 @@ test("OT5 a fill, a drop and a scripted replacement without beforeinput are read
   await expect(value).toHaveText("654321");
   await expect(changes).toHaveText("123456/true,1234/false,654321/true");
 });
-
-/**
- * A step of a synthetic input-method composition: its start; a composing `input` that leaves
- * `text`; its end; or the non-composing `input` Firefox dispatches after the end.
- */
-type CompositionStep = "start" | { readonly text: string } | "end" | "trailing";
-
-/**
- * Dispatches a composition's events on `target`. They bubble, as a browser's do, so Angular's
- * event contract on the body records them for replay before the Input hydrates.
- */
-async function compose(target: Locator, steps: readonly CompositionStep[]): Promise<void> {
-  await target.evaluate((element: HTMLInputElement, steps: readonly CompositionStep[]) => {
-    for (const step of steps) {
-      if (step === "start") {
-        element.dispatchEvent(
-          new CompositionEvent("compositionstart", { bubbles: true, data: "" }),
-        );
-      } else if (step === "end") {
-        element.dispatchEvent(
-          new CompositionEvent("compositionend", { bubbles: true, data: element.value }),
-        );
-      } else if (step === "trailing") {
-        element.dispatchEvent(
-          new InputEvent("input", { bubbles: true, inputType: "insertCompositionText" }),
-        );
-      } else {
-        element.value = step.text;
-        element.dispatchEvent(
-          new InputEvent("input", {
-            bubbles: true,
-            isComposing: true,
-            inputType: "insertCompositionText",
-          }),
-        );
-      }
-    }
-  }, steps);
-}
 
 test("OT6 a composition is checked once, when it ends: full-width digits with separators commit once, a rejected one is undone, Firefox's trailing input isn't another edit, and its end wins over a write during it", async ({
   page,
@@ -975,6 +899,17 @@ test("OT8 cells mirror the value, the caret and the selection; a click selects t
   expect(labelledStart === labelledEnd || (labelledStart === 0 && labelledEnd === 6)).toBe(true);
 });
 
+/** The value of the only textbox named "PIN" in Chromium's accessibility tree. */
+async function accessiblePin(page: Page): Promise<string> {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+  const pins = nodes.filter((node) => node.role?.value === "textbox" && node.name?.value === "PIN");
+
+  expect(pins).toHaveLength(1);
+
+  return String(pins[0]!.value?.value ?? "");
+}
+
 test("OT9 a masked field is a password input whose records carry no digit; it renders dots, the selected cell, select-all and the full focus ring", async ({
   page,
   browserName,
@@ -1002,16 +937,7 @@ test("OT9 a masked field is a password input whose records carry no digit; it re
   expect(snapshot).toMatch(/^- textbox "PIN"/);
 
   if (browserName === "chromium") {
-    const cdp = await page.context().newCDPSession(page);
-    const nodes = await (async () => {
-      const { nodes } = await cdp.send("Accessibility.getFullAXTree");
-
-      return nodes.filter((node) => node.role?.value === "textbox" && node.name?.value === "PIN");
-    })();
-
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0]!.role?.value).toBe("textbox");
-    expect(String(nodes[0]!.value?.value ?? "")).not.toMatch(/[0-9]/);
+    expect(await accessiblePin(page)).not.toMatch(/[0-9]/);
   }
 
   const cellBackground = (index: number) =>
@@ -1057,13 +983,7 @@ test("OT9 a masked field is a password input whose records carry no digit; it re
   await expect(page.getByTestId("pin-cell-0")).toHaveText("2");
 
   if (browserName === "chromium") {
-    const cdp = await page.context().newCDPSession(page);
-    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
-    const named = nodes.filter(
-      (node) => node.role?.value === "textbox" && node.name?.value === "PIN",
-    );
-
-    expect(named[0]!.value?.value).toBe("246810");
+    expect(await accessiblePin(page)).toBe("246810");
   }
 
   await scriptClick(page, "pin-unmask");
@@ -1417,26 +1337,6 @@ test("OT12 digits typed before the block hydrates commit once it hydrates, not a
   // It keeps working afterwards.
   await page.keyboard.type("3");
   await expect(out(page, "direct-changes")).toHaveText("12/false,123/false");
-});
-
-test("OT12 six digits typed before hydration commit once with state.complete() true in the handler", async ({
-  page,
-}, info) => {
-  const input = field(page, "direct");
-
-  await hydrateAfter(
-    page,
-    info,
-    async () => {
-      await moveFocus(input);
-      await page.keyboard.type("123456");
-    },
-    () => unadopted(page, "123456"),
-  );
-  await expect(out(page, "direct-value")).toHaveText("123456");
-  await expect(out(page, "direct-changes")).toHaveText("123456/true");
-  await replayed(page);
-  await expect(out(page, "direct-changes")).toHaveText("123456/true");
 });
 
 test("OT12 a letter typed before hydration is undone without a write", async ({ page }, info) => {

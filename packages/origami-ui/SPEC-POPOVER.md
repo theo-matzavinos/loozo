@@ -101,7 +101,7 @@ export abstract class OrigamiPopoverContentOptions {
 
 Export the two Origami types from `/popover`; do not expose Floating UI types or middleware as consumer API. Align is along the placement's cross axis. Logical side/alignment resolve from the Anchor's computed writing mode and direction; Content inherits consumer styling normally but does not silently redefine the positioning axes.
 
-Content Options replacements must provide all four properties. Existing ID-only Content factories need migration; this is an explicit approved breaking change. Trigger/Anchor Options and root Options do not gain these fields.
+Content Options replacements must provide all four properties. Trigger/Anchor Options and root Options do not have these fields.
 
 Side, alignment and gap remain reactive through replaced Options. Defaults live on the Content directive, not in a fallback to its own fields after Options replacement. Invalid gap values fail clearly at the configuration boundary; no silent clamping.
 
@@ -238,7 +238,7 @@ Floating UI source inspected at `dc62df23d72ad96d456c007d48d4541786fcd7eb`: DOM 
 
 ## Agreement
 
-On 2026-10-11, loozo explicitly chose **“Approve the design; continue acceptance preparation.”** That approves authored-in-place Content + native manual top layer + private Floating UI positioning, including Content Options migration, authored Tab order without source association, native autofocus before paint readiness, private Presence coordination/refined entering-attribute timing, retained native exit and reopen-before-hide ordering, the limited update boundary and initially unavailable pre-hydration presentation.
+On 2026-10-11, loozo explicitly chose **“Approve the design; continue acceptance preparation.”** That approves authored-in-place Content + native manual top layer + private Floating UI positioning, including the four-property Content Options, authored Tab order without source association, native autofocus before paint readiness, private Presence coordination/refined entering-attribute timing, retained native exit and reopen-before-hide ordering, the limited update boundary and initially unavailable pre-hydration presentation.
 
 loozo also explicitly skipped the formal Baseline audit on 2026-10-11; no Baseline eligibility claim is made.
 

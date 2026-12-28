@@ -20,7 +20,6 @@ declare global {
       show(value: boolean): void;
       interval(value: number | null): void;
       hide(value: boolean): void;
-      factory(value: string | null): void;
       lateRotation(): boolean;
     };
   }

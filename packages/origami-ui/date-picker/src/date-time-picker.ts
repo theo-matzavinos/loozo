@@ -174,7 +174,7 @@ export class OrigamiDateTimePickerState {
 
       return {
         mode: "date",
-        value: day as WritableSignal<unknown>,
+        value: day,
         open: options.open,
         disabled: options.disabled,
         readonly: options.readonly,

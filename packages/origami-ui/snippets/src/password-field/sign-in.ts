@@ -12,10 +12,7 @@ import {
   OrigamiPasswordFieldToggle,
 } from "@loozo/origami-ui/password-field";
 
-// A sign-in form whose password can be shown while typing. The Toggle keeps one name, "Show
-// password", and says whether it is shown through `aria-pressed`; the icon swaps with State.
-// Pressing it while typing keeps the caret in the input. Submitting the form hides the password
-// (`type="password"`) before the form's own submit listeners run.
+// A sign-in form whose password can be shown while typing; submitting hides it again.
 @Component({
   selector: "app-sign-in",
   imports: [
@@ -102,8 +99,6 @@ export class SignIn {
       submission: {
         action: async () => {
           this.signedIn.set(true);
-
-          return undefined;
         },
         // An invalid attempt clears an earlier success.
         onInvalid: () => {

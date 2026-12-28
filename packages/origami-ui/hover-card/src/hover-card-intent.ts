@@ -51,7 +51,7 @@ type Revealed = { readonly decision: ɵOrigamiIntent; readonly epoch: number };
 
 /** Validates an effective delay; 0 acts at once and fractions truncate as `setTimeout` does. */
 function validDelay(value: number, name: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_DELAY) {
+  if (!Number.isFinite(value) || value < 0 || value > MAX_DELAY) {
     throw new RangeError(
       `Hover card ${name} must be a finite number of milliseconds between 0 and ${MAX_DELAY}.`,
     );
@@ -129,11 +129,6 @@ export class HoverCardIntent {
     });
   }
 
-  /** Whether the effective decision is still the one this intent's own open produced. */
-  ownsOpen(): boolean {
-    return this.#ownOpen() !== null;
-  }
-
   /** The card's own open decision while it is the effective one, else null. */
   #ownOpen(): ɵOrigamiIntent | null {
     const opened = this.#opened;
@@ -153,7 +148,7 @@ export class HoverCardIntent {
     this.#endReconcileOf("trigger", event);
     this.#hovered = true;
     this.#endTransit();
-    this.#holdReturned();
+    this.#cancelClose();
     this.#sourceStarted();
   }
 
@@ -184,7 +179,7 @@ export class HoverCardIntent {
     this.#endReconcileOf("content", event);
     this.#contentHovered = true;
     this.#endTransit();
-    this.#holdReturned();
+    this.#cancelClose();
   }
 
   contentLeave(element: HTMLElement, event: PointerEvent): void {
@@ -204,7 +199,7 @@ export class HoverCardIntent {
     this.#release();
   }
 
-  /** A `pointerdown` or `click` on the Trigger, pointer or keyboard, retires a pending open (D7). */
+  /** A `pointerdown` or `click` on the Trigger, pointer or keyboard, retires a pending open. */
   triggerActivate(): void {
     this.#cancelPending();
   }
@@ -237,7 +232,7 @@ export class HoverCardIntent {
     }
 
     this.#keyboardFocused = true;
-    this.#holdReturned();
+    this.#cancelClose();
     this.#sourceStarted();
   }
 
@@ -263,7 +258,7 @@ export class HoverCardIntent {
 
   contentFocusIn(): void {
     this.#contentFocused = true;
-    this.#holdReturned();
+    this.#cancelClose();
   }
 
   contentFocusOut(element: HTMLElement, event: FocusEvent): void {
@@ -378,14 +373,14 @@ export class HoverCardIntent {
     this.#endReconcile();
     this.#cancelClose();
 
-    if (!this.ownsOpen()) {
+    const opened = this.#ownOpen();
+
+    if (opened === null) {
       return;
     }
 
-    const opened = this.#opened;
-
     queueMicrotask(() => {
-      if (!this.#destroyed && opened === this.#opened && this.ownsOpen()) {
+      if (!this.#destroyed && this.#ownOpen() === opened) {
         this.#guard(() => this.#request(false));
       }
     });
@@ -415,10 +410,6 @@ export class HoverCardIntent {
     }
 
     const timer = setTimeout(() => {
-      if (this.#pending?.timer !== timer) {
-        return;
-      }
-
       this.#pending = null;
       // The delays were validated when this open was scheduled; an expiry reads none of them.
       this.#guard(() => this.#fire(decision));
@@ -496,11 +487,6 @@ export class HoverCardIntent {
     );
   }
 
-  /** A hold returned: a scheduled close is cancelled. */
-  #holdReturned(): void {
-    this.#cancelClose();
-  }
-
   /**
    * A hold ended: with none left, the card's own open closes after `closeDelay`, at once for 0.
    * An invalid `closeDelay` throws here and the card stays open until the next hold change.
@@ -527,13 +513,9 @@ export class HoverCardIntent {
     }
 
     const timer = setTimeout(() => {
-      if (this.#closing?.timer !== timer) {
-        return;
-      }
-
       this.#closing = null;
       this.#guard(() => {
-        if (!this.#destroyed && this.#context.decision() === decision && !this.#held()) {
+        if (this.#context.decision() === decision && !this.#held()) {
           this.#request(false);
         }
       });
@@ -727,7 +709,7 @@ export class HoverCardIntent {
 
       if (over && !this.#contentHovered) {
         this.#contentHovered = true;
-        this.#holdReturned();
+        this.#cancelClose();
       } else if (!over && this.#contentHovered) {
         this.#contentHovered = false;
         ended = true;
@@ -739,7 +721,7 @@ export class HoverCardIntent {
 
       if (over && !this.#hovered) {
         this.#hovered = true;
-        this.#holdReturned();
+        this.#cancelClose();
       } else if (!over && this.#hovered) {
         this.#hovered = false;
         ended = true;

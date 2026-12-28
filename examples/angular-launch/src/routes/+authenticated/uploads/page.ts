@@ -2,7 +2,7 @@ import { Component, afterNextRender, computed, signal } from "@angular/core";
 import { injectMutation, injectQuery } from "@tanstack/angular-query";
 import { injectRoute, type Remote } from "./route.generated";
 
-type Upload = Awaited<ReturnType<Remote["uploads"]["add"]>>;
+type UploadedFiles = Awaited<ReturnType<Remote["uploads"]["add"]>>;
 type SavedFile = Awaited<ReturnType<Remote["uploads"]["last"]>>[number];
 
 async function sha256(blob: Blob): Promise<string> {
@@ -92,9 +92,9 @@ function size(bytes: number): string {
       <button type="submit" id="upload" [disabled]="!hydrated() || add.isPending()">Upload</button>
     </form>
     <p id="upload-status" role="status" aria-live="polite">{{ status() }}</p>
-    @if (saved(); as upload) {
+    @if (saved(); as files) {
       <ul id="upload-files-saved">
-        @for (file of upload.files; track $index) {
+        @for (file of files; track $index) {
           <li>
             <span class="upload-name">{{ file.name }}</span> ·
             <span class="upload-size" [attr.data-bytes]="file.size">{{
@@ -108,9 +108,6 @@ function size(bytes: number): string {
           </li>
         }
       </ul>
-      <p id="upload-middleware">
-        {{ upload.middlewareSawFiles ? "Middleware saw files" : "Middleware didn't see files" }}
-      </p>
     }
     <h2 id="saved-files-title">Saved files</h2>
     @if (last.data(); as files) {
@@ -151,14 +148,7 @@ function size(bytes: number): string {
         </ul>
       }
     }
-    <p
-      id="saved-status"
-      role="status"
-      aria-live="polite"
-      [attr.data-finished-checks]="finishedChecks()"
-    >
-      {{ checkStatus() }}
-    </p>
+    <p id="saved-status" role="status" aria-live="polite">{{ checkStatus() }}</p>
   `,
 })
 export default class Uploads {
@@ -169,8 +159,6 @@ export default class Uploads {
   readonly checkStatus = signal("");
   // Counts Checks, so only the latest one sets the status.
   #checks = 0;
-  // Checks that finished, the ignored ones included; the verifier waits on it.
-  readonly finishedChecks = signal(0);
   readonly label = signal("");
   readonly chosen = signal<readonly File[]>([]);
   readonly chosenNames = computed(() =>
@@ -179,7 +167,7 @@ export default class Uploads {
       .join(", "),
   );
   readonly status = signal("Choose files to upload.");
-  readonly saved = signal<Upload | null>(null);
+  readonly saved = signal<UploadedFiles | null>(null);
   readonly formatSize = size;
   // Only the browser runs it: the server-rendered form can't submit before the app does.
   readonly hydrated = signal(false);
@@ -206,10 +194,10 @@ export default class Uploads {
     this.status.set(`Uploading ${files.length} ${files.length === 1 ? "file" : "files"}…`);
 
     try {
-      const upload = await this.add.mutateAsync({ label: this.label(), files });
-      const names = upload.files.map((file) => `${file.name} (${size(file.size)})`);
+      const uploaded = await this.add.mutateAsync({ label: this.label(), files });
+      const names = uploaded.map((file) => `${file.name} (${size(file.size)})`);
 
-      this.saved.set(upload);
+      this.saved.set(uploaded);
       this.status.set(`Saved ${names.join(", ")}`);
     } catch (error) {
       this.saved.set(null);
@@ -238,8 +226,6 @@ export default class Uploads {
     if (current === this.#checks) {
       this.checkStatus.set(outcome);
     }
-
-    this.finishedChecks.update((count) => count + 1);
   }
 
   async #checkOutcome(file: SavedFile, name: string): Promise<string> {
@@ -277,21 +263,14 @@ export default class Uploads {
       const messages: string[] = [];
 
       for (const issue of error.data.issues) {
-        const message = issue.message.trim();
-
-        // A blank message would leave the status blank.
-        if (message === "") {
-          continue;
-        }
-
         if (issue.path.length === 0) {
-          messages.push(message);
+          messages.push(issue.message);
         } else {
-          messages.push(`${issue.path.join(".")}: ${message}`);
+          messages.push(`${issue.path.join(".")}: ${issue.message}`);
         }
       }
 
-      // A malformed request has no issues to show, and blank ones show nothing.
+      // A malformed request has no issues to show.
       if (messages.length === 0) {
         return "Upload failed. Try again.";
       }

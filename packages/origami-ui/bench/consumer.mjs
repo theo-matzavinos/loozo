@@ -1,8 +1,7 @@
-// A scratch consumer for Origami's benches. Angular comes from this package's dependencies and
-// `@loozo/origami-ui` is the built dist/, linked as the router bench links its package. The build
-// bench's consumer is one browser application project, `bench`, that bootstraps a workload, with
-// one build configuration per workload; the runtime bench writes its own server-rendered project on
-// the same links.
+// The build bench's scratch consumer: one browser application project, `bench`, that bootstraps a
+// workload, with one build configuration per workload. Angular comes from this package's
+// dependencies and `@loozo/origami-ui` is the built dist/, linked as the router bench links its
+// package.
 import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,8 +77,8 @@ async function writeJson(path, value) {
 }
 
 // Links the consumer's dependencies (this package's own, and @loozo/origami-ui to dist/) and
-// writes its package.json and strict tsconfig.json. Every Origami bench's consumer starts here.
-export async function linkConsumer(consumer) {
+// writes its package.json and strict tsconfig.json.
+async function linkConsumer(consumer) {
   const metadata = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
 
   for (const name of new Set([

@@ -1,4 +1,4 @@
-import { Component, Directive, computed, inject, signal } from "@angular/core";
+import { Component, Directive, type OnInit, computed, inject, input, signal } from "@angular/core";
 import { FormField, disabled, form, readonly, required, submit } from "@angular/forms/signals";
 import {
   OrigamiCheckbox,
@@ -124,6 +124,17 @@ export class ExistingCheckbox implements OrigamiCheckboxOptions {
   readonly id = signal("existing-checkbox");
 }
 
+/** J14: adds its Checkbox to the given list, held weakly so a forced collection can clear it. */
+@Directive({ selector: "[ogCheckbox][trackedIn]" })
+export class TrackedCheckbox implements OnInit {
+  readonly trackedIn = input.required<WeakRef<OrigamiCheckbox>[]>();
+  readonly #checkbox = inject(OrigamiCheckbox);
+
+  ngOnInit(): void {
+    this.trackedIn().push(new WeakRef(this.#checkbox));
+  }
+}
+
 @Component({
   selector: "acceptance-checkbox-fixture",
   imports: [
@@ -140,6 +151,7 @@ export class ExistingCheckbox implements OrigamiCheckboxOptions {
     MixedCheckboxSettings,
     FactoryCheckbox,
     ExistingCheckbox,
+    TrackedCheckbox,
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
@@ -456,6 +468,30 @@ export class ExistingCheckbox implements OrigamiCheckboxOptions {
       <output data-testid="vehicles-selected">{{ selectedVehicleList() }}</output>
       <output data-testid="vehicles-log">{{ vehiclesLog().join(" ") }}</output>
     </section>
+
+    <section>
+      <h2>Destroyed list</h2>
+      <button type="button" data-testid="toggle-list" (click)="listed.update(flip)">
+        Show or remove the list
+      </button>
+      @if (listed()) {
+        <div data-testid="list">
+          @for (item of listItems; track item) {
+            <button
+              ogCheckbox
+              [attr.aria-label]="item"
+              [checked]="false"
+              [trackedIn]="listCheckboxes"
+              (checkedChange)="outputs.update(increment)"
+            ></button>
+          }
+        </div>
+      }
+      <button type="button" data-testid="count-live" (click)="countLive()">
+        Count the live checkboxes
+      </button>
+      <output data-testid="live">{{ live() }}</output>
+    </section>
   `,
 })
 export class CheckboxFixture {
@@ -540,6 +576,10 @@ export class CheckboxFixture {
 
     return ids.join(",");
   });
+  readonly listItems = Array.from({ length: 100 }, (_, index) => `Item ${index + 1}`);
+  readonly listed = signal(false);
+  readonly listCheckboxes: WeakRef<OrigamiCheckbox>[] = [];
+  readonly live = signal("unchecked");
   readonly model = signal({ consent: false, updates: true, composed: false });
   readonly account = form(this.model, (path) => {
     required(path.consent, { message: "Accept the privacy policy to continue." });
@@ -613,6 +653,18 @@ export class CheckboxFixture {
     }
 
     this.selectedVehicles.set(next);
+  }
+
+  countLive(): void {
+    let live = 0;
+
+    for (const checkbox of this.listCheckboxes) {
+      if (checkbox.deref() !== undefined) {
+        live++;
+      }
+    }
+
+    this.live.set(`${live} of ${this.listCheckboxes.length}`);
   }
 
   writeConsent(): void {

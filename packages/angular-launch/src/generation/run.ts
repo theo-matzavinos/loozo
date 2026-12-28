@@ -12,7 +12,6 @@ import {
   planOutputs,
   publish,
   walk,
-  auditPath,
   launchMarkers,
   fail,
   properties,
@@ -76,50 +75,19 @@ export interface GenerationOptions {
    */
   check?: boolean;
 }
-/**
- * A generation session for the serve builder, reusing compiler work between sequential calls.
- *
- * @remarks
- * The session doesn't watch files; the serve builder decides when to call `generate`. Edits
- * inside the application are picked up by the next call; moving the application directory or
- * changing dependencies needs a new session. A call made while another run generates into the
- * same output fails, as {@link runGeneration} does.
- */
-export interface BuilderSession {
-  /**
-   * Generates or checks the application's files, like {@link runGeneration} with the
-   * session's options.
-   *
-   * @remarks
-   * Calls must be sequential. A failed call doesn't break the session; the next call
-   * starts clean.
-   *
-   * @param options - `check`: verify without writing. Defaults to `false`.
-   * @param stopped - Called once after validation and after the current files were read and
-   * compared, just before writing or, with `check`, reporting drift; returning `true` skips
-   * that step and resolves. Defaults to never stopping.
-   * @returns Each non-source locale's text for every route word when `translateSegments` is
-   * on, and `undefined` otherwise.
-   * @throws Rejects when the session is disposed, when another call hasn't settled yet,
-   * and for the same failures as {@link runGeneration}.
-   */
-  generate(
-    options?: Pick<GenerationOptions, "check">,
-    stopped?: () => boolean,
-  ): Promise<LocaleWords | undefined>;
-  /**
-   * Disposes the session: stops an active call before it writes, waits for it to settle
-   * and makes later calls reject.
-   *
-   * @returns A promise that resolves once any active call has settled.
-   */
-  dispose(): Promise<void>;
+/** What one application's passes reuse; {@link runGeneration} clears it when a pass fails. */
+export interface GenerationCompilerState {
+  readonly discovery: CompilerState;
+  readonly overlay: CompilerState;
+  readonly routerAnchor: AnchorState;
 }
 
-interface GenerationCompilerState {
-  discovery: CompilerState;
-  overlay: CompilerState;
-  routerAnchor: AnchorState;
+export function createCompilerState(): GenerationCompilerState {
+  return {
+    discovery: new CompilerState(),
+    overlay: new CompilerState(),
+    routerAnchor: new AnchorState(),
+  };
 }
 
 // A node of an authored route, found again in the validation program by its position.
@@ -210,7 +178,8 @@ function onlyKeys(fields: Map<string, ts.Expression>, allowed: string[], node: t
   }
 }
 
-function errorMetadata(node: ts.Expression | undefined): ErrorData[] {
+// `schemas` collects each error's data schema, checked once the validation program exists.
+function errorMetadata(node: ts.Expression | undefined, schemas: Analysis["schemas"]): ErrorData[] {
   const result: ErrorData[] = [];
 
   if (!node) {
@@ -232,6 +201,7 @@ function errorMetadata(node: ts.Expression | undefined): ErrorData[] {
 
     const status = fields.get("status");
     const message = fields.get("message");
+    const data = fields.get("data");
 
     if (
       !status ||
@@ -242,7 +212,7 @@ function errorMetadata(node: ts.Expression | undefined): ErrorData[] {
       !message ||
       !ts.isStringLiteral(message) ||
       message.text.length === 0 ||
-      !fields.has("data")
+      !data
     ) {
       fail(
         value,
@@ -250,6 +220,10 @@ function errorMetadata(node: ts.Expression | undefined): ErrorData[] {
       );
     }
 
+    schemas.push({
+      node: located(data),
+      message: "Declared error data must have a concrete Standard Schema type",
+    });
     result.push({ code, status: Number(status.text), message: message.text });
   }
 
@@ -266,14 +240,6 @@ function hasNonConcreteSchemaBranch(type: ts.Type): boolean {
       (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !==
     0
   );
-}
-
-function add(desired: Map<string, string>, path: string, text: string): void {
-  if (desired.has(path)) {
-    throw new Error(`Duplicate desired output path: ${path}`);
-  }
-
-  desired.set(path, text);
 }
 
 function located(node: ts.Node): Located {
@@ -427,20 +393,12 @@ async function analyze(
             });
           }
 
-          if (errors) {
-            for (const error of properties(errors, "Declared RPC errors").values()) {
-              const data = properties(error, "Declared RPC error").get("data");
-
-              if (data) {
-                analysis.schemas.push({
-                  node: located(data),
-                  message: "Declared error data must have a concrete Standard Schema type",
-                });
-              }
-            }
-          }
-
-          methods.push({ name, input: input !== undefined, kind, errors: errorMetadata(errors) });
+          methods.push({
+            name,
+            input: input !== undefined,
+            kind,
+            errors: errorMetadata(errors, analysis.schemas),
+          });
         }
 
         own[namespace] = { methods };
@@ -533,10 +491,9 @@ function emitServer(
     `export { application as ɵapplication };`,
     "",
   );
-  add(desired, file, lines.join("\n"));
+  desired.set(file, lines.join("\n"));
 
-  add(
-    desired,
+  desired.set(
     resolve(sources.output, "ssr.generated.ts"),
     [
       launchMarkers["ssr.generated.ts"],
@@ -551,20 +508,11 @@ function emitServer(
   return payloads;
 }
 
-function unalias(checker: ts.TypeChecker, symbol: ts.Symbol | undefined): ts.Symbol | undefined {
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
-    return checker.getAliasedSymbol(symbol);
-  }
-
-  return symbol;
-}
-
 async function validatePayloadImports(
   validation: ReturnType<typeof createValidationProgram>,
   payloads: readonly PayloadImport[],
 ): Promise<void> {
   const { program, host } = validation;
-  const checker = program.getTypeChecker();
 
   for (const payload of payloads) {
     const source = program.getSourceFile(payload.from)!;
@@ -591,22 +539,6 @@ async function validatePayloadImports(
         statement,
         `Generated payload import must resolve to its discovered declaration: ${payload.target}`,
       );
-    }
-
-    const target = program.getSourceFile(payload.target)!;
-    const module = checker.getSymbolAtLocation(target)!;
-    const expected = unalias(
-      checker,
-      checker.getExportsOfModule(module).find((symbol) => symbol.name === "default"),
-    );
-    const actual = unalias(checker, checker.getSymbolAtLocation(statement.importClause!.name!));
-
-    if (
-      !expected?.declarations?.length ||
-      actual !== expected ||
-      expected.declarations.some((node) => node.getSourceFile() !== target)
-    ) {
-      fail(statement, "Generated payload import does not bind the discovered default declaration");
     }
   }
 }
@@ -792,48 +724,26 @@ function requireInside(application: string, file: string): void {
 
 /**
  * Generates the router's and Launch's files for an application, or checks them: the
- * application builder's run, and the work each {@link BuilderSession} call repeats.
+ * application builder's run, and each of the serve builder's passes.
  *
  * @remarks
- * Internal: the builders are the only way to generate. Generation reads your sources without
- * running them. It writes the router's files, with each route copy carrying its route's
- * `.remote()` metadata and the `Remote`, `Context` and, with `tanstackQuery`, `Queries` types,
- * and `server.generated.ts` in the output directory, which binds every route with a server
- * step. `ssr.generated.ts` supplies the Angular rendering helpers.
- * With `translateSegments`, every locale's translated route tree is validated first,
- * static segments become `$localize` messages, `server.generated.ts` first imports Launch's
- * source-text `$localize` for the unlocalized host, and `redirects.generated.ts` holds the word
- * table an application file must import `provideRedirectTranslation()` from. It deletes a
- * marked `rpc.generated.ts` or `context.generated.d.ts` an earlier version wrote.
- *
- * Everything is validated, including a type check of the generated files with
- * `skipLibCheck: false`, before anything is written, so a run that fails validation changes
- * nothing. Files are then written one at a time without rollback; a write error partway through
- * can leave some files updated, which the next successful run repairs. Generation only
- * replaces or removes files carrying its ownership marker, and removes stale ones. The run
- * holds its output directory's lock from before discovery until after publication, so a second
- * run into the same output fails with a `GenerationLockedError` instead of publishing from a
- * stale plan.
+ * Internal: the builders are the only way to generate. SPEC.md "Generation and builders" has
+ * the files, the validation and the publication rules. Everything is validated before anything
+ * is written, under the output directory's lock.
  *
  * @param workspace - The absolute workspace root the builders pass (Architect's
- * `workspaceRoot`), which contains the application's `package.json`. The tsconfig, scanned
- * directory, sources and output directory must all be inside it.
+ * `workspaceRoot`), which contains the application's `package.json`.
  * @param options - The generation options.
  * @param stopped - Called once after validation and after the current files were read and
  * compared, just before writing or, with `check`, reporting drift; returning `true` skips that
  * step and resolves.
  * @param label - What the run is, for another run's contention error.
- * @param compiler - Compiler state a {@link BuilderSession} reuses between calls; omitted for
- * a cold run.
+ * @param compiler - Compiler state the serve builder reuses between its passes, which must run
+ * one at a time; omitted for a cold run.
  * @returns Each non-source locale's text for every route word when `translateSegments` is on,
  * and `undefined` otherwise.
- * @throws Rejects when a path escapes the workspace, the tsconfig disables strict
- * checking or enables `noCheck`, the application's `package.json` has no `name`, the
- * sources or generated files fail validation, a file to replace lacks the ownership
- * marker, or, with `check`, a generated file is out of date; with `translateSegments`, also
- * when `localization` is missing, the build lacks the `@angular/localize/init` polyfill, a
- * locale's catalog fails the router's checks, or no application file imports
- * `provideRedirectTranslation`; and when another run holds the output's lock, naming it.
+ * @throws A `GenerationLockedError` when another run holds the output's lock; otherwise
+ * whatever failed validation, drifted under `check` or couldn't be written.
  */
 export async function runGeneration(
   workspace: string,
@@ -868,6 +778,11 @@ export async function runGeneration(
   try {
     words = await generateLocked(application, { launch, effect }, options, stopped, compiler);
   } catch (error) {
+    // The failed pass may have left partial state; the next one starts fresh.
+    compiler?.discovery.clear();
+    compiler?.overlay.clear();
+    compiler?.routerAnchor.clear();
+
     try {
       await release();
     } catch (cleanup) {
@@ -957,7 +872,7 @@ async function generateLocked(
   const redirects = resolve(sources.output, "redirects.generated.ts");
 
   if (translateSegments) {
-    add(desired, redirects, emitRedirects(sources));
+    desired.set(redirects, emitRedirects(sources));
   }
 
   const appBytes = await readFile(resolve(application, "package.json"), "utf8");
@@ -984,9 +899,9 @@ async function generateLocked(
     .digest("hex");
   const payloads = emitServer(sources, desired, application, appId, translateSegments);
 
-  await auditPath(sources.output);
+  // Refuses links and special files below the output directory; the plan needs none of its paths.
+  await walk(sources.output);
 
-  const outputInventory = await walk(sources.output);
   // context.generated.d.ts is a retired output. The router's retired marker for it is what
   // finds a marked leftover in the output directory and deletes it; listing it here keeps its
   // location in the plan's set of owned outputs. redirects.generated.ts is listed so turning
@@ -998,12 +913,7 @@ async function generateLocked(
     "redirects.generated.ts",
     "context.generated.d.ts",
   ].map((name) => resolve(sources.output, name));
-  const plan = await planOutputs(
-    desired,
-    [...sources.encountered, ...outputInventory],
-    globals,
-    "router-and-launch",
-  );
+  const plan = await planOutputs(desired, sources.encountered, globals, "router-and-launch");
   const validation = createValidationProgram(sources, desired, plan.stale, compiler?.overlay);
 
   await validateRoutes(sources, desired, validation, compiler?.routerAnchor);
@@ -1013,106 +923,4 @@ async function generateLocked(
   publish(plan, options.check === true, stopped, new Map(), new Set());
 
   return words;
-}
-
-/**
- * Creates the serve builder's {@link BuilderSession}.
- *
- * @param workspace - The absolute workspace root, as for {@link runGeneration}.
- * @param options - The generation options, fixed for the session's lifetime; `check` is
- * passed per call instead.
- * @param label - What the session's runs are, for another run's contention error.
- * @returns The session. Dispose it when done.
- */
-export function createBuilderSession(
-  workspace: string,
-  {
-    tsconfig,
-    scanDirectories,
-    outDirectory,
-    tanstackQuery,
-    translateSegments,
-    localization,
-  }: Omit<GenerationOptions, "check">,
-  label: string,
-): BuilderSession {
-  const application = resolve(workspace);
-  const fixed = {
-    tsconfig,
-    scanDirectories: [...scanDirectories],
-    outDirectory,
-    tanstackQuery,
-    translateSegments,
-    localization,
-  };
-  const compiler = {
-    discovery: new CompilerState(),
-    overlay: new CompilerState(),
-    routerAnchor: new AnchorState(),
-  } satisfies GenerationCompilerState;
-  let closed = false;
-  let active: Promise<unknown> | undefined;
-
-  function clear(): void {
-    for (const slot of Object.values(compiler)) {
-      slot.clear();
-    }
-  }
-
-  const session: BuilderSession = {
-    async generate({ check = false } = {}, stopped = () => false) {
-      if (closed) {
-        throw new Error("Generation session is disposed");
-      }
-
-      if (active) {
-        throw new Error("Generation session requires sequential calls");
-      }
-
-      let interrupted = false;
-
-      function isStopped(): boolean {
-        if (closed) {
-          interrupted = true;
-
-          return true;
-        }
-
-        const requested = stopped();
-
-        if (closed || requested) {
-          interrupted = true;
-
-          return true;
-        }
-
-        return false;
-      }
-
-      const work = runGeneration(application, { ...fixed, check }, isStopped, label, compiler);
-
-      active = work;
-
-      try {
-        return await work;
-      } catch (error) {
-        clear();
-
-        throw error;
-      } finally {
-        active = undefined;
-
-        if (closed || interrupted) {
-          clear();
-        }
-      }
-    },
-    async dispose(): Promise<void> {
-      closed = true;
-      await active?.catch(() => undefined);
-      clear();
-    },
-  };
-
-  return session;
 }

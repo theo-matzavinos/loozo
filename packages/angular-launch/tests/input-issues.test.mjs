@@ -230,25 +230,35 @@ test("malformed envelopes and requests send INVALID_INPUT with no issues on ever
     assert.deepEqual(await http(namespaces, body), expected);
   }
 
-  const wrongType = await handleRpc(
-    bound(application, namespaces),
-    new Request(`http://127.0.0.1${path}`, {
-      method: "POST",
-      headers: { "content-type": "text/plain", origin: "http://127.0.0.1" },
-      body: '{"input":"invalid"}',
-    }),
-    { allowedHosts: ["127.0.0.1"] },
-  );
+  for (const contentType of ["text/plain", ""]) {
+    const response = await handleRpc(
+      bound(application, namespaces),
+      new Request(`http://127.0.0.1${path}`, {
+        method: "POST",
+        headers: { "content-type": contentType, origin: "http://127.0.0.1" },
+        body: '{"input":"invalid"}',
+      }),
+      { allowedHosts: ["127.0.0.1"] },
+    );
 
-  assert.deepEqual({ status: wrongType.status, body: await wrongType.json() }, expected);
+    assert.deepEqual({ status: response.status, body: await response.json() }, expected);
+  }
 
   const noInput = {
     commitments: {
       build: ({ query }) => ({
-        save: query({ handler: () => "saved" }),
+        save: query({
+          handler: ({ input }) => {
+            assert.equal(input, undefined);
+
+            return "saved";
+          },
+        }),
       }),
     },
   };
+
+  assert.deepEqual(await http(noInput, '{"input":null}'), { status: 200, body: "saved" });
 
   assert.deepEqual(await http(noInput, '{"input":"unexpected"}'), expected);
   assert.deepEqual(calls, []);
@@ -283,6 +293,7 @@ test("other framework failures keep null data", async () => {
 
     for (const [target, code] of [
       ["/_rpc/commitments/absent", "RPC_NOT_FOUND"],
+      ["/_rpc/unknown/save", "RPC_NOT_FOUND"],
       ["/_rpc/commitments/fail", "INTERNAL"],
     ]) {
       const response = await handleRpc(

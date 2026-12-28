@@ -259,7 +259,7 @@ function increment(value: number): number {
         Move it near the inline end
       </button>
       @if (longMounted()) {
-        <div ogMenu [(open)]="longOpen">
+        <div ogMenu>
           <button
             ogMenuTrigger
             class="long-trigger"
@@ -271,7 +271,7 @@ function increment(value: number): number {
           </button>
           <div ogMenuContent data-testid="long-content" class="menu">
             <button ogMenuItem data-testid="long-first">First</button>
-            <div ogMenuSub [(open)]="longSubOpen">
+            <div ogMenuSub>
               <button ogMenuSubTrigger data-testid="long-sub-trigger">Many</button>
               <div ogMenuContent data-testid="long-sub-content" class="menu long-sub">
                 @for (item of longItems; track item) {
@@ -284,7 +284,6 @@ function increment(value: number): number {
           </div>
         </div>
       }
-      <output data-testid="long-state">{{ longOpen() }} {{ longSubOpen() }}</output>
     </section>
 
     <!-- MN54–MN58: fixed Menus for phone-width viewports. -->
@@ -769,8 +768,6 @@ export class MenuSubmenu {
   readonly editOpen = signal(false);
   readonly longItems = Array.from({ length: 60 }, (_, index) => index + 1);
   readonly longMounted = signal(false);
-  readonly longOpen = signal(false);
-  readonly longSubOpen = signal(false);
   readonly longLeft = signal(100);
   readonly longTop = signal(800);
   readonly moveOpen = signal(false);

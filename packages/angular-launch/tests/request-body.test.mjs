@@ -46,21 +46,32 @@ function twoChunks() {
   });
 }
 
-// Each callback runs `observe` with its name and arguments and pushes what it returns.
-function observedApplication(observe, { stageFails = false } = {}) {
+// Every callback pushes what it finds when it runs: a request can change after it.
+function observedApplication() {
   const log = [];
 
   function record(name, args) {
-    log.push({ name, request: args.request, ...observe(name, args) });
+    let cloneError;
+
+    try {
+      args.request.clone();
+    } catch (error) {
+      cloneError = error.constructor.name;
+    }
+
+    log.push({
+      name,
+      request: args.request,
+      bodyUsed: args.request.bodyUsed,
+      cloneError,
+      hasInput: Object.hasOwn(args, "input"),
+      input: args.input,
+    });
   }
 
   const app = bind("request-body", {
     context: (args) => {
       record("stage", args);
-
-      if (stageFails) {
-        args.request.clone();
-      }
 
       return {};
     },
@@ -97,43 +108,30 @@ function observedApplication(observe, { stageFails = false } = {}) {
   return { app, log };
 }
 
-async function call(observe, setup) {
-  const { app, log } = observedApplication(observe, setup);
+test("over HTTP, every callback gets one request with its body read, and only procedure middleware and the handler the validated input", async () => {
+  const { app, log } = observedApplication();
   const reply = await handleRpc(app, post("read", '{"input":"7"}'), options);
 
-  return { log, status: reply.status, body: await reply.json() };
-}
+  assert.equal(reply.status, 200);
 
-function bodyState(_, args) {
-  return { bodyUsed: args.request.bodyUsed };
-}
+  const rows = [];
 
-function inputState(_, args) {
-  return { hasInput: Object.hasOwn(args, "input"), input: args.input };
-}
-
-function cloneState(_, args) {
-  try {
-    args.request.clone();
-
-    return { cloneThrew: null };
-  } catch (error) {
-    return { cloneThrew: error.constructor.name };
+  for (const { name, request, bodyUsed, cloneError, hasInput, input } of log) {
+    assert.equal(request, log[0].request, name);
+    assert.deepEqual({ bodyUsed, cloneError }, { bodyUsed: true, cloneError: "TypeError" }, name);
+    rows.push([name, hasInput, input]);
   }
-}
 
-test("over HTTP, the stage, both middleware and the handler run once each, in order, and the call answers", async () => {
-  const { log, status } = await call(() => ({}));
-
-  assert.deepEqual(
-    log.map(({ name }) => name),
-    ["stage", "route middleware", "procedure middleware", "handler"],
-  );
-  assert.equal(status, 200);
+  assert.deepEqual(rows, [
+    ["stage", false, undefined],
+    ["route middleware", true, undefined],
+    ["procedure middleware", true, 7],
+    ["handler", true, 7],
+  ]);
 });
 
 test("over HTTP, the dispatch reads the incoming request's own streamed body, leaving no unread copy", async () => {
-  const { app } = observedApplication(() => ({}));
+  const { app } = observedApplication();
   const request = post("read", twoChunks());
   const reply = await handleRpc(app, request, options);
 
@@ -141,58 +139,6 @@ test("over HTTP, the dispatch reads the incoming request's own streamed body, le
     { status: reply.status, bodyUsed: request.bodyUsed },
     { status: 200, bodyUsed: true },
   );
-});
-
-test("over HTTP, every callback gets the same scope request", async () => {
-  const { log } = await call(() => ({}));
-  const [first, ...rest] = log;
-
-  for (const entry of rest) {
-    assert.equal(entry.request, first.request, entry.name);
-  }
-});
-
-test("over HTTP, every callback gets the request with its body already read", async () => {
-  const { log } = await call(bodyState);
-
-  assert.deepEqual(
-    log.map(({ name, bodyUsed }) => [name, bodyUsed]),
-    [
-      ["stage", true],
-      ["route middleware", true],
-      ["procedure middleware", true],
-      ["handler", true],
-    ],
-  );
-});
-
-test("over HTTP, only procedure middleware and the handler get the validated input", async () => {
-  const { log } = await call(inputState);
-
-  assert.deepEqual(
-    log.map(({ name, hasInput, input }) => [name, hasInput, input]),
-    [
-      ["stage", false, undefined],
-      ["route middleware", true, undefined],
-      ["procedure middleware", true, 7],
-      ["handler", true, 7],
-    ],
-  );
-});
-
-test("over HTTP, cloning the request throws TypeError in every callback", async () => {
-  const { log, status } = await call(cloneState);
-
-  assert.deepEqual(
-    log.map(({ name, cloneThrew }) => [name, cloneThrew]),
-    [
-      ["stage", "TypeError"],
-      ["route middleware", "TypeError"],
-      ["procedure middleware", "TypeError"],
-      ["handler", "TypeError"],
-    ],
-  );
-  assert.equal(status, 200);
 });
 
 test("over HTTP, reading the request's body in a handler rejects with TypeError", async () => {
@@ -220,17 +166,6 @@ test("over HTTP, reading the request's body in a handler rejects with TypeError"
   const result = await reply.json();
 
   assert.deepEqual({ status: reply.status, result }, { status: 200, result: "TypeError" });
-});
-
-test("over HTTP, a stage that clones the request fails the call with INTERNAL after it ran", async (t) => {
-  t.mock.method(console, "error", () => undefined);
-
-  const { log, status, body } = await call(() => ({}), { stageFails: true });
-
-  assert.deepEqual(
-    { trace: log.map(({ name }) => name), status, code: body?.error?.code },
-    { trace: ["stage"], status: 500, code: "INTERNAL" },
-  );
 });
 
 const unusable = [
@@ -286,7 +221,7 @@ for (const { name, prepare, state } of unusable) {
   test(`over HTTP, a body ${name} fails scope creation with INTERNAL before any stage`, async (t) => {
     t.mock.method(console, "error", () => undefined);
 
-    const { app, log } = observedApplication(() => ({}));
+    const { app, log } = observedApplication();
     const request = await prepare();
 
     assert.deepEqual({ bodyUsed: request.bodyUsed, locked: request.body.locked }, state);

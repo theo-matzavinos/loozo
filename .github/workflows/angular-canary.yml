@@ -54,24 +54,29 @@ jobs:
       - id: build
         run: pnpm run build
       - run: pnpm test
-      # From here on, each test runs even when an earlier one failed.
+      # From here on, each step runs even when an earlier test failed.
       - id: browsers
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           pnpm exec playwright install --with-deps chromium
           mkdir "$RUNNER_TEMP/evidence"
+      # The same tests as ci.yml's router-browser job, each run even when an earlier one failed.
       - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: pnpm run test:application "$RUNNER_TEMP/evidence/application"
-      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: pnpm run test:filesystem "$RUNNER_TEMP/evidence/filesystem"
-      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: pnpm run test:navigation "$RUNNER_TEMP/evidence/navigation"
-      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: pnpm run test:lifecycle "$RUNNER_TEMP/evidence/lifecycle"
-      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: pnpm run test:ssr "$RUNNER_TEMP/evidence/ssr"
-      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: pnpm run test:tooling "$RUNNER_TEMP/evidence/tooling"
+        run: |
+          failed=0
+
+          for test in application filesystem navigation lifecycle ssr outlets localize tooling; do
+            echo "::group::test:$test"
+
+            if ! pnpm run "test:$test" "$RUNNER_TEMP/evidence/$test"; then
+              echo "::error::test:$test failed"
+              failed=1
+            fi
+
+            echo "::endgroup::"
+          done
+
+          exit "$failed"
       # Launch pins the router exactly and releases in lockstep with it.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run build && pnpm test

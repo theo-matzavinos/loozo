@@ -106,7 +106,7 @@ export class ExistingAvatarImage implements OrigamiAvatarImageOptions {
 }
 
 /**
- * M3's direct-Options avatar: its source is the fixture's writable signal itself, not a bound
+ * The direct-Options avatar: its source is the fixture's writable signal itself, not a bound
  * input, so a write is the effective source at once, before any render commits its attribute.
  */
 @Directive({
@@ -461,7 +461,7 @@ export class AvatarFixture {
   readonly changesSource = signal<string | null>(this.changesA);
 
   readonly directB = "/avatar-image/direct-b.svg";
-  /** M3: the direct-Options avatar's effective source, read by its replaced Options directly. */
+  /** The direct-Options avatar's effective source, read by its replaced Options directly. */
   readonly directSource = signal<string | null>("/avatar-image/direct-a.svg");
 
   readonly removableSlow = "/avatar-image/removable-slow.svg";

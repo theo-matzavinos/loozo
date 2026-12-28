@@ -1,6 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
+import { moveFocus } from "./text-editing.js";
 
 // Date field (section 25, DF). DF1 is the segment engine in Node (date-field-checks.mjs).
 
@@ -38,14 +39,6 @@ async function focused(page: Page): Promise<string> {
       active.getAttribute("data-segment") ?? active.getAttribute("data-testid") ?? active.tagName
     );
   });
-}
-
-/**
- * Focuses `target` from script, as a click or a key does: focus moves straight to it. Playwright's
- * own `focus()` blurs to nothing first, which leaves the Input group and so touches its field.
- */
-async function moveFocus(target: Locator): Promise<void> {
-  await target.evaluate((element: HTMLElement) => element.focus());
 }
 
 /** Focuses a segment afresh, as a user entering it does, so its next digit starts over. */

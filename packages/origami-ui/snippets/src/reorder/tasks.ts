@@ -8,11 +8,8 @@ import {
   OrigamiReorderStatus,
 } from "@loozo/origami-ui/reorder";
 
-// A task list in priority order. Drag a row by its grip, or focus the grip and press Space, the
-// arrow keys and Space again; the arrow buttons move a row without dragging. Rows render from the
-// list's value, keyed by ID, and translate themselves by `--og-reorder-offset` while dragged; the
-// row the drop lands beside shows a line through `data-drop`. The grip needs `touch-action: none`
-// for touch drags.
+// A task list in priority order, reordered by dragging a grip, from the keyboard or with the arrow
+// buttons.
 @Component({
   selector: "app-tasks",
   imports: [

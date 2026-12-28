@@ -1250,7 +1250,7 @@ test("AV6 a synthetic load before a direct-Options source's binding commits writ
   expect(preconditions.width).toBeGreaterThan(0);
   await expect.poll(() => images.holding("direct-b")).toBe(1);
   await frames(page);
-  // Without the attribute guard (M3) A's result lands on B: `loaded` with the Fallback hidden.
+  // Without the attribute guard A's result lands on B: `loaded` with the Fallback hidden.
   await expectAvatar(page, "direct", "loading", directB);
   images.release("direct-b");
   await expectAvatar(page, "direct", "loaded", directB);
