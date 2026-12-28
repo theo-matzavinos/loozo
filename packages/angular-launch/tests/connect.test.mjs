@@ -13,6 +13,9 @@ import { bound } from "./fixtures/application.mjs";
 import { createUpgradeHandler } from "../dist/node/index.js";
 import { injectClient } from "../dist/remote-client.js";
 import { RpcError } from "../dist/index.js";
+import { range } from "./fixtures/range.mjs";
+import { schema } from "./fixtures/schema.mjs";
+import { until, within } from "./fixtures/waiting.mjs";
 
 // A browser application on Node: platform-browser over a DOM-emulated document, so render
 // hooks and effects run as in a browser.
@@ -32,22 +35,6 @@ const application = {
   id: "launch-connect-test-app",
   context: ({ request }) => ({ user: request.headers.get("cookie") }),
 };
-
-function schema(check, message) {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: "test",
-      validate: (value) => {
-        if (!check(value)) {
-          return { issues: [{ message }] };
-        }
-
-        return { value };
-      },
-    },
-  };
-}
 
 const nullSchema = schema((value) => value === null, "Expected null");
 const anySchema = schema(() => true, "");
@@ -245,31 +232,6 @@ async function bootstrap(server, Root, selector, platform = "browser") {
 
     throw error;
   }
-}
-
-async function until(check, what) {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (check()) {
-      return;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-
-  assert.fail(`Timed out waiting for ${what}`);
-}
-
-// A flow-control regression stalls instead of failing: fail it after a while.
-function within(promise, what) {
-  const timeout = new Promise((resolve, reject) => {
-    setTimeout(() => reject(new Error(`Timed out waiting for ${what}`)), 5000).unref();
-  });
-
-  return Promise.race([promise, timeout]);
-}
-
-function range(length) {
-  return Array.from({ length }, (_, index) => index);
 }
 
 function stable(app) {

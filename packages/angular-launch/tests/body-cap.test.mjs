@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { handleRpc } from "../dist/server/generated.js";
 import { application } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 const origin = "http://test";
 const defaultCap = 10 * 1024 * 1024;
@@ -114,18 +115,6 @@ async function cancelled(counts) {
   }
 
   assert.equal(counts.cancels, 1, "the body was cancelled");
-}
-
-async function quietly(run) {
-  const previous = console.error;
-
-  console.error = () => {};
-
-  try {
-    return await run();
-  } finally {
-    console.error = previous;
-  }
 }
 
 function assertRefusedBeforeStages(response, seen) {
@@ -417,7 +406,9 @@ for (const [
 ])) {
   test(`the size check comes after the refusal of ${label}`, async () => {
     const { app, seen, options } = counted();
-    const response = await quietly(() => handleRpc(app, request(), options({ maxBodyBytes: 100 })));
+    const { value: response } = await logged(() =>
+      handleRpc(app, request(), options({ maxBodyBytes: 100 })),
+    );
 
     assert.equal(response.status, status);
 
