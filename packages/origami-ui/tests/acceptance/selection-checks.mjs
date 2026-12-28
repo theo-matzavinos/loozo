@@ -217,7 +217,11 @@ function member(name, { disabled = false, focusable = false, label = name } = {}
   assert.equal(targetOf(members, copy, "previous"), archive);
   assert.equal(targetOf(members, edit, "previous"), copy, "Skips the natively disabled member");
   assert.equal(targetOf([copy], copy, "next"), copy, "A single member wraps onto itself");
-  assert.equal(targetOf([copy, edit, remove], copy, "previous"), edit, "Back to the last enabled");
+  assert.equal(
+    targetOf([copy, archive, edit, remove], copy, "previous"),
+    edit,
+    "Wraps back to the last member that can take focus",
+  );
   assert.equal(targetOf([copy, edit, remove], edit, "next", false), null, "No wrap past the last");
   assert.equal(targetOf([copy, edit], copy, "previous", false), null, "Nor before the first");
 }
