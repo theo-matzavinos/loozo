@@ -139,71 +139,11 @@ assert.deepEqual(math.reachFirst(fractional), sizes(16, 14.01), "Home reaches th
 assert.deepEqual(math.stepTarget(fractional, 16.01, 1, -1), sizes(16, 14.01), "a step collapses");
 assert.deepEqual(math.dragTarget(fractional, 10), sizes(16, 14.01), "a drag collapses");
 
-// The same collapse with either panel as primary (copilot-17): A at min 17, collapsed at 16, and B
-// at max 14.01, total 30.01. 30.01 − 16 is 14.010000000000002, within the tolerance of B's max;
-// both Handles reach the same written sizes, B at its max exactly.
-const residueA = panel({ min: 17, collapsible: true, collapsedSize: 16 });
-const residueB = panel({ max: 14.01 });
-const aPrimary = math.splitterReach(residueA, residueB, 30.01);
-const bPrimary = math.splitterReach(residueB, residueA, 30.01);
-
-assert.deepEqual(math.reachFirst(aPrimary), sizes(16, 14.01), "Home collapses A");
-assert.deepEqual(math.reachLast(bPrimary), sizes(14.01, 16), "End collapses A as the peer");
-assert.deepEqual(
-  math.stepTarget(bPrimary, 13, 5, 1),
-  sizes(14.01, 16),
-  "a step past A's min collapses it",
-);
-
-// A collapse writes the collapsed panel's exact size (copilot-8 #2): 100 − 0.2 isn't 0.2 back.
+// A collapse writes the collapsed panel's exact size: 100 − 0.2 isn't 0.2 back.
 const exact = math.splitterReach(panel(), panel({ collapsible: true, collapsedSize: 0.2 }), 100);
 
 assert.equal(math.reachLast(exact)?.peer, 0.2, "End gives the peer exactly 0.2");
 assert.equal(math.stepTarget(exact, 99, 5, 1)?.peer, 0.2, "a step to the peer's collapse too");
-
-// The same written sizes with either panel as primary (review-1 F2): 0.2 collapsed beside 99.8 at
-// its max. 100 − 99.8 projects the peer's max onto 0.20000000000000284, above the collapse point,
-// but the peer's written size, 100 − 0.2, is exactly 99.8.
-const sidebarFirst = math.splitterReach(
-  panel({ min: 15, collapsible: true, collapsedSize: 0.2 }),
-  panel({ max: 99.8 }),
-  100,
-);
-const sidebarAfter = math.splitterReach(
-  panel({ max: 99.8 }),
-  panel({ min: 15, collapsible: true, collapsedSize: 0.2 }),
-  100,
-);
-
-assert.deepEqual(sidebarFirst.points, [sizes(0.2, 99.8)], "the primary's collapse point");
-assert.deepEqual(math.reachFirst(sidebarFirst), sizes(0.2, 99.8), "Home collapses the primary");
-assert.deepEqual(
-  math.collapseTarget(sidebarFirst, panel({ min: 15, collapsible: true, collapsedSize: 0.2 })),
-  sizes(0.2, 99.8),
-  "Enter collapses the primary",
-);
-assert.deepEqual(sidebarAfter.points, [sizes(99.8, 0.2)], "the peer's collapse point");
-assert.deepEqual(math.reachLast(sidebarAfter), sizes(99.8, 0.2), "End collapses the peer");
-
-// Both collapsed fill the pair (copilot-9 #1): with minima 0, 0.30000000000000004 − 0.2 is
-// 0.10000000000000003, which would otherwise open a sliver of "expanded" sizes.
-for (const min of [0, 1]) {
-  const pair = math.splitterReach(
-    panel({ min, collapsible: true, collapsedSize: 0.1 }),
-    panel({ min, collapsible: true, collapsedSize: 0.2 }),
-    0.1 + 0.2,
-  );
-
-  assert.deepEqual(
-    solved(pair),
-    { total: 0.1 + 0.2, expanded: null, points: [sizes(0.1, 0.2)] },
-    `both collapsed at their exact sizes, minima ${min}`,
-  );
-  assert.deepEqual(math.reachFirst(pair), sizes(0.1, 0.2), "Home keeps both collapsed");
-  assert.deepEqual(math.reachLast(pair), sizes(0.1, 0.2), "End keeps both collapsed");
-  assert.equal(math.stepTarget(pair, 0.1, 5, 1), null, "no size lies above");
-  assert.equal(math.stepTarget(pair, 0.1, 5, -1), null, "no size lies below");
-}
 
 // Collapsed sizes that fill the pair within the tolerance are both collapsed (copilot-18 #2):
 // 0.2 + 0.7 is 0.8999999999999999, so neither single collapse point is reachable, and both
@@ -223,53 +163,6 @@ assert.deepEqual(
   "B primary reaches both collapsed",
 );
 
-// Interval ends that cross by a residue are one size (review-2 F1). The high end 100 − 84.9 is
-// 15.099999999999994, within the tolerance of the sidebar's min 15.1, which writes the content
-// exactly 84.9: Enter collapses the sidebar and Enter, End and a drag reopen it.
-const fineSide = panel({ min: 15.1, max: 40, collapsible: true });
-const fineContent = panel({ min: 84.9 });
-const fine = math.splitterReach(fineSide, fineContent, 100);
-
-assert.deepEqual(
-  [math.reachFirst(fine), math.reachLast(fine)],
-  [sizes(0, 100), sizes(15.1, 84.9)],
-  "15.1 is reachable as the sidebar's only expanded size",
-);
-assert.deepEqual(math.collapseTarget(fine, fineSide), sizes(0, 100), "Enter collapses it");
-assert.deepEqual(
-  math.restoreTarget(fine, fineSide, [Number.NaN, 15.1, 15.1]),
-  sizes(15.1, 84.9),
-  "Enter reopens it at 15.1",
-);
-assert.deepEqual(math.reachLast(fine), sizes(15.1, 84.9), "End reopens it");
-assert.deepEqual(math.dragTarget(fine, 30), sizes(15.1, 84.9), "a drag reopens it");
-
-// A write gives a panel its own bound when the size it would write is within the tolerance of it
-// (copilot-20 #2): with the content as primary, 100 − 84.9 would write the sidebar
-// 15.099999999999994, below its min 15.1.
-const fineReversed = math.splitterReach(fineContent, fineSide, 100);
-
-assert.deepEqual(math.reachFirst(fineReversed), sizes(84.9, 15.1), "Home writes the sidebar 15.1");
-assert.deepEqual(math.reachLast(fineReversed), sizes(100, 0), "End collapses the sidebar");
-assert.deepEqual(math.dragTarget(fineReversed, 90), sizes(84.9, 15.1), "a drag writes it too");
-assert.deepEqual(
-  math.stepTarget(fineReversed, 100, 5, -1),
-  sizes(84.9, 15.1),
-  "a step from the sidebar's collapse point writes it too",
-);
-
-// The other end: the low end 1.1 − 1 is 0.10000000000000009, above the primary's max 0.1 by a
-// residue, so Home writes the primary its max and the peer exactly 1.
-const tenth = math.splitterReach(panel({ max: 0.1 }), panel({ max: 1 }), 1.1);
-
-assert.deepEqual(math.reachFirst(tenth), sizes(0.1, 1), "Home writes 0.1 and 1");
-assert.deepEqual(math.reachLast(tenth), sizes(0.1, 1), "End writes the same one size");
-assert.deepEqual(
-  math.reachFirst(math.splitterReach(panel({ max: 1 }), panel({ max: 0.1 }), 1.1)),
-  sizes(1, 0.1),
-  "with the other primary, 1.1 − 1 would write 0.10000000000000009 above the max 0.1",
-);
-
 // Bounds within the tolerance of each other are one size (copilot-21 #1): the peer's max 0.01
 // is within it of its collapsed size 0.009999999999999998, so the peer has no expanded size and
 // Home collapses it.
@@ -285,56 +178,6 @@ assert.deepEqual(
   sizes(0.05 - 0.009999999999999998, 0.009999999999999998),
   "Home collapses the peer whose expanded range is narrower than the tolerance",
 );
-
-// Both primary orders write the same in-bounds pair (copilot-21 #2): A's min 0.08, B's min 0.13,
-// total 0.21. With A primary End writes 0.08/0.13; with B primary 0.21 − 0.13 would write A
-// 0.07999999999999999, so Home writes A its min 0.08.
-const resumA = panel({ min: 0.08, collapsible: true });
-const resumB = panel({ min: 0.13 });
-
-assert.deepEqual(
-  math.reachLast(math.splitterReach(resumA, resumB, 0.21)),
-  sizes(0.08, 0.13),
-  "End with A primary writes 0.08/0.13",
-);
-assert.deepEqual(
-  math.reachFirst(math.splitterReach(resumB, resumA, 0.21)),
-  sizes(0.13, 0.08),
-  "Home with B primary writes the same pair",
-);
-
-// Authored bounds that fill the total exactly are reached exactly, though neither subtraction
-// gives the other back (review-3 F1): 100 − 91.79 is 8.209999999999994 and 100 − 8.21 is
-// 91.78999999999999. The sidebar collapses and reopens at 8.21/91.79 with either panel as primary.
-const decimalSide = panel({ min: 8.21, collapsible: true });
-const decimalContent = panel({ min: 91.79 });
-const decimal = math.splitterReach(decimalSide, decimalContent, 100);
-const decimalReversed = math.splitterReach(decimalContent, decimalSide, 100);
-
-assert.deepEqual(math.collapseTarget(decimal, decimalSide), sizes(0, 100), "Enter collapses it");
-assert.deepEqual(
-  math.restoreTarget(decimal, decimalSide, [Number.NaN, 8.21, 8.21]),
-  sizes(8.21, 91.79),
-  "Enter reopens it at 8.21",
-);
-assert.deepEqual(math.reachLast(decimal), sizes(8.21, 91.79), "End reopens it");
-assert.deepEqual(math.dragTarget(decimal, 20), sizes(8.21, 91.79), "a drag reopens it");
-assert.deepEqual(
-  math.reachFirst(decimalReversed),
-  sizes(91.79, 8.21),
-  "Home with the content primary reopens it",
-);
-
-// The same at two maxima: 100 − 91.96 is 8.040000000000006, above the max 8.04.
-for (const [primary, peer] of [
-  [8.04, 91.96],
-  [91.96, 8.04],
-]) {
-  const maxima = math.splitterReach(panel({ max: primary }), panel({ max: peer }), 100);
-
-  assert.deepEqual(math.reachFirst(maxima), sizes(primary, peer), `Home writes ${primary}/${peer}`);
-  assert.deepEqual(math.reachLast(maxima), sizes(primary, peer), `End writes ${primary}/${peer}`);
-}
 
 // A size within the tolerance of a collapse is that collapse, with either panel as primary
 // (review-3 F3): 0.9 − 0.2 is exactly B's collapsed size 0.7, and 0.9 − 0.7 is

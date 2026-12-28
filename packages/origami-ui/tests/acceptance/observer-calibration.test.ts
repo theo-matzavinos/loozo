@@ -33,22 +33,6 @@ async function journal(page: Page) {
 
 test.beforeEach(async ({ page }) => capture(page));
 
-test.afterEach(async ({ browser }, info) => {
-  await info.attach("native-calibration-engine", {
-    body: JSON.stringify(
-      {
-        project: info.project.name,
-        engine: info.project.use.browserName,
-        version: browser.version(),
-        productQualification: false,
-      },
-      null,
-      2,
-    ),
-    contentType: "application/json",
-  });
-});
-
 for (const wrapped of [false, true]) {
   test(`native same-turn wrapper=${wrapped} insertion/removal retains target ownership`, async ({
     page,
