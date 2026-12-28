@@ -743,7 +743,7 @@ export async function holdDependency(page: Page, marker: string): Promise<HeldDe
  * main bundle is held, so Angular's early event contract replays what `act` did. Under incremental
  * hydration the shell runs and the fixture's deferred chunk, the script containing `marker`, is
  * held, so the block's queue replays it; `act` alone must request that chunk. `holdMain` holds the
- * main bundle there as well.
+ * main bundle there as well. `clicks` first waits until Angular's event contract captures clicks.
  */
 export async function actBeforeHydration(
   page: Page,
@@ -752,6 +752,7 @@ export async function actBeforeHydration(
     url,
     marker,
     server,
+    clicks = false,
     act,
     dormant,
     holdMain = false,
@@ -759,6 +760,7 @@ export async function actBeforeHydration(
     url: string;
     marker: string;
     server?: () => Promise<void>;
+    clicks?: boolean;
     act: () => Promise<void>;
     dormant?: () => Promise<void>;
     holdMain?: boolean;
@@ -774,6 +776,10 @@ export async function actBeforeHydration(
       lazy = await holdDependency(page, marker);
       release();
       await shell(page, info);
+    }
+
+    if (clicks) {
+      await clickCaptured(page);
     }
 
     const early = new Set(lazy?.started);

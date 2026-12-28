@@ -1,6 +1,6 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
-import { fixture, actBeforeHydration, clickCaptured } from "./observation.js";
+import { fixture, actBeforeHydration } from "./observation.js";
 import { type Attributes, attributes, out, frames, saveNodes, sameNode } from "./page.js";
 
 // Pagination (section 39, PG). PG1 is the package, type, documentation and Node math gates.
@@ -596,11 +596,8 @@ test("PG11 a Next click held before the pager hydrates is replayed once and writ
   await actBeforeHydration(page, info, {
     url: "/pagination",
     marker: "data-client-rendered",
-    act: async () => {
-      await clickCaptured(page);
-      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-      await out(page, "results-next").click();
-    },
+    clicks: true,
+    act: () => out(page, "results-next").click(),
     dormant: async () => {
       await expect(out(page, "results-page")).toHaveText("1");
       await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);

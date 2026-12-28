@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
-import { attachFile, fixture, actBeforeHydration, clickCaptured } from "./observation.js";
+import { attachFile, fixture, actBeforeHydration } from "./observation.js";
 import { type Attributes, attributes, out, frames, box } from "./page.js";
 
 // Tree (section 49, TR). TR1's Node half is ssr-checks.mjs; its package,
@@ -1194,10 +1194,8 @@ async function beforeHydration(
     url: "/tree",
     marker: "Attach tree behavior",
     holdMain: hold === "main",
-    act: async () => {
-      await clickCaptured(page);
-      await act();
-    },
+    clicks: true,
+    act,
   });
 }
 

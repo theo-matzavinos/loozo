@@ -18,7 +18,6 @@ import {
   fixture,
   stopRetentionObservation,
   actBeforeHydration,
-  clickCaptured,
 } from "./observation.js";
 
 test("J1: a standalone Checkbox is role=checkbox with aria-checked; click and Space flip [(checked)] once, Enter doesn't; external writes are authoritative, also while disabled; a focusable disabled Checkbox runs only its own click listener; static ARIA is kept outside a Field", async ({
@@ -109,10 +108,8 @@ async function clickBeforeHydration(
     url: "/checkbox",
     marker: "Attach checkbox behavior",
     server,
-    act: async () => {
-      await clickCaptured(page);
-      await control.click();
-    },
+    clicks: true,
+    act: () => control.click(),
     dormant: server,
   });
 }

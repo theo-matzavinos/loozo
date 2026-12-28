@@ -241,10 +241,8 @@ async function beforeHydration(
     marker: "Attach rating behavior",
     holdMain: hold === "main",
     server,
-    act: async () => {
-      await clickCaptured(page);
-      await act();
-    },
+    clicks: true,
+    act,
     dormant: server,
   });
 }

@@ -7,7 +7,6 @@ import {
   fixture,
   stopRetentionObservation,
   actBeforeHydration,
-  clickCaptured,
 } from "./observation.js";
 import { type Attributes, attributes, out, box } from "./page.js";
 
@@ -194,10 +193,8 @@ async function clickBeforeHydration(
     url: "/checkbox-group",
     marker: "Attach checkbox group behavior",
     server,
-    act: async () => {
-      await clickCaptured(page);
-      await control.click();
-    },
+    clicks: true,
+    act: () => control.click(),
     dormant: server,
   });
 }

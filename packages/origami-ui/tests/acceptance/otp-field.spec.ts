@@ -1218,10 +1218,7 @@ async function hydrateAfter(
     url: "/otp-field",
     // Only the fixture's own code binds it.
     marker: "data-client-rendered",
-    act: async () => {
-      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-      await before();
-    },
+    act: before,
     dormant: async () => {
       await held();
       await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
