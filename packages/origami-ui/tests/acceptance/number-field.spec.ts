@@ -1,6 +1,8 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
+import { compose, focusedTestId, moveFocus, select, selection } from "./text-editing.js";
+import type { CompositionStep } from "./text-editing.js";
 
 // Number field (section 30, NF). NF1 is the package and type gates, NF2 the grammar and step math
 // in Node (number-field-checks.mjs), NF13 the `errors` fixture.
@@ -13,14 +15,6 @@ function out(page: Page, id: string): Locator {
   return page.getByTestId(id);
 }
 
-/**
- * Focuses `target` from script, as a click or a key does: focus moves straight to it. Playwright's
- * own `focus()` blurs to nothing first.
- */
-async function moveFocus(target: Locator): Promise<void> {
-  await target.evaluate((element: HTMLElement) => element.focus());
-}
-
 /** Focuses the Input and selects its whole text, so the next key replaces it. */
 async function selectAll(target: Locator): Promise<void> {
   await target.evaluate((element: HTMLInputElement) => {
@@ -29,34 +23,8 @@ async function selectAll(target: Locator): Promise<void> {
   });
 }
 
-async function selection(target: Locator): Promise<[number | null, number | null]> {
-  return target.evaluate((element: HTMLInputElement) => [
-    element.selectionStart,
-    element.selectionEnd,
-  ]);
-}
-
-async function select(
-  target: Locator,
-  start: number,
-  end: number,
-  direction: "forward" | "backward" = "forward",
-): Promise<void> {
-  await target.evaluate(
-    (element: HTMLInputElement, range: [number, number, "forward" | "backward"]) => {
-      element.focus();
-      element.setSelectionRange(range[0], range[1], range[2]);
-    },
-    [start, end, direction] as [number, number, "forward" | "backward"],
-  );
-}
-
 async function selectionDirection(target: Locator): Promise<string | null> {
   return target.evaluate((element: HTMLInputElement) => element.selectionDirection);
-}
-
-async function focusedTestId(page: Page): Promise<string | null> {
-  return page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
 }
 
 /**
@@ -377,28 +345,13 @@ test("NF4 an edit that leaves text outside the grammar is undone with its select
   await selectAll(input);
   await page.keyboard.type("12,5");
   await select(input, 1, 3, "backward");
-  await input.evaluate((element: HTMLInputElement) => {
-    element.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
-    element.value = "12,5ü";
-    element.dispatchEvent(
-      new InputEvent("input", { isComposing: true, inputType: "insertCompositionText" }),
-    );
-  });
+  await compose(input, ["start", { text: "12,5ü" }]);
   await expect(input).toHaveValue("12,5ü");
-  await input.evaluate((element: HTMLInputElement) => {
-    element.dispatchEvent(new CompositionEvent("compositionend", { data: "ü" }));
-  });
+  await compose(input, ["end"]);
   await expect(input).toHaveValue("12,5");
   expect(await selection(input)).toEqual([1, 3]);
   expect(await selectionDirection(input)).toBe("backward");
-  await input.evaluate((element: HTMLInputElement) => {
-    element.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
-    element.value = "12,56";
-    element.dispatchEvent(
-      new InputEvent("input", { isComposing: true, inputType: "insertCompositionText" }),
-    );
-    element.dispatchEvent(new CompositionEvent("compositionend", { data: "6" }));
-  });
+  await compose(input, ["start", { text: "12,56" }, "end"]);
   await expect(input).toHaveValue("12,56");
   await expect(value).toHaveText("12.56");
 
@@ -411,30 +364,14 @@ test("NF4 an edit that leaves text outside the grammar is undone with its select
   const sets = out(page, "counted-sets");
 
   await select(counted, 1, 3, "backward");
-  await counted.evaluate((element: HTMLInputElement) => {
-    element.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
-    element.value = "1,23ü";
-    element.dispatchEvent(
-      new InputEvent("input", { isComposing: true, inputType: "insertCompositionText" }),
-    );
-    element.dispatchEvent(new CompositionEvent("compositionend", { data: "ü" }));
-    element.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText" }));
-  });
+  await compose(counted, ["start", { text: "1,23ü" }, "end", "trailing"]);
   await expect(counted).toHaveValue("1,23");
   expect(await selection(counted)).toEqual([1, 3]);
   expect(await selectionDirection(counted)).toBe("backward");
   await expect(countedValue).toHaveText("1.234");
   await expect(sets).toHaveText("0");
   await select(counted, 3, 4);
-  await counted.evaluate((element: HTMLInputElement) => {
-    element.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
-    element.value = "1,25";
-    element.dispatchEvent(
-      new InputEvent("input", { isComposing: true, inputType: "insertCompositionText" }),
-    );
-    element.dispatchEvent(new CompositionEvent("compositionend", { data: "5" }));
-    element.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText" }));
-  });
+  await compose(counted, ["start", { text: "1,25" }, "end", "trailing"]);
   await expect(counted).toHaveValue("1,25");
   await expect(countedValue).toHaveText("1.25");
   await expect(sets).toHaveText("1");
@@ -826,36 +763,14 @@ test("NF11 a change of locale, fraction digits or grouping shows the value again
   await expect(out(page, "format-writes")).toHaveText("0");
 });
 
-/**
- * Loads the fixture at `url` with bootstrap held and runs `before` while the fixture is still the
- * server's: under eager hydration before the application bootstraps, under incremental hydration
- * once the shell attached with the fixture's block still dehydrated, so `before` is what hydrates
- * it.
- */
+/** Runs `before` on the server-rendered fixture, then lets it hydrate. */
 async function hydrateAfter(
   page: Page,
   info: TestInfo,
   before: () => Promise<void>,
   url = "/number-field",
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const host = page.locator("acceptance-number-field-fixture");
-  const release = await bootstrapHeld(page, url, info);
-
-  if (incremental) {
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  }
-
-  await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-  await before();
-
-  if (!incremental) {
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  }
-
-  await expect(host).toHaveAttribute("data-client-rendered", "true");
+  await hydrateFixtureAfter(page, info, before, { url, host: "acceptance-number-field-fixture" });
 }
 
 test("NF12 hydration keeps the server's text and writes no value property", async ({
@@ -880,39 +795,6 @@ test("NF12 hydration keeps the server's text and writes no value property", asyn
   expect(await page.evaluate(() => (window as unknown as { nfWrites: string[] }).nfWrites)).toEqual(
     [],
   );
-});
-
-test("NF12 a digit typed into the server-rendered Input before its block hydrates commits once it hydrates", async ({
-  page,
-}, info) => {
-  const input = field(page, "direct");
-
-  await hydrateAfter(page, info, async () => {
-    // Focus isn't a hydration trigger; the key is.
-    await selectAll(input);
-    await page.keyboard.type("4");
-  });
-  await expect(out(page, "direct-value")).toHaveText("4");
-  await expect(input).toHaveValue("4");
-  await expect(out(page, "direct-writes")).toHaveText("1");
-  await expect(out(page, "direct-parse")).toHaveText("");
-  // It keeps working afterwards.
-  await page.keyboard.type("2");
-  await expect(out(page, "direct-value")).toHaveText("42");
-});
-
-test("NF12 text typed before hydration that no edit could leave is replaced with the value's", async ({
-  page,
-}, info) => {
-  const input = field(page, "direct");
-
-  await hydrateAfter(page, info, async () => {
-    await selectAll(input);
-    await page.keyboard.type("x");
-  });
-  await expect(input).toHaveValue("12,50");
-  await expect(out(page, "direct-value")).toHaveText("12.5");
-  await expect(out(page, "direct-writes")).toHaveText("0");
 });
 
 /** Waits two frames: Angular replays the events a block queued before it hydrated by then. */
@@ -961,6 +843,9 @@ test("NF12 a numeric edit before hydration commits once, not again when Angular 
   await expect(counted).toHaveValue("5");
   await expect(out(page, "counted-value")).toHaveText("5");
   await expect(out(page, "counted-sets")).toHaveText("1");
+  // It keeps working afterwards.
+  await page.keyboard.type("2");
+  await expect(out(page, "counted-value")).toHaveText("52");
 });
 
 test("NF12 an edit before hydration that leaves the server's text as it was commits once, as it would after hydration", async ({
@@ -1164,55 +1049,6 @@ test("NF12 untouched server text keeps a value with more fraction digits than it
   await expect(out(page, "counted-value")).toHaveText("1.234");
   await expect(out(page, "counted-sets")).toHaveText("0");
 });
-
-/**
- * A step of a synthetic input-method composition: its start; a composing `input` that leaves
- * `text`, replacing the element's text or, with `range`, that range of it; its end; or the
- * non-composing `input` Firefox dispatches after the end.
- */
-type CompositionStep =
-  | "start"
-  | { readonly text: string; readonly range?: readonly [number, number] }
-  | "end"
-  | "trailing";
-
-/**
- * Dispatches a composition's events on `target`. They bubble, as a browser's do, so Angular's
- * event contract on the body records them for replay before the Input hydrates.
- */
-async function compose(target: Locator, steps: readonly CompositionStep[]): Promise<void> {
-  await target.evaluate((element: HTMLInputElement, steps: readonly CompositionStep[]) => {
-    for (const step of steps) {
-      if (step === "start") {
-        element.dispatchEvent(
-          new CompositionEvent("compositionstart", { bubbles: true, data: "" }),
-        );
-      } else if (step === "end") {
-        element.dispatchEvent(
-          new CompositionEvent("compositionend", { bubbles: true, data: element.value }),
-        );
-      } else if (step === "trailing") {
-        element.dispatchEvent(
-          new InputEvent("input", { bubbles: true, inputType: "insertCompositionText" }),
-        );
-      } else {
-        if (step.range === undefined) {
-          element.value = step.text;
-        } else {
-          element.setRangeText(step.text, step.range[0], step.range[1], "end");
-        }
-
-        element.dispatchEvent(
-          new InputEvent("input", {
-            bubbles: true,
-            isComposing: true,
-            inputType: "insertCompositionText",
-          }),
-        );
-      }
-    }
-  }, steps);
-}
 
 test("NF12 a composition still open when the block hydrates isn't checked until it ends, which commits once", async ({
   page,

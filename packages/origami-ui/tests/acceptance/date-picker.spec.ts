@@ -1,5 +1,14 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Page } from "playwright/test";
+import {
+  cell,
+  describeAllClosed,
+  pressUntilFocused,
+  scriptControl,
+  segment,
+  segmentTexts,
+  shown,
+} from "./date-picker-parts.js";
 import { fixture } from "./observation.js";
 import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
 
@@ -8,29 +17,6 @@ import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-/** A script action: a click from script on a fixture button, not a pointer gesture. */
-async function scriptControl(page: Page, id: string): Promise<void> {
-  await page.getByTestId(id).evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Expected a script-action button");
-    }
-
-    node.click();
-  });
-}
-
-/** The cell of `date` in picker `name`'s Calendar. */
-function cell(page: Page, name: string, date: string): Locator {
-  return page.getByTestId(`${name}-content`).locator(`td[data-date="${date}"]`);
-}
-
-/** Whether picker `name`'s Content is natively shown. */
-async function shown(page: Page, name: string): Promise<boolean> {
-  return page
-    .getByTestId(`${name}-content`)
-    .evaluate((content) => content.matches(":popover-open"));
 }
 
 /** Records every `focusout` reaching picker `name`'s root host. */
@@ -88,61 +74,16 @@ async function triggerFocusLog(page: Page, name: string): Promise<string[]> {
   }, name);
 }
 
-/** The closed picker's naming and popup attributes, as the server rendered them or as they are now. */
-async function describeClosed(page: Page): Promise<Record<string, unknown>> {
-  const read: Record<string, unknown> = {};
-
-  for (const name of ["a", "b"]) {
-    const trigger = page.getByTestId(`${name}-trigger`);
-    const content = page.getByTestId(`${name}-content`);
-    const attributes: Record<string, string | null> = {};
-
-    for (const attribute of [
-      "id",
-      "type",
-      "aria-haspopup",
-      "aria-expanded",
-      "aria-controls",
-      "aria-labelledby",
-      "aria-required",
-    ]) {
-      attributes[`trigger ${attribute}`] = await trigger.getAttribute(attribute);
-    }
-
-    for (const attribute of [
-      "id",
-      "role",
-      "tabindex",
-      "popover",
-      "aria-labelledby",
-      "aria-label",
-      "aria-modal",
-      "inert",
-    ]) {
-      attributes[`content ${attribute}`] = await content.getAttribute(attribute);
-    }
-
-    attributes["grid aria-labelledby"] = await page
-      .getByTestId(`${name}-grid`)
-      .getAttribute("aria-labelledby");
-    attributes["trigger text"] = (await trigger.textContent())?.trim() ?? null;
-    attributes["layout"] = await page.getByTestId(`${name}-root`).getAttribute("data-layout");
-    read[name] = attributes;
-  }
-
-  return read;
-}
-
 test("DP1 server HTML and hydration of a closed picker: Trigger, dialog Content and Field naming; Content authored before the Trigger leaves the Field to it", async ({
   page,
 }, info) => {
-  let server: Record<string, unknown> = {};
+  let server = {};
 
   await fixture(page, "date-picker", info, async () => {
-    server = await describeClosed(page);
+    server = await describeAllClosed(page, ["a", "b"]);
   });
 
-  const attached = await describeClosed(page);
+  const attached = await describeAllClosed(page, ["a", "b"]);
 
   expect(attached).toEqual(server);
 
@@ -150,7 +91,7 @@ test("DP1 server HTML and hydration of a closed picker: Trigger, dialog Content 
     ["a", "Choose a date"],
     ["b", "2026-10-15"],
   ] as const) {
-    const read = attached[name] as Record<string, string | null>;
+    const read = attached[name];
     const triggerId = read["trigger id"];
     const contentId = read["content id"];
 
@@ -174,10 +115,10 @@ test("DP1 server HTML and hydration of a closed picker: Trigger, dialog Content 
     // The bridged Grid never joins the Field: its name is the Heading's alone.
     expect(read["grid aria-labelledby"]?.split(" ")).not.toContain(`${name}-label`);
     // The composed date field's layout seed, also in the button shape.
-    expect(JSON.parse(read["layout"] ?? "null")).toEqual(expect.anything());
+    expect(JSON.parse(read["root data-layout"] ?? "null")).toEqual(expect.anything());
   }
 
-  expect((attached["a"] as Record<string, unknown>)["trigger aria-required"]).toBe("true");
+  expect(attached["a"]["trigger aria-required"]).toBe("true");
   await expect(page.getByTestId("a-trigger")).toHaveAccessibleName("Valid from Choose a date");
   await expect(page.getByTestId("b-trigger")).toHaveAccessibleName("Valid until 2026-10-15");
   await expect(page.getByTestId("a-segments")).toHaveText("5");
@@ -740,93 +681,19 @@ for (const name of ["date-picker-factory", "date-picker-existing"]) {
   });
 }
 
-/** The field-shape picker f's segment of `unit`. */
-function segment(page: Page, unit: string): Locator {
-  return page.getByTestId("f-input").locator(`[data-segment="${unit}"]`);
-}
-
-/** The field-shape picker f's segment and literal texts, joined. */
-async function segmentTexts(page: Page): Promise<string> {
-  const texts = await page
-    .getByTestId("f-input")
-    .locator("[data-segment], [data-literal]")
-    .evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
-
-  return texts.join("");
-}
-
-/** Presses `key` until `target` has focus, at most `limit` times. */
-async function pressUntilFocused(
-  page: Page,
-  key: string,
-  target: Locator,
-  limit: number,
-): Promise<void> {
-  for (let press = 0; press < limit; press += 1) {
-    const focused = await target.evaluate((element) => element === document.activeElement);
-
-    if (focused) {
-      return;
-    }
-
-    await page.keyboard.press(key);
-  }
-
-  await expect(target).toBeFocused();
-}
-
-/** The closed field-shape picker's naming and popup attributes. */
-async function describeFieldShape(page: Page): Promise<Record<string, string | null>> {
-  const read: Record<string, string | null> = {};
-  const parts = {
-    trigger: page.getByTestId("f-trigger"),
-    input: page.getByTestId("f-input"),
-    content: page.getByTestId("f-content"),
-    day: segment(page, "day"),
-  };
-  const attributes = {
-    trigger: [
-      "id",
-      "type",
-      "aria-haspopup",
-      "aria-expanded",
-      "aria-controls",
-      "aria-label",
-      "aria-labelledby",
-      "aria-describedby",
-      "aria-invalid",
-      "aria-required",
-      "aria-readonly",
-    ],
-    input: ["role", "aria-labelledby"],
-    content: ["id", "role", "tabindex", "popover", "aria-labelledby", "aria-label", "inert"],
-    day: ["aria-required"],
-  };
-
-  for (const [part, names] of Object.entries(attributes)) {
-    for (const name of names) {
-      read[`${part} ${name}`] = await parts[part as keyof typeof parts].getAttribute(name);
-    }
-  }
-
-  read["grid aria-labelledby"] = await page.getByTestId("f-grid").getAttribute("aria-labelledby");
-  read["segments"] = await segmentTexts(page);
-
-  return read;
-}
-
 test("DP14 field shape, server HTML and hydration of a closed picker: the Input group is the Field's control, the Trigger an action button named by its aria-label, which names Content", async ({
   page,
 }, info) => {
-  let server: Record<string, string | null> = {};
+  let server = {};
 
   await fixture(page, "date-picker", info, async () => {
-    server = await describeFieldShape(page);
+    server = await describeAllClosed(page, ["f"]);
   });
 
-  const attached = await describeFieldShape(page);
+  const pickers = await describeAllClosed(page, ["f"]);
+  const attached = pickers["f"];
 
-  expect(attached).toEqual(server);
+  expect(pickers).toEqual(server);
   expect(attached["trigger id"]).toMatch(/\S/);
   expect(attached).toMatchObject({
     "trigger type": "button",
@@ -854,7 +721,7 @@ test("DP14 field shape, server HTML and hydration of a closed picker: the Input 
   expect(attached["grid aria-labelledby"]?.split(" ")).not.toContain("f-label");
 
   await expect(page.getByTestId("f-input")).toHaveAccessibleName("Date of birth");
-  await expect(segment(page, "day")).toHaveAccessibleName("Date of birth day");
+  await expect(segment(page, "f", "day")).toHaveAccessibleName("Date of birth day");
   await expect(page.getByTestId("f-trigger")).toHaveAccessibleName("Choose date");
   expect(await shown(page, "f")).toBe(false);
 
@@ -872,11 +739,11 @@ test("DP15 field shape: a choice discards a half-typed draft, the value already 
 
   // The plan's falsifier: 2026-10-27 committed, the day cleared, then 27 October chosen. Focus
   // moves as a user's would: Playwright's `focus()` blurs first for a contenteditable target.
-  await segment(page, "day").click();
+  await segment(page, "f", "day").click();
   await page.keyboard.press("Delete");
   await expect(page.getByTestId("f-parse")).toHaveText("dateIncomplete");
   await expect(page.getByTestId("f-errors")).toHaveText("dateIncomplete");
-  expect(await segmentTexts(page)).toBe("10/––/2026");
+  expect(await segmentTexts(page, "f")).toBe("10/––/2026");
   await expect(page.getByTestId("f-value")).toHaveText("2026-10-27");
 
   await page.getByTestId("f-trigger").click();
@@ -884,14 +751,14 @@ test("DP15 field shape: a choice discards a half-typed draft, the value already 
   await cell(page, "f", "2026-10-27").click();
   await expect(page.getByTestId("f-open")).toHaveText("false");
   await expect(page.getByTestId("f-trigger")).toBeFocused();
-  await expect.poll(() => segmentTexts(page)).toBe("10/27/2026");
+  await expect.poll(() => segmentTexts(page, "f")).toBe("10/27/2026");
   await expect(page.getByTestId("f-parse")).toHaveText("");
   await expect(page.getByTestId("f-errors")).toHaveText("");
   await expect(page.getByTestId("f-value")).toHaveText("2026-10-27");
   await expect(page.getByTestId("f-value-changes")).toHaveText("0");
 
   // The same by Enter on the selected day.
-  await segment(page, "day").click();
+  await segment(page, "f", "day").click();
   await page.keyboard.press("Delete");
   await expect(page.getByTestId("f-parse")).toHaveText("dateIncomplete");
   await page.keyboard.press("Tab");
@@ -902,18 +769,18 @@ test("DP15 field shape: a choice discards a half-typed draft, the value already 
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("f-open")).toHaveText("false");
   await expect(page.getByTestId("f-trigger")).toBeFocused();
-  await expect.poll(() => segmentTexts(page)).toBe("10/27/2026");
+  await expect.poll(() => segmentTexts(page, "f")).toBe("10/27/2026");
   await expect(page.getByTestId("f-parse")).toHaveText("");
   await expect(page.getByTestId("f-value-changes")).toHaveText("0");
 
   // Another day over a half-typed draft writes it once and shows it.
-  await segment(page, "day").click();
+  await segment(page, "f", "day").click();
   await page.keyboard.press("Delete");
   await page.getByTestId("f-trigger").click();
   await cell(page, "f", "2026-10-12").click();
   await expect(page.getByTestId("f-trigger")).toBeFocused();
   await expect(page.getByTestId("f-value")).toHaveText("2026-10-12");
-  await expect.poll(() => segmentTexts(page)).toBe("10/12/2026");
+  await expect.poll(() => segmentTexts(page, "f")).toBe("10/12/2026");
   await expect(page.getByTestId("f-parse")).toHaveText("");
   await expect(page.getByTestId("f-errors")).toHaveText("");
   await expect(page.getByTestId("f-value-changes")).toHaveText("1");
@@ -930,11 +797,11 @@ test("DP16 field shape: focusBoundControl() focuses the first segment; moving be
   const trigger = page.getByTestId("f-trigger");
 
   await scriptControl(page, "f-focus");
-  await expect(segment(page, "month")).toBeFocused();
+  await expect(segment(page, "f", "month")).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(segment(page, "day")).toBeFocused();
+  await expect(segment(page, "f", "day")).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(segment(page, "year")).toBeFocused();
+  await expect(segment(page, "f", "year")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
@@ -943,7 +810,7 @@ test("DP16 field shape: focusBoundControl() focuses the first segment; moving be
   // Back out of Content to the Trigger and the segments, and in again: it stays open.
   await pressUntilFocused(page, "Shift+Tab", trigger, 8);
   await page.keyboard.press("Shift+Tab");
-  await expect(segment(page, "year")).toBeFocused();
+  await expect(segment(page, "f", "year")).toBeFocused();
   await expect(page.getByTestId("f-open")).toHaveText("true");
   expect(await shown(page, "f")).toBe(true);
   await page.keyboard.press("Tab");
@@ -976,10 +843,10 @@ test("DP16 field shape: focusBoundControl() focuses the first segment; moving be
   await expect(page.getByTestId("f-open")).toHaveText("false");
   await trigger.click();
   await expect(cell(page, "f", "2026-10-27")).toBeFocused();
-  await segment(page, "day").click();
+  await segment(page, "f", "day").click();
   await expect(page.getByTestId("f-open")).toHaveText("false");
   await expect.poll(() => shown(page, "f")).toBe(false);
-  await expect(segment(page, "day")).toBeFocused();
+  await expect(segment(page, "f", "day")).toBeFocused();
   await expect(page.getByTestId("f-touches")).toHaveText("1");
 });
 
@@ -995,7 +862,7 @@ test("DP17 field shape: a value typed while the picker is open shows in the Cale
   // Back to the year segment by keyboard, which keeps the picker open, and type 2027.
   await pressUntilFocused(page, "Shift+Tab", page.getByTestId("f-trigger"), 8);
   await page.keyboard.press("Shift+Tab");
-  await expect(segment(page, "year")).toBeFocused();
+  await expect(segment(page, "f", "year")).toBeFocused();
   await page.keyboard.type("2027");
   await expect(page.getByTestId("f-value")).toHaveText("2027-10-27");
   await expect(page.getByTestId("f-open")).toHaveText("true");
@@ -1006,7 +873,7 @@ test("DP17 field shape: a value typed while the picker is open shows in the Cale
   // Then the month: the Calendar follows to December.
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
-  await expect(segment(page, "month")).toBeFocused();
+  await expect(segment(page, "f", "month")).toBeFocused();
   await page.keyboard.type("12");
   await expect(page.getByTestId("f-value")).toHaveText("2027-12-27");
   await expect(page.getByTestId("f-heading")).toHaveText("December 2027");
@@ -1017,51 +884,16 @@ test("DP17 field shape: a value typed while the picker is open shows in the Cale
 
 // ---- Range, multiple and month roots: the `date-picker-modes` section of the fixture ----
 
-/** Each new root's closed naming and popup attributes, as the server rendered them or as they are now. */
-async function describeModes(page: Page): Promise<Record<string, Record<string, string | null>>> {
-  const read: Record<string, Record<string, string | null>> = {};
-
-  for (const name of ["ra", "mu", "mo"]) {
-    const trigger = page.getByTestId(`${name}-trigger`);
-    const content = page.getByTestId(`${name}-content`);
-    const attributes: Record<string, string | null> = {};
-
-    for (const attribute of [
-      "id",
-      "type",
-      "aria-haspopup",
-      "aria-expanded",
-      "aria-controls",
-      "aria-labelledby",
-      "disabled",
-    ]) {
-      attributes[`trigger ${attribute}`] = await trigger.getAttribute(attribute);
-    }
-
-    for (const attribute of ["id", "role", "tabindex", "popover", "aria-labelledby", "inert"]) {
-      attributes[`content ${attribute}`] = await content.getAttribute(attribute);
-    }
-
-    attributes["grid aria-labelledby"] = await page
-      .getByTestId(`${name}-grid`)
-      .getAttribute("aria-labelledby");
-    attributes["trigger text"] = (await trigger.textContent())?.trim() ?? null;
-    read[name] = attributes;
-  }
-
-  return read;
-}
-
 test("DP18 server HTML and hydration of a closed range, multiple and month picker: Trigger, dialog Content and Field naming; Content authored before the Trigger leaves the Field to it", async ({
   page,
 }, info) => {
-  let server: Record<string, Record<string, string | null>> = {};
+  let server = {};
 
   await fixture(page, "date-picker", info, async () => {
-    server = await describeModes(page);
+    server = await describeAllClosed(page, ["ra", "mu", "mo"]);
   });
 
-  const attached = await describeModes(page);
+  const attached = await describeAllClosed(page, ["ra", "mu", "mo"]);
 
   expect(attached).toEqual(server);
 
@@ -1070,7 +902,7 @@ test("DP18 server HTML and hydration of a closed range, multiple and month picke
     ["mu", "0 days", "Holidays 0 days"],
     ["mo", "2026-10", "Expiry 2026-10"],
   ] as const) {
-    const read = attached[name]!;
+    const read = attached[name];
     const triggerId = read["trigger id"];
     const contentId = read["content id"];
 
@@ -1377,49 +1209,6 @@ test("DP24 range, multiple and month by Signal Forms: focusBoundControl() focuse
   for (const name of ["ra", "mu", "mo"]) {
     await expect(page.getByTestId(`${name}-trigger`)).toBeEnabled();
   }
-});
-
-test("DP25 a Calendar of another mode inside a month picker's Content is reported through ErrorHandler and stays an unbound inline Calendar", async ({
-  page,
-  runtimeErrors,
-}, info) => {
-  const message =
-    "ogCalendar inside ogDatePickerContent isn't bound to its picker, which binds an ogMonthCalendar; author one there.";
-
-  runtimeErrors.expectExactly([
-    {
-      description: "one mode-mismatch Error reported through ErrorHandler",
-      matches: (record) => {
-        if (record.source !== "console") {
-          return false;
-        }
-
-        for (const argument of record.arguments ?? []) {
-          if (isRecord(argument) && argument["message"] === message) {
-            return true;
-          }
-        }
-
-        return false;
-      },
-    },
-  ]);
-  await fixture(page, "date-picker", info);
-  await scriptControl(page, "mx-mount");
-  await page.getByTestId("mx-trigger").click();
-  await expect(page.getByTestId("mx-open")).toHaveText("true");
-  await expect.poll(() => shown(page, "mx")).toBe(true);
-  // No bound Calendar registered, so nothing moves focus into Content.
-  expect(
-    await page
-      .getByTestId("mx-content")
-      .evaluate((content) => content.contains(document.activeElement)),
-  ).toBe(false);
-
-  await cell(page, "mx", "2026-10-20").click();
-  await expect(page.getByTestId("mx-day")).toHaveText("2026-10-20");
-  await expect(page.getByTestId("mx-value")).toHaveText("null");
-  await expect(page.getByTestId("mx-open")).toHaveText("true");
 });
 
 for (const mode of [

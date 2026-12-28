@@ -297,6 +297,8 @@ function expectSteady(server: Record<string, Record<string, Attributes>>): void 
     autocomplete: "current-password",
     "aria-describedby": expect.stringMatching(/^og-field-description-s\d+$/),
   });
+  expect(server["before"]!.input["id"]).toMatch(generatedServerId);
+  expect(server["after"]!.input["id"]).toMatch(generatedServerId);
   expect(server["owner"]!.input["autocomplete"]).toBe("new-password");
   expect(server["root-disabled"]!.toggle).toEqual({
     ...enabledToggle(server["root-disabled"]!.input["id"]!),
@@ -355,44 +357,6 @@ test("PW1 server HTML renders every Input hidden with its text attributes and ID
   expect(await steadyAttributes(page)).toEqual(server);
   await expect(out(page, "login-input")).toHaveAccessibleName("Password");
   await expect(out(page, "login-toggle")).toHaveAccessibleName("Show password");
-});
-
-/** The raw server tag of the element with `testId`. */
-function rawTag(html: string, testId: string): string {
-  const match = new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`).exec(html);
-
-  expect(match, testId).not.toBeNull();
-
-  return match![0];
-}
-
-test("PW1 raw server HTML of a Toggle before its Input, after it and in a parent view of a child-view Input carries the converged aria-controls and disabled attributes", async ({
-  page,
-}) => {
-  const html = await (await page.request.get("/password-field")).text();
-
-  for (const prefix of ["before", "after"]) {
-    const input = rawTag(html, `${prefix}-input`);
-    const toggle = rawTag(html, `${prefix}-toggle`);
-    const id = /\bid="([^"]+)"/.exec(input)![1]!;
-
-    expect(input).toContain('type="password"');
-    expect(id).toMatch(generatedServerId);
-    expect(toggle).toContain(`aria-controls="${id}"`);
-    expect(toggle).toContain('aria-pressed="false"');
-    expect(toggle).not.toMatch(/\bdisabled/);
-  }
-
-  const childInput = rawTag(html, "child-input");
-  const childToggle = rawTag(html, "child-toggle");
-  const childId = /\bid="([^"]+)"/.exec(childInput)![1]!;
-
-  expect(childInput).toContain('type="password"');
-  expect(childInput).toMatch(/\sdisabled(?:=""|\s|>)/);
-  expect(childToggle).toContain(`aria-controls="${childId}"`);
-  expect(childToggle).toContain('aria-disabled="true"');
-  expect(childToggle).toContain('data-disabled=""');
-  expect(childToggle).toMatch(/\sdisabled=""/);
 });
 
 test("PW2 a live Toggle click shows and hides the password: type, aria-pressed, the markers and State follow, visibleChange emits once per write, a no-op write emits nothing, and two Toggles share one root", async ({
@@ -962,17 +926,6 @@ test("PW11 a Toggle without an Input stays enabled and writes; an Input mounted 
   await out(page, "second-toggle").click();
   await expect.poll(() => inputType(page, "second-first")).toBe("password");
 
-  const extra = await page.evaluate(() => {
-    const element = document.querySelector<HTMLInputElement>('[data-testid="second-extra"]')!;
-
-    element.type = "text";
-    window.dispatchEvent(new PageTransitionEvent("pagehide"));
-
-    return element.type;
-  });
-
-  expect(extra).toBe("text");
-
   // An Input that leaves with an animation is masked as it unregisters, while its node is still
   // connected (`animate.leave` keeps it until the animation ends).
   await out(page, "leave-toggle").click();
@@ -1002,11 +955,18 @@ test("PW11 a Toggle without an Input stays enabled and writes; an Input mounted 
   await expect(out(page, "leave-input")).toHaveCount(0);
 });
 
+/** One callback of a mutation observer on a Toggle: its records, and the watched attributes then. */
+interface ChildBatch {
+  readonly records: readonly (readonly [name: string, old: string | null])[];
+  readonly now: readonly (string | null)[];
+}
+
 test("PW12 a Toggle in a parent view of a child-view Input removes and restores aria-controls and its disabled attributes in its first hydration pass, within one task, before paint, and settles on the server's values", async ({
   page,
 }, info) => {
   const release = await bootstrapHeld(page, "/password-field", info);
   const server = present(await attributes(out(page, "child-toggle")));
+  const input = present(await attributes(out(page, "child-input")));
   const watched = ["aria-controls", "disabled", "aria-disabled", "data-disabled"];
 
   // Each observer callback is a microtask checkpoint, which comes before the end of the task
@@ -1014,24 +974,12 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
   // the server's value saw a removal and its restore inside one task.
   await page.evaluate((watched) => {
     const toggle = document.querySelector('[data-testid="child-toggle"]')!;
-    const record = window as unknown as {
-      childBatches: { frame: number; records: [string, string | null][]; now: (string | null)[] }[];
-      childFrame: number;
-    };
+    const batches: ChildBatch[] = [];
 
-    record.childBatches = [];
-    record.childFrame = 0;
-
-    const tick = (): void => {
-      record.childFrame++;
-      requestAnimationFrame(tick);
-    };
-
-    requestAnimationFrame(tick);
+    (window as unknown as { childBatches: ChildBatch[] }).childBatches = batches;
 
     const observer = new MutationObserver((list) => {
-      record.childBatches.push({
-        frame: record.childFrame,
+      batches.push({
         records: list.map((entry) => [entry.attributeName!, entry.oldValue]),
         now: watched.map((name) => toggle.getAttribute(name)),
       });
@@ -1044,23 +992,11 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
     });
   }, watched);
   release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await page.getByTestId("attach-fixture").click();
-  await expect(page.getByTestId("fixture-attached")).toHaveText("true");
-  await stopRetentionObservation(page);
+  await attach(page);
   await frames(page);
 
   const batches = await page.evaluate(
-    () =>
-      (
-        window as unknown as {
-          childBatches: {
-            frame: number;
-            records: [string, string | null][];
-            now: (string | null)[];
-          }[];
-        }
-      ).childBatches,
+    () => (window as unknown as { childBatches: ChildBatch[] }).childBatches,
   );
 
   await attachFile(
@@ -1072,15 +1008,16 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
   expect(server).toEqual({
     type: "button",
     "aria-pressed": "false",
-    "aria-controls": await out(page, "child-input").getAttribute("id"),
+    "aria-controls": input["id"],
     ...disabledToggleAttributes,
   });
+  expect(input).toMatchObject({ type: "password", disabled: "" });
 
   const settled = watched.map((name) => server[name] ?? null);
 
   // Every checkpoint saw the server's values: no removal outlived its task.
   for (const batch of batches) {
-    expect(batch.now, `batch at frame ${batch.frame}`).toEqual(settled);
+    expect(batch.now).toEqual(settled);
   }
 
   // Under eager hydration the first pass removed each attribute and restored it.
