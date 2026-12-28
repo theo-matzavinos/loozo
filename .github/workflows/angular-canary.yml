@@ -50,11 +50,9 @@ jobs:
         env:
           pnpm_config_pm_on_fail: error
           pnpm_config_verify_deps_before_run: error
-      # Regenerates schemas/, failing when Angular's conditions option or option names change.
+      # Generates schemas/, failing when Angular's conditions option or option names change.
       - id: build
         run: pnpm run build
-      # The schema changes a release against this Angular would ship.
-      - run: git diff --stat -- schemas
       - run: pnpm test
       # From here on, each test runs even when an earlier one failed.
       - id: browsers

@@ -2066,4 +2066,4 @@ pnpm run test        # node --test
 node tests/packed.mjs /absolute/new-directory   # packed consumer check; directory must not exist
 ```
 
-The packed check keeps its consumer, pnpm store and temporary files inside the directory you pass. The build regenerates the builder schemas in `schemas/` from the installed `@angular/build`; `tests/schema.test.mjs` fails when a committed schema is stale.
+The packed check keeps its consumer, pnpm store and temporary files inside the directory you pass. The build generates the builder schemas in `schemas/`, which git ignores, from the installed `@angular/build`, and fails when Angular adds an option with one of Launch's names or changes its `conditions` option.

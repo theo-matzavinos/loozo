@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { angularSchema, applicationSchema, serveSchema } from "../scripts/builder-schemas.mjs";
+import { angularSchema } from "../scripts/builder-schemas.mjs";
 
 const require = createRequire(import.meta.url);
 const core = createRequire(require.resolve("@angular-devkit/architect"))("@angular-devkit/core");
-const [committed, committedServe, devServer] = await Promise.all([
-  readFile(new URL("../schemas/application.json", import.meta.url), "utf8"),
-  readFile(new URL("../schemas/serve.json", import.meta.url), "utf8"),
+// The package build writes them.
+const builtSchema = async (name) =>
+  JSON.parse(await readFile(new URL(`../schemas/${name}.json`, import.meta.url), "utf8"));
+const [application, serve, devServer] = await Promise.all([
+  builtSchema("application"),
+  builtSchema("serve"),
   angularSchema("dev-server"),
 ]);
-const application = JSON.parse(committed);
-const serve = JSON.parse(committedServe);
 const angularServe = { $schema: devServer.$schema, ...devServer.schema };
 const launch = {
   tsconfig: "tsconfig.app.json",
@@ -32,16 +33,6 @@ async function validate(options, schema = application) {
 
   return validator(structuredClone(options));
 }
-
-await test("the committed builder schemas match the installed @angular/build", async () => {
-  const [expectedApplication, expectedServe] = await Promise.all([
-    applicationSchema(),
-    serveSchema(),
-  ]);
-
-  assert.equal(committed, expectedApplication, "Regenerate with node scripts/builder-schemas.mjs");
-  assert.equal(committedServe, expectedServe, "Regenerate with node scripts/builder-schemas.mjs");
-});
 
 await test("the application schema is Angular's with the Launch options and a false conditions default", async () => {
   const angular = await angularSchema("application");
