@@ -225,11 +225,6 @@ export function shiftYear(year: string, amount: number): string | null {
   return formatYear(target);
 }
 
-/** Days between two canonical days: positive when `to` is later. */
-export function daysBetween(from: string, to: string): number {
-  return numberOf(to) - numberOf(from);
-}
-
 /** ISO weekdays by day number modulo 7: 1970-01-01, day 0, was a Thursday. */
 const weekdaysFromEpoch: readonly Weekday[] = [4, 5, 6, 7, 1, 2, 3];
 

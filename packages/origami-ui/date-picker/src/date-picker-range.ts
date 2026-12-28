@@ -126,7 +126,7 @@ export class OrigamiDatePickerRangeState {
 
       return {
         mode: "range",
-        value: options.value as WritableSignal<unknown>,
+        value: options.value,
         open: options.open,
         disabled: options.disabled,
         readonly: options.readonly,

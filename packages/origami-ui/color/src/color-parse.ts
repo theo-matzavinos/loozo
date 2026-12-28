@@ -121,11 +121,7 @@ function argumentsOf(
   body: string,
 ): { tokens: string[]; alpha: string | null; legacy: boolean } | null {
   if (body.includes(",")) {
-    const tokens: string[] = [];
-
-    for (const part of body.split(",")) {
-      tokens.push(part.trim());
-    }
+    const tokens = body.split(",").map((part) => part.trim());
 
     if (tokens.length !== 3 && tokens.length !== 4) {
       return null;

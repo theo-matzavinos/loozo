@@ -55,7 +55,6 @@ export interface DateFieldSegmentRegistration {
 
 /** The mounted Input group, registered from its `ngOnInit`; its Field membership's attributes. */
 export interface DateFieldGroupRegistration {
-  readonly element: HTMLElement;
   /** The group's `aria-labelledby`: the Field's Labels, else its static value. */
   readonly labelledBy: Signal<string | null>;
   /** `"true"` while the Field shows its errors, else the group's static value. */

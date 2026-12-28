@@ -86,15 +86,9 @@ export class OrigamiAccordionState {
    * or removal: a keyed move that keeps the same items notifies no reader. Value edits and removal
    * never normalize selection.
    */
-  readonly itemValues: Signal<readonly string[]> = computed(() => {
-    const values: string[] = [];
-
-    for (const item of this.#collection.items()) {
-      values.push(item.value());
-    }
-
-    return values;
-  });
+  readonly itemValues: Signal<readonly string[]> = computed(() =>
+    this.#collection.items().map((item) => item.value()),
+  );
   /** Effective shared root disabled policy, without a writable alias. */
   readonly disabled: Signal<boolean> = this.#context.disabled;
 }
