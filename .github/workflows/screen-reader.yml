@@ -2,17 +2,8 @@ name: Screen reader
 
 # Optional evidence, not a required check: runs Origami's Toast, Menu, Calendar and date field
 # scenarios under NVDA and VoiceOver through Guidepup and saves what each reader was asked to say.
-# It never asserts speech; a job fails only when the reader or the fixture misbehaves. Pull
-# requests run it when they change it.
+# It never asserts speech; a job fails only when the reader or the fixture misbehaves.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/screen-reader.yml
-      - packages/origami-ui/tests/screen-reader/**
-      - examples/origami-ui/src/fixtures/toast-speech.ts
-      - examples/origami-ui/src/fixtures/menu-speech.ts
-      - examples/origami-ui/src/fixtures/calendar-speech.ts
-      - examples/origami-ui/src/fixtures/date-field-speech.ts
   workflow_dispatch:
 
 permissions:
