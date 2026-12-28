@@ -198,6 +198,7 @@ test("PG3 State derives the page, the page count, the requested page's item boun
     ["7-45-10", "5 | 5 | 0-0 | 4/null | 1 2 3 4 5"],
     ["1-0-10", "1 | 0 | 0-0 | null/null | "],
     ["NaN-95-10", "1 | 10 | 0-0 | null/2 | 1 2 3 4 5 … 10"],
+    ["3-95-0", "3 | 95 | 3-3 | 2/4 | 1 2 3 4 5 … 95"],
     [
       "last-2^60-1",
       `${max} | ${max} | ${max}-${max} | ${Number.MAX_SAFE_INTEGER - 1}/null | 1 … ${[4, 3, 2, 1, 0]

@@ -293,6 +293,7 @@ const resultsWrites: readonly ResultsWrite[] = [
   { label: "7-45-10", page: 7, total: 45, pageSize: 10 },
   { label: "1-0-10", page: 1, total: 0, pageSize: 10 },
   { label: "NaN-95-10", page: Number.NaN, total: 95, pageSize: 10 },
+  { label: "3-95-0", page: 3, total: 95, pageSize: 0 },
   { label: "2.7-95-10", page: 2.7, total: 95, pageSize: 10 },
   { label: "last-2^60-1", page: Number.MAX_SAFE_INTEGER, total: 2 ** 60, pageSize: 1 },
   { label: "5-50-10", page: 5, total: 50, pageSize: 10 },
