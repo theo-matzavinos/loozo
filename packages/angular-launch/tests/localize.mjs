@@ -884,6 +884,21 @@ try {
 
       assert.equal(followed.page, "manuals/start");
 
+      // The head's alternates follow the navigation, once the browser has rendered it.
+      const links = () => page.evaluate(`(${localeLinks.toString()})(document)`);
+
+      await waitFor(
+        async () => (await links()).alternates[1]?.[1] === new URL(followed.url, site).href,
+        "the alternates never followed the navigation",
+      );
+      expectLocaleLinks(
+        await links(),
+        "/en/manuals/start",
+        "/de/handbuecher/anfang",
+        "de",
+        "after a client navigation",
+      );
+
       return { caught, own, followed };
     });
   }
