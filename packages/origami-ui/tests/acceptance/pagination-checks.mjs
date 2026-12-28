@@ -1,81 +1,17 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { Worker } from "node:worker_threads";
 
 // PG1 in Node: Pagination's package-private arithmetic, through its framework-free source, which no
 // entry point exports: section 39's two value tables, the controls' targets under the write rule
-// and the range's invariants. Every range over the safe-integer limit is evaluated first, in a
-// worker with a time and memory bound, so a range loop that stops making progress at an unsafe
-// count fails this check instead of hanging it; no range on this thread sees such a count.
-// Resolved from this file, so the check runs from the package or from the repository root.
-const source = new URL("../../pagination/src/pagination-math.ts", import.meta.url).href;
-const bound = 10_000;
-const worker = new Worker(
-  `
-    const { parentPort, workerData } = require("node:worker_threads");
-
-    import(workerData).then((math) => {
-      function show(page, count) {
-        const shown = [];
-
-        for (const record of math.paginationRange(page, count, 1, 1)) {
-          shown.push(record.type === "page" ? record.page : record.key);
-        }
-
-        return shown;
-      }
-
-      const count = math.pageCount(2 ** 60, 1);
-      const page = math.effectivePage(count, count);
-
-      parentPort.postMessage({
-        count,
-        exact: math.pageCount(2 ** 53, 1),
-        page,
-        first: show(1, count),
-        last: show(page, count),
-        next: math.stepTarget("next", page, count),
-        previous: math.stepTarget("previous", page, count),
-      });
-    });
-  `,
-  { eval: true, workerData: source, resourceLimits: { maxOldGenerationSizeMb: 128 } },
-);
-const timer = setTimeout(() => {
-  void worker.terminate();
-}, bound);
-const [message] = await Promise.race([
-  once(worker, "message"),
-  once(worker, "exit").then(([code]) => {
-    throw new Error(
-      `The safe-limit ranges didn't finish within ${bound} ms and 128 MB (worker exit ${code}).`,
-    );
-  }),
-  once(worker, "error").then(([error]) => {
-    throw new Error(`The safe-limit ranges failed in their worker: ${String(error)}`);
-  }),
-]);
-
-clearTimeout(timer);
-await worker.terminate();
-
+// and the range's invariants. Resolved from this file, so the check runs from the package or from
+// the repository root.
+const math = await import(new URL("../../pagination/src/pagination-math.ts", import.meta.url).href);
 const last = Number.MAX_SAFE_INTEGER;
 
-assert.deepEqual(
-  message,
-  {
-    count: last,
-    exact: last,
-    page: last,
-    first: [1, 2, 3, 4, 5, "ellipsis-end", last],
-    last: [1, "ellipsis-start", last - 4, last - 3, last - 2, last - 1, last],
-    next: null,
-    previous: last - 1,
-  },
-  "2^53 − 1 pages at most: the first page, then the last, each with its side's gap",
-);
-
-const math = await import(source);
+// A range over a count past the safe integers would never end, so the cap comes first: when it
+// breaks, the check stops here.
+assert.equal(math.pageCount(2 ** 60, 1), last, "2^53 − 1 pages at most");
+assert.equal(math.pageCount(2 ** 53, 1), last, "2^53 − 1 pages at most, from the next count up");
+assert.equal(math.effectivePage(last, last), last);
 
 /** The range as text: page numbers and `…` for each gap. */
 function show(range) {
@@ -94,7 +30,7 @@ function show(range) {
 
 /**
  * The root's derived facts for one set of raw Options, without the range: a values row may have
- * up to 2^53 − 1 pages, whose ranges only the bounded worker above evaluates.
+ * up to 2^53 − 1 pages, and only the checks of the cap evaluate such a range.
  */
 function derive({ page, total, pageSize }) {
   const count = math.pageCount(total, pageSize);
@@ -115,7 +51,7 @@ function derive({ page, total, pageSize }) {
 function range({ page, total, pageSize, siblings = 1, boundaries = 1 }) {
   const count = math.pageCount(total, pageSize);
 
-  assert.ok(count <= 1000, "range() is for small counts; the worker owns the limit");
+  assert.ok(count <= 1000, "range() is for small counts");
 
   return show(
     math.paginationRange(
@@ -126,6 +62,19 @@ function range({ page, total, pageSize, siblings = 1, boundaries = 1 }) {
     ),
   );
 }
+
+assert.equal(
+  show(math.paginationRange(1, last, 1, 1)),
+  `1 2 3 4 5 … ${last}`,
+  "the first page's range at the cap",
+);
+assert.equal(
+  show(math.paginationRange(last, last, 1, 1)),
+  `1 … ${last - 4} ${last - 3} ${last - 2} ${last - 1} ${last}`,
+  "the last page's range at the cap",
+);
+assert.equal(math.stepTarget("next", last, last), null);
+assert.equal(math.stepTarget("previous", last, last), last - 1);
 
 /** The gap keys of a range, in order. */
 function gapKeys(page, count, siblings, boundaries) {

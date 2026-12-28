@@ -47,7 +47,6 @@ for (const name of selected) {
       status: "passed",
       executablePath: options.executablePath ?? type.executablePath(),
       privateDependencies: name === "webkit" && Boolean(process.env.ORIGAMI_WEBKIT_DEPS_ROOT),
-      productQualification: false,
     });
   } catch (error) {
     results.push({ engine: name, status: "blocked", error: String(error) });

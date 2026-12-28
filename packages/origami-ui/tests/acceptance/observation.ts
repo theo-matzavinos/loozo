@@ -75,7 +75,6 @@ declare global {
   }
 }
 
-/** Passive DOM retention observation and forwarding native call probes, never substitute behavior. */
 /**
  * Attaches `body` by file, not inline: the JSON reporter then records the attachment's path instead
  * of its base64 body, so a full run's report stays under V8's maximum string length.

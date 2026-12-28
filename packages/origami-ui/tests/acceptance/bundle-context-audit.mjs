@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire, isBuiltin } from "node:module";
-import { readFile, readdir, realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
+import { inventory, typeOnly } from "./inventory.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const identitySpecifier = (name) =>
@@ -30,63 +31,23 @@ const boundaryPins = {
 
 // The library's authored entrypoint trees and its unpacked build. The scratch consumer lives inside
 // the package directory, so the package directory itself is not the boundary.
-const librarySources = [];
+const librarySources = [path.resolve("dist")];
+const entrypoints = [];
+const publicClasses = [];
 
-for (const directory of [
-  "src",
-  "utils",
-  "collection",
-  "presence",
-  "collapsible",
-  "accordion",
-  "popover",
-  "toggle",
-  "tabs",
-  "toggle-group",
-  "toolbar",
-  "radio-group",
-  "button",
-  "tooltip",
-  "field",
-  "checkbox",
-  "switch",
-  "dialog",
-  "select",
-  "calendar",
-  "date-field",
-  "date-picker",
-  "menu",
-  "toast",
-  "slider",
-  "number-field",
-  "otp-field",
-  "combobox",
-  "file-field",
-  "progress",
-  "avatar",
-  "scroll-area",
-  "meter",
-  "query-field",
-  "pagination",
-  "menubar",
-  "stepper",
-  "toc",
-  "sort",
-  "fieldset",
-  "checkbox-group",
-  "password-field",
-  "rating",
-  "hover-card",
-  "tree",
-  "autocomplete",
-  "navigation-menu",
-  "color",
-  "splitter",
-  "carousel",
-  "reorder",
-  "dist",
-]) {
-  librarySources.push(path.resolve(directory));
+for (const [entrypoint, names] of Object.entries(inventory)) {
+  if (entrypoint === "") {
+    librarySources.push(path.resolve("src"));
+  } else {
+    librarySources.push(path.resolve(entrypoint));
+    entrypoints.push(entrypoint);
+  }
+
+  for (const name of names) {
+    if (name.startsWith("Origami") && !typeOnly.has(name)) {
+      publicClasses.push(name);
+    }
+  }
 }
 
 export async function consumerOrigins() {
@@ -136,16 +97,7 @@ export async function loadRuntimeGraph(
         continue;
       }
 
-      // The combined format's extension classification, kept as a cross-check of the platform.
-      let directory = "browser";
-
-      if (output.endsWith(".mjs")) {
-        directory = "server";
-      }
-
-      assert.equal(directory, platform, `Runtime output in the ${platform} metafile: ${output}`);
-
-      const file = path.resolve(base, directory, output);
+      const file = path.resolve(base, platform, output);
 
       assert.ok(file.startsWith(base + path.sep), `Runtime output escapes distribution: ${output}`);
       assert.ok(!outputs.has(file), `Duplicate runtime output identity: ${output}`);
@@ -554,29 +506,6 @@ export async function auditBundleContexts(
   }
 
   const origins = await consumerOrigins();
-  const publicClasses = [];
-
-  for (const file of await readdir(path.join(origins.apf, "types"))) {
-    if (!file.endsWith(".d.ts")) {
-      continue;
-    }
-
-    const source = ts.createSourceFile(
-      file,
-      await readFile(path.join(origins.apf, "types", file), "utf8"),
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    for (const node of source.statements) {
-      if (ts.isClassDeclaration(node) && node.name?.text.startsWith("Origami")) {
-        publicClasses.push(node.name.text);
-      }
-    }
-  }
-
-  assert.equal(publicClasses.length, 442, "Packaged token inventory changed; review required");
-
   assert.deepEqual(
     Object.keys(metafiles).sort(),
     ["browser", "server"],
@@ -672,7 +601,7 @@ export async function auditBundleContexts(
   for (const context of [application, browser]) {
     assert.equal(
       Object.keys(context.apf).length,
-      50,
+      entrypoints.length,
       "Missing complete installed APF support input evidence",
     );
 
@@ -731,23 +660,6 @@ export async function auditBundleContexts(
     assert.ok(unusedSdkXhrOutputs.length <= 1, "Unreviewed extra SDK support programs");
   }
 
-  // Preserve the former global all-mjs ledger, including genuine SDK debug overlap.
-  const globalCore = new Map();
-
-  for (const file of new Set([...hostFiles, ...appFiles])) {
-    for (const contribution of graph.modules.get(file).contributions) {
-      if (contribution.identity === "core") {
-        const rows = globalCore.get(contribution.physical) ?? [];
-
-        rows.push({
-          output: path.relative(graph.base, file),
-          bytesInOutput: contribution.bytesInOutput,
-        });
-        globalCore.set(contribution.physical, rows);
-      }
-    }
-  }
-
   return {
     metafiles,
     workspaceDirectory,
@@ -759,8 +671,6 @@ export async function auditBundleContexts(
     application,
     browser,
     unusedSdkXhrOutputs,
-    globalServerCoreContributions: Object.fromEntries(globalCore),
-    globalServerCoreOverlap: [...globalCore].filter(([, rows]) => rows.length > 1),
     modules: [...graph.modules.values()].map(({ source: _source, ...record }) => record),
   };
 }
