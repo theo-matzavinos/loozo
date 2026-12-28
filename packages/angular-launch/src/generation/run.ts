@@ -914,9 +914,9 @@ async function generateLocked(
     "context.generated.d.ts",
   ].map((name) => resolve(sources.output, name));
   const plan = await planOutputs(desired, sources.encountered, globals, "router-and-launch");
-  const validation = createValidationProgram(sources, desired, plan.stale, compiler?.overlay);
+  const validation = createValidationProgram(sources, plan, compiler?.overlay);
 
-  await validateRoutes(sources, desired, validation, compiler?.routerAnchor);
+  await validateRoutes(sources, validation, compiler?.routerAnchor);
   await validatePayloadImports(validation, payloads);
   checkLaunchTypes(validation, analysis);
   checkGeneratedDomain(sources, validation, desired, translateSegments ? redirects : undefined);

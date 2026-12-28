@@ -3889,11 +3889,7 @@ const launchPlan = await planOutputs(launchDesired, launchSources.encountered, [
   join(launchSources.output, "routes.generated.ts"),
 ]);
 
-await validateRoutes(
-  launchSources,
-  launchDesired,
-  createValidationProgram(launchSources, launchDesired, launchPlan.stale),
-);
+await validateRoutes(launchSources, createValidationProgram(launchSources, launchPlan));
 publish(launchPlan, false, () => false, launchSources.authored, new Set());
 
 const launchRoutes = await readFile(join(launchApp, "generated/routes.generated.ts"), "utf8");
