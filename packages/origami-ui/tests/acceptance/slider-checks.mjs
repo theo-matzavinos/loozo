@@ -134,6 +134,11 @@ const inward = math.multipleGrid(-0.2, 0.5, 1e-16, 0);
 assert.equal(math.trackValue(overflowing, 1), Number.MAX_VALUE);
 assert.equal(math.trackValue(inward, 1), 0.5);
 assert.equal(math.trackValue(inward, -0.5), -0.2);
+assert.equal(
+  math.decimalCompare(distance(Number.MAX_VALUE, 1e308), distance(Number.MAX_VALUE, 1e307)),
+  -1,
+  "a press at the maximum ranks the Thumb at 1e308 nearer than the one at 1e307",
+);
 
 // A raw value at or above the top allowed value snaps to it.
 const top = math.multipleGrid(0, 2, 2.7e-16, 0);

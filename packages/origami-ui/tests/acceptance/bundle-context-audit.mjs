@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire, isBuiltin } from "node:module";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
-import { inventory, typeOnly } from "./inventory.mjs";
+import { inventory } from "./inventory.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const identitySpecifier = (name) =>
@@ -33,20 +33,13 @@ const boundaryPins = {
 // the package directory, so the package directory itself is not the boundary.
 const librarySources = [path.resolve("dist")];
 const entrypoints = [];
-const publicClasses = [];
 
-for (const [entrypoint, names] of Object.entries(inventory)) {
+for (const entrypoint of Object.keys(inventory)) {
   if (entrypoint === "") {
     librarySources.push(path.resolve("src"));
   } else {
     librarySources.push(path.resolve(entrypoint));
     entrypoints.push(entrypoint);
-  }
-
-  for (const name of names) {
-    if (name.startsWith("Origami") && !typeOnly.has(name)) {
-      publicClasses.push(name);
-    }
   }
 }
 
@@ -515,6 +508,27 @@ export async function auditBundleContexts(
   }
 
   const origins = await consumerOrigins();
+  const publicClasses = [];
+
+  for (const file of await readdir(path.join(origins.apf, "types"))) {
+    if (!file.endsWith(".d.ts")) {
+      continue;
+    }
+
+    const source = ts.createSourceFile(
+      file,
+      await readFile(path.join(origins.apf, "types", file), "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    for (const node of source.statements) {
+      if (ts.isClassDeclaration(node) && node.name?.text.startsWith("Origami")) {
+        publicClasses.push(node.name.text);
+      }
+    }
+  }
+
   assert.deepEqual(
     Object.keys(metafiles).sort(),
     ["browser", "server"],

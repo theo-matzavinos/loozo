@@ -139,6 +139,12 @@ assert.deepEqual(math.reachFirst(fractional), sizes(16, 14.01), "Home reaches th
 assert.deepEqual(math.stepTarget(fractional, 16.01, 1, -1), sizes(16, 14.01), "a step collapses");
 assert.deepEqual(math.dragTarget(fractional, 10), sizes(16, 14.01), "a drag collapses");
 
+// A collapse writes the collapsed panel's exact size: 100 − 0.2 isn't 0.2 back.
+const exact = math.splitterReach(panel(), panel({ collapsible: true, collapsedSize: 0.2 }), 100);
+
+assert.equal(math.reachLast(exact)?.peer, 0.2, "End gives the peer exactly 0.2");
+assert.equal(math.stepTarget(exact, 99, 5, 1)?.peer, 0.2, "a step to the peer's collapse too");
+
 // Collapsed sizes that fill the pair within the tolerance are both collapsed (copilot-18 #2):
 // 0.2 + 0.7 is 0.8999999999999999, so neither single collapse point is reachable, and both
 // Handles reach only the two collapsed sizes.

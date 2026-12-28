@@ -73,6 +73,8 @@ assert.equal(
   `1 … ${last - 4} ${last - 3} ${last - 2} ${last - 1} ${last}`,
   "the last page's range at the cap",
 );
+assert.deepEqual(gapKeys(1, last, 1, 1), ["ellipsis-end"]);
+assert.deepEqual(gapKeys(last, last, 1, 1), ["ellipsis-start"]);
 assert.equal(math.stepTarget("next", last, last), null);
 assert.equal(math.stepTarget("previous", last, last), last - 1);
 
