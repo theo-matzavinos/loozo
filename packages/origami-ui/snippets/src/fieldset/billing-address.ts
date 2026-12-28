@@ -15,12 +15,7 @@ import {
 
 const cities: Record<string, string> = { "10115": "Berlin", "20095": "Hamburg", "80331": "Munich" };
 
-// The Fieldset names the address group and shows the group's own error, a rule across Postcode and
-// City; each member Field keeps its own label and error. Ticking "Same as shipping" disables the
-// group's tree, and Signal Forms disables the three inputs bound to its children. Each message
-// has a slot whose space is reserved, so a message that a blur mounts as you press Pay doesn't move
-// Pay out from under the pointer and swallow the click. The group's slot is a live region, so its
-// message is announced when Enter in City stops the submit while focus stays in City.
+// The group's own error is a rule across Postcode and City. "Same as shipping" disables the group.
 @Component({
   selector: "app-billing-address",
   imports: [
@@ -44,12 +39,12 @@ const cities: Record<string, string> = { "10115": "Berlin", "20095": "Hamburg", 
     }
   `,
   template: `
-    <form [formRoot]="checkout" class="stack">
+    <form [formRoot]="checkout">
       <label
         ><input type="checkbox" [formField]="checkout.sameAsShipping" /> Same as shipping</label
       >
 
-      <fieldset ogFieldset [field]="checkout.address" #address="ogFieldset" class="stack">
+      <fieldset ogFieldset [field]="checkout.address" #address="ogFieldset">
         <div ogFieldsetLegend>Billing address</div>
         <p ogFieldsetDescription>Where your card statements go.</p>
 

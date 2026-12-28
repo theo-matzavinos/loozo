@@ -2,15 +2,8 @@ import { Component } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { OrigamiToc, OrigamiTocLink } from "@loozo/origami-ui/toc";
 
-// A guide's "On this page" list beside its sections. Scroll the page: the link of the section
-// you're reading gets `aria-current="location"`, and a link click jumps to its heading, which is
-// then current. The links are RouterLinks to a fragment of the current page: a plain `href="#…"`
-// resolves against the document's `<base href>`, another page in most apps. The jump is the app's:
-// enable the router's `anchorScrolling` with a `ViewportScroller` offset equal to the root's
-// `scroll-padding-top` (it ignores both CSS insets), or scroll to the fragment yourself as this
-// site does. The mark keeps the
-// link's size (a border, full opacity and an underline), so it never moves the headings. The landmark, the
-// headings and their IDs, and the styles are the consumer's.
+// Scroll the page: the link of the section you're reading is marked. The jump to a heading is the
+// app's: enable the router's `anchorScrolling` with an offset equal to `scroll-padding-top`.
 @Component({
   selector: "app-guide-contents",
   imports: [RouterLink, OrigamiToc, OrigamiTocLink],

@@ -5,11 +5,9 @@ import { EmptyError, Subject, takeUntil, type Subscription } from "rxjs";
 import { openChannel, type Channel } from "./channel.js";
 import {
   RpcError,
-  recognizedError,
   type CallOptions,
   type ChannelCallOptions,
   type ErrorMetadata,
-  type FileCallOptions,
   type StreamCallOptions,
 } from "./client.js";
 import { connect, type Opener } from "./connect.js";
@@ -21,9 +19,8 @@ import {
   type FileMetadata,
   type FilePath,
 } from "./json.js";
-import { recognizedOutcome } from "./outcomes.js";
 import { REDIRECT_TRANSLATOR, type TranslateRedirect } from "./redirect-translation.js";
-import { openStream } from "./stream.js";
+import { failureRejection, openStream } from "./stream.js";
 
 export const RPC_CALL = new HttpContextToken(() => false);
 
@@ -94,17 +91,10 @@ function failureOf(
     return error;
   }
 
-  const frame = recognizedError(error.error, error.status, method.errors);
-
-  if (frame) {
-    const converted = new RpcError(frame.code, error.status, frame.data, frame.message);
-
-    errorOwners.set(converted, { group, method: method.name });
-
-    return converted;
-  }
-
-  return recognizedOutcome(error.error, error.status, translate) ?? error;
+  return (
+    failureRejection(error.error, error.status, method.errors, owner(group, method), translate) ??
+    error
+  );
 }
 
 /**
@@ -400,8 +390,9 @@ export function injectClient(
     const methods: Record<string, unknown> = Object.create(null);
 
     for (const method of group.methods) {
-      let invoke: (...args: unknown[]) => unknown;
+      let run: (input: unknown, options?: CallOptions) => unknown;
       let open: Opener | undefined;
+      let url: ((input: unknown) => string) | undefined;
 
       if (method.kind === "file") {
         const file: FileCall = {
@@ -415,72 +406,35 @@ export function injectClient(
           translate,
         };
 
-        if (method.input) {
-          invoke = (input, options) =>
-            callFile(file, input, options as FileCallOptions | undefined);
-          Object.assign(invoke, {
-            url: (input: unknown) => fileUrl(namespace, method.name, input),
-          });
-        } else {
-          invoke = (options) => callFile(file, null, options as FileCallOptions | undefined);
-          Object.assign(invoke, { url: () => fileUrl(namespace, method.name, null) });
-        }
-      } else if (method.kind === "stream") {
-        open = (input, signal, opened) =>
-          stream(server, translate, namespace, method, input, { signal }, opened);
+        run = (input, options) => callFile(file, input, options);
+        url = () => fileUrl(namespace, method.name, null);
 
         if (method.input) {
-          invoke = (input, options) =>
-            stream(
-              server,
-              translate,
-              namespace,
-              method,
-              input,
-              options as StreamCallOptions | undefined,
-            );
-        } else {
-          invoke = (options) =>
-            stream(
-              server,
-              translate,
-              namespace,
-              method,
-              null,
-              options as StreamCallOptions | undefined,
-            );
+          url = (input) => fileUrl(namespace, method.name, input);
         }
-      } else if (method.kind === "channel") {
-        open = (input, signal, opened) =>
-          channel(server, translate, namespace, method, input, { signal }, opened);
+      } else if (method.kind === "stream" || method.kind === "channel") {
+        let start: typeof stream = stream;
 
-        if (method.input) {
-          invoke = (input, options) =>
-            channel(
-              server,
-              translate,
-              namespace,
-              method,
-              input,
-              options as ChannelCallOptions | undefined,
-            );
-        } else {
-          invoke = (options) =>
-            channel(
-              server,
-              translate,
-              namespace,
-              method,
-              null,
-              options as ChannelCallOptions | undefined,
-            );
+        if (method.kind === "channel") {
+          start = channel;
         }
-      } else if (method.input) {
-        invoke = (input, options) =>
-          call(http, namespace, method, input, translate, options as CallOptions | undefined);
+
+        run = (input, options) => start(server, translate, namespace, method, input, options);
+        open = (input, signal, opened) =>
+          start(server, translate, namespace, method, input, { signal }, opened);
       } else {
-        invoke = (options) =>
-          call(http, namespace, method, null, translate, options as CallOptions | undefined);
+        run = (input, options) => call(http, namespace, method, input, translate, options);
+      }
+
+      // Without an input, a call takes its options first and sends `null`.
+      let invoke: object = (options?: CallOptions) => run(null, options);
+
+      if (method.input) {
+        invoke = (input: unknown, options?: CallOptions) => run(input, options);
+      }
+
+      if (url) {
+        Object.assign(invoke, { url });
       }
 
       if (open) {
