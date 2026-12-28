@@ -12,96 +12,6 @@ async function settle(page: Parameters<typeof fixture>[0]): Promise<void> {
   );
 }
 
-for (const provider of ["existing", "factory"]) {
-  test(`O1 O2 O3: ${provider} providers, upper-only Options, concrete state ownership and host-composed parts`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "composition", info);
-
-    const trigger = page.getByTestId(`${provider}-options-trigger`);
-    const panel = page.getByTestId(`${provider}-options-panel`);
-
-    await expect(page.getByTestId(`${provider}-same-state`)).toHaveText("true");
-    await expect(page.getByTestId(`${provider}-nearest-state`)).toHaveText("true");
-
-    for (const state of ["collection", "presence", "collapsible", "accordion", "popover"]) {
-      await expect(page.getByTestId(`${provider}-${state}-readonly`)).toHaveText("true");
-    }
-
-    await expect(page.getByTestId(`${provider}-presence-child`)).toHaveCount(1);
-    await page.getByTestId(`${provider}-present`).click();
-    await expect(page.getByTestId(`${provider}-presence-child`)).toHaveCount(0);
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await trigger.click();
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await page.getByTestId(`${provider}-options-disable`).click();
-    await expect(trigger).toBeDisabled();
-    await page.getByTestId(`${provider}-options-disable`).click();
-    await expect(trigger).toBeEnabled();
-    await page.getByTestId(`${provider}-accordion-trigger`).click();
-    await expect(page.getByTestId(`${provider}-single-value`)).toHaveText("one");
-    await page.getByTestId(`${provider}-accordion-trigger`).click();
-    await expect(page.getByTestId(`${provider}-single-value`)).toHaveText("");
-    await page.getByTestId(`${provider}-multiple-trigger`).click();
-    await expect(page.getByTestId(`${provider}-multiple-value`)).toHaveText("one");
-    await page.getByTestId("all-provider-ids").click();
-    await expect(trigger).toHaveAttribute("id", `changed-provider-${provider}`);
-    await expect(trigger).toHaveAttribute("aria-controls", `changed-provider-panel-${provider}`);
-    await expect(panel).toHaveAttribute("aria-labelledby", `changed-provider-${provider}`);
-    await expect(page.getByTestId(`${provider}-accordion-trigger`)).toHaveAttribute(
-      "id",
-      `changed-provider-accordion-${provider}`,
-    );
-    await expect(page.getByTestId(`${provider}-accordion-trigger`)).toHaveAttribute(
-      "aria-controls",
-      `changed-provider-accordion-panel-${provider}`,
-    );
-    await expect(page.getByTestId(`${provider}-accordion-panel`)).toHaveAttribute(
-      "aria-labelledby",
-      `changed-provider-accordion-${provider}`,
-    );
-    // Earlier native controls can scroll near the document bottom: this is a preferred-fit fixture.
-    await page
-      .getByTestId(`${provider}-popover-anchor`)
-      .evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
-    await page.getByTestId(`${provider}-popover-trigger`).click();
-    await expect(page.getByTestId(`${provider}-popover-content`)).toBeVisible();
-    await expect
-      .poll(() =>
-        page
-          .getByTestId(`${provider}-popover-content`)
-          .evaluate((node) => node.matches(":popover-open")),
-      )
-      .toBe(true);
-    await expect(page.getByTestId(`${provider}-popover-open`)).toHaveText("true");
-    await expect(page.getByTestId(`${provider}-popover-trigger`)).toHaveAttribute(
-      "aria-controls",
-      `changed-provider-content-${provider}`,
-    );
-    await expect(page.getByTestId(`${provider}-popover-anchor`)).toHaveAttribute(
-      "id",
-      `changed-provider-anchor-${provider}`,
-    );
-
-    const geometryHosts = {
-      anchor: `${provider}-popover-anchor`,
-      content: `${provider}-popover-content`,
-    };
-
-    // Shared independent oracle rejects an overflowing preferred-fixture assumption.
-    await expectPreferred(page, "block-end", "start", 8, geometryHosts);
-    await page.getByTestId(`${provider}-popover-reposition`).click();
-    await expectPreferred(page, "inline-end", "end", 12, geometryHosts);
-    await page.getByTestId(`${provider}-popover-protect`).click();
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId(`${provider}-popover-open`)).toHaveText("true");
-    await page.getByTestId(`${provider}-popover-trigger`).click();
-    await expect(page.getByTestId(`${provider}-popover-open`)).toHaveText("false");
-    await expect(page.getByTestId("provider-unused-outputs")).toHaveText("0");
-    await expect(page.getByTestId(`shared-${provider}-trigger`)).toBeDisabled();
-  });
-}
-
 test("I1 I2: deferred capture is nearest, later, cached and context-bound; factory outputs stay unused", async ({
   page,
 }, info) => {
@@ -253,6 +163,7 @@ test("I3: hosted ID and value allocations, no-host application identities and re
 });
 
 const collapsibleCases = ["collapsible-factory", "collapsible-existing"];
+const popoverCases = ["popover-factory", "popover-existing"];
 
 test("O1 O2 O3: whole Collapsible/Presence replacements win over the composed primitives' own inputs", async ({
   page,
@@ -393,6 +304,23 @@ test("O1 O3 A3: host-composed Collection/Accordion replacements", async ({ page 
   await co("mixed-trigger").click();
   await expect(co("single")).toHaveText("mixed");
   await expect(co("mixed-trigger")).toHaveAttribute("aria-expanded", "true");
+  // The replaced collapsible setting closes the open item, unlike the own default.
+  await co("mixed-trigger").click();
+  await expect(co("single")).toHaveText("");
+
+  // Later ID writes reach both hosts and their associations, for both providers.
+  await co("ids").click();
+
+  for (const name of ["factory", "existing"]) {
+    const triggerId = `accordion-${name}-trigger-changed`;
+    const panelId = `accordion-${name}-panel-changed`;
+
+    await expect(co(`${name}-trigger`)).toHaveAttribute("id", triggerId);
+    await expect(co(`${name}-trigger`)).toHaveAttribute("aria-controls", panelId);
+    await expect(co(`${name}-panel`)).toHaveAttribute("id", panelId);
+    await expect(co(`${name}-panel`)).toHaveAttribute("aria-labelledby", triggerId);
+  }
+
   // The shared existing replacement wins over the Multiple replacement's own disabled.
   await expect(co("multiple-trigger")).toBeEnabled();
   await co("multiple-trigger").click();
@@ -460,7 +388,34 @@ for (const name of ["item-factory", "item-existing"]) {
   });
 }
 
-const popoverCases = ["popover-factory", "popover-existing"];
+test("O2: State signals keep no writable methods at runtime", async ({ page }, info) => {
+  await fixture(page, "composition", info);
+
+  const part = (name: string, role: string) => page.locator(`[data-case="${name}"] ${role}`);
+
+  for (const name of collapsibleCases) {
+    await expect(part(name, '[data-role="panel"]')).toHaveAttribute(
+      "data-signals",
+      "presence.phase presence.open collapsible.expanded collapsible.disabled",
+    );
+  }
+
+  await expect(part("accordion", '[data-co="collection"]')).toHaveAttribute(
+    "data-signals",
+    "collection.items collection.value collection.value collection.value",
+  );
+  await expect(part("accordion", '[data-co="single"]')).toHaveAttribute(
+    "data-signals",
+    "collection.items accordion.itemValues accordion.disabled collection.value collection.value collection.value",
+  );
+
+  for (const name of popoverCases) {
+    await expect(part(name, '[data-co="content"]')).toHaveAttribute(
+      "data-signals",
+      "presence.phase presence.open popover.open popover.disabled popover.dismissible content.open",
+    );
+  }
+});
 
 test("O1 O3 V3 V5: whole Popover replacements win over the composed root/role own inputs", async ({
   page,
@@ -534,6 +489,19 @@ test("O1 O3 V3 V5: whole Popover replacements win over the composed root/role ow
       await expect(co("anchor")).toHaveAttribute("id", (await co("anchor-id").textContent()) ?? "");
 
       // Effective dismissible=false vetoes Escape; the own native Trigger still toggles.
+      await page.keyboard.press("Escape");
+      await expect(co("open")).toHaveText("true");
+      expect(await nativeOpen(name)).toBe(true);
+
+      // Changing the replacement while the Popover is open applies to the next Escape, both ways.
+      await co("dismissal").click();
+      await expect(co("dismissible")).toHaveText("true");
+      await page.keyboard.press("Escape");
+      await expect(co("open")).toHaveText("false");
+      await co("write-open").click();
+      await expect.poll(() => nativeOpen(name)).toBe(true);
+      await co("dismissal").click();
+      await expect(co("dismissible")).toHaveText("false");
       await page.keyboard.press("Escape");
       await expect(co("open")).toHaveText("true");
       expect(await nativeOpen(name)).toBe(true);

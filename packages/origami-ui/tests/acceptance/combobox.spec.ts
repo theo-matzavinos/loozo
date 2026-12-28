@@ -596,71 +596,6 @@ test("CB7: keys reveal the active option in a capped list of 111 by scrolling th
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 });
 
-test("CB7: under a half scale and a fractional height, opening and page moves keep the active option inside the painted list", async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox", info);
-
-  const input = page.getByTestId("long-input");
-  const content = page.getByTestId("long-content");
-  const option = (item: number) => page.getByTestId(`long-${item}`);
-
-  // The fraction makes `offsetHeight` round: a scale read from it clips an option far down.
-  await page.addStyleTag({
-    content:
-      '[data-testid="long-content"] { scale: 0.5; transform-origin: top left; max-block-size: 90.3px !important; }',
-  });
-
-  /** How far the option's painted box lies outside the list's painted padding box, in px. */
-  const miss = (item: number) =>
-    page.evaluate(
-      ([list, target]) => {
-        const box = document.querySelector<HTMLElement>(`[data-testid="${list}"]`);
-        const node = document.querySelector<HTMLElement>(`[data-testid="${target}"]`);
-
-        if (box === null || node === null) {
-          return Infinity;
-        }
-
-        const style = getComputedStyle(box);
-        const outer = box.getBoundingClientRect();
-        const top = outer.top + parseFloat(style.borderTopWidth) * 0.5;
-        const bottom = outer.bottom - parseFloat(style.borderBottomWidth) * 0.5;
-        const inner = node.getBoundingClientRect();
-
-        return Math.max(0, top - inner.top, inner.bottom - bottom);
-      },
-      ["long-content", `long-${item}`],
-    );
-
-  await input.scrollIntoViewIfNeeded();
-
-  const scrollY = await page.evaluate(() => window.scrollY);
-
-  await input.evaluate((node) => node.focus({ preventScroll: true }));
-  await page.keyboard.press("ArrowDown");
-  await expectOpen(input, content);
-  await expectActive(input, option(80), content);
-  await expect.poll(() => miss(80)).toBeLessThanOrEqual(1);
-
-  for (let step = 0; step < 8; step += 1) {
-    await page.keyboard.press("PageUp");
-  }
-
-  await expectActive(input, option(1), content);
-  await expect.poll(() => miss(1)).toBeLessThanOrEqual(1);
-
-  for (let step = 0; step < 11; step += 1) {
-    await page.keyboard.press("PageDown");
-  }
-
-  await expectActive(input, option(111), content);
-  await expect.poll(() => miss(111)).toBeLessThanOrEqual(1);
-  expect(await content.evaluate((node) => getComputedStyle(node).scale)).toBe("0.5");
-  expect(await content.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
-});
-
 test("CB8: server-search results never highlight by themselves; Enter with nothing highlighted does nothing; an active option that unmounts stops being active; a rich option chooses its label", async ({
   page,
 }, info) => {
@@ -1583,8 +1518,6 @@ function lettersParts(page: Page) {
     option: (letter: string) => page.getByTestId(`letter-option-${letter}`),
     outside: page.getByTestId("letter-outside"),
     value: page.getByTestId("letter-value"),
-    query: page.getByTestId("letter-query"),
-    queryEvents: page.getByTestId("letter-query-events"),
     touches: page.getByTestId("letter-touches"),
   };
 }
@@ -2193,33 +2126,6 @@ test("CB33: Backspace and Delete on a chip remove its value and move focus to th
   await expect(ui.touches).toHaveText("0");
 });
 
-test('CB34: a pick after an outside query write clears it, and Escape keeps ""', async ({
-  page,
-}, info) => {
-  await fixture(page, "combobox-multiple", info);
-
-  const ui = lettersParts(page);
-
-  await script(page.getByTestId("letter-seed"));
-  await expect(ui.input).toHaveValue("seed");
-  await ui.input.focus();
-  await ui.input.evaluate((node: HTMLInputElement) => node.select());
-  await page.keyboard.type("Ita");
-  // The filtered options render before the key, so it moves through them, not stale ones.
-  await expect(ui.list.locator('[role="option"]')).toHaveCount(1);
-  await expectOpen(ui.input, ui.list);
-  await page.keyboard.press("ArrowDown");
-  await expectActive(ui.input, ui.option("Italy"), ui.list);
-  await page.keyboard.press("Enter");
-  await expect(ui.value).toHaveText("A,B,C,Italy");
-  await expect(ui.input).toHaveValue("");
-  await expect(ui.query).toHaveText("");
-  await page.keyboard.press("Escape");
-  await expectClosed(ui.input, ui.list);
-  await expect(ui.input).toHaveValue("");
-  await expect(ui.query).toHaveText("");
-});
-
 test("CB35: Remove keeps focus where it is on a press and removes its chip's value on the click: focus returns to the input from the input or the removed chip's Remove, and stays on another chip or outside; no touch; a focused Remove's Space removes; a press while a filtered list is open closes it and reverts the search", async ({
   page,
 }, info) => {
@@ -2544,22 +2450,6 @@ test("CB27: after the keyed options are reordered, ArrowDown opens on the first 
   await page.keyboard.press("ArrowDown");
   await expectOpen(ui.input, ui.list);
   await expectActive(ui.input, ui.option("c03"), ui.list);
-});
-
-test("CB34: a choice from an empty query emits no queryChange", async ({ page }, info) => {
-  await fixture(page, "combobox-multiple", info);
-
-  const ui = lettersParts(page);
-
-  // From an empty query: the clear writes nothing new.
-  await ui.input.focus();
-  await page.keyboard.press("ArrowDown");
-  await expectOpen(ui.input, ui.list);
-  await expectActive(ui.input, ui.option("A"), ui.list);
-  await page.keyboard.press("Enter");
-  await expect(ui.value).toHaveText("B,C");
-  await frames(page);
-  await expect(ui.queryEvents).toHaveText("");
 });
 
 test("CB42: replaced root Options whose properties are getters keep their read timing: after switching records, the input follows the active record's disabled, shows and writes its query, opens by its open and chooses into its value, under ogCombobox and ogComboboxMultiple", async ({

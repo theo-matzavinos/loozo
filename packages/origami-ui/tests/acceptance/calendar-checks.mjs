@@ -277,6 +277,7 @@ const never = () => false;
   assert.equal(move("2028-01-31", "pageNext"), "2028-02-29");
   assert.equal(move("2026-03-31", "pagePrevious"), "2026-02-28");
   assert.equal(move("2028-02-29", "superNext"), "2029-02-28");
+  assert.equal(move("2029-02-28", "superPrevious"), "2028-02-28");
   assert.equal(move("2026-10-27", "superPrevious"), "2025-10-27");
 
   const bounded = { ...config, min: "2026-10-05", max: "2026-10-20" };
@@ -300,6 +301,7 @@ const never = () => false;
   assert.equal(move("0001-01-30", "pageNext", firstBound), "0001-01-30");
   assert.equal(move("9999-12-02", "previous", lastBound), "9999-12-02", "Held at min");
   assert.equal(move("9999-12-02", "next", lastBound), "9999-12-02", "Not 30 November");
+  assert.equal(move("9999-12-02", "pagePrevious", lastBound), "9999-12-02");
   assert.equal(move("9999-12-02", "superPrevious", lastBound), "9999-12-02");
   assert.equal(move("0001-01-30", "next", { ...sunday, max: "0001-02-03" }), "0001-02-01");
   assert.equal(move("0001-02-02", "next", { ...sunday, max: "0001-02-02" }), "0001-02-02");
