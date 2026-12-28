@@ -224,6 +224,8 @@ function member(name, { disabled = false, focusable = false, label = name } = {}
   );
   assert.equal(targetOf([copy, edit, remove], edit, "next", false), null, "No wrap past the last");
   assert.equal(targetOf([copy, edit], copy, "previous", false), null, "Nor before the first");
+  assert.equal(targetOf([copy], copy, "next", false), null, "Nor from a single member onto itself");
+  assert.equal(targetOf([copy], copy, "previous", false), null);
 }
 
 // Roving search: focusable members with a label, a focusable disabled one included, cycling.

@@ -334,6 +334,7 @@ function typeAll(name, digits, context = h24) {
   assert.deepEqual(time.parse({ hour: "", minute: "", dayPeriod: "" }, h12), { value: null });
 
   for (const [draft, context] of [
+    [{ hour: "0" }, h12],
     [{ hour: "09" }, h24],
     [{ hour: "09", minute: "3" }, h24],
     [{ hour: "0", minute: "30", dayPeriod: "am" }, h12],
