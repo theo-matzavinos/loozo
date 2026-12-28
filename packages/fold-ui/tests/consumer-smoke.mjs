@@ -9735,6 +9735,8 @@ try {
         return {
           ground: getComputedStyle(root).backgroundColor,
           input: getComputedStyle(input).backgroundColor,
+          // What the glyphs are painted with, whatever `color` says.
+          fill: getComputedStyle(input).webkitTextFillColor,
           // Opted out: a browser's backplate behind the input's text would cover the marks.
           adjust: getComputedStyle(input).forcedColorAdjust,
           selection: [selection.backgroundColor, selection.color],
@@ -9748,6 +9750,7 @@ try {
       // The query's ink, on the root's ground behind the transparent input and the marks.
       assert.equal(forcedSearch.ground, canvas, `${label}: the ground`);
       assert.equal(searchInputColors.rest.color, canvasText, `${label}: the ink`);
+      assert.equal(forcedSearch.fill, canvasText, `${label}: the glyphs' fill`);
       assert.equal(forcedSearch.adjust, "none", `${label}: no backplate`);
       assert.deepEqual(forcedSearch.selection, [highlight, highlightText], `${label}: selection`);
       assert.equal(forcedSearch.row, "rgba(0, 0, 0, 0)", `${label}: the row's own text`);
@@ -9762,28 +9765,46 @@ try {
       assert.equal(qualifier.underline, `underline wavy 1px ${canvasText}`, `${label}: qualifier`);
       assert.equal(value.underline, `underline wavy 1px ${canvasText}`, `${label}: value`);
 
-      // The query's glyphs and the wave under its invalid value are really there.
+      // The query's glyphs, the qualifier's outline and the wave under the invalid value are
+      // really there.
       await page.locator("#search-bar-invalid").scrollIntoViewIfNeeded();
 
-      const mark = await page.$eval(
-        "#search-bar-invalid [data-slot=search-bar-mark][data-part=value][data-invalid]",
-        (element) => {
-          const { left, top, width, height } = element.getBoundingClientRect();
+      const boxes = await page.evaluate((parts) => {
+        const boxOf = (selector) => {
+          const { left, top, width, height } = document
+            .querySelector(`#search-bar-invalid [data-slot=search-bar-mark]${selector}`)
+            .getBoundingClientRect();
 
-          return { x: Math.round(left), y: Math.round(top), width: Math.round(width), height };
-        },
-      );
+          return {
+            x: Math.round(left),
+            y: Math.round(top),
+            width: Math.round(width),
+            height: Math.round(height),
+          };
+        };
+
+        return { qualifier: boxOf(parts.qualifier), value: boxOf(`${parts.value}[data-invalid]`) };
+      }, parts);
       const glyphs = await inkRemovedBy(
-        { ...mark, height: Math.round(mark.height) },
+        boxes.value,
         "#search-bar-invalid-input { -webkit-text-fill-color: transparent !important }",
       );
+      const outline = await inkRemovedBy(
+        boxes.qualifier,
+        "#search-bar-invalid [data-slot=search-bar-mark] { outline: none !important }",
+      );
       const wave = await inkRemovedBy(
-        { ...mark, y: mark.y + Math.round(mark.height) - 4, height: 10 },
+        { ...boxes.value, y: boxes.value.y + boxes.value.height - 4, height: 10 },
         "#search-bar-invalid [data-slot=search-bar-mark] { text-decoration: none !important }",
       );
 
-      assert.ok(glyphs >= mark.height, `${label}: ${glyphs}px of glyphs`);
-      assert.ok(wave >= mark.width / 2, `${label}: ${wave}px of wave under ${mark.width}px`);
+      assert.ok(glyphs >= boxes.value.height, `${label}: ${glyphs}px of glyphs`);
+      // At least half its perimeter.
+      assert.ok(
+        outline >= boxes.qualifier.width + boxes.qualifier.height,
+        `${label}: ${outline}px of outline`,
+      );
+      assert.ok(wave >= boxes.value.width / 2, `${label}: ${wave}px of wave`);
     }
 
     assert.equal(canvases.size, 2, "the light and the dark palette");
