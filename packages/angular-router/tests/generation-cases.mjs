@@ -4,6 +4,7 @@ import { withStockCompiler } from "../../../tools/test-compiler/stock.mjs";
 import fsp, {
   lstat,
   mkdir,
+  mkdtemp,
   writeFile,
   readFile,
   readdir,
@@ -39,11 +40,9 @@ const scratch = resolve(import.meta.dirname, "../../../.scratch/router-generatio
 let sequence = 0;
 
 async function fixture() {
-  const root = resolve(scratch, `${process.pid}-${++sequence}`);
+  await mkdir(scratch, { recursive: true });
 
-  await mkdir(root, { recursive: true });
-
-  return root;
+  return mkdtemp(resolve(scratch, `${process.pid}-${++sequence}-`));
 }
 
 function diagnostics(state, files, options, jsDocParsingMode) {
