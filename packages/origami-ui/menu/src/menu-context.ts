@@ -126,14 +126,10 @@ export class MenuContext {
   // Recomputed for every write that changes the effective `open`, so a close and a reopen
   // written before effects run still make a new decision, which the pending entry no longer belongs to, as Popover's
   // intent does.
-  readonly #intent: Signal<MenuIntent> = computed((): MenuIntent => ({
-    open: this.#root().open(),
-  }));
-
   /** The effective `open` decision in force: a new object for every write that changes it. */
-  readonly intent: Signal<MenuIntent> = this.#intent;
+  readonly intent: Signal<MenuIntent> = computed((): MenuIntent => ({ open: this.#root().open() }));
   /** Requested open state. */
-  readonly open = computed(() => this.#intent().open);
+  readonly open = computed(() => this.intent().open);
   /**
    * The effective `open` as the composed Popover reads and writes it. Its writes, the Trigger's
    * click opening and the dismissals, go through the Context: an opening is the same as the
@@ -147,10 +143,10 @@ export class MenuContext {
       if (!open) {
         this.#root().open.set(false);
       } else if (this.parent === null) {
-        this.#open("first");
+        this.enter("first");
       } else {
         // A click on a sub-trigger leaves focus on it.
-        this.#open(null);
+        this.enter(null);
       }
     },
   });
@@ -185,7 +181,7 @@ export class MenuContext {
   readonly entry = computed(() => {
     const entry = this.#requested();
 
-    if (entry === null || entry.intent !== this.#intent()) {
+    if (entry === null || entry.intent !== this.intent()) {
       return null;
     }
 
@@ -214,8 +210,8 @@ export class MenuContext {
       // now, so `open` writes made before effects run settle by their final values, and it's
       // admitted among its siblings.
       effect(() => {
-        const intent = this.#intent();
-        const current = parent.#intent();
+        const intent = this.intent();
+        const current = parent.intent();
 
         if (!intent.open) {
           return;
@@ -289,30 +285,17 @@ export class MenuContext {
   }
 
   /**
-   * A user's request from the Trigger's keys, which has applied its own disabled policy: opens
-   * the menu if it's closed and makes `edge` the pending entry under the resulting open decision,
-   * replacing any other; null makes none, so focus stays on the Trigger. A menubar runs it through
-   * `ɵOrigamiMenuRoot` with the same transaction.
-   */
-  enter(edge: MenuEdge | null): void {
-    this.#open(edge);
-  }
-
-  /** A Sub's opening by the mouse resting on its sub-trigger, which keeps focus. */
-  hover(): void {
-    this.#open(null);
-  }
-
-  /**
-   * Every user opening, from the Trigger's keys and its click through Popover: closes a Sub's open
-   * siblings, writes `open` true, binds a Sub's resulting decision to its parent's, then binds the
-   * request for `edge`, if any, to the open decision. Replaced Options can refuse a sibling's close
-   * or the write itself, which ends the opening there.
+   * Every user opening: from the Trigger's keys, which has applied its own disabled policy, its
+   * click through Popover, the mouse resting on a sub-trigger, and a menubar through
+   * `ɵOrigamiMenuRoot`. Closes a Sub's open siblings, writes `open` true, binds a Sub's resulting
+   * decision to its parent's, then makes `edge` the pending entry under the open decision, replacing
+   * any other; null makes none, so focus stays on the Trigger. Replaced Options can refuse a
+   * sibling's close or the write itself, which ends the opening there.
    *
    * A root linked to a menubar lets the bar close its other open menus before the write; the bar's
    * refusal ends the opening.
    */
-  #open(edge: MenuEdge | null): void {
+  enter(edge: MenuEdge | null): void {
     if (this.disabled()) {
       return;
     }
@@ -329,14 +312,14 @@ export class MenuContext {
 
     this.#root().open.set(true);
 
-    const intent = this.#intent();
+    const intent = this.intent();
 
     if (!intent.open) {
       return;
     }
 
     if (this.parent !== null) {
-      this.#bound = { intent, under: untracked(this.parent.#intent) };
+      this.#bound = { intent, under: untracked(this.parent.intent) };
     }
 
     if (edge === null) {
@@ -499,7 +482,7 @@ export class MenuContext {
       if (
         sibling !== sub &&
         untracked(sibling.open) &&
-        sibling.#bound?.intent !== untracked(sibling.#intent) &&
+        sibling.#bound?.intent !== untracked(sibling.intent) &&
         ɵdocumentOrder(sibling.#host, sub.#host) < 0
       ) {
         sub.close();
@@ -520,11 +503,6 @@ export class MenuContext {
     }
 
     return null;
-  }
-
-  /** The registered Content's element, null without Content. */
-  contentElement(): HTMLElement | null {
-    return untracked(this.#content)?.element ?? null;
   }
 
   /**
