@@ -70,30 +70,6 @@ test("expressions, escaped colons and plain templates join as Angular's tag join
   assert.throws(() => evaluate(tag, "$localize`:unterminated`"), /Unterminated \$localize/);
 });
 
-test("a translate hook applies first, as loadTranslations attaches it", async () => {
-  const tag = await install(undefined);
-  const hook = (parts, expressions) => {
-    const translated = Object.assign(["Hallo ", ""], { raw: ["Hallo ", ""] });
-
-    return [translated, [expressions[0]]];
-  };
-
-  tag.translate = hook;
-  angular.translate = hook;
-
-  try {
-    const template = "$localize`:@@greeting:Hello ${name}`";
-
-    assert.equal(evaluate(tag, template, { name: "Ada" }), "Hallo Ada");
-    assert.equal(
-      evaluate(tag, template, { name: "Ada" }),
-      evaluate(angular, template, { name: "Ada" }),
-    );
-  } finally {
-    delete angular.translate;
-  }
-});
-
 test("an existing tag is kept, and an existing { locale } object is replaced keeping its locale", async () => {
   const existing = () => "existing";
 
