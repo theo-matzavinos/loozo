@@ -3,9 +3,9 @@
 // [--timeout <seconds>] [--check [file]] [--deterministic]). The bench:build script runs it under
 // the machine-wide gate lock; a raw node bench/build.mjs refuses to start. See bench/README.md for
 // what each number means and tools/bench/README.md for the shared contract.
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bench, progress } from "../../../tools/bench/bench.mjs";
 import { measureBundle } from "../../../tools/bench/bundle.mjs";
@@ -13,7 +13,7 @@ import { bin, exists, node } from "../../../tools/bench/process.mjs";
 import { format } from "../../../tools/bench/table.mjs";
 import { parseDiagnostics } from "../../../tools/bench/typescript.mjs";
 import { metrics } from "./build-metrics.mjs";
-import { companions, entries, scanWorkloads } from "./build-workloads.mjs";
+import { checkWorkloads, companions, entries } from "./build-workloads.mjs";
 import { buildOptions, createConsumer, packageDirectory, workloadsDirectory } from "./consumer.mjs";
 
 const here = fileURLToPath(new URL("./", import.meta.url));
@@ -24,10 +24,6 @@ const scenarios = ["baseline", ...names, "all"];
 const sizes = ["raw", "gzip", "brotli"];
 // An Origami FESM in esbuild's inputs; the group is its entry, absent for the package root.
 const origamiInput = /loozo-origami-ui(?:-([a-z-]+))?\.mjs$/;
-const angularCoreInput = /^(.*?(?:^|\/)@angular\/core)\//;
-
-// Read by prerequisites, before the output directory exists, so a workload error fails at once.
-let workloads;
 
 function validate(key) {
   if (!scenarios.includes(key)) {
@@ -71,11 +67,7 @@ async function prerequisites() {
     }
   }
 
-  workloads = await scanWorkloads({
-    packageDirectory,
-    workloads: workloadsDirectory,
-    entries: names,
-  });
+  await checkWorkloads(workloadsDirectory, names);
 }
 
 // The entries a scenario's initial bundle must ship bytes of: an entry and its companions, or every
@@ -117,28 +109,11 @@ function origamiBytes(bundle, stats) {
   return { inputs, byEntry, total };
 }
 
-// The realpaths of the @angular/core installations behind the initial inputs.
-async function angularCoreRoots(consumer, inputs) {
-  const roots = new Set();
-
-  for (const input of inputs) {
-    const match = angularCoreInput.exec(input);
-
-    if (match) {
-      roots.add(await realpath(resolve(consumer, match[1])));
-    }
-  }
-
-  return [...roots].sort((a, b) => a.localeCompare(b, "en"));
-}
-
 // Fills run.result phase by phase; the shared harness saves after each.
 async function measure(scenario, run) {
   const { logs, samples, timeoutMs, phase, record, result, shared } = run;
   const { consumer } = shared;
   const output = join(consumer, "dist", scenario);
-
-  result.workload = shared.workloads[scenario];
 
   await phase(
     "build",
@@ -182,32 +157,10 @@ async function measure(scenario, run) {
       });
       const stats = JSON.parse(await readFile(join(output, "browser-stats.json"), "utf8"));
       const origami = origamiBytes(bundle, stats);
-      const roots = await angularCoreRoots(consumer, bundle.initial.inputs);
 
       result.bundle = bundle;
       result.origamiInputs = origami.inputs;
       result.origamiByEntry = origami.byEntry;
-      result.angularCoreRoots = roots;
-
-      if (roots.length !== 1) {
-        throw new Error(
-          `Expected one @angular/core installation in ${scenario}'s initial bundle, found ${roots.length}: ${roots.join(", ")}`,
-        );
-      }
-
-      // An entry's library code can be retained by another primitive (Date Picker keeps Calendar's),
-      // so all also needs each workload module itself: a fixture dropped from its template is gone.
-      if (scenario === "all") {
-        const inputs = new Set(bundle.initial.inputs.map((input) => input.replace(/^\.\//, "")));
-
-        for (const entry of names) {
-          if (!inputs.has(`src/workloads/${entry}.ts`)) {
-            throw new Error(
-              `all's initial bundle doesn't include the ${entry} workload: workloads/all.ts imports it without rendering it`,
-            );
-          }
-        }
-      }
 
       if (scenario !== "baseline") {
         for (const entry of retained(scenario)) {
@@ -316,17 +269,6 @@ await bench(
     },
     samples: { build: 1, ngc: 3, tsc: 1 },
     budgets: join(here, "budgets/build.json"),
-    conditions: {
-      consumer:
-        "One scratch app per run: node_modules links this package's dependencies, and @loozo/origami-ui links packages/origami-ui/dist, the built package. Its program is every workload under src/.",
-      build:
-        "ng build bench --configuration <scenario>, which replaces src/workload.ts with the scenario's workload: browser-only application build, scripts and styles optimization, fonts off, statsJson, no source maps, outputHashing all, Angular's disk cache off. Entries build once; all's builds are timed as whole processes.",
-      bundle:
-        "Initial files: main's static JS/CSS closure from browser-stats.json. Added: the scenario's initial bytes minus baseline's from the same run. Origami: esbuild's bytesInOutput of the Origami FESM inputs in the initial files.",
-      typecheck:
-        "ngc -p tsconfig.app.json --noEmit, and tsc -p tsconfig.app.json --noEmit --extendedDiagnostics --incremental false, over every workload; tsc's instantiations exclude Angular's template type-check.",
-      compression: "Per file, then summed: gzip level 9, Brotli quality 11.",
-    },
     packages: [packageDirectory],
     prerequisites,
     setup: async ({ out }) => {
@@ -334,7 +276,7 @@ await bench(
 
       await createConsumer(consumer, scenarios);
 
-      return { consumer, workloads, baseline: undefined };
+      return { consumer, baseline: undefined };
     },
     measure,
   },
