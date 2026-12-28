@@ -3158,7 +3158,7 @@ export const defineRoute: RouteFactory<FixtureSpec> = (() => ({ forged: true }))
       );
       const desired = emit(sources, selections(sources));
 
-      await validateRoutes(sources, desired, createValidationProgram(sources, desired, []));
+      await validateRoutes(sources, createValidationProgram(sources, { desired, stale: [] }));
 
       return { sources, desired };
     },
@@ -3818,7 +3818,7 @@ async function copyProject() {
       });
       const desired = emit(sources, selections(sources));
 
-      await validateRoutes(sources, desired, createValidationProgram(sources, desired, []));
+      await validateRoutes(sources, createValidationProgram(sources, { desired, stale: [] }));
       assertNoDeclarationReferences(sources, desired);
 
       return {
@@ -4534,7 +4534,7 @@ export const link = () => injectItem().link({ params: { teamId: 7, id: "x" } });
   );
 
   // The application type-checks over the generated overlay.
-  const { program } = createValidationProgram(sources, desired, []);
+  const { program } = createValidationProgram(sources, { desired, stale: [] });
   const shellFile = program.getSourceFile(resolve(project.root, "src/shell.ts"));
 
   assert.deepEqual(
@@ -4570,7 +4570,7 @@ export const drop = () => injectRoute().link({ search: { workspace: undefined } 
     /routegen\$defineDestination\("ws", \{ search: \{ workspace: retained\(stringParam\) \} \}, "src\/routes\/ws\/route\.ts"\);/,
   );
 
-  const { program } = createValidationProgram(sources, desired, []);
+  const { program } = createValidationProgram(sources, { desired, stale: [] });
   const shellFile = program.getSourceFile(resolve(project.root, "src/shell.ts"));
 
   assert.deepEqual(
@@ -5882,7 +5882,7 @@ test(
       { files: { "src/app.ts": 'export { routes } from "../Generated/routes.generated.js";\n' } },
     );
     // TypeScript's own resolution probes the directory first; the router's skips that probe.
-    const { program } = createValidationProgram(sources, desired, []);
+    const { program } = createValidationProgram(sources, { desired, stale: [] });
     const app = program.getSourceFile(resolve(project.root, "src/app.ts"));
 
     assert.ok(app);
@@ -6020,7 +6020,7 @@ test(
     assert.ok(aliased.includes('import("../SRC/routes/a/page")'), aliased);
     assert.ok(aliased.includes('import("../SRC/routes/p/children.generated")'), aliased);
     map.set(table, aliased);
-    await validateRoutes(sources, map, createValidationProgram(sources, map, []));
+    await validateRoutes(sources, createValidationProgram(sources, { desired: map, stale: [] }));
   },
 );
 
@@ -6128,7 +6128,7 @@ test(
       parsed: { ...sources.parsed, fileNames: [entry, ...sources.parsed.fileNames] },
     };
 
-    await validateRoutes(variant, desired, createValidationProgram(variant, desired, []));
+    await validateRoutes(variant, createValidationProgram(variant, { desired, stale: [] }));
   },
 );
 
@@ -7013,10 +7013,10 @@ test("extension copies: typed from their declaration, with Launch's data, type e
   const { project, sources, launch, context } = await launchProject();
   const { root } = project;
   const desired = emitLaunchRoutes(sources, launch);
-  const validation = createValidationProgram(sources, desired, []);
+  const validation = createValidationProgram(sources, { desired, stale: [] });
 
   // Validation type-checks every copy: the kept callbacks' assertions hold there.
-  await validateRoutes(sources, desired, validation);
+  await validateRoutes(sources, validation);
 
   const proof = validation.program.getSourceFile(resolve(root, "src/proof.ts"));
 
@@ -7203,7 +7203,7 @@ test("extension copies: without the authored type the kept callbacks lose the st
   );
 
   await assert.rejects(
-    validateRoutes(sources, unseeded, createValidationProgram(sources, unseeded, [])),
+    validateRoutes(sources, createValidationProgram(sources, { desired: unseeded, stale: [] })),
     /todos[\\/]route\.ts:\d+:\d+: TS2339: Property 'todos' does not exist on type /,
   );
 });
@@ -7218,7 +7218,7 @@ test("the import rule admits an extension copy's erased own import and Launch's 
   async function check(map, launchMode = sources.launch) {
     const variant = { ...sources, launch: launchMode };
 
-    await validateRoutes(variant, map, createValidationProgram(variant, map, []));
+    await validateRoutes(variant, createValidationProgram(variant, { desired: map, stale: [] }));
   }
 
   function replaced(path, from, to) {

@@ -94,9 +94,9 @@ export async function generate(
     }
   }
 
-  const validation = createValidationProgram(sources, desired, plan.stale, state?.overlay);
+  const validation = createValidationProgram(sources, plan, state?.overlay);
 
-  await validateRoutes(sources, desired, validation, state?.anchor);
+  await validateRoutes(sources, validation, state?.anchor);
 
   const authored = publish(plan, options.check === true, stopped, sources.authored, seeds);
 

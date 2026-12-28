@@ -2,6 +2,7 @@ import ts from "typescript";
 import { realpath } from "node:fs/promises";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import {
+  type OutputPlan,
   auditPath,
   contains,
   holdsAny,
@@ -571,8 +572,7 @@ export function catchallShadows(
 // Overlay only final generated locations. Never evaluate application code.
 export function createValidationProgram(
   sources: Sources,
-  generated: ReadonlyMap<string, string>,
-  stale: readonly string[],
+  { desired: generated, stale }: Pick<OutputPlan, "desired" | "stale">,
   compiler?: CompilerState,
 ) {
   const options = { ...sources.parsed.options };
@@ -657,7 +657,7 @@ export function createValidationProgram(
       host,
     );
 
-    return { program, host, key, obsolete, semanticDiagnostics };
+    return { program, host, key, obsolete, generated, semanticDiagnostics };
   }
 
   const program = ts.createProgram({ rootNames, options, host });
@@ -667,6 +667,7 @@ export function createValidationProgram(
     host,
     key,
     obsolete,
+    generated,
     semanticDiagnostics: (source: ts.SourceFile) => program.getSemanticDiagnostics(source),
   };
 }
@@ -739,119 +740,6 @@ function passAnchors(): PassAnchors {
   };
 }
 
-/**
- * Authenticates an extension factory from declarations alone: a package-root import of
- * that package's anchored defineRoute export, declared as the router's own RouteFactory
- * from its physical `/_core` types entry. The router's entries must be the anchored ones.
- */
-async function authenticateExtension(
-  root: ts.CallExpression,
-  sources: Sources,
-  program: ts.Program,
-  host: ts.ModuleResolutionHost,
-  routerFactory: ts.Symbol,
-  routerAnchor: readonly AnchoredDeclaration[] | undefined,
-  anchors: PassAnchors,
-): Promise<void> {
-  const checker = program.getTypeChecker();
-  const source = root.getSourceFile();
-  const imported = namedImport(source, root.expression, "defineRoute")!;
-  const specifier = (imported.moduleSpecifier as ts.StringLiteral).text;
-  const options = sources.parsed.options;
-  const canonicalOptions = { ...options, paths: undefined, baseUrl: undefined };
-
-  const effectFactory = sources.launch && specifier === "@loozo/angular-launch/effect";
-  if (!effectFactory && !isPackageRoot(specifier)) {
-    fail(imported, "Factory import must name a concrete package public entry");
-  }
-
-  const resolution = { options, host };
-  const actualEntry = await physical(resolveModule(specifier, source.fileName, resolution));
-  const expectedEntry = await physical(
-    resolveModule(specifier, source.fileName, { options: canonicalOptions }),
-  );
-
-  if (!actualEntry || !expectedEntry || actualEntry !== expectedEntry) {
-    fail(imported, "Factory import does not resolve to the canonical package public entry");
-  }
-
-  const factory = unalias(checker, checker.getSymbolAtLocation(root.expression));
-  const entry = program.getSourceFile(actualEntry);
-  const entryModule = entry && checker.getSymbolAtLocation(entry);
-  let exported: ts.Symbol | undefined;
-
-  if (entryModule) {
-    exported = unalias(
-      checker,
-      checker.getExportsOfModule(entryModule).find((symbol) => symbol.name === "defineRoute"),
-    );
-  }
-
-  const entryAnchor = await anchors(expectedEntry, ["defineRoute"], canonicalOptions);
-
-  if (
-    !factory ||
-    factory !== exported ||
-    !(await matches(factory, entryAnchor.get("defineRoute")))
-  ) {
-    fail(root, "Factory is not the anchored public defineRoute export");
-  }
-
-  const appRouter = await physical(
-    resolveModule("@loozo/angular-router", source.fileName, resolution),
-  );
-
-  if (appRouter !== sources.factoryEntry) {
-    fail(root, "Application router specifier does not resolve to the anchored router public entry");
-  }
-
-  if (!(await matches(routerFactory, routerAnchor))) {
-    fail(root, "Router public export was redirected away from its anchored declaration");
-  }
-
-  const appCore = await physical(
-    resolveModule("@loozo/angular-router/_core", source.fileName, resolution),
-  );
-
-  if (appCore !== sources.coreEntry) {
-    fail(
-      root,
-      "Application router /_core specifier does not resolve to the anchored physical /_core types entry",
-    );
-  }
-
-  const annotation = factoryAnnotation(checker, root);
-
-  // A public-entry RouteFactory fails the extension's own compile; name it precisely.
-  if (publicFactory(factory.valueDeclaration?.getSourceFile(), annotation)) {
-    fail(
-      root,
-      "RouteFactory is not exported by @loozo/angular-router; import it from @loozo/angular-router/_core",
-    );
-  }
-
-  let declared: ts.Symbol | undefined;
-
-  if (annotation && ts.isTypeReferenceNode(annotation)) {
-    declared = unalias(checker, checker.getSymbolAtLocation(annotation.typeName));
-  } else if (annotation?.qualifier) {
-    declared = unalias(checker, checker.getSymbolAtLocation(annotation.qualifier));
-  }
-
-  const coreAnchor = await anchors(sources.coreEntry, ["RouteFactory"], canonicalOptions);
-
-  if (!annotation || !(await matches(declared, coreAnchor.get("RouteFactory")))) {
-    fail(
-      root,
-      "Factory annotation must reference RouteFactory from the anchored physical router /_core types entry",
-    );
-  }
-
-  if (annotation.typeArguments?.length !== 1) {
-    fail(root, "RouteFactory requires one explicit manifest spec type argument");
-  }
-}
-
 // Whether the factory's declaration file names RouteFactory from the public entry: a
 // named import or an inline import("@loozo/angular-router").RouteFactory annotation.
 function publicFactory(
@@ -894,11 +782,10 @@ function publicFactory(
 
 export async function validateRoutes(
   sources: Sources,
-  generated: ReadonlyMap<string, string>,
   validation: ReturnType<typeof createValidationProgram>,
   canonical?: AnchorState,
 ): Promise<void> {
-  const { program, host, key, obsolete, semanticDiagnostics } = validation;
+  const { program, host, key, obsolete, generated, semanticDiagnostics } = validation;
   // A file's identity is its key: on a case-insensitive host, TypeScript keeps the spelling an
   // import uses, so a generated file or a declaration reached under other capitals than the
   // planner's is still that file.
@@ -969,20 +856,118 @@ export async function validateRoutes(
   const canonicalFactory = anchor.get("defineRoute");
   const anchors = passAnchors();
 
+  /**
+   * Authenticates an extension factory from declarations alone: a package-root import of
+   * that package's anchored defineRoute export, declared as the router's own RouteFactory
+   * from its physical `/_core` types entry. The router's entries must be the anchored ones.
+   */
+  async function authenticateExtension(root: ts.CallExpression): Promise<void> {
+    const source = root.getSourceFile();
+    const imported = namedImport(source, root.expression, "defineRoute")!;
+    const specifier = (imported.moduleSpecifier as ts.StringLiteral).text;
+    const options = sources.parsed.options;
+
+    const effectFactory = sources.launch && specifier === "@loozo/angular-launch/effect";
+    if (!effectFactory && !isPackageRoot(specifier)) {
+      fail(imported, "Factory import must name a concrete package public entry");
+    }
+
+    const resolution = { options, host };
+    const actualEntry = await physical(resolveModule(specifier, source.fileName, resolution));
+    const expectedEntry = await physical(
+      resolveModule(specifier, source.fileName, { options: canonicalOptions }),
+    );
+
+    if (!actualEntry || !expectedEntry || actualEntry !== expectedEntry) {
+      fail(imported, "Factory import does not resolve to the canonical package public entry");
+    }
+
+    const factory = unalias(checker, checker.getSymbolAtLocation(root.expression));
+    const entry = program.getSourceFile(actualEntry);
+    const entryModule = entry && checker.getSymbolAtLocation(entry);
+    let exported: ts.Symbol | undefined;
+
+    if (entryModule) {
+      exported = unalias(
+        checker,
+        checker.getExportsOfModule(entryModule).find((symbol) => symbol.name === "defineRoute"),
+      );
+    }
+
+    const entryAnchor = await anchors(expectedEntry, ["defineRoute"], canonicalOptions);
+
+    if (
+      !factory ||
+      factory !== exported ||
+      !(await matches(factory, entryAnchor.get("defineRoute")))
+    ) {
+      fail(root, "Factory is not the anchored public defineRoute export");
+    }
+
+    const appRouter = await physical(
+      resolveModule("@loozo/angular-router", source.fileName, resolution),
+    );
+
+    if (appRouter !== sources.factoryEntry) {
+      fail(
+        root,
+        "Application router specifier does not resolve to the anchored router public entry",
+      );
+    }
+
+    if (!(await matches(concreteFactory, canonicalFactory))) {
+      fail(root, "Router public export was redirected away from its anchored declaration");
+    }
+
+    const appCore = await physical(
+      resolveModule("@loozo/angular-router/_core", source.fileName, resolution),
+    );
+
+    if (appCore !== sources.coreEntry) {
+      fail(
+        root,
+        "Application router /_core specifier does not resolve to the anchored physical /_core types entry",
+      );
+    }
+
+    const annotation = factoryAnnotation(checker, root);
+
+    // A public-entry RouteFactory fails the extension's own compile; name it precisely.
+    if (publicFactory(factory.valueDeclaration?.getSourceFile(), annotation)) {
+      fail(
+        root,
+        "RouteFactory is not exported by @loozo/angular-router; import it from @loozo/angular-router/_core",
+      );
+    }
+
+    let declared: ts.Symbol | undefined;
+
+    if (annotation && ts.isTypeReferenceNode(annotation)) {
+      declared = unalias(checker, checker.getSymbolAtLocation(annotation.typeName));
+    } else if (annotation?.qualifier) {
+      declared = unalias(checker, checker.getSymbolAtLocation(annotation.qualifier));
+    }
+
+    const coreAnchor = await anchors(sources.coreEntry, ["RouteFactory"], canonicalOptions);
+
+    if (!annotation || !(await matches(declared, coreAnchor.get("RouteFactory")))) {
+      fail(
+        root,
+        "Factory annotation must reference RouteFactory from the anchored physical router /_core types entry",
+      );
+    }
+
+    if (annotation.typeArguments?.length !== 1) {
+      fail(root, "RouteFactory requires one explicit manifest spec type argument");
+    }
+  }
+
   // Prove both the concrete module boundary and the final native alias identity.
   for (const declaration of sources.declarations) {
     const call = chainOf(program, declaration).root;
 
     if (declaration.extension) {
-      await authenticateExtension(
-        call,
-        sources,
-        program,
-        host,
-        concreteFactory,
-        canonicalFactory,
-        anchors,
-      );
+      await authenticateExtension(call);
 
       continue;
     }
@@ -1559,7 +1544,13 @@ export async function validateRoutes(
 
   await Promise.all(promises);
 
-  validateCopies(sources, generatedKeys, validation, globalTargets, runtime);
+  validateCopies({
+    sources,
+    generated: generatedKeys,
+    validation,
+    shared: globalTargets,
+    graph: runtime,
+  });
 }
 
 // Any export other than the default one: named exports (value or type), `export *`,
@@ -1603,13 +1594,19 @@ function exportsBesidesDefault(statement: ts.Statement): boolean {
  * file or a declaration module. Then every copy must type-check; its diagnostics point at
  * the declaration's line. `generated` and `shared` hold the validation host's keys.
  */
-function validateCopies(
-  sources: Sources,
-  generated: ReadonlySet<string>,
-  validation: ReturnType<typeof createValidationProgram>,
-  shared: ReadonlySet<string>,
-  graph: RuntimeGraph,
-): void {
+function validateCopies({
+  sources,
+  generated,
+  validation,
+  shared,
+  graph,
+}: {
+  sources: Sources;
+  generated: ReadonlySet<string>;
+  validation: ReturnType<typeof createValidationProgram>;
+  shared: ReadonlySet<string>;
+  graph: RuntimeGraph;
+}): void {
   const { program, key, semanticDiagnostics } = validation;
   const base = dirname(sources.configFile);
   const declared = new Set(sources.declarations.map((declaration) => key(declaration.file)));
