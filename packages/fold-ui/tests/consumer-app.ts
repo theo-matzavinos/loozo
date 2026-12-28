@@ -112,7 +112,6 @@ import {
   LucideLink,
   LucideMinus,
   LucidePencil,
-  LucidePin,
   LucidePlus,
   LucideReceipt,
   LucideRedo2,
@@ -122,7 +121,6 @@ import {
   LucideTriangleAlert,
   LucideUndo2,
   LucideUpload,
-  LucideWrapText,
 } from "@lucide/angular";
 // Meter's internal thresholds directive, which the Options probe below composes as a copied Meter
 // does. The path resolves in the generated app (src/app → src/ui), not in this repository; an
@@ -2687,10 +2685,8 @@ export class Disclosures {
     LucideChevronDown,
     LucideCopy,
     LucideItalic,
-    LucidePin,
     LucideRedo2,
     LucideUndo2,
-    LucideWrapText,
     MenuParts,
     PopoverParts,
     RadioGroupItem,
@@ -2703,18 +2699,6 @@ export class Disclosures {
     <section id="toggles" class="grid gap-6 p-5">
       <div class="flex flex-wrap items-center gap-2">
         <button zzToggle [(checked)]="mute" id="toggle-mute">Mute</button>
-        <button
-          zzToggle
-          size="icon"
-          aria-label="Pin to sidebar"
-          [(checked)]="pinned"
-          id="toggle-pin"
-        >
-          <svg lucidePin aria-hidden="true"></svg>
-        </button>
-        <button zzToggle size="sm" [(checked)]="wrap" id="toggle-wrap">
-          <svg lucideWrapText aria-hidden="true"></svg> Wrap
-        </button>
         <button zzToggle size="lg" [checked]="true" id="toggle-lg">Bold</button>
         <button zzToggle [(checked)]="unreadOnly" id="toggle-count">
           Unread <span class="text-muted-foreground" id="toggle-count-span">12</span>
@@ -2965,8 +2949,6 @@ export class Disclosures {
 })
 export class Toggles {
   protected readonly mute = signal(false);
-  protected readonly pinned = signal(false);
-  protected readonly wrap = signal(false);
   protected readonly unreadOnly = signal(true);
   protected readonly lockedChanges = signal(0);
   protected readonly status = signal<string | null>("active");
@@ -4133,13 +4115,6 @@ export class ListParts {}
           [checked]="true"
           id="light-checkbox"
         ></button>
-        <button
-          zzCheckbox
-          aria-label="Light mixed checkbox"
-          [mixed]="true"
-          id="light-mixed-checkbox"
-        ></button>
-        <button zzSwitch aria-label="Light switch" [checked]="true" id="light-switch"></button>
       </div>
 
       <button zzButton variant="primary" type="submit" id="ctl-save">Save controls</button>
