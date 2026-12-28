@@ -1862,7 +1862,7 @@ test("CM33 a held shortcut swallows only its own native contextmenu: while Shift
   await expectSettled(page, "canvas-copy", ["canvas-content"]);
 });
 
-test.describe("touch, round 2", () => {
+test.describe("touch: holds", () => {
   test.use({ hasTouch: true });
 
   test("CM34 becoming disabled ends a hold for good: disabled at 200 ms and enabled again at 400 ms, nothing opens; and a disabled area no longer swallows a late contextmenu for its opened contact", async ({
@@ -2224,7 +2224,7 @@ test("CM46 while the shortcut is held, a focused outside control's own contextme
   await page.keyboard.up("F10");
 });
 
-test.describe("touch, round 3", () => {
+test.describe("touch: the press's focus", () => {
   test.use({ hasTouch: true });
 
   test("CM41 a press's focus ends with the press: after a cancelled touch, and after a released mouse press, a command at the same point reads focus as it is; a secondary press's release keeps it for its contextmenu; a source-less contextmenu matches no press", async ({

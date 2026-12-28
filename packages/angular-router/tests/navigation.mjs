@@ -1780,7 +1780,7 @@ await groupRoute(
   "defineRoute('group-config/$rest[]', { params: { rest: stringParam } })",
 );
 
-// 6. Prototype-2 Q1's scenarios; their no-group results are the expected values.
+// 6. The same scenarios without and with a group; the no-group results are the expected values.
 await groupRoute("group-q1a/area", "defineRoute('group-q1a/area', {}).canMatch([() => false])", {
   page: "outlet",
 });
@@ -1835,7 +1835,7 @@ await groupRoute("group-q1d/+gate", "defineRoute('', { parent }).canMatch([() =>
 await groupRoute("group-q1d/+gate/inner", "defineRoute('inner', { parent })", {
   parent: "group-q1d/+gate",
 });
-// As in prototype-2: the generator forbids two ordinary siblings with one effective path, so the
+// The generator forbids two ordinary siblings with one effective path, so the
 // later sibling matching /group-q1d is a catchall page.
 await groupRoute(
   "group-q1d/fallback",
@@ -1861,7 +1861,7 @@ await groupRoute(
   { parent: "group-q1e/group" },
 );
 
-// 10. Prototype-2 Q3's ordering competitions.
+// 10. Ordering competitions inside a group.
 await groupRoute("group-order", "defineRoute('group-order', {})", { page: false });
 await groupRoute(
   "group-order/old/$id",
@@ -2366,7 +2366,7 @@ try {
     url: "/outside",
   });
 
-  // 6. Prototype-2 Q1's recorded no-group results.
+  // 6. The recorded no-group results.
   const q1 = {};
 
   for (const [url, leaf] of [
