@@ -961,7 +961,7 @@ test("combined semantic preflight is strict and prevents all router and Launch w
   );
   await rejectUnchanged(root, /missingRouteValue/);
   // Generation checks only its own domain; an unrelated application declaration
-  // error is left to the application's build and no longer blocks publication.
+  // error is left to the application's build.
   await put(
     root,
     "src/routes/left/route.ts",

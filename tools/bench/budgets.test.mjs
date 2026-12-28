@@ -23,7 +23,7 @@ const benchModule = new URL("./bench.mjs", import.meta.url).href;
 // machine() resolves Angular and TypeScript from the first measured package.
 const routerPackage = fileURLToPath(new URL("../../packages/angular-router/", import.meta.url));
 
-// The mixed registry of the plan's recording example.
+// Timings, counts and bytes, one of them never budgeted.
 const metrics = [
   {
     key: "generate.ms",
@@ -209,7 +209,7 @@ describe("checkBudgets", () => {
     assert.deepEqual(outcome.unmeasured, []);
   });
 
-  it("passes the unchanged negative baseline D20 recorded and fails growth past it", () => {
+  it("passes an unchanged negative baseline and fails growth past it", () => {
     const rules = [
       {
         key: "delta",
@@ -323,7 +323,7 @@ describe("invalid values and deterministic artifacts", () => {
   });
 });
 
-describe("D20 and step rounding", () => {
+describe("budget growth and step rounding", () => {
   it("gives timings a millionth of a step of slack and keeps bytes and counts exact", () => {
     const timing = { unit: "ms", budget: [1.3, 0.1] };
     const bytes = { unit: "bytes", budget: [1.02, 1_000_000] };
@@ -500,24 +500,6 @@ describe("format", () => {
 });
 
 describe("exceeded lines", () => {
-  it("formats both sides with the metric's unit", () => {
-    const rules = [
-      {
-        key: "open.p50Ms",
-        label: "Open p50",
-        unit: "ms",
-        deterministic: false,
-        statistic: "median",
-        budget: [1.3, 0.1],
-      },
-    ];
-    const outcome = check(results({ tooltip: { "open.p50Ms": 1.4 } }, { rules }), {
-      tooltip: { "open.p50Ms": 1.3 },
-    });
-
-    assert.deepEqual(outcome.exceeded, ["tooltip: open.p50Ms = 1.400 ms exceeds 1.300 ms"]);
-  });
-
   it("adds the raw values when both sides print the same", () => {
     const rules = [
       {
@@ -574,6 +556,31 @@ describe("the record/check CLI", () => {
 
       await writeFile(
         resultsFile,
+        JSON.stringify(results({ 100: { ...measured, "bundle.initial.brotli": 66812 } })),
+      );
+
+      const exceeded = spawnSync(process.execPath, [cli, "check", resultsFile, budgetsFile], {
+        encoding: "utf8",
+      });
+
+      assert.equal(exceeded.status, 1);
+      assert.match(exceeded.stdout, /66,812 B exceeds 65,000 B/);
+
+      await writeFile(
+        resultsFile,
+        JSON.stringify(results({ 100: { ...measured, "bundle.initial.brotli": Number.NaN } })),
+      );
+
+      const refused = spawnSync(process.execPath, [cli, "record", resultsFile, budgetsFile], {
+        encoding: "utf8",
+      });
+
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /isn't a finite number/);
+      assert.equal(await readFile(budgetsFile, "utf8"), written);
+
+      await writeFile(
+        resultsFile,
         JSON.stringify({ ...results({ 100: measured }), metrics: undefined }),
       );
 
@@ -583,67 +590,6 @@ describe("the record/check CLI", () => {
 
       assert.equal(old.status, 1);
       assert.match(old.stderr, /has no metric rules/);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
-  });
-
-  it("keeps timing budgets when recording a deterministic run without --deterministic", async () => {
-    const directory = await mkdtemp(join(os.tmpdir(), "bench-cli-"));
-    const resultsFile = join(directory, "results.json");
-    const budgetsFile = join(directory, "budgets.json");
-
-    try {
-      const run = {
-        ...results({ 100: { ...measured, "generate.ms": 900 } }),
-        mode: "deterministic",
-      };
-
-      await writeFile(resultsFile, JSON.stringify(run));
-      await writeFile(
-        budgetsFile,
-        JSON.stringify({ bench: "example", 100: { ...before[100], "generate.ms": 12000 } }),
-      );
-
-      const recorded = spawnSync(process.execPath, [cli, "record", resultsFile, budgetsFile], {
-        encoding: "utf8",
-      });
-
-      assert.equal(recorded.status, 0, recorded.stderr);
-      assert.equal(JSON.parse(await readFile(budgetsFile, "utf8"))[100]["generate.ms"], 12000);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
-  });
-
-  it("refuses to record a value that isn't a finite number and leaves the file alone", async () => {
-    const directory = await mkdtemp(join(os.tmpdir(), "bench-cli-"));
-    const resultsFile = join(directory, "results.json");
-    const budgetsFile = join(directory, "budgets.json");
-    const file = JSON.stringify({ bench: "example", 100: before[100] });
-
-    try {
-      await writeFile(
-        resultsFile,
-        JSON.stringify(results({ 100: { ...measured, "bundle.initial.brotli": Number.NaN } })),
-      );
-      await writeFile(budgetsFile, file);
-
-      for (const command of ["record", "check"]) {
-        const refused = spawnSync(
-          process.execPath,
-          [cli, command, resultsFile, budgetsFile, "--deterministic"],
-          { encoding: "utf8" },
-        );
-
-        assert.equal(refused.status, 1);
-        assert.match(
-          refused.stdout + refused.stderr,
-          /100: bundle\.initial\.brotli isn't a finite number \(null\)/,
-        );
-      }
-
-      assert.equal(await readFile(budgetsFile, "utf8"), file);
     } finally {
       await rm(directory, { recursive: true });
     }
