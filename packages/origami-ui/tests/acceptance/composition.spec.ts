@@ -402,11 +402,11 @@ test("O2: State signals keep no writable methods at runtime", async ({ page }, i
 
   await expect(part("accordion", '[data-co="collection"]')).toHaveAttribute(
     "data-signals",
-    "collection.items collection.value",
+    "collection.items collection.value collection.value collection.value",
   );
   await expect(part("accordion", '[data-co="single"]')).toHaveAttribute(
     "data-signals",
-    "collection.items collection.value accordion.itemValues accordion.disabled",
+    "collection.items accordion.itemValues accordion.disabled collection.value collection.value collection.value",
   );
 
   for (const name of popoverCases) {

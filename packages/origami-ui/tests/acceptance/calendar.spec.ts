@@ -2136,6 +2136,7 @@ test("CA43: the first page of years starts at 0012, the last page and the months
   await page.getByTestId("v-last-month").click();
   await page.getByTestId("v-years").click();
   await expect(heading).toHaveText(yearsHeading("9984", "9995"));
+  await expectTabStop(page, "v", "9984");
   await expect(next).toHaveAttribute("aria-disabled", "true");
   await page.getByTestId("v-last-month").click();
   await page.getByTestId("v-months").click();

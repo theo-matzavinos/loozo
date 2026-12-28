@@ -74,7 +74,6 @@ export class StateSignals {
   readonly signals = computed(() => {
     const exposed: [string, Signal<unknown> | undefined][] = [
       ["collection.items", this.#collection?.items],
-      ["collection.value", this.#collection?.items()[0]?.value],
       ["presence.phase", this.#presence?.phase],
       ["presence.open", this.#presence?.open],
       ["collapsible.expanded", this.#collapsible?.expanded],
@@ -87,6 +86,10 @@ export class StateSignals {
       ["content.open", this.#content?.open],
     ];
     const names: string[] = [];
+
+    for (const item of this.#collection?.items() ?? []) {
+      exposed.push(["collection.value", item.value]);
+    }
 
     for (const [name, state] of exposed) {
       if (state === undefined) {
