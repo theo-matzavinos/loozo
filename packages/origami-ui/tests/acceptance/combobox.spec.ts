@@ -1625,9 +1625,21 @@ test('CB25: Enter toggles the active option in and out, keeps the list open, cle
   await expect(ui.input).toBeFocused();
 
   // The keyed option is scrolled into view inside the longer list; the page doesn't move.
-  await expect.poll(insideList(ui.list, ui.option("c57"))).toBe(true);
-  expect(await ui.list.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
+  const reveal = (): Promise<{ scrolled: boolean; inView: boolean; page: number }> =>
+    ui.list.evaluate((list, optionId) => {
+      const option = document.getElementById(optionId ?? "");
+      const bounds = list.getBoundingClientRect();
+      const rect = option?.getBoundingClientRect();
+
+      return {
+        scrolled: list.scrollTop > 0,
+        inView:
+          rect !== undefined && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1,
+        page: window.scrollY,
+      };
+    }, id);
+
+  await expect.poll(reveal).toEqual({ scrolled: true, inView: true, page: pageScroll });
 
   // Enter again toggles it out; the query was already empty, so queryChange stays silent.
   const events = await ui.queryEvents.textContent();

@@ -32,6 +32,7 @@ export default defineConfig({
     categories: { correctness: "warn" },
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
+      "no-unused-vars": "error",
       // node:test runs what these register; their promises need no await.
       "typescript/no-floating-promises": [
         "error",
@@ -57,7 +58,6 @@ export default defineConfig({
       "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
       // Warnings before the preset, with findings left in tests.
       "no-unused-expressions": "warn",
-      "no-unused-vars": "warn",
       "require-yield": "warn",
       "typescript/await-thenable": "warn",
       "typescript/no-misused-spread": "warn",
@@ -166,14 +166,6 @@ export default defineConfig({
         files: ["**/*.{js,mjs}"],
         rules: { "typescript/use-unknown-in-catch-callback-variable": "off" },
       },
-      // The preset turns this off in tests; it warned there before.
-      {
-        files: [
-          "**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}",
-          "**/__tests__/**/*.{ts,tsx,mts,cts}",
-        ],
-        rules: { "typescript/unbound-method": "warn" },
-      },
       // Oracles rethrow whatever production throws.
       {
         files: ["packages/angular-router/tests/*oracle*.ts"],
@@ -188,6 +180,11 @@ export default defineConfig({
           "packages/angular-router/src/generation/filesystem.ts",
         ],
         rules: { "preserve-caught-error": "off" },
+      },
+      // Its unused type aliases and functions are the assertions.
+      {
+        files: ["packages/angular-router/tests/extension/proof.ts"],
+        rules: { "no-unused-vars": "off" },
       },
       // The recorded public type surface.
       {
