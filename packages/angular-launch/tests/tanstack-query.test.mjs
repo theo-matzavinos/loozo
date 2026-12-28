@@ -52,17 +52,13 @@ function recordingRpc() {
   return { rpc, calls };
 }
 
-function setup({ platform = "browser", client = new QueryClient(), launch = true } = {}) {
+function setup({ platform = "browser", client = new QueryClient() } = {}) {
   const parent = createEnvironmentInjector([]);
   const providers = [
     { provide: PLATFORM_ID, useValue: platform },
     { provide: QueryClient, useValue: client },
+    provideLaunchQueries(),
   ];
-
-  if (launch) {
-    providers.push(provideLaunchQueries());
-  }
-
   const injector = createEnvironmentInjector(providers, parent);
   const { rpc, calls } = recordingRpc();
   const queries = runInInjectionContext(injector, () => createQueries(rpc, metadata));
@@ -274,25 +270,6 @@ test("retry skips RpcErrors and otherwise follows the client default, else three
   );
 
   try {
-    failure = new HttpErrorResponse({
-      status: 500,
-      error: { error: { code: "INTERNAL", message: "Internal server error", data: null } },
-    });
-    await assert.rejects(
-      realClient.fetchQuery({ ...real.todos.list.queryOptions(), retry: undefined }),
-      (error) => {
-        assert.ok(rpc.todos.list.isError(error));
-        assert.equal(
-          realClient.getQueryCache().find({ queryKey: ["launch", "todos", "list"] }).state.error,
-          error,
-        );
-
-        return true;
-      },
-    );
-
-    realClient.clear();
-    attempts = 0;
     failure = new HttpErrorResponse({
       status: 500,
       error: { error: { code: "INTERNAL", message: "Internal server error", data: null } },

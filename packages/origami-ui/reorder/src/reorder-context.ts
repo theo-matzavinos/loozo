@@ -293,8 +293,8 @@ export class ReorderContext {
   readonly #status = signal("");
   readonly #touches = new Subject<void>();
   readonly #injector = inject(Injector);
+  readonly #destroyRef = inject(DestroyRef);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  #destroyed = false;
   /** Incremented per commit; only the latest commit's after-render callback acts. */
   #moveToken = 0;
   /** The latest commit's token until its after-render callback runs; null otherwise. */
@@ -385,12 +385,10 @@ export class ReorderContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
+    this.#destroyRef.onDestroy(() => {
       this.#endSession();
       this.#endDrag();
       this.#clearLatch();
-      this.#touches.complete();
     });
 
     // A grab or drag whose list, item or permissions changed underneath ends without a write.
@@ -546,11 +544,11 @@ export class ReorderContext {
   }
 
   /**
-   * Whether a user may move the item now: the root is alive and not blocked, the item is enabled
-   * and its value has a place in the mounted order.
+   * Whether a user may move the item now: the root isn't blocked, the item is enabled and its
+   * value has a place in the mounted order.
    */
   canMove(record: ReorderItemRecord): boolean {
-    if (this.#destroyed || this.blocked() || record.disabled()) {
+    if (this.blocked() || record.disabled()) {
       return false;
     }
 
@@ -563,6 +561,10 @@ export class ReorderContext {
    * @param options - Passed to the Grip's native `focus()`.
    */
   focus(options?: FocusOptions): void {
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
+
     for (const record of this.mounted()) {
       const grip = record.grip();
 
@@ -581,10 +583,6 @@ export class ReorderContext {
    * @param target - The focusout's `relatedTarget`, already known to be outside the root.
    */
   left(target: EventTarget | null): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     if (target === null && this.#restoring !== null) {
       this.#deferredTouch = true;
 
@@ -1207,7 +1205,7 @@ export class ReorderContext {
       drag.grip.releasePointerCapture(drag.pointerId);
     }
 
-    if (drag.session !== null && !this.#destroyed) {
+    if (drag.session !== null) {
       this.#armLatch(drag.grip, released ? null : drag.pointerId);
     }
   }
@@ -1324,7 +1322,7 @@ export class ReorderContext {
 
   /** Whether the item may still move, as `canMove` without the mounted-order check. */
   #movable(record: ReorderItemRecord): boolean {
-    return !this.#destroyed && !this.blocked() && !record.disabled();
+    return !this.blocked() && !record.disabled();
   }
 
   #current(snapshot: ReorderSnapshot): boolean {
@@ -1341,11 +1339,7 @@ export class ReorderContext {
 
   /** The item's index among the participating items' elements in DOM order, or −1. */
   #renderedIndex(record: ReorderItemRecord): RenderedIndex {
-    const elements: HTMLElement[] = [];
-
-    for (const participant of this.mounted()) {
-      elements.push(participant.element);
-    }
+    const elements = this.mounted().map((participant) => participant.element);
 
     elements.sort(ɵdocumentOrder);
 
@@ -1420,7 +1414,7 @@ export class ReorderContext {
 
     this.#deferredTouch = false;
 
-    if (deferredTouch && !this.#destroyed && !this.#holdsFocus()) {
+    if (deferredTouch && !this.#holdsFocus()) {
       this.#touches.next();
     }
   }

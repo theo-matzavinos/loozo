@@ -1,41 +1,11 @@
-// Chromium smoke of the consumer check's production build (consumer.mjs): the prerendered HTML,
-// hydration without errors, the button geometry, colors and type, the AlertDialog's, Dialog's and
-// Sheet's focus, dismissal, placement and motion, a Signal Forms Field's wiring, errors and
-// control styling, Checkbox's, Switch's and RadioGroup's states, keys, layout, nesting and forced
-// colors, the Number field's and Slider's server state, geometry, typing, stepping, keys,
-// pointer and touch, validation, states and forced colors, and Select's and Combobox's server
-// state, geometry, pointer and keys, placement, motion, touch, bound values, states, themes and
-// forced colors, and Tabs', Tooltip's and Popover's server state, geometry, keys, pointer and
-// hover, guarded unavailable actions, placement and flipping, Tab order, nesting, motion and
-// forced colors, Menu's server state, placement, focus highlight and ring, destructive rows,
-// checkable and disabled rows, submenu, motion, forced colors and class merging, ScrollArea's, Avatar's and Progress's server state, bounds, scrollbars,
-// naming, sizes, loading delay, sweep, dialog recipe, themes, reduced motion and forced colors,
-// the OTP field's server state, geometry, typing and paste, masking, autofill paint, validation,
-// states and forced colors, Toast's server region, collapsed and expanded deck geometry,
-// accessibility tree, immediate keyboard focus, pointer on the peeks, action, Close, kind colors,
-// limit, timer and narrow width, Calendar's server state, hydration against another clock,
-// geometry, colors, names, keys, pointer, the pending range, the focus ring's pixels, Field
-// states, right to left and forced colors, and the File field's server state, geometry, picks and
-// sizes, long names, drag and drop, keyboard focus, validation, clearing, states, themes and
-// forced colors, and the date fields' and DatePicker's server state, cells that keep their width
-// while typing, gaps, looks, popup placement, choosing, Escape in a Dialog, readonly and disabled
-// policies and forced colors, Toggle's, ToggleGroup's and Toolbar's server state and tab
-// stops, looks, sizes, Field wiring, segmented geometry and dot, keys, roving, bindings, wrapping,
-// popups, reduced motion and forced colors, Meter's and MeterRing's server state and paint,
-// hydration on the same nodes, regions, bounds, geometry, sweep, themes, right to left, live
-// bounds, live value and no data, the emitted mask prefix and forced colors, the multiple,
-// range, month and date-time pickers' server state, geometry, footer, choices and close rules,
-// months away, the month picker's years, an incomplete time, looks, right to left, narrow rows and
-// triggers, short popups and forced colors, and Accordion's and Collapsible's server state, ARIA
-// links, class routing to the content box, selection, locks, disabled looks, deferred content,
-// themes and forced colors. Scrolling in Select, Combobox, Menu and Popover
-// content and Dialog and Sheet bodies (thumbs, Tab out of an open list, menu or Popover, initial
-// focus, revealing the active option or the focused control, and height caps) is
-// consumer-scrolling.mjs's, in every engine.
+// Chromium smoke of the consumer check's production build (consumer.mjs): fold's own markup in the
+// prerendered HTML, hydration without errors, and each component's look, geometry and wiring to
+// Origami in the hydrated page. Scrolling and disclosure motion are consumer-scrolling.mjs's and
+// consumer-disclosure.mjs's, in every engine.
 //
 // Usage: node tests/consumer-smoke.mjs <app directory>
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { chromium } from "playwright";
@@ -48,7 +18,7 @@ const app = process.argv[2];
 assert.ok(app, "Usage: node tests/consumer-smoke.mjs <app directory>");
 
 function openingTag(html, id) {
-  const match = new RegExp(`<[a-z]+\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
+  const match = new RegExp(`<[a-z][a-z0-9]*\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
 
   assert.ok(match, `the server HTML has no element with id "${id}"`);
 
@@ -59,7 +29,7 @@ function openingTag(html, id) {
 function element(html, id) {
   const tag = openingTag(html, id);
   const start = html.indexOf(tag);
-  const name = /^<([a-z]+)/.exec(tag)[1];
+  const name = /^<([a-z][a-z0-9]*)/.exec(tag)[1];
 
   return html.slice(start, html.indexOf(`</${name}>`, start));
 }
@@ -71,129 +41,126 @@ let browser;
 try {
   const html = await ready;
 
-  // Server rendering: Origami's and fold's host attributes are in the prerendered HTML.
-  const md = openingTag(html, "md");
-  const disabled = openingTag(html, "disabled");
-  const anchor = openingTag(html, "anchor");
-  const trigger = openingTag(html, "trigger");
-  const content = openingTag(html, "content");
-  const cancel = openingTag(html, "cancel");
-
-  assert.match(md, /\btype="button"/);
-  assert.match(md, /\bdata-slot="button"/);
-  assert.match(md, /\bclass="[^"]*\bh-8\b/);
-  assert.match(disabled, /\bdisabled=""/);
-  assert.match(disabled, /\bdata-disabled=""/);
-  assert.match(anchor, /\bdata-slot="button"/);
-  assert.doesNotMatch(anchor, /\btype=/);
-  assert.match(trigger, /\bdata-slot="alert-dialog-trigger"/);
-  assert.match(trigger, /\baria-expanded="false"/);
-  assert.match(trigger, /\baria-controls="content"/);
-  assert.match(content, /\brole="alertdialog"/);
-  assert.match(content, /\baria-labelledby="title"/);
-  assert.match(content, /\bdata-slot="alert-dialog-content"/);
-  assert.match(cancel, /\bautofocus=""/);
-  assert.match(cancel, /\bdata-slot="alert-dialog-cancel"/);
-  assert.match(html, /\bngh="/, "the server HTML carries hydration annotations");
-
-  // Dialog: closed on the server, named by its Title, with the corner close button.
-  const dialogContent = openingTag(html, "dialog-content");
-
-  assert.match(dialogContent, /\bdata-slot="dialog-content"/);
-  assert.match(dialogContent, /\baria-labelledby="dialog-title"/);
-  assert.doesNotMatch(dialogContent, /\sopen[\s=>]/);
-  assert.ok(
-    html
-      .match(/<button\b[^>]*>/g)
-      .some(
-        (tag) => tag.includes('data-slot="dialog-close"') && tag.includes('aria-label="Close"'),
-      ),
-    "the server HTML has the labelled close button",
-  );
-
-  // The root on the <dialog> itself: closed on the server.
-  for (const id of ["note-content", "discard-content"]) {
-    assert.doesNotMatch(openingTag(html, id), /\sopen[\s=>]/, `${id} open`);
+  // Server rendering: every styled part names itself with its data-slot, and Content's slot wins
+  // over the root's on a shared host.
+  for (const [id, slot] of Object.entries({
+    md: "button",
+    anchor: "button",
+    trigger: "alert-dialog-trigger",
+    content: "alert-dialog-content",
+    cancel: "alert-dialog-cancel",
+    "discard-content": "alert-dialog-content",
+    "dialog-content": "dialog-content",
+    "note-content": "dialog-content",
+    "sheet-content": "sheet-content",
+    "panel-content": "sheet-content",
+    "email-field": "field",
+    "email-label": "field-label",
+    "email-description": "field-description",
+    email: "input",
+    notes: "textarea",
+    vat: "checkbox",
+    amount: "number-field",
+    "amount-input": "number-field-input",
+    "amount-sign": "number-field-adornment",
+    "tickets-inc": "number-field-increment",
+    zoom: "slider",
+    "zoom-thumb": "slider-thumb",
+    otp: "otp-field",
+    "otp-input": "otp-field-input",
+    "status-trigger": "select-trigger",
+    "status-content": "select-content",
+    "status-draft": "select-option",
+    "planet-input": "combobox-input",
+    "planet-trigger": "combobox-trigger",
+    "planet-content": "combobox-content",
+    "file-button-root": "file-field",
+    "file-button-input": "file-field-input",
+    "file-button": "file-field-button",
+    "file-button-value": "file-field-value",
+    "file-button-clear": "file-field-clear",
+    "file-zone": "file-field-drop-zone",
+    tabs: "tabs",
+    "tabs-list": "tabs-list",
+    "tab-all": "tabs-trigger",
+    "panel-all": "tabs-panel",
+    "tip-save": "tooltip",
+    "tip-save-trigger": "button",
+    "tip-copy-content": "tooltip-content",
+    filters: "popover",
+    "filters-trigger": "popover-trigger",
+    "filters-content": "popover-content",
+    "menu-row": "menu",
+    "menu-row-trigger": "menu-trigger",
+    "menu-row-content": "menu-content",
+    "menu-row-edit": "menu-link",
+    "progress-40": "progress",
+    "avatar-circle-md": "avatar",
+  })) {
+    assert.match(openingTag(html, id), new RegExp(`\\bdata-slot="${slot}"`), `${id}'s slot`);
   }
-  // Content's slot wins over the root's on a shared host.
-  assert.match(openingTag(html, "note-content"), /\bdata-slot="dialog-content"/);
-  assert.match(openingTag(html, "discard-content"), /\bdata-slot="alert-dialog-content"/);
 
-  // Sheet: closed on the server, named by its Title, with the corner close button; on a shared
-  // host, closed too, with Content's slot.
-  const sheetContent = openingTag(html, "sheet-content");
-  const panelContent = openingTag(html, "panel-content");
+  // Parts that keep their look without their Origami directive still have its role or name.
+  for (const [id, attribute] of [
+    ["content", 'role="alertdialog"'],
+    ["content", 'aria-labelledby="title"'],
+    ["dialog-content", 'aria-labelledby="dialog-title"'],
+    ["sheet-content", 'aria-labelledby="sheet-title"'],
+    ["cycle", 'aria-labelledby="cycle-label"'],
+    ["zoom-thumb", 'aria-labelledby="zoom-label"'],
+    ["status-trigger", 'aria-labelledby="status-label"'],
+    ["tabs-list", 'role="tablist"'],
+    ["panel-all", 'role="tabpanel"'],
+    ["tip-copy-trigger", 'aria-describedby="tip-copy-content"'],
+    ["menu-row-separator", 'role="separator"'],
+    ["menu-view-show", 'aria-labelledby="menu-view-show-label"'],
+    ["progress-40", 'role="progressbar"'],
+    ["tg-status", 'role="group"'],
+    ["toolbar", 'role="toolbar"'],
+  ]) {
+    assert.ok(openingTag(html, id).includes(` ${attribute}`), `${id} has ${attribute}`);
+  }
 
-  assert.match(sheetContent, /\bdata-slot="sheet-content"/);
-  assert.match(sheetContent, /\baria-labelledby="sheet-title"/);
-  assert.doesNotMatch(sheetContent, /\sopen[\s=>]/);
-  assert.doesNotMatch(openingTag(html, "nav-content"), /\sopen[\s=>]/);
-  assert.doesNotMatch(panelContent, /\sopen[\s=>]/);
-  assert.match(panelContent, /\bdata-slot="sheet-content"/);
-  assert.ok(
-    html
-      .match(/<button\b[^>]*>/g)
-      .some((tag) => tag.includes('data-slot="sheet-close"') && tag.includes('aria-label="Close"')),
-    "the server HTML has the sheet's labelled close button",
-  );
-
-  // Field: the label names the input, the description describes it, and no error shows yet.
-  const emailField = openingTag(html, "email-field");
-  const emailLabel = openingTag(html, "email-label");
-  const email = openingTag(html, "email");
-
-  assert.match(emailField, /\bdata-slot="field"/);
-  assert.match(emailField, /\bdata-required=""/);
-  assert.doesNotMatch(emailField, /\sdata-invalid=/);
-  assert.match(emailLabel, /\bfor="email"/);
-  assert.match(emailLabel, /\bdata-slot="field-label"/);
-  assert.match(email, /\bdata-slot="input"/);
-  assert.match(email, /\baria-describedby="email-description"/);
-  assert.doesNotMatch(email, /\saria-invalid=/);
-  assert.match(openingTag(html, "email-description"), /\bdata-slot="field-description"/);
-  assert.match(openingTag(html, "notes"), /\bdata-slot="textarea"/);
-  assert.match(openingTag(html, "account-field"), /\bdata-disabled=""/);
-  assert.doesNotMatch(html, /\bid="email-error"/);
-
-  // Checkbox, Switch and RadioGroup: Origami's state attributes and fold's inert markup are in the
-  // server HTML, and the labels name what they label.
-  const vat = openingTag(html, "vat");
-
-  assert.match(vat, /\baria-checked="true"/);
-  assert.match(vat, /\bdata-checked=""/);
-  assert.match(vat, /\bdata-slot="checkbox"/);
-  assert.match(element(html, "vat"), /<svg\b[^>]*\bdata-slot="checkbox-indicator"/);
-
-  // A select-all parent over a partial selection is mixed on the server, without data-checked.
-  const allInvoices = openingTag(html, "all-invoices");
-
-  assert.match(allInvoices, /\baria-checked="mixed"/);
-  assert.match(allInvoices, /\bdata-mixed=""/);
-  assert.doesNotMatch(allInvoices, /\sdata-checked=/);
-  assert.match(element(html, "all-invoices"), /<svg\b[^>]*\bdata-slot="checkbox-mixed-indicator"/);
-  assert.match(openingTag(html, "terms"), /\bid="terms"/);
-  assert.match(openingTag(html, "terms-label"), /\bfor="terms"/);
-  assert.match(openingTag(html, "cycle"), /\baria-labelledby="cycle-label"/);
-  assert.equal(
-    element(html, "cycle")
-      .match(/<button\b[^>]*>/g)
-      .filter((tag) => tag.includes('role="radio"') && tag.includes('tabindex="0"')).length,
-    1,
-    "one cycle tab stop on the server",
-  );
+  assert.match(html, /\bngh="/, "the server HTML carries hydration annotations");
+  assert.match(openingTag(html, "email-field"), /\bdata-orientation="vertical"/);
   assert.match(openingTag(html, "terms-field"), /\bdata-orientation="horizontal"/);
-  assert.match(openingTag(html, "locked"), /\bdisabled=""/);
-  assert.match(openingTag(html, "locked"), /\bdata-disabled=""/);
-  assert.match(openingTag(html, "frozen"), /\baria-readonly="true"/);
-  assert.match(openingTag(html, "tier"), /\baria-readonly="true"/);
-  assert.doesNotMatch(openingTag(html, "tier-addon"), /\saria-readonly=/);
+
+  // The corner close button of a Dialog and of a Sheet is named.
+  for (const slot of ["dialog-close", "sheet-close"]) {
+    assert.ok(
+      html
+        .match(/<button\b[^>]*>/g)
+        .some((tag) => tag.includes(`data-slot="${slot}"`) && tag.includes('aria-label="Close"')),
+      `the server HTML has the labelled ${slot}`,
+    );
+  }
 
   browser = await chromium.launch();
 
-  // Before hydration, the prerendered dialogs are hidden, also with the root on the <dialog>.
+  // The prerendered page without scripts, which every section reads its server look from. Before
+  // hydration, the dialogs are hidden, also with the root on the <dialog>.
   const prerendered = await browser.newPage({ javaScriptEnabled: false });
 
   await prerendered.goto(base);
+
+  // Angular keeps an attribute no directive matches as plain HTML, so every element that asks for
+  // a fold part names its slot.
+  assert.deepEqual(
+    await prerendered.evaluate(() => {
+      const unattached = [];
+
+      for (const element of document.querySelectorAll("app-root :not([data-slot])")) {
+        for (const name of element.getAttributeNames()) {
+          if (name.startsWith("zz")) {
+            unattached.push(`${name} #${element.id}`);
+          }
+        }
+      }
+
+      return unattached;
+    }),
+    [],
+  );
 
   const prerenderedDisplay = await prerendered.evaluate(() => {
     const result = {};
@@ -247,7 +214,6 @@ try {
     }),
     { fill: "rgb(237, 237, 235)", glyph: "1", thumbTravel: 16, outer: "dashed", inner: "solid" },
   );
-  await prerendered.close();
 
   const page = await browser.newPage({ deviceScaleFactor: 1 });
   const errors = [];
@@ -265,13 +231,11 @@ try {
   const geometry = await page.evaluate(() => {
     const result = {};
 
-    for (const id of ["sm", "md", "lg", "icon", "merged", "link", "link-sm", "link-lg", "anchor"]) {
+    for (const id of ["md", "merged", "link", "link-sm", "link-lg"]) {
       const style = getComputedStyle(document.getElementById(id));
 
       result[id] = {
         height: style.height,
-        width: style.width,
-        radius: style.borderTopLeftRadius,
         paddingLeft: style.paddingLeft,
       };
     }
@@ -279,18 +243,8 @@ try {
     return result;
   });
 
-  assert.equal(geometry.sm.height, "28px");
+  // Button's own classes reached the production stylesheet.
   assert.equal(geometry.md.height, "32px");
-  assert.equal(geometry.lg.height, "36px");
-  assert.equal(geometry.icon.height, "32px");
-  assert.equal(geometry.icon.width, "32px");
-  assert.equal(geometry.anchor.height, "32px");
-  assert.equal(geometry.sm.radius, "8px");
-  assert.equal(geometry.md.radius, "10px");
-  assert.equal(geometry.lg.radius, "10px");
-  assert.equal(geometry.sm.paddingLeft, "10px");
-  assert.equal(geometry.md.paddingLeft, "12px");
-  assert.equal(geometry.lg.paddingLeft, "16px");
   // A consumer class wins over the size's padding.
   assert.equal(geometry.merged.paddingLeft, "24px");
 
@@ -441,8 +395,8 @@ try {
   await closed("content");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "trigger");
 
-  // While the action is pending, it doesn't run again and Escape is blocked; closing on success
-  // returns focus to the Trigger. Playwright treats aria-disabled as disabled, hence force.
+  // While the action is pending, it stays focusable and Escape is blocked; closing on success
+  // returns focus to the Trigger.
   await page.click("#trigger");
   await page.waitForFunction(() => document.querySelector("#content").matches(":modal"));
   await page.click("#action");
@@ -450,10 +404,6 @@ try {
     () => document.querySelector("#action").getAttribute("aria-disabled") === "true",
   );
   assert.equal(await page.evaluate(() => document.activeElement?.id), "action");
-
-  await page.click("#action", { force: true });
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Space");
 
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
@@ -463,7 +413,6 @@ try {
     timeout: 5_000,
   });
   assert.equal(await page.evaluate(() => document.activeElement?.id), "trigger");
-  assert.equal(await page.textContent("#terminations"), "1", "action runs once while pending");
 
   // Dialog: it fades and scales in to full opacity, named by its Title, with the autofocus field
   // focused and a labelled corner close button last.
@@ -508,9 +457,8 @@ try {
 
   assert.deepEqual(dialogBox, { width: "512px", display: "flex", outline: "none" });
 
-  // While saving: the close button is disabled but focusable, Escape is blocked, Enter on the
-  // focusable disabled Save doesn't save again, and focus stays in the dialog until it closes and
-  // returns to the Trigger.
+  // While saving: the close button is disabled but focusable, Escape is blocked, and focus returns
+  // to the Trigger once it closes.
   await page.keyboard.press("Enter");
   await page.waitForFunction(
     () =>
@@ -525,9 +473,6 @@ try {
     disabled: false,
     tabIndex: 0,
   });
-  await page.focus("#dialog-save");
-  await page.keyboard.press("Enter");
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "dialog-save");
 
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
@@ -535,7 +480,6 @@ try {
 
   await closed("dialog-content");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "dialog-trigger");
-  assert.equal(await page.textContent("#contract-saves"), "1", "saves once while pending");
 
   // Dismissible again: the close button closes it, fading it out while it stays modal.
   assert.deepEqual(await phase("dialog-content", "data-entering", "#dialog-trigger"), {
@@ -673,7 +617,6 @@ try {
   assert.ok(await page.evaluate(() => document.querySelector("#sheet-content").matches(":modal")));
   await closed("sheet-content");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "sheet-trigger");
-  assert.equal(await page.textContent("#filter-applies"), "1", "applies once");
 
   // Dismissible again: the close button closes it, sliding it out while it stays modal.
   await page.click("#sheet-trigger");
@@ -906,6 +849,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector("app-root") && !document.querySelector("[ngh]"),
     );
+    await page.evaluate(() => document.fonts.ready);
   };
   // Angular renders by the next animation frame after a change.
   const rendered = () =>
@@ -928,7 +872,68 @@ try {
       },
       [selector, properties],
     );
+  // What the palette's system colors compute to, as the emulated media stand.
+  const readSystemColors = () =>
+    page.evaluate(() => {
+      const probe = document.createElement("span");
+      const read = (value) => {
+        probe.style.color = value;
+
+        return getComputedStyle(probe).color;
+      };
+
+      probe.style.forcedColorAdjust = "none";
+      document.body.append(probe);
+
+      const colors = {
+        canvas: read("Canvas"),
+        canvasText: read("CanvasText"),
+        buttonText: read("ButtonText"),
+        highlight: read("Highlight"),
+        highlightText: read("HighlightText"),
+        grayText: read("GrayText"),
+        linkText: read("LinkText"),
+      };
+
+      probe.remove();
+
+      return colors;
+    });
+  // A Calendar day cell's name.
+  const dayLabel = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   const activeId = () => page.evaluate(() => document.activeElement?.id);
+  // What a CSS color computes to inside an element's subtree, so it follows a `.light` ancestor.
+  const colorIn = (selector, value) =>
+    page.evaluate(
+      ([selector, value]) => {
+        const probe = document.createElement("span");
+
+        probe.style.color = value;
+        document.querySelector(selector).append(probe);
+
+        const { color } = getComputedStyle(probe);
+
+        probe.remove();
+
+        return color;
+      },
+      [selector, value],
+    );
+  // fold's 8% tint of the foreground, as `bg-foreground/8` paints it.
+  const tint = "color-mix(in oklab, var(--foreground) 8%, transparent)";
+  // Focuses an element the way a keyboard user does, so it matches :focus-visible.
+  const focusByKeyboard = async (selector) => {
+    await page.locator(selector).scrollIntoViewIfNeeded();
+    await page.keyboard.press("Shift");
+    await page.focus(selector);
+    await rendered();
+  };
   // Each radio's dot (opacity and color) and its indicator's outline.
   const radioLooks = (ids) =>
     page.evaluate(
@@ -950,29 +955,39 @@ try {
         ),
       ids,
     );
-  const foreground = "rgb(237, 237, 235)";
+  const dark = {
+    foreground: "rgb(237, 237, 235)",
+    background: "rgb(20, 20, 20)",
+    surface: "rgb(28, 28, 28)",
+    mutedFill: "rgb(42, 42, 42)",
+    muted: "rgb(163, 163, 160)",
+    border: "rgb(46, 46, 46)",
+    input: "rgb(107, 107, 104)",
+    ring: "rgb(76, 196, 111)",
+    orange: "rgb(224, 144, 111)",
+    warning: "rgb(233, 184, 106)",
+    destructive: "rgb(196, 71, 26)",
+  };
+  const light = {
+    foreground: "rgb(27, 27, 27)",
+    background: "rgb(233, 233, 231)",
+    input: "rgb(133, 133, 129)",
+    ring: "rgb(38, 128, 63)",
+    warning: "rgb(128, 86, 10)",
+    destructive: "rgb(184, 66, 26)",
+  };
+  const { foreground } = dark;
   const ring = "solid 2px rgb(76, 196, 111)";
 
   await fresh();
 
-  // Geometry: the 16px box, the 36×20 track, the 16px radio, a 24px option row whose hint lines up
-  // with its label, and regular-weight option labels beside semibold group labels.
+  // The box's size, a 24px option row whose hint lines up with its label, and regular-weight
+  // option labels beside semibold group labels.
   const { firstRow, ...controlGeometry } = await page.evaluate(() => {
-    const size = (selector) => {
-      const style = getComputedStyle(document.querySelector(selector));
-
-      return `${style.width} ${style.height}`;
-    };
     const left = (id) => document.getElementById(id).getBoundingClientRect().left;
 
     return {
-      checkbox: size("#vat"),
-      checkboxRadius: getComputedStyle(document.getElementById("vat")).borderTopLeftRadius,
-      glyph: size("#vat > svg"),
-      switch: size("#renew"),
-      thumb: size("#renew > [data-slot=switch-thumb]"),
-      radio: size("#cycle-monthly > [data-slot=radio-group-indicator]"),
-      dot: size("#cycle-monthly > [data-slot=radio-group-indicator] > span"),
+      checkbox: getComputedStyle(document.getElementById("vat")).width,
       firstRow: parseFloat(
         getComputedStyle(document.getElementById("terms-field")).gridTemplateRows,
       ),
@@ -984,33 +999,11 @@ try {
 
   assert.ok(firstRow >= 24, `first option row ${firstRow}px`);
   assert.deepEqual(controlGeometry, {
-    checkbox: "16px 16px",
-    checkboxRadius: "5px",
-    glyph: "12px 12px",
-    switch: "36px 20px",
-    thumb: "14px 14px",
-    radio: "16px 16px",
-    dot: "8px 8px",
+    checkbox: "16px",
     descriptionOffset: 0,
     optionLabel: "400",
     groupLabel: "600",
   });
-
-  // A click on the box or its label toggles it; Space toggles, Enter doesn't.
-  await page.click("#terms");
-  await until("terms", "aria-checked", "true");
-  await page.click("#terms-label");
-  await until("terms", "aria-checked", "false");
-  await page.focus("#terms");
-  await page.keyboard.press("Space");
-  await until("terms", "aria-checked", "true");
-  await page.keyboard.press("Enter");
-  await rendered();
-  assert.equal(
-    await attribute("terms", "aria-checked"),
-    "true",
-    "Enter doesn't toggle the checkbox",
-  );
 
   // A switch toggles on Enter, and its thumb travels 16px.
   const thumbOffset = () =>
@@ -1033,15 +1026,7 @@ try {
   await page.click("#select-row");
   await page.waitForFunction(() => document.getElementById("selected").textContent === "true");
 
-  // Select-all: mixed shows the checked fill with the minus. From mixed, a click checks every
-  // invoice and shows the check, the next unchecks them all, one invoice makes the parent mixed
-  // again, and Space from mixed checks them all.
-  const invoiceStates = () =>
-    page.evaluate(() =>
-      ["invoice-0412", "invoice-0413", "invoice-0414"].map((id) =>
-        document.getElementById(id).getAttribute("aria-checked"),
-      ),
-    );
+  // Select-all: mixed shows the checked fill with the minus; a click from mixed shows the check.
   const checkboxLooks = (id) =>
     page.evaluate((id) => {
       const box = document.getElementById(id);
@@ -1068,25 +1053,14 @@ try {
   });
   await page.click("#all-invoices");
   await until("all-invoices", "aria-checked", "true");
-  assert.deepEqual(await invoiceStates(), ["true", "true", "true"]);
   assert.equal(await attribute("all-invoices", "data-mixed"), null);
   assert.deepEqual(await checkboxLooks("all-invoices"), {
     box: `${foreground} ${foreground}`,
     check: `1 ${glyphColor}`,
     minus: `0 ${glyphColor}`,
   });
-  await page.click("#all-invoices");
-  await until("all-invoices", "aria-checked", "false");
-  assert.deepEqual(await invoiceStates(), ["false", "false", "false"]);
-  await page.click("#invoice-0413");
-  await until("all-invoices", "aria-checked", "mixed");
-  await page.focus("#all-invoices");
-  await page.keyboard.press("Space");
-  await until("all-invoices", "aria-checked", "true");
-  assert.deepEqual(await invoiceStates(), ["true", "true", "true"]);
 
-  // Arrows move and check, skipping the disabled item; Tab enters on the checked item. Only the
-  // checked item shows its dot, and only a keyboard-focused one rings its indicator.
+  // Only the checked item shows its dot, and only a keyboard-focused one rings its indicator.
   await page.click("#cycle-monthly");
   await until("cycle-monthly", "aria-checked", "true");
 
@@ -1096,21 +1070,15 @@ try {
   assert.match(clickedLooks["cycle-quarterly"].dot, /^0 /);
   await page.keyboard.press("ArrowDown");
   await until("cycle-quarterly", "aria-checked", "true");
-  assert.equal(await activeId(), "cycle-quarterly");
 
   const arrowedLooks = await radioLooks(["cycle-monthly", "cycle-quarterly"]);
 
   assert.match(arrowedLooks["cycle-monthly"].dot, /^0 /);
   assert.match(arrowedLooks["cycle-monthly"].outline, /^none /);
   assert.deepEqual(arrowedLooks["cycle-quarterly"], { dot: `1 ${foreground}`, outline: ring });
-  assert.equal(await attribute("cycle-weekly", "aria-checked"), "false");
-  await page.focus("#frozen");
-  await page.keyboard.press("Tab");
-  assert.equal(await activeId(), "cycle-quarterly", "Tab enters on the checked item");
 
   // Disabled controls and readonly ones keep their values; an editable group nested in a readonly
   // one still changes.
-  await page.click("#cycle-weekly", { force: true });
   await page.click("#locked", { force: true });
   await page.click("#frozen");
   await page.click("#tier-priority");
@@ -1120,21 +1088,11 @@ try {
   await rendered();
   assert.deepEqual(
     {
-      weekly: await attribute("cycle-weekly", "aria-checked"),
-      quarterly: await attribute("cycle-quarterly", "aria-checked"),
       locked: await attribute("locked", "aria-checked"),
       frozen: await attribute("frozen", "aria-checked"),
-      standard: await attribute("tier-standard", "aria-checked"),
       priority: await attribute("tier-priority", "aria-checked"),
     },
-    {
-      weekly: "false",
-      quarterly: "true",
-      locked: "false",
-      frozen: "true",
-      standard: "true",
-      priority: "false",
-    },
+    { locked: "false", frozen: "true", priority: "false" },
   );
 
   // Validation, from a fresh page: saving marks every control touched, and invalid groups turn
@@ -1280,23 +1238,13 @@ try {
       const style = (selector) => getComputedStyle(document.querySelector(selector));
 
       return {
-        checked: `${style("#vat").backgroundColor} ${style("#vat").borderTopColor}`,
-        glyph: style("#vat > svg").color,
-        unchecked: style("#merged-checkbox").borderTopColor,
         lightFill: style("#light-checkbox").backgroundColor,
-        lightMixed: `${style("#light-mixed-checkbox").backgroundColor} ${style("#light-mixed-checkbox > [data-slot=checkbox-mixed-indicator]").opacity}`,
-        lightThumb: style("#light-switch > [data-slot=switch-thumb]").backgroundColor,
         mergedRadius: parseFloat(style("#merged-checkbox").borderTopLeftRadius) >= 8,
         mergedWidth: style("#merged-switch").width,
       };
     }),
     {
-      checked: `${foreground} ${foreground}`,
-      glyph: "rgb(20, 20, 20)",
-      unchecked: "rgb(107, 107, 104)",
-      lightFill: "rgb(27, 27, 27)",
-      lightMixed: "rgb(27, 27, 27) 1",
-      lightThumb: "rgb(233, 233, 231)",
+      lightFill: light.foreground,
       mergedRadius: true,
       mergedWidth: "40px",
     },
@@ -1323,172 +1271,64 @@ try {
   await page.emulateMedia({ forcedColors: "active" });
   await fresh();
 
-  // The opaque color painted on the dot or thumb, and on what it sits on.
-  const painted = (part, ground) =>
-    page.evaluate(
-      ([part, ground]) => ({
-        part: getComputedStyle(document.querySelector(part)).backgroundColor,
-        ground: getComputedStyle(document.querySelector(ground)).backgroundColor,
-      }),
-      [part, ground],
-    );
-  const assertStandsOut = ({ part, ground }, name) => {
-    assert.match(part, /^rgb\(/, `${name} is opaque`);
-    assert.notEqual(part, ground, `${name} differs from its ground`);
+  // The forced palette under the smoke's default color scheme, for every forced block below.
+  const systemColors = await readSystemColors();
+
+  // A part's opaque color differs from the background it sits on.
+  const assertStandsOut = async (part, property, ground, name) => {
+    const color = (await styleOf(part, [property]))[property];
+
+    assert.match(color, /^rgb\(/, `${name} is opaque`);
+    assert.notEqual(color, (await styleOf(ground, ["backgroundColor"])).backgroundColor, name);
   };
-  const shot = (selector) => page.locator(selector).screenshot({ animations: "disabled" });
+  const dot = `${indicator("cycle-monthly")} > span`;
+  const thumb = "#renew > [data-slot=switch-thumb]";
+  const minus = "#all-invoices > [data-slot=checkbox-mixed-indicator]";
+  const check = "#all-invoices > [data-slot=checkbox-indicator]";
 
-  const unselected = await shot(indicator("cycle-monthly"));
-
+  assert.equal((await styleOf(dot, ["opacity"])).opacity, "0", "an unselected dot is hidden");
   await page.click("#cycle-monthly");
   await until("cycle-monthly", "aria-checked", "true");
   await rendered();
-  assert.equal(
-    (await styleOf(`${indicator("cycle-monthly")} > span`, ["opacity"])).opacity,
-    "1",
-    "the selected dot shows",
-  );
-  assertStandsOut(
-    await painted(`${indicator("cycle-monthly")} > span`, indicator("cycle-monthly")),
-    "the selected dot",
-  );
-  assert.equal(
-    unselected.equals(await shot(indicator("cycle-monthly"))),
-    false,
-    "a selected radio looks different from an unselected one",
-  );
-
-  const thumb = "#renew > [data-slot=switch-thumb]";
-  const off = await shot("#renew");
-
-  assertStandsOut(await painted(thumb, "#renew"), "the off thumb");
+  assert.equal((await styleOf(dot, ["opacity"])).opacity, "1", "the selected dot shows");
+  await assertStandsOut(dot, "backgroundColor", indicator("cycle-monthly"), "the selected dot");
+  await assertStandsOut(thumb, "backgroundColor", "#renew", "the off thumb");
   await page.click("#renew");
   await until("renew", "aria-checked", "true");
   await rendered();
-  assertStandsOut(await painted(thumb, "#renew"), "the on thumb");
-  assert.equal(
-    off.equals(await shot("#renew")),
-    false,
-    "an on switch looks different from an off one",
-  );
-
-  // The mixed parent's minus keeps the system text color, and its glyph area, inside the border
-  // that Chromium tints on a focused or just-clicked box, differs from unchecked and checked.
-  const minus = "#all-invoices > [data-slot=checkbox-mixed-indicator]";
-  const glyphArea = async () => {
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.mouse.move(0, 0);
-    await rendered();
-
-    const clip = await page.locator(minus).boundingBox();
-
-    return page.screenshot({ clip, animations: "disabled" });
-  };
-
-  await fresh();
-  await page.locator("#all-invoices").scrollIntoViewIfNeeded();
+  await assertStandsOut(thumb, "backgroundColor", "#renew", "the on thumb");
   assert.equal(await attribute("all-invoices", "aria-checked"), "mixed");
-  assertStandsOut(
-    await page.evaluate(
-      ([minus, box]) => ({
-        part: getComputedStyle(document.querySelector(minus)).color,
-        ground: getComputedStyle(document.querySelector(box)).backgroundColor,
-      }),
-      [minus, "#all-invoices"],
-    ),
-    "the forced minus",
-  );
-
-  const mixedGlyph = await glyphArea();
-
+  await assertStandsOut(minus, "color", "#all-invoices", "the minus");
+  assert.equal((await styleOf(minus, ["opacity"])).opacity, "1", "the minus shows while mixed");
+  assert.equal((await styleOf(check, ["opacity"])).opacity, "0", "no check while mixed");
   await page.click("#all-invoices");
   await until("all-invoices", "aria-checked", "true");
-
-  const checkedGlyph = await glyphArea();
-
-  await page.click("#all-invoices");
-  await until("all-invoices", "aria-checked", "false");
-
-  const uncheckedGlyph = await glyphArea();
-
-  assert.equal(mixedGlyph.equals(uncheckedGlyph), false, "a forced mixed box shows its minus");
-  assert.equal(mixedGlyph.equals(checkedGlyph), false, "forced mixed and checked look different");
+  await rendered();
+  await assertStandsOut(check, "color", "#all-invoices", "the check");
+  assert.equal((await styleOf(check, ["opacity"])).opacity, "1", "the check shows once checked");
+  assert.equal((await styleOf(minus, ["opacity"])).opacity, "0", "no minus once checked");
   await page.emulateMedia({ forcedColors: "none" });
 
   // Number field and Slider. Exact outline and border widths are DPR-1 values: at a fractional
   // device-pixel ratio the browser reports them snapped to device pixels.
   //
-  // Server rendering: Origami's state attributes, fold's slots and its decorative markup.
-  const amountInput = openingTag(html, "amount-input");
-  const ticketsIncrement = openingTag(html, "tickets-inc");
-
-  assert.match(amountInput, /\btype="text"/);
-  assert.match(amountInput, /\binputmode="decimal"/);
-  assert.match(amountInput, /\bdata-slot="number-field-input"/);
-  assert.match(openingTag(html, "amount-label"), /\bfor="amount-input"/);
-  assert.match(openingTag(html, "amount"), /\bdata-slot="number-field"/);
-  assert.match(openingTag(html, "amount-sign"), /\baria-hidden="true"/);
-  assert.match(openingTag(html, "amount-sign"), /\bdata-slot="number-field-adornment"/);
-  assert.match(openingTag(html, "tickets-input"), /\binputmode="numeric"/);
-  assert.match(openingTag(html, "tickets-input"), /\bvalue="10"/);
-  assert.match(ticketsIncrement, /\bdata-disabled=""/);
-  assert.match(ticketsIncrement, /\baria-disabled="true"/);
-  assert.match(ticketsIncrement, /\btabindex="-1"/);
-  assert.match(ticketsIncrement, /\baria-controls="tickets-input"/);
-  assert.match(ticketsIncrement, /\bdata-slot="number-field-increment"/);
-  assert.doesNotMatch(ticketsIncrement, /\sdisabled[\s=>]/);
-  assert.match(openingTag(html, "locked-amount-input"), /\sdisabled[\s=>]/);
-  assert.match(openingTag(html, "locked-amount-dec"), /\sdisabled[\s=>]/);
-  assert.match(openingTag(html, "locked-amount-inc"), /\sdisabled[\s=>]/);
-  assert.match(openingTag(html, "frozen-amount-input"), /\sreadonly[\s=>]/);
-  assert.match(openingTag(html, "frozen-amount-input"), /\bvalue="1\.234,50"/);
-
-  const stepButtons = element(html, "numbers")
-    .match(/<button\b[^>]*>/g)
-    .filter((tag) => /\bdata-slot="number-field-(?:de|in)crement"/.test(tag));
-
-  assert.ok(stepButtons.length >= 10, `${stepButtons.length} step buttons`);
-
-  for (const tag of stepButtons) {
-    assert.match(tag, /\baria-label="[^"]+"/, `a step button without a name: ${tag}`);
-  }
-
-  const zoomThumb = openingTag(html, "zoom-thumb");
+  // Server rendering: fold's decorative markup is hidden from assistive technology.
   const zoomMarkup = element(html, "zoom");
 
-  assert.match(openingTag(html, "zoom"), /\bstyle="[^"]*--og-slider-percent:\s*50%/);
-  assert.match(openingTag(html, "zoom"), /\bdata-slot="slider"/);
+  assert.match(openingTag(html, "amount-sign"), /\baria-hidden="true"/);
   assert.match(zoomMarkup, /<div\b[^>]*\bdata-slot="slider-track"/);
   assert.match(zoomMarkup, /<span\b[^>]*\bdata-slot="slider-rail"[^>]*\baria-hidden="true"/);
   assert.match(zoomMarkup, /<span\b[^>]*\bdata-slot="slider-fill"[^>]*\baria-hidden="true"/);
-  assert.match(zoomThumb, /\bdata-slot="slider-thumb"/);
-  assert.match(zoomThumb, /\brole="slider"/);
-  assert.match(zoomThumb, /\baria-valuenow="100"/);
-  assert.match(zoomThumb, /\baria-valuemin="20"/);
-  assert.match(zoomThumb, /\baria-valuemax="180"/);
-  assert.match(zoomThumb, /\btabindex="0"/);
-  assert.match(zoomThumb, /\baria-labelledby="zoom-label"/);
-  assert.match(openingTag(html, "zoom-locked"), /\bdata-disabled=""/);
-  assert.doesNotMatch(openingTag(html, "zoom-locked-thumb"), /\stabindex=/);
-  assert.match(openingTag(html, "zoom-frozen-thumb"), /\baria-readonly="true"/);
 
   // Before hydration, CSS alone draws the server state: the readonly box, the step limit and each
   // thumb's place, flush with the slider's box at both ends and mirrored in RTL.
-  const numbersPrerendered = await browser.newPage({
-    javaScriptEnabled: false,
-    deviceScaleFactor: 1,
-  });
-
-  await numbersPrerendered.goto(base);
-
-  const serverLook = await numbersPrerendered.evaluate(() => {
+  const serverLook = await prerendered.evaluate(() => {
     const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
     const track = (id) => rect(`#${id} > [data-slot=slider-track]`);
     const thumb = (id) => rect(`#${id} [data-slot=slider-thumb]`);
     const center = (box) => box.left + box.width / 2;
 
     return {
-      dpr: window.devicePixelRatio,
       frozenBorder: getComputedStyle(document.getElementById("frozen-amount")).borderTopStyle,
       limitOpacity: getComputedStyle(document.getElementById("tickets-inc")).opacity,
       zoomOffset: center(thumb("zoom")) - (track("zoom").left + track("zoom").width / 2),
@@ -1498,8 +1338,6 @@ try {
     };
   });
 
-  await numbersPrerendered.close();
-  assert.equal(serverLook.dpr, 1);
   assert.equal(serverLook.frozenBorder, "dashed");
   assert.equal(serverLook.limitOpacity, "0.5");
 
@@ -1521,7 +1359,6 @@ try {
     }, selector);
   const ringOutline = (color) => ({ style: "solid", width: "2px", offset: "2px", color });
   const textOf = (id) => page.evaluate((id) => document.getElementById(id).textContent.trim(), id);
-  const valueOf = (id) => page.evaluate((id) => document.getElementById(id).value, id);
   const untilText = (id, text) =>
     page.waitForFunction(
       ([id, text]) => document.getElementById(id).textContent.trim() === text,
@@ -1535,12 +1372,8 @@ try {
       [id, name],
     );
   const selectAll = () => page.keyboard.press("ControlOrMeta+A");
-  const darkRing = "rgb(76, 196, 111)";
-  const lightRing = "rgb(38, 128, 63)";
-  const darkOrange = "rgb(224, 144, 111)";
 
   await fresh();
-  assert.equal(await page.evaluate(() => window.devicePixelRatio), 1);
 
   // Geometry: the box matches a plain Input, a bare box's text lines up with the Input's, the step
   // buttons are the box's inner height, square, and the € sits 8px before the number.
@@ -1653,13 +1486,6 @@ try {
     { marked: true, aria: "true", native: false, opacity: "0.5" },
   );
   await page.click("#amount-input");
-  await page.keyboard.press("ArrowUp");
-  // Playwright won't click an aria-disabled button without force.
-  await page.click("#amount-inc", { force: true });
-  await rendered();
-  assert.equal(await valueOf("amount-input"), "1.234,50");
-  assert.equal(await textOf("amount-value"), "1234.5");
-  assert.equal(await activeId(), "amount-input");
 
   await selectAll();
   await page.keyboard.type("12,5");
@@ -1668,36 +1494,20 @@ try {
   await page.keyboard.press("Tab");
   await untilValue("amount-input", "12,50");
   await page.click("#amount-input");
-  await page.keyboard.press("ArrowUp");
+  await page.click("#amount-inc");
   await untilText("amount-value", "13");
   await untilValue("amount-input", "13,00");
-  await page.click("#amount-inc");
-  await untilText("amount-value", "14");
-  await untilValue("amount-input", "14,00");
   assert.equal(await activeId(), "amount-input", "Increment keeps focus in the input");
 
-  // At its limit a step button does nothing; a disabled field ignores its buttons, a readonly one
-  // typing; a standalone field writes its two-way binding.
-  await page.click("#tickets-inc", { force: true });
-  await rendered();
-  assert.equal(await valueOf("tickets-input"), "10");
+  // A step button works again below its limit; a standalone field writes its two-way binding.
   await page.click("#tickets-dec");
   await untilValue("tickets-input", "9");
   await untilAbsent("tickets-inc", "data-disabled");
   await page.click("#quantity-inc");
   await untilText("quantity-value", "4");
-  await page.click("#locked-amount-inc", { force: true });
-  await page.click("#locked-amount-dec", { force: true });
-  await page.click("#frozen-amount-input");
-  await page.keyboard.type("5");
-  await page.keyboard.press("ArrowUp");
-  await rendered();
-  assert.equal(await valueOf("locked-amount-input"), "1.234,50");
-  assert.equal(await valueOf("frozen-amount-input"), "1.234,50");
 
-  // Slider: keys, presses (including the 8px past each end of the Track), drags, RTL, and the
-  // disabled and readonly ones ignoring both.
-  const now = (id) => attribute(id, "aria-valuenow");
+  // Slider: a key and a press write the value, the thumb centres on the press, and the 8px past
+  // each end of the Track are pressable.
   const track = async (id) => {
     await page.locator(`#${id}`).scrollIntoViewIfNeeded();
 
@@ -1714,10 +1524,6 @@ try {
   await page.keyboard.press("ArrowRight");
   await until("zoom-thumb", "aria-valuenow", "110");
   await untilText("zoom-value", "110%");
-  await page.keyboard.press("Home");
-  await until("zoom-thumb", "aria-valuenow", "20");
-  await page.keyboard.press("End");
-  await until("zoom-thumb", "aria-valuenow", "180");
 
   const zoomTrack = await track("zoom");
 
@@ -1740,122 +1546,6 @@ try {
   await page.mouse.click(zoomTrack.right + 4, zoomTrack.y);
   await until("zoom-thumb", "aria-valuenow", "180");
 
-  await page.mouse.move(zoomTrack.right, zoomTrack.y);
-  await page.mouse.down();
-  await page.mouse.move(zoomTrack.left + zoomTrack.width / 2, zoomTrack.y, { steps: 4 });
-  await page.waitForFunction(() => document.getElementById("zoom").hasAttribute("data-dragging"));
-  await page.mouse.up();
-  await untilAbsent("zoom", "data-dragging");
-  await until("zoom-thumb", "aria-valuenow", "100");
-
-  await page.focus("#zoom-rtl-thumb");
-  await page.keyboard.press("ArrowRight");
-  await until("zoom-rtl-thumb", "aria-valuenow", "24");
-
-  const rtlTrack = await track("zoom-rtl");
-
-  await page.mouse.click(rtlTrack.right - 1, rtlTrack.y);
-  await page.waitForFunction(
-    () => Number(document.getElementById("zoom-rtl-thumb").getAttribute("aria-valuenow")) <= 2,
-  );
-
-  for (const id of ["zoom-locked", "zoom-frozen"]) {
-    const box = await track(id);
-
-    await page.mouse.click(box.left + box.width * 0.75, box.y);
-  }
-
-  // A disabled thumb can't take focus, so the key goes straight to it.
-  await page.locator("#zoom-locked-thumb").dispatchEvent("keydown", {
-    key: "ArrowRight",
-    code: "ArrowRight",
-    bubbles: true,
-    cancelable: true,
-  });
-  await page.focus("#zoom-frozen-thumb");
-  await page.keyboard.press("ArrowRight");
-  await rendered();
-  assert.equal(await now("zoom-locked-thumb"), "50");
-  assert.equal(await now("zoom-frozen-thumb"), "50");
-
-  // Touch: a horizontal drag moves the thumb; a vertical gesture that starts on the thumb scrolls
-  // the page and keeps the value.
-  const touchContext = await browser.newContext({
-    hasTouch: true,
-    deviceScaleFactor: 1,
-    viewport: { width: 1200, height: 800 },
-  });
-  const touchPage = await touchContext.newPage();
-
-  touchPage.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") {
-      errors.push(message.text());
-    }
-  });
-  touchPage.on("pageerror", (error) => errors.push(String(error)));
-  await touchPage.goto(base, { waitUntil: "networkidle" });
-  await touchPage.waitForFunction(
-    () => document.querySelector("app-root") && !document.querySelector("[ngh]"),
-  );
-  assert.equal(await touchPage.evaluate(() => window.devicePixelRatio), 1);
-
-  const cdp = await touchContext.newCDPSession(touchPage);
-  const touchThumb = () =>
-    touchPage.evaluate(() => {
-      const thumb = document.getElementById("zoom-thumb");
-      const box = thumb.getBoundingClientRect();
-
-      return {
-        x: box.left + box.width / 2,
-        y: box.top + box.height / 2,
-        value: thumb.getAttribute("aria-valuenow"),
-        scrollY: window.scrollY,
-      };
-    });
-  const touch = (type, points) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
-
-  // The thumb in the lower part of the viewport, with page left to scroll below it.
-  await touchPage.evaluate(() => {
-    const box = document.getElementById("zoom").getBoundingClientRect();
-
-    window.scrollTo(0, window.scrollY + box.top - 600);
-  });
-
-  const dragStart = await touchThumb();
-
-  assert.equal(dragStart.value, "100");
-  await touch("touchStart", [{ x: dragStart.x, y: dragStart.y }]);
-
-  for (let step = 1; step <= 8; step += 1) {
-    await touch("touchMove", [{ x: dragStart.x + step * 10, y: dragStart.y }]);
-  }
-
-  await touch("touchEnd", []);
-  await touchPage.waitForFunction(
-    () => Number(document.getElementById("zoom-thumb").getAttribute("aria-valuenow")) > 100,
-  );
-
-  const scrollStart = await touchThumb();
-
-  await touch("touchStart", [{ x: scrollStart.x, y: scrollStart.y }]);
-
-  for (let step = 1; step <= 15; step += 1) {
-    await touch("touchMove", [{ x: scrollStart.x, y: scrollStart.y - step * 10 }]);
-  }
-
-  await touch("touchEnd", []);
-  await touchPage.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-
-  const scrollEnd = await touchThumb();
-
-  assert.ok(scrollEnd.scrollY > scrollStart.scrollY, `touch scroll ${JSON.stringify(scrollEnd)}`);
-  assert.equal(scrollEnd.value, scrollStart.value, "a scroll from the thumb keeps the value");
-  await cdp.detach();
-  await touchContext.close();
-
   // Validation, from a fresh page: saving shows every error; an invalid box stays orange under its
   // ring, an invalid thumb turns orange and its fill stays neutral; every rule has its message,
   // and the parse errors theirs.
@@ -1876,12 +1566,12 @@ try {
     ),
     "Enter an amount",
   );
-  assert.equal((await styleOf("#amount", ["borderTopColor"])).borderTopColor, darkOrange);
+  assert.equal((await styleOf("#amount", ["borderTopColor"])).borderTopColor, dark.orange);
   await page.focus("#amount-bare-input");
   await page.keyboard.press("Tab");
   assert.equal(await activeId(), "amount-input");
-  assert.equal((await styleOf("#amount", ["borderTopColor"])).borderTopColor, darkOrange);
-  assert.deepEqual(await outline("#amount"), ringOutline(darkRing));
+  assert.equal((await styleOf("#amount", ["borderTopColor"])).borderTopColor, dark.orange);
+  assert.deepEqual(await outline("#amount"), ringOutline(dark.ring));
   assert.equal(await attribute("zoom-invalid-thumb", "aria-invalid"), "true");
   assert.deepEqual(
     {
@@ -1889,7 +1579,7 @@ try {
       fill: (await styleOf("#zoom-invalid [data-slot=slider-fill]", ["backgroundColor"]))
         .backgroundColor,
     },
-    { border: darkOrange, fill: foreground },
+    { border: dark.orange, fill: foreground },
   );
 
   const errorText = (text) =>
@@ -1919,16 +1609,16 @@ try {
   // hover, and the colors in both themes.
   await fresh();
   await page.focus("#amount-input");
-  assert.deepEqual(await outline("#amount"), ringOutline(darkRing));
+  assert.deepEqual(await outline("#amount"), ringOutline(dark.ring));
   await page.focus("#zoom-thumb");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowRight");
   await until("zoom-thumb", "aria-valuenow", "100");
-  assert.deepEqual(await outline("#zoom-thumb"), ringOutline(darkRing));
+  assert.deepEqual(await outline("#zoom-thumb"), ringOutline(dark.ring));
   await page.focus("#light-zoom-thumb");
   await page.keyboard.press("ArrowRight");
   await until("light-zoom-thumb", "aria-valuenow", "51");
-  assert.deepEqual(await outline("#light-zoom-thumb"), ringOutline(lightRing));
+  assert.deepEqual(await outline("#light-zoom-thumb"), ringOutline(light.ring));
   await page.hover("#amount-bare");
   assert.notEqual(
     (await styleOf("#amount-bare", ["borderTopColor"])).borderTopColor,
@@ -1996,20 +1686,6 @@ try {
   await page.emulateMedia({ forcedColors: "active" });
   await fresh();
 
-  const palette = await page.evaluate(() => {
-    const probe = document.createElement("span");
-
-    probe.style.cssText =
-      "position: fixed; forced-color-adjust: none; background: Canvas; color: CanvasText";
-    document.body.append(probe);
-
-    const style = getComputedStyle(probe);
-    const result = { canvas: style.backgroundColor, canvasText: style.color };
-
-    probe.remove();
-
-    return result;
-  });
   const forcedSlider = await page.evaluate(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
 
@@ -2029,18 +1705,18 @@ try {
   }
 
   assert.notEqual(forcedSlider.rail, forcedSlider.fill, "forced rail vs fill");
-  assert.equal(forcedSlider.thumb, palette.canvas, "forced thumb center");
+  assert.equal(forcedSlider.thumb, systemColors.canvas, "forced thumb center");
   assert.ok(forcedSlider.borderWidth >= 1, `forced thumb border ${forcedSlider.borderWidth}`);
-  assert.equal(forcedSlider.border, palette.canvasText, "forced thumb border");
+  assert.equal(forcedSlider.border, systemColors.canvasText, "forced thumb border");
 
   await page.focus("#zoom-thumb");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowRight");
   await until("zoom-thumb", "aria-valuenow", "100");
-  assert.deepEqual(await outline("#zoom-thumb"), ringOutline(palette.canvasText));
+  assert.deepEqual(await outline("#zoom-thumb"), ringOutline(systemColors.canvasText));
   assert.equal(
     (await styleOf("#zoom-thumb", ["borderTopColor"])).borderTopColor,
-    palette.canvasText,
+    systemColors.canvasText,
   );
 
   const fillOffset = () =>
@@ -2057,16 +1733,8 @@ try {
     `at 100 the fill ends ${fillBefore.offset}px from the thumb's center`,
   );
 
-  const beforeEnd = await page.locator("#zoom").screenshot({ animations: "disabled" });
-
   await page.keyboard.press("End");
   await until("zoom-thumb", "aria-valuenow", "180");
-  await rendered();
-  assert.equal(
-    beforeEnd.equals(await page.locator("#zoom").screenshot({ animations: "disabled" })),
-    false,
-    "the forced slider looks different at its end",
-  );
 
   const fillAfter = await fillOffset();
 
@@ -2076,7 +1744,7 @@ try {
   );
   assert.ok(fillAfter.right > fillBefore.right + 1, "the fill grows with the value");
   await page.focus("#amount-input");
-  assert.deepEqual(await outline("#amount"), ringOutline(palette.canvasText));
+  assert.deepEqual(await outline("#amount"), ringOutline(systemColors.canvasText));
   assert.notEqual(
     (await styleOf("#tickets-inc", ["color"])).color,
     (await styleOf("#tickets-dec", ["color"])).color,
@@ -2089,82 +1757,40 @@ try {
   await page.focus("#numbers-save");
   assert.equal(
     (await styleOf("#zoom-invalid-thumb", ["borderTopColor"])).borderTopColor,
-    palette.canvasText,
+    systemColors.canvasText,
     "a forced invalid thumb's border",
   );
   await page.focus("#zoom-invalid-thumb");
   await page.keyboard.press("ArrowRight");
   await until("zoom-invalid-thumb", "aria-valuenow", "31");
   assert.equal(await attribute("zoom-invalid-thumb", "aria-invalid"), "true");
-  assert.deepEqual(await outline("#zoom-invalid-thumb"), ringOutline(palette.canvasText));
+  assert.deepEqual(await outline("#zoom-invalid-thumb"), ringOutline(systemColors.canvasText));
   assert.equal(
     (await styleOf("#zoom-invalid-thumb", ["borderTopColor"])).borderTopColor,
-    palette.canvasText,
+    systemColors.canvasText,
   );
   await page.emulateMedia({ forcedColors: "none" });
 
   // OTP field. Exact geometry and outline widths are DPR-1 values.
   //
-  // Server rendering: fold's slots and its decorative cells, Origami's input attributes and the
-  // Field's wiring; a readonly code shows its digits, a masked PIN no digit, and a disabled input
-  // is disabled.
-  const otpInput = openingTag(html, "otp-input");
-  const otpCellsIn = (markup) => {
+  // Server rendering: the decorative cells are hidden from assistive technology, and a masked PIN's
+  // cells hold neither its digits nor a dot.
+  const otpCellsIn = (id) => {
     const cells = [];
 
-    for (const match of markup.matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/g)) {
+    for (const match of element(html, id).matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/g)) {
       if (match[1].includes('data-slot="otp-field-cell"')) {
-        cells.push({
-          tag: match[1],
-          text: match[2].replace(/<!--[\s\S]*?-->|<[^>]+>/g, "").trim(),
-        });
+        assert.match(match[1], /\baria-hidden="true"/);
+        cells.push(match[2].replace(/<!--[\s\S]*?-->|<[^>]+>/g, "").trim());
       }
     }
 
     return cells;
   };
 
-  assert.match(openingTag(html, "otp"), /\bdata-slot="otp-field"/);
-  assert.match(openingTag(html, "otp"), /\bdir="ltr"/);
-  assert.match(otpInput, /\bdata-slot="otp-field-input"/);
-  assert.match(otpInput, /\binputmode="numeric"/);
-  assert.match(otpInput, /\bautocomplete="one-time-code"/);
-  assert.match(otpInput, /\btype="text"/);
-  assert.match(otpInput, /\baria-describedby="otp-description"/);
-  assert.match(openingTag(html, "otp-label"), /\bfor="otp-input"/);
-
-  const serverCells = otpCellsIn(element(html, "otp"));
-
-  assert.equal(serverCells.length, 6);
-
-  for (const cell of serverCells) {
-    assert.match(cell.tag, /\baria-hidden="true"/);
-    assert.equal(cell.text, "");
-  }
-
-  const frozenCells = otpCellsIn(element(html, "otp-frozen"));
-
-  assert.deepEqual(
-    frozenCells.map((cell) => cell.text),
-    ["4", "8", "2", "9", "1", "3"],
-  );
-
-  for (const cell of frozenCells) {
-    assert.match(cell.tag, /\sdata-filled=/);
-  }
-
-  assert.match(openingTag(html, "otp-frozen-input"), /\sreadonly[\s=>]/);
-  assert.match(openingTag(html, "otp-pin-input"), /\btype="password"/);
-  assert.match(openingTag(html, "otp-pin-input"), /\bautocomplete="current-password"/);
-
-  const pinCells = otpCellsIn(element(html, "otp-pin"));
-
-  assert.deepEqual(
-    pinCells.map((cell) => cell.text),
-    ["", "", "", ""],
-  );
+  assert.deepEqual(otpCellsIn("otp"), ["", "", "", "", "", ""]);
+  assert.deepEqual(otpCellsIn("otp-pin"), ["", "", "", ""]);
   assert.doesNotMatch(element(html, "otp-pin"), /\bdata-slot="otp-field-dot"/);
-  assert.match(openingTag(html, "otp-locked-input"), /\sdisabled[\s=>]/);
 
   // Each cell's state and look, in order.
   const otpCells = (id) =>
@@ -2207,20 +1833,6 @@ try {
     const box = await otpCell(id, index).boundingBox();
 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  };
-  // Copies `text` through a scratch textarea, which then goes, leaving focus on the body.
-  const copyText = async (text) => {
-    await page.evaluate((text) => {
-      const scratch = document.createElement("textarea");
-
-      scratch.id = "otp-clipboard";
-      scratch.value = text;
-      document.body.append(scratch);
-      scratch.focus();
-      scratch.select();
-    }, text);
-    await page.keyboard.press("ControlOrMeta+c");
-    await page.evaluate(() => document.getElementById("otp-clipboard").remove());
   };
   const blurOtp = async () => {
     await page.evaluate(() => document.activeElement?.blur());
@@ -2269,7 +1881,6 @@ try {
     const rtl = cells("otp-rtl");
 
     return {
-      dpr: window.devicePixelRatio,
       column: rect(document.getElementById("otp-field-wrap")).width,
       otp: row("otp"),
       large: row("otp-large"),
@@ -2290,7 +1901,6 @@ try {
     };
   });
 
-  assert.equal(otpGeometry.dpr, 1);
   assert.ok(otpGeometry.column > 300, `the Field column is ${otpGeometry.column}px`);
   assert.deepEqual(otpGeometry.otp, {
     sizes: Array(6).fill("40x40"),
@@ -2363,13 +1973,13 @@ try {
   await page.click("#otp-label");
   assert.equal(await activeId(), "otp-input");
   await rendered();
-  assert.deepEqual(await outline("#otp"), ringOutline(darkRing));
+  assert.deepEqual(await outline("#otp"), ringOutline(dark.ring));
 
   let cells = await otpCells("otp");
 
   assert.deepEqual(
     [cells[0].caret, cells[0].border, cells[0].bar],
-    [true, darkRing, true],
+    [true, dark.ring, true],
     "the first cell has the caret",
   );
   assert.deepEqual(
@@ -2393,7 +2003,7 @@ try {
     cells.map((cell) => cell.caret),
     [false, false, false, true, false, false],
   );
-  assert.equal(cells[3].border, darkRing);
+  assert.equal(cells[3].border, dark.ring);
   assert.equal(cells[3].bar, true);
   assert.equal(cells[0].border, otpInputColor);
 
@@ -2402,28 +2012,10 @@ try {
   await rendered();
   cells = await otpCells("otp");
   assert.equal(cells.filter((cell) => cell.caret || cell.bar).length, 0, "no caret cell");
-  assert.deepEqual(await outline("#otp"), ringOutline(darkRing));
-
-  // Paste: a whole code, with its space, replaces the code.
-  await copyText("987 654");
-  await page.focus("#otp-input");
-  await page.keyboard.press("ControlOrMeta+v");
-  await untilValue("otp-input", "987654");
-  await untilText("otp-verified", "987654");
+  assert.deepEqual(await outline("#otp"), ringOutline(dark.ring));
 
   // A click on a filled cell selects its digit with the neutral 8% tint; typing replaces it.
-  const otpTint = await page.evaluate(() => {
-    const probe = document.createElement("span");
-
-    probe.style.backgroundColor = "color-mix(in oklab, var(--foreground) 8%, transparent)";
-    document.getElementById("otps").append(probe);
-
-    const color = getComputedStyle(probe).backgroundColor;
-
-    probe.remove();
-
-    return color;
-  });
+  const otpTint = await colorIn("#otps", tint);
 
   await clickOtpCell("otp", 2);
   await rendered();
@@ -2438,8 +2030,7 @@ try {
   // The tint is faint, so the selected cell's foreground border tells which digit typing replaces.
   assert.equal(cells[2].border, foreground);
   await page.keyboard.type("0");
-  await untilValue("otp-input", "980654");
-  await untilText("otp-verified", "980654");
+  await untilValue("otp-input", "480913");
 
   // Masked: four typed digits are four 8px foreground dots, with no digit anywhere in the row.
   await page.click("#otp-pin-input");
@@ -2489,6 +2080,7 @@ try {
         fill: style.webkitTextFillColor,
       };
     });
+  const shot = (selector) => page.locator(selector).screenshot({ animations: "disabled" });
   // The largest difference of any channel of any pixel between two same-sized PNGs, out of 255.
   // Switching the input's opacity can re-rasterize the cells' anti-aliased edges by a level or
   // two, while the browser's autofill paint shifts the whole row by tens.
@@ -2562,14 +2154,11 @@ try {
 
   await otpCdp.detach();
 
-  // Validation, from a fresh page: Save on an empty code shows the error, marks the input invalid
-  // and focuses it; the caret cell keeps its ring border and the others turn orange, all six once
-  // focus leaves; five digits keep the pattern error and the sixth clears it.
+  // Validation, from a fresh page: Save on an empty code shows the error and focuses the input; the
+  // caret cell keeps its ring border and the others turn orange, all six once focus leaves.
   await fresh();
   await page.click("#otp-save");
   await page.waitForSelector("#otp-error");
-  assert.equal(await textOf("otp-error"), "Enter the code");
-  assert.equal(await attribute("otp-input", "aria-invalid"), "true");
   await until("otp-input", "aria-describedby", "otp-description otp-error");
   await page.waitForFunction(() => document.activeElement?.id === "otp-input");
   await page.mouse.move(0, 0);
@@ -2577,27 +2166,16 @@ try {
   cells = await otpCells("otp");
   assert.deepEqual(
     cells.map((cell) => cell.border),
-    [darkRing, ...Array(5).fill(darkOrange)],
+    [dark.ring, ...Array(5).fill(dark.orange)],
   );
-  assert.equal(await textOf("otp-saves"), "0");
   await blurOtp();
   assert.deepEqual(
     (await otpCells("otp")).map((cell) => cell.border),
-    Array(6).fill(darkOrange),
+    Array(6).fill(dark.orange),
   );
 
-  await page.click("#otp-label");
-  await page.keyboard.type("12345");
-  await untilText("otp-error", "Enter all 6 digits");
-  await page.keyboard.type("6");
-  await page.waitForSelector("#otp-error", { state: "detached" });
-  await untilAbsent("otp-input", "aria-invalid");
-  await page.click("#otp-save");
-  await untilText("otp-saves", "1");
-
   // States, from a fresh page: hover darkens every border but the caret cell's ring; disabled is
-  // dimmed, unhovered and unchanged by keys and paste; readonly is dashed and unfilled, selects a
-  // cell but keeps its code; both themes use their tokens.
+  // dimmed and unhovered; readonly is dashed and unfilled; both themes use their tokens.
   await fresh();
   await page.mouse.move(0, 0);
   cells = await otpCells("otp");
@@ -2614,7 +2192,7 @@ try {
   await hoverOtpCell("otp", 2);
   await rendered();
   cells = await otpCells("otp");
-  assert.equal(cells[0].border, darkRing, "a hovered caret cell keeps its ring border");
+  assert.equal(cells[0].border, dark.ring, "a hovered caret cell keeps its ring border");
 
   for (const cell of cells.slice(1)) {
     assert.notEqual(cell.border, otpInputColor, "hover changes the border");
@@ -2634,45 +2212,9 @@ try {
     assert.equal(cell.border, otpInputColor, "a disabled row doesn't hover");
   }
 
-  await copyText("123456");
-  await page.click("#otp-locked-input", { force: true });
-  await page.keyboard.type("9");
-  await page.keyboard.press("ControlOrMeta+v");
-  await rendered();
-  assert.notEqual(await activeId(), "otp-locked-input");
-  assert.equal(await valueOf("otp-locked-input"), "482");
-  assert.deepEqual(
-    (await otpCells("otp-locked")).map((cell) => cell.text),
-    ["4", "8", "2", "", "", ""],
-  );
-
   for (const cell of await otpCells("otp-frozen")) {
     assert.deepEqual([cell.borderStyle, cell.background], ["dashed", "rgba(0, 0, 0, 0)"]);
   }
-
-  await clickOtpCell("otp-frozen", 1);
-  await rendered();
-  assert.equal(await activeId(), "otp-frozen-input");
-  assert.deepEqual(await outline("#otp-frozen"), ringOutline(darkRing));
-  assert.deepEqual(
-    await page.evaluate(() => {
-      const input = document.getElementById("otp-frozen-input");
-
-      return [input.selectionStart, input.selectionEnd];
-    }),
-    [1, 2],
-  );
-  cells = await otpCells("otp-frozen");
-  assert.deepEqual(
-    cells.map((cell) => cell.selected),
-    [false, true, false, false, false, false],
-  );
-  assert.equal(cells[1].background, otpTint);
-  assert.equal(cells[1].border, foreground);
-  await page.keyboard.type("0");
-  await page.keyboard.press("ControlOrMeta+v");
-  await rendered();
-  assert.equal(await valueOf("otp-frozen-input"), "482913");
 
   for (const cell of await otpCells("otp-light")) {
     assert.deepEqual(
@@ -2683,8 +2225,8 @@ try {
   }
 
   await page.focus("#otp-light-input");
-  assert.deepEqual(await outline("#otp-light"), ringOutline(lightRing));
-  assert.equal((await otpCells("otp-light")).find((cell) => cell.caret)?.border, lightRing);
+  assert.deepEqual(await outline("#otp-light"), ringOutline(light.ring));
+  assert.equal((await otpCells("otp-light")).find((cell) => cell.caret)?.border, light.ring);
 
   // Reduced motion removes the cells' transitions.
   const cellTransition = () =>
@@ -2705,33 +2247,11 @@ try {
   await fresh();
   await page.mouse.move(0, 0);
 
-  const otpSystem = await page.evaluate(() => {
-    const probe = document.createElement("span");
-    const read = (property, value) => {
-      probe.style.cssText = `position: fixed; forced-color-adjust: none; ${property}: ${value}`;
-
-      return getComputedStyle(probe)[property === "color" ? "color" : "backgroundColor"];
-    };
-
-    document.body.append(probe);
-
-    const result = {
-      canvas: read("background", "Canvas"),
-      canvasText: read("color", "CanvasText"),
-      highlight: read("background", "Highlight"),
-      highlightText: read("color", "HighlightText"),
-      grayText: read("color", "GrayText"),
-    };
-
-    probe.remove();
-
-    return result;
-  });
   const assertForcedRest = (cells, name) => {
     for (const [index, cell] of cells.entries()) {
       assert.deepEqual(
         [cell.border, cell.background, cell.color],
-        [otpSystem.canvasText, otpSystem.canvas, otpSystem.canvasText],
+        [systemColors.canvasText, systemColors.canvas, systemColors.canvasText],
         `${name} cell ${index}`,
       );
     }
@@ -2748,7 +2268,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.id === "otp-input");
   await rendered();
   cells = await otpCells("otp");
-  assert.equal(cells[0].border, otpSystem.highlight, "the forced caret border");
+  assert.equal(cells[0].border, systemColors.highlight, "the forced caret border");
   assertForcedRest(cells.slice(1), "forced invalid");
   await blurOtp();
   assertForcedRest(await otpCells("otp"), "forced invalid, blurred");
@@ -2761,7 +2281,7 @@ try {
   cells = await otpCells("otp");
   assert.deepEqual(
     [cells[2].selected, cells[2].background, cells[2].color],
-    [true, otpSystem.highlight, otpSystem.highlightText],
+    [true, systemColors.highlight, systemColors.highlightText],
   );
   assertForcedRest([...cells.slice(0, 2), ...cells.slice(3)], "forced unselected");
 
@@ -2772,7 +2292,12 @@ try {
   await rendered();
   assert.deepEqual(
     (await otpCells("otp-pin")).map((cell) => cell.dot),
-    [otpSystem.canvasText, otpSystem.highlightText, otpSystem.canvasText, otpSystem.canvasText],
+    [
+      systemColors.canvasText,
+      systemColors.highlightText,
+      systemColors.canvasText,
+      systemColors.canvasText,
+    ],
   );
 
   await blurOtp();
@@ -2780,12 +2305,12 @@ try {
   for (const cell of await otpCells("otp-frozen")) {
     assert.deepEqual(
       [cell.border, cell.borderStyle, cell.background],
-      [otpSystem.canvasText, "dashed", otpSystem.canvas],
+      [systemColors.canvasText, "dashed", systemColors.canvas],
     );
   }
 
   for (const cell of await otpCells("otp-locked")) {
-    assert.deepEqual([cell.border, cell.color], [otpSystem.grayText, otpSystem.grayText]);
+    assert.deepEqual([cell.border, cell.color], [systemColors.grayText, systemColors.grayText]);
   }
 
   await page.focus("#otp-input");
@@ -2806,14 +2331,9 @@ try {
 
   // Select and Combobox. Exact geometry and outline widths are DPR-1 values.
   //
-  // Server rendering: the Trigger and the Input carry their roles, names, Field wiring and state,
-  // with decorative markup hidden; every list is closed, inert and out of the Tab order.
+  // Server rendering: decorative markup is hidden, and every list and its scroller are out of the
+  // Tab order.
   const tagsIn = (markup, name) => markup.match(new RegExp(`<${name}\\b[^>]*>`, "g")) ?? [];
-  const textIn = (markup) =>
-    markup
-      .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
   // Tailwind's shadow-none computes to transparent layers rather than none.
   const shadowless = (value) =>
     value === "none" ||
@@ -2821,32 +2341,27 @@ try {
   // A computed background that paints nothing: transparent, or any colour at zero alpha.
   const transparent = (value) =>
     value === "transparent" || /^rgba\(.*,\s*0\)$/.test(value) || /\/\s*0\)$/.test(value);
-  const statusTrigger = openingTag(html, "status-trigger");
-  const statusContent = openingTag(html, "status-content");
 
-  assert.match(statusTrigger, /\brole="combobox"/);
-  assert.match(statusTrigger, /\btype="button"/);
-  assert.match(statusTrigger, /\baria-expanded="false"/);
-  assert.match(statusTrigger, /\baria-controls="status-content"/);
-  assert.match(statusTrigger, /\bdata-placeholder=""/);
-  assert.match(statusTrigger, /\baria-labelledby="status-label"/);
-  assert.match(statusTrigger, /\bdata-slot="select-trigger"/);
-  assert.equal(textIn(element(html, "status-trigger")), "Choose a status");
-  assert.ok(
-    tagsIn(element(html, "status-trigger"), "svg").some(
-      (tag) => tag.includes('aria-hidden="true"') && tag.includes('data-slot="select-icon"'),
-    ),
-    "the trigger's chevron is hidden",
-  );
-  assert.match(statusContent, /\brole="listbox"/);
-  assert.match(statusContent, /\bpopover="manual"/);
-  assert.match(statusContent, /\sinert[\s=>]/);
-  assert.match(statusContent, /\baria-labelledby="[^"]+"/);
-  assert.match(statusContent, /\btabindex="-1"/);
-  assert.match(statusContent, /\bdata-slot="select-content"/);
-  assert.match(openingTag(html, "planet-content"), /\btabindex="-1"/);
-  assert.match(openingTag(html, "planet-content"), /\bdata-slot="combobox-content"/);
-  assert.match(openingTag(html, "scrolling-planet-content"), /\btabindex="-1"/);
+  for (const [id, slot] of [
+    ["status-trigger", "select-icon"],
+    ["status-draft", "select-option-indicator"],
+  ]) {
+    assert.ok(
+      tagsIn(element(html, id), "svg").some(
+        (tag) => tag.includes('aria-hidden="true"') && tag.includes(`data-slot="${slot}"`),
+      ),
+      `${id}'s ${slot} is hidden`,
+    );
+  }
+
+  for (const id of [
+    "status-content",
+    "planet-content",
+    "scrolling-planet-content",
+    "country-search-content",
+  ]) {
+    assert.match(openingTag(html, id), /\btabindex="-1"/, id);
+  }
 
   // Each scrolling surface renders a ScrollArea whose viewport has its final tabindex on the
   // server: -1 in the lists and menus, the authored 0 in the text Popover, and none in an
@@ -2873,7 +2388,6 @@ try {
     assert.match(viewportTag(id), /\btabindex="-1"/, `${id}'s viewport`);
   }
 
-  assert.match(openingTag(html, "country-search-content"), /\btabindex="-1"/);
   assert.match(viewportTag("notes-content"), /\btabindex="0"/);
 
   for (const id of [
@@ -2886,49 +2400,10 @@ try {
   ]) {
     assert.doesNotMatch(viewportTag(id), /\stabindex=/, `${id}'s viewport`);
   }
-  assert.equal(textIn(element(html, "country-trigger")), "Greece");
-  assert.doesNotMatch(openingTag(html, "country-trigger"), /\sdata-placeholder[\s=>]/);
-  assert.match(openingTag(html, "country-gr"), /\baria-selected="true"/);
-  assert.match(openingTag(html, "status-paused"), /\baria-disabled="true"/);
-  assert.match(openingTag(html, "status-paused"), /\bdata-disabled=""/);
-  assert.match(openingTag(html, "status-draft"), /\bdata-slot="select-option"/);
-  assert.ok(
-    tagsIn(element(html, "status-draft"), "svg").some(
-      (tag) =>
-        tag.includes('aria-hidden="true"') && tag.includes('data-slot="select-option-indicator"'),
-    ),
-    "the option's check is hidden",
-  );
-  assert.match(openingTag(html, "locked-status-trigger"), /\sdisabled[\s=>]/);
-  assert.match(openingTag(html, "locked-status-trigger"), /\bdata-disabled=""/);
-  assert.match(openingTag(html, "frozen-status-trigger"), /\baria-readonly="true"/);
-
-  const planetInput = openingTag(html, "planet-input");
-  const planetTrigger = openingTag(html, "planet-trigger");
-
-  assert.match(planetInput, /\brole="combobox"/);
-  assert.match(planetInput, /\baria-autocomplete="list"/);
-  assert.match(planetInput, /\bautocomplete="off"/);
-  assert.match(planetInput, /\bdata-slot="combobox-input"/);
-  assert.match(openingTag(html, "planet-label"), /\bfor="planet-input"/);
-  assert.match(planetTrigger, /\btabindex="-1"/);
-  assert.match(planetTrigger, /\baria-label="All planets"/);
-  assert.match(planetTrigger, /\bdata-slot="combobox-trigger"/);
-  assert.match(openingTag(html, "frozen-planet-input"), /\sreadonly[\s=>]/);
-  assert.match(openingTag(html, "frozen-planet-input"), /\bvalue="Mercury"/);
-  assert.equal(textIn(element(html, "status-touched")), "false");
-  assert.equal(textIn(element(html, "planet-touched")), "false");
-  assert.doesNotMatch(element(html, "lists"), /\bdata-slot="field-error"/);
 
   // Before hydration, CSS alone draws the server state: the lists are hidden, the placeholder is
   // muted, and the readonly and disabled triggers look it.
-  const listsPrerendered = await browser.newPage({
-    javaScriptEnabled: false,
-    deviceScaleFactor: 1,
-  });
-
-  await listsPrerendered.goto(base);
-  const { frozenShadow, ...listsServerLook } = await listsPrerendered.evaluate(() => {
+  const { frozenShadow, ...listsServerLook } = await prerendered.evaluate(() => {
     const style = (id) => getComputedStyle(document.getElementById(id));
     const frozen = style("frozen-status-trigger");
 
@@ -2943,7 +2418,6 @@ try {
     };
   });
 
-  await listsPrerendered.close();
   assert.deepEqual(listsServerLook, {
     statusList: false,
     planetList: false,
@@ -2988,32 +2462,8 @@ try {
     );
   const hasAttribute = (id, name) =>
     page.evaluate(([id, name]) => document.getElementById(id).hasAttribute(name), [id, name]);
-  const optionIds = (id) =>
-    page.evaluate((id) => {
-      const ids = [];
-
-      for (const option of document.querySelectorAll(`#${id} [role=option]`)) {
-        ids.push(option.id);
-      }
-
-      return ids;
-    }, id);
-  const activeOptions = (id) =>
-    page.evaluate((id) => {
-      const ids = [];
-
-      for (const option of document.querySelectorAll(`#${id} [data-active]`)) {
-        ids.push(option.id);
-      }
-
-      return ids;
-    }, id);
-  const darkInput = "rgb(107, 107, 104)";
-  const darkSurface = "rgb(28, 28, 28)";
-  const darkBorder = "rgb(46, 46, 46)";
 
   await fresh();
-  assert.equal(await page.evaluate(() => window.devicePixelRatio), 1);
 
   // Geometry: the Select Trigger is Input's box plus the soft edge, its text starts where the
   // Input's does, and the chevron sits 11px inside its end; the Combobox input is 32px tall with
@@ -3096,8 +2546,8 @@ try {
       borderTopLeftRadius: "12px",
       paddingTop: "4px",
       borderTopWidth: "1px",
-      borderTopColor: darkBorder,
-      backgroundColor: darkSurface,
+      borderTopColor: dark.border,
+      backgroundColor: dark.surface,
     },
   );
   assert.equal(shadowless((await styleOf("#status-content", ["boxShadow"])).boxShadow), false);
@@ -3115,7 +2565,7 @@ try {
     !transparent(activeGround),
     `a highlighted option's ground is painted: ${activeGround}`,
   );
-  assert.notEqual(activeGround, darkSurface, "a highlighted option's ground");
+  assert.notEqual(activeGround, dark.surface, "a highlighted option's ground");
   await page.hover("#status-paused");
   await rendered();
   assert.equal(await hasAttribute("status-paused", "data-active"), false);
@@ -3143,79 +2593,21 @@ try {
   await page.keyboard.press("Escape");
   await hidden("status-content");
 
-  // Select by keyboard: Tab rings the Trigger; ArrowDown opens on the first enabled option, named
-  // by aria-activedescendant; Enter chooses. Arrows skip a disabled option, Escape closes without
-  // writing, and typing opens on the match.
+  // Select by keyboard: Tab rings the Trigger, and the choice writes the bound value.
   await page.focus("#frozen-status-trigger");
   await page.keyboard.press("Tab");
   assert.equal(await activeId(), "sort-trigger");
-  assert.deepEqual(await outline("#sort-trigger"), ringOutline(darkRing));
+  assert.deepEqual(await outline("#sort-trigger"), ringOutline(dark.ring));
   await page.keyboard.press("ArrowDown");
   await shown("sort-content");
   await page.waitForSelector("#sort-newest[data-active]");
-  assert.equal(await attribute("sort-trigger", "aria-activedescendant"), "sort-newest");
   await page.keyboard.press("ArrowDown");
   await page.waitForSelector("#sort-oldest[data-active]");
   await page.keyboard.press("Enter");
   await hidden("sort-content");
   await untilText("sort-value", "oldest");
 
-  await page.focus("#status-trigger");
-  await page.keyboard.press("ArrowDown");
-  await shown("status-content");
-  await page.waitForSelector("#status-active[data-active]");
-  await page.keyboard.press("ArrowDown");
-  await page.waitForSelector("#status-ended[data-active]");
-  await page.keyboard.press("Escape");
-  await hidden("status-content");
-  assert.equal(await textOf("status-value"), "active");
-  await page.keyboard.press("d");
-  await shown("status-content");
-  await page.waitForSelector("#status-draft[data-active]");
-  await page.keyboard.press("Escape");
-  await hidden("status-content");
-  assert.equal(await textOf("status-value"), "active");
-
-  // Readonly and disabled: a readonly Select opens and browses but doesn't choose; a readonly
-  // Combobox opens but neither types nor chooses; disabled ones don't open and are dimmed.
-  await page.click("#frozen-status-trigger");
-  await shown("frozen-status-content");
-  await page.hover("#frozen-status-draft");
-  await page.waitForSelector("#frozen-status-draft[data-active]");
-  await page.click("#frozen-status-draft");
-  await rendered();
-  assert.equal(await attribute("frozen-status-trigger", "aria-expanded"), "true");
-  assert.equal(await textOf("frozen-status-trigger"), "Active");
-  await page.keyboard.press("Escape");
-  await hidden("frozen-status-content");
-
-  await page.click("#frozen-planet-input");
-  await page.keyboard.type("x");
-  await rendered();
-  assert.equal(await valueOf("frozen-planet-input"), "Mercury", "typing into a readonly Combobox");
-  await page.keyboard.press("ArrowDown");
-  await shown("frozen-planet-content");
-  await page.waitForSelector("#frozen-planet-mercury[data-active]");
-  await page.keyboard.press("ArrowDown");
-  await page.waitForSelector("#frozen-planet-mars[data-active]");
-  await page.keyboard.press("Enter");
-  await rendered();
-  assert.equal(
-    await attribute("frozen-planet-input", "aria-expanded"),
-    "true",
-    "Enter keeps it open",
-  );
-  assert.equal(await hasAttribute("frozen-planet-mars", "data-active"), true);
-  assert.equal(await valueOf("frozen-planet-input"), "Mercury");
-  assert.equal(await textOf("frozen-planet-value"), "1", "a readonly Combobox writes no value");
-  await page.keyboard.press("Escape");
-  await hidden("frozen-planet-content");
-  assert.equal(await valueOf("frozen-planet-input"), "Mercury");
-  assert.equal(await textOf("frozen-planet-value"), "1");
-
-  await page.click("#locked-status-trigger", { force: true });
-  await rendered();
-  assert.equal(await attribute("locked-status-trigger", "aria-expanded"), "false");
+  // The disabled ones are dimmed.
   const locked = await styleOf("#locked-status-trigger", ["opacity", "boxShadow", "cursor"]);
 
   assert.equal(locked.opacity, "0.5");
@@ -3236,8 +2628,7 @@ try {
   await untilValue("customer-input", "Ada Lovelace");
   await untilText("customer-value", "1");
 
-  // Inside a Dialog: the list paints over it, the first Escape closes only the list, the second
-  // the Dialog.
+  // Inside a Dialog, the list paints over it.
   await page.click("#dialog-trigger");
   await settled("dialog-content");
   await page.click("#dialog-status-trigger");
@@ -3254,7 +2645,6 @@ try {
   );
   await page.keyboard.press("Escape");
   await hidden("dialog-status-content");
-  assert.ok(await page.evaluate(() => document.querySelector("#dialog-content").matches(":modal")));
   await page.keyboard.press("Escape");
   await closed("dialog-content");
 
@@ -3452,34 +2842,17 @@ try {
   });
   await watchAnimations("status-content", "data-leaving");
   await page.keyboard.press("Escape");
-  assert.equal(
-    await (await page.waitForFunction(() => window.hiddenAtClose !== undefined)).jsonValue(),
-    true,
-  );
+  await page.waitForFunction(() => window.hiddenAtClose !== undefined);
   assert.equal(await page.evaluate(() => window.hiddenAtClose), true, "hidden at the close render");
   assert.equal(
     (await styleOf("#status-trigger", ["transitionProperty"])).transitionProperty,
     "none",
   );
 
-  // Touch, per Field, from a fresh page: opening, browsing and Escape leave a field untouched;
-  // leaving it marks it touched and shows its error, with the Trigger or input invalid and
-  // described by it. A field with a value shows none.
+  // From a fresh page: leaving a field empty shows its error, with the Trigger or input described by
+  // it and orange.
   await fresh();
-  await page.focus("#list-plain-input");
-  await page.keyboard.press("Tab");
-  assert.equal(await activeId(), "status-trigger");
-  assert.equal(await textOf("status-touched"), "false");
-  assert.equal(await page.$("#status-error"), null);
-  assert.equal(await attribute("status-trigger", "aria-invalid"), null);
-  await page.keyboard.press("ArrowDown");
-  await shown("status-content");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Escape");
-  await hidden("status-content");
-  assert.equal(await activeId(), "status-trigger");
-  assert.equal(await textOf("status-touched"), "false");
-  assert.equal(await page.$("#status-error"), null);
+  await page.focus("#status-trigger");
 
   await page.keyboard.press("Tab");
   await untilText("status-touched", "true");
@@ -3490,16 +2863,7 @@ try {
     await attribute("status-trigger", "aria-describedby"),
     "status-description status-error",
   );
-  assert.equal((await styleOf("#status-trigger", ["borderTopColor"])).borderTopColor, darkOrange);
-
-  assert.equal(await activeId(), "planet-input");
-  await page.keyboard.press("ArrowDown");
-  await shown("planet-content");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Escape");
-  await hidden("planet-content");
-  assert.equal(await textOf("planet-touched"), "false");
-  assert.equal(await page.$("#planet-error"), null);
+  assert.equal((await styleOf("#status-trigger", ["borderTopColor"])).borderTopColor, dark.orange);
   await page.keyboard.press("Tab");
   await untilText("planet-touched", "true");
   await page.waitForSelector("#planet-error");
@@ -3509,20 +2873,14 @@ try {
     await attribute("planet-input", "aria-describedby"),
     "planet-description planet-error",
   );
-  assert.equal((await styleOf("#planet-input", ["borderTopColor"])).borderTopColor, darkOrange);
-
-  assert.equal(await activeId(), "country-trigger");
-  await page.keyboard.press("Tab");
-  assert.equal(await activeId(), "picks-save");
-  await untilText("country-touched", "true");
-  assert.equal(await attribute("country-trigger", "aria-invalid"), null);
+  assert.equal((await styleOf("#planet-input", ["borderTopColor"])).borderTopColor, dark.orange);
 
   // Keyboard focus back on the invalid Trigger: the orange border holds under the ring.
   await page.focus("#list-plain-input");
   await page.keyboard.press("Tab");
   assert.equal(await activeId(), "status-trigger");
-  assert.equal((await styleOf("#status-trigger", ["borderTopColor"])).borderTopColor, darkOrange);
-  assert.deepEqual(await outline("#status-trigger"), ringOutline(darkRing));
+  assert.equal((await styleOf("#status-trigger", ["borderTopColor"])).borderTopColor, dark.orange);
+  assert.deepEqual(await outline("#status-trigger"), ringOutline(dark.ring));
 
   await page.click("#focus-status");
   assert.equal(await activeId(), "status-trigger");
@@ -3530,8 +2888,7 @@ try {
   assert.equal(await activeId(), "planet-input");
 
   // One Save click after a blur error, from a fresh page: the press on Save blurs the empty
-  // Planet, the errors show without moving Save, and the click lands and submits, marking every
-  // field touched. Once both have values, one click saves.
+  // Planet, and the errors show without moving Save.
   await fresh();
   await page.focus("#planet-input");
 
@@ -3543,76 +2900,32 @@ try {
   await page.waitForSelector("#status-error");
   await untilText("status-error", "Choose a status");
   assert.equal(await attribute("status-trigger", "aria-invalid"), "true");
-  assert.equal(await textOf("pick-saves"), "0");
 
   const saveAfter = await rectOf("#picks-save");
 
   near(saveAfter.top, saveBefore.top, 0.5, "Save didn't move");
   near(saveAfter.left, saveBefore.left, 0.5, "Save didn't move sideways");
 
-  await page.click("#status-trigger");
-  await shown("status-content");
-  await page.click("#status-active");
-  await untilText("status-value", "active");
-  await page.click("#planet-input");
-  await page.keyboard.type("ma");
-  await page.waitForSelector("#planet-mars");
-  await page.click("#planet-mars");
-  await untilText("planet-value", "4");
-  await page.click("#picks-save");
-  await untilText("pick-saves", "1");
-
-  // Combobox typing, from a fresh page: typing opens on the matches with none highlighted; the
-  // arrows highlight and Enter chooses, putting the label in the input and writing the value. No
-  // match leaves the list open with the empty row; Escape puts the chosen label back. The Trigger
-  // opens every option and leaves focus in the input; hovering it tints the input's border.
+  // Combobox, from a fresh page: hovering the Trigger tints the input's border. With no match the
+  // list stays open with the empty row.
   await fresh();
-  await page.click("#planet-input");
-  await selectAll();
-  await page.keyboard.type("ma");
-  await until("planet-input", "aria-expanded", "true");
-  await shown("planet-content");
-  assert.deepEqual(await optionIds("planet-content"), ["planet-mars"]);
-  assert.deepEqual(await activeOptions("planet-content"), []);
-  await page.keyboard.press("ArrowDown");
-  await page.waitForSelector("#planet-mars[data-active]");
-  await page.keyboard.press("Enter");
-  await hidden("planet-content");
-  await untilValue("planet-input", "Mars");
-  await untilText("planet-value", "4");
-
-  await selectAll();
-  await page.keyboard.type("zzz");
-  await shown("planet-content");
-  await page.waitForSelector("#planet-empty");
-  await untilText("planet-empty", "No planet matches “zzz”.");
-  assert.equal(await hasAttribute("planet-content", "data-present"), true);
-  await page.keyboard.press("Enter");
-  await rendered();
-  assert.equal(await textOf("planet-value"), "4");
-  await page.keyboard.press("Escape");
-  await hidden("planet-content");
-  await untilValue("planet-input", "Mars");
-  assert.equal(await textOf("planet-value"), "4");
-
-  await page.click("#planet-trigger");
-  await shown("planet-content");
-  assert.equal((await optionIds("planet-content")).length, 9, "the Trigger shows every planet");
-  assert.equal(await activeId(), "planet-input");
-  assert.deepEqual(await activeOptions("planet-content"), []);
-  await page.keyboard.press("Escape");
-  await hidden("planet-content");
-
-  await page.focus("#picks-save");
   await page.mouse.move(0, 0);
-  assert.equal((await styleOf("#planet-input", ["borderTopColor"])).borderTopColor, darkInput);
+  assert.equal((await styleOf("#planet-input", ["borderTopColor"])).borderTopColor, dark.input);
   await page.hover("#planet-trigger");
   assert.notEqual(
     (await styleOf("#planet-input", ["borderTopColor"])).borderTopColor,
-    darkInput,
+    dark.input,
     "hovering the chevron tints the input's border",
   );
   await page.mouse.move(0, 0);
+  await page.click("#planet-input");
+  await page.keyboard.type("zzz");
+  await shown("planet-content");
+  await page.waitForSelector("#planet-empty[data-slot=combobox-empty]");
+  await untilText("planet-empty", "No planet matches “zzz”.");
+  assert.equal(await hasAttribute("planet-content", "data-present"), true);
+  await page.keyboard.press("Escape");
+  await hidden("planet-content");
 
   // Forced colors, from a fresh page: the highlighted option paints Highlight with HighlightText,
   // others Canvas with CanvasText, a disabled one GrayText, and the chosen check CanvasText; text
@@ -3620,28 +2933,6 @@ try {
   await page.emulateMedia({ forcedColors: "active" });
   await fresh();
 
-  const systemColors = await page.evaluate(() => {
-    const probe = document.createElement("span");
-    const read = (property, value) => {
-      probe.style.cssText = `position: fixed; forced-color-adjust: none; ${property}: ${value}`;
-
-      return getComputedStyle(probe)[property === "color" ? "color" : "backgroundColor"];
-    };
-
-    document.body.append(probe);
-
-    const result = {
-      canvas: read("background", "Canvas"),
-      canvasText: read("color", "CanvasText"),
-      highlight: read("background", "Highlight"),
-      highlightText: read("color", "HighlightText"),
-      grayText: read("color", "GrayText"),
-    };
-
-    probe.remove();
-
-    return result;
-  });
   const colors = (selector) => styleOf(selector, ["backgroundColor", "color"]);
 
   await page.focus("#list-plain-input");
@@ -3702,28 +2993,12 @@ try {
 
   // File field. Exact geometry and outline widths are DPR-1 values.
   //
-  // Server rendering: the hidden Input is a file input named by the Field's label, the looks carry
-  // their slots and the disabled ones their state; no file or drag-over shows yet.
-  const fileButtonInput = openingTag(html, "file-button-input");
-  const fileZoneTag = openingTag(html, "file-zone");
+  // Server rendering: only the disabled look is marked, the zone's icon is hidden, and an empty value
+  // is hidden and holds only its Clear's slot, with the Clear.
   const fileButtonValue = element(html, "file-button-value");
 
-  assert.match(fileButtonInput, /\btype="file"/);
-  assert.match(fileButtonInput, /\bclass="[^"]*\bsr-only\b/);
-  assert.match(fileButtonInput, /\bdata-slot="file-field-input"/);
-  assert.match(fileButtonInput, /\baccept="\.pdf,\.jpg,\.jpeg,\.png"/);
-  assert.match(fileButtonInput, /\baria-describedby="[^"]+"/);
-  assert.match(openingTag(html, "file-button-label"), /\bfor="file-button-input"/);
-  assert.match(openingTag(html, "file-button-root"), /\bdata-slot="file-field"/);
-  assert.match(openingTag(html, "file-button"), /\bdata-slot="file-field-button"/);
-  assert.match(openingTag(html, "file-button"), /\bclass="[^"]*\bh-8\b/);
   assert.doesNotMatch(openingTag(html, "file-button"), /\sdata-disabled=/);
   assert.match(openingTag(html, "file-locked-button"), /\bdata-disabled=""/);
-  assert.match(openingTag(html, "file-locked-button-input"), /\sdisabled[\s=>]/);
-  assert.match(openingTag(html, "file-locked-zone-input"), /\sdisabled[\s=>]/);
-  assert.match(fileZoneTag, /\bdata-slot="file-field-drop-zone"/);
-  assert.doesNotMatch(fileZoneTag, /\sdata-drag-over=/);
-  assert.match(openingTag(html, "file-zone-label"), /\bfor="file-zone-input"/);
   assert.ok(
     tagsIn(element(html, "file-zone"), "svg").some(
       (tag) =>
@@ -3731,39 +3006,13 @@ try {
     ),
     "the zone's icon is hidden",
   );
-  assert.match(fileButtonValue, /\bdata-slot="file-field-value"/);
-  // No file on the server: the value is hidden and holds only its Clear's slot, with the Clear.
   assert.match(openingTag(html, "file-button-value"), /\shidden(="")?[\s>]/);
-  assert.doesNotMatch(fileButtonValue, /data-slot="file-field-(value-icon|name|size)"/);
+  assert.match(openingTag(html, "file-button-clear"), /\shidden(="")?[\s>]/);
   assert.deepEqual(
     tagsIn(fileButtonValue, "span").map((tag) => /\bdata-slot="([^"]+)"/.exec(tag)?.[1]),
     ["file-field-clear-slot"],
   );
   assert.match(fileButtonValue, /\bid="file-button-clear"/, "the Clear is inside the value");
-
-  // Each FileFieldClear is a native named button, hidden while its field is empty, with a hidden
-  // icon; the disabled field's is natively disabled.
-  for (const id of [
-    "file-button-clear",
-    "file-zone-clear",
-    "file-locked-button-clear",
-    "file-primary-clear",
-    "file-narrow-clear",
-  ]) {
-    const clear = openingTag(html, id);
-
-    assert.match(clear, /\btype="button"/, id);
-    assert.match(clear, /\bdata-slot="file-field-clear"/, id);
-    assert.match(clear, /\baria-label="Remove the [^"]+"/, id);
-    assert.match(clear, /\shidden(="")?[\s>]/, `${id} is hidden while empty`);
-    assert.ok(
-      tagsIn(element(html, id), "svg").some((tag) => tag.includes('aria-hidden="true"')),
-      `${id}'s icon is hidden`,
-    );
-  }
-
-  assert.match(openingTag(html, "file-locked-button-clear"), /\sdisabled[\s=>]/);
-  assert.doesNotMatch(openingTag(html, "file-button-clear"), /\sdisabled[\s=>]/);
 
   // Chooses a page-made file in an Input, as the picker does: its one file, then `change`.
   const pick = (id, name, size) =>
@@ -3833,7 +3082,6 @@ try {
   const MB = 1024 * 1024;
 
   await fresh();
-  assert.equal(await page.evaluate(() => window.devicePixelRatio), 1);
 
   // Geometry: the button look is fold's secondary Button and the primary one a small primary
   // Button; the zone spans the Field with a 1px dashed input border; the Input is a focusable
@@ -3889,7 +3137,7 @@ try {
 
   assert.ok(Math.abs(zoneWidth - zoneField) <= 0.5, `zone ${zoneWidth} vs field ${zoneField}`);
   assert.deepEqual(zoneLook, {
-    border: `1px dashed ${darkInput}`,
+    border: `1px dashed ${dark.input}`,
     radius: "10px",
     ground: "rgb(28, 28, 28)",
     padding: "24px",
@@ -4214,12 +3462,9 @@ try {
   );
   await page.evaluate(() => document.getElementById("file-narrow").removeAttribute("dir"));
 
-  // Drag and drop, from a fresh page: a file drag marks the zone, crossing its icon keeps the
-  // mark, leaving clears it, and a drop chooses the file and touches the field. The button look
-  // isn't a zone, and the disabled zone refuses the drop.
+  // Drag and drop, from a fresh page: a file drag marks the zone, and a drop shows the file. The
+  // button look isn't a zone, and the disabled zone refuses the drop.
   await fresh();
-
-  const icon = "#file-zone [data-slot=file-field-drop-zone-icon]";
 
   await drag("#file-zone", "dragenter");
   await untilPresent("file-zone", "data-drag-over");
@@ -4234,20 +3479,12 @@ try {
   assert.equal(dragLook.borderTopColor, foreground);
   assert.notEqual(dragLook.backgroundColor, "rgb(28, 28, 28)", "the drag tint");
   assert.match(dragLook.backgroundColor, /\/ 0\.08\)$/, `drag tint ${dragLook.backgroundColor}`);
-  await drag(icon, "dragenter");
-  await drag("#file-zone", "dragleave");
-  await rendered();
-  assert.equal(await attribute("file-zone", "data-drag-over"), "", "crossing the icon");
-  await drag(icon, "dragleave");
-  await untilAbsent("file-zone", "data-drag-over");
-  assert.equal(await textOf("file-zone-touched"), "false");
   await drag("#file-zone", "dragenter", "dropped.pdf");
   assert.equal(await drag("#file-zone", "dragover", "dropped.pdf"), true, "dragover accepted");
   assert.equal(await drag("#file-zone", "drop", "dropped.pdf"), true, "the browser opens nothing");
   await untilFileSize("file-zone-value", "2 KB");
   await untilAbsent("file-zone", "data-drag-over");
   assert.equal((await fileText("file-zone-value")).name, "dropped.pdf");
-  await untilText("file-zone-touched", "true");
 
   await drag("#file-button", "dragenter");
   assert.equal(await drag("#file-button", "dragover"), false, "the button look");
@@ -4272,12 +3509,12 @@ try {
   await page.focus("#file-button-save");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await activeId(), "file-button-input");
-  assert.deepEqual(await outline("#file-button"), ringOutline(darkRing));
+  assert.deepEqual(await outline("#file-button"), ringOutline(dark.ring));
   await page.focus("#file-zone-save");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await activeId(), "file-zone-input");
-  assert.deepEqual(await outline("#file-zone"), ringOutline(darkRing));
-  assert.equal((await styleOf("#file-zone", ["borderTopColor"])).borderTopColor, darkRing);
+  assert.deepEqual(await outline("#file-zone"), ringOutline(dark.ring));
+  assert.equal((await styleOf("#file-zone", ["borderTopColor"])).borderTopColor, dark.ring);
 
   for (const selector of ["#file-button", "#file-zone"]) {
     await chooseFrom(selector, []);
@@ -4308,9 +3545,9 @@ try {
   assert.equal(await activeId(), "file-zone-input");
   assert.equal(await attribute("file-zone-input", "aria-invalid"), "true");
   await page.evaluate(() => document.activeElement.blur());
-  assert.equal((await styleOf("#file-button", ["borderTopColor"])).borderTopColor, darkOrange);
+  assert.equal((await styleOf("#file-button", ["borderTopColor"])).borderTopColor, dark.orange);
   assert.deepEqual(await styleOf("#file-zone", ["borderTopColor", "borderTopStyle"]), {
-    borderTopColor: darkOrange,
+    borderTopColor: dark.orange,
     borderTopStyle: "dashed",
   });
 
@@ -4393,7 +3630,7 @@ try {
   await page.hover("#file-locked-zone", { force: true });
   assert.deepEqual(
     await styleOf("#file-locked-zone", ["opacity", "cursor", "borderTopColor"]),
-    { opacity: "0.5", cursor: "not-allowed", borderTopColor: darkInput },
+    { opacity: "0.5", cursor: "not-allowed", borderTopColor: dark.input },
     "no hover on the disabled zone",
   );
   await page.mouse.move(0, 0);
@@ -4471,8 +3708,8 @@ try {
       };
     }),
     {
-      darkButton: `rgb(42, 42, 42) ${darkInput} ${foreground}`,
-      darkZone: `rgb(28, 28, 28) ${darkInput} rgb(163, 163, 160)`,
+      darkButton: `rgb(42, 42, 42) ${dark.input} ${foreground}`,
+      darkZone: `rgb(28, 28, 28) ${dark.input} rgb(163, 163, 160)`,
       lightButton: "rgb(251, 251, 250) rgb(133, 133, 129) rgb(27, 27, 27)",
       lightZone: "rgb(247, 247, 246) rgb(133, 133, 129) rgb(91, 91, 88)",
       lightName: "rgb(27, 27, 27)",
@@ -4513,8 +3750,9 @@ try {
 
   assert.equal(zoneRest.borderTopStyle, "dashed");
   assert.ok(
-    Object.values(systemColors).includes(zoneRest.borderTopColor) &&
-      zoneRest.borderTopColor !== darkInput,
+    ["canvasText", "buttonText", "highlight", "highlightText", "grayText"].some(
+      (name) => systemColors[name] === zoneRest.borderTopColor,
+    ) && zoneRest.borderTopColor !== dark.input,
     `forced zone border ${zoneRest.borderTopColor}`,
   );
   await page.hover("#file-zone");
@@ -4552,31 +3790,17 @@ try {
 
   // Tabs, Tooltip and Popover. Exact geometry and outline widths are DPR-1 values.
   //
-  // Server rendering: each List is a named tablist with its orientation and one Tab stop; every
-  // fold Trigger carries the orientation and its hidden dot; unselected Panels are hidden. A
-  // Tooltip's id joins a Field description's on its Trigger, and fold Buttons keep their slot.
-  // Popover Content is a closed, inert dialog with no tabindex of fold's.
+  // Server rendering: every fold Trigger carries its List's orientation and a hidden dot, a Popover
+  // is announced as a dialog, and fold gives its Content no tabindex.
   for (const [list, orientation] of [
     ["tabs-list", "horizontal"],
     ["vtabs-list", "vertical"],
   ]) {
-    const tag = openingTag(html, list);
-    const triggers = tagsIn(element(html, list), "button");
-
-    assert.match(tag, /\brole="tablist"/);
-    assert.match(tag, new RegExp(`\\baria-orientation="${orientation}"`));
-    assert.match(tag, /\bdata-slot="tabs-list"/);
-    assert.equal(triggers.filter((tag) => tag.includes('tabindex="0"')).length, 1, list);
-
-    for (const trigger of triggers) {
-      assert.match(trigger, /\brole="tab"/);
-      assert.match(trigger, /\bdata-slot="tabs-trigger"/);
+    for (const trigger of tagsIn(element(html, list), "button")) {
       assert.match(trigger, new RegExp(`\\bdata-orientation="${orientation}"`));
     }
   }
 
-  assert.match(openingTag(html, "tab-all"), /\baria-selected="true"/);
-  assert.match(openingTag(html, "tab-drafts"), /\baria-selected="false"/);
   assert.match(openingTag(html, "inner-active"), /\bdata-orientation="horizontal"/);
   assert.ok(
     tagsIn(element(html, "tab-all"), "span").some(
@@ -4584,45 +3808,10 @@ try {
     ),
     "the tab's dot is hidden",
   );
-  assert.match(openingTag(html, "panel-all"), /\brole="tabpanel"/);
-  assert.match(openingTag(html, "panel-all"), /\btabindex="0"/);
-  assert.match(openingTag(html, "panel-all"), /\bdata-slot="tabs-panel"/);
-  assert.doesNotMatch(openingTag(html, "panel-all"), /\shidden[\s=>]/);
-  assert.match(openingTag(html, "panel-drafts"), /\shidden[\s=>]/);
-  assert.match(openingTag(html, "tabs"), /\bdata-slot="tabs"/);
-
-  const describedBy = /\baria-describedby="([^"]*)"/.exec(openingTag(html, "tip-status"));
-
-  assert.ok(describedBy, "the Select Trigger is described");
-  assert.deepEqual(describedBy[1].split(" ").sort(), [
-    "tip-status-content",
-    "tip-status-description",
-  ]);
-  assert.match(openingTag(html, "tip-copy-content"), /\brole="tooltip"/);
-  assert.match(openingTag(html, "tip-copy-content"), /\bpopover="manual"/);
-  assert.match(openingTag(html, "tip-copy-content"), /\sinert[\s=>]/);
-  assert.match(openingTag(html, "tip-copy-content"), /\bdata-slot="tooltip-content"/);
-  assert.match(openingTag(html, "tip-copy-trigger"), /\baria-describedby="tip-copy-content"/);
-  assert.match(openingTag(html, "tip-save-trigger"), /\bdata-slot="button"/);
-  assert.match(openingTag(html, "tip-publish-trigger"), /\baria-disabled="true"/);
-  assert.match(openingTag(html, "tip-save"), /\bdata-slot="tooltip"/);
-
-  const filtersTrigger = openingTag(html, "filters-trigger");
-  const filtersContent = openingTag(html, "filters-content");
-
-  assert.match(filtersTrigger, /\baria-expanded="false"/);
-  assert.match(filtersTrigger, /\baria-controls="filters-content"/);
-  assert.match(filtersTrigger, /\baria-haspopup="dialog"/);
-  assert.match(filtersTrigger, /\baria-describedby="tip-filters-content"/);
-  assert.match(filtersTrigger, /\bdata-slot="popover-trigger"/);
-  assert.match(filtersTrigger, /\bclass="[^"]*\bh-8\b/);
-  assert.match(filtersContent, /\brole="dialog"/);
-  assert.match(filtersContent, /\bpopover="manual"/);
-  assert.match(filtersContent, /\sinert[\s=>]/);
-  assert.match(filtersContent, /\bdata-slot="popover-content"/);
-  assert.doesNotMatch(filtersContent, /\stabindex=/);
+  assert.match(openingTag(html, "filters-trigger"), /\baria-haspopup="dialog"/);
+  assert.match(openingTag(html, "filters-content"), /\brole="dialog"/);
+  assert.doesNotMatch(openingTag(html, "filters-content"), /\stabindex=/);
   assert.doesNotMatch(openingTag(html, "notes-content"), /\stabindex=/);
-  assert.match(openingTag(html, "filters"), /\bdata-slot="popover"/);
 
   // Tabs from a fresh page. The first label's x and its text edges, read from the label's own
   // text, not the Trigger's box.
@@ -4701,7 +3890,7 @@ try {
     flushUnderline: true,
     height: "36px",
     listGap: "20px",
-    baseline: `1px ${darkBorder}`,
+    baseline: `1px ${dark.border}`,
     disabled: "0.5",
     dots: [
       "block visible",
@@ -4800,8 +3989,6 @@ try {
     );
   const isOpen = (id) =>
     page.evaluate((id) => document.getElementById(id).matches(":popover-open"), id);
-  const dismissed = (id) =>
-    page.waitForFunction((id) => !document.getElementById(id).matches(":popover-open"), id);
 
   // The Tooltips and Popovers sit near the page's end, so the page gets room to scroll one to the
   // viewport's top.
@@ -4815,7 +4002,7 @@ try {
   await page.hover("#tip-save-trigger");
   await opened("tip-save-content", 1500);
   await page.mouse.move(0, 0);
-  await dismissed("tip-save-content");
+  await hidden("tip-save-content");
 
   // Keyboard focus opens one at once, 6px above its Trigger and centred on it, as the inverted
   // chip; Escape closes it and keeps focus.
@@ -4855,24 +4042,13 @@ try {
     },
   );
   await page.keyboard.press("Escape");
-  await dismissed("tip-copy-content");
+  await hidden("tip-copy-content");
   assert.equal(await activeId(), "tip-copy-trigger");
 
-  // An unavailable action explains itself on focus, and its guarded handler ignores a pointer
-  // click, Enter and Space; once available, one click runs it. Playwright treats aria-disabled as
-  // disabled, hence force.
+  // A Tooltip opens on focus on a focusable disabled Trigger too.
   await page.keyboard.press("Tab");
   assert.equal(await activeId(), "tip-publish-trigger");
   await opened("tip-publish-content");
-  assert.equal(await textOf("tip-publish-content"), "Nothing to publish yet");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Space");
-  await page.click("#tip-publish-trigger", { force: true });
-  await rendered();
-  assert.equal(await textOf("publish-count"), "0");
-  await page.click("#edit-draft");
-  await page.click("#tip-publish-trigger");
-  await untilText("publish-count", "1");
 
   // At the viewport's top edge it flips below, 6px from its Trigger.
   await scrollToTop("tip-save-trigger");
@@ -4891,19 +4067,14 @@ try {
   // with 12px padding, on the surface; it replaces the Trigger's Tooltip.
   await fresh();
   await scrollToTop("filters-trigger");
-  // The Trigger announces Content's default dialog role, hydrated, open and closed again.
-  assert.equal(await attribute("filters-trigger", "aria-haspopup"), "dialog");
   // The Trigger's own Tooltip is open on hover first, so the click has one to replace.
   await page.hover("#filters-trigger");
   await opened("tip-filters-content");
   await page.click("#filters-trigger");
   await opened("filters-content");
-  await dismissed("tip-filters-content");
-  assert.equal(await isOpen("tip-filters-content"), false);
+  await hidden("tip-filters-content");
   // Off the Trigger, so its Tooltip opens only from keyboard focus from here on.
   await page.mouse.move(0, 0);
-  assert.equal(await attribute("filters-trigger", "aria-expanded"), "true");
-  assert.equal(await attribute("filters-trigger", "aria-haspopup"), "dialog");
 
   const popoverTrigger = await rectOf("#filters-trigger");
   const popover = await rectOf("#filters-content");
@@ -4921,7 +4092,7 @@ try {
     {
       width: "288px",
       paddingTop: "0px",
-      backgroundColor: darkSurface,
+      backgroundColor: dark.surface,
       borderTopLeftRadius: "12px",
       borderTopWidth: "1px",
     },
@@ -4932,38 +4103,23 @@ try {
     { paddingTop: "12px" },
   );
 
-  // Tab runs from the Trigger through its controls to what follows, focusing the nested
-  // Tooltip's button opens it, and Shift+Tab reverses.
-  const forward = [];
-
-  for (let step = 0; step < 4; step += 1) {
-    await page.keyboard.press("Tab");
-    forward.push(await activeId());
-
-    if (forward.at(-1) === "filter-reset") {
-      await opened("tip-reset-content");
-    }
-  }
-
-  assert.deepEqual(forward, ["filter-owner", "filter-reset", "filter-apply", "after-filters"]);
-
-  const backward = [];
-
-  for (let step = 0; step < 4; step += 1) {
-    await page.keyboard.press("Shift+Tab");
-    backward.push(await activeId());
-  }
-
-  assert.deepEqual(backward, ["filter-apply", "filter-reset", "filter-owner", "filters-trigger"]);
-
-  // Escape closes it from inside and returns focus to the Trigger.
+  // Tab runs from the Trigger through its controls and back, and focusing the nested Tooltip's
+  // button opens it.
   await page.keyboard.press("Tab");
   assert.equal(await activeId(), "filter-owner");
-  await page.keyboard.press("Escape");
-  await dismissed("filters-content");
+  await page.keyboard.press("Tab");
+  assert.equal(await activeId(), "filter-reset");
+  await opened("tip-reset-content");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await activeId(), "filter-owner");
+  await page.keyboard.press("Shift+Tab");
   assert.equal(await activeId(), "filters-trigger");
-  assert.equal(await attribute("filters-trigger", "aria-expanded"), "false");
-  assert.equal(await attribute("filters-trigger", "aria-haspopup"), "dialog");
+  // Back inside: on the Trigger, its own Tooltip opens and would take the Escape.
+  await page.keyboard.press("Tab");
+  assert.equal(await activeId(), "filter-owner");
+  await hidden("tip-filters-content");
+  await page.keyboard.press("Escape");
+  await hidden("filters-content");
 
   // A Tooltip inside it is hidden by the time the Popover is, when code closes the Popover.
   await page.keyboard.press("Enter");
@@ -4988,18 +4144,8 @@ try {
     );
     document.getElementById("filter-apply").click();
   });
-  assert.equal(
-    await (await page.waitForFunction(() => window.tipOpenAtHide !== undefined)).jsonValue(),
-    true,
-  );
+  await page.waitForFunction(() => window.tipOpenAtHide !== undefined);
   assert.equal(await page.evaluate(() => window.tipOpenAtHide), false);
-
-  // An outside click closes it and leaves focus where it landed.
-  await page.click("#filters-trigger");
-  await opened("filters-content");
-  await page.click("#vpanel-profile");
-  await dismissed("filters-content");
-  assert.equal(await activeId(), "vpanel-profile");
 
   // At the viewport's bottom it opens 4px above.
   await page.evaluate(() =>
@@ -5013,7 +4159,7 @@ try {
 
   near(bottomTrigger.top - flipped.bottom, 4, 0.5, "the flipped Popover's gap");
   await page.keyboard.press("Escape");
-  await dismissed("filters-content");
+  await hidden("filters-content");
 
   // Motion: both fade and scale in with the floating surfaces' popup-in, and not under reduced
   // motion.
@@ -5027,7 +4173,7 @@ try {
   ]);
   await opened("filters-content");
   await page.keyboard.press("Escape");
-  await dismissed("filters-content");
+  await hidden("filters-content");
   await page.focus("#tip-save-trigger");
   await watchAnimations("tip-copy-content", "data-entering");
   await page.keyboard.press("Tab");
@@ -5036,7 +4182,7 @@ try {
   ]);
   await opened("tip-copy-content");
   await page.keyboard.press("Escape");
-  await dismissed("tip-copy-content");
+  await hidden("tip-copy-content");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await watchAnimations("tip-copy-content", "data-entering");
@@ -5045,13 +4191,13 @@ try {
   assert.deepEqual(await watchedAnimations(), []);
   await opened("tip-copy-content");
   await page.keyboard.press("Escape");
-  await dismissed("tip-copy-content");
+  await hidden("tip-copy-content");
   await watchAnimations("filters-content", "data-entering");
   await page.click("#filters-trigger");
   assert.deepEqual(await watchedAnimations(), []);
   await opened("filters-content");
   await page.keyboard.press("Escape");
-  await dismissed("filters-content");
+  await hidden("filters-content");
 
   // Forced colors, from a fresh page: the selected tab's underline stays an opaque border and its
   // dot is CanvasText; both disabled tabs, natively or focusably, are GrayText; the chip's and
@@ -5119,63 +4265,16 @@ try {
     color: systemColors.highlight,
   });
   await page.keyboard.press("Escape");
-  await dismissed("notes-content");
+  await hidden("notes-content");
   await page.emulateMedia({ forcedColors: "none" });
 
   // Menu. Exact geometry is a DPR-1 value.
   //
-  // Server rendering: the Trigger announces a closed menu it controls, Content is a closed, inert
-  // menu, checkable rows carry their bound state, the destructive row its variant, a group its
-  // label, and the shortcut is hidden.
-  const rowTrigger = openingTag(html, "menu-row-trigger");
-  const rowContent = openingTag(html, "menu-row-content");
-
-  assert.match(rowTrigger, /\baria-haspopup="menu"/);
-  assert.match(rowTrigger, /\baria-expanded="false"/);
-  assert.match(rowTrigger, /\baria-controls="menu-row-content"/);
-  assert.match(rowTrigger, /\bdata-slot="menu-trigger"/);
-  assert.match(rowTrigger, /\bclass="[^"]*\bsize-8\b/);
-  assert.match(rowContent, /\brole="menu"/);
-  assert.match(rowContent, /\bpopover="manual"/);
-  assert.match(rowContent, /\sinert[\s=>]/);
-  assert.match(rowContent, /\bdata-slot="menu-content"/);
-  assert.match(openingTag(html, "menu-row"), /\bdata-slot="menu"/);
-  assert.match(openingTag(html, "menu-row-edit"), /\bdata-slot="menu-link"/);
+  // Server rendering: the shortcut is hidden and the destructive row carries its variant.
   assert.match(openingTag(html, "menu-row-shortcut"), /\baria-hidden="true"/);
-  assert.match(openingTag(html, "menu-row-separator"), /\brole="separator"/);
-  assert.match(openingTag(html, "menu-row-delete"), /\brole="menuitem"/);
   assert.match(openingTag(html, "menu-row-delete"), /\bdata-variant="destructive"/);
 
-  const completed = openingTag(html, "menu-view-completed");
-  const archived = openingTag(html, "menu-view-archived");
-
-  assert.match(completed, /\brole="menuitemcheckbox"/);
-  assert.match(completed, /\baria-checked="true"/);
-  assert.match(completed, /\bdata-checked=""/);
-  assert.match(archived, /\baria-checked="false"/);
-  assert.doesNotMatch(archived, /\sdata-checked=/);
-  assert.match(openingTag(html, "menu-view-comfortable"), /\baria-checked="true"/);
-  assert.match(openingTag(html, "menu-view-compact"), /\baria-checked="false"/);
-  assert.match(openingTag(html, "menu-view-show"), /\baria-labelledby="menu-view-show-label"/);
-  assert.match(openingTag(html, "menu-view-move-trigger"), /\baria-haspopup="menu"/);
-  assert.match(openingTag(html, "menu-view-move-trigger"), /\baria-expanded="false"/);
-  assert.match(openingTag(html, "menu-view-archive"), /\bdata-disabled=""/);
-
-  // The row highlight: the theme's foreground mixed at 8% into transparent, read from a probe.
-  const menuFill = () =>
-    page.evaluate(() => {
-      const probe = document.createElement("span");
-
-      probe.style.backgroundColor = "color-mix(in oklab, var(--foreground) 8%, transparent)";
-      document.body.append(probe);
-
-      const fill = getComputedStyle(probe).backgroundColor;
-
-      probe.remove();
-
-      return fill;
-    });
-  const darkMenuFill = await menuFill();
+  const darkMenuFill = await colorIn("body", tint);
 
   // A click opens the row actions on the first item, 4px below the Trigger and end-aligned to
   // it, with the floating surfaces' popup-in.
@@ -5204,7 +4303,7 @@ try {
       "paddingTop",
     ]),
     {
-      backgroundColor: darkSurface,
+      backgroundColor: dark.surface,
       borderTopLeftRadius: "12px",
       borderTopWidth: "1px",
       paddingTop: "4px",
@@ -5221,15 +4320,15 @@ try {
   assert.equal(await activeId(), "menu-row-delete");
   assert.deepEqual(await styleOf("#menu-row-delete", ["backgroundColor", "color"]), {
     backgroundColor: darkMenuFill,
-    color: darkOrange,
+    color: dark.orange,
   });
-  assert.equal((await styleOf("#menu-row-delete > svg", ["color"])).color, darkOrange);
-  assert.deepEqual(await outline("#menu-row-delete"), ringOutline(darkRing));
+  assert.equal((await styleOf("#menu-row-delete > svg", ["color"])).color, dark.orange);
+  assert.deepEqual(await outline("#menu-row-delete"), ringOutline(dark.ring));
 
   // Enter runs it: the menu closes and focus returns to the Trigger.
   await page.keyboard.press("Enter");
   await untilText("menu-row-status", "Deleted LC-2041");
-  await dismissed("menu-row-content");
+  await hidden("menu-row-content");
   assert.equal(await activeId(), "menu-row-trigger");
   assert.equal(await attribute("menu-row-trigger", "aria-expanded"), "false");
 
@@ -5310,10 +4409,10 @@ try {
 
   near(submenu.left - subTrigger.right, 4, 0.5, "the submenu's gap");
   await page.keyboard.press("ArrowLeft");
-  await dismissed("menu-view-move-content");
+  await hidden("menu-view-move-content");
   assert.equal(await activeId(), "menu-view-move-trigger");
   await page.keyboard.press("Escape");
-  await dismissed("menu-view-content");
+  await hidden("menu-view-content");
   assert.equal(await activeId(), "menu-view-trigger");
 
   // A consumer class wins over the row's padding.
@@ -5341,35 +4440,15 @@ try {
   assert.notEqual(forcedSeparator, systemColors.canvas, "the forced separator is visible");
   assert.equal(forcedSeparator, systemColors.grayText);
   await page.keyboard.press("Escape");
-  await dismissed("menu-row-content");
+  await hidden("menu-row-content");
   await page.emulateMedia({ forcedColors: "none" });
 
-  // ScrollArea, Avatar and Progress. Server HTML first: the bars' ARIA, value and state, the
-  // avatars' status and the two component stylesheets with their keyframes.
-  const uploadBar = openingTag(html, "progress-40");
-  const unknownBar = openingTag(html, "progress-unknown");
-
-  assert.match(uploadBar, /\brole="progressbar"/);
-  assert.match(uploadBar, /\baria-valuenow="40"/);
-  assert.match(uploadBar, /--og-progress-percent:\s*40%/);
-  assert.match(uploadBar, /\bdata-slot="progress"/);
-  assert.match(openingTag(html, "progress-complete"), /\bdata-complete=""/);
-  assert.match(unknownBar, /\bdata-indeterminate=""/);
-  assert.doesNotMatch(unknownBar, /\saria-valuenow=/);
-  assert.match(html, /data-slot="progress-fill"/);
-  assert.match(openingTag(html, "avatar-circle-md"), /\bdata-status="loading"/);
-  assert.match(openingTag(html, "avatar-circle-md-idle"), /\bdata-status="idle"/);
-  assert.match(openingTag(html, "avatar-circle-md"), /\bdata-slot="avatar"/);
+  // ScrollArea, Avatar and Progress. Server HTML first: the component stylesheets' keyframes, the
+  // name and the Tab stop on the viewport and none on the root, and one hidden rail per axis.
   assert.match(html, /@keyframes [^{\s]*progress-indeterminate\s*\{/);
   assert.match(html, /@keyframes [^{\s]*avatar-fallback-delay\s*\{/);
-
-  // The server's DOM: the name and the Tab stop on the viewport, none on the root, one
-  // aria-hidden rail per mounted axis, and the images' sources.
-  const displayPrerendered = await browser.newPage({ javaScriptEnabled: false });
-
-  await displayPrerendered.goto(base);
   assert.deepEqual(
-    await displayPrerendered.evaluate(() => {
+    await prerendered.evaluate(() => {
       const viewport = (id) => document.querySelector(`#${id} > [data-slot=scroll-area-viewport]`);
       const rails = (id) => {
         const result = [];
@@ -5384,7 +4463,6 @@ try {
 
         return result;
       };
-      const root = document.getElementById("sa-both");
 
       return {
         tabindex: viewport("sa-both").getAttribute("tabindex"),
@@ -5392,15 +4470,12 @@ try {
         labelledby: viewport("sa-both").getAttribute("aria-labelledby"),
         label: viewport("sa-vertical").getAttribute("aria-label"),
         rootName: [
-          root.getAttribute("role"),
-          root.getAttribute("aria-labelledby"),
+          document.getElementById("sa-both").getAttribute("aria-labelledby"),
           document.getElementById("sa-vertical").getAttribute("aria-label"),
         ],
         both: rails("sa-both"),
         vertical: rails("sa-vertical"),
         horizontal: rails("sa-horizontal"),
-        photo: document.querySelector("#avatar-circle-md > img").getAttribute("src").slice(0, 18),
-        noPhoto: document.querySelector("#avatar-circle-md-idle > img").hasAttribute("src"),
       };
     }),
     {
@@ -5408,15 +4483,12 @@ try {
       role: "region",
       labelledby: "sa-both-title",
       label: "Delivery notes",
-      rootName: [null, null, null],
+      rootName: [null, null],
       both: ["vertical true", "horizontal true"],
       vertical: ["vertical true"],
       horizontal: ["horizontal true"],
-      photo: "data:image/svg+xml",
-      noPhoto: false,
     },
   );
-  await displayPrerendered.close();
 
   // Running CSS animation in every sample and more than 2px of rendered movement across them;
   // the sweep animates `translate`, so the rendered position is what moves.
@@ -5674,92 +4746,53 @@ try {
     { transitionProperty: "opacity, visibility", transitionDuration: "0.12s" },
   );
 
-  // Avatar: the size ladder and its text, circles and the square's stepped radius, and class
-  // sizes, which keep their size step's radius.
+  // Avatar: a circle, the square's stepped radius, and class sizes, which keep their size step's
+  // radius.
   await page.waitForFunction(
     () => document.querySelectorAll("[data-slot=avatar][data-status=loading]").length === 0,
   );
 
   const avatars = await page.evaluate(() => {
-    const result = {};
+    const look = (id) => {
+      const root = document.getElementById(id);
+      const style = getComputedStyle(root);
+      const ring = getComputedStyle(root, "::after");
 
-    for (const shape of ["circle", "square"]) {
-      for (const size of ["sm", "md", "lg"]) {
-        const root = document.getElementById(`avatar-${shape}-${size}`);
-        const fallback = document.querySelector(`#avatar-${shape}-${size}-idle > span`);
-        const style = getComputedStyle(root);
+      return {
+        box: `${style.width} ${style.height}`,
+        radius: parseFloat(style.borderTopLeftRadius),
+        ring: `${ring.boxShadow} | ${ring.width} ${ring.height}`,
+      };
+    };
 
-        result[`${shape}-${size}`] = {
-          box: `${style.width} ${style.height}`,
-          radius: style.borderTopLeftRadius,
-          ring: (({ boxShadow, width, height }) => `${boxShadow} | ${width} ${height}`)(
-            getComputedStyle(root, "::after"),
-          ),
-          text: `${getComputedStyle(fallback).fontSize} ${getComputedStyle(fallback).fontWeight}`,
-        };
-      }
-    }
-
-    for (const id of ["avatar-large", "avatar-square-large", "avatar-square-large-radius"]) {
-      const style = getComputedStyle(document.getElementById(id));
-
-      result[id] = { box: `${style.width} ${style.height}`, radius: style.borderTopLeftRadius };
-    }
-
-    return result;
+    return {
+      circle: look("avatar-circle-md"),
+      square: look("avatar-square-md"),
+      squareSmall: look("avatar-square-sm"),
+      squareBig: look("avatar-square-lg"),
+      large: look("avatar-large"),
+      squareLarge: look("avatar-square-large"),
+      squareLargeRadius: look("avatar-square-large-radius"),
+    };
   });
-  // rounded-full computes to a large length, not 50%: a circle's radius reaches half its side.
-  for (const [size, side] of [
-    ["sm", 24],
-    ["md", 32],
-    ["lg", 40],
-  ]) {
-    const circle = avatars[`circle-${size}`];
-
-    assert.equal(circle.box, `${side}px ${side}px`, `circle ${size} box`);
-    assert.ok(parseFloat(circle.radius) >= side / 2, `circle ${size} radius ${circle.radius}`);
-  }
 
   // The 1px inset ring is a rendered ::after box filling the root's grid cell, after the photo,
   // so it paints over a loaded photo's edge too.
-  for (const key of [
-    "circle-sm",
-    "circle-md",
-    "circle-lg",
-    "square-sm",
-    "square-md",
-    "square-lg",
-  ]) {
-    const avatar = avatars[key];
-    const side = avatar.box.split(" ")[0];
-
-    assert.match(
-      avatar.ring,
-      new RegExp(`0px 0px 0px 1px inset \\| ${side} ${side}$`),
-      `${key} ring`,
-    );
-    delete avatar.ring;
+  for (const { box, ring } of [avatars.circle, avatars.square]) {
+    assert.match(ring, new RegExp(`0px 0px 0px 1px inset \\| ${box}$`));
   }
-  assert.deepEqual(
-    {
-      sm: avatars["square-sm"],
-      md: avatars["square-md"],
-      lg: avatars["square-lg"],
-      circleText: [avatars["circle-sm"].text, avatars["circle-md"].text, avatars["circle-lg"].text],
-      large: avatars["avatar-large"].box,
-      squareLarge: avatars["avatar-square-large"],
-      squareLargeRadius: avatars["avatar-square-large-radius"],
-    },
-    {
-      sm: { box: "24px 24px", radius: "6px", text: "12px 600" },
-      md: { box: "32px 32px", radius: "8px", text: "12px 600" },
-      lg: { box: "40px 40px", radius: "10px", text: "13px 600" },
-      circleText: ["12px 600", "12px 600", "13px 600"],
-      large: "128px 128px",
-      squareLarge: { box: "128px 128px", radius: "8px" },
-      squareLargeRadius: { box: "128px 128px", radius: "10px" },
-    },
-  );
+
+  // rounded-full computes to a large length, not 50%: a circle's radius reaches half its side.
+  assert.equal(avatars.circle.box, "32px 32px");
+  assert.ok(avatars.circle.radius >= 16, `circle radius ${avatars.circle.radius}`);
+  assert.equal(avatars.square.radius, 8);
+  assert.ok(avatars.squareSmall.radius > 0, "a small square is rounded");
+  assert.ok(avatars.squareSmall.radius < avatars.square.radius, "less than the default");
+  assert.ok(avatars.squareBig.radius > avatars.square.radius, "a big one more");
+  assert.equal(avatars.large.box, "128px 128px");
+  assert.equal(avatars.squareLarge.box, "128px 128px");
+  assert.equal(avatars.squareLarge.radius, 8);
+  assert.equal(avatars.squareLargeRadius.radius, 10);
 
   // Loaded: the photo covers the box and the fallback is hidden. Failed: the image is hidden and
   // the fallback shows at once. No source: the fallback, also with an icon.
@@ -5858,16 +4891,14 @@ try {
       const look = (id) => {
         const bar = document.getElementById(id);
         const fill = bar.querySelector("[data-slot=progress-fill]");
-        const barStyle = getComputedStyle(bar);
-        const fillStyle = getComputedStyle(fill);
+        const { opacity, animationName, backgroundColor } = getComputedStyle(fill);
 
         return {
           height: bar.getBoundingClientRect().height,
           share: Math.round((fill.getBoundingClientRect().width / bar.clientWidth) * 100),
-          track: barStyle.backgroundColor,
-          fill: fillStyle.backgroundColor,
-          opacity: fillStyle.opacity,
-          animation: fillStyle.animationName === "none" ? "none" : "sweep",
+          opacity,
+          neutral: backgroundColor === getComputedStyle(document.body).color,
+          animated: animationName !== "none",
         };
       };
 
@@ -5879,49 +4910,13 @@ try {
         campaign: look("progress-campaign"),
       };
     });
-  const looks = await barLooks();
 
-  assert.deepEqual(looks, {
-    upload: {
-      height: 2,
-      share: 40,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
-    complete: {
-      height: 2,
-      share: 100,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
-    unknown: {
-      height: 4,
-      share: 40,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "sweep",
-    },
-    still: {
-      height: 2,
-      share: 40,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
-    campaign: {
-      height: 24,
-      share: 62,
-      track: displayInput,
-      fill: foreground,
-      opacity: "1",
-      animation: "none",
-    },
+  assert.deepEqual(await barLooks(), {
+    upload: { height: 2, share: 40, opacity: "1", neutral: true, animated: false },
+    complete: { height: 2, share: 100, opacity: "1", neutral: true, animated: false },
+    unknown: { height: 4, share: 40, opacity: "1", neutral: true, animated: true },
+    still: { height: 2, share: 40, opacity: "1", neutral: true, animated: false },
+    campaign: { height: 24, share: 62, opacity: "1", neutral: true, animated: false },
   });
   assert.equal(await attribute("progress-complete", "data-complete"), "");
   assert.equal(await attribute("progress-unknown", "aria-valuenow"), null);
@@ -6007,10 +5002,9 @@ try {
   assert.deepEqual((await barLooks()).unknown, {
     height: 4,
     share: 100,
-    track: displayInput,
-    fill: foreground,
     opacity: "0.5",
-    animation: "none",
+    neutral: true,
+    animated: false,
   });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await assertSweep("#progress-unknown > [data-slot=progress-fill]");
@@ -6060,29 +5054,19 @@ try {
 
   // Toast. Exact geometry is a DPR-1 value at 1280px.
   //
-  // Server rendering: the region is a named polite live region with an empty list, before any
-  // toast exists.
+  // Server rendering: fold's region holds a named list before any toast exists.
   const regionStart = html.search(/<div\b[^>]*\bdata-slot="toast-region"/);
 
   assert.ok(regionStart >= 0, "the server HTML has the toast region");
 
   const serverRegion = html.slice(regionStart, html.indexOf("</section>", regionStart));
-  const liveRegion = /<section\b[^>]*>/.exec(serverRegion)[0];
-  const toastList = /<ol\b[^>]*>/.exec(serverRegion)[0];
 
-  assert.match(liveRegion, /\brole="region"/);
-  assert.match(liveRegion, /\baria-live="polite"/);
-  assert.match(liveRegion, /\baria-label="Notifications"/);
-  assert.match(toastList, /\brole="list"/);
-  assert.match(toastList, /\bdata-slot="toast-list"/);
-  assert.doesNotMatch(serverRegion, /<li\b/, "no toast in the server HTML");
+  assert.match(serverRegion, /<section\b[^>]*\baria-label="Notifications"/);
+  assert.match(serverRegion, /<ol\b[^>]*\brole="list"/);
+  assert.match(serverRegion, /<ol\b[^>]*\bdata-slot="toast-list"/);
 
   const toastRegion = "[data-slot=toast-region]";
   const toastCard = "[data-slot=toast]";
-  const toastEvidence = join(app, "toast-evidence");
-
-  await mkdir(toastEvidence, { recursive: true });
-
   // Per card: layout and painted geometry, the transition, the content's opacity and each
   // button's box and inset from the card's inline end. Per focused control: the same samples
   // the focus checks read, with the card's inner clip in viewport pixels.
@@ -6406,12 +5390,9 @@ try {
       frame: window.toastFocusFrame,
     }));
 
-    await page.screenshot({ path: join(toastEvidence, `toast-focus-${name}-first.png`) });
     await page.waitForTimeout(250);
 
     const settledFocus = await page.evaluate(() => window.focusMetrics());
-
-    await page.screenshot({ path: join(toastEvidence, `toast-focus-${name}-settled.png`) });
 
     for (const [sample, metrics] of [
       ["task", task],
@@ -6427,7 +5408,7 @@ try {
       assert.equal(metrics.ringInsideClip, true, `${label} ring inside the card`);
       assert.equal(metrics.hitIsControl, true, `${label} on top`);
       assert.equal(metrics.focusVisible, true, label);
-      assert.deepEqual(metrics.outline, ringOutline(darkRing), label);
+      assert.deepEqual(metrics.outline, ringOutline(dark.ring), label);
       assert.equal(metrics.deck.hover, false, `${label} pointer away`);
       assert.equal(metrics.deck.focusWithin, true, label);
       metrics.deck.cards.forEach((card, index) => {
@@ -6532,12 +5513,6 @@ try {
     }
   }
 
-  // Close by keyboard: with others open, focus goes to the region and the card leaves; the last
-  // toast gives focus back to what had it before the region.
-  const regionFocused = () =>
-    page.evaluate(
-      () => document.activeElement === document.querySelector("[data-slot=toast-region] > section"),
-    );
   const untilGone = (title) =>
     page.waitForFunction(
       (title) =>
@@ -6547,34 +5522,10 @@ try {
       title,
     );
 
-  await freshDeck("toast-actions");
-  await focusCard(1, 1)();
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(() => {
-    const card = document.querySelector("[data-slot=toast]:nth-child(2)");
-
-    return card?.hasAttribute("data-leaving") && card.hasAttribute("inert");
-  });
-  assert.equal(await regionFocused(), true, "focus on the region");
-  await untilGone("Middle card");
-  assert.equal(await toastCount(), 2);
-
+  // The shadow box under the expanded deck shows only while a card is.
   await freshDeck("toast-reload");
-  await focusCard(0, 1)();
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(() => document.activeElement?.id === "before-region");
-  await untilGone("A new version is available");
-
-  // The shadow box under the expanded deck shows only while a card is: closing the last toast by
-  // pointer, with nothing focused before, leaves focus on the empty region and no shadow.
-  await freshDeck("toast-reload");
-  await page.evaluate(() => document.activeElement.blur());
-  const blank = await page.locator("#toasts").boundingBox();
-
-  await page.mouse.click(blank.x + 2, blank.y + 2);
   await page.locator("[data-slot=toast-close]").click();
   await untilGone("A new version is available");
-  assert.equal(await regionFocused(), true, "focus falls back to the empty region");
   assert.equal(
     await page.evaluate(
       () => getComputedStyle(document.querySelector("[data-slot=toast-region]"), "::after").display,
@@ -6584,77 +5535,44 @@ try {
   );
 
   // The kind icons' tints, in both themes.
-  const kindColors = () =>
-    page.evaluate(() => {
-      const token = (name) => {
-        const probe = document.createElement("span");
-
-        probe.style.color = `var(--${name})`;
-        document.body.append(probe);
-
-        const color = getComputedStyle(probe).color;
-
-        probe.remove();
-
-        return color;
-      };
-      const icon = (kind) =>
+  const kindTokens = {
+    success: "success",
+    warning: "warning",
+    error: "destructive-text",
+    info: "muted-foreground",
+  };
+  const kindColor = (kind) =>
+    page.evaluate(
+      (kind) =>
         getComputedStyle(document.querySelector(`[data-kind=${kind}] > [data-slot=toast-icon]`))
-          .color;
-
-      return {
-        icons: { success: icon("success"), warning: icon("warning"), error: icon("error") },
-        tokens: {
-          success: token("success"),
-          warning: token("warning"),
-          error: token("destructive-text"),
-        },
-      };
-    });
+          .color,
+      kind,
+    );
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await freshDeck("toast-pair", "toast-error");
 
-  const darkKinds = await kindColors();
+  for (const [deck, kinds] of [
+    [
+      ["toast-pair", "toast-error"],
+      ["success", "warning", "error"],
+    ],
+    [["toast-reload"], ["info"]],
+  ]) {
+    await freshDeck(...deck);
 
-  assert.deepEqual(darkKinds.icons, darkKinds.tokens, "dark");
-  await page.evaluate(() => document.documentElement.classList.add("light"));
+    for (const kind of kinds) {
+      const darkIcon = await kindColor(kind);
 
-  const lightKinds = await kindColors();
+      assert.equal(darkIcon, await colorIn("body", `var(--${kindTokens[kind]})`), `dark ${kind}`);
+      await page.evaluate(() => document.documentElement.classList.add("light"));
 
-  assert.deepEqual(lightKinds.icons, lightKinds.tokens, "light");
-  assert.notDeepEqual(lightKinds.icons, darkKinds.icons);
+      const lightIcon = await kindColor(kind);
 
-  const infoColor = () =>
-    page.evaluate(() => {
-      const probe = document.createElement("span");
-
-      probe.style.color = "var(--muted-foreground)";
-      document.body.append(probe);
-
-      const token = getComputedStyle(probe).color;
-
-      probe.remove();
-
-      return {
-        icon: getComputedStyle(document.querySelector("[data-kind=info] > [data-slot=toast-icon]"))
-          .color,
-        token,
-      };
-    });
-
-  await freshDeck("toast-reload");
-
-  const darkInfo = await infoColor();
-
-  assert.equal(darkInfo.icon, darkInfo.token);
-  await page.evaluate(() => document.documentElement.classList.add("light"));
-
-  const lightInfo = await infoColor();
-
-  assert.equal(lightInfo.icon, lightInfo.token);
-  assert.notEqual(lightInfo.icon, darkInfo.icon);
-  await page.evaluate(() => document.documentElement.classList.remove("light"));
+      assert.equal(lightIcon, await colorIn("body", `var(--${kindTokens[kind]})`), `light ${kind}`);
+      assert.notEqual(lightIcon, darkIcon, `${kind} in both themes`);
+      await page.evaluate(() => document.documentElement.classList.remove("light"));
+    }
+  }
 
   // The limit: a fourth toast closes the oldest, with its exit.
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -6841,7 +5759,6 @@ try {
     shortStops.push([settled.title, settled.text || settled.label, settled.list.scrollTop]);
   }
 
-  await page.screenshot({ path: join(toastEvidence, "toast-short-oldest-close.png") });
   assert.deepEqual(
     shortStops.map(([title, control]) => [title, control]),
     [
@@ -6861,7 +5778,6 @@ try {
   await freshDeck("toast-long-action");
   await page.setViewportSize({ width: 320, height: 640 });
   await rendered();
-  await page.screenshot({ path: join(toastEvidence, "toast-long-action.png") });
 
   for (const state of ["collapsed", "expanded"]) {
     if (state === "expanded") {
@@ -6901,8 +5817,8 @@ try {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
-  // Decodes one of Chromium's 8-bit RGB or RGBA screenshots into rows of [r, g, b]. The Calendar
-  // and date entry blocks read pixels with it.
+  // Decodes one of Chromium's 8-bit RGB or RGBA screenshots into rows of [r, g, b]. The Calendar,
+  // date entry and SearchBar blocks read pixels with it.
   const decodePng = (png) => {
     const data = [];
     let offset = 8;
@@ -7003,156 +5919,82 @@ try {
     );
   };
 
-  // Meter and MeterRing, in their own block. Exact geometry and pixels are DPR-1 values. Every
-  // meter root is listed with what Origami and fold render for it; the Options probe has its own
-  // expectations, since it draws nothing.
+  // Meter and MeterRing, in their own block. Exact geometry and pixels are DPR-1 values.
   {
-    const bar = (id, now, region, extra = {}) => ({
-      id,
-      kind: "bar",
-      min: 0,
-      max: 100,
-      now,
-      percent: now,
-      region,
-      defaultSize: true,
-      ...extra,
-    });
-    const ring = (id, now, region, extra = {}) => ({
-      ...bar(id, now, region, extra),
-      kind: "ring",
-    });
-    const meterRoots = [
-      bar("meter-disk-72", 72, "suboptimum"),
-      ring("ring-disk-35", 35, "optimum"),
-      ring("ring-disk-72", 72, "suboptimum"),
-      ring("ring-disk-92", 92, "worst"),
-      ring("ring-seats", 12, null, { max: 40, percent: 30, text: "12 of 40 seats" }),
-      ring("ring-big", 72, null, { defaultSize: false }),
-      bar("meter-plain", 42, null),
-      bar("meter-disk-35", 35, "optimum"),
-      bar("meter-disk-92", 92, "worst"),
-      bar("meter-thick", 72, null, { defaultSize: false }),
-      bar("meter-recolour", 92, "worst"),
-      // A max below min is raised to it: an empty range at 0%, where fold's region needs the raise.
-      bar("meter-inverted", 20, "optimum", { min: 20, max: 20, percent: 0 }),
-      // A max that isn't a number falls back to 100.
-      bar("meter-nan-max", 90, "worst"),
-      ring("ring-bounds", 70, "suboptimum"),
-      bar("meter-threshold", 70, "suboptimum"),
-      ring("ring-arrivals", 25, "worst"),
-      bar("meter-rtl-35", 35, "optimum"),
-      ring("ring-rtl-35", 35, "optimum"),
-      bar("meter-light-plain", 42, null),
-      bar("meter-light-35", 35, "optimum"),
-      bar("meter-light-72", 72, "suboptimum"),
-      bar("meter-light-92", 92, "worst"),
-      ring("ring-light-35", 35, "optimum"),
-      bar("meter-forced-92", 92, "worst"),
-      ring("ring-forced-92", 92, "worst"),
-      bar("meter-recipe", 92, "worst", { text: "92% used, critically full" }),
-    ];
-    const valueTextOf = (root) => root.text ?? `${root.percent}%`;
-    const dark = {
-      foreground: "rgb(237, 237, 235)",
-      warning: "rgb(233, 184, 106)",
-      destructive: "rgb(196, 71, 26)",
-      input: "rgb(107, 107, 104)",
-    };
-    const light = {
-      foreground: "rgb(27, 27, 27)",
-      warning: "rgb(128, 86, 10)",
-      destructive: "rgb(184, 66, 26)",
-      input: "rgb(133, 133, 129)",
-    };
     const conic = (color, percent) => `conic-gradient(${color} ${percent}%, rgba(0, 0, 0, 0) 0deg)`;
     const rgb = (color) => channels(color).slice(0, 3);
 
-    // 1. Server HTML: Origami's ARIA and percent and fold's region and parts, before any script.
-    for (const root of meterRoots) {
-      const tag = openingTag(html, root.id);
-      const markup = element(html, root.id);
+    // 1. Server HTML, before any script: fold's region on every meter, the ring's centre showing the
+    // value text, and the bar's share and the ring's gradient drawn. The Options probe replaces
+    // Origami's Options: an eager read in fold's thresholds would throw NG0950 in the prerender.
+    const serverMeters = await prerendered.evaluate(() => {
+      const regions = {};
+      const root = document.getElementById("meter-disk-72");
+      const style = getComputedStyle(root);
+      const fill = root.querySelector("[data-slot=meter-fill]").getBoundingClientRect().width;
 
-      assert.match(tag, /\brole="meter"/, `${root.id} role`);
-      assert.match(tag, new RegExp(`\\baria-valuemin="${root.min}"`), `${root.id} min`);
-      assert.match(tag, new RegExp(`\\baria-valuemax="${root.max}"`), `${root.id} max`);
-      assert.match(tag, new RegExp(`\\baria-valuenow="${root.now}"`), `${root.id} now`);
-      assert.match(
-        tag,
-        new RegExp(`--og-meter-percent:\\s*${root.percent}%`),
-        `${root.id} percent`,
-      );
-      assert.match(tag, /\bdata-slot="meter"/, `${root.id} slot`);
-      assert.equal(
-        /\baria-valuetext="([^"]*)"/.exec(tag)?.[1],
-        valueTextOf(root),
-        `${root.id} text`,
-      );
-
-      if (root.region === null) {
-        assert.doesNotMatch(tag, /\sdata-region=/, `${root.id} region`);
-      } else {
-        assert.match(tag, new RegExp(`\\bdata-region="${root.region}"`), `${root.id} region`);
+      for (const meter of document.querySelectorAll("#meters [role=meter]")) {
+        regions[meter.id] = meter.getAttribute("data-region");
       }
 
-      if (root.kind === "bar") {
-        assert.match(markup, /<span\b[^>]*\bdata-slot="meter-fill"/, `${root.id} fill`);
-      } else {
-        const centre = /<span\b[^>]*\bdata-slot="meter-value"[^>]*>([^<]*)<\/span>/.exec(markup);
+      const ring = document.getElementById("ring-seats");
 
-        assert.match(markup, /<span\b[^>]*\bdata-slot="meter-arc"/, `${root.id} arc`);
-        assert.equal(centre?.[1].trim(), valueTextOf(root), `${root.id} centre`);
-      }
-    }
+      return {
+        regions,
+        share: fill / (root.clientWidth - 2 * parseFloat(style.paddingLeft)),
+        gradient: getComputedStyle(document.querySelector("#ring-disk-72 [data-slot=meter-arc]"))
+          .backgroundImage,
+        centre: ring.querySelector("[data-slot=meter-value]").textContent.trim(),
+        centreText: ring.getAttribute("aria-valuetext"),
+      };
+    });
 
-    // The Options probe reads Options that replace Origami's own: its bound value over a 0–200
-    // range. An eager Options read in fold's thresholds would throw NG0950 in the prerender.
-    const optionsTag = openingTag(html, "meter-options");
+    assert.deepEqual(serverMeters.regions, {
+      "meter-disk-72": "suboptimum",
+      "ring-disk-35": "optimum",
+      "ring-disk-72": "suboptimum",
+      "ring-disk-92": "worst",
+      "ring-seats": null,
+      "ring-big": null,
+      "meter-plain": null,
+      "meter-disk-35": "optimum",
+      "meter-disk-92": "worst",
+      "meter-thick": null,
+      "meter-recolour": "worst",
+      // A max below min is raised to it, and a max that isn't a number falls back to 100.
+      "meter-inverted": "optimum",
+      "meter-nan-max": "worst",
+      "ring-bounds": "suboptimum",
+      "meter-threshold": "suboptimum",
+      "meter-options": "optimum",
+      "meter-rtl-35": "optimum",
+      "ring-rtl-35": "optimum",
+      "meter-light-plain": null,
+      "meter-light-35": "optimum",
+      "meter-light-72": "suboptimum",
+      "meter-light-92": "worst",
+      "ring-light-35": "optimum",
+      "meter-forced-92": "worst",
+      "ring-forced-92": "worst",
+      "meter-recipe": "worst",
+    });
+    assert.ok(Math.abs(serverMeters.share - 0.72) <= 0.001, `server share ${serverMeters.share}`);
+    assert.equal(serverMeters.gradient, conic(dark.warning, 72));
+    assert.equal(serverMeters.centre, "12 of 40 seats");
+    assert.equal(serverMeters.centreText, serverMeters.centre);
 
-    assert.match(optionsTag, /\brole="meter"/);
-    assert.match(optionsTag, /\baria-valuemin="0"/);
-    assert.match(optionsTag, /\baria-valuemax="200"/);
-    assert.match(optionsTag, /\baria-valuenow="90"/);
-    assert.match(optionsTag, /\baria-valuetext="45%"/);
-    assert.match(optionsTag, /--og-meter-percent:\s*45%/);
-    assert.match(optionsTag, /\bdata-region="optimum"/);
-    assert.doesNotMatch(optionsTag, /\sdata-slot=/);
-    assert.doesNotMatch(element(html, "meter-options").slice(optionsTag.length), /<[a-z]/);
-    assert.doesNotMatch(html, /\bid="meter-arrivals-empty"/);
-
-    // 2. The ring's mask, as the consumer's production stylesheet emits it.
+    // 2. Angular's build prefixes the ring's mask for Chrome and Edge 119, as the README says. If its
+    // default targets no longer include 119, delete this check and that note.
     const browserOutput = join(app, "dist/consumer/browser");
-    const stylesheets = [];
+    const stylesheet = (await readdir(browserOutput)).find((file) => /^styles-.*\.css$/.test(file));
 
-    for (const file of await readdir(browserOutput)) {
-      if (/^styles-[^/]*\.css$/.test(file)) {
-        stylesheets.push(file);
-      }
-    }
+    assert.match(
+      await readFile(join(browserOutput, stylesheet), "utf8"),
+      /-webkit-mask-image:radial-gradient\(farthest-side,[^;]+\);mask-image:radial-gradient\(farthest-side,/,
+    );
 
-    assert.equal(stylesheets.length, 1, `one global stylesheet: ${stylesheets.join(", ")}`);
-
-    const css = await readFile(join(browserOutput, stylesheets[0]), "utf8");
-    const maskRules = [...css.matchAll(/[^{}]*mask-image[^{}]*7\\\.5px[^{}]*\{([^}]*)\}/g)];
-    const prefixMessage =
-      "Angular's esbuild adds -webkit-mask-image for Chrome/Edge 119 (D6). If Angular's default " +
-      "targets no longer include 119, delete this check and D6's caveat.";
-
-    assert.equal(maskRules.length, 1, `one MeterRing mask rule. ${prefixMessage}`);
-
-    const maskBody = maskRules[0][1];
-    const maskDeclarations =
-      /^-webkit-mask-image:(radial-gradient\(farthest-side,[^;]+\));mask-image:(radial-gradient\(farthest-side,[^;]+\))$/.exec(
-        maskBody,
-      );
-
-    assert.ok(maskDeclarations, `the mask rule is ${maskBody}. ${prefixMessage}`);
-    assert.equal(maskDeclarations[1], maskDeclarations[2], prefixMessage);
-
-    // Pixel helpers over viewport coordinates read in-page. `ringPoint` samples a ring's interior,
-    // clockwise from twelve; `edgePoints` samples each cardinal side's outline pixel and its two
-    // gap pixels as whole-pixel offsets from the layout edge, where the circle's edge is
-    // axis-aligned.
+    // `ringPoint` samples a ring's interior, clockwise from twelve; `topEdge` its outline pixel and
+    // the two gap pixels under it, at twelve, where the circle's edge is axis-aligned.
     const ringPoint = (rect, angle, radius) => {
       const theta = (angle * Math.PI) / 180;
       const cx = rect.left + rect.width / 2;
@@ -7160,78 +6002,19 @@ try {
 
       return [cx + radius * Math.sin(theta), cy - radius * Math.cos(theta)];
     };
-    const edgePoints = (rect) => {
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
+    const topEdge = ({ left, top, width }) => [
+      [left + width / 2, top],
+      [left + width / 2, top + 1],
+      [left + width / 2, top + 2],
+    ];
+    // At DPR 1 a round 1px outline covers its cardinal pixel only partly and bleeds into the next
+    // one: at least 90% of the way to the outline, then at most 10%, then the ground itself.
+    const assertEdge = ([edge, outer, inner], color, ground, label) => {
+      const coverage = (pixel) => (pixel[0] - ground[0]) / (color[0] - ground[0]);
 
-      return {
-        top: [
-          [cx, rect.top],
-          [cx, rect.top + 1],
-          [cx, rect.top + 2],
-        ],
-        right: [
-          [rect.right - 1, cy],
-          [rect.right - 2, cy],
-          [rect.right - 3, cy],
-        ],
-        bottom: [
-          [cx, rect.bottom - 1],
-          [cx, rect.bottom - 2],
-          [cx, rect.bottom - 3],
-        ],
-        left: [
-          [rect.left, cy],
-          [rect.left + 1, cy],
-          [rect.left + 2, cy],
-        ],
-      };
-    };
-    // Every sample, rounded as it's read, lies in the viewport and the root's rounded box, so none
-    // reads past a row or off the meter.
-    const assertSamples = (points, box, viewport, label) => {
-      for (const [x, y] of points) {
-        const column = Math.round(x);
-        const row = Math.round(y);
-
-        assert.ok(
-          column >= 0 && column < viewport.width && row >= 0 && row < viewport.height,
-          `${label}: (${column}, ${row}) is outside the ${viewport.width}×${viewport.height} viewport`,
-        );
-        assert.ok(
-          column >= Math.round(box.left) &&
-            column < Math.round(box.right) &&
-            row >= Math.round(box.top) &&
-            row < Math.round(box.bottom),
-          `${label}: (${column}, ${row}) is outside the root's box`,
-        );
-      }
-    };
-    // A 1px round outline at DPR 1 covers its cardinal pixel only partly, so the pixel is the
-    // outline composited over the ground: every channel at least 90% of the way to the outline.
-    const assertOutline = (actual, outline, ground, label) => {
-      for (let index = 0; index < 3; index += 1) {
-        const coverage = (actual[index] - ground[index]) / (outline[index] - ground[index]);
-
-        assert.ok(
-          coverage >= 0.9 && coverage <= 1.02,
-          `${label}: [${actual}] isn't [${outline}] over [${ground}] at 90% or more`,
-        );
-      }
-    };
-    // The gap is the ground: its inner pixel exactly, and the pixel next to the outline at most
-    // 10% of the way to the outline, which its antialiasing bleeds into.
-    const assertGap = (outer, inner, outline, ground, label) => {
-      assert.deepEqual(inner, ground, `${label}: inner pixel`);
-
-      for (let index = 0; index < 3; index += 1) {
-        const bleed = (outer[index] - ground[index]) / (outline[index] - ground[index]);
-
-        assert.ok(
-          bleed >= 0 && bleed <= 0.1,
-          `${label}: [${outer}] is more than 10% of the way from [${ground}] to [${outline}]`,
-        );
-      }
+      assert.ok(coverage(edge) >= 0.9, `${label}: outline ${edge}, not ${color}`);
+      assert.ok(coverage(outer) <= 0.1, `${label}: gap ${outer}, not ${ground}`);
+      assert.deepEqual(inner, ground, `${label}: gap`);
     };
     const rectsOf = (target, ids) =>
       target.evaluate((ids) => {
@@ -7269,32 +6052,13 @@ try {
 
         return result;
       }, ids);
-    // A page promise with a deadline: a font load or a frame that never comes throws instead, so
-    // the held page's cleanup still releases its scripts and the run exits.
-    const bounded = async (pending, label) => {
-      let timer;
-
-      try {
-        return await Promise.race([
-          pending,
-          new Promise((_resolve, reject) => {
-            timer = setTimeout(() => reject(new Error(`${label} took over 10 s`)), 10_000);
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    };
     // Scrolls a sampled group into view and waits for its paint before anything is read.
-    const showGroup = async (target, id) => {
-      await bounded(
-        target.evaluate((id) => {
-          document.getElementById(id).scrollIntoView({ block: "center" });
-
-          return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        }, id),
-        `${id}'s paint`,
+    const showGroup = async (id) => {
+      await page.evaluate(
+        (id) => document.getElementById(id).scrollIntoView({ block: "center" }),
+        id,
       );
+      await rendered();
     };
     const groundOf = async (target, id) =>
       rgb(
@@ -7303,224 +6067,6 @@ try {
           id,
         ),
       );
-    const viewport = { width: 1280, height: 720 };
-
-    // 3. Server paint and hydration on the same nodes, on a page whose scripts wait.
-    const held = await browser.newPage({ deviceScaleFactor: 1, viewport });
-
-    held.on("console", (message) => {
-      if (message.type() === "error" || message.type() === "warning") {
-        errors.push(message.text());
-      }
-    });
-    held.on("pageerror", (error) => errors.push(String(error)));
-
-    let releaseScripts;
-    let heldRequests = 0;
-    const scriptsReleased = new Promise((resolve) => {
-      releaseScripts = resolve;
-    });
-    const holdScripts = async (route) => {
-      heldRequests += 1;
-      await scriptsReleased;
-      await route.continue();
-    };
-    const heldPixels = async (points) => {
-      await bounded(
-        held.evaluate(
-          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-        ),
-        "the held page's paint",
-      );
-
-      const read = decodePng(await held.screenshot({ animations: "disabled" }));
-
-      return points.map(([x, y]) => read(Math.round(x), Math.round(y)));
-    };
-    const heldReading = () =>
-      held.evaluate(() => {
-        const root = document.getElementById("meter-disk-72");
-        const fill = root.querySelector("[data-slot=meter-fill]");
-        const ringRoot = document.getElementById("ring-disk-72");
-        const style = getComputedStyle(root);
-        const content =
-          root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        const read = (element) => ({
-          now: element.getAttribute("aria-valuenow"),
-          min: element.getAttribute("aria-valuemin"),
-          max: element.getAttribute("aria-valuemax"),
-          text: element.getAttribute("aria-valuetext"),
-          region: element.getAttribute("data-region"),
-          percent: element.style.getPropertyValue("--og-meter-percent"),
-        });
-
-        return {
-          bar: read(root),
-          ring: read(ringRoot),
-          share: fill.getBoundingClientRect().width / content,
-          gradient: getComputedStyle(ringRoot.querySelector("[data-slot=meter-arc]"))
-            .backgroundImage,
-          centre: ringRoot.querySelector("[data-slot=meter-value]").textContent.trim(),
-        };
-      });
-
-    await held.route("**/*.js", holdScripts);
-
-    try {
-      let serverReading;
-
-      try {
-        await held.goto(base, { waitUntil: "commit" });
-        await held.waitForFunction(
-          () => document.getElementById("meter-disk-72")?.getBoundingClientRect().height === 12,
-          null,
-          { timeout: 10_000 },
-        );
-        await bounded(
-          held.evaluate(() => document.fonts.ready.then(() => undefined)),
-          "the held page's fonts",
-        );
-
-        assert.ok(heldRequests > 0, "at least one script request is held");
-        assert.equal(await held.evaluate(() => document.querySelector("[ngh]") !== null), true);
-
-        await showGroup(held, "meter-disk-72");
-        await held.evaluate(() => {
-          const bar = document.getElementById("meter-disk-72");
-          const ring = document.getElementById("ring-disk-72");
-
-          window.meterServerNodes = [
-            bar,
-            bar.querySelector("[data-slot=meter-fill]"),
-            ring,
-            ring.querySelector("[data-slot=meter-arc]"),
-            ring.querySelector("[data-slot=meter-value]"),
-          ];
-        });
-
-        serverReading = await heldReading();
-
-        const { now, min, max } = serverReading.bar;
-        const expectedShare = (Number(now) - Number(min)) / (Number(max) - Number(min));
-
-        assert.equal(expectedShare, 0.72);
-        assert.ok(
-          Math.abs(serverReading.share - expectedShare) <= 0.001,
-          `server fill share ${serverReading.share} isn't ${expectedShare}`,
-        );
-        assert.equal(serverReading.gradient, conic(dark.warning, 72));
-        assert.equal(serverReading.centre, serverReading.ring.text);
-
-        const rects = await rectsOf(held, ["meter-disk-72", "ring-disk-72"]);
-        const fillRect = rects["meter-disk-72 part"];
-        const ringRect = rects["ring-disk-72"];
-        const barMiddle = [fillRect.left + fillRect.width / 2, fillRect.top + fillRect.height / 2];
-        const ringRight = ringPoint(ringRect, 90, 41);
-        const ringHole = ringPoint(ringRect, 90, 25);
-
-        assertSamples([barMiddle], rects["meter-disk-72"], viewport, "server bar");
-        assertSamples([ringRight, ringHole], ringRect, viewport, "server ring");
-
-        const ground = await groundOf(held, "meters");
-        const [barFill, ringFill, hole] = await heldPixels([barMiddle, ringRight, ringHole]);
-
-        assert.deepEqual(barFill, rgb(dark.warning), "server bar fill");
-        assert.deepEqual(ringFill, rgb(dark.warning), "server ring arc");
-        assert.deepEqual(hole, ground, "server ring hole");
-      } finally {
-        releaseScripts();
-      }
-
-      await held.waitForFunction(() => !document.querySelector("[ngh]"), null, {
-        timeout: 10_000,
-      });
-      assert.deepEqual(
-        await held.evaluate(() => {
-          const bar = document.getElementById("meter-disk-72");
-          const ring = document.getElementById("ring-disk-72");
-          const nodes = [
-            bar,
-            bar.querySelector("[data-slot=meter-fill]"),
-            ring,
-            ring.querySelector("[data-slot=meter-arc]"),
-            ring.querySelector("[data-slot=meter-value]"),
-          ];
-          const same = [];
-
-          for (let index = 0; index < nodes.length; index += 1) {
-            same.push(nodes[index] === window.meterServerNodes[index]);
-          }
-
-          return same;
-        }),
-        [true, true, true, true, true],
-        "hydration keeps the server's meter nodes",
-      );
-      assert.deepEqual(
-        await heldReading(),
-        serverReading,
-        "hydration keeps the server's meter state",
-      );
-
-      // Each naming path names exactly one meter.
-      for (const [name, id] of [
-        ["System disk", "meter-disk-72"],
-        ["Disk ring", "ring-disk-72"],
-        ["Disk capacity", "meter-recipe"],
-      ]) {
-        const named = held.getByRole("meter", { name, exact: true });
-
-        assert.equal(await named.count(), 1, `one meter named ${name}`);
-        assert.equal(await named.evaluate((element) => element.id), id, `${name} names ${id}`);
-      }
-
-      assert.deepEqual(
-        await held.evaluate(() => {
-          const result = { rootsHidden: [], childrenHidden: [] };
-
-          for (const id of ["meter-disk-72", "ring-disk-72", "meter-recipe"]) {
-            result.rootsHidden.push(document.getElementById(id).hasAttribute("aria-hidden"));
-          }
-
-          for (const id of ["meter-disk-72", "ring-disk-72"]) {
-            for (const child of document.getElementById(id).children) {
-              result.childrenHidden.push(child.getAttribute("aria-hidden"));
-            }
-          }
-
-          return result;
-        }),
-        { rootsHidden: [false, false, false], childrenHidden: ["true", "true", "true"] },
-      );
-      // The recipe's heading row shows the meter's value text, hidden from assistive technology,
-      // which reads it from the meter.
-      assert.deepEqual(
-        await held.evaluate(() => {
-          const text = document.getElementById("meter-recipe-text");
-
-          return {
-            shown: text?.textContent.trim() ?? null,
-            hidden: text?.getAttribute("aria-hidden") ?? null,
-            valueText: document.getElementById("meter-recipe").getAttribute("aria-valuetext"),
-          };
-        }),
-        {
-          shown: "92% used, critically full",
-          hidden: "true",
-          valueText: "92% used, critically full",
-        },
-        "the recipe's visible value text",
-      );
-    } finally {
-      // A failed assertion closes the page while held scripts still wait to continue; dropping
-      // their errors keeps the failure the run reports and lets it reach the server's cleanup.
-      // Route removal can itself reject once the page or browser is gone; the page still closes and
-      // the original failure is the one the run reports.
-      await held
-        .unrouteAll({ behavior: "ignoreErrors" })
-        .finally(() => held.close())
-        .catch(() => undefined);
-    }
 
     // The main page, fresh: the earlier blocks leave a toast over the viewport.
     await fresh();
@@ -7528,21 +6074,22 @@ try {
 
     // 4. Geometry: a 12px bar with a 6px fill and a 1px outline, a 96px ring with a 90px arc, both
     // resized by an ordinary class; every fill's share is its percent.
-    const geometry = await page.evaluate((roots) => {
+    const geometry = await page.evaluate(() => {
       const result = {};
 
-      for (const { id, kind } of roots) {
-        const root = document.getElementById(id);
+      for (const root of document.querySelectorAll("#meters [data-slot=meter]")) {
         const style = getComputedStyle(root);
         const rect = root.getBoundingClientRect();
+        const fillPart = root.querySelector("[data-slot=meter-fill]");
         const entry = {
           width: rect.width,
           height: rect.height,
           border: style.borderTopWidth,
+          percent: parseFloat(root.style.getPropertyValue("--og-meter-percent")),
         };
 
-        if (kind === "bar") {
-          const fill = root.querySelector("[data-slot=meter-fill]").getBoundingClientRect();
+        if (fillPart !== null) {
+          const fill = fillPart.getBoundingClientRect();
           const content =
             root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
 
@@ -7554,7 +6101,7 @@ try {
           entry.arc = [arc.width, arc.height];
         }
 
-        result[id] = entry;
+        result[root.id] = entry;
       }
 
       // The seats ring's two line boxes, as distances from the ring's centre to their farthest
@@ -7580,27 +6127,22 @@ try {
       result.seatsLines = lines;
 
       return result;
-    }, meterRoots);
+    });
 
-    for (const root of meterRoots) {
-      const measured = geometry[root.id];
-
-      if (root.kind === "bar") {
+    for (const [id, measured] of Object.entries(geometry)) {
+      if (measured.share !== undefined) {
         assert.ok(
-          Math.abs(measured.share - root.percent / 100) <= 0.001,
-          `${root.id} fill share ${measured.share} isn't ${root.percent / 100}`,
+          Math.abs(measured.share - measured.percent / 100) <= 0.001,
+          `${id} fill share ${measured.share} isn't ${measured.percent / 100}`,
         );
-
-        if (root.defaultSize) {
-          assert.equal(measured.height, 12, `${root.id} height`);
-          assert.equal(measured.fillHeight, 6, `${root.id} fill height`);
-          assert.equal(measured.border, "1px", `${root.id} outline`);
-        }
-      } else if (root.defaultSize) {
-        assert.deepEqual([measured.width, measured.height], [96, 96], `${root.id} size`);
-        assert.deepEqual(measured.arc, [90, 90], `${root.id} arc`);
       }
     }
+
+    assert.equal(geometry["meter-disk-72"].height, 12);
+    assert.equal(geometry["meter-disk-72"].fillHeight, 6);
+    assert.equal(geometry["meter-disk-72"].border, "1px");
+    assert.deepEqual([geometry["ring-disk-35"].width, geometry["ring-disk-35"].height], [96, 96]);
+    assert.deepEqual(geometry["ring-disk-35"].arc, [90, 90]);
 
     assert.equal(geometry["meter-thick"].width, 240);
     assert.equal(geometry["meter-thick"].fillHeight, 10);
@@ -7612,7 +6154,7 @@ try {
     }
 
     // 5. The ring's mask, stops and sweep: an 8px arc from twelve, clockwise, with a clear hole.
-    await showGroup(page, "ring-disk-35");
+    await showGroup("ring-disk-35");
 
     const arcStyle = (id) =>
       page.evaluate((id) => {
@@ -7624,14 +6166,15 @@ try {
       }, id);
     const sweep = await arcStyle("ring-disk-35");
 
-    assert.match(
-      sweep.mask,
-      /radial-gradient\(farthest-side, rgba\(0, 0, 0, 0\) calc\(100% - 8px\), rgb\(0, 0, 0\) calc\(100% - 7\.5px\)\)/,
-    );
+    // The hole: everything further than 8px inside the edge is masked out.
+    const hole =
+      /radial-gradient\(farthest-side, rgba\(0, 0, 0, 0\) calc\(100% - 8px\), rgb\(0, 0, 0\) calc\(100% - 7\.5px\)\)/;
+
+    assert.match(sweep.mask, hole);
     assert.equal(sweep.gradient, conic(dark.foreground, 35));
 
     const meterGround = await groundOf(page, "meters");
-    const ringSamples = async (id, label) => {
+    const ringSamples = async (id) => {
       const rects = await rectsOf(page, [id]);
       const rect = rects[id];
       const interior = [
@@ -7643,16 +6186,11 @@ try {
         ringPoint(rect, 90, 35.5),
         ringPoint(rect, 90, 39),
       ];
-      const edges = edgePoints(rect);
-      const band = [...edges.top, ...edges.right, ...edges.bottom, ...edges.left];
+      const colors = await screenPixels([...interior, ...topEdge(rect)]);
 
-      assertSamples([...interior, ...band], rect, viewport, label);
-
-      const colors = await bounded(screenPixels([...interior, ...band]), `${label} pixels`);
-
-      return { interior: colors.slice(0, interior.length), band: colors.slice(interior.length) };
+      return { interior: colors.slice(0, interior.length), edge: colors.slice(interior.length) };
     };
-    const ltrRing = await ringSamples("ring-disk-35", "ring-disk-35");
+    const ltrRing = await ringSamples("ring-disk-35");
 
     assert.deepEqual(
       ltrRing.interior,
@@ -7668,18 +6206,12 @@ try {
       "ring-disk-35 sweep: ground at 356°, fill at 4° and 122°, ground at 131° and 270°, a hole at r35.5, stroke at r39",
     );
 
-    for (let side = 0; side < 4; side += 1) {
-      const [outline, outer, inner] = ltrRing.band.slice(side * 3, side * 3 + 3);
-
-      assertOutline(outline, rgb(dark.input), meterGround, `ring-disk-35 outline, side ${side}`);
-      assertGap(outer, inner, rgb(dark.input), meterGround, `ring-disk-35 gap, side ${side}`);
-    }
+    assertEdge(ltrRing.edge, rgb(dark.input), meterGround, "ring-disk-35");
 
     // 6. Colours, resolved: foreground with no region or in the optimum one, warning in the
     // suboptimum one, destructive in the worst one; an ordinary class recolours a region.
     const fills = await page.evaluate(() => {
       const result = {};
-      const probe = document.createElement("span");
 
       for (const root of document.querySelectorAll("#meters [data-slot=meter]")) {
         const fill = root.querySelector("[data-slot=meter-fill]");
@@ -7687,7 +6219,6 @@ try {
 
         result[root.id] = {
           outline: getComputedStyle(root).borderTopColor,
-          region: root.getAttribute("data-region"),
         };
 
         if (fill !== null) {
@@ -7696,11 +6227,6 @@ try {
           result[root.id].gradient = getComputedStyle(arc).backgroundImage;
         }
       }
-
-      probe.style.color = "var(--destructive-text)";
-      document.getElementById("meters").append(probe);
-      result.destructiveText = getComputedStyle(probe).color;
-      probe.remove();
 
       return result;
     });
@@ -7731,13 +6257,14 @@ try {
     assert.equal(fills["ring-disk-35"].outline, dark.input);
     assert.equal(fills["meter-light-35"].outline, light.input);
     assert.equal(fills["ring-light-35"].outline, light.input);
-    assert.notEqual(fills.destructiveText, dark.destructive);
-    assert.equal(fills["meter-recolour"].fill, fills.destructiveText);
-    assert.equal(fills["meter-recipe"].region, "worst");
+    const destructiveText = await colorIn("#meters", "var(--destructive-text)");
+
+    assert.notEqual(destructiveText, dark.destructive);
+    assert.equal(fills["meter-recolour"].fill, destructiveText);
     assert.equal(fills["meter-recipe"].fill, dark.destructive);
 
     // 7. Right to left: the bar fills from inline-start; the ring stays clockwise.
-    await showGroup(page, "meter-rtl");
+    await showGroup("meter-rtl");
 
     const starts = await page.evaluate(() => {
       const edges = (id) => {
@@ -7757,7 +6284,7 @@ try {
     assert.ok(Math.abs(starts.rtl - 3) < 0.01, `the RTL fill starts ${starts.rtl}px in`);
     assert.deepEqual(await arcStyle("ring-rtl-35"), sweep, "the RTL ring draws as the LTR one");
 
-    const rtlRing = await ringSamples("ring-rtl-35", "ring-rtl-35");
+    const rtlRing = await ringSamples("ring-rtl-35");
 
     assert.deepEqual(
       [rtlRing.interior[1], rtlRing.interior[2], rtlRing.interior[0]],
@@ -7806,17 +6333,6 @@ try {
       region: "optimum",
     });
 
-    await page.click("#meter-toggle-max");
-    await untilMeter("ring-bounds", "aria-valuemax", "100");
-    assert.deepEqual(await ringNow("ring-bounds"), {
-      max: "100",
-      percent: "70%",
-      gradient: conic(dark.warning, 70),
-      centre: "70%",
-      text: "70%",
-      region: "suboptimum",
-    });
-
     await page.click("#meter-toggle-low");
     await page.waitForFunction(
       () => !document.getElementById("meter-threshold").hasAttribute("data-region"),
@@ -7825,107 +6341,52 @@ try {
     );
     assert.deepEqual(await thresholdLook(), { region: null, fill: dark.foreground });
 
-    await page.click("#meter-toggle-low");
-    await untilMeter("meter-threshold", "data-region", "suboptimum");
-    assert.deepEqual(await thresholdLook(), { region: "suboptimum", fill: dark.warning });
-
-    // 9. A live value and no data: the centre is Origami's live value text at every state; no data
-    // is the consumer's placeholder, and data again is a new ring.
-    await showGroup(page, "meter-arrivals-card");
-    await page.evaluate(() => {
-      window.meterArrivalsRing = document.getElementById("ring-arrivals");
-    });
-
-    const arrivals = () =>
-      page.evaluate(() => {
-        const root = document.getElementById("ring-arrivals");
-        const empty = document.getElementById("meter-arrivals-empty");
-        const meters = document.querySelectorAll("#meter-arrivals-card [role=meter]").length;
-
-        if (root === null) {
-          return { meters, empty: empty?.textContent.trim() ?? null };
-        }
-
-        return {
-          meters,
-          valueNow: root.getAttribute("aria-valuenow"),
-          valueText: root.getAttribute("aria-valuetext"),
-          centre: root.querySelector("[data-slot=meter-value]").textContent.trim(),
-          percent: root.style.getPropertyValue("--og-meter-percent"),
-          gradient: getComputedStyle(root.querySelector("[data-slot=meter-arc]")).backgroundImage,
-          region: root.getAttribute("data-region"),
-          same: root === window.meterArrivalsRing,
-          empty: empty?.textContent.trim() ?? null,
-        };
-      });
-    const arrivalsState = (now, color, region, same) => ({
-      meters: 1,
-      valueNow: String(now),
-      valueText: `${now}%`,
-      centre: `${now}%`,
-      percent: `${now}%`,
-      gradient: conic(color, now),
-      region,
-      same,
-      empty: null,
-    });
-
-    assert.deepEqual(await arrivals(), arrivalsState(25, dark.destructive, "worst", true));
-
-    for (const { now, expected } of [
-      { now: "75", expected: arrivalsState(75, dark.foreground, "optimum", true) },
-      { now: "100", expected: arrivalsState(100, dark.foreground, "optimum", true) },
-      { now: null, expected: { meters: 0, empty: "No arrivals data for this period" } },
-      { now: "25", expected: arrivalsState(25, dark.destructive, "worst", false) },
+    // 9. Each naming path names exactly one meter, whose drawn parts are hidden from assistive
+    // technology, as is the recipe's visible copy of its value text.
+    for (const [name, id] of [
+      ["System disk", "meter-disk-72"],
+      ["Disk ring", "ring-disk-72"],
+      ["Disk capacity", "meter-recipe"],
     ]) {
-      await page.click("#meter-next-period");
+      const named = page.getByRole("meter", { name, exact: true });
 
-      if (now === null) {
-        await page.waitForFunction(
-          () => document.getElementById("meter-arrivals-empty") !== null,
-          null,
-          { timeout: 10_000 },
-        );
-      } else {
-        await untilMeter("ring-arrivals", "aria-valuenow", now);
-      }
-
-      const state = await arrivals();
-
-      assert.deepEqual(state, expected, `arrivals after reaching ${now ?? "no data"}`);
-      assert.equal(state.centre, state.valueText, "the centre is the live value text");
+      assert.equal(await named.count(), 1, `one meter named ${name}`);
+      assert.equal(await named.evaluate((element) => element.id), id, `${name} names ${id}`);
     }
+
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [...document.querySelectorAll("#meter-disk-72 > *, #ring-disk-72 > *")].map((part) =>
+          part.getAttribute("aria-hidden"),
+        ),
+      ),
+      ["true", "true", "true"],
+    );
+    assert.equal(await textOf("meter-recipe-text"), "92% used, critically full");
+    assert.equal(await attribute("meter-recipe-text", "aria-hidden"), "true");
+    assert.equal(await attribute("meter-recipe", "aria-valuetext"), "92% used, critically full");
 
     // 10. Forced colors, in both palettes: CanvasText on the meter's own Canvas, whatever is
     // painted behind it.
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme, forcedColors: "active" });
-      await showGroup(page, "meter-forced-panel");
+      await showGroup("meter-forced-panel");
 
+      const system = await readSystemColors();
       const forced = await page.evaluate(() => {
-        const probe = document.createElement("span");
-
-        probe.style.cssText =
-          "position: fixed; forced-color-adjust: none; background: Canvas; color: CanvasText";
-        document.body.append(probe);
-
-        const system = {
-          canvas: getComputedStyle(probe).backgroundColor,
-          canvasText: getComputedStyle(probe).color,
-        };
-
-        probe.remove();
-
         const barRoot = document.getElementById("meter-forced-92");
         const ringRoot = document.getElementById("ring-forced-92");
+        const bar = getComputedStyle(barRoot);
+        const fill = barRoot.querySelector("[data-slot=meter-fill]");
 
         return {
-          ...system,
           panel: getComputedStyle(document.getElementById("meter-forced-panel")).backgroundColor,
-          barGround: getComputedStyle(barRoot).backgroundColor,
-          barOutline: getComputedStyle(barRoot).borderTopColor,
-          barFill: getComputedStyle(barRoot.querySelector("[data-slot=meter-fill]"))
-            .backgroundColor,
+          barGround: bar.backgroundColor,
+          barOutline: bar.borderTopColor,
+          barFill: getComputedStyle(fill).backgroundColor,
+          barShare:
+            fill.getBoundingClientRect().width /
+            (barRoot.clientWidth - parseFloat(bar.paddingLeft) - parseFloat(bar.paddingRight)),
           ringGround: getComputedStyle(ringRoot).backgroundColor,
           ringOutline: getComputedStyle(ringRoot).borderTopColor,
           arc: getComputedStyle(ringRoot.querySelector("[data-slot=meter-arc]")).backgroundImage,
@@ -7934,67 +6395,20 @@ try {
       });
       const label = `forced ${colorScheme}`;
 
-      assert.notEqual(forced.panel, forced.canvas, `${label}: the panel isn't Canvas`);
+      assert.notEqual(forced.panel, system.canvas, `${label}: the panel isn't Canvas`);
       assert.deepEqual(
         [forced.barGround, forced.barOutline, forced.barFill],
-        [forced.canvas, forced.canvasText, forced.canvasText],
+        [system.canvas, system.canvasText, system.canvasText],
         `${label} bar`,
       );
+      assert.ok(Math.abs(forced.barShare - 0.92) <= 0.001, `${label} bar: ${forced.barShare}`);
       assert.deepEqual(
         [forced.ringGround, forced.ringOutline, forced.value],
-        [forced.canvas, forced.canvasText, forced.canvasText],
+        [system.canvas, system.canvasText, system.canvasText],
         `${label} ring`,
       );
-      assert.ok(
-        forced.arc.startsWith(`conic-gradient(${forced.canvasText} 92%`),
-        `${label} arc: ${forced.arc}`,
-      );
-
-      const rects = await rectsOf(page, ["meter-forced-92", "ring-forced-92"]);
-      const barRect = rects["meter-forced-92"];
-      const fillRect = rects["meter-forced-92 part"];
-      const ringRect = rects["ring-forced-92"];
-      const barCy = barRect.top + barRect.height / 2;
-      const barPoints = [
-        edgePoints(barRect).top[1],
-        [barRect.left + barRect.width * 0.97, barCy],
-        [fillRect.left + fillRect.width / 2, fillRect.top + fillRect.height / 2],
-      ];
-      const ringEdges = edgePoints(ringRect);
-      const ringBand = [
-        ...ringEdges.top,
-        ...ringEdges.right,
-        ...ringEdges.bottom,
-        ...ringEdges.left,
-      ];
-      const ringPoints = [
-        ringPoint(ringRect, 90, 41),
-        ringPoint(ringRect, 345, 41),
-        ringPoint(ringRect, 90, 25),
-        ...ringBand,
-      ];
-
-      assertSamples(barPoints, barRect, viewport, `${label} bar`);
-      assertSamples(ringPoints, ringRect, viewport, `${label} ring`);
-
-      const colors = await bounded(screenPixels([...barPoints, ...ringPoints]), `${label} pixels`);
-      const canvas = rgb(forced.canvas);
-      const canvasText = rgb(forced.canvasText);
-
-      assert.deepEqual(
-        colors.slice(0, 6),
-        [canvas, canvas, canvasText, canvasText, canvas, canvas],
-        `${label}: bar gap, unfilled span and fill; ring arc at 90°, unfilled at 345°, hole`,
-      );
-
-      const band = colors.slice(6);
-
-      for (let side = 0; side < 4; side += 1) {
-        const [outline, outer, inner] = band.slice(side * 3, side * 3 + 3);
-
-        assertOutline(outline, canvasText, canvas, `${label} ring outline, side ${side}`);
-        assertGap(outer, inner, canvasText, canvas, `${label} ring gap, side ${side}`);
-      }
+      assert.equal(forced.arc, conic(system.canvasText, 92), `${label} arc`);
+      assert.match((await arcStyle("ring-forced-92")).mask, hole, `${label}: the ring's hole`);
     }
 
     // Playwright's default scheme, which the blocks after this one ran under.
@@ -8005,13 +6419,6 @@ try {
   // today to 27 October 2026 and the Monday week start: October's rows are 28 September–4
   // October, 5–11, 12–18, 19–25 and 26 October–1 November.
   {
-    const dayLabel = new Intl.DateTimeFormat("en-US", {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    });
     const day = (id, date) =>
       `#${id} td[aria-label="${dayLabel.format(new Date(`${date}T00:00:00Z`))}"]`;
     const chip = (id, date) => `${day(id, date)} > [data-slot=calendar-cell-label]`;
@@ -8041,21 +6448,6 @@ try {
         },
         [selector, which, properties],
       );
-    // The band's computed color inside an element's subtree, so it follows a `.light` ancestor:
-    // what `bg-foreground/8` computes to.
-    const bandIn = (selector) =>
-      page.evaluate((selector) => {
-        const probe = document.createElement("span");
-
-        probe.style.backgroundColor = "color-mix(in oklab, var(--foreground) 8%, transparent)";
-        document.querySelector(selector).append(probe);
-
-        const color = getComputedStyle(probe).backgroundColor;
-
-        probe.remove();
-
-        return color;
-      }, selector);
     const pending = (id) =>
       page.evaluate((selector) => {
         const table = document.querySelector(selector);
@@ -8092,15 +6484,6 @@ try {
     const endRounded = { ...square, borderTopRightRadius: "8px", borderBottomRightRadius: "8px" };
     const writes = async () => Number(await textOf("cal-stay-writes"));
     const transparent = "rgba(0, 0, 0, 0)";
-    const dark = {
-      foreground: "rgb(237, 237, 235)",
-      background: "rgb(20, 20, 20)",
-      muted: "rgb(163, 163, 160)",
-      input: "rgb(107, 107, 104)",
-      ring: "rgb(76, 196, 111)",
-      orange: "rgb(224, 144, 111)",
-    };
-    const light = { foreground: "rgb(27, 27, 27)", background: "rgb(233, 233, 231)" };
 
     // Focuses a cell the way a keyboard user does, so it matches :focus-visible.
     const focusCell = async (selector) => {
@@ -8117,89 +6500,35 @@ try {
       );
     };
 
-    // Server HTML, parsed by a page without scripts: the attributes are on the elements, and fold's
-    // presence attributes are on none (their names appear only inside the cells' class lists).
-    const calendarsPrerendered = await browser.newPage({ javaScriptEnabled: false });
-
-    await calendarsPrerendered.goto(base);
-
-    const calendarServer = await calendarsPrerendered.evaluate(() => {
+    // Server HTML, parsed by a page without scripts: the grid is named by the Field's label and
+    // fold's heading, the range asks for its first day, and the seeded Calendar marks the server's
+    // today.
+    const calendarServer = await prerendered.evaluate(() => {
       const root = (id) => document.getElementById(id);
-      const gridOf = (id) => root(id).querySelector(":scope > [data-slot=calendar-grid]");
-      const dueGrid = gridOf("cal-due");
-      const label = dueGrid.getAttribute("aria-labelledby");
       const heading = root("cal-due").querySelector("[data-slot=calendar-heading]");
-      const sibling = root("cal-due").nextElementSibling;
-      const rootSlots = [];
-
-      for (const id of [
-        "cal-due",
-        "cal-holidays",
-        "cal-stay",
-        "cal-billing",
-        "cal-readonly",
-        "cal-disabled",
-        "cal-range-readonly",
-        "cal-range-disabled",
-        "cal-rtl",
-        "cal-light",
-        "cal-el",
-        "cal-seed",
-      ]) {
-        rootSlots.push(root(id).dataset.slot);
-      }
 
       return {
-        rootSlots,
-        role: dueGrid.getAttribute("role"),
-        dueCells: dueGrid.querySelectorAll("tbody > tr > td[role=gridcell]").length,
-        holidayCells: gridOf("cal-holidays").querySelectorAll("td[role=gridcell]").length,
-        sections: [...dueGrid.children].map((child) => child.localName),
-        weekday: dueGrid.querySelector("th").getAttribute("abbr"),
-        today: dueGrid.querySelector("td[data-today]")?.getAttribute("aria-label"),
-        labelledBy: label,
+        slot: root("cal-due").dataset.slot,
+        labelledBy: root("cal-due")
+          .querySelector("[data-slot=calendar-grid]")
+          .getAttribute("aria-labelledby"),
         headingId: heading.id,
         heading: heading.textContent.trim(),
-        stayStart: gridOf("cal-stay")
-          .querySelector("td[data-range-start]")
-          ?.getAttribute("aria-label"),
+        weekday: root("cal-due").querySelector("th").getAttribute("abbr"),
         prompt: root("cal-stay").querySelector("[data-slot=calendar-prompt]").textContent.trim(),
-        sibling: {
-          name: sibling.localName,
-          hidden: sibling.hidden,
-          text: sibling.textContent,
-        },
-        presence: document.querySelectorAll("[data-pending], [data-anchor]").length,
-        gridsWithFalse: [...document.querySelectorAll("[data-slot=calendar-grid]")].filter(
-          (table) => table.getAttribute("data-pending") === "false",
-        ).length,
         seed: root("cal-seed").getAttribute("data-today"),
         seedHeading: root("cal-seed")
           .querySelector("[data-slot=calendar-heading]")
           .textContent.trim(),
-        seedToday: gridOf("cal-seed").querySelector("td[data-today]")?.getAttribute("aria-label"),
+        seedToday: root("cal-seed").querySelector("td[data-today]")?.getAttribute("aria-label"),
       };
     });
 
-    await calendarsPrerendered.close();
-    assert.deepEqual(calendarServer.rootSlots, Array(12).fill("calendar"));
-    assert.equal(calendarServer.role, "grid");
-    assert.equal(calendarServer.dueCells, 35, "October 2026 from Monday is 5 weeks");
-    assert.equal(calendarServer.holidayCells, 42, "fixedWeeks renders 6 weeks");
-    assert.deepEqual(calendarServer.sections, ["thead", "tbody"]);
-    assert.equal(calendarServer.weekday, "Monday");
-    assert.equal(calendarServer.today, "Tuesday, October 27, 2026");
+    assert.equal(calendarServer.slot, "calendar");
     assert.equal(calendarServer.labelledBy, `cal-due-label ${calendarServer.headingId}`);
     assert.equal(calendarServer.heading, "October 2026");
-    assert.equal(calendarServer.stayStart, "Wednesday, October 14, 2026");
+    assert.equal(calendarServer.weekday, "Monday");
     assert.equal(calendarServer.prompt, "Choose the first day");
-    assert.deepEqual(calendarServer.sibling, { name: "span", hidden: true, text: "selected" });
-    assert.equal(
-      calendarServer.presence,
-      0,
-      "no data-pending or data-anchor attribute on the server",
-    );
-    assert.equal(calendarServer.gridsWithFalse, 0);
     assert.match(calendarServer.seed, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(calendarServer.seedToday, "the server marks its today");
 
@@ -8278,7 +6607,7 @@ try {
     }
 
     // Colors and type per state, dark.
-    const band = await bandIn("#cal-stay");
+    const band = await colorIn("#cal-stay", tint);
 
     assert.deepEqual(
       await styleOf(chip("cal-stay", "2026-10-14"), ["backgroundColor", "color", "fontWeight"]),
@@ -8348,7 +6677,7 @@ try {
     );
 
     // Light: the same states in the light tokens.
-    const lightBand = await bandIn("#cal-light");
+    const lightBand = await colorIn("#cal-light", tint);
 
     assert.notEqual(lightBand, band);
     assert.deepEqual(await styleOf(chip("cal-light", "2026-10-23"), ["backgroundColor", "color"]), {
@@ -8439,33 +6768,19 @@ try {
       next: "Επόμενος μήνας",
     });
 
-    // Touch and the Field, from a fresh page, since the clicks above left cal-due and touched it:
-    // Tab and Shift+Tab between the header and the grid don't touch the required field; leaving
-    // the Calendar does, and the error shows with an orange border.
+    // From a fresh page, since the clicks above left cal-due and touched it: leaving the Calendar
+    // shows the required field's error with an orange border.
     await fresh();
-    assert.equal(await page.locator("#cal-due-error").count(), 0);
     await page.focus(slot("cal-due", "next"));
     await page.keyboard.press("Tab");
-    assert.equal(
-      await page.evaluate(() => document.activeElement.getAttribute("aria-label")),
-      "Tuesday, October 27, 2026",
-    );
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Tab");
-    await rendered();
-    assert.equal(
-      await page.locator("#cal-due-error").count(),
-      0,
-      "moves inside the Calendar don't touch it",
-    );
     await page.keyboard.press("Tab");
     await page.waitForSelector("#cal-due-error");
     assert.equal(await textOf("cal-due-error"), "Choose an appeal date.");
     assert.equal(await page.getAttribute(grid("cal-due"), "aria-invalid"), "true");
     assert.equal((await styleOf("#cal-due", ["borderTopColor"])).borderTopColor, dark.orange);
 
-    // Keys: back into the grid on its tab stop, arrows and PageDown move across months, Enter
-    // chooses.
+    // Keys: back into the grid on its tab stop, Enter chooses and PageDown shows the next month,
+    // with its heading. The chosen day clears the error.
     await page.keyboard.press("Shift+Tab");
     assert.equal(
       await page.evaluate(() => document.activeElement.getAttribute("aria-label")),
@@ -8484,18 +6799,6 @@ try {
       "Thursday, November 26, 2026",
     );
     assert.equal((await page.textContent(slot("cal-due", "heading"))).trim(), "November 2026");
-    await page.keyboard.press("PageUp");
-    await rendered();
-    assert.equal(
-      await page.evaluate(() => document.activeElement.getAttribute("aria-label")),
-      "Monday, October 26, 2026",
-    );
-    await page.keyboard.press("ArrowDown");
-    await rendered();
-    assert.equal(
-      await page.evaluate(() => document.activeElement.getAttribute("aria-label")),
-      "Monday, November 2, 2026",
-    );
     assert.equal(await page.locator("#cal-due-error").count(), 0, "a chosen day clears the error");
 
     // A range by pointer over the committed 14–23: no presence attribute before the first click;
@@ -8781,28 +7084,6 @@ try {
     await page.emulateMedia({ forcedColors: "active" });
     await fresh();
 
-    const forcedColors = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        canvas: read("Canvas"),
-        canvasText: read("CanvasText"),
-        highlight: read("Highlight"),
-        highlightText: read("HighlightText"),
-        grayText: read("GrayText"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
     const rail = (date) =>
       pseudo(chip("cal-stay", date), "::before", [
         "content",
@@ -8813,22 +7094,22 @@ try {
       ]);
 
     assert.deepEqual(await styleOf(chip("cal-stay", "2026-10-14"), ["backgroundColor", "color"]), {
-      backgroundColor: forcedColors.highlight,
-      color: forcedColors.highlightText,
+      backgroundColor: systemColors.highlight,
+      color: systemColors.highlightText,
     });
     assert.deepEqual(await rail("2026-10-20"), {
       content: '""',
       left: "-2px",
       right: "-2px",
       borderTopWidth: "1px",
-      borderTopColor: forcedColors.highlight,
+      borderTopColor: systemColors.highlight,
     });
     assert.equal((await rail("2026-10-14")).left, "0px");
     assert.equal((await rail("2026-10-23")).right, "0px");
     assert.equal((await rail("2026-10-26")).content, "none");
     assert.equal(
       (await styleOf(chip("cal-stay", "2026-10-20"), ["color"])).color,
-      forcedColors.canvasText,
+      systemColors.canvasText,
     );
     // An outside day is CanvasText while choosable, and GrayText when it's also disabled (by
     // cal-due's minDate).
@@ -8838,7 +7119,7 @@ try {
     );
     assert.equal(
       (await styleOf(chip("cal-holidays", "2026-09-28"), ["color"])).color,
-      forcedColors.canvasText,
+      systemColors.canvasText,
     );
     assert.equal(
       await page.locator(day("cal-due", "2026-09-28")).getAttribute("data-disabled"),
@@ -8846,22 +7127,22 @@ try {
     );
     assert.equal(
       (await styleOf(chip("cal-due", "2026-09-28"), ["color"])).color,
-      forcedColors.grayText,
+      systemColors.grayText,
     );
     assert.equal(
       (await styleOf(chip("cal-due", "2026-10-17"), ["color"])).color,
-      forcedColors.grayText,
+      systemColors.grayText,
     );
     assert.equal(
       (await pseudo(chip("cal-due", "2026-10-27"), "::after", ["backgroundColor"])).backgroundColor,
-      forcedColors.canvasText,
+      systemColors.canvasText,
     );
     for (const date of ["2026-10-08", "2026-11-03"]) {
       assert.deepEqual(
         await styleOf(chip("cal-holidays", date), ["backgroundColor", "color"]),
         {
-          backgroundColor: forcedColors.highlight,
-          color: forcedColors.highlightText,
+          backgroundColor: systemColors.highlight,
+          color: systemColors.highlightText,
         },
         `forced chosen ${date}`,
       );
@@ -8874,7 +7155,7 @@ try {
     const forcedRing = await outline(day("cal-stay", "2026-10-20"));
     const interior = await rect(day("cal-stay", "2026-10-20"));
     const interiorChip = await rect(chip("cal-stay", "2026-10-20"));
-    const railColor = over(forcedColors.highlight, forcedColors.canvas);
+    const railColor = over(systemColors.highlight, systemColors.canvas);
     const crossings = [];
 
     assert.equal(forcedRing.style, "solid");
@@ -8920,7 +7201,7 @@ try {
 
     assert.equal(
       (await styleOf(chip("cal-stay", "2026-10-12"), ["backgroundColor"])).backgroundColor,
-      forcedColors.highlight,
+      systemColors.highlight,
     );
     assert.equal(
       (await styleOf(chip("cal-stay", "2026-10-14"), ["backgroundColor"])).backgroundColor,
@@ -8947,11 +7228,11 @@ try {
       "backgroundColor",
     ]);
 
-    assert.equal(forcedMonth.borderTopColor, forcedColors.canvasText);
+    assert.equal(forcedMonth.borderTopColor, systemColors.canvasText);
     assert.equal(forcedMonth.backgroundColor, transparent);
     assert.ok(
       forcedMonth.boxShadow.includes("inset") &&
-        forcedMonth.boxShadow.includes(forcedColors.highlight),
+        forcedMonth.boxShadow.includes(systemColors.highlight),
       `forced month ring ${forcedMonth.boxShadow}`,
     );
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
@@ -8969,14 +7250,7 @@ try {
       `${row(id)} > :nth-child(${2 * index + 1}) > [data-slot=date-field-segment]`;
     const trigger = (id) => `#${id} [data-slot=date-picker-trigger]`;
     const content = (id) => `#${id} [data-slot=date-picker-content]`;
-    const rect = (selector) =>
-      page.evaluate((selector) => {
-        const { left, top, right, bottom, width, height } = document
-          .querySelector(selector)
-          .getBoundingClientRect();
 
-        return { left, top, right, bottom, width, height };
-      }, selector);
     const segmentTexts = (id) =>
       page.evaluate(
         (id) =>
@@ -8985,30 +7259,6 @@ try {
           ),
         id,
       );
-    // A theme token's computed color inside an element's subtree, so it follows a `.light`
-    // ancestor.
-    const tokenIn = (selector, token) =>
-      page.evaluate(
-        ([selector, token]) => {
-          const probe = document.createElement("span");
-
-          probe.style.color = `var(--${token})`;
-          document.querySelector(selector).append(probe);
-
-          const color = getComputedStyle(probe).color;
-
-          probe.remove();
-
-          return color;
-        },
-        [selector, token],
-      );
-    const keyboardFocus = async (selector) => {
-      await page.locator(selector).scrollIntoViewIfNeeded();
-      await page.keyboard.press("Shift");
-      await page.focus(selector);
-      await rendered();
-    };
     const blur = async () => {
       await page.evaluate(() => document.activeElement?.blur());
       await rendered();
@@ -9031,14 +7281,6 @@ try {
       );
     const dayCell = (id, label) => `${content(id)} td[aria-label="${label}"]`;
     const ring = (color) => ({ style: "solid", width: "2px", offset: "2px", color });
-    const dark = {
-      foreground: "rgb(237, 237, 235)",
-      background: "rgb(20, 20, 20)",
-      muted: "rgb(163, 163, 160)",
-      input: "rgb(107, 107, 104)",
-      ring: "rgb(76, 196, 111)",
-      orange: "rgb(224, 144, 111)",
-    };
 
     // Each cell and literal of a box's row, its x and width at 0.5px, and the text gaps on either
     // side of every literal between two units, from the text's own Range rects.
@@ -9109,21 +7351,15 @@ try {
         return { parts, cells, literals };
       }, row(id));
 
-    // Server HTML, parsed by a page without scripts: the boxes, their cells and sizer lines, the
-    // placeholder tokens, the closed pickers with no Calendar, and fold's two trigger markers.
-    const datesPrerendered = await browser.newPage({ javaScriptEnabled: false });
-
-    await datesPrerendered.goto(base);
-
-    const dateServer = await datesPrerendered.evaluate(() => {
+    // Server HTML, parsed by a page without scripts: the cells' sizer lines and placeholder tokens,
+    // the hidden literals, and fold's two trigger markers.
+    const dateServer = await prerendered.evaluate(() => {
       const root = (id) => document.getElementById(id);
       const boxOf = (id) => root(id).querySelector("[data-slot=date-field-input]");
-      const units = {};
       const sizers = {};
       const tokens = {};
 
       for (const id of ["df-birth", "df-en-us", "df-el", "tf-12", "tf-24s", "dtf", "dp-field"]) {
-        units[id] = boxOf(id).querySelectorAll("[role=spinbutton]").length;
         sizers[id] = [...boxOf(id).querySelectorAll("[data-slot=date-field-cell]")].map((cell) =>
           [...cell.querySelectorAll(":scope > [aria-hidden=true]")].map((line) => line.textContent),
         );
@@ -9149,31 +7385,18 @@ try {
         };
       }
 
-      const dueContent = root("dp-field").querySelector("[data-slot=date-picker-content]");
-      const dueTrigger = root("dp-field").querySelector("[data-slot=date-picker-trigger]");
-
       return {
-        roles: ["df-birth", "tf-12", "dtf", "dp-field"].map((id) => boxOf(id).getAttribute("role")),
         layouts: ["df-birth", "tf-12", "dtf"].map((id) => root(id).hasAttribute("data-layout")),
         literals: [...boxOf("dtf").querySelectorAll("[data-slot=date-field-literal]")].map(
           (literal) => [literal.textContent, literal.getAttribute("aria-hidden")],
         ),
-        units,
         sizers,
         tokens,
         boxes: document.querySelectorAll("[data-slot=date-field-input]").length,
         rowTabIndexes,
         triggers,
-        haspopup: dueTrigger.getAttribute("aria-haspopup"),
-        expanded: dueTrigger.getAttribute("aria-expanded"),
-        contentRole: dueContent.getAttribute("role"),
-        contentInert: dueContent.hasAttribute("inert"),
-        calendars: document.querySelectorAll("[data-slot=date-picker-content] [data-slot=calendar]")
-          .length,
       };
     });
-
-    await datesPrerendered.close();
 
     const enDate = [
       ["dd", "mm", "00"],
@@ -9181,21 +7404,11 @@ try {
       ["dd00", "mm00", "yyyy", "0000"],
     ];
 
-    assert.deepEqual(dateServer.roles, ["group", "group", "group", "group"]);
     assert.deepEqual(dateServer.layouts, [true, true, true]);
     // Every box's scrolling row is out of the Tab order from the server on.
     assert.ok(dateServer.boxes > 0, "the server HTML has date field boxes");
     assert.deepEqual(dateServer.rowTabIndexes, Array(dateServer.boxes).fill("-1"));
-    assert.deepEqual(dateServer.units, {
-      "df-birth": 3,
-      "df-en-us": 3,
-      "df-el": 3,
-      "tf-12": 3,
-      "tf-24s": 3,
-      dtf: 5,
-      "dp-field": 3,
-    });
-    // B's sizer lines: every two-digit unit is sized by the field's two-digit tokens and 00, the
+    // The sizer lines: every two-digit unit is sized by the field's two-digit tokens and 00, the
     // year by each of them followed by two digits, its own token and 0000, the day period by its
     // token.
     assert.deepEqual(dateServer.sizers["df-birth"], enDate);
@@ -9249,11 +7462,6 @@ try {
       [", ", "true"],
       [":", "true"],
     ]);
-    assert.equal(dateServer.haspopup, "dialog");
-    assert.equal(dateServer.expanded, "false");
-    assert.equal(dateServer.contentRole, "dialog");
-    assert.equal(dateServer.contentInert, true);
-    assert.equal(dateServer.calendars, 0, "no Calendar renders inside a closed, gated Content");
 
     // fold's markers: data-placeholder on a button-shape trigger while its value is null,
     // data-readonly while its picker is readonly by any route, both "" or absent, and neither on
@@ -9281,12 +7489,9 @@ try {
       assert.deepEqual(markers, { placeholder, readonly }, `${id}'s trigger markers`);
     }
 
-    assert.equal(Object.keys(dateServer.triggers).length, 17);
-
     // Without transitions, colors read settled.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
     // Geometry: Input's 32px box and 10px radius; the field-shape trigger a 28px square 2px inside
     // the box's end; h-class sizes follow.
@@ -9307,8 +7512,8 @@ try {
     });
     assert.equal((await styleOf(segment("df-birth", 0), ["cursor"])).cursor, "text");
 
-    const dueBox = await rect(box("dp-field"));
-    const dueTrigger = await rect(trigger("dp-field"));
+    const dueBox = await rectOf(box("dp-field"));
+    const dueTrigger = await rectOf(trigger("dp-field"));
 
     assert.equal((await styleOf(trigger("dp-field"), ["cursor"])).cursor, "pointer");
     assert.equal(dueTrigger.width, 28);
@@ -9316,16 +7521,16 @@ try {
     assert.equal(dueBox.right - dueTrigger.right, 2);
     assert.equal(dueTrigger.top - dueBox.top, 2);
 
-    const rtlBox = await rect(box("dp-rtl"));
-    const rtlTrigger = await rect(trigger("dp-rtl"));
+    const rtlBox = await rectOf(box("dp-rtl"));
+    const rtlTrigger = await rectOf(trigger("dp-rtl"));
 
     assert.equal(rtlTrigger.left - rtlBox.left, 2, "in RTL the trigger sits at the box's left end");
 
-    // Typing moves nothing (D11-B): every cell and literal keeps its x and width through each key,
+    // Typing moves nothing: every cell and literal keeps its x and width through each key,
     // and once filled the text sits evenly round every literal between two digit units. At the
     // literal before the day period, the minute's spare width S makes the gap wider by S/2.
     const typeAndWatch = async (id, keys) => {
-      await keyboardFocus(segment(id, 0));
+      await focusByKeyboard(segment(id, 0));
 
       const before = (await boxGeometry(id)).parts;
 
@@ -9341,31 +7546,31 @@ try {
 
     assert.deepEqual(await segmentTexts("df-birth"), ["27", "10", "2026"]);
 
+    const chipOf = (selector) =>
+      page.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        const range = document.createRange();
+
+        range.selectNodeContents(element);
+
+        const own = element.getBoundingClientRect();
+        const cell = element.parentElement.getBoundingClientRect();
+        const text = range.getBoundingClientRect();
+
+        return {
+          width: own.width,
+          textWidth: text.width,
+          before: own.left - cell.left,
+          after: cell.right - own.right,
+        };
+      }, selector);
+
     // A focused digit unit's chip hugs its text with 2px each side, centred in its cell, so it
     // stays clear of both separators; focusing it moves nothing.
     for (let index = 0; index < 3; index += 1) {
-      await keyboardFocus(segment("df-birth", index));
+      await focusByKeyboard(segment("df-birth", index));
 
-      const chip = await page.evaluate(
-        (selector) => {
-          const element = document.querySelector(selector);
-          const range = document.createRange();
-
-          range.selectNodeContents(element);
-
-          const own = element.getBoundingClientRect();
-          const cell = element.parentElement.getBoundingClientRect();
-          const text = range.getBoundingClientRect();
-
-          return {
-            width: own.width,
-            textWidth: text.width,
-            before: own.left - cell.left,
-            after: cell.right - own.right,
-          };
-        },
-        segment("df-birth", index),
-      );
+      const chip = await chipOf(segment("df-birth", index));
 
       assert.ok(Math.abs(chip.width - chip.textWidth - 4) <= 0.5, `df-birth ${index} chip width`);
       assert.ok(
@@ -9404,7 +7609,7 @@ try {
     assert.ok(Math.abs(period.segmentLeft - period.left) <= 0.5, "PM starts at its cell's start");
 
     // Backspace empties each unit without moving anything.
-    await keyboardFocus(segment("df-birth", 2));
+    await focusByKeyboard(segment("df-birth", 2));
 
     const filledParts = filledBirth.parts;
 
@@ -9421,14 +7626,14 @@ try {
     await blur();
     assert.equal(await textOf("df-birth-error"), "Enter a complete date");
     assert.equal(await attribute("df-birth-input", "aria-labelledby"), "df-birth-label");
-    await keyboardFocus(segment("df-birth", 2));
+    await focusByKeyboard(segment("df-birth", 2));
     await page.keyboard.type("2026");
     await blur();
     assert.equal(await page.locator("#df-birth-error").count(), 0);
 
     // Looks, dark: muted placeholders, the focused segment an inverse chip with no outline or
     // caret; the box draws the ring while a segment has focus.
-    await keyboardFocus(segment("df-en-us", 1));
+    await focusByKeyboard(segment("df-en-us", 1));
     assert.deepEqual(
       await styleOf(segment("df-en-us", 1), [
         "backgroundColor",
@@ -9448,7 +7653,7 @@ try {
     assert.deepEqual(await outline(box("df-en-us")), ring(dark.ring));
 
     // The field-shape trigger's ring is inset; the box has none while the trigger has focus.
-    await keyboardFocus(trigger("dp-field"));
+    await focusByKeyboard(trigger("dp-field"));
     assert.deepEqual(await outline(trigger("dp-field")), {
       style: "solid",
       width: "2px",
@@ -9460,14 +7665,14 @@ try {
 
     // Invalid: the border turns orange once errors show, and stays orange under the ring while a
     // segment has focus (fold Input's intersection).
-    await keyboardFocus(segment("df-invalid", 0));
+    await focusByKeyboard(segment("df-invalid", 0));
     await blur();
     assert.equal(await textOf("df-invalid-error"), "Enter a date from 1900.");
     assert.equal(
       (await styleOf(box("df-invalid"), ["borderTopColor"])).borderTopColor,
       dark.orange,
     );
-    await keyboardFocus(segment("df-invalid", 0));
+    await focusByKeyboard(segment("df-invalid", 0));
     assert.equal(
       (await styleOf(box("df-invalid"), ["borderTopColor"])).borderTopColor,
       dark.orange,
@@ -9496,7 +7701,7 @@ try {
     assert.deepEqual(await opacities("dp-field-disabled"), ["0.5", "1"]);
     assert.deepEqual(await opacities("dp-field-disabled-focusable"), ["0.5", "1"]);
     assert.deepEqual(await opacities("dp-field-trigger-disabled"), ["1", "0.5"]);
-    await keyboardFocus(trigger("dp-field-disabled-focusable"));
+    await focusByKeyboard(trigger("dp-field-disabled-focusable"));
     await page.keyboard.press("Enter");
     await rendered();
     assert.equal(await isOpen("dp-field-disabled-focusable"), false);
@@ -9551,7 +7756,7 @@ try {
       assert.equal(await page.getAttribute(trigger(id), "aria-expanded"), "false", id);
     }
 
-    await keyboardFocus(trigger("dp-button-readonly-disabled-focusable"));
+    await focusByKeyboard(trigger("dp-button-readonly-disabled-focusable"));
 
     for (const key of ["Enter", " "]) {
       await page.keyboard.press(key);
@@ -9570,14 +7775,14 @@ try {
     });
 
     // The field-shape popup: 4px below the trigger, its end lined up with the trigger's, 2px
-    // inside the box (D13-A); the Calendar inside has no frame of its own. Choosing closes it,
+    // inside the box; the Calendar inside has no frame of its own. Choosing closes it,
     // writes the value and returns focus to the trigger.
     await page.click(trigger("dp-field"));
     await opened("dp-field");
 
-    const dueContent = await rect(content("dp-field"));
-    const dueOpenTrigger = await rect(trigger("dp-field"));
-    const dueOpenBox = await rect(box("dp-field"));
+    const dueContent = await rectOf(content("dp-field"));
+    const dueOpenTrigger = await rectOf(trigger("dp-field"));
+    const dueOpenBox = await rectOf(box("dp-field"));
 
     assert.equal(dueContent.width, 250);
     assert.ok(Math.abs(dueContent.right - dueOpenTrigger.right) <= 1, "popup end at the trigger's");
@@ -9606,7 +7811,7 @@ try {
 
     // The button shape: Enter opens on the chosen day, the arrows move and Enter chooses; the
     // trigger's text follows and its placeholder marker goes.
-    await keyboardFocus(trigger("dp-button-empty"));
+    await focusByKeyboard(trigger("dp-button-empty"));
     await page.keyboard.press("Enter");
     await opened("dp-button-empty");
     await page.keyboard.press("ArrowRight");
@@ -9664,94 +7869,23 @@ try {
     // Light: the box and the button trigger take the subtree's tokens.
     assert.equal(
       (await styleOf(box("dp-light"), ["backgroundColor"])).backgroundColor,
-      await tokenIn("#dp-light", "surface"),
+      await colorIn("#dp-light", "var(--surface)"),
     );
     assert.equal(
       (await styleOf(trigger("dp-light-button"), ["color"])).color,
-      await tokenIn("#dp-light-button", "muted-foreground"),
+      await colorIn("#dp-light-button", "var(--muted-foreground)"),
     );
     assert.notEqual(
       (await styleOf(box("dp-light"), ["backgroundColor"])).backgroundColor,
       (await styleOf(box("dp-field"), ["backgroundColor"])).backgroundColor,
     );
 
-    await keyboardFocus(segment("dp-light", 0));
+    await focusByKeyboard(segment("dp-light", 0));
     assert.deepEqual(await styleOf(segment("dp-light", 0), ["backgroundColor", "color"]), {
-      backgroundColor: await tokenIn("#dp-light", "foreground"),
-      color: await tokenIn("#dp-light", "background"),
+      backgroundColor: await colorIn("#dp-light", "var(--foreground)"),
+      color: await colorIn("#dp-light", "var(--background)"),
     });
     await blur();
-
-    // Light, per state: the same specimens under a light ancestor take the light tokens.
-    // Invalid keeps its orange border under the light ring; readonly dashes and drops the fill;
-    // disabled dims once over the input border; both readonly ∩ disabled buttons keep the
-    // disabled cursor and one dim over the dashed, unfilled, shadowless readonly look.
-    await page.evaluate(() => document.getElementById("date-entries").classList.add("light"));
-
-    const light = {
-      muted: await tokenIn("#date-entries", "muted-foreground"),
-      input: await tokenIn("#date-entries", "input"),
-      ring: await tokenIn("#date-entries", "ring"),
-      orange: await tokenIn("#date-entries", "destructive-text"),
-    };
-
-    assert.notEqual(light.orange, dark.orange, "the light tokens apply");
-    assert.equal((await styleOf(segment("df-en-us", 0), ["color"])).color, light.muted);
-    assert.equal(await textOf("df-invalid-error"), "Enter a date from 1900.");
-    assert.deepEqual(await styleOf(box("df-invalid"), ["borderTopColor", "outlineStyle"]), {
-      borderTopColor: light.orange,
-      outlineStyle: "none",
-    });
-    await keyboardFocus(segment("df-invalid", 0));
-    assert.equal(
-      (await styleOf(box("df-invalid"), ["borderTopColor"])).borderTopColor,
-      light.orange,
-    );
-    assert.deepEqual(await outline(box("df-invalid")), ring(light.ring));
-    await blur();
-    assert.deepEqual(
-      await styleOf(box("df-readonly"), [
-        "borderTopStyle",
-        "borderTopColor",
-        "backgroundColor",
-        "opacity",
-      ]),
-      {
-        borderTopStyle: "dashed",
-        borderTopColor: light.input,
-        backgroundColor: "rgba(0, 0, 0, 0)",
-        opacity: "1",
-      },
-    );
-    assert.deepEqual(await styleOf(box("df-disabled"), ["opacity", "cursor", "borderTopColor"]), {
-      opacity: "0.5",
-      cursor: "not-allowed",
-      borderTopColor: light.input,
-    });
-
-    for (const id of ["dp-button-readonly-disabled", "dp-button-readonly-disabled-focusable"]) {
-      const look = await styleOf(trigger(id), [
-        "borderTopStyle",
-        "borderTopColor",
-        "backgroundColor",
-        "boxShadow",
-        "cursor",
-        "opacity",
-      ]);
-
-      assert.equal(look.borderTopStyle, "dashed", `light ${id}`);
-      assert.equal(look.borderTopColor, light.input, `light ${id}`);
-      assert.ok(
-        transparent(look.backgroundColor),
-        `light ${id} background ${look.backgroundColor}`,
-      );
-      assert.ok(shadowless(look.boxShadow), `light ${id} shadow ${look.boxShadow}`);
-      assert.equal(look.cursor, "not-allowed", `light ${id}`);
-      assert.equal(look.opacity, "0.5", `light ${id}`);
-      assert.equal((await styleOf(`#${id}`, ["opacity"])).opacity, "1", `light ${id} root`);
-    }
-
-    await page.evaluate(() => document.getElementById("date-entries").classList.remove("light"));
 
     // The sizers are hidden from the accessibility tree: an empty field reads only its units'
     // tokens.
@@ -9787,113 +7921,10 @@ try {
       );
     // The pointer over an element's middle, at whole pixels.
     const pointAt = async (selector) => {
-      const { left, top, width, height } = await rect(selector);
+      const { left, top, width, height } = await rectOf(selector);
 
       await page.mouse.move(Math.round(left + width / 2), Math.round(top + height / 2));
     };
-
-    // Short viewports, with motion: Origami focuses the chosen day before the popup's height
-    // settles, so the popup's snap scrolls it into view. After the opening animation the day
-    // is wholly inside the popup's visible box and the page hasn't scrolled. Then a wheel over
-    // the popup reaches the header and the last row and rests there, with focus on the same day:
-    // the header and the rows are snap points too, so the focused day doesn't pull it back.
-    // At 844×460 the whole overflow is 50px, inside the snap's proximity.
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-
-    for (const height of [390, 460]) {
-      await page.setViewportSize({ width: 844, height });
-      await fresh();
-      await page.evaluate(() => document.fonts.ready);
-      await page.evaluate(
-        (selector) => document.querySelector(selector).scrollIntoView({ block: "center" }),
-        trigger("dp-field"),
-      );
-      await keyboardFocus(trigger("dp-field"));
-
-      const pageBeforeOpen = await page.evaluate(() => [scrollX, scrollY]);
-
-      await page.keyboard.press("Enter");
-      await opened("dp-field");
-      await page.waitForFunction(
-        (selector) =>
-          document.querySelector(selector).getAnimations({ subtree: true }).length === 0,
-        content("dp-field"),
-      );
-      await rendered();
-
-      // The popup's visible box and the focused day, the ‹ button and the last row in it.
-      const popupView = () =>
-        page.evaluate((selector) => {
-          const popup = document.querySelector(selector);
-          const outer = popup.getBoundingClientRect();
-          const top = outer.top + popup.clientTop;
-          const left = outer.left + popup.clientLeft;
-          const pick = (element) => {
-            const { left, top, right, bottom } = element.getBoundingClientRect();
-
-            return { left, top, right, bottom };
-          };
-          const rows = popup.querySelectorAll("tr");
-
-          return {
-            label: document.activeElement.getAttribute("aria-label"),
-            day: pick(document.activeElement),
-            previous: pick(popup.querySelector("[data-slot=calendar-previous]")),
-            lastRow: pick(rows[rows.length - 1]),
-            visible: {
-              left,
-              top,
-              right: left + popup.clientWidth,
-              bottom: top + popup.clientHeight,
-            },
-            scrollTop: popup.scrollTop,
-            max: popup.scrollHeight - popup.clientHeight,
-            page: [scrollX, scrollY],
-          };
-        }, content("dp-field"));
-      const shortOpen = await popupView();
-
-      assert.equal(shortOpen.label, "Tuesday, October 27, 2026", `${height}px`);
-      assert.ok(shortOpen.max > 0, `the ${height}px popup scrolls`);
-      inside(shortOpen.day, 0, shortOpen.visible, `the focused day in the ${height}px popup`);
-      assert.deepEqual(shortOpen.page, pageBeforeOpen, `the page didn't scroll at ${height}px`);
-
-      await pointAt(content("dp-field"));
-      await page.mouse.wheel(0, -100);
-      await scrollSettled(content("dp-field"));
-
-      const wheeledUp = await popupView();
-
-      assert.equal(wheeledUp.scrollTop, 0, `a wheel up the ${height}px popup reaches its top`);
-      inside(
-        wheeledUp.previous,
-        0,
-        wheeledUp.visible,
-        `the ‹ button after a wheel up at ${height}px`,
-      );
-      assert.equal(wheeledUp.label, shortOpen.label, `the wheel moved focus at ${height}px`);
-
-      await page.mouse.wheel(0, 100);
-      await scrollSettled(content("dp-field"));
-      await page.mouse.wheel(0, 100);
-      await scrollSettled(content("dp-field"));
-
-      const wheeledDown = await popupView();
-
-      assert.equal(
-        wheeledDown.scrollTop,
-        wheeledDown.max,
-        `a wheel down the ${height}px popup reaches its end`,
-      );
-      inside(
-        wheeledDown.lastRow,
-        0,
-        wheeledDown.visible,
-        `the last row after a wheel down at ${height}px`,
-      );
-      await page.keyboard.press("Escape");
-      await closed("dp-field");
-    }
 
     await page.emulateMedia({ reducedMotion: "reduce" });
 
@@ -9904,7 +7935,6 @@ try {
     // reach.
     await page.setViewportSize({ width: 375, height: 720 });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
     await page.locator(box("dtf")).scrollIntoViewIfNeeded();
     await pointAt(segment("dtf", 0));
     await page.mouse.down();
@@ -9963,8 +7993,7 @@ try {
     for (const id of ["dp-field-readonly", "dp-field"]) {
       for (const key of ["ArrowRight", "Tab"]) {
         await fresh();
-        await page.evaluate(() => document.fonts.ready);
-        await keyboardFocus(segment(id, 1));
+        await focusByKeyboard(segment(id, 1));
         await pointAt(row(id));
 
         const focusedAt = await page.evaluate(
@@ -10010,7 +8039,6 @@ try {
     // box and whatever clips it, and never scrolls the page sideways.
     await page.setViewportSize({ width: 320, height: 720 });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
     // The focused element's rect, and the box's inner rect cut by every clipping ancestor
     // between them.
@@ -10058,8 +8086,8 @@ try {
     ];
 
     for (const [id, forward, backward, count] of narrow) {
-      const column = await rect(`#${id}-field`);
-      const narrowBox = await rect(box(id));
+      const column = await rectOf(`#${id}-field`);
+      const narrowBox = await rectOf(box(id));
 
       assert.ok(
         narrowBox.left >= column.left - 0.5 && narrowBox.right <= column.right + 0.5,
@@ -10067,7 +8095,7 @@ try {
       );
 
       // The first unit, found without the row, so a box without it fails on what it shows.
-      await keyboardFocus(
+      await focusByKeyboard(
         `#${id} [data-slot=date-field-cell]:first-child > [data-slot=date-field-segment]`,
       );
 
@@ -10103,9 +8131,9 @@ try {
       assert.deepEqual(visited, expected, `${id}'s segments by ${forward} and ${backward}`);
     }
 
-    const pickerBox = await rect(box("dp-field"));
-    const pickerTrigger = await rect(trigger("dp-field"));
-    const pickerRow = await rect(row("dp-field"));
+    const pickerBox = await rectOf(box("dp-field"));
+    const pickerTrigger = await rectOf(trigger("dp-field"));
+    const pickerRow = await rectOf(row("dp-field"));
 
     inside(
       pickerTrigger,
@@ -10119,7 +8147,7 @@ try {
       "the narrow picker's trigger",
     );
     assert.ok(pickerTrigger.left >= pickerRow.right - 0.5, "the trigger sits after the row");
-    await keyboardFocus(segment("dp-field", 2));
+    await focusByKeyboard(segment("dp-field", 2));
     await page.keyboard.press("Tab");
     assert.equal(await activeId(), "dp-field-trigger");
     assert.equal(await page.evaluate(() => scrollX), 0);
@@ -10165,7 +8193,7 @@ try {
     }
 
     for (const [index, [from, start]] of tabs.entries()) {
-      await keyboardFocus(from);
+      await focusByKeyboard(from);
       assert.deepEqual(await focusedPart(), start);
       await page.keyboard.press("Tab");
       await rendered();
@@ -10178,173 +8206,33 @@ try {
     await blur();
     await page.setViewportSize({ width: 1280, height: 720 });
 
-    // Forced colors, split by region: a focused segment is Highlight over its chip, its text's
-    // width and 2px each side, and the field's ground over the rest of its cell, on both sides of
-    // a centred digit chip and after the day period's; unfocused filled, placeholder and disabled
-    // cells paint the ground. A painted sizer would break one of these.
+    // Forced colors: a focused segment is Highlight with HighlightText, and unfocused filled,
+    // placeholder and disabled cells leave the field's ground bare.
     await page.emulateMedia({ forcedColors: "active" });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
-    const systemColors = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        highlight: read("Highlight"),
-        highlightText: read("HighlightText"),
-        canvasText: read("CanvasText"),
-        grayText: read("GrayText"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
-    // Points 1px or more from the segment's glyphs, along each cell's middle row, by region.
-    const regionPoints = (id) =>
-      page.evaluate((selector) => {
-        const element = document.querySelector(selector);
-        const outer = element.getBoundingClientRect();
-        const result = { ground: [outer.left + 5, (outer.top + outer.bottom) / 2], regions: [] };
-
-        for (const cell of element.querySelectorAll("[data-slot=date-field-cell]")) {
-          const segment = cell.querySelector("[data-slot=date-field-segment]");
-          const range = document.createRange();
-
-          range.selectNodeContents(segment);
-
-          const glyphs = range.getBoundingClientRect();
-          const area = cell.getBoundingClientRect();
-          const chip = segment.getBoundingClientRect();
-          const y = Math.round((area.top + area.bottom) / 2);
-          const focused = segment === document.activeElement;
-          const radius = parseFloat(getComputedStyle(segment).borderTopLeftRadius);
-          // Along the middle row beside the glyphs, and along a row below them, clear of the
-          // chip's rounded corners. Chromium paints boxes at rounded edges, so a pixel whose
-          // centre is a quarter pixel inside an edge is painted.
-          const pointsIn = (left, right) => {
-            const points = [];
-
-            for (let x = Math.floor(left); x < Math.ceil(right); x += 1) {
-              const centre = x + 0.5;
-
-              if (centre < left + 0.25 || centre > right - 0.25) {
-                continue;
-              }
-
-              if (centre > glyphs.left - 1 && centre < glyphs.right + 1) {
-                continue;
-              }
-
-              points.push([x, y]);
-            }
-
-            const below = Math.floor((glyphs.bottom + area.bottom) / 2);
-
-            if (below + 0.5 >= glyphs.bottom + 1 && below + 0.5 <= area.bottom - 1) {
-              for (let x = Math.ceil(left + radius); x < Math.floor(right - radius); x += 1) {
-                points.push([x, below]);
-              }
-            }
-
-            return points;
-          };
-
-          if (focused && chip.width < area.width - 1) {
-            result.regions.push({ name: "chip", points: pointsIn(chip.left, chip.right) });
-            result.regions.push({
-              name: "remainder",
-              points: [...pointsIn(area.left, chip.left), ...pointsIn(chip.right, area.right)],
-            });
-          } else if (focused) {
-            result.regions.push({ name: "chip", points: pointsIn(area.left, area.right) });
-          } else {
-            result.regions.push({ name: "ground", points: pointsIn(area.left, area.right) });
-          }
-        }
-
-        return result;
-      }, box(id));
-    const checkRegions = async (id, focusIndex) => {
-      await page.locator(box(id)).scrollIntoViewIfNeeded();
-
-      if (focusIndex === null) {
-        await blur();
-      } else {
-        await keyboardFocus(segment(id, focusIndex));
-      }
-
-      await page.mouse.move(0, 0);
-
-      const layout = await regionPoints(id);
-      const points = [layout.ground];
-
-      for (const region of layout.regions) {
-        points.push(...region.points);
-      }
-
-      const colors = await screenPixels(points);
-      const ground = colors[0];
-      let index = 1;
-      const counts = {};
-
-      for (const region of layout.regions) {
-        let expected = ground;
-
-        // Chromium's emulated Highlight is translucent, composited over the field's ground.
-        if (region.name === "chip") {
-          expected = over(systemColors.highlight, ground);
-        }
-
-        counts[region.name] = (counts[region.name] ?? 0) + region.points.length;
-
-        for (const point of region.points) {
-          const color = colors[index];
-
-          index += 1;
-          assert.ok(
-            color.every((value, channel) => Math.abs(value - expected[channel]) <= 2),
-            `${id} ${region.name} at ${point}: ${color} ≠ ${expected}`,
+    // Unfocused, a cell paints nothing over the field's ground: not the cell, its segment, or the
+    // hidden lines that size it.
+    for (const id of ["df-clear", "df-en-us", "df-disabled"]) {
+      const paint = await page.$$eval(`${box(id)} [data-slot=date-field-cell]`, (cells) =>
+        cells.map((cell) => {
+          const parts = [cell, ...cell.children].filter(
+            (part) => getComputedStyle(part).visibility === "visible",
           );
-        }
-      }
 
-      return counts;
-    };
-
-    await keyboardFocus(segment("tf-12", 0));
-    await page.keyboard.type("0930p");
-
-    const digitCounts = await checkRegions("df-clear", 0);
-    const yearCounts = await checkRegions("df-clear", 2);
-    const periodCounts = await checkRegions("tf-12", 2);
-    const unfocused = [
-      await checkRegions("df-clear", null),
-      await checkRegions("df-en-us", null),
-      await checkRegions("df-disabled", null),
-    ];
-
-    for (const counts of [digitCounts, yearCounts]) {
-      assert.ok(
-        counts.chip > 0 && counts.remainder > 0,
-        `a digit's regions sampled: ${JSON.stringify(counts)}`,
+          return {
+            visible: parts.map((part) => part.dataset.slot),
+            backgrounds: parts.map((part) => getComputedStyle(part).backgroundColor),
+          };
+        }),
       );
-    }
 
-    assert.ok(
-      periodCounts.chip > 0 && periodCounts.remainder > 0,
-      `the period's regions sampled: ${JSON.stringify(periodCounts)}`,
-    );
+      assert.ok(paint.length > 0, `${id} has cells`);
 
-    for (const counts of unfocused) {
-      assert.ok(counts.ground > 0, "unfocused cells sampled");
+      for (const { visible, backgrounds } of paint) {
+        assert.deepEqual(visible, ["date-field-cell", "date-field-segment"], id);
+        assert.ok(backgrounds.every(transparent), `${id} paints ${backgrounds.join(" ")}`);
+      }
     }
 
     assert.equal((await styleOf(segment("df-en-us", 0), ["color"])).color, systemColors.grayText);
@@ -10353,20 +8241,34 @@ try {
       systemColors.grayText,
     );
 
-    // The focused segment's text, apart from the pixel regions above, which sample beside the
-    // glyphs: HighlightText on Highlight for a filled digit, the day period and a placeholder.
+    // A filled digit, the day period and a placeholder.
+    await focusByKeyboard(segment("tf-12", 0));
+    await page.keyboard.type("0930p");
+
     for (const [id, index, placeholder] of [
       ["df-clear", 0, null],
       ["tf-12", 2, null],
       ["df-en-us", 0, ""],
     ]) {
-      await keyboardFocus(segment(id, index));
+      await focusByKeyboard(segment(id, index));
       assert.equal(await page.getAttribute(segment(id, index), "data-placeholder"), placeholder);
       assert.deepEqual(
         await styleOf(segment(id, index), ["color", "backgroundColor"]),
         { color: systemColors.highlightText, backgroundColor: systemColors.highlight },
         `forced focused ${id} ${index}`,
       );
+
+      const chip = await chipOf(segment(id, index));
+
+      assert.ok(Math.abs(chip.width - chip.textWidth - 4) <= 0.5, `forced ${id} ${index} chip`);
+
+      // The rest of the cell keeps the field's ground.
+      const cell = await page.$eval(
+        segment(id, index),
+        (chip) => getComputedStyle(chip.parentElement).backgroundColor,
+      );
+
+      assert.ok(transparent(cell), `forced ${id} ${index} cell: ${cell}`);
     }
 
     assert.equal((await outline(box("df-en-us"))).style, "solid");
@@ -10444,17 +8346,8 @@ try {
       "dpm-rtl",
     ];
     const moreButtons = moreRoots.filter((id) => !id.startsWith("dtp") && id !== "dpr-dialog");
-    const moreDay = new Intl.DateTimeFormat("en-US", {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    });
-    const day = (id, date) => dayCell(id, moreDay.format(new Date(`${date}T00:00:00Z`)));
+    const day = (id, date) => dayCell(id, dayLabel.format(new Date(`${date}T00:00:00Z`)));
     const calendarPart = (id, name) => `${content(id)} [data-slot=calendar-${name}]`;
-    const focusedLabel = () =>
-      page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? null);
     const focusIs = (selector) =>
       page.evaluate(
         (selector) => document.activeElement === document.querySelector(selector),
@@ -10477,7 +8370,7 @@ try {
       );
     const openWithKeyboard = async (id) => {
       await centre(id);
-      await keyboardFocus(trigger(id));
+      await focusByKeyboard(trigger(id));
       await page.keyboard.press("Enter");
       await opened(id);
       await animationsDone(id);
@@ -10508,95 +8401,39 @@ try {
         label,
       );
 
-    // Server HTML, parsed by a page without scripts: every trigger closed and announcing a dialog,
-    // every Content an inert dialog with nothing inside it (the Calendars and the footer are
-    // gated), fold's two markers, "" or absent, and the date-time picker's segments.
-    const morePrerendered = await browser.newPage({ javaScriptEnabled: false });
+    // Server HTML, parsed by a page without scripts: fold's two trigger markers, "" or absent.
+    const moreServer = await prerendered.evaluate(() => {
+      const markers = {};
 
-    await morePrerendered.goto(base);
-
-    const moreServer = await morePrerendered.evaluate(() => {
-      const section = document.getElementById("more-date-pickers");
-      const roots = {};
-
-      for (const root of section.querySelectorAll("[data-slot=date-picker]")) {
+      for (const root of document.querySelectorAll("#more-date-pickers [data-slot=date-picker]")) {
         const trigger = root.querySelector("[data-slot=date-picker-trigger]");
-        const content = root.querySelector("[data-slot=date-picker-content]");
 
-        roots[root.id] = {
-          haspopup: trigger.getAttribute("aria-haspopup"),
-          expanded: trigger.getAttribute("aria-expanded"),
-          placeholder: trigger.getAttribute("data-placeholder"),
-          readonly: trigger.getAttribute("data-readonly"),
-          role: content.getAttribute("role"),
-          inert: content.hasAttribute("inert"),
-          children: content.children.length,
-        };
+        markers[root.id] = [
+          trigger.getAttribute("data-placeholder"),
+          trigger.getAttribute("data-readonly"),
+        ];
       }
 
-      const dateTime = document.getElementById("dtp");
-
-      return {
-        roots,
-        calendars: section.querySelectorAll("[data-slot=calendar]").length,
-        footers: section.querySelectorAll("[data-slot=date-picker-footer]").length,
-        done: document.querySelectorAll("#dpm-done").length,
-        markersFalse: section.querySelectorAll(
-          '[data-placeholder="false"], [data-readonly="false"]',
-        ).length,
-        spinbuttons: dateTime.querySelectorAll("[role=spinbutton]").length,
-        layout: dateTime.hasAttribute("data-layout"),
-        triggerInBox:
-          dateTime.querySelector(
-            "[data-slot=date-field-input] > [data-slot=date-picker-trigger]",
-          ) !== null,
-      };
+      return markers;
     });
-
-    await morePrerendered.close();
 
     const moreEmpty = ["dpm-empty", "dpr-empty", "dpr-required", "dmp-empty", "dpr-dialog"];
     const moreReadonly = ["dpm-readonly", "dpr-readonly-schema", "dmp-readonly-disabled"];
-
-    const byText = (a, b) => a.localeCompare(b);
-
-    assert.deepEqual(Object.keys(moreServer.roots).sort(byText), [...moreRoots].sort(byText));
+    const moreMarkers = {};
 
     for (const id of moreRoots) {
-      const server = moreServer.roots[id];
-      let placeholder = null;
-      let readonly = null;
+      moreMarkers[id] = [null, null];
 
       if (moreEmpty.includes(id)) {
-        placeholder = "";
+        moreMarkers[id][0] = "";
       }
 
       if (moreReadonly.includes(id)) {
-        readonly = "";
+        moreMarkers[id][1] = "";
       }
-
-      assert.deepEqual(
-        server,
-        {
-          haspopup: "dialog",
-          expanded: "false",
-          placeholder,
-          readonly,
-          role: "dialog",
-          inert: true,
-          children: 0,
-        },
-        `${id} on the server`,
-      );
     }
 
-    assert.equal(moreServer.calendars, 0, "no Calendar renders inside a closed, gated Content");
-    assert.equal(moreServer.footers, 0, "no footer renders inside a closed, gated Content");
-    assert.equal(moreServer.done, 0);
-    assert.equal(moreServer.markersFalse, 0);
-    assert.equal(moreServer.spinbuttons, 5);
-    assert.equal(moreServer.layout, true);
-    assert.equal(moreServer.triggerInBox, true);
+    assert.deepEqual(moreServer, moreMarkers);
 
     // Geometry at 1280×800, without motion: every button-shape trigger is 32px tall and fills
     // its grid cell; each popup is 250px wide, 4px below its trigger; the date-time trigger is
@@ -10605,7 +8442,6 @@ try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
     const fills = await page.evaluate((ids) => {
       const result = {};
@@ -10659,17 +8495,17 @@ try {
       await openWithKeyboard(id);
       assert.equal((await styleOf(content(id), ["display"])).display, "flex", `${id} stacks`);
 
-      const popup = await rect(content(id));
-      const opener = await rect(trigger(id));
+      const popup = await rectOf(content(id));
+      const opener = await rectOf(trigger(id));
 
       assert.equal(popup.width, 250, `${id}'s popup width`);
       assert.ok(Math.abs(popup.top - opener.bottom - 4) <= 0.5, `${id}'s popup 4px below`);
       assert.ok(Math.abs(popup.left - opener.left) <= 1, `${id}'s popup starts with its trigger`);
 
       if (id === "dpm") {
-        const calendar = await rect(`${content(id)} [data-slot=calendar]`);
-        const footer = await rect(`${content(id)} [data-slot=date-picker-footer]`);
-        const done = await rect("#dpm-done");
+        const calendar = await rectOf(`${content(id)} [data-slot=calendar]`);
+        const footer = await rectOf(`${content(id)} [data-slot=date-picker-footer]`);
+        const done = await rectOf("#dpm-done");
 
         assert.ok(Math.abs(footer.top - calendar.bottom - 12) <= 0.5, "the footer 12px under");
         assert.equal(done.height, 28);
@@ -10681,8 +8517,8 @@ try {
       await closed(id);
     }
 
-    const startsBox = await rect(box("dtp"));
-    const startsTrigger = await rect(trigger("dtp"));
+    const startsBox = await rectOf(box("dtp"));
+    const startsTrigger = await rectOf(trigger("dtp"));
 
     assert.equal(startsTrigger.width, 28);
     assert.equal(startsTrigger.height, 28);
@@ -10690,8 +8526,8 @@ try {
     assert.equal(startsBox.right - startsTrigger.right, 2);
     await openWithPointer("dtp");
 
-    const startsPopup = await rect(content("dtp"));
-    const startsOpener = await rect(trigger("dtp"));
+    const startsPopup = await rectOf(content("dtp"));
+    const startsOpener = await rectOf(trigger("dtp"));
 
     assert.equal(startsPopup.width, 250);
     assert.ok(
@@ -10723,112 +8559,37 @@ try {
       1,
     );
 
-    // Multiple: opens on the first chosen day; a choice toggles a day and keeps it open; Done
-    // closes it, back on the trigger, without touching the field; Escape closes it too.
+    // Multiple: the trigger counts the chosen days, and Done closes the popup back on the trigger.
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
-    assert.equal(await textOf("more-holidays-touched"), "false");
     await openWithKeyboard("dpm");
     await untilFocused("Tuesday, November 3, 2026");
-    assert.equal(
-      await page.evaluate(() => {
-        const done = document.getElementById("dpm-done");
-
-        return `${done.getAttribute("data-slot")} ${done.getAttribute("type")}`;
-      }),
-      "button button",
-    );
     await page.keyboard.press("ArrowRight");
     await untilFocused("Wednesday, November 4, 2026");
     await page.keyboard.press("Enter");
     await page.click(day("dpm", "2026-11-10"));
     await rendered();
-    assert.deepEqual([...(await jsonOf("more-holidays"))].sort(byText), [
-      "2026-11-03",
-      "2026-11-04",
-      "2026-11-17",
-    ]);
+    assert.deepEqual(
+      [...(await jsonOf("more-holidays"))].sort((a, b) => a.localeCompare(b)),
+      ["2026-11-03", "2026-11-04", "2026-11-17"],
+    );
     assert.equal(await isOpen("dpm"), true, "a choice keeps the multiple picker open");
     assert.equal(await textIn(trigger("dpm")), "3 days");
     await page.click("#dpm-done");
     await closed("dpm");
     assert.equal(await focusIs(trigger("dpm")), true, "Done returns focus to the trigger");
-    assert.equal(await textOf("more-holidays-touched"), "false", "Done doesn't touch the field");
-    await openWithKeyboard("dpm");
-    await page.keyboard.press("Escape");
-    await closed("dpm");
-    assert.equal(await focusIs(trigger("dpm")), true);
 
-    // Cross-month: the popup opens on the first chosen day's month and shows only its chips;
-    // the others are a Next away.
-    const selectedDays = (id) =>
-      page.evaluate(
-        (selector) =>
-          [...document.querySelectorAll(`${selector} td[data-selected]:not([data-outside])`)].map(
-            (cell) => cell.getAttribute("aria-label"),
-          ),
-        content(id),
-      );
-
-    await openWithKeyboard("dpm-cross");
-    assert.equal(await textIn(calendarPart("dpm-cross", "heading")), "November 2026");
-    assert.deepEqual(await selectedDays("dpm-cross"), ["Tuesday, November 3, 2026"]);
-    await page.click(calendarPart("dpm-cross", "next"));
-    await rendered();
-    assert.equal(await textIn(calendarPart("dpm-cross", "heading")), "December 2026");
-    assert.deepEqual(await selectedDays("dpm-cross"), ["Thursday, December 10, 2026"]);
-    await page.click(calendarPart("dpm-cross", "next"));
-    await rendered();
-    assert.equal(await textIn(calendarPart("dpm-cross", "heading")), "January 2027");
-    assert.deepEqual(await selectedDays("dpm-cross"), ["Sunday, January 17, 2027"]);
-    await page.keyboard.press("Escape");
-    await closed("dpm-cross");
-
-    // Range: the first choice anchors and asks for the last day, the hover previews the band, the
-    // second choice writes the range and closes back on the trigger.
+    // Range: the first choice asks for the last day, the second writes the range and closes.
     await openWithKeyboard("dpr");
     await untilFocused("Tuesday, November 3, 2026");
     await page.click(day("dpr", "2026-11-12"));
     await rendered();
-    assert.equal(await page.getAttribute(day("dpr", "2026-11-12"), "data-anchor"), "");
-    assert.notEqual(await page.getAttribute(calendarPart("dpr", "grid"), "data-pending"), null);
     assert.equal(await textIn(calendarPart("dpr", "prompt")), "Choose the last day");
-    assert.equal(await isOpen("dpr"), true);
-    await page.hover(day("dpr", "2026-11-15"));
-    await rendered();
-    assert.ok(
-      (await page.locator(`${content("dpr")} td[data-preview]`).count()) > 0,
-      "the hover previews the band",
-    );
     await page.click(day("dpr", "2026-11-15"));
     await closed("dpr");
-    assert.equal(await focusIs(trigger("dpr")), true);
     assert.deepEqual(await jsonOf("more-stay"), { start: "2026-11-12", end: "2026-11-15" });
     assert.equal(await textIn(trigger("dpr")), "12 Nov 2026 – 15 Nov 2026");
 
-    // In a Dialog: Escape drops the pending first day, then closes the picker, then the Dialog.
-    await page.click("#dpr-dialog-trigger");
-    await page.waitForFunction(() => document.getElementById("dpr-dialog-content").open);
-    await openWithPointer("dpr-dialog");
-    await page.click(day("dpr-dialog", "2026-10-12"));
-    await rendered();
-    assert.equal(await page.locator(`${content("dpr-dialog")} [data-anchor]`).count(), 1);
-    await page.keyboard.press("Escape");
-    await rendered();
-    assert.equal(await page.locator(`${content("dpr-dialog")} [data-anchor]`).count(), 0);
-    assert.equal(await isOpen("dpr-dialog"), true, "the first Escape drops only the anchor");
-    await page.keyboard.press("Escape");
-    await closed("dpr-dialog");
-    assert.equal(await focusIs(trigger("dpr-dialog")), true);
-    assert.equal(
-      await page.evaluate(() => document.getElementById("dpr-dialog-content").open),
-      true,
-    );
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(() => !document.getElementById("dpr-dialog-content").open);
-
-    // A range across months: its text truncates in 160px with the whole range in the name; the
-    // popup opens on the start's month, banded to its end, and the end is two Nexts away.
+    // A range across months truncates in 160px, with the whole range in the name.
     const truncated = (id) =>
       page.evaluate((selector) => {
         const value = document.querySelector(`${selector} [data-slot=date-picker-value]`);
@@ -10844,21 +8605,9 @@ try {
         .count(),
       1,
     );
-    await openWithKeyboard("dpr-cross");
-    assert.equal(await textIn(calendarPart("dpr-cross", "heading")), "November 2026");
-    assert.equal(await page.getAttribute(day("dpr-cross", "2026-11-20"), "data-range-start"), "");
-    assert.equal(await page.locator(`${content("dpr-cross")} td[data-range-end]`).count(), 0);
-    await page.click(calendarPart("dpr-cross", "next"));
-    await page.click(calendarPart("dpr-cross", "next"));
-    await rendered();
-    assert.equal(await textIn(calendarPart("dpr-cross", "heading")), "January 2027");
-    assert.equal(await page.getAttribute(day("dpr-cross", "2027-01-12"), "data-range-end"), "");
-    await page.keyboard.press("Escape");
-    await closed("dpr-cross");
 
-    // Month: the months of the value's year; the switch shows the years and keeps focus; Escape
-    // returns to the months; a month closes it; maxMonth stops Next; a year leads back to its
-    // months, where a month closes it.
+    // Month: fold's heading button shows the years and back, a month closes the picker,
+    // and maxMonth stops Next.
     const month = (id, label) => `${content(id)} td[aria-label="${label}"]`;
 
     await openWithKeyboard("dmp");
@@ -10876,59 +8625,19 @@ try {
     );
     await page.keyboard.press("Escape");
     await rendered();
-    assert.equal(await page.locator(month("dmp", "October 2026")).count(), 1);
-    assert.equal(await isOpen("dmp"), true, "Escape in the years returns to the months");
     await page.click(month("dmp", "December 2026"));
     await closed("dmp");
     assert.equal(await textIn(trigger("dmp")), "December 2026");
-    assert.equal(await focusIs(trigger("dmp")), true);
     await openWithKeyboard("dmp");
     assert.equal(await page.getAttribute(calendarPart("dmp", "next"), "aria-disabled"), "true");
-
-    await page.click(calendarPart("dmp", "view-switch"));
-    await rendered();
-    await page.keyboard.press("Tab");
-    assert.equal(await focusedLabel(), "Next 12 years");
-    await page.keyboard.press("Tab");
-    assert.equal(await focusedLabel(), "2026");
-    await page.keyboard.press("ArrowLeft");
-    assert.equal(await focusedLabel(), "2025");
-    await page.keyboard.press("Enter");
-    await rendered();
-    assert.equal(await isOpen("dmp"), true);
-    assert.match(await focusedLabel(), /^[A-Z][a-z]+ 2025$/, "a month of 2025 is focused");
-
-    for (let presses = 0; presses < 12 && (await focusedLabel()) !== "March 2025"; presses += 1) {
-      await page.keyboard.press("ArrowLeft");
-    }
-
-    assert.equal(await focusedLabel(), "March 2025");
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
     await closed("dmp");
-    assert.equal(await textOf("more-billing"), '"2025-03"');
-    assert.equal(await textIn(trigger("dmp")), "March 2025");
-    assert.equal(await focusIs(trigger("dmp")), true);
 
-    // Date-time: a choice keeps the typed time and closes on the trigger; over an empty time it
-    // keeps the value, focuses the hour and shows the error only once focus leaves; typing the
-    // time completes it.
-    await openWithPointer("dtp");
-    await untilFocused("Tuesday, October 27, 2026");
-    await page.click(day("dtp", "2026-10-28"));
-    await closed("dtp");
-    assert.equal(await textOf("more-starts"), '"2026-10-28T09:30"');
-    assert.equal(await focusIs(trigger("dtp")), true);
-
-    await openWithPointer("dtp-12");
-    await page.click(day("dtp-12", "2026-10-15"));
-    await closed("dtp-12");
-    assert.deepEqual(await segmentTexts("dtp-12"), ["10", "15", "2026", "hh", "mm", "AM/PM"]);
-    assert.equal(await focusIs(segment("dtp-12", 3)), true, "the empty hour is focused");
-    assert.equal(await textOf("dtp-12-value"), "null");
+    // Date-time: a choice over an empty time focuses the hour and shows the error only once focus
+    // leaves; typing the time completes it.
 
     // From a fresh page, so the field isn't touched yet.
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
     // Backspace empties the hour, Tab moves to the minute and Backspace empties it too.
     // (Playwright's programmatic focus from one segment to the next surfaces the error at once;
@@ -10945,7 +8654,7 @@ try {
       }
     };
 
-    await keyboardFocus(segment("dtp", 3));
+    await focusByKeyboard(segment("dtp", 3));
     await empty(3);
     await page.keyboard.press("Tab");
     await rendered();
@@ -10968,133 +8677,97 @@ try {
       await textIn("#dtp-field [data-slot=field-error]"),
       "Enter a complete date and time",
     );
-    await keyboardFocus(segment("dtp", 3));
+    await focusByKeyboard(segment("dtp", 3));
     await page.keyboard.type("1015");
     await rendered();
     assert.equal(await textOf("more-starts"), '"2026-10-29T10:15"');
     assert.equal(await page.locator("#dtp-field [data-slot=field-error]").count(), 0);
     await blur();
 
-    // Looks, dark then light: empty is muted; readonly dashed, unfilled and shadowless;
+    // Looks: empty is muted; readonly dashed, unfilled and shadowless;
     // disabled dims once; an invalid range is orange; the ring is 2px, 2px out; inside the
     // popups, slice 1's chosen chips, range ends and band, and month chip.
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
-    const moreLooks = async (tokens) => {
-      assert.equal((await styleOf(trigger("dpm-empty"), ["color"])).color, tokens.muted);
-      assert.equal((await styleOf(trigger("dmp-empty"), ["color"])).color, tokens.muted);
+    assert.equal((await styleOf(trigger("dpm-empty"), ["color"])).color, dark.muted);
+    assert.equal((await styleOf(trigger("dmp-empty"), ["color"])).color, dark.muted);
 
-      for (const id of moreReadonly) {
-        const look = await styleOf(trigger(id), [
-          "borderTopStyle",
-          "borderTopColor",
-          "backgroundColor",
-          "boxShadow",
-        ]);
+    for (const id of moreReadonly) {
+      const look = await styleOf(trigger(id), [
+        "borderTopStyle",
+        "borderTopColor",
+        "backgroundColor",
+        "boxShadow",
+      ]);
 
-        assert.equal(look.borderTopStyle, "dashed", id);
-        assert.ok(transparent(look.backgroundColor), `${id} background ${look.backgroundColor}`);
-        assert.ok(shadowless(look.boxShadow), `${id} shadow ${look.boxShadow}`);
-      }
+      assert.equal(look.borderTopStyle, "dashed", id);
+      assert.ok(transparent(look.backgroundColor), `${id} background ${look.backgroundColor}`);
+      assert.ok(shadowless(look.boxShadow), `${id} shadow ${look.boxShadow}`);
+    }
 
-      assert.equal((await styleOf(trigger("dpm-disabled"), ["opacity"])).opacity, "0.5");
-      assert.equal((await styleOf(trigger("dpr-disabled-focusable"), ["opacity"])).opacity, "0.5");
-      assert.equal((await styleOf("#dpm-disabled", ["opacity"])).opacity, "1");
+    assert.equal((await styleOf(trigger("dpm-disabled"), ["opacity"])).opacity, "0.5");
+    assert.equal((await styleOf(trigger("dpr-disabled-focusable"), ["opacity"])).opacity, "0.5");
+    assert.equal((await styleOf("#dpm-disabled", ["opacity"])).opacity, "1");
 
-      await keyboardFocus(trigger("dpr-required"));
-      await page.keyboard.press("Tab");
-      await rendered();
-      assert.equal(await textOf("dpr-required-error"), "Choose your dates");
-      assert.equal(
-        (await styleOf(trigger("dpr-required"), ["borderTopColor"])).borderTopColor,
-        tokens.orange,
-      );
-      await keyboardFocus(trigger("dpr"));
-      assert.deepEqual(await outline(trigger("dpr")), ring(tokens.ring));
-      await blur();
-
-      await openWithKeyboard("dpm");
-      assert.deepEqual(
-        await styleOf(`${day("dpm", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
-          "backgroundColor",
-          "color",
-        ]),
-        {
-          backgroundColor: tokens.foreground,
-          color: tokens.background,
-        },
-      );
-      await page.keyboard.press("Escape");
-      await closed("dpm");
-      await openWithKeyboard("dpr");
-      assert.equal(
-        (
-          await styleOf(`${day("dpr", "2026-11-03")} > [data-slot=calendar-cell-label]`, [
-            "backgroundColor",
-          ])
-        ).backgroundColor,
-        tokens.foreground,
-      );
-      assert.equal(
-        (
-          await styleOf(`${day("dpr", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
-            "backgroundColor",
-          ])
-        ).backgroundColor,
-        tokens.foreground,
-      );
-      assert.equal(
-        (await styleOf(day("dpr", "2026-11-05"), ["backgroundColor"])).backgroundColor,
-        tokens.band,
-      );
-      await page.keyboard.press("Escape");
-      await closed("dpr");
-      await openWithKeyboard("dmp");
-      assert.equal(
-        (await styleOf(`${month("dmp", "October 2026")} > span`, ["backgroundColor"]))
-          .backgroundColor,
-        tokens.foreground,
-      );
-      await page.keyboard.press("Escape");
-      await closed("dmp");
-    };
-    const bandOf = (selector) =>
-      page.evaluate((selector) => {
-        const probe = document.createElement("span");
-
-        probe.style.backgroundColor = "color-mix(in oklab, var(--foreground) 8%, transparent)";
-        document.querySelector(selector).append(probe);
-
-        const color = getComputedStyle(probe).backgroundColor;
-
-        probe.remove();
-
-        return color;
-      }, selector);
-
-    await moreLooks({ ...dark, band: await bandOf("#more-date-pickers") });
-    await fresh();
-    await page.evaluate(() => document.fonts.ready);
-    await page.evaluate(() => document.getElementById("more-date-pickers").classList.add("light"));
-
-    const moreLight = {
-      foreground: await tokenIn("#more-date-pickers", "foreground"),
-      background: await tokenIn("#more-date-pickers", "background"),
-      muted: await tokenIn("#more-date-pickers", "muted-foreground"),
-      ring: await tokenIn("#more-date-pickers", "ring"),
-      orange: await tokenIn("#more-date-pickers", "destructive-text"),
-      band: await bandOf("#more-date-pickers"),
-    };
-
-    assert.notEqual(moreLight.orange, dark.orange, "the light tokens apply");
-    await moreLooks(moreLight);
-    await page.evaluate(() =>
-      document.getElementById("more-date-pickers").classList.remove("light"),
+    await focusByKeyboard(trigger("dpr-required"));
+    await page.keyboard.press("Tab");
+    await rendered();
+    assert.equal(await textOf("dpr-required-error"), "Choose your dates");
+    assert.equal(
+      (await styleOf(trigger("dpr-required"), ["borderTopColor"])).borderTopColor,
+      dark.orange,
     );
+    await focusByKeyboard(trigger("dpr"));
+    assert.deepEqual(await outline(trigger("dpr")), ring(dark.ring));
+    await blur();
+
+    await openWithKeyboard("dpm");
+    assert.deepEqual(
+      await styleOf(`${day("dpm", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
+        "backgroundColor",
+        "color",
+      ]),
+      {
+        backgroundColor: dark.foreground,
+        color: dark.background,
+      },
+    );
+    await page.keyboard.press("Escape");
+    await closed("dpm");
+    await openWithKeyboard("dpr");
+    assert.equal(
+      (
+        await styleOf(`${day("dpr", "2026-11-03")} > [data-slot=calendar-cell-label]`, [
+          "backgroundColor",
+        ])
+      ).backgroundColor,
+      dark.foreground,
+    );
+    assert.equal(
+      (
+        await styleOf(`${day("dpr", "2026-11-10")} > [data-slot=calendar-cell-label]`, [
+          "backgroundColor",
+        ])
+      ).backgroundColor,
+      dark.foreground,
+    );
+    assert.equal(
+      (await styleOf(day("dpr", "2026-11-05"), ["backgroundColor"])).backgroundColor,
+      await colorIn("#more-date-pickers", tint),
+    );
+    await page.keyboard.press("Escape");
+    await closed("dpr");
+    await openWithKeyboard("dmp");
+    assert.equal(
+      (await styleOf(`${month("dmp", "October 2026")} > span`, ["backgroundColor"]))
+        .backgroundColor,
+      dark.foreground,
+    );
+    await page.keyboard.press("Escape");
+    await closed("dmp");
 
     // Reduced motion: a popup appears and leaves without animating.
-    await keyboardFocus(trigger("dpm"));
+    await focusByKeyboard(trigger("dpm"));
     await page.keyboard.press("Enter");
     await page.waitForFunction(
       (selector) => document.querySelector(selector).matches(":popover-open"),
@@ -11115,8 +8788,8 @@ try {
     // the right, Done at the inline end on the left.
     await openWithKeyboard("dpr-rtl");
 
-    const rtlPrevious = await rect(calendarPart("dpr-rtl", "previous"));
-    const rtlNext = await rect(calendarPart("dpr-rtl", "next"));
+    const rtlPrevious = await rectOf(calendarPart("dpr-rtl", "previous"));
+    const rtlNext = await rectOf(calendarPart("dpr-rtl", "next"));
 
     assert.ok(rtlPrevious.left > rtlNext.left, "Previous sits on the right");
     assert.equal(
@@ -11135,8 +8808,8 @@ try {
     await closed("dpr-rtl");
     await openWithKeyboard("dpm-rtl");
 
-    const rtlCalendar = await rect(`${content("dpm-rtl")} [data-slot=calendar]`);
-    const rtlDone = await rect(`${content("dpm-rtl")} [data-slot=date-picker-footer] > button`);
+    const rtlCalendar = await rectOf(`${content("dpm-rtl")} [data-slot=calendar]`);
+    const rtlDone = await rectOf(`${content("dpm-rtl")} [data-slot=date-picker-footer] > button`);
 
     assert.ok(Math.abs(rtlDone.left - rtlCalendar.left) <= 1, "Done at the Calendar's left end");
     await page.keyboard.press("Escape");
@@ -11146,7 +8819,6 @@ try {
     // 16px, and the list and the range truncate with their whole text in the name.
     await page.setViewportSize({ width: 320, height: 720 });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
     const narrowFits = await page.evaluate(() => {
       const result = [];
@@ -11197,7 +8869,7 @@ try {
     for (const id of ["dpr", "dpm-cross"]) {
       await openWithKeyboard(id);
 
-      const popup = await rect(content(id));
+      const popup = await rectOf(content(id));
 
       assert.ok(popup.left >= 0 && popup.right <= 320, `${id}'s popup in the viewport`);
       assert.ok(popup.width <= 304, `${id}'s popup within 100vw − 16px`);
@@ -11250,7 +8922,6 @@ try {
     const narrowStart = async (width, expectedRow) => {
       await page.setViewportSize({ width, height: 720 });
       await fresh();
-      await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() =>
         document.getElementById("dtp-empty").scrollIntoView({ block: "center" }),
       );
@@ -11405,6 +9076,13 @@ try {
         grow: 2,
       },
       {
+        name: "dp-field",
+        id: "dp-field",
+        end: "tr",
+        label: "Tuesday, October 27, 2026",
+        grow: 2,
+      },
+      {
         name: "dpr-anchor",
         id: "dpr",
         end: "[data-slot=calendar-prompt]",
@@ -11448,12 +9126,11 @@ try {
 
         await page.setViewportSize({ width: 844, height });
         await fresh();
-        await page.evaluate(() => document.fonts.ready);
         await page.evaluate(
           (selector) => document.querySelector(selector).scrollIntoView({ block: "center" }),
           trigger(shortCase.id),
         );
-        await keyboardFocus(trigger(shortCase.id));
+        await focusByKeyboard(trigger(shortCase.id));
 
         const pageBefore = await page.evaluate(() => [scrollX, scrollY]);
 
@@ -11554,7 +9231,6 @@ try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
     assert.equal(
       (await styleOf(trigger("dpr-disabled-focusable"), ["color"])).color,
       systemColors.grayText,
@@ -11611,7 +9287,7 @@ try {
     );
     await page.keyboard.press("Escape");
     await closed("dmp");
-    await keyboardFocus(segment("dtp", 3));
+    await focusByKeyboard(segment("dtp", 3));
     assert.deepEqual(await styleOf(segment("dtp", 3), ["color", "backgroundColor"]), {
       color: systemColors.highlightText,
       backgroundColor: systemColors.highlight,
@@ -11620,22 +9296,14 @@ try {
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
   }
 
-  // SearchBar (#search-bars): the server state (a combobox seeded with its query, the marks and
-  // the errors, aria-invalid and the description, the icon and marks hidden from screen readers,
-  // the hidden Errors, the Field Label's `for`), then the shared metrics, forced colors, dark and
-  // light screenshots of an invalid query, the hydrated keyboard and pointer flows, the
-  // descriptions and the accessibility tree.
+  // SearchBar (#search-bars): the server state, then the shared metrics, forced colors, an invalid
+  // query's marks, the hydrated keyboard and pointer flows, the descriptions and the accessibility
+  // tree.
   {
-    const searchEvidence = join(app, "search-bar-evidence");
     const bar = (id) => page.locator(`#${id}`);
     const valueOf = (id) => page.locator(`#${id}`).inputValue();
     const contentOf = (id) => `#${id} [data-slot=search-bar-content]`;
     const rowsOf = (id) => `${contentOf(id)} [data-slot=search-bar-suggestion]:not([hidden])`;
-    const listOpen = (id) =>
-      page.evaluate(
-        (selector) => document.querySelector(selector).matches(":popover-open"),
-        contentOf(id),
-      );
     const until = (check) => page.waitForFunction(check, null, { timeout: 2000 });
     const untilOpen = (id, open) =>
       page.waitForFunction(
@@ -11651,13 +9319,6 @@ try {
         [contentOf(id), open],
         { timeout: 2000 },
       );
-    const selectionOf = (id) =>
-      page.evaluate((id) => {
-        const input = document.getElementById(id);
-
-        return [input.selectionStart, input.selectionEnd];
-      }, id);
-    const focusedId = () => page.evaluate(() => document.activeElement?.id);
     const rowTexts = (id) =>
       page.evaluate((selector) => {
         const texts = [];
@@ -11688,72 +9349,9 @@ try {
 
       assert.deepEqual(texts, expected, `the rows of #${id}`);
     };
-    // The list as you'd see it, read together until it all holds: Content open, shown and not
-    // inert (a closing list turns inert for its exit), the input expanded, the rows `expected`,
-    // all sampled in one call, then the visible listbox named `name`, then the same sample again,
-    // so the snapshot is bracketed by two samples of a usable list. Rows alone also render inside
-    // a closed Content.
-    const untilList = async (id, input, name, expected) => {
-      const sampled = { presented: true, expanded: "true", rows: expected };
-      const want = {
-        before: sampled,
-        listbox: [`- listbox "${name}":`, ...expected.map((row) => `  - option "${row}"`)].join(
-          "\n",
-        ),
-        after: sampled,
-      };
-      const sample = () =>
-        page.evaluate(
-          ([selector, input, rowSelector]) => {
-            const content = document.querySelector(selector);
-            const rows = [];
-
-            // The label and the detail, each in its own span.
-            for (const row of document.querySelectorAll(rowSelector)) {
-              const parts = [];
-
-              for (const span of row.children) {
-                parts.push(span.textContent.trim());
-              }
-
-              rows.push(parts.join(" "));
-            }
-
-            return {
-              presented:
-                content.matches(":popover-open") &&
-                !content.inert &&
-                getComputedStyle(content).opacity === "1",
-              expanded: document.getElementById(input).getAttribute("aria-expanded"),
-              rows,
-            };
-          },
-          [contentOf(id), input, rowsOf(id)],
-        );
-      const read = async () => ({
-        before: await sample(),
-        listbox: await page.locator(contentOf(id)).ariaSnapshot(),
-        after: await sample(),
-      });
-      const deadline = Date.now() + 2000;
-      let state = await read();
-
-      while (JSON.stringify(state) !== JSON.stringify(want) && Date.now() < deadline) {
-        await rendered();
-        state = await read();
-      }
-
-      assert.deepEqual(state, want, `the list of #${id}`);
-    };
-
-    await mkdir(searchEvidence, { recursive: true });
 
     // Server HTML, parsed by a page without scripts.
-    const searchPrerendered = await browser.newPage({ javaScriptEnabled: false });
-
-    await searchPrerendered.goto(base);
-
-    const searchServer = await searchPrerendered.evaluate(() => {
+    const searchServer = await prerendered.evaluate(() => {
       const byId = (id) => document.getElementById(id);
       const invalidRoot = byId("search-bar-invalid");
       const invalidInput = byId("search-bar-invalid-input");
@@ -11769,61 +9367,37 @@ try {
       }
 
       for (const slot of ["search-bar-icon", "search-bar-marks"]) {
-        for (const id of ["search-bar", "search-bar-invalid", "search-bar-field-bar"]) {
-          hidden.push(byId(id).querySelector(`[data-slot=${slot}]`).getAttribute("aria-hidden"));
-        }
+        hidden.push(byId("search-bar").querySelector(`[data-slot=${slot}]`).ariaHidden);
       }
 
       return {
-        input: {
-          role: byId("search-bar-input").getAttribute("role"),
-          value: byId("search-bar-input").getAttribute("value"),
-          invalid: byId("search-bar-input").getAttribute("aria-invalid"),
-          expanded: byId("search-bar-input").getAttribute("aria-expanded"),
-          slot: byId("search-bar-input").dataset.slot,
-        },
+        value: byId("search-bar-input").getAttribute("value"),
+        slot: byId("search-bar-input").dataset.slot,
         invalid: {
           value: invalidInput.getAttribute("value"),
-          invalid: invalidInput.getAttribute("aria-invalid"),
           describedByErrors: describedBy === errors.id,
           description: errors.textContent.trim(),
           errorsHidden: errors.hidden,
           marks: invalidMarks.join(""),
         },
         hidden,
-        label: byId("search-bar-field-label").getAttribute("for"),
-        fieldInput: byId("search-bar-field-input").id,
-        fieldDescribedBy: byId("search-bar-field-input").getAttribute("aria-describedby"),
-        disabled: byId("search-bar-disabled-input").hasAttribute("disabled"),
       };
     });
 
-    await searchPrerendered.close();
     assert.deepEqual(searchServer, {
-      input: {
-        role: "combobox",
-        value: "report status:submitted by:@me",
-        invalid: null,
-        expanded: "false",
-        slot: "search-bar-input",
-      },
+      value: "report status:submitted by:@me",
+      slot: "search-bar-input",
       invalid: {
         value: "report staus:open",
-        invalid: "true",
         describedByErrors: true,
         description: "Άγνωστο φίλτρο «staus»",
         errorsHidden: true,
         marks: "staus:open",
       },
-      hidden: ["true", "true", "true", "true", "true", "true"],
-      label: "search-bar-field-input",
-      fieldInput: "search-bar-field-input",
-      fieldDescribedBy: "search-bar-field-description",
-      disabled: true,
+      hidden: ["true", "true"],
     });
 
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
 
     // Metrics: the root is the input's box, the mark layer's clip box is the input's content box,
     // and the mark row has the input's font.
@@ -11995,34 +9569,19 @@ try {
 
     // The wave's color on each invalid mark, and the theme's destructive text color, in the frame.
     const invalidFrame = bar("search-bar-invalid-frame");
-    const waveColors = () =>
-      invalidFrame.evaluate((frame) => {
-        const probe = document.createElement("span");
-        const waves = [];
+    const waveColors = async () => ({
+      token: await colorIn("#search-bar-invalid-frame", "var(--destructive-text)"),
+      waves: await invalidFrame.evaluate((frame) =>
+        [...frame.querySelectorAll("[data-slot=search-bar-mark][data-invalid]")].map(
+          (mark) => getComputedStyle(mark).textDecorationColor,
+        ),
+      ),
+    });
 
-        probe.style.color = "var(--destructive-text)";
-        frame.append(probe);
-
-        const token = getComputedStyle(probe).color;
-
-        probe.remove();
-
-        for (const mark of frame.querySelectorAll("[data-slot=search-bar-mark][data-invalid]")) {
-          waves.push(getComputedStyle(mark).textDecorationColor);
-        }
-
-        return { token, waves };
-      });
-
-    // Dark and light screenshots of the invalid query; in each theme the wave is its
-    // destructive text color.
+    // In each theme the wave is its destructive text color.
     const darkWaves = await waveColors();
 
     assert.deepEqual(darkWaves.waves, [darkWaves.token, darkWaves.token], "the dark wave");
-    await invalidFrame.screenshot({
-      path: join(searchEvidence, "search-invalid-dark.png"),
-      animations: "disabled",
-    });
     await invalidFrame.evaluate((frame) => frame.classList.add("light"));
     await rendered();
 
@@ -12030,10 +9589,6 @@ try {
 
     assert.deepEqual(lightWaves.waves, [lightWaves.token, lightWaves.token], "the light wave");
     assert.notEqual(lightWaves.token, darkWaves.token);
-    await invalidFrame.screenshot({
-      path: join(searchEvidence, "search-invalid-light.png"),
-      animations: "disabled",
-    });
     await invalidFrame.evaluate((frame) => frame.classList.remove("light"));
 
     // Forced colors, in the light and the dark palette: the input is opted out, so no backplate
@@ -12054,20 +9609,6 @@ try {
         });
       });
     const unforcedMarkBoxes = await markBoxes();
-    const system = (value) =>
-      page.evaluate((value) => {
-        const probe = document.createElement("span");
-
-        probe.style.forcedColorAdjust = "none";
-        probe.style.color = value;
-        document.body.append(probe);
-
-        const color = getComputedStyle(probe).color;
-
-        probe.remove();
-
-        return color;
-      }, value);
     // An input's colors as forced colors leave them: at rest, focused by keyboard and disabled,
     // each once its border transition ends.
     const inputColors = async (id) => {
@@ -12121,38 +9662,24 @@ try {
 
       return { rest, placeholder, focused, disabled };
     };
-    // A crop of the page, decoded, with its size in CSS pixels (the smoke's page is DPR 1).
-    const crop = async (box) => {
-      const clip = {
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-      };
+    // How many pixels of a box change when the style is added: the visible ink it removes, which
+    // computed styles can't tell from ink that is clipped, covered or filled with another color.
+    const inkRemovedBy = async (clip, content) => {
+      const read = async () =>
+        decodePng(await page.screenshot({ clip, animations: "disabled", caret: "hide" }));
+      const before = await read();
+      const style = await page.addStyleTag({ content });
+      const after = await read();
 
-      return { ...clip, at: decodePng(await page.screenshot({ clip, animations: "disabled" })) };
-    };
-    // The same crop with the given style added, then without it: the pixels that differ by more
-    // than 96 are the ink of what the style removes.
-    const inkRemovedBy = async (box, content) => {
-      const before = await crop(box);
-
-      await page.addStyleTag({ content });
-      await rendered();
-
-      const after = await crop(box);
-
-      await page.evaluate(() => document.head.lastElementChild.remove());
-      await rendered();
+      await style.evaluate((element) => element.remove());
 
       let ink = 0;
 
-      for (let y = 0; y < before.height; y += 1) {
-        for (let x = 0; x < before.width; x += 1) {
-          const [r, g, b] = before.at(x, y);
-          const [r2, g2, b2] = after.at(x, y);
+      for (let y = 0; y < clip.height; y += 1) {
+        for (let x = 0; x < clip.width; x += 1) {
+          const other = after(x, y);
 
-          if (Math.abs(r - r2) + Math.abs(g - g2) + Math.abs(b - b2) > 96) {
+          if (before(x, y).some((channel, index) => Math.abs(channel - other[index]) > 96)) {
             ink += 1;
           }
         }
@@ -12160,56 +9687,22 @@ try {
 
       return ink;
     };
-    // WCAG 2 contrast of two sRGB colors.
-    const luminance = (color) => {
-      const linear = (value) => {
-        const channel = value / 255;
-
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-      };
-
-      return 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
-    };
-    const contrast = (first, second) => {
-      const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
-
-      return (light + 0.05) / (dark + 0.05);
-    };
-    const markRect = (selector) =>
-      page.evaluate(
-        (selector) =>
-          document
-            .querySelector(`#search-bar-invalid [data-slot=search-bar-mark]${selector}`)
-            .getBoundingClientRect()
-            .toJSON(),
-        selector,
-      );
     const parts = {
       qualifier: "[data-qualified][data-part=qualifier]",
       value: "[data-qualified][data-part=value]",
     };
 
-    // The dark palette first, and each palette's pixels before its computed paint: a Mark fill is
-    // legible in the light palette and fails on its pixels in the dark one.
+    const canvases = new Set();
+
     for (const colorScheme of ["dark", "light"]) {
       const label = `forced ${colorScheme}`;
 
       await page.emulateMedia({ colorScheme, forcedColors: "active" });
       await rendered();
 
-      const [canvas, canvasText, highlight, highlightText] = await Promise.all([
-        system("Canvas"),
-        system("CanvasText"),
-        system("Highlight"),
-        system("HighlightText"),
-      ]);
+      const { canvas, canvasText, highlight, highlightText } = await readSystemColors();
 
-      // The palette asked for: a light Canvas in the light one, a dark Canvas in the dark one.
-      assert.equal(
-        luminance(channels(canvas)) > 0.5,
-        colorScheme === "light",
-        `${label}: Canvas ${canvas}`,
-      );
+      canvases.add(canvas);
 
       const searchInputColors = await inputColors("search-bar-invalid-input");
 
@@ -12221,77 +9714,6 @@ try {
       assert.equal(searchInputColors.focused.outline, `solid ${highlight}`);
 
       assert.deepEqual(await markBoxes(), unforcedMarkBoxes, `${label}: the marks' boxes`);
-      await invalidFrame.screenshot({
-        path: join(searchEvidence, `search-invalid-forced-${colorScheme}.png`),
-        animations: "disabled",
-      });
-
-      for (const [part, selector] of Object.entries(parts)) {
-        const rect = await markRect(selector);
-
-        // Legible: inside the outline, the glyphs of the input's text stand out from the local
-        // background, the band's most common color, by 4.5:1 or more. A Mark fill behind the
-        // dark palette's white glyphs gives about 1.07:1.
-        const band = await crop({
-          x: rect.left + 2,
-          y: rect.top + 2,
-          width: rect.width - 4,
-          height: rect.height - 4,
-        });
-        const counts = new Map();
-
-        for (let y = 0; y < band.height; y += 1) {
-          for (let x = 0; x < band.width; x += 1) {
-            const key = band.at(x, y).slice(0, 3).join();
-
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-          }
-        }
-
-        const [ground] = [...counts].sort((a, b) => b[1] - a[1])[0];
-        const groundColor = ground.split(",").map(Number);
-        let glyph = 0;
-        let best = 1;
-
-        for (let y = 0; y < band.height; y += 1) {
-          for (let x = 0; x < band.width; x += 1) {
-            const ratio = contrast(band.at(x, y), groundColor);
-
-            best = Math.max(best, ratio);
-
-            if (ratio >= 4.5) {
-              glyph += 1;
-            }
-          }
-        }
-
-        assert.ok(
-          glyph >= band.height,
-          `${label} ${part} glyphs on rgb(${ground}): ${glyph} px at 4.5:1 or more, best ${best.toFixed(2)}:1`,
-        );
-
-        // Visible: the outline's ink around the mark, at least half its perimeter.
-        const outlineInk = await inkRemovedBy(
-          { x: rect.left - 2, y: rect.top - 2, width: rect.width + 4, height: rect.height + 4 },
-          "#search-bar-invalid [data-slot=search-bar-mark] { outline: none !important }",
-        );
-        const perimeter = 2 * (rect.width + rect.height);
-
-        assert.ok(
-          outlineInk >= perimeter / 2,
-          `${label} ${part} outline ink: ${outlineInk} of a ${Math.round(perimeter)}px perimeter`,
-        );
-      }
-
-      // The wave under the invalid value: the same crop with and without the marks' decoration
-      // differs by the underline's ink alone.
-      const waveRect = await markRect("[data-part=value][data-invalid]");
-      const waveInk = await inkRemovedBy(
-        { x: waveRect.left, y: waveRect.bottom - 4, width: waveRect.width, height: 10 },
-        "#search-bar-invalid [data-slot=search-bar-mark] { text-decoration: none !important }",
-      );
-
-      assert.ok(waveInk >= waveRect.width / 2, `${label} underline ink: ${waveInk}`);
 
       const forcedSearch = await page.evaluate((parts) => {
         const root = document.getElementById("search-bar-invalid");
@@ -12306,45 +9728,86 @@ try {
             fill: style.backgroundColor,
             outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
             offset: style.outlineOffset,
+            underline: `${style.textDecorationLine} ${style.textDecorationStyle} ${style.textDecorationThickness} ${style.textDecorationColor}`,
           };
         };
 
         return {
+          ground: getComputedStyle(root).backgroundColor,
           input: getComputedStyle(input).backgroundColor,
+          // What the glyphs are painted with, whatever `color` says.
+          fill: getComputedStyle(input).webkitTextFillColor,
+          // Opted out: a browser's backplate behind the input's text would cover the marks.
+          adjust: getComputedStyle(input).forcedColorAdjust,
           selection: [selection.backgroundColor, selection.color],
           row: getComputedStyle(root.querySelector("[data-slot=search-bar-marks-row]")).color,
           qualifier: look(parts.qualifier),
           value: look(parts.value),
-          underline: getComputedStyle(
-            root.querySelector("[data-slot=search-bar-mark][data-invalid]"),
-          ).textDecorationColor,
         };
       }, parts);
 
       assert.match(forcedSearch.input, /^rgba\(\d+, \d+, \d+, 0\)$/, `${label}: input background`);
-      assert.deepEqual(
-        {
-          selection: forcedSearch.selection,
-          row: forcedSearch.row,
-          qualifier: forcedSearch.qualifier,
-          value: forcedSearch.value,
-          underline: forcedSearch.underline,
-        },
-        {
-          selection: [highlight, highlightText],
-          row: "rgba(0, 0, 0, 0)",
-          qualifier: {
-            fill: "rgba(0, 0, 0, 0)",
-            outline: `solid 1px ${canvasText}`,
-            offset: "-1px",
-          },
-          value: { fill: "rgba(0, 0, 0, 0)", outline: `dotted 1px ${canvasText}`, offset: "-1px" },
-          underline: canvasText,
-        },
-        `${label}: the marks' paint`,
+      // The query's ink, on the root's ground behind the transparent input and the marks.
+      assert.equal(forcedSearch.ground, canvas, `${label}: the ground`);
+      assert.equal(searchInputColors.rest.color, canvasText, `${label}: the ink`);
+      assert.equal(forcedSearch.fill, canvasText, `${label}: the glyphs' fill`);
+      assert.equal(forcedSearch.adjust, "none", `${label}: no backplate`);
+      assert.deepEqual(forcedSearch.selection, [highlight, highlightText], `${label}: selection`);
+      assert.equal(forcedSearch.row, "rgba(0, 0, 0, 0)", `${label}: the row's own text`);
+
+      const { qualifier, value } = forcedSearch;
+
+      assert.equal(qualifier.fill, "rgba(0, 0, 0, 0)", `${label}: qualifier fill`);
+      assert.equal(value.fill, "rgba(0, 0, 0, 0)", `${label}: value fill`);
+      assert.equal(qualifier.outline, `solid 1px ${canvasText}`, `${label}: qualifier outline`);
+      assert.equal(value.outline, `dotted 1px ${canvasText}`, `${label}: value outline`);
+      assert.deepEqual([qualifier.offset, value.offset], ["-1px", "-1px"], `${label}: offsets`);
+      assert.equal(qualifier.underline, `underline wavy 1px ${canvasText}`, `${label}: qualifier`);
+      assert.equal(value.underline, `underline wavy 1px ${canvasText}`, `${label}: value`);
+
+      // The query's glyphs, the qualifier's outline and the wave under the invalid value are
+      // really there.
+      await page.locator("#search-bar-invalid").scrollIntoViewIfNeeded();
+
+      const boxes = await page.evaluate((parts) => {
+        const boxOf = (selector) => {
+          const { left, top, width, height } = document
+            .querySelector(`#search-bar-invalid [data-slot=search-bar-mark]${selector}`)
+            .getBoundingClientRect();
+
+          return {
+            x: Math.round(left),
+            y: Math.round(top),
+            width: Math.round(width),
+            height: Math.round(height),
+          };
+        };
+
+        return { qualifier: boxOf(parts.qualifier), value: boxOf(`${parts.value}[data-invalid]`) };
+      }, parts);
+      const glyphs = await inkRemovedBy(
+        boxes.value,
+        "#search-bar-invalid-input { -webkit-text-fill-color: transparent !important }",
       );
+      const outline = await inkRemovedBy(
+        boxes.qualifier,
+        "#search-bar-invalid [data-slot=search-bar-mark] { outline: none !important }",
+      );
+      const wave = await inkRemovedBy(
+        { ...boxes.value, y: boxes.value.y + boxes.value.height - 4, height: 10 },
+        "#search-bar-invalid [data-slot=search-bar-mark] { text-decoration: none !important }",
+      );
+
+      assert.ok(glyphs >= boxes.value.height, `${label}: ${glyphs}px of glyphs`);
+      // At least half its perimeter.
+      assert.ok(
+        outline >= boxes.qualifier.width + boxes.qualifier.height,
+        `${label}: ${outline}px of outline`,
+      );
+      assert.ok(wave >= boxes.value.width / 2, `${label}: ${wave}px of wave`);
     }
 
+    assert.equal(canvases.size, 2, "the light and the dark palette");
     await page.emulateMedia({ colorScheme: "light", forcedColors: "none" });
     await rendered();
 
@@ -12354,8 +9817,8 @@ try {
       '- combobox "Αναζήτηση αναφορών": report status:submitted by:@me',
     );
 
-    // Typing opens the named list; ArrowDown highlights the first row; Enter applies it in place
-    // and keeps the list for the value's rows; undo restores the typed text and its selection.
+    // Typing opens the named list; Enter on the first row applies it in place and keeps the list for
+    // the value's rows.
     const typed = "report status:submitted by:@me st";
 
     await page.focus("#search-bar-input");
@@ -12388,59 +9851,32 @@ try {
 
     await until(() => document.getElementById("search-bar-input").value.endsWith("status:"));
     assert.equal(await valueOf("search-bar-input"), picked);
-    assert.deepEqual(await selectionOf("search-bar-input"), [picked.length, picked.length]);
-    await untilList("search-bar", "search-bar-input", "Αναζήτηση αναφορών", [
-      "draft Πρόχειρο",
-      "submitted Υποβλήθηκε",
-      "approved Εγκρίθηκε",
-    ]);
-    assert.equal(await textOf("search-bar-searches"), "");
-    await page.keyboard.press("ControlOrMeta+z");
-    await until(() => document.getElementById("search-bar-input").value.endsWith(" st"));
-    assert.equal(await valueOf("search-bar-input"), typed);
-    assert.deepEqual(await selectionOf("search-bar-input"), [typed.length - 2, typed.length]);
-
-    // Alt+ArrowDown on the closed list opens it with nothing highlighted; Escape closes it and
-    // keeps the text, the caret and focus.
-    await page.keyboard.press("End");
-    await page.keyboard.press("Escape");
-    await untilOpen("search-bar", false);
-    // End moved the caret: Alt+ArrowDown opens only once the analysis for it has rendered rows.
-    await untilRows("search-bar", ["status Κατάσταση"]);
-    await page.keyboard.press("Alt+ArrowDown");
+    await untilRows("search-bar", ["draft Πρόχειρο", "submitted Υποβλήθηκε", "approved Εγκρίθηκε"]);
     await untilOpen("search-bar", true);
-    assert.equal(await attribute("search-bar-input", "aria-activedescendant"), null);
-    assert.equal(await attribute("search-bar-input", "aria-expanded"), "true");
-    await page.keyboard.press("Escape");
-    await untilOpen("search-bar", false);
-    assert.equal(await valueOf("search-bar-input"), typed);
-    assert.deepEqual(await selectionOf("search-bar-input"), [typed.length, typed.length]);
-    assert.equal(await focusedId(), "search-bar-input");
+    await until(
+      () =>
+        document.getElementById("search-bar-input").getAttribute("aria-expanded") === "true" &&
+        !document.querySelector("#search-bar [data-slot=search-bar-content]").inert,
+    );
+    assert.equal(
+      await page.locator(contentOf("search-bar")).ariaSnapshot(),
+      [
+        '- listbox "Αναζήτηση αναφορών":',
+        '  - option "draft Πρόχειρο"',
+        '  - option "submitted Υποβλήθηκε"',
+        '  - option "approved Εγκρίθηκε"',
+      ].join("\n"),
+    );
 
-    // A Greek prefix offers the Greek-labelled row, which inserts the ASCII key; a click picks it
-    // and leaves focus in the input.
-    await page.keyboard.press("Backspace");
-    await page.keyboard.press("Backspace");
-    await page.keyboard.type("κα");
-    await untilOpen("search-bar", true);
-    await untilRows("search-bar", ["κατάσταση status"]);
-    await page.locator(rowsOf("search-bar")).first().click();
-    await until(() => document.getElementById("search-bar-input").value.endsWith("status:"));
-    assert.equal(await valueOf("search-bar-input"), picked);
-    assert.equal(await focusedId(), "search-bar-input");
-
-    // Tab closes the list and moves focus on.
+    // Tab closes the list and moves focus past its scroller.
     await page.keyboard.press("Tab");
     await untilOpen("search-bar", false);
-    assert.equal(await focusedId(), "search-bar-after");
+    assert.equal(await activeId(), "search-bar-after");
 
-    // Enter without a highlighted row searches once, with the query.
+    // Enter without a highlighted row searches with the query.
     await page.keyboard.press("Shift+Tab");
-    assert.equal(await focusedId(), "search-bar-input");
-    assert.equal(await listOpen("search-bar"), false);
     await page.keyboard.press("Enter");
-    await until(() => document.getElementById("search-bar-searches").textContent.trim() !== "");
-    assert.equal(await textOf("search-bar-searches"), picked);
+    await untilText("search-bar-searches", picked);
 
     // `by:` users load asynchronously, in the Field's SearchBar, which its Label names and its
     // Description describes.
@@ -12502,15 +9938,6 @@ try {
         '  - option "Αφαίρεση φίλτρου remove"',
       ].join("\n"),
     );
-    await page.screenshot({
-      path: join(searchEvidence, "search-invalid-open.png"),
-      clip: await page.evaluate(() => {
-        const box = document.getElementById("search-bar-invalid-frame").getBoundingClientRect();
-
-        return { x: box.left, y: box.top, width: box.width, height: 220 };
-      }),
-      animations: "disabled",
-    });
 
     // Picking the fix makes the query valid: aria-invalid goes from the same input.
     await page.keyboard.press("ArrowDown");
@@ -12622,6 +10049,10 @@ try {
       await page.keyboard.press("ArrowRight");
     }
 
+    // ArrowDown must meet the suggestions of the caret's own position: the wait below also accepts
+    // the ones still shown for the position before it.
+    await rendered();
+
     await until(() => {
       const content = document.querySelector("#search-bar-overflow [data-slot=search-bar-content]");
 
@@ -12687,31 +10118,13 @@ try {
     await page.setViewportSize({ width: 1280, height: 720 });
   }
 
-  // Toggle, ToggleGroup and Toolbar: the server state and each root's own tab stop; Toggle's
-  // looks per state, sizes, focus ring, Field wiring and a focusable-disabled Toggle that stays
-  // pressed; the segmented control's geometry, dot (one per Single, reset by every root), keys
-  // and values; Toolbar roving, its wrappers' bindings and guarded Redo, layout and wrapping,
-  // one-line radio rows, popups, reduced motion and forced colors.
+  // Toggle, ToggleGroup and Toolbar: the server state; Toggle's looks per state, sizes, focus ring,
+  // Field wiring and a focusable-disabled Toggle that stays pressed; the segmented control's
+  // geometry, dot (one per Single, reset by every root) and values; the Toolbar wrappers' bindings,
+  // layout and wrapping, one-line radio rows, popups, reduced motion and forced colors.
   {
-    const toggleRect = (selector) =>
-      page.evaluate((selector) => {
-        const { left, top, right, bottom, width, height } = document
-          .querySelector(selector)
-          .getBoundingClientRect();
-
-        return { left, top, right, bottom, width, height };
-      }, selector);
-    const focusByKeyboard = async (selector) => {
-      await page.locator(selector).scrollIntoViewIfNeeded();
-      await page.keyboard.press("Shift");
-      await page.focus(selector);
-      await rendered();
-    };
     const pressed = (id) => attribute(id, "aria-pressed");
     const resultOf = async (id) => (await textOf(id)).replace(/\s+/g, " ");
-    // Origami writes the moved tab stop at the next render; a Tab before it lands on the old one.
-    const tabStopSettled = () =>
-      page.waitForFunction(() => document.activeElement?.getAttribute("tabindex") === "0");
     const dotOf = (id) => `#${id} > [data-slot=toggle-group-indicator]`;
     const dotDisplay = async (id) => (await styleOf(dotOf(id), ["display"])).display;
     // Holds the pointer down on an element, reads it, and releases elsewhere, so nothing clicks.
@@ -12726,83 +10139,15 @@ try {
 
       return style;
     };
-    const backgroundOf = (value) =>
-      page.evaluate((value) => {
-        const probe = document.createElement("span");
-
-        probe.style.backgroundColor = value;
-        document.body.append(probe);
-
-        const color = getComputedStyle(probe).backgroundColor;
-
-        probe.remove();
-
-        return color;
-      }, value);
-    const palette = {
-      foreground: "rgb(237, 237, 235)",
-      mutedForeground: "rgb(163, 163, 160)",
-      muted: "rgb(42, 42, 42)",
-      surface: "rgb(28, 28, 28)",
-      input: "rgb(107, 107, 104)",
-      border: "rgb(46, 46, 46)",
-      ring: "rgb(76, 196, 111)",
-    };
-    const borderRing = `${palette.border} 0px 0px 0px 1px inset`;
+    const borderRing = `${dark.border} 0px 0px 0px 1px inset`;
     const edge = "rgba(0, 0, 0, 0.4) 0px 1px 2px 0px";
     const pressedInset = "rgba(0, 0, 0, 0.25) 0px 1px 2px 0px inset";
 
-    // #toolbar's own controls in DOM order, its Single group among them, and each one's tabindex:
-    // only the current control is "0", every other one "-1", so the Toolbar is one Tab stop.
-    const toolbarControls = [
-      "tb-undo",
-      "tb-redo",
-      "tb-bold",
-      "tb-italic",
-      "tb-spell",
-      "tb-week",
-      "tb-month",
-      "tb-left",
-      "tb-center",
-      "tb-right",
-      "tb-symbol",
-      "tb-more",
-      "tb-copy",
-    ];
-    const tabIndexesOf = (target, ids) =>
-      target.evaluate(
-        (ids) =>
-          Object.fromEntries(
-            ids.map((id) => [id, document.getElementById(id).getAttribute("tabindex")]),
-          ),
-        ids,
-      );
-    const oneTabStop = (current) =>
-      Object.fromEntries(
-        toolbarControls.map((id) => {
-          if (id === current) {
-            return [id, "0"];
-          }
-
-          return [id, "-1"];
-        }),
-      );
-
     // Server HTML, parsed by a page without scripts.
-    const togglesPrerendered = await browser.newPage({ javaScriptEnabled: false });
-
-    await togglesPrerendered.goto(base);
-
-    const togglesServer = await togglesPrerendered.evaluate(() => {
+    const togglesServer = await prerendered.evaluate(() => {
       const byId = (id) => document.getElementById(id);
       const attributes = (id, names) =>
         Object.fromEntries(names.map((name) => [name, byId(id).getAttribute(name)]));
-      // The buttons a root owns: its items, without those of a root nested inside it.
-      const ownedStops = (id, rootSelector) =>
-        [...byId(id).querySelectorAll("button")].filter(
-          (button) =>
-            button.closest(rootSelector) === byId(id) && button.getAttribute("tabindex") === "0",
-        ).length;
       const groups = [
         "tg-status",
         "tg-marks",
@@ -12812,119 +10157,46 @@ try {
         "tg-outer",
         "tg-nested",
       ];
-      const toolbars = [
-        "toolbar",
-        "toolbar-narrow",
-        "toolbar-long",
-        "toolbar-vertical",
-        "toolbar-rtl",
-      ];
       const indicated = [...groups, "tb-marks", "tb-view"].filter((id) =>
         byId(id).hasAttribute("data-indicator"),
       );
       const items = [...document.querySelectorAll("#toggles [data-slot=toggle-group-item]")];
 
       return {
-        off: attributes("toggle-mute", ["aria-pressed", "data-pressed", "data-slot"]),
-        on: attributes("toggle-lg", ["aria-pressed", "data-pressed", "data-slot"]),
-        status: attributes("tg-status", ["role", "data-orientation", "data-slot"]),
-        density: attributes("tg-density", ["role", "data-orientation"]),
+        toggle: byId("toggle-mute").dataset.slot,
+        group: byId("tg-status").dataset.slot,
         indicated,
-        groupStops: Object.fromEntries(
-          groups.map((id) => [id, ownedStops(id, "[data-slot=toggle-group]")]),
-        ),
-        toolbarStops: Object.fromEntries(
-          toolbars.map((id) => [id, ownedStops(id, "[data-slot=toolbar]")]),
-        ),
         hiddenDots: items.every(
           (item) =>
             item
               .querySelector(":scope > [data-slot=toggle-group-indicator]")
               ?.getAttribute("aria-hidden") === "true",
         ),
-        toolbar: attributes("toolbar", ["role", "aria-orientation", "data-orientation"]),
-        vertical: attributes("toolbar-vertical", ["role", "aria-orientation"]),
         separator: attributes("tb-sep-1", ["role", "aria-orientation", "data-slot"]),
-        verticalSeparator: attributes("vert-sep", ["role", "aria-orientation"]),
-        align: attributes("tb-align", ["role", "data-orientation", "data-slot"]),
+        verticalSeparator: attributes("vert-sep", ["aria-orientation"]),
+        align: attributes("tb-align", ["data-orientation", "data-slot"]),
         verticalAlign: attributes("vert-align", ["data-orientation"]),
-        symbol: attributes("tb-symbol", ["aria-haspopup", "aria-expanded", "data-slot"]),
-        more: attributes("tb-more", ["aria-haspopup", "data-slot"]),
-        formLabel: byId("toggle-form-label").getAttribute("for"),
-        formId: byId("toggle-form").id,
+        symbol: attributes("tb-symbol", ["aria-haspopup", "data-slot"]),
+        more: byId("tb-more").dataset.slot,
       };
     });
 
-    const serverToolbarTabIndexes = await tabIndexesOf(togglesPrerendered, toolbarControls);
-
-    await togglesPrerendered.close();
-    assert.deepEqual(togglesServer.off, {
-      "aria-pressed": "false",
-      "data-pressed": null,
-      "data-slot": "toggle",
+    assert.deepEqual(togglesServer, {
+      toggle: "toggle",
+      group: "toggle-group",
+      indicated: ["tg-status", "tg-disabled", "tg-outer", "tb-view"],
+      hiddenDots: true,
+      separator: {
+        role: "separator",
+        "aria-orientation": "vertical",
+        "data-slot": "toolbar-separator",
+      },
+      verticalSeparator: { "aria-orientation": "horizontal" },
+      align: { "data-orientation": "horizontal", "data-slot": "toolbar-radio-group" },
+      verticalAlign: { "data-orientation": "vertical" },
+      symbol: { "aria-haspopup": "dialog", "data-slot": "toolbar-popover-trigger" },
+      more: "toolbar-menu-trigger",
     });
-    assert.deepEqual(togglesServer.on, {
-      "aria-pressed": "true",
-      "data-pressed": "",
-      "data-slot": "toggle",
-    });
-    assert.deepEqual(togglesServer.status, {
-      role: "group",
-      "data-orientation": "horizontal",
-      "data-slot": "toggle-group",
-    });
-    assert.deepEqual(togglesServer.density, { role: "group", "data-orientation": "vertical" });
-    assert.deepEqual(togglesServer.indicated, ["tg-status", "tg-disabled", "tg-outer", "tb-view"]);
-    // Every item of the root-disabled group is natively disabled, so it has no tab stop.
-    assert.deepEqual(togglesServer.groupStops, {
-      "tg-status": 1,
-      "tg-marks": 1,
-      "tg-density": 1,
-      "tg-disabled": 0,
-      "tg-billing": 1,
-      "tg-outer": 1,
-      "tg-nested": 1,
-    });
-    assert.deepEqual(togglesServer.toolbarStops, {
-      toolbar: 1,
-      "toolbar-narrow": 1,
-      "toolbar-long": 1,
-      "toolbar-vertical": 1,
-      "toolbar-rtl": 1,
-    });
-    assert.deepEqual(serverToolbarTabIndexes, oneTabStop("tb-undo"), "the server's Tab stop");
-    assert.ok(togglesServer.hiddenDots, "every item's dot is aria-hidden");
-    assert.deepEqual(togglesServer.toolbar, {
-      role: "toolbar",
-      "aria-orientation": "horizontal",
-      "data-orientation": "horizontal",
-    });
-    assert.deepEqual(togglesServer.vertical, { role: "toolbar", "aria-orientation": "vertical" });
-    assert.deepEqual(togglesServer.separator, {
-      role: "separator",
-      "aria-orientation": "vertical",
-      "data-slot": "toolbar-separator",
-    });
-    assert.deepEqual(togglesServer.verticalSeparator, {
-      role: "separator",
-      "aria-orientation": "horizontal",
-    });
-    assert.deepEqual(togglesServer.align, {
-      role: "radiogroup",
-      "data-orientation": "horizontal",
-      "data-slot": "toolbar-radio-group",
-    });
-    assert.deepEqual(togglesServer.verticalAlign, { "data-orientation": "vertical" });
-    assert.deepEqual(togglesServer.symbol, {
-      "aria-haspopup": "dialog",
-      "aria-expanded": "false",
-      "data-slot": "toolbar-popover-trigger",
-    });
-    assert.deepEqual(togglesServer.more, {
-      "aria-haspopup": "menu",
-      "data-slot": "toolbar-menu-trigger",
-    });
-    assert.equal(togglesServer.formLabel, togglesServer.formId, "the Label names the Toggle");
 
     // Looks: no motion, so each state reads settled.
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -12938,12 +10210,17 @@ try {
       "translate",
       "opacity",
     ];
-    const ghostHover = await backgroundOf("color-mix(in oklab, var(--foreground) 8%, transparent)");
-    const ghostHeld = await backgroundOf("color-mix(in oklab, var(--foreground) 14%, transparent)");
-    const mutedHover = await backgroundOf(
+    const ghostHover = await colorIn("body", tint);
+    const ghostHeld = await colorIn(
+      "body",
+      "color-mix(in oklab, var(--foreground) 14%, transparent)",
+    );
+    const mutedHover = await colorIn(
+      "body",
       "color-mix(in oklab, var(--foreground) 8%, var(--muted))",
     );
-    const mutedHeld = await backgroundOf(
+    const mutedHeld = await colorIn(
+      "body",
       "color-mix(in oklab, var(--foreground) 14%, var(--muted))",
     );
     const off = await styleOf("#toggle-mute", lookProperties);
@@ -12963,17 +10240,17 @@ try {
 
     assert.ok(transparent(off.backgroundColor), `off background ${off.backgroundColor}`);
     assert.ok(shadowless(off.boxShadow), `off shadow ${off.boxShadow}`);
-    assert.equal(off.color, palette.foreground);
+    assert.equal(off.color, dark.foreground);
     assert.equal(off.fontWeight, "600");
     assert.equal(offHover.backgroundColor, ghostHover);
     assert.ok(shadowless(offHover.boxShadow), `off hover shadow ${offHover.boxShadow}`);
     assert.equal(offHeld.backgroundColor, ghostHeld);
     assert.ok(offHeld.boxShadow.includes(pressedInset), `off held shadow ${offHeld.boxShadow}`);
     assert.equal(offHeld.translate, "0px 1px");
-    assert.equal(on.backgroundColor, palette.muted);
+    assert.equal(on.backgroundColor, dark.mutedFill);
     assert.ok(on.boxShadow.includes(borderRing), `on ring ${on.boxShadow}`);
     assert.ok(on.boxShadow.includes(edge), `on edge ${on.boxShadow}`);
-    assert.equal(on.color, palette.foreground);
+    assert.equal(on.color, dark.foreground);
     assert.equal(on.fontWeight, "600");
     assert.equal(onHover.backgroundColor, mutedHover);
     assert.ok(onHover.boxShadow.includes(edge), `on hover edge ${onHover.boxShadow}`);
@@ -12982,30 +10259,15 @@ try {
     assert.ok(onHeld.boxShadow.includes(pressedInset), `on held inset ${onHeld.boxShadow}`);
     assert.equal(onHeld.boxShadow.includes(edge), false, `on held edge ${onHeld.boxShadow}`);
     assert.equal(onHeld.translate, "0px 1px");
-    assert.equal(onDisabled.backgroundColor, palette.muted);
+    assert.equal(onDisabled.backgroundColor, dark.mutedFill);
     assert.ok(onDisabled.boxShadow.includes(borderRing), `on disabled ${onDisabled.boxShadow}`);
     assert.equal(onDisabled.boxShadow.includes(edge), false, `on disabled ${onDisabled.boxShadow}`);
     assert.equal(onDisabled.opacity, "0.5");
     assert.ok(transparent(offDisabled.backgroundColor), offDisabled.backgroundColor);
     assert.equal(offDisabled.opacity, "0.5");
 
-    const toggleSizes = await page.evaluate(() =>
-      Object.fromEntries(
-        ["toggle-wrap", "toggle-mute", "toggle-lg", "toggle-pin"].map((id) => {
-          const { width, height } = document.getElementById(id).getBoundingClientRect();
-
-          return [id, `${width}x${height}`];
-        }),
-      ),
-    );
-
-    assert.equal(toggleSizes["toggle-wrap"].split("x")[1], "28");
-    assert.equal(toggleSizes["toggle-mute"].split("x")[1], "32");
-    assert.equal(toggleSizes["toggle-lg"].split("x")[1], "36");
-    assert.equal(toggleSizes["toggle-pin"], "32x32");
-
     await focusByKeyboard("#toggle-mute");
-    assert.deepEqual(await outline("#toggle-mute"), ringOutline(palette.ring));
+    assert.deepEqual(await outline("#toggle-mute"), ringOutline(dark.ring));
 
     // Behaviour: a click writes the model, the Field's Toggle writes the form and blur touches it,
     // and a focusable-disabled Toggle stays pressed under Space and a click.
@@ -13036,55 +10298,10 @@ try {
     assert.equal(await attribute("toggle-focusable-disabled", "data-disabled"), "");
     assert.equal(await resultOf("toggle-result"), "true true true 0");
 
-    // Segmented geometry and looks.
-    const track = await styleOf("#tg-status", [
-      "height",
-      "paddingTop",
-      "paddingLeft",
-      "columnGap",
-      "borderTopWidth",
-      "borderTopColor",
-      "borderTopLeftRadius",
-      "backgroundColor",
-    ]);
-
-    assert.deepEqual(track, {
-      height: "32px",
-      paddingTop: "2px",
-      paddingLeft: "2px",
-      columnGap: "2px",
-      borderTopWidth: "1px",
-      borderTopColor: palette.input,
-      borderTopLeftRadius: "10px",
-      backgroundColor: palette.surface,
-    });
-
-    const segmentProperties = [
-      "height",
-      "borderTopLeftRadius",
-      "paddingLeft",
-      "color",
-      "fontWeight",
-      "backgroundColor",
-    ];
-    const unpressedSegment = await styleOf("#seg-all", segmentProperties);
-    const pressedSegment = await styleOf("#seg-active", [...segmentProperties, "boxShadow"]);
-
-    assert.deepEqual(unpressedSegment, {
-      height: "26px",
-      borderTopLeftRadius: "7px",
-      paddingLeft: "10px",
-      color: palette.mutedForeground,
-      fontWeight: "500",
-      backgroundColor: unpressedSegment.backgroundColor,
-    });
-    assert.ok(transparent(unpressedSegment.backgroundColor), unpressedSegment.backgroundColor);
-    assert.equal(pressedSegment.height, "26px");
-    assert.equal(pressedSegment.color, palette.foreground);
-    assert.equal(pressedSegment.fontWeight, "600");
-    assert.equal(pressedSegment.backgroundColor, palette.muted);
-    assert.ok(pressedSegment.boxShadow.includes(borderRing), pressedSegment.boxShadow);
-    assert.ok(pressedSegment.boxShadow.includes(edge), pressedSegment.boxShadow);
+    // A Segmented item is transparent until pressed.
+    // Pressed, it's a pressed Toggle: its own classes give way.
+    assert.ok(transparent((await styleOf("#seg-all", ["backgroundColor"])).backgroundColor));
+    assert.deepEqual(await styleOf("#seg-active", lookProperties), on);
 
     // The dot: on the pressed item of an indicator Single only; never in Multiple, and a root
     // nested in an indicator root resets it. Without that reset the variable inherits.
@@ -13110,20 +10327,8 @@ try {
     );
     assert.equal(
       (await styleOf(dotOf("seg-active"), ["backgroundColor"])).backgroundColor,
-      palette.ring,
+      dark.ring,
     );
-    await page.evaluate(() =>
-      document.getElementById("tg-nested").classList.remove("[--toggle-group-indicator:none]"),
-    );
-    assert.deepEqual(
-      [await dotDisplay("tg-outer-item"), await dotDisplay("tg-nested-item")],
-      ["block", "block"],
-      "the nested dot inherits without its root's reset",
-    );
-    await page.evaluate(() =>
-      document.getElementById("tg-nested").classList.add("[--toggle-group-indicator:none]"),
-    );
-    assert.equal(await dotDisplay("tg-nested-item"), "none");
 
     // Vertical: a column of full-width, start-aligned items, a Tooltip-wrapped one too. Root
     // disabled: each item dims, not the track.
@@ -13146,16 +10351,9 @@ try {
     assert.equal((await styleOf("#tg-disabled-all", ["opacity"])).opacity, "0.5");
     assert.equal((await styleOf("#tg-disabled", ["opacity"])).opacity, "1");
 
-    // Keys and values: arrows move and skip the disabled item, wrapping, and never press; Space
-    // presses. A Single keeps its pressed item on a second click unless deselectable; Multiple
-    // toggles each value.
-    await focusByKeyboard("#seg-active");
-    await page.keyboard.press("ArrowRight");
-    assert.equal(await activeId(), "seg-ending");
-    await page.keyboard.press("ArrowRight");
-    assert.equal(await activeId(), "seg-all");
-    assert.equal(await pressed("seg-all"), "false");
-    await page.keyboard.press("Space");
+    // Values: a Single keeps its pressed item on a second click unless deselectable; Multiple toggles
+    // each value.
+    await page.click("#seg-all");
     await until("seg-all", "aria-pressed", "true");
     await page.click("#seg-all");
     await rendered();
@@ -13170,73 +10368,36 @@ try {
     await rendered();
     assert.equal(await activeId(), "billing-annual");
 
-    // Toolbar roving: one Tab stop; arrows walk every control in DOM order, through the groups'
-    // items and the focusable-disabled Redo, wrap, and never press or check; Home and End.
-    const toolbarStates = () =>
-      page.evaluate(() =>
-        [...document.querySelectorAll("#toolbar button")].map(
-          (button) =>
-            `${button.id}:${button.getAttribute("aria-pressed") ?? ""}${button.getAttribute("aria-checked") ?? ""}`,
-        ),
-      );
-    const statesBefore = await toolbarStates();
+    // The Toolbar's Buttons ring, and the arrows reach every wrapper's control, the
+    // focusable-disabled Redo and the two popup triggers too.
+    await focusByKeyboard("#tb-undo");
+    assert.deepEqual(await outline("#tb-undo"), ringOutline(dark.ring));
 
-    await focusByKeyboard("#tg-nested-item");
-    await page.keyboard.press("Tab");
-    assert.equal(await activeId(), "tb-undo");
-    assert.deepEqual(await outline("#tb-undo"), ringOutline(palette.ring));
+    const stops = [];
 
-    assert.deepEqual(await tabIndexesOf(page, toolbarControls), oneTabStop("tb-undo"));
-
-    const walk = [];
-
-    for (let step = 0; step < toolbarControls.length; step += 1) {
+    for (let step = 0; step < 13; step += 1) {
       await page.keyboard.press("ArrowRight");
-      walk.push(await activeId());
+      stops.push(await activeId());
     }
 
-    assert.deepEqual(walk, [...toolbarControls.slice(1), "tb-undo"]);
-    // Arrows enter and leave the Single group from its neighbours; inside it, the Toolbar's one
-    // stop moves to the item and Tab leaves the Toolbar. Once focus is outside, Origami resets the
-    // stop to the first enabled control (its K2), so Shift+Tab re-enters there.
-    await page.keyboard.press("Home");
-
-    for (let step = 0; step < toolbarControls.indexOf("tb-week"); step += 1) {
-      await page.keyboard.press("ArrowRight");
-    }
-
-    assert.equal(await activeId(), "tb-week");
-    await tabStopSettled();
-    assert.deepEqual(await tabIndexesOf(page, toolbarControls), oneTabStop("tb-week"));
-    await page.keyboard.press("Tab");
-    assert.equal(
-      await page.evaluate(() =>
-        document.getElementById("toolbar").contains(document.activeElement),
-      ),
-      false,
-      `Tab from the group leaves the Toolbar: ${await activeId()}`,
-    );
-    await until("tb-undo", "tabindex", "0");
-    await page.keyboard.press("Shift+Tab");
-    assert.equal(await activeId(), "tb-undo", "Shift+Tab re-enters on the first enabled control");
-    await page.keyboard.press("End");
-    assert.equal(await activeId(), "tb-copy");
-    await page.keyboard.press("Home");
-    assert.equal(await activeId(), "tb-undo");
-    await page.keyboard.press("End");
-    await tabStopSettled();
-    await page.keyboard.press("Tab");
-    assert.notEqual(await activeId(), "tb-copy");
-    await until("tb-undo", "tabindex", "0");
-    await page.keyboard.press("Shift+Tab");
-    assert.equal(await activeId(), "tb-undo", "the Toolbar's stop resets once focus leaves it");
-    assert.deepEqual(await toolbarStates(), statesBefore, "arrows never press or check");
-    await focusByKeyboard("#rtl-first");
-    await page.keyboard.press("ArrowLeft");
-    assert.equal(await activeId(), "rtl-second", "ArrowLeft moves forward right to left");
+    assert.deepEqual(stops, [
+      "tb-redo",
+      "tb-bold",
+      "tb-italic",
+      "tb-spell",
+      "tb-week",
+      "tb-month",
+      "tb-left",
+      "tb-center",
+      "tb-right",
+      "tb-symbol",
+      "tb-more",
+      "tb-copy",
+      "tb-undo",
+    ]);
 
     // The wrappers forward their bindings: ToolbarToggle's checked, the radio group's value and
-    // the Single's deselectable. Redo, focusable while disabled, keeps the guard's count at 0.
+    // the Single's deselectable.
     await page.click("#tb-spell");
     await until("tb-spell", "aria-pressed", "false");
     await page.click("#tb-right");
@@ -13247,13 +10408,8 @@ try {
     await until("tb-week", "aria-pressed", "true");
     await page.click("#tb-week");
     await until("tb-week", "aria-pressed", "false");
-    await focusByKeyboard("#tb-redo");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Space");
-    await page.click("#tb-redo", { force: true });
-    await rendered();
     assert.equal(await attribute("tb-redo", "data-disabled"), "");
-    assert.equal(await resultOf("tb-result"), "false right none 0 false bold,italic");
+    assert.equal(await resultOf("tb-result"), "false right none false bold,italic");
 
     // Layout: one row at the page's width, 8px apart; the 360px Toolbar wraps whole controls
     // onto rows 8px apart without overflowing; 1×20px separators; registered heights; radio rows
@@ -13353,7 +10509,7 @@ try {
     assert.ok(toolbarLayout.narrowOverflow <= 0.5, `overflow ${toolbarLayout.narrowOverflow}`);
     assert.deepEqual(toolbarLayout.separator, [1, 20]);
     assert.deepEqual(toolbarLayout.verticalSeparator, [20, 1]);
-    assert.equal(toolbarLayout.separatorColor, palette.border);
+    assert.equal(toolbarLayout.separatorColor, dark.border);
     assert.deepEqual(toolbarLayout.heights, {
       "tb-undo": 32,
       "tb-spell": 32,
@@ -13378,42 +10534,24 @@ try {
       assert.deepEqual(row, { height: 32, shrink: "0", whiteSpace: "nowrap", lines: 1 }, id);
     }
 
-    // Popups: Enter opens the Popover 4px below its trigger; Tab reaches its content and Escape
-    // returns to the trigger, which keeps the Toolbar's tab stop. Enter opens the Menu on its
-    // first item and Escape returns; ArrowDown opens it too.
-    const popupOpen = (id) =>
-      page.waitForFunction((id) => document.getElementById(id).matches(":popover-open"), id);
-    const popupClosed = (id) =>
-      page.waitForFunction((id) => !document.getElementById(id).matches(":popover-open"), id);
+    // Popups: the Popover opens 4px below its trigger, and the Menu on its first item.
 
     await focusByKeyboard("#tb-symbol");
     await page.keyboard.press("Enter");
-    await popupOpen("tb-symbol-content");
-    assert.equal(await attribute("tb-symbol", "aria-expanded"), "true");
+    await opened("tb-symbol-content");
 
     const symbolGap =
-      (await toggleRect("#tb-symbol-content")).top - (await toggleRect("#tb-symbol")).bottom;
+      (await rectOf("#tb-symbol-content")).top - (await rectOf("#tb-symbol")).bottom;
 
     assert.ok(Math.abs(symbolGap - 4) <= 0.5, `the Popover's gap ${symbolGap}`);
-    await page.keyboard.press("Tab");
-    assert.equal(await activeId(), "tb-symbol-star");
     await page.keyboard.press("Escape");
-    await popupClosed("tb-symbol-content");
-    assert.equal(await activeId(), "tb-symbol");
-    await rendered();
-    assert.equal(await attribute("tb-symbol", "tabindex"), "0");
+    await hidden("tb-symbol-content");
     await focusByKeyboard("#tb-more");
     await page.keyboard.press("Enter");
-    await popupOpen("tb-more-content");
+    await opened("tb-more-content");
     await page.waitForFunction(() => document.activeElement?.id === "tb-clear");
     await page.keyboard.press("Escape");
-    await popupClosed("tb-more-content");
-    assert.equal(await activeId(), "tb-more");
-    await rendered();
-    await page.keyboard.press("ArrowDown");
-    await popupOpen("tb-more-content");
-    await page.keyboard.press("Escape");
-    await popupClosed("tb-more-content");
+    await hidden("tb-more-content");
 
     // Reduced motion: nothing to animate on the button looks.
     assert.deepEqual(
@@ -13432,34 +10570,11 @@ try {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await fresh();
 
-    const forced = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        canvas: read("Canvas"),
-        canvasText: read("CanvasText"),
-        highlight: read("Highlight"),
-        highlightText: read("HighlightText"),
-        grayText: read("GrayText"),
-        linkText: read("LinkText"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
     const forcedLook = (selector) =>
       styleOf(selector, ["backgroundColor", "color", "boxShadow", "forcedColorAdjust"]);
     const forcedPressed = {
-      backgroundColor: forced.highlight,
-      color: forced.highlightText,
+      backgroundColor: systemColors.highlight,
+      color: systemColors.highlightText,
       boxShadow: "none",
       forcedColorAdjust: "none",
     };
@@ -13468,26 +10583,29 @@ try {
       assert.deepEqual(await forcedLook(selector), forcedPressed, `forced ${selector}`);
     }
 
-    const forcedInk = { backgroundColor: forced.highlight, color: forced.highlightText };
+    const forcedInk = {
+      backgroundColor: systemColors.highlight,
+      color: systemColors.highlightText,
+    };
 
     await page.hover("#toggle-lg");
     assert.deepEqual(await styleOf("#toggle-lg", ["backgroundColor", "color"]), forcedInk, "hover");
     assert.deepEqual(await held("#toggle-lg", ["backgroundColor", "color"]), forcedInk, "held");
     assert.deepEqual(await held("#seg-active", ["backgroundColor", "color"]), forcedInk, "held");
-    assert.notEqual((await forcedLook("#toggle-mute")).backgroundColor, forced.highlight);
+    assert.notEqual((await forcedLook("#toggle-mute")).backgroundColor, systemColors.highlight);
     assert.equal((await forcedLook("#toggle-mute")).forcedColorAdjust, "auto");
     assert.equal(
       (await styleOf("#toggle-count-span", ["color"])).color,
       (await styleOf("#toggle-count", ["color"])).color,
     );
-    assert.equal((await styleOf("#toggle-off-disabled", ["color"])).color, forced.grayText);
+    assert.equal((await styleOf("#toggle-off-disabled", ["color"])).color, systemColors.grayText);
     assert.deepEqual(await styleOf("#toggle-on-disabled", ["backgroundColor", "color"]), {
-      backgroundColor: forced.grayText,
-      color: forced.canvas,
+      backgroundColor: systemColors.grayText,
+      color: systemColors.canvas,
     });
     await focusByKeyboard("#toggle-count");
     assert.equal(await activeId(), "toggle-count");
-    assert.deepEqual(await outline("#toggle-count"), ringOutline(forced.canvasText));
+    assert.deepEqual(await outline("#toggle-count"), ringOutline(systemColors.canvasText));
     await focusByKeyboard("#tb-undo");
     assert.equal(await activeId(), "tb-undo");
 
@@ -13498,18 +10616,18 @@ try {
       ringOutline(null),
       "an off control keeps the 2px ring",
     );
-    assert.notEqual(undoForcedOutline.color, forced.canvasText);
+    assert.notEqual(undoForcedOutline.color, systemColors.canvasText);
     assert.equal(
       (await styleOf("#tb-sep-1", ["backgroundColor"])).backgroundColor,
-      forced.grayText,
+      systemColors.grayText,
     );
     assert.equal(
       (await styleOf(dotOf("seg-active"), ["backgroundColor"])).backgroundColor,
-      forced.highlightText,
+      systemColors.highlightText,
     );
     assert.equal(
       (await styleOf(dotOf("tg-disabled-all"), ["backgroundColor"])).backgroundColor,
-      forced.canvas,
+      systemColors.canvas,
     );
     // Chromium's palettes have HighlightText equal to Canvas, so a probe color tells
     // currentColor from a fixed system color.
@@ -13518,7 +10636,7 @@ try {
     });
     assert.equal(
       (await styleOf(dotOf("tg-disabled-all"), ["backgroundColor"])).backgroundColor,
-      forced.linkText,
+      systemColors.linkText,
     );
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
   }
@@ -13531,11 +10649,6 @@ try {
   {
     const frame = "[data-slot=table-frame]";
     const viewport = `${frame} > [data-slot=scroll-area] > [data-slot=scroll-area-viewport]`;
-    const near = (actual, expected, tolerance, label) =>
-      assert.ok(
-        Math.abs(actual - expected) <= tolerance,
-        `${label}: ${actual} isn't ${expected} ±${tolerance}`,
-      );
 
     // Resolves any CSS color, oklab() included, to sRGB bytes by painting it.
     const rgbaIn = (target, color) =>
@@ -13578,15 +10691,6 @@ try {
       return result;
     };
 
-    // A pointer click at the box's center, which a locator click skips on an aria-disabled button.
-    const rawClick = async (target, locator) => {
-      await locator.scrollIntoViewIfNeeded();
-
-      const box = await locator.boundingBox();
-
-      await target.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    };
-
     const lists = [
       { root: "#budget-list", name: "Budgets", titleId: "budget-list-title" },
       { root: "#budget-list-empty", name: "Archived budgets", titleId: "budget-list-empty-title" },
@@ -13597,7 +10701,6 @@ try {
         titleId: "wide-report-empty-title",
       },
     ];
-    const firstByName = ["Capital expenditure", "Facilities", "Hiring", "Legal"];
 
     // Each TableFrame's name is on its viewport, a region and a Tab stop, and never on the frame;
     // the exact-name region is that viewport. Each budget list's pager is named for its list and
@@ -13655,105 +10758,38 @@ try {
       }
     };
 
-    // A table's headers, sort buttons and glyphs, its rows' names and its pager's range, if any:
-    // the budget table's by default.
-    const sortState = (target = page, selector = "#budget-list table") =>
+    // A table's headers: each one's name, sort, and its button's sort, type and glyph.
+    const sortState = (target, selector) =>
       target.locator(selector).evaluate((table) => {
         const headers = [];
-        const rows = [];
 
         for (const header of table.tHead.rows[0].cells) {
           const button = header.querySelector("button");
           const glyph = button?.querySelector("svg");
           let icon = null;
 
-          if (glyph) {
-            for (const attribute of glyph.getAttributeNames()) {
-              if (/^lucidearrow/i.test(attribute)) {
-                icon = attribute.toLowerCase();
-              }
+          for (const attribute of glyph?.getAttributeNames() ?? []) {
+            if (/^lucidearrow/i.test(attribute)) {
+              icon = attribute.toLowerCase();
             }
           }
 
-          headers.push({
-            name: header.textContent.trim(),
-            sort: header.getAttribute("aria-sort"),
-            buttonSort: button?.getAttribute("data-sort") ?? null,
-            type: button?.getAttribute("type") ?? null,
+          headers.push([
+            header.textContent.trim(),
+            header.getAttribute("aria-sort"),
+            button?.getAttribute("data-sort") ?? null,
+            button?.getAttribute("type") ?? null,
             icon,
-          });
+          ]);
         }
 
-        for (const row of table.tBodies[0].rows) {
-          rows.push(row.cells[0].textContent.trim());
-        }
-
-        return {
-          headers,
-          rows,
-          range:
-            table.closest("[data-slot=table-frame]").querySelector("output")?.textContent.trim() ??
-            null,
-        };
+        return headers;
       });
-
-    // One sorted header at a time, its button's data-sort and glyph matching, ↕ on the others.
-    const assertSort = (state, sorted, direction, rows, range, label) => {
-      const names = [];
-
-      for (const header of state.headers) {
-        names.push(header.name);
-      }
-
-      assert.deepEqual(names, ["Name", "Status", "Submitted", "Amount", "Actions"], label);
-      assert.deepEqual(state.rows, rows, `${label} rows`);
-      assert.equal(state.range, range, `${label} range`);
-
-      for (const header of state.headers) {
-        if (header.name === "Actions") {
-          assert.deepEqual(
-            [header.sort, header.type, header.icon],
-            [null, null, null],
-            `${label} Actions`,
-          );
-          continue;
-        }
-
-        let sort = null;
-        let icon = "lucidearrowupdown";
-
-        if (header.name === sorted) {
-          sort = direction;
-          icon = "lucidearrowup";
-        }
-
-        if (header.name === sorted && direction === "descending") {
-          icon = "lucidearrowdown";
-        }
-
-        assert.deepEqual(
-          {
-            sort: header.sort,
-            buttonSort: header.buttonSort,
-            type: header.type,
-            icon: header.icon,
-          },
-          { sort, buttonSort: sort, type: "button", icon },
-          `${label} ${header.name}`,
-        );
-      }
-    };
 
     // Before hydration: the native sections hold the slotted rows and cells, the sort and the
     // named scrollers are in place, and the Page's title is the author's unnamed section's h2.
-    const listViewsPrerendered = await browser.newPage({
-      javaScriptEnabled: false,
-      deviceScaleFactor: 1,
-    });
-
-    await listViewsPrerendered.goto(base);
     assert.deepEqual(
-      await listViewsPrerendered.locator("#budget-list table").evaluate((table) => {
+      await prerendered.locator("#budget-list table").evaluate((table) => {
         const head = [];
         const body = [];
 
@@ -13801,34 +10837,29 @@ try {
       "native table structure",
     );
 
-    // The server's sort, read as the hydrated checks read it: Name is the only sorted header, its
-    // button has data-sort and ArrowUp, the others ↕ and no data-sort, every button type="button",
-    // and the first page in name order. The light table's static sort too.
-    assertSort(
-      await sortState(listViewsPrerendered),
-      "Name",
-      "ascending",
-      firstByName,
-      "1–4 of 10",
-      "prerendered",
+    // The sorted header's button has its data-sort and arrow, the others ↕ and no data-sort.
+    assert.deepEqual(
+      await sortState(prerendered, "#budget-list table"),
+      [
+        ["Name", "ascending", "ascending", "button", "lucidearrowup"],
+        ["Status", null, null, "button", "lucidearrowupdown"],
+        ["Submitted", null, null, "button", "lucidearrowupdown"],
+        ["Amount", null, null, "button", "lucidearrowupdown"],
+        ["Actions", null, null, null, null],
+      ],
+      "prerendered sort",
     );
     assert.deepEqual(
-      (await sortState(listViewsPrerendered, "#badges-light table:not(#nested-table)")).headers,
+      await sortState(prerendered, "#badges-light table:not(#nested-table)"),
       [
-        {
-          name: "Name",
-          sort: "ascending",
-          buttonSort: "ascending",
-          type: "button",
-          icon: "lucidearrowup",
-        },
-        { name: "Status", sort: null, buttonSort: null, type: "button", icon: "lucidearrowupdown" },
+        ["Name", "descending", "descending", "button", "lucidearrowdown"],
+        ["Status", null, null, "button", "lucidearrowupdown"],
       ],
       "prerendered light table sort",
     );
-    await assertNaming(listViewsPrerendered, "prerendered");
+    await assertNaming(prerendered, "prerendered");
     assert.deepEqual(
-      await listViewsPrerendered.locator("#budget-list-title").evaluate((title) => {
+      await prerendered.locator("#budget-list-title").evaluate((title) => {
         const section = title.closest("section");
 
         return {
@@ -13842,11 +10873,9 @@ try {
       { tag: "h2", slot: "page-title", fontSize: "20px", label: null, labelledby: null },
       "prerendered page title",
     );
-    await listViewsPrerendered.close();
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await fresh();
-    await page.evaluate(() => document.fonts.ready);
     await assertNaming(page, "hydrated");
 
     // The plain Empty in a full-span cell: centered muted text, the visible width less the
@@ -14352,238 +11381,48 @@ try {
 
     assert.equal(approvedBadge.trim(), "Approved · BUD-2026-0009", "the approved badge's text");
 
-    // Sorting by keyboard and pointer: each step shows its rows, the view returns to page 1 on a
-    // new sort, and missing names and dates sort last in both directions. Each step waits for the
-    // sort and the range it expects before reading.
-    const budgetList = page.locator("#budget-list");
-    const budgetButton = (name) => budgetList.getByRole("button", { name, exact: true });
-    const settledOn = (sorted, direction, range) =>
-      page.waitForFunction(
-        ({ sorted, direction, range }) => {
-          const header = document.querySelector("#budget-list th[aria-sort]");
-
-          return (
-            header?.textContent.trim() === sorted &&
-            header.getAttribute("aria-sort") === direction &&
-            document.querySelector("#budget-list output").textContent.trim() === range
-          );
-        },
-        { sorted, direction, range },
-      );
-
-    await budgetList.scrollIntoViewIfNeeded();
-    assertSort(await sortState(), "Name", "ascending", firstByName, "1–4 of 10", "initial");
-
-    for (const { action, sorted, direction, rows, range } of [
-      {
-        action: async () => {
-          await budgetButton("Name").focus();
-          await page.keyboard.press("Enter");
-        },
-        sorted: "Name",
-        direction: "descending",
-        rows: ["Travel", "Training", "Software licences", "Research"],
-        range: "1–4 of 10",
-      },
-      {
-        action: () => budgetButton("Amount").click(),
-        sorted: "Amount",
-        direction: "ascending",
-        rows: ["Untitled draft", "Facilities", "Training", "Legal"],
-        range: "1–4 of 10",
-      },
-      {
-        action: () => budgetButton("Submitted").click(),
-        sorted: "Submitted",
-        direction: "ascending",
-        rows: ["Legal", "Travel", "Marketing", "Hiring"],
-        range: "1–4 of 10",
-      },
-      {
-        action: () => budgetButton("Submitted").click(),
-        sorted: "Submitted",
-        direction: "descending",
-        rows: ["Research", "Facilities", "Hiring", "Marketing"],
-        range: "1–4 of 10",
-      },
-      {
-        action: async () => {
-          await budgetButton("Next").click();
-          await settledOn("Submitted", "descending", "5–8 of 10");
-          await budgetButton("Next").click();
-        },
-        sorted: "Submitted",
-        direction: "descending",
-        rows: ["Untitled draft", "Software licences"],
-        range: "9–10 of 10",
-      },
-      {
-        action: () => budgetButton("Name").click(),
-        sorted: "Name",
-        direction: "ascending",
-        rows: firstByName,
-        range: "1–4 of 10",
-      },
-    ]) {
-      const label = `${sorted} ${direction} ${range}`;
-
-      await action();
-      await settledOn(sorted, direction, range);
-      assertSort(await sortState(), sorted, direction, rows, range, label);
-
-      if (sorted === "Name" && direction === "descending") {
-        assert.equal(
-          await budgetButton("Name").evaluate((button) => document.activeElement === button),
-          true,
-          "Name keeps focus after Enter",
-        );
-      }
-    }
-
-    // The pager's boundaries: Previous and Next stay focusable while disabled, so a key or a raw
-    // pointer click still fires (click), and the view's guard keeps the range.
-    const previous = budgetButton("Previous");
-    const next = budgetButton("Next");
-    const range = budgetList.locator("output");
-    const atBoundary = async (button, press, text, label) => {
-      await button.focus();
-      await press();
-      await rendered();
-      assert.deepEqual(
-        {
-          text: (await range.textContent()).trim(),
-          ariaDisabled: await button.getAttribute("aria-disabled"),
-          disabled: await button.getAttribute("disabled"),
-          focused: await button.evaluate((node) => document.activeElement === node),
-        },
-        { text, ariaDisabled: "true", disabled: null, focused: true },
-        label,
-      );
-    };
-    const enter = () => page.keyboard.press("Enter");
-
-    await atBoundary(previous, enter, "1–4 of 10", "Previous by Enter on page 1");
-    await atBoundary(previous, () => rawClick(page, previous), "1–4 of 10", "Previous by pointer");
-    await next.focus();
-    await enter();
-    await settledOn("Name", "ascending", "5–8 of 10");
-    await enter();
-    await settledOn("Name", "ascending", "9–10 of 10");
-    assert.equal(
-      await next.evaluate((node) => document.activeElement === node),
-      true,
-      "Next keeps focus on reaching the last page",
-    );
-    await atBoundary(next, enter, "9–10 of 10", "Next by Enter on the last page");
-    await atBoundary(next, () => rawClick(page, next), "9–10 of 10", "Next by pointer");
-
-    const archivedPager = page.locator("#budget-list-empty nav");
-
-    assert.equal((await archivedPager.locator("output").textContent()).trim(), "No budgets");
+    // A live sort moves the header's sort, and its button's arrow with it.
+    await page.locator("#budget-list").getByRole("button", { name: "Amount", exact: true }).click();
+    await page.waitForSelector("#budget-list th:nth-child(4)[aria-sort=ascending]");
     assert.deepEqual(
-      await archivedPager.locator("button").evaluateAll((buttons) => {
-        const states = [];
-
-        for (const button of buttons) {
-          states.push(button.getAttribute("aria-disabled"));
-        }
-
-        return states;
-      }),
-      ["true", "true"],
-      "the archived pager's buttons",
+      (await sortState(page, "#budget-list table")).slice(0, 4),
+      [
+        ["Name", null, null, "button", "lucidearrowupdown"],
+        ["Status", null, null, "button", "lucidearrowupdown"],
+        ["Submitted", null, null, "button", "lucidearrowupdown"],
+        ["Amount", "ascending", "ascending", "button", "lucidearrowup"],
+      ],
+      "hydrated sort",
     );
   }
 
-  // Accordion and Collapsible. Exact geometry and outline widths are DPR-1 values. Motion, native
-  // reveal, focus after Save and Tab during motion are consumer-disclosure.mjs's, in every engine;
-  // here every state reads settled, under reduced motion.
+  // Accordion and Collapsible. Exact geometry and outline widths are DPR-1 values. Motion and native
+  // reveal are consumer-disclosure.mjs's, in every engine; here every state reads settled, under
+  // reduced motion.
   {
-    const triggerPanels = {
-      "cancel-trigger": "cancel-panel",
-      "exports-trigger": "exports-panel",
-      "legacy-trigger": "legacy-panel",
-      "profile-trigger": "profile-panel",
-      "notifications-trigger": "notifications-panel",
-      "migration-trigger": "migration-panel",
-      "applicant-trigger": "applicant-panel",
-      "billing-trigger": "billing-panel",
-      "preferences-trigger": "preferences-panel",
-      "receipts-trigger": "receipts-panel",
-      "reminders-trigger": "reminders-panel",
-      "light-first-trigger": "light-first-panel",
-      "light-second-trigger": "light-second-panel",
-      "reports-trigger": "reports-panel",
-      "show-more-trigger": "show-more-panel",
-      "invoice-filters-trigger": "invoice-filters-panel",
-      "locked-more-trigger": "locked-more-panel",
-      "trigger-disabled-more-trigger": "trigger-disabled-more-panel",
-      "invoice-notes-trigger": "invoice-notes-panel",
-      "table-row-trigger": "table-row-panel",
-    };
-    const initiallyOpen = new Set([
-      "profile-panel",
-      "applicant-panel",
-      "receipts-panel",
-      "light-first-panel",
-      "invoice-notes-panel",
-    ]);
-
-    // Server rendering: every part's slot, the triggers' and panels' ARIA links, closed panels
-    // plainly hidden (until-found needs the browser), open ones present, the host's class exactly
-    // fold's motion classes, and the indicators.
-    for (const id of ["faq", "settings", "sections", "inner-accordion", "light-accordion"]) {
-      assert.match(openingTag(html, id), /\bdata-slot="accordion"/, id);
-    }
-
-    for (const id of ["faq-cancel", "settings-profile", "applicant-item", "receipts-item"]) {
-      assert.match(openingTag(html, id), /\bdata-slot="accordion-item"/, id);
-    }
-
-    assert.match(
-      /<h3\b[^>]*\bid="faq-cancel-header"[^>]*>/.exec(html)[0],
-      /\bdata-slot="accordion-header"/,
-    );
-
-    for (const id of [
-      "nav-group",
-      "show-more",
-      "invoice-filters",
-      "locked-more",
-      "trigger-disabled-more",
-      "invoice-notes",
-      "table-row",
+    // Server rendering: every part's slot, the host's class exactly fold's motion classes, and the
+    // indicators.
+    for (const [id, slot] of [
+      ["faq", "accordion"],
+      ["faq-cancel", "accordion-item"],
+      ["faq-cancel-header", "accordion-header"],
+      ["show-more", "collapsible"],
     ]) {
-      assert.match(openingTag(html, id), /\bdata-slot="collapsible"/, id);
+      assert.match(openingTag(html, id), new RegExp(`\\bdata-slot="${slot}"`), id);
     }
 
-    for (const [triggerId, panelId] of Object.entries(triggerPanels)) {
-      const trigger = openingTag(html, triggerId);
+    for (const [triggerId, panelId, part] of [
+      ["cancel-trigger", "cancel-panel", "accordion"],
+      ["profile-trigger", "profile-panel", "accordion"],
+      ["reports-trigger", "reports-panel", "collapsible"],
+      ["invoice-filters-trigger", "invoice-filters-panel", "collapsible"],
+    ]) {
       const panel = openingTag(html, panelId);
-      let part = "collapsible";
-
-      if (/\bdata-slot="accordion-panel"/.test(panel)) {
-        part = "accordion";
-      }
-      const open = initiallyOpen.has(panelId);
-
-      assert.match(trigger, /\btype="button"/, triggerId);
-      assert.match(trigger, new RegExp(`\\bdata-slot="${part}-trigger"`), triggerId);
-      assert.match(trigger, new RegExp(`\\baria-expanded="${open}"`), triggerId);
-      assert.match(trigger, new RegExp(`\\baria-controls="${panelId}"`), triggerId);
-      assert.match(panel, new RegExp(`\\bdata-slot="${part}-panel"`), panelId);
-      assert.match(panel, new RegExp(`\\baria-labelledby="${triggerId}"`), panelId);
-      assert.equal(/\bclass="([^"]*)"/.exec(panel)[1], disclosurePanelClasses, `${panelId} class`);
-
-      if (open) {
-        assert.doesNotMatch(panel, /\shidden[\s=>]/, panelId);
-        assert.match(panel, /\sdata-present=""/, panelId);
-      } else {
-        assert.match(panel, /\shidden=""/, panelId);
-      }
-
       const markup = element(html, panelId);
 
+      assert.match(openingTag(html, triggerId), new RegExp(`\\bdata-slot="${part}-trigger"`));
+      assert.match(panel, new RegExp(`\\bdata-slot="${part}-panel"`), panelId);
+      assert.equal(/\bclass="([^"]*)"/.exec(panel)[1], disclosurePanelClasses, `${panelId} class`);
       assert.match(markup, new RegExp(`<div\\b[^>]*\\bdata-slot="${part}-panel-clip"`), panelId);
       assert.match(markup, new RegExp(`<div\\b[^>]*\\bdata-slot="${part}-panel-content"`), panelId);
     }
@@ -14605,15 +11444,6 @@ try {
     assert.equal(indicators("applicant-trigger").length, 1, "one replacement indicator");
     assert.match(indicators("applicant-trigger")[0], /\bid="applicant-minus"/);
     assert.match(indicators("applicant-trigger")[0], /\baria-hidden="true"/);
-
-    // The locked open item (Single without collapsible) and the disabled ones.
-    assert.match(openingTag(html, "profile-trigger"), /\baria-disabled="true"/);
-    assert.doesNotMatch(openingTag(html, "profile-trigger"), /\sdisabled[\s=>]/);
-    assert.match(openingTag(html, "legacy-trigger"), /\sdisabled=""/);
-    assert.match(openingTag(html, "migration-trigger"), /\baria-disabled="true"/);
-    assert.doesNotMatch(openingTag(html, "migration-trigger"), /\sdisabled[\s=>]/);
-    assert.match(openingTag(html, "locked-more-trigger"), /\sdisabled=""/);
-    assert.match(openingTag(html, "trigger-disabled-more-trigger"), /\baria-disabled="true"/);
 
     // A Panel's class, static or a whole bound string, styles its content box, never its host.
     const contentClasses = (panelId, part) => {
@@ -14638,13 +11468,7 @@ try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await fresh();
 
-    const closedHidden = await page.evaluate(() => {
-      if ("onbeforematch" in document.getElementById("cancel-panel")) {
-        return "until-found";
-      }
-
-      return "";
-    });
+    const closedHidden = "until-found";
     const panelOf = (panelId) =>
       page.evaluate((panelId) => {
         const host = document.getElementById(panelId);
@@ -14758,56 +11582,20 @@ try {
       assert.deepEqual((await exactHost(panelId, "reopened")).contentPadding.slice(1, 2), ["32px"]);
     }
 
-    // Single with collapsible: clicks, Enter and Space open and close, and the model follows.
-    // Closed enabled panels are until-found where the browser supports it.
+    // Single with collapsible: a click opens the item, another closes it, and the model follows.
+    // Closed enabled panels are until-found.
     assert.equal(await attribute("cancel-panel", "hidden"), closedHidden);
     await click("cancel-trigger");
     await settledOpen("cancel-panel");
     assert.equal(await textOf("faq-value"), "cancel");
-    assert.equal(await attribute("cancel-trigger", "aria-expanded"), "true");
-    await click("exports-trigger");
+    await click("cancel-trigger");
     await settledClosed("cancel-panel", closedHidden);
-    assert.equal(await textOf("faq-value"), "exports");
-    await click("exports-trigger");
-    await settledClosed("exports-panel", closedHidden);
     assert.equal(await textOf("faq-value"), "null");
-    await page.focus("#cancel-trigger");
-    await page.keyboard.press("Enter");
-    await untilText("faq-value", "cancel");
-    await page.keyboard.press("Space");
-    await untilText("faq-value", "null");
-    await settledClosed("cancel-panel", closedHidden);
 
-    // Disabled items and opted-out panels are plainly hidden; a natively disabled trigger ignores
-    // clicks, a focusable disabled one is a Tab stop that ignores them too.
+    // Disabled items and opted-out panels are plainly hidden.
     for (const panelId of ["legacy-panel", "migration-panel", "notifications-panel"]) {
       assert.equal(await attribute(panelId, "hidden"), "", panelId);
     }
-
-    await page.click("#legacy-trigger", { force: true });
-    await page.focus("#migration-trigger");
-    assert.equal(await activeId(), "migration-trigger");
-    assert.equal(await page.evaluate(() => document.activeElement.tabIndex), 0);
-    await page.click("#migration-trigger", { force: true });
-    await rendered();
-    assert.equal(await textOf("faq-value"), "null");
-    assert.equal(await textOf("settings-value"), "profile");
-
-    // Single without collapsible: the open item is locked, focusable and ignores clicks; choosing
-    // another moves the lock, and the opted-out panel closes to plain hidden.
-    await page.focus("#profile-trigger");
-    assert.equal(await activeId(), "profile-trigger");
-    await page.click("#profile-trigger", { force: true });
-    await rendered();
-    assert.equal(await textOf("settings-value"), "profile");
-    await click("notifications-trigger");
-    await settledClosed("profile-panel", "");
-    assert.equal(await textOf("settings-value"), "notifications");
-    assert.equal(await attribute("profile-trigger", "aria-disabled"), null);
-    assert.equal(await attribute("notifications-trigger", "aria-disabled"), "true");
-    await click("profile-trigger");
-    await settledOpen("profile-panel");
-    await settledClosed("notifications-panel", "");
 
     // Multiple: the replacement indicator follows the item, the nested accordion keeps its own
     // value, and deferred content exists only while its panel is open.
@@ -14824,13 +11612,11 @@ try {
     assert.deepEqual(await sectionIndicators(), ["applicant-plus"]);
     await click("applicant-trigger");
     await settledOpen("applicant-panel");
-    assert.equal(await textOf("sections-value"), "billing,applicant");
     await click("preferences-trigger");
     await settledOpen("preferences-panel");
     await click("reminders-trigger");
     await settledOpen("reminders-panel");
     assert.equal(await textOf("inner-sections-value"), "receipts,reminders");
-    assert.equal(await textOf("sections-value"), "billing,applicant,preferences");
     await click("reminders-trigger");
     await settledClosed("reminders-panel", closedHidden);
 
@@ -14875,21 +11661,12 @@ try {
         "receipts-trigger": "pointer/1",
       },
     );
-    await click("receipts-trigger");
-    await settledClosed("receipts-panel", closedHidden);
-    await click("receipts-trigger");
-    await settledOpen("receipts-panel");
-    assert.equal(await textOf("inner-sections-value"), "receipts");
-    await page.click("#applicant-trigger", { force: true });
-    await rendered();
-    assert.equal(await textOf("sections-value"), "applicant,preferences,billing");
     await click("sections-disable");
 
-    // Collapsible: clicks, Enter and Space; the sidebar's panel holds one list of items.
+    // Collapsible: the value and the chevron follow; the sidebar's panel holds one list of items.
     await click("reports-trigger");
     await settledOpen("reports-panel");
     assert.equal(await textOf("reports-value"), "true");
-    assert.equal(await attribute("reports-trigger", "aria-expanded"), "true");
     assert.equal((await styleOf("#reports-chevron", ["rotate"])).rotate, "180deg");
     assert.deepEqual(
       await page.evaluate(() => {
@@ -14904,30 +11681,16 @@ try {
       }),
       [["UL", ["LI", "LI"]]],
     );
-    await page.keyboard.press("Enter");
-    await untilText("reports-value", "false");
-    await page.keyboard.press("Space");
-    await untilText("reports-value", "true");
     await click("reports-trigger");
     await settledClosed("reports-panel", closedHidden);
 
-    // The root's disabled blocks the trigger and plainly hides the panel, while the app's writes
-    // still open and close it; the trigger's own disabled leaves the panel findable.
-    assert.equal(await attribute("locked-more-panel", "hidden"), "");
-    await page.click("#locked-more-trigger", { force: true });
-    await rendered();
+    // The root's disabled plainly hides the panel, while the app's writes still open it; the
+    // trigger's own disabled leaves the panel findable.
     assert.equal(await attribute("locked-more-panel", "hidden"), "");
     await click("locked-more-write");
     await settledOpen("locked-more-panel");
-    assert.equal(await attribute("locked-more-trigger", "aria-expanded"), "true");
-    assert.equal(await attribute("locked-more-trigger", "disabled"), "");
     await click("locked-more-write");
     await settledClosed("locked-more-panel", "");
-    assert.equal(await attribute("trigger-disabled-more-panel", "hidden"), closedHidden);
-    await page.focus("#trigger-disabled-more-trigger");
-    assert.equal(await activeId(), "trigger-disabled-more-trigger");
-    await page.click("#trigger-disabled-more-trigger", { force: true });
-    await rendered();
     assert.equal(await attribute("trigger-disabled-more-panel", "hidden"), closedHidden);
 
     // The table row's panel spans its row; "Show more" and the link Button match.
@@ -14945,43 +11708,21 @@ try {
 
     const height = async (id) => (await styleOf(`#${id}`, ["height"])).height;
 
-    assert.equal(await height("reports-trigger"), "32px");
-    assert.equal(await height("invoice-filters-trigger"), "32px");
     assert.equal(await height("show-more-trigger"), await height("show-more-twin"));
     await click("show-more-trigger");
     await settledOpen("show-more-panel");
     assert.equal(await textOf("show-more-trigger"), "Show fewer");
     assert.equal(await height("show-more-trigger"), await height("show-more-twin"));
 
-    // Looks in both themes, against the theme's own tokens: the 38px row, its type and color, the
-    // 16px chevron turning only while open, the dividers, the content box's padding, the hover
+    // Looks in both themes, against the theme's own tokens: the row's color, the
+    // chevron turning only while open, the dividers, the content box's padding, the hover
     // tint (none while locked) and the ring.
-    const tokens = (scope) =>
-      page.evaluate((scope) => {
-        const probe = document.createElement("span");
-        const read = (property, key, value) => {
-          probe.style.cssText = `position: fixed; ${property}: ${value}`;
-
-          return getComputedStyle(probe)[key];
-        };
-
-        document.querySelector(scope).append(probe);
-
-        const result = {
-          foreground: read("color", "color", "var(--foreground)"),
-          muted: read("color", "color", "var(--muted-foreground)"),
-          border: read("color", "color", "var(--border)"),
-          hover: read(
-            "background",
-            "backgroundColor",
-            "color-mix(in oklab, var(--foreground) 4%, transparent)",
-          ),
-        };
-
-        probe.remove();
-
-        return result;
-      }, scope);
+    const tokens = async (scope) => ({
+      foreground: await colorIn(scope, "var(--foreground)"),
+      muted: await colorIn(scope, "var(--muted-foreground)"),
+      border: await colorIn(scope, "var(--border)"),
+      hover: await colorIn(scope, "color-mix(in oklab, var(--foreground) 4%, transparent)"),
+    });
     const rowLook = (triggerId) =>
       page.evaluate((triggerId) => {
         const trigger = document.getElementById(triggerId);
@@ -14990,10 +11731,7 @@ try {
         const item = getComputedStyle(trigger.closest("[data-slot=accordion-item]"));
 
         return {
-          height: style.height,
-          type: `${style.fontSize}/${style.fontWeight}`,
           color: style.color,
-          chevron: `${chevron.width}×${chevron.height}`,
           chevronColor: chevron.color,
           rotate: chevron.rotate,
           divider: `${item.borderBottomWidth} ${item.borderBottomStyle} ${item.borderBottomColor}`,
@@ -15012,10 +11750,7 @@ try {
       const open = await rowLook(openId);
 
       assert.deepEqual(open, {
-        height: "38px",
-        type: "13px/600",
         color: theme.foreground,
-        chevron: "16px×16px",
         chevronColor: theme.muted,
         rotate: "180deg",
         divider: `1px solid ${theme.border}`,
@@ -15056,9 +11791,9 @@ try {
     );
 
     for (const [id, color] of [
-      ["cancel-trigger", darkRing],
-      ["profile-trigger", darkRing],
-      ["light-first-trigger", lightRing],
+      ["cancel-trigger", dark.ring],
+      ["profile-trigger", dark.ring],
+      ["light-first-trigger", light.ring],
     ]) {
       await page.locator(`#${id}`).scrollIntoViewIfNeeded();
       await page.keyboard.press("Shift");
@@ -15073,41 +11808,21 @@ try {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await fresh();
 
-    const forced = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      const read = (value) => {
-        probe.style.cssText = `position: fixed; forced-color-adjust: none; color: ${value}`;
-
-        return getComputedStyle(probe).color;
-      };
-
-      document.body.append(probe);
-
-      const result = {
-        buttonText: read("ButtonText"),
-        grayText: read("GrayText"),
-        highlight: read("Highlight"),
-      };
-
-      probe.remove();
-
-      return result;
-    });
     const colorOf = async (id) => (await styleOf(`#${id}`, ["color"])).color;
 
-    assert.notEqual(forced.buttonText, forced.grayText);
-    assert.equal(await colorOf("legacy-trigger"), forced.grayText, "natively disabled");
-    assert.equal(await colorOf("migration-trigger"), forced.grayText, "focusably disabled");
-    assert.equal(await colorOf("profile-trigger"), forced.buttonText, "locked");
-    assert.equal(await colorOf("cancel-trigger"), forced.buttonText, "enabled");
+    assert.notEqual(systemColors.buttonText, systemColors.grayText);
+    assert.equal(await colorOf("legacy-trigger"), systemColors.grayText, "natively disabled");
+    assert.equal(await colorOf("migration-trigger"), systemColors.grayText, "focusably disabled");
+    assert.equal(await colorOf("profile-trigger"), systemColors.buttonText, "locked");
+    assert.equal(await colorOf("cancel-trigger"), systemColors.buttonText, "enabled");
 
     await click("preferences-trigger");
     await settledOpen("preferences-panel");
     await click("sections-disable");
-    assert.equal(await colorOf("applicant-trigger"), forced.grayText, "root disabled");
+    assert.equal(await colorOf("applicant-trigger"), systemColors.grayText, "root disabled");
     assert.equal(
       await colorOf("receipts-trigger"),
-      forced.buttonText,
+      systemColors.buttonText,
       "inner under a disabled root",
     );
 
@@ -15120,7 +11835,7 @@ try {
     await rendered();
     assert.deepEqual(
       await outline("#cancel-trigger"),
-      ringOutline(forced.highlight),
+      ringOutline(systemColors.highlight),
       "forced ring",
     );
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });

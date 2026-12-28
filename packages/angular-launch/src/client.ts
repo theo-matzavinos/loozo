@@ -195,80 +195,6 @@ export class RpcError<
 }
 
 /**
- * Recognizes a response body that is exactly a Launch framework failure.
- *
- * @remarks
- * Internal; not exported from a public entry point. Used by the generated client to
- * convert responses into {@link RpcError}s. The body must be strict JSON shaped
- * exactly as `{ error: { code, message, data } }`, with the framework code's own
- * status and message. `data` must be exactly {@link InvalidInputData} for
- * `INVALID_INPUT` and `null` for the other codes.
- *
- * @param value - The parsed response body.
- * @param status - The response's HTTP status.
- * @returns The framework code and data, or `undefined` when the body doesn't match
- * exactly.
- */
-export function recognizedFailure(
-  value: unknown,
-  status: number,
-):
-  | {
-      /** The framework code. */
-      code: FrameworkCode;
-      /** The failure's data. */
-      data: InvalidInputData | null;
-    }
-  | undefined {
-  try {
-    serializeJson(value);
-  } catch {
-    return undefined;
-  }
-
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("error" in value) ||
-    Object.keys(value).length !== 1
-  ) {
-    return undefined;
-  }
-
-  const error = value.error;
-
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    !("message" in error) ||
-    !("data" in error) ||
-    Object.keys(error).length !== 3 ||
-    typeof error.code !== "string"
-  ) {
-    return undefined;
-  }
-
-  for (const code of Object.keys(frameworkFailures) as FrameworkCode[]) {
-    const expected = frameworkFailures[code];
-
-    if (error.code !== code || status !== expected.status || error.message !== expected.message) {
-      continue;
-    }
-
-    if (code === "INVALID_INPUT") {
-      if (isInvalidInputData(error.data)) {
-        return { code, data: error.data };
-      }
-    } else if (error.data === null) {
-      return { code, data: null };
-    }
-  }
-
-  return undefined;
-}
-
-/**
  * Recognizes a response body that is exactly a framework failure or one of the given
  * declared errors.
  *
@@ -298,16 +224,6 @@ export function recognizedError(
       data: unknown;
     }
   | undefined {
-  const framework = recognizedFailure(value, status);
-
-  if (framework) {
-    return {
-      code: framework.code,
-      message: frameworkFailures[framework.code].message,
-      data: framework.data,
-    };
-  }
-
   try {
     serializeJson(value);
   } catch {
@@ -338,18 +254,35 @@ export function recognizedError(
     return undefined;
   }
 
-  for (const definition of declared) {
-    if (
-      !Object.hasOwn(frameworkFailures, definition.code) &&
-      definition.code === error.code &&
-      definition.status === status &&
-      definition.message === error.message
-    ) {
-      return { code: error.code, message: error.message, data: error.data };
+  const { code, message, data } = error;
+
+  // A framework code never matches a declared error, whatever its other fields say.
+  if (Object.hasOwn(frameworkFailures, code)) {
+    const expected = frameworkFailures[code as FrameworkCode];
+
+    if (status !== expected.status || message !== expected.message) {
+      return undefined;
     }
+
+    const hasExpectedData = code === "INVALID_INPUT" ? isInvalidInputData(data) : data === null;
+
+    if (!hasExpectedData) {
+      return undefined;
+    }
+
+    return { code, message, data };
   }
 
-  return undefined;
+  const isDeclared = declared.some(
+    (definition) =>
+      definition.code === code && definition.status === status && definition.message === message,
+  );
+
+  if (!isDeclared) {
+    return undefined;
+  }
+
+  return { code, message, data };
 }
 
 type FrameworkError = {

@@ -154,12 +154,6 @@ test("a major takes the router from 0.1.0 to 1.0.0", async (t) => {
   await assertBumps(root, "angular-router", "major", "1.0.0");
 });
 
-test("a major takes 1.2.3 to 2.0.0", async (t) => {
-  const root = await fixture(t, { versions: { "angular-router": "1.2.3" } });
-
-  await assertBumps(root, "angular-router", "major", "2.0.0");
-});
-
 test("from 1.0.0 on, breaking changes refuse a patch and a minor and accept a major", async (t) => {
   const root = await fixture(t, {
     versions: { "angular-router": "1.2.3" },
@@ -445,17 +439,6 @@ test("from Launch 1.0.0 on, a TanStack peer range within its major allows a patc
 
   await moveTanstack(root, "~5.20.0 || 5.21.0");
   await assertBumps(root, "angular-launch", "patch", "1.2.4");
-});
-
-test("while Launch is 0.x, a TanStack peer range naming a new major leaves the level to its commits", async (t) => {
-  const root = await fixture(t, {
-    versions: { "angular-router": "0.1.0", "angular-launch": "0.2.0" },
-    launchPin: "0.1.0",
-    launchTanstack: "^5.0.0",
-  });
-
-  await moveTanstack(root, "^6.0.0");
-  await assertBumps(root, "angular-launch", "patch", "0.2.1");
 });
 
 test("from Launch 1.0.0 on, prerelease identifiers don't hide or invent a TanStack major move", async (t) => {

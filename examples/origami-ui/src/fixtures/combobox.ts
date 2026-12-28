@@ -142,7 +142,7 @@ function starts(name: string, query: string): boolean {
           [(open)]="countryOpen"
           [disabled]="countryDisabled()"
           (valueChange)="countryValueOutputs.update(increment)"
-          (openChange)="countryOpenOutputs.update(increment); vetoOpen(country, $event)"
+          (openChange)="vetoOpen(country, $event)"
           (touch)="countryTouches.update(increment)"
           class="combobox"
         >
@@ -172,7 +172,6 @@ function starts(name: string, query: string): boolean {
       <output data-testid="country-query">{{ country.state.query() }}</output>
       <output data-testid="country-open">{{ countryOpen() }} {{ country.state.open() }}</output>
       <output data-testid="country-value-outputs">{{ countryValueOutputs() }}</output>
-      <output data-testid="country-open-outputs">{{ countryOpenOutputs() }}</output>
       <output data-testid="country-submits">{{ countrySubmits() }}</output>
       <output data-testid="country-touches">{{ countryTouches() }}</output>
       <button type="button" data-testid="write-cyprus" (click)="countryValue.set('cy')">
@@ -183,9 +182,6 @@ function starts(name: string, query: string): boolean {
       </button>
       <button type="button" data-testid="write-query" (click)="countryQuery.set('Denmark')">
         Query Denmark
-      </button>
-      <button type="button" data-testid="open-country" (click)="countryOpen.set(true)">
-        Open by model
       </button>
       <button type="button" data-testid="close-country" (click)="countryOpen.set(false)">
         Close by model
@@ -474,7 +470,6 @@ export class ComboboxFixture {
   readonly countryOpen = signal(false);
   readonly countryDisabled = signal(false);
   readonly countryValueOutputs = signal(0);
-  readonly countryOpenOutputs = signal(0);
   readonly countrySubmits = signal(0);
   readonly countryTouches = signal(0);
   /** Whether the Country and Long list consumers cancel each open a microtask later. */

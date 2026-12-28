@@ -103,7 +103,7 @@ export type SplitSide = "popup-input" | "popup-list" | "inline-input" | "inline-
 
     <section>
       <h2>Popup</h2>
-      <div ogAutocomplete #popupAc="ogAutocomplete" [(value)]="popupText">
+      <div ogAutocomplete #popupAc="ogAutocomplete">
         @defer (hydrate when hydrated()["popup-input"]) {
           <acceptance-autocomplete-split-input name="split-popup" label="Search fruit" />
         } @placeholder {
@@ -115,13 +115,12 @@ export type SplitSide = "popup-input" | "popup-list" | "inline-input" | "inline-
           <span>Popup list</span>
         }
       </div>
-      <output data-testid="split-popup-text">{{ popupText() }}</output>
       <output data-testid="split-popup-request">{{ popupAc.state.open() }}</output>
     </section>
 
     <section>
       <h2>Inline</h2>
-      <div ogAutocomplete autoHighlight #inlineAc="ogAutocomplete" [(value)]="inlineText">
+      <div ogAutocomplete autoHighlight #inlineAc="ogAutocomplete">
         @defer (hydrate when hydrated()["inline-input"]) {
           <acceptance-autocomplete-split-input name="split-inline" label="Filter fruit" />
         } @placeholder {
@@ -133,15 +132,12 @@ export type SplitSide = "popup-input" | "popup-list" | "inline-input" | "inline-
           <span>Inline list</span>
         }
       </div>
-      <output data-testid="split-inline-text">{{ inlineText() }}</output>
       <output data-testid="split-inline-request">{{ inlineAc.state.open() }}</output>
     </section>
   `,
 })
 export class AutocompleteSplitFixture {
   readonly attached = signal(false);
-  readonly popupText = signal("");
-  readonly inlineText = signal("");
   readonly hydrated = signal<Readonly<Record<SplitSide, boolean>>>({
     "popup-input": false,
     "popup-list": false,

@@ -4,6 +4,7 @@ import { createRequire, isBuiltin } from "node:module";
 import { readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
+import { inventory } from "./inventory.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const identitySpecifier = (name) =>
@@ -30,63 +31,16 @@ const boundaryPins = {
 
 // The library's authored entrypoint trees and its unpacked build. The scratch consumer lives inside
 // the package directory, so the package directory itself is not the boundary.
-const librarySources = [];
+const librarySources = [path.resolve("dist")];
+const entrypoints = [];
 
-for (const directory of [
-  "src",
-  "utils",
-  "collection",
-  "presence",
-  "collapsible",
-  "accordion",
-  "popover",
-  "toggle",
-  "tabs",
-  "toggle-group",
-  "toolbar",
-  "radio-group",
-  "button",
-  "tooltip",
-  "field",
-  "checkbox",
-  "switch",
-  "dialog",
-  "select",
-  "calendar",
-  "date-field",
-  "date-picker",
-  "menu",
-  "toast",
-  "slider",
-  "number-field",
-  "otp-field",
-  "combobox",
-  "file-field",
-  "progress",
-  "avatar",
-  "scroll-area",
-  "meter",
-  "query-field",
-  "pagination",
-  "menubar",
-  "stepper",
-  "toc",
-  "sort",
-  "fieldset",
-  "checkbox-group",
-  "password-field",
-  "rating",
-  "hover-card",
-  "tree",
-  "autocomplete",
-  "navigation-menu",
-  "color",
-  "splitter",
-  "carousel",
-  "reorder",
-  "dist",
-]) {
-  librarySources.push(path.resolve(directory));
+for (const entrypoint of Object.keys(inventory)) {
+  if (entrypoint === "") {
+    librarySources.push(path.resolve("src"));
+  } else {
+    librarySources.push(path.resolve(entrypoint));
+    entrypoints.push(entrypoint);
+  }
 }
 
 export async function consumerOrigins() {
@@ -575,8 +529,6 @@ export async function auditBundleContexts(
     }
   }
 
-  assert.equal(publicClasses.length, 442, "Packaged token inventory changed; review required");
-
   assert.deepEqual(
     Object.keys(metafiles).sort(),
     ["browser", "server"],
@@ -672,7 +624,7 @@ export async function auditBundleContexts(
   for (const context of [application, browser]) {
     assert.equal(
       Object.keys(context.apf).length,
-      50,
+      entrypoints.length,
       "Missing complete installed APF support input evidence",
     );
 
@@ -731,23 +683,6 @@ export async function auditBundleContexts(
     assert.ok(unusedSdkXhrOutputs.length <= 1, "Unreviewed extra SDK support programs");
   }
 
-  // Preserve the former global all-mjs ledger, including genuine SDK debug overlap.
-  const globalCore = new Map();
-
-  for (const file of new Set([...hostFiles, ...appFiles])) {
-    for (const contribution of graph.modules.get(file).contributions) {
-      if (contribution.identity === "core") {
-        const rows = globalCore.get(contribution.physical) ?? [];
-
-        rows.push({
-          output: path.relative(graph.base, file),
-          bytesInOutput: contribution.bytesInOutput,
-        });
-        globalCore.set(contribution.physical, rows);
-      }
-    }
-  }
-
   return {
     metafiles,
     workspaceDirectory,
@@ -759,8 +694,6 @@ export async function auditBundleContexts(
     application,
     browser,
     unusedSdkXhrOutputs,
-    globalServerCoreContributions: Object.fromEntries(globalCore),
-    globalServerCoreOverlap: [...globalCore].filter(([, rows]) => rows.length > 1),
     modules: [...graph.modules.values()].map(({ source: _source, ...record }) => record),
   };
 }

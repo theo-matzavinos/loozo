@@ -17,8 +17,9 @@
 // response header), and the server records every stage and handler run at /__proof/calls.
 //
 // Usage: node tests/remembered.mjs /absolute/owned/absent-evidence-directory
-// `pnpm run test:remembered` runs it under the machine-wide gate lock; the Launch example's
-// verify.mjs runs it in CI.
+// `pnpm run test:remembered` runs it under the machine-wide gate lock, once the router and Launch
+// are built and the Launch example's dependencies installed; that example's verify.mjs runs it in
+// CI.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";

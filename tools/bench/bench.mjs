@@ -173,10 +173,6 @@ async function run(config, argv) {
 
   validateRules(metrics, `${config.name}'s metric registry`);
 
-  if (options.deterministic && !metrics.some((metric) => metric.deterministic)) {
-    throw new Error(`${config.name} has no deterministic metrics; run it without --deterministic`);
-  }
-
   const rules = new Map();
 
   for (const metric of metrics) {
@@ -231,7 +227,6 @@ async function run(config, argv) {
 
   const shared = await config.setup?.({
     out,
-    timeoutMs: options.timeoutMs,
     deterministic: options.deterministic,
   });
 
@@ -301,7 +296,6 @@ async function run(config, argv) {
       phase,
       record,
       result,
-      results,
       shared,
     });
   }

@@ -105,7 +105,6 @@ export class MenuContext {
   readonly #content = signal<MenuContentRegistration | null>(null);
   /** The last request; `entry` tells whether it's still pending. */
   readonly #requested = signal<MenuEntry | null>(null);
-  #destroyed = false;
   /** The menubar a root Menu is linked to by its `ogMenubarTrigger`, null for every other menu. */
   #bar: MenuBarLink | null = null;
   /** Whether the keyboard was used since the pointer last moved; hover then doesn't move focus. */
@@ -127,14 +126,10 @@ export class MenuContext {
   // Recomputed for every write that changes the effective `open`, so a close and a reopen
   // written before effects run still make a new decision, which the pending entry no longer belongs to, as Popover's
   // intent does.
-  readonly #intent: Signal<MenuIntent> = computed((): MenuIntent => ({
-    open: this.#root().open(),
-  }));
-
   /** The effective `open` decision in force: a new object for every write that changes it. */
-  readonly intent: Signal<MenuIntent> = this.#intent;
+  readonly intent: Signal<MenuIntent> = computed((): MenuIntent => ({ open: this.#root().open() }));
   /** Requested open state. */
-  readonly open = computed(() => this.#intent().open);
+  readonly open = computed(() => this.intent().open);
   /**
    * The effective `open` as the composed Popover reads and writes it. Its writes, the Trigger's
    * click opening and the dismissals, go through the Context: an opening is the same as the
@@ -148,10 +143,10 @@ export class MenuContext {
       if (!open) {
         this.#root().open.set(false);
       } else if (this.parent === null) {
-        this.#open("first");
+        this.enter("first");
       } else {
         // A click on a sub-trigger leaves focus on it.
-        this.#open(null);
+        this.enter(null);
       }
     },
   });
@@ -186,7 +181,7 @@ export class MenuContext {
   readonly entry = computed(() => {
     const entry = this.#requested();
 
-    if (entry === null || entry.intent !== this.#intent()) {
+    if (entry === null || entry.intent !== this.intent()) {
       return null;
     }
 
@@ -198,7 +193,6 @@ export class MenuContext {
     // to nothing, as when the focused Trigger is removed, fires no `focusin`.
     this.#document.addEventListener("focusin", this.#focusMoved, true);
     this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
       this.#document.removeEventListener("focusin", this.#focusMoved, true);
 
       for (const root of this.#roots) {
@@ -216,8 +210,8 @@ export class MenuContext {
       // now, so `open` writes made before effects run settle by their final values, and it's
       // admitted among its siblings.
       effect(() => {
-        const intent = this.#intent();
-        const current = parent.#intent();
+        const intent = this.intent();
+        const current = parent.intent();
 
         if (!intent.open) {
           return;
@@ -291,31 +285,18 @@ export class MenuContext {
   }
 
   /**
-   * A user's request from the Trigger's keys, which has applied its own disabled policy: opens
-   * the menu if it's closed and makes `edge` the pending entry under the resulting open decision,
-   * replacing any other; null makes none, so focus stays on the Trigger. A menubar runs it through
-   * `ɵOrigamiMenuRoot` with the same transaction.
-   */
-  enter(edge: MenuEdge | null): void {
-    this.#open(edge);
-  }
-
-  /** A Sub's opening by the mouse resting on its sub-trigger, which keeps focus. */
-  hover(): void {
-    this.#open(null);
-  }
-
-  /**
-   * Every user opening, from the Trigger's keys and its click through Popover: closes a Sub's open
-   * siblings, writes `open` true, binds a Sub's resulting decision to its parent's, then binds the
-   * request for `edge`, if any, to the open decision. Replaced Options can refuse a sibling's close
-   * or the write itself, which ends the opening there.
+   * Every user opening: from the Trigger's keys, which has applied its own disabled policy, its
+   * click through Popover, the mouse resting on a sub-trigger, and a menubar through
+   * `ɵOrigamiMenuRoot`. Closes a Sub's open siblings, writes `open` true, binds a Sub's resulting
+   * decision to its parent's, then makes `edge` the pending entry under the open decision, replacing
+   * any other; null makes none, so focus stays on the Trigger. Replaced Options can refuse a
+   * sibling's close or the write itself, which ends the opening there.
    *
    * A root linked to a menubar lets the bar close its other open menus before the write; the bar's
    * refusal ends the opening.
    */
-  #open(edge: MenuEdge | null): void {
-    if (this.#destroyed || this.disabled()) {
+  enter(edge: MenuEdge | null): void {
+    if (this.disabled()) {
       return;
     }
 
@@ -331,14 +312,14 @@ export class MenuContext {
 
     this.#root().open.set(true);
 
-    const intent = this.#intent();
+    const intent = this.intent();
 
     if (!intent.open) {
       return;
     }
 
     if (this.parent !== null) {
-      this.#bound = { intent, under: untracked(this.parent.#intent) };
+      this.#bound = { intent, under: untracked(this.parent.intent) };
     }
 
     if (edge === null) {
@@ -398,10 +379,6 @@ export class MenuContext {
    * and focus where it is.
    */
   select(emit: () => void, close: boolean): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     if (!close) {
       emit();
 
@@ -418,10 +395,6 @@ export class MenuContext {
    * linked to a menubar then closes the bar's other open menus too.
    */
   exit(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const root = this.#outermost();
     const bar = root.#bar;
 
@@ -435,9 +408,7 @@ export class MenuContext {
 
   /** A Sub's back arrow: focuses its sub-trigger and closes it with its own submenus. */
   back(): void {
-    if (!this.#destroyed) {
-      this.closeTree();
-    }
+    this.closeTree();
   }
 
   /**
@@ -511,7 +482,7 @@ export class MenuContext {
       if (
         sibling !== sub &&
         untracked(sibling.open) &&
-        sibling.#bound?.intent !== untracked(sibling.#intent) &&
+        sibling.#bound?.intent !== untracked(sibling.intent) &&
         ɵdocumentOrder(sibling.#host, sub.#host) < 0
       ) {
         sub.close();
@@ -534,25 +505,18 @@ export class MenuContext {
     return null;
   }
 
-  /** The registered Content's element, null without Content. */
-  contentElement(): HTMLElement | null {
-    return untracked(this.#content)?.element ?? null;
-  }
-
   /**
    * Runs `focus`, by default focusing this menu's opener, then closes it and its open Subs,
    * descendants first, through the composed Popover's layer.
    */
   closeTree(focus: () => void = () => this.#openerElement()?.focus()): void {
-    if (!this.#destroyed) {
-      focus();
-      this.#layer.closeBranch();
-    }
+    focus();
+    this.#layer.closeBranch();
   }
 
   /** Whether this menu participates now, as the outside-pointer path admits its branches. */
   isParticipating(): boolean {
-    return !this.#destroyed && this.#layer.isParticipating();
+    return this.#layer.isParticipating();
   }
 
   /** This menu's dismissal branch as it is now, for one outside gesture's capture of all branches. */
@@ -566,9 +530,7 @@ export class MenuContext {
    * still current.
    */
   dismissOutside(branch: MenuBranch): void {
-    if (!this.#destroyed) {
-      this.#layer.dismissCapturedOutside(branch);
-    }
+    this.#layer.dismissCapturedOutside(branch);
   }
 
   /**
@@ -607,7 +569,9 @@ export class MenuContext {
    * own, so a menu reopened at once still shows them closed.
    */
   close(): void {
-    if (this.#destroyed) {
+    // A Dialog removed with this Sub can return focus to an item of the parent, which closes its
+    // Subs before this one has unregistered.
+    if (this.#destroyRef.destroyed) {
       return;
     }
 

@@ -14,11 +14,6 @@ import {
   OrigamiDateTimePicker,
 } from "@loozo/origami-ui/date-picker";
 import type { OrigamiDateTimePickerState } from "@loozo/origami-ui/date-picker";
-import {
-  OrigamiDialog,
-  OrigamiDialogContent,
-  OrigamiDialogTrigger,
-} from "@loozo/origami-ui/dialog";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
 import { CalendarViewRows } from "./calendar-views.js";
 import {
@@ -30,8 +25,6 @@ import {
 // date-picker-date-time-precedence.ts, mounted at the end. Controls the tests use as script
 // actions are buttons; every cell carries its date as `data-date` and every segment its unit as
 // `data-segment`. Every Calendar shows 27 October 2026 as today.
-
-type CalendarView = "days" | "months" | "years";
 
 function increment(value: number): number {
   return value + 1;
@@ -63,9 +56,6 @@ function kinds(errors: readonly { readonly kind: string }[]): string {
     OrigamiCalendarHeading,
     OrigamiCalendarPrevious,
     OrigamiCalendarNext,
-    OrigamiDialog,
-    OrigamiDialogTrigger,
-    OrigamiDialogContent,
     CalendarViewRows,
     DateTimePickerPrecedenceFactory,
     DateTimePickerPrecedenceExisting,
@@ -193,50 +183,6 @@ function kinds(errors: readonly { readonly kind: string }[]): string {
     </section>
 
     <section>
-      <h2>In a Dialog</h2>
-      <div ogDialog [(open)]="dialogOpen">
-        <button ogDialogTrigger data-testid="dialog-trigger">Open dialog</button>
-        <dialog ogDialogContent aria-label="Meeting" data-testid="dialog-content">
-          <div ogDateTimePicker #g="ogDateTimePicker" data-testid="g-root" locale="en-US" [(value)]="gValue" [(open)]="gOpen">
-            <div ogDateFieldInput aria-label="Meeting starts" data-testid="g-input">
-              @for (part of g.state.segments(); track part.key) {
-                @if (part.type === "literal") {
-                  <span aria-hidden="true" data-literal>{{ part.text }}</span>
-                } @else {
-                  <span [ogDateFieldSegment]="part.type" [attr.data-segment]="part.type"></span>
-                }
-              }
-              <button ogDatePickerTrigger aria-label="Choose date" data-testid="g-trigger">▾</button>
-            </div>
-            <div ogDatePickerContent class="panel" data-testid="g-content">
-              <div
-                ogCalendar
-                #gCal="ogCalendar"
-                today="2026-10-27"
-                locale="en-US"
-                [(view)]="gView"
-              >
-                <span ogCalendarHeading>{{ gCal.state.heading() }}</span>
-                <button type="button" data-testid="g-years" (click)="gView.set('years')">Choose a year</button>
-                <table
-                  ogCalendarGrid
-                  calendarViewRows
-                  data-testid="g-grid"
-                  [view]="gCal.state.view()"
-                  [weeks]="gCal.state.weeks()"
-                  [months]="gCal.state.months()"
-                  [years]="gCal.state.years()"
-                ></table>
-              </div>
-            </div>
-          </div>
-        </dialog>
-      </div>
-      <output data-testid="g-state">{{ dialogOpen() }} {{ gOpen() }} {{ gView() }}</output>
-      <output data-testid="g-value">{{ gValue() ?? "null" }}</output>
-    </section>
-
-    <section>
       <h2>Replacement precedence</h2>
       <date-time-picker-precedence-factory />
       <date-time-picker-precedence-existing />
@@ -270,10 +216,6 @@ export class DatePickerDateTimeFixture {
   readonly sOpen = signal(false);
   readonly sValueChanges = signal(0);
   readonly sTouches = signal(0);
-  readonly dialogOpen = signal(false);
-  readonly gValue = signal<string | null>("2026-10-15T08:00");
-  readonly gOpen = signal(false);
-  readonly gView = signal<CalendarView>("days");
 
   /** The form field t's errors, the date-time field's parse errors among them. */
   errors(): string {

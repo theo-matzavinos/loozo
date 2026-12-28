@@ -287,7 +287,6 @@ export class FiltersSheet {
       <div ogDialog [(open)]="layeredOpen" [dismissible]="layeredDismissible()">
         <dialog
           ogDialogContent
-          #layeredElement
           data-testid="layered-content"
           (cancel)="layeredCancels.update(increment)"
         >
@@ -321,24 +320,10 @@ export class FiltersSheet {
           <button ogDialogClose data-testid="layered-close">Close</button>
           <button
             type="button"
-            data-testid="layered-open-popover"
-            (click)="innerPopoverOpen.set(true)"
-          >
-            Open popover
-          </button>
-          <button
-            type="button"
             data-testid="layered-open-tooltip"
             (click)="innerTooltipOpen.set(true)"
           >
             Open tooltip
-          </button>
-          <button
-            type="button"
-            data-testid="layered-request-close"
-            (click)="layeredElement.requestClose()"
-          >
-            Request close
           </button>
         </dialog>
       </div>

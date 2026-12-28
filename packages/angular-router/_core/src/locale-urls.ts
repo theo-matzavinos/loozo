@@ -29,13 +29,9 @@ let locales: readonly Locale[] | undefined;
 
 function tableLocales(table: DefinedTable): readonly Locale[] {
   if (!locales) {
-    const read: Locale[] = [];
-
-    for (const { code, baseHref, words } of table.locales) {
-      read.push({ code, baseHref, words: new Map(words) });
-    }
-
-    locales = read;
+    locales = table.locales.map(({ code, baseHref, words }) => {
+      return { code, baseHref, words: new Map(words) };
+    });
   }
 
   return locales;

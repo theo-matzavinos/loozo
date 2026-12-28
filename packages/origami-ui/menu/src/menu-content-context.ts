@@ -85,7 +85,6 @@ export class MenuContentContext {
   /** The registered items by element, so keys from a nested menu's items are told apart. */
   readonly #items = new Map<HTMLElement, MenuItemRegistration>();
   #element: HTMLElement | null = null;
-  #destroyed = false;
   /**
    * The Space press that joined a search is still held in the menu: its keyup must not click the
    * item it lands on.
@@ -104,7 +103,6 @@ export class MenuContentContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#stopResting();
     });
 
@@ -190,7 +188,7 @@ export class MenuContentContext {
     this.#roving.focus(element);
 
     const sub = this.#items.get(element)?.sub ?? null;
-    const content = sub?.contentElement() ?? null;
+    const content = untracked(() => sub?.contentHost() ?? null);
 
     if (content !== null && from instanceof Node && ɵflatTreeContains(content, from)) {
       return;
@@ -227,7 +225,7 @@ export class MenuContentContext {
 
     const target = this.#origin(event);
 
-    if (this.#destroyed || target === null) {
+    if (target === null) {
       return;
     }
 
@@ -368,7 +366,7 @@ export class MenuContentContext {
    * placed, starts that wait over, so the pointer can cross other items on its way.
    */
   hovered(element: HTMLElement, event: PointerEvent): void {
-    if (this.#destroyed || event.pointerType !== "mouse") {
+    if (event.pointerType !== "mouse") {
       return;
     }
 
@@ -419,9 +417,7 @@ export class MenuContentContext {
    * false, only runs `emit`. Callers check their own disabled state first.
    */
   activate(emit: () => void, close: boolean): void {
-    if (!this.#destroyed) {
-      this.#menu.select(emit, close);
-    }
+    this.#menu.select(emit, close);
   }
 
   /**
@@ -459,7 +455,7 @@ export class MenuContentContext {
   departed(element: HTMLElement, event: PointerEvent): void {
     const next = event.relatedTarget;
 
-    if (this.#destroyed || (next instanceof Node && ɵflatTreeContains(element, next))) {
+    if (next instanceof Node && ɵflatTreeContains(element, next)) {
       return;
     }
 
@@ -501,12 +497,7 @@ export class MenuContentContext {
 
     const item = this.#items.get(element);
 
-    if (
-      this.#destroyed ||
-      item === undefined ||
-      this.#menu.keyboard() ||
-      !element.matches(":hover")
-    ) {
+    if (item === undefined || this.#menu.keyboard() || !element.matches(":hover")) {
       return;
     }
 
@@ -515,7 +506,7 @@ export class MenuContentContext {
     }
 
     if (item.sub !== null && !item.disabled() && !untracked(item.sub.open)) {
-      item.sub.hover();
+      item.sub.enter(null);
     }
   }
 
@@ -525,7 +516,7 @@ export class MenuContentContext {
    * smallest convex area holding `from` and the Content.
    */
   #toward(from: Point, to: Point, sub: MenuContext): boolean {
-    const content = sub.contentElement();
+    const content = untracked(sub.contentHost);
 
     if (content === null || (from.x === to.x && from.y === to.y)) {
       return false;

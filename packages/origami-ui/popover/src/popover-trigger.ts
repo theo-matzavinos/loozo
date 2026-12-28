@@ -111,7 +111,6 @@ export class OrigamiPopoverTrigger implements OrigamiPopoverTriggerOptions {
   readonly #context = inject(PopoverContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   /** @internal Effective host identity from the resolved Options token. */
   protected readonly effectiveId = computed(() => this.#options().id());
@@ -137,12 +136,6 @@ export class OrigamiPopoverTrigger implements OrigamiPopoverTriggerOptions {
    */
   readonly ɵparticipating: Signal<boolean> = this.#context.participating;
 
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** @internal Registers this Trigger once Angular has set its inputs; a second mounted Trigger fails clearly. */
   ngOnInit(): void {
     this.#context.registerTrigger(
@@ -153,7 +146,7 @@ export class OrigamiPopoverTrigger implements OrigamiPopoverTriggerOptions {
 
   /** @internal Live native activation; disabled user input cannot write intent. */
   protected activate(): void {
-    if (!this.#destroyed && !this.#effectiveDisabled()) {
+    if (!this.#effectiveDisabled()) {
       this.#context.activateTrigger();
     }
   }

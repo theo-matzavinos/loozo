@@ -35,7 +35,6 @@ export class ɵOrigamiMenubarControl {
   readonly #popover = inject(OrigamiPopoverTrigger, { self: true });
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   readonly #control: MenubarRegistration = {
     element: this.#element,
@@ -52,12 +51,6 @@ export class ɵOrigamiMenubarControl {
 
     return "-1";
   });
-
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /** @internal Registers with the roving focus and the bar once Angular has set the inputs. */
   ngOnInit(): void {
@@ -91,7 +84,7 @@ export class ɵOrigamiMenubarControl {
   protected clicked(): void {
     const disabled = this.#control.disabled();
 
-    if (this.#destroyed || (disabled && !this.#control.focusable())) {
+    if (disabled && !this.#control.focusable()) {
       return;
     }
 
@@ -143,9 +136,7 @@ export class ɵOrigamiMenubarControl {
 
   /** @internal The mouse moving over the trigger: switches while another menu is open. */
   protected pointermove(event: PointerEvent): void {
-    if (!this.#destroyed) {
-      this.#bar.hovered(this.#control, event);
-    }
+    this.#bar.hovered(this.#control, event);
   }
 
   /** @internal The mouse leaving the trigger. */

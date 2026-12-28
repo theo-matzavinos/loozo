@@ -287,11 +287,7 @@ export function emit(
     }
 
     const keys = [...patterns.keys()].sort();
-    const texts: string[] = [];
-
-    for (const key of keys) {
-      texts.push(patterns.get(key)!);
-    }
+    const texts = keys.map((key) => patterns.get(key)!);
 
     return `[${texts.join(", ")}]`;
   }
@@ -604,11 +600,9 @@ export const routes: Routes = [${top.map((declaration) => record(declaration, ro
     }
 
     if (declaration.extension && memberTypes.size > 0) {
-      const members: string[] = [];
-
-      for (const [member, local] of memberTypes) {
-        members.push(`readonly ${member}: ${local}<typeof route_${names.get(declaration)}>`);
-      }
+      const members = Array.from(memberTypes, ([member, local]) => {
+        return `readonly ${member}: ${local}<typeof route_${names.get(declaration)}>`;
+      });
 
       entry.push(`members: { ${members.join("; ")} }`);
     }

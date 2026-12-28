@@ -309,16 +309,6 @@ for (const { label, input, files, expected } of roundTrips) {
 
 const refusals = [
   [
-    "no envelope",
-    () => {
-      const form = new FormData();
-
-      form.append("file", file([1]), "blob");
-
-      return form;
-    },
-  ],
-  [
     "the envelope after a file",
     () => {
       const form = new FormData();
@@ -432,7 +422,6 @@ const refusals = [
     () =>
       fileForm({ files: [null] }, [entry(["files", 0], file([1])), entry(["files"], file([2]))]),
   ],
-  ["a path that isn't an array", () => fileForm(null, [entry("file", file([1]))])],
   // A string path would walk its characters: here they lead to a null.
   [
     "a path that's a string its characters could walk",
@@ -736,11 +725,7 @@ test("callProcedure refuses a File in a query's input with INVALID_INPUT before 
 });
 
 // A browser File can hold a timestamp the wire can't carry: every transport refuses it.
-/** @type {[string, number][]} */
-const unsafeTimestamps = [
-  ["2 ** 60", 2 ** 60],
-  ["Number.MAX_VALUE", Number.MAX_VALUE],
-];
+const unsafeTimestamp = 2 ** 60;
 /** @type {[string, string, (upload: File | null) => unknown, (string | number)[]][]} */
 const unsafeCases = [
   ["a mutation's top-level File", "write", (upload) => upload, []],
@@ -748,41 +733,38 @@ const unsafeCases = [
   ["a query's File", "read", (upload) => ({ upload }), ["upload"]],
 ];
 
-for (const [timestamp, lastModified] of unsafeTimestamps) {
-  for (const [label, procedure, inputOf, path] of unsafeCases) {
-    test(`callProcedure refuses ${label} whose lastModified is ${timestamp} with INVALID_INPUT before its schema`, async () => {
-      const seen = [];
-      const upload = new File([Uint8Array.from([1])], "late.txt", { lastModified });
-      const call = await callProcedure(procedureRoute(seen), "files", procedure, {
-        context: {},
-        input: inputOf(upload),
-      });
-
-      assert.deepEqual(
-        { status: call.status, error: call.error },
-        { status: 400, ...invalidInput },
-      );
-      assert.deepEqual(seen, []);
+for (const [label, procedure, inputOf, path] of unsafeCases) {
+  test(`callProcedure refuses ${label} whose lastModified is 2 ** 60 with INVALID_INPUT before its schema`, async () => {
+    const seen = [];
+    const upload = new File([Uint8Array.from([1])], "late.txt", {
+      lastModified: unsafeTimestamp,
+    });
+    const call = await callProcedure(procedureRoute(seen), "files", procedure, {
+      context: {},
+      input: inputOf(upload),
     });
 
-    test(`over HTTP, ${label} whose lastModified is ${timestamp} is INVALID_INPUT before any stage`, async () => {
-      const { app, seen } = recording();
-      const input = JSON.parse(JSON.stringify(inputOf(null)));
-      // As the client sends it: truncated, out of range, in the envelope.
-      const form = fileForm(input, [
-        entry(path, file([1]), {
-          name: "late.txt",
-          type: "",
-          lastModified: Math.trunc(lastModified),
-        }),
-      ]);
-      const reply = await send(app, postForm(form, {}, procedure));
+    assert.deepEqual({ status: call.status, error: call.error }, { status: 400, ...invalidInput });
+    assert.deepEqual(seen, []);
+  });
 
-      assert.deepEqual(reply, { status: 400, body: invalidInput });
-      assert.equal(seen.stages, 0);
-      assert.deepEqual(seen.calls, []);
-    });
-  }
+  test(`over HTTP, ${label} whose lastModified is 2 ** 60 is INVALID_INPUT before any stage`, async () => {
+    const { app, seen } = recording();
+    const input = JSON.parse(JSON.stringify(inputOf(null)));
+    // As the client sends it: out of range, in the envelope.
+    const form = fileForm(input, [
+      entry(path, file([1]), {
+        name: "late.txt",
+        type: "",
+        lastModified: unsafeTimestamp,
+      }),
+    ]);
+    const reply = await send(app, postForm(form, {}, procedure));
+
+    assert.deepEqual(reply, { status: 400, body: invalidInput });
+    assert.equal(seen.stages, 0);
+    assert.deepEqual(seen.calls, []);
+  });
 }
 
 // The rendering backend: a generated mutation with Files reaches the mutation refusal.

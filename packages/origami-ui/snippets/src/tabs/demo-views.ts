@@ -1,4 +1,4 @@
-import { Component, input, signal } from "@angular/core";
+import { Component, signal } from "@angular/core";
 import {
   OrigamiTabs,
   OrigamiTabsList,
@@ -14,24 +14,22 @@ import {
       <div ogTabsList aria-label="Demo views">
         <button ogTabsTrigger value="output">Output</button>
         <button ogTabsTrigger value="source">Source</button>
-        <button ogTabsTrigger value="playground" [disabled]="!playgroundReady()">Playground</button>
+        <button ogTabsTrigger value="playground">Playground</button>
       </div>
 
-      <div ogTabsPanel value="output"><ng-content select="[output]" /></div>
+      <div ogTabsPanel value="output">Saved 3 of 3 files.</div>
       <div ogTabsPanel value="source">
-        <pre>{{ source() }}</pre>
+        <pre>save(files);</pre>
       </div>
-      <div ogTabsPanel value="playground">
+      <div ogTabsPanel value="playground" tabindex="-1">
         <!-- Render the heavy view only while its tab is selected. -->
         @if (tabs.state.value() === "playground") {
-          <textarea aria-label="Playground source" [value]="source()"></textarea>
+          <textarea aria-label="Playground source">save(files);</textarea>
         }
       </div>
     </section>
   `,
 })
 export class DemoViews {
-  readonly source = input("");
   readonly view = signal<string | null>("output");
-  readonly playgroundReady = signal(false);
 }

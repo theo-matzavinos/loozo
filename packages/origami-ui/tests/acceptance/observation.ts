@@ -29,28 +29,6 @@ interface Discovery {
   top: string;
   stack: string | undefined;
 }
-interface Paint {
-  opacity: number;
-  native: boolean;
-  inert: boolean;
-  left: string;
-  top: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  anchor?: {
-    left: number;
-    right: number;
-    top: number;
-    bottom: number;
-    width: number;
-    height: number;
-  };
-  writingMode?: string;
-  direction?: string;
-  viewport: { width: number; height: number };
-}
 interface BrowserObservation {
   saved: SavedNode[];
   removed: string[];
@@ -62,7 +40,6 @@ interface BrowserObservation {
   watching: boolean;
   registrations: { type: string; target: string }[];
   discoveries: Discovery[];
-  paints: Paint[];
   trust: { type: string; trusted: boolean; pointerId?: number; button?: number }[];
   focus: (string | null)[];
   geometry: { testid: string | null; connected: boolean; stack: string | undefined }[];
@@ -75,7 +52,6 @@ declare global {
   }
 }
 
-/** Passive DOM retention observation and forwarding native call probes, never substitute behavior. */
 /**
  * Attaches `body` by file, not inline: the JSON reporter then records the attachment's path instead
  * of its base64 body, so a full run's report stays under V8's maximum string length.
@@ -110,7 +86,6 @@ export async function installObservation(page: Page): Promise<void> {
       watching: false,
       registrations: [],
       discoveries: [],
-      paints: [],
       trust: [],
       focus: [],
       geometry: [],
@@ -274,56 +249,6 @@ export async function installObservation(page: Page): Promise<void> {
 
     function frame(): void {
       observation.frames += 1;
-
-      const content = document.querySelector('[data-testid="native-content"]');
-
-      if (content instanceof HTMLElement && content.matches(":popover-open")) {
-        const rectangle = content.getBoundingClientRect();
-        const anchorElement =
-          document.querySelector('[data-testid="native-anchor"]') ??
-          document.querySelector('[data-testid="native-trigger"]');
-        let anchor: Paint["anchor"];
-        let writingMode: string | undefined;
-        let direction: string | undefined;
-
-        if (anchorElement instanceof HTMLElement) {
-          const box = anchorElement.getBoundingClientRect();
-
-          anchor = {
-            left: box.left,
-            right: box.right,
-            top: box.top,
-            bottom: box.bottom,
-            width: box.width,
-            height: box.height,
-          };
-
-          const style = getComputedStyle(anchorElement);
-
-          writingMode = style.writingMode;
-          direction = style.direction;
-        }
-
-        observation.paints.push({
-          opacity: Number(getComputedStyle(content).opacity),
-          native: true,
-          inert: content.inert,
-          left: content.style.left,
-          top: content.style.top,
-          x: rectangle.x,
-          y: rectangle.y,
-          width: rectangle.width,
-          height: rectangle.height,
-          anchor,
-          writingMode,
-          direction,
-          viewport: {
-            width: document.documentElement.clientWidth,
-            height: document.documentElement.clientHeight,
-          },
-        });
-      }
-
       requestAnimationFrame(frame);
     }
 
@@ -746,6 +671,69 @@ export async function bootstrapHeld(
 }
 
 /**
+ * Loads `url` with bootstrap held and runs `before` while its fixture `host` is still the server's:
+ * under eager hydration before the application bootstraps, under incremental hydration once the
+ * shell attached with the fixture's block still dehydrated, so `before` is what hydrates it. Then
+ * lets hydration finish without the attach click.
+ *
+ * With `holdChunks`, incremental hydration's script requests after the shell attached are held
+ * until `before` has run, so what it does lands before the block hydrates. None may come before it:
+ * `before` alone requests the block.
+ */
+export async function hydrateAfter(
+  page: Page,
+  info: TestInfo,
+  before: () => Promise<void>,
+  { url, host, holdChunks = false }: { url: string; host: string; holdChunks?: boolean },
+): Promise<void> {
+  const incremental = info.project.metadata.hydration === "incremental";
+  const element = page.locator(host);
+  const release = await bootstrapHeld(page, url, info);
+  let releaseChunks = (): void => {};
+  let chunkHeld = false;
+
+  try {
+    if (incremental) {
+      release();
+      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+
+      if (holdChunks) {
+        const gate = new Promise<void>((resolve) => {
+          releaseChunks = resolve;
+        });
+
+        await page.route("**/*", async (route) => {
+          if (route.request().resourceType() !== "script") {
+            await route.fallback();
+
+            return;
+          }
+
+          chunkHeld = true;
+          await gate;
+          await route.continue();
+        });
+      }
+    }
+
+    await expect(element).not.toHaveAttribute("data-client-rendered", /.*/);
+    expect(chunkHeld, "a chunk was requested before the input").toBe(false);
+    await before();
+
+    if (incremental && holdChunks) {
+      await expect.poll(() => chunkHeld, "the input requested the block's chunk").toBe(true);
+      await expect(element).not.toHaveAttribute("data-client-rendered", /.*/);
+    }
+  } finally {
+    releaseChunks();
+    release();
+  }
+
+  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+  await expect(element).toHaveAttribute("data-client-rendered", "true");
+}
+
+/**
  * Opens a fixture route and attaches it. `server` runs against the server-rendered HTML, before
  * the application bootstraps.
  */
@@ -783,7 +771,6 @@ export async function attachObservation(page: Page, testInfo: TestInfo): Promise
     return {
       registrations: observation.registrations,
       discoveries: observation.discoveries,
-      paints: observation.paints,
       trust: observation.trust,
       focus: observation.focus,
       geometry: observation.geometry,

@@ -31,7 +31,7 @@ function createSourceFile(fileName, text, language, ...rest) {
   // pnpm's store holds only installed packages; fixtures write theirs under their own directory.
   const isInstalled = fileName.includes("/node_modules/.pnpm/") && fileName.endsWith(".d.ts");
 
-  if (sharing === undefined || usesStockCompiler() || !isInstalled) {
+  if (sharing === undefined || !isInstalled) {
     return ts.createSourceFile(fileName, text, language, ...rest);
   }
 

@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, ElementRef, computed, inject, input, signal } from "@angular/core";
+import { Directive, ElementRef, computed, inject, input, signal } from "@angular/core";
 import type { Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -72,13 +72,6 @@ export class OrigamiReorderMove implements OrigamiReorderMoveOptions {
   readonly #item = inject(ReorderItemContext);
   readonly #slot = injectSlot();
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  #destroyed = false;
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /**
    * @internal Not every engine focuses a clicked button, so a click focuses this button first;
@@ -86,7 +79,7 @@ export class OrigamiReorderMove implements OrigamiReorderMoveOptions {
    * again before the write.
    */
   protected clicked(event: MouseEvent): void {
-    if (replayed(event) || this.#destroyed || this.#slot() === null) {
+    if (replayed(event) || this.#slot() === null) {
       return;
     }
 

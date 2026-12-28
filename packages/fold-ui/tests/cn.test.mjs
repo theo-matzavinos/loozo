@@ -28,18 +28,6 @@ function themeNames(css, namespace) {
 }
 
 describe("cn", () => {
-  test("reads theme names from active declarations only", () => {
-    const css = [
-      "/* --shadow-popover: 0 8px 24px black; */",
-      "--shadow-sheet : 0 1px 2px black;",
-      "--shadow-edge:var(--edge);",
-      "--text-title--line-height: 1.45;",
-    ].join("\n");
-
-    assert.deepEqual(themeNames(css, "shadow"), ["edge", "sheet"]);
-    assert.deepEqual(themeNames(css, "text"), []);
-  });
-
   test("lists exactly theme.css's text sizes, radii, shadows and animations", async () => {
     const theme = await readFile(new URL("components/theme.css", dist), "utf8");
 

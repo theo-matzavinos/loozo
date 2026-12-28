@@ -1,15 +1,12 @@
-import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { withGuidepup } from "@guidepup/playwright";
 import { defineConfig } from "@playwright/test";
 import type { Project } from "@playwright/test";
+import { reader } from "./speech-record.js";
 
 // Runs only in the Screen reader workflow, on a disposable runner with the reader set up by
 // `guidepup setup` and the production-eager consumer its build job produced. Local runs are
 // unsupported, so it doesn't take the gate lock.
-const reader = process.env.ORIGAMI_SR;
-
-assert.ok(reader === "nvda" || reader === "voiceover", "ORIGAMI_SR must be nvda or voiceover");
 
 // NVDA runs on Windows with Chromium and Firefox, VoiceOver on macOS with WebKit.
 const browsers = { nvda: ["chromium", "firefox"], voiceover: ["webkit"] } as const;

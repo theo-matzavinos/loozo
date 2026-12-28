@@ -49,8 +49,6 @@ export function changesSinceRelease(packageName, ref = "HEAD") {
 
     const match = subjectPattern.exec(subject);
 
-    // A commit scoped to another package doesn't count toward this one, even when it
-    // edits this package's files (docs, bench, callers).
     if (match && otherPackages.includes(match.groups.scope)) {
       continue;
     }
@@ -84,7 +82,7 @@ export function changesSinceRelease(packageName, ref = "HEAD") {
   return changes;
 }
 
-export function renderReleaseNotes(changes) {
+function renderReleaseNotes(changes) {
   const sections = [
     ["Breaking changes", changes.breaking],
     ["Features", changes.features],

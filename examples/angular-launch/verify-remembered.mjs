@@ -2,7 +2,8 @@
 // the browser, and rpcNavigationErrors' retry without a restored value. verify.mjs runs it
 // against the verification build and the verification-development build, where Angular's
 // development checks run. Each row enters twice; the second entry sends the cookies the first
-// left. Then Chromium enters by document and by client navigation.
+// left. Then Chromium enters by document and by client navigation. Launch's tests/remembered.mjs
+// covers a refused filter and a missing page on their own.
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -152,30 +153,6 @@ export async function verifyRemembered({ base, build, browser, evidence, checks 
     ),
   );
 
-  // A restored filter the handler no longer knows: one retry inside the render, 200.
-  const stale = jar({ "proof-user": "alice", [filter]: "archived", unrelated: "keep" });
-  const recovered = await enter("/todos?origin=kept", stale);
-
-  assert.equal(recovered.status, 200);
-  assert.equal(recovered.location, null);
-  assert.equal(recovered.view, "All · 20 per page · comfortable");
-  assert.deepEqual(recovered.filterInputs, ["archived", "all"]);
-  assert.deepEqual(rememberedCookies(recovered.setCookies), [deletion(filter)]);
-  assert.ok(recovered.setCookies.some((cookie) => cookie.startsWith("proof-seen=")));
-  assert.ok(stale.has("unrelated") && stale.has("proof-user") && !stale.has(filter));
-
-  const after = await enter("/todos?origin=kept", stale);
-
-  assert.equal(after.status, 200);
-  assert.equal(after.view, "All · 20 per page · comfortable");
-  assert.deepEqual(after.filterInputs, ["all"]);
-  assert.deepEqual(rememberedCookies(after.setCookies), []);
-  checks.push(
-    label(
-      "a remembered filter the todos.filter handler refuses (validated input archived, then all) answers 200 at /todos?origin=kept with the fallback, no Location, one deletion and the RPC's cookie; the next entry restores nothing",
-    ),
-  );
-
   // Two owners: the layout's density and the page's filter are both forgotten.
   const both = jar({ "proof-user": "alice", [density]: "compact", [filter]: "archived" });
   const recoveredBoth = await enter("/todos?origin=kept", both);
@@ -187,6 +164,7 @@ export async function verifyRemembered({ base, build, browser, evidence, checks 
     deletion(density),
     deletion(filter),
   ]);
+  assert.ok(recoveredBoth.setCookies.some((cookie) => cookie.startsWith("proof-seen=")));
 
   const afterBoth = await enter("/todos?origin=kept", both);
 
@@ -196,27 +174,6 @@ export async function verifyRemembered({ base, build, browser, evidence, checks 
   checks.push(
     label(
       "a page restoring the layout's density and a stale filter answers 200 at both fallbacks with both deletions; the next entry restores nothing",
-    ),
-  );
-
-  // A page missing anyway: one retry, then the ordinary not-found, at the requested URL.
-  const missing = jar({ "proof-user": "alice", [density]: "compact" });
-  const notFound = await enter("/todo/42?origin=kept", missing);
-
-  assert.equal(notFound.status, 404);
-  assert.equal(notFound.location, null);
-  assert.ok(notFound.notFound && notFound.bytes > 0);
-  assert.deepEqual(rememberedCookies(notFound.setCookies), [deletion(density)]);
-
-  const notFoundAgain = await enter("/todo/42?origin=kept", missing);
-
-  assert.equal(notFoundAgain.status, 404);
-  assert.equal(notFoundAgain.location, null);
-  assert.ok(notFoundAgain.notFound);
-  assert.deepEqual(rememberedCookies(notFoundAgain.setCookies), []);
-  checks.push(
-    label(
-      "a missing todo entered with a remembered density renders the not-found page with 404 at the requested URL, no Location, and the density's deletion; the next entry is the same 404 without a deletion",
     ),
   );
 
@@ -269,19 +226,11 @@ async function verifyInBrowser({ base, build, browser, evidence, checks, label }
   const context = await browser.newContext();
   const page = await context.newPage();
   const problems = [];
-  const calls = [];
 
   page.on("pageerror", (error) => problems.push(`pageerror: ${error}`));
   page.on("console", (message) => {
     if (message.type() === "error" && /NG0|hydrat/i.test(message.text())) {
       problems.push(`console: ${message.text()}`);
-    }
-  });
-  page.on("response", async (response) => {
-    const path = new URL(response.url()).pathname;
-
-    if (path.startsWith("/_rpc/")) {
-      calls.push({ path, status: response.status(), body: response.request().postData() });
     }
   });
   // Records every view and not-found the page shows, from the first parse on.
@@ -349,8 +298,6 @@ async function verifyInBrowser({ base, build, browser, evidence, checks, label }
 
   async function visit(path, cookies) {
     await setCookies(cookies);
-    calls.length = 0;
-
     const response = await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
 
     await page.waitForFunction(() => globalThis.__launchStable !== undefined);
@@ -360,9 +307,7 @@ async function verifyInBrowser({ base, build, browser, evidence, checks, label }
       status: response.status(),
       url: page.url().slice(base.length),
       view: await shownView(),
-      notFound: await page.isVisible("#not-found-title"),
       shown: await page.evaluate(() => globalThis.__proofShown),
-      calls: [...calls],
       remembered: await remembered(),
     };
   }
@@ -397,67 +342,38 @@ async function verifyInBrowser({ base, build, browser, evidence, checks, label }
     ),
   );
 
-  for (const { name, path, cookies, status } of [
-    { name: "stale", path: "/todos?origin=kept", cookies: { [filter]: "archived" }, status: 200 },
-    {
-      name: "two-owners",
-      path: "/todos?origin=kept",
-      cookies: { [filter]: "archived", [density]: "compact" },
-      status: 200,
-    },
-    {
-      name: "missing",
-      path: "/todo/42?origin=kept",
-      cookies: { [density]: "compact" },
-      status: 404,
-    },
-  ]) {
-    const entered = await visit(path, { "proof-user": "alice", unrelated: "keep", ...cookies });
-
-    documents[name] = entered;
-    assert.equal(entered.status, status, name);
-    assert.equal(entered.url, path, name);
-    assert.deepEqual(entered.remembered, {}, name);
-    assert.ok((await context.cookies()).some((cookie) => cookie.name === "unrelated"));
-
-    if (status === 200) {
-      assert.equal(entered.view, "All · 20 per page · comfortable", name);
-      // No not-found and no stale value at any point.
-      assert.deepEqual(entered.shown, ["All · 20 per page · comfortable|"], name);
-    } else {
-      assert.ok(entered.notFound, name);
-    }
-
-    await page.screenshot({ path: join(evidence, `remembered-${build}-document-${name}.png`) });
-  }
+  // A stale filter with a remembered density, owned by the page and the layout: the fallbacks,
+  // with no not-found and no stale value at any point.
+  documents.twoOwners = await visit("/todos?origin=kept", {
+    "proof-user": "alice",
+    unrelated: "keep",
+    [filter]: "archived",
+    [density]: "compact",
+  });
+  assert.equal(documents.twoOwners.status, 200);
+  assert.equal(documents.twoOwners.url, "/todos?origin=kept");
+  assert.equal(documents.twoOwners.view, "All · 20 per page · comfortable");
+  assert.deepEqual(documents.twoOwners.shown, ["All · 20 per page · comfortable|"]);
+  assert.deepEqual(documents.twoOwners.remembered, {});
+  assert.ok((await context.cookies()).some((cookie) => cookie.name === "unrelated"));
+  await page.screenshot({ path: join(evidence, `remembered-${build}-document-two-owners.png`) });
 
   assert.deepEqual(problems, []);
   checks.push(
     label(
-      "Chromium documents: a stale filter, and a stale filter with a remembered density, render the fallbacks at the requested URL through hydration (200, never a not-found or another value), a missing todo stays the 404 page at its URL, each deletes what it restored and keeps other cookies, with no page or hydration errors",
+      "Chromium document: a stale filter with a remembered density renders both fallbacks at the requested URL through hydration (200, never a not-found or another value), deletes both and keeps other cookies, with no page or hydration errors",
     ),
   );
 
-  // Client navigation from an RPC-free page: the same outcomes, two RPCs, the caller's state.
+  // Client navigation from an RPC-free page.
   async function navigate(path, cookies) {
     await setCookies(cookies);
-    calls.length = 0;
-
-    const done = await page.evaluate(
-      (url) => globalThis.__launchNavigate(url, { state: { proof: "preserved" } }),
-      path,
-    );
-
+    await page.evaluate((url) => globalThis.__launchNavigate(url), path);
     await page.waitForLoadState("networkidle");
 
     return {
-      done,
       url: page.url().slice(base.length),
-      state: await page.evaluate(() => history.state?.proof),
-      view: await shownView(),
-      notFound: await page.isVisible("#not-found-title"),
       signIn: await page.isVisible("#sign-in-title"),
-      calls: [...calls],
       remembered: await remembered(),
     };
   }
@@ -465,52 +381,6 @@ async function verifyInBrowser({ base, build, browser, evidence, checks, label }
   const clients = {};
 
   await visit("/static", { "proof-user": "alice" });
-  clients.stale = await navigate("/todos?origin=kept", {
-    "proof-user": "alice",
-    [filter]: "archived",
-  });
-  assert.equal(clients.stale.url, "/todos?origin=kept");
-  assert.equal(clients.stale.state, "preserved");
-  assert.equal(clients.stale.view, "All · 20 per page · comfortable");
-  assert.deepEqual(clients.stale.remembered, {});
-
-  const filterCalls = [];
-
-  for (const call of clients.stale.calls) {
-    if (call.path === "/_rpc/todos/filter") {
-      filterCalls.push([JSON.parse(call.body).input.filter, call.status]);
-    }
-  }
-
-  assert.deepEqual(filterCalls, [
-    ["archived", 404],
-    ["all", 200],
-  ]);
-  assert.equal(await page.evaluate(() => globalThis.__launchNavigate("/static")), true);
-  clients.staleAgain = await navigate("/todos?origin=kept", { "proof-user": "alice" });
-  assert.equal(clients.staleAgain.url, "/todos?origin=kept");
-  assert.deepEqual(
-    clients.staleAgain.calls.filter((call) => call.path === "/_rpc/todos/filter").length,
-    1,
-  );
-
-  assert.equal(await page.evaluate(() => globalThis.__launchNavigate("/static")), true);
-  clients.missing = await navigate("/todo/42?origin=kept", {
-    "proof-user": "alice",
-    [density]: "compact",
-  });
-  assert.equal(clients.missing.url, "/todo/42?origin=kept");
-  // The not-found page's own redirect carries no state; only the retry keeps the caller's.
-  assert.ok(clients.missing.notFound);
-  assert.deepEqual(clients.missing.remembered, {});
-  assert.deepEqual(
-    clients.missing.calls
-      .filter((call) => call.path === "/_rpc/todo/get")
-      .map((call) => call.status),
-    [404, 404],
-  );
-
-  assert.equal(await page.evaluate(() => globalThis.__launchNavigate("/static")), true);
 
   for (const time of [1, 2]) {
     const redirected = await navigate("/todos", { [pageSize]: "50" });
@@ -530,7 +400,7 @@ async function verifyInBrowser({ base, build, browser, evidence, checks, label }
   await context.close();
   checks.push(
     label(
-      "Chromium client navigation: a stale filter calls todos.filter with archived (404) then all (200) and shows the fallback at the original URL with the caller's state, deleting the cookie; the next entry restores nothing; a missing todo retries once (two 404 RPCs) and shows not-found; a signed-out entry follows the redirect and keeps the remembered page size",
+      "Chromium client navigation: a signed-out entry follows the redirect and keeps the remembered page size",
     ),
   );
 }

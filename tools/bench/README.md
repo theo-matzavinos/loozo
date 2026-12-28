@@ -83,7 +83,7 @@ await bench(
     conditions: { build: "…" }, // texts describing each phase's setup
     packages: [packageDirectory], // the measured packages; Angular resolves from the first
     prerequisites: async () => {}, // optional: fail before the output directory exists
-    setup: async ({ out, timeoutMs, deterministic }) => shared, // optional, once per run
+    setup: async ({ out, deterministic }) => shared, // optional, once per run
     measure: async (scenario, run) => {}, // once per scenario
   },
   argv,
@@ -92,11 +92,10 @@ await bench(
 
 - `options` adds the runner's own settings to `results.options`. It can't set `scenarios`, `samples` or `timeoutMs`, which the harness records from the flags; a runner that tries fails before anything runs.
 - `validate(key)` throws a usage message for a bad scenario key; it also checks the budgets file's scenario keys. `label(key)` names a scenario in the table and progress lines. `layout` is `"metric-rows"` (a metric per row, a scenario per column) or `"scenario-rows"` (the reverse).
-- `measure` gets `run = { directory, logs, samples, timeoutMs, deterministic, phase, record, result, results, shared }`. `directory` is `<out>/<scenario>`; `logs` is created in it.
+- `measure` gets `run = { directory, logs, samples, timeoutMs, deterministic, phase, record, result, shared }`. `directory` is `<out>/<scenario>`; `logs` is created in it.
 - `run.phase(name, body, { deterministic })` runs `body` and records the load before and after it. Under `--deterministic`, a phase without `deterministic: true` is skipped. `results.json` is saved after every phase, so a failed run keeps its evidence.
 - `run.record(key, values)` stores the raw samples and the key's statistic. It fails the phase on a key the registry doesn't define, on no samples, and on a sample that isn't a finite number.
 - `run.result` is the scenario's object in `results.json`; a runner adds its evidence fields there. It never writes `results.json` itself.
-- `--deterministic` with a registry that has no deterministic metric fails with "`<name>` has no deterministic metrics; run it without --deterministic".
 
 ## results.json
 
@@ -186,11 +185,11 @@ node tools/bench/budgets.mjs check  <results.json> <budgets.json> [--determinist
 
 The `bench` job in `.github/workflows/ci.yml` checks the deterministic budgets (bytes, counts, TypeScript instantiations) on every pull request. Timings never run in CI. Each matrix entry is its own required check and runs only when the pull request reaches its package (the `affected` job); otherwise it skips its steps and passes. A change under `tools/bench/` or `.github/` reaches all three.
 
-| Check             | Runs, after installing and building the package                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bench (router)`  | `pnpm --dir packages/angular-router run bench --deterministic --check --out "$RUNNER_TEMP/bench/router"`                                                                 |
-| `bench (launch)`  | `pnpm --dir packages/angular-router run bench --workload launch --deterministic --check --out "$RUNNER_TEMP/bench/launch"`                                               |
-| `bench (origami)` | `pnpm --dir packages/origami-ui run bench:build --deterministic --check --out "$RUNNER_TEMP/bench/build"`, then Chromium and `bench:runtime` the same way into `runtime` |
+| Check             | Runs, after installing and building the package                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `bench (router)`  | `pnpm --dir packages/angular-router run bench --deterministic --check --out "$RUNNER_TEMP/bench/router"`                   |
+| `bench (launch)`  | `pnpm --dir packages/angular-router run bench --workload launch --deterministic --check --out "$RUNNER_TEMP/bench/launch"` |
+| `bench (origami)` | `pnpm --dir packages/origami-ui run bench:build --deterministic --check --out "$RUNNER_TEMP/bench/build"`                  |
 
 The commands pass no `--scenarios`, so each runs its runner's default list, which is what its budgets file holds. A run can't pass incompletely: a budget left unmeasured, a deterministic metric without a budget or a failed phase fails it ([Checking](#checking)). Node comes from `engines.node` through `node-version-file`, pnpm from `devEngines`, and Angular and TypeScript from the lockfile, so CI measures with the toolchain the budgets were recorded with; `results.machine` records the versions, including Node's `zlib` and `brotli`. A toolchain bump that changes bytes or instantiations fails its own pull request, which re-records the budgets.
 
@@ -200,9 +199,6 @@ Each entry uploads an artifact, `bench-router`, `bench-launch` or `bench-origami
 bench-origami/
   build/results.json
   build/<scenario>/logs/…
-  runtime/results.json
-  runtime/build.log
-  runtime/server.log
 bench-router/
   router/results.json
   router/<route count>/logs/…
@@ -219,7 +215,7 @@ node tools/bench/budgets.mjs check  /tmp/ci-bench/build/results.json packages/or
 node tools/bench/budgets.mjs record /tmp/ci-bench/build/results.json packages/origami-ui/bench/budgets/build.json --deterministic
 ```
 
-The other results go with their own budgets files: `runtime/results.json` with `packages/origami-ui/bench/budgets/runtime.json`, `router/results.json` with `packages/angular-router/bench/budgets.json`, and `launch/results.json` with `packages/angular-router/bench/launch-budgets.json`. A CI run is deterministic, so `record` writes only deterministic budgets from it and keeps the timing budgets.
+The other results go with their own budgets files: `router/results.json` with `packages/angular-router/bench/budgets.json`, and `launch/results.json` with `packages/angular-router/bench/launch-budgets.json`. A CI run is deterministic, so `record` writes only deterministic budgets from it and keeps the timing budgets.
 
 ## How values read
 

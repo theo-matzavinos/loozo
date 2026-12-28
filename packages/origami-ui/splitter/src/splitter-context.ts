@@ -243,17 +243,15 @@ export class SplitterContext {
    * entries survive a save.
    */
   readonly effectiveLayout: Signal<OrigamiSplitterLayout> = computed(() => {
-    const sizes: (readonly [string, number])[] = [];
-
-    for (const panel of this.#panels().values()) {
-      sizes.push([panel.key(), panel.size()]);
-    }
+    const sizes = Array.from(
+      this.#panels().values(),
+      (panel) => [panel.key(), panel.size()] as const,
+    );
 
     return overlayLayout(this.layout(), sizes);
   });
   readonly #drag = signal<SplitterDrag | null>(null);
   readonly #commits = new Subject<OrigamiSplitterLayout>();
-  #destroyed = false;
 
   /** Whether a pointer drag is live. */
   readonly dragging = computed(() => this.#drag() !== null);
@@ -268,7 +266,6 @@ export class SplitterContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#end(false);
       this.#commits.complete();
     });
@@ -318,7 +315,6 @@ export class SplitterContext {
    */
   keydown(event: KeyboardEvent, handle: SplitterHandleRecord): void {
     if (
-      this.#destroyed ||
       handle.disabled() ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -408,7 +404,7 @@ export class SplitterContext {
 
     const pair = handle.pair();
 
-    if (this.#destroyed || handle.disabled() || pair === null) {
+    if (handle.disabled() || pair === null) {
       return;
     }
 
@@ -576,8 +572,7 @@ export class SplitterContext {
 
   /**
    * A user write: one `set` of the effective layout with the pair's new sizes over it. Dropped
-   * after destruction and when it keeps the pair's rendered state (`sameState`): a write keeps
-   * the pair's total, so the peer's size would differ only by a rounding residue. Returns
+   * when it keeps the pair's rendered state (`sameState`): a write keeps the pair's total, so the peer's size would differ only by a rounding residue. Returns
    * whether it was set. A drag's write marks the drag as written, with the sizes it sets, before
    * the write's synchronous `layoutChange` handlers run, so each drag they end commits once, when
    * they return, if it still has written: a nested write of its own that threw took the mark back.
@@ -589,10 +584,7 @@ export class SplitterContext {
    * commits what the drag wrote before it.
    */
   #write(sides: SplitterSides, target: SplitterSizes, drag: SplitterDrag | null): boolean {
-    if (
-      this.#destroyed ||
-      sameState(sides, { primary: sides.primary.size(), peer: sides.peer.size() }, target)
-    ) {
+    if (sameState(sides, { primary: sides.primary.size(), peer: sides.peer.size() }, target)) {
       return false;
     }
 

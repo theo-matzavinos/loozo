@@ -2,7 +2,6 @@ import type {
   ClassEntry,
   ConstantEntry,
   DirectiveEntry,
-  DocEntry,
   DocEntryWithSourceInfo,
   FunctionEntry,
   FunctionSignatureMetadata,
@@ -18,7 +17,7 @@ import type {
 } from "@angular/compiler-cli";
 import { join } from "node:path";
 import ts from "typescript";
-import { renderMarkdown, repositoryUrl, type Hidden, type PackageContext } from "./markdown.ts";
+import { renderMarkdown, repositoryLink, type Hidden, type PackageContext } from "./markdown.ts";
 import type {
   AngularMetadata,
   ApiMember,
@@ -36,10 +35,8 @@ const kinds: Record<string, ApiSymbolKind> = {
   interface: "interface",
   type_alias: "type-alias",
   undecorated_class: "class",
-  enum: "enum",
   directive: "directive",
   component: "component",
-  pipe: "pipe",
 };
 
 const memberKinds: Record<string, ApiMember["kind"]> = {
@@ -65,9 +62,12 @@ export function symbolSlug(name: string, importPath: string): string {
     .toLowerCase();
 }
 
-/** Whether an extracted entry carries any TSDoc. */
-export function isDocumented(entry: DocEntry): boolean {
-  return entry.description.trim() !== "" || entry.jsdocTags.length > 0;
+/** Whether an extracted entry or signature carries any TSDoc. */
+export function isDocumented(docs: {
+  readonly description: string;
+  readonly jsdocTags: readonly JsDocTagEntry[];
+}): boolean {
+  return docs.description.trim() !== "" || docs.jsdocTags.length > 0;
 }
 
 /** The source declarations behind an extracted entry, for what the extractor leaves out. */
@@ -111,20 +111,12 @@ export function toApiSymbol(
   if (kind === "function") {
     const functionEntry = entry as DocEntryWithSourceInfo & FunctionEntry;
     const overloads = functionSignatures(functionEntry);
-    const implemented = source.declarations.some(
-      (declaration) => ts.isFunctionDeclaration(declaration) && declaration.body !== undefined,
-    );
-    const fallback = implementationDocs(functionEntry, implemented);
     const typeParamTags = [...tags];
     const generics: GenericEntry[] = [];
 
     for (const signature of overloads) {
       signatures.push(
-        toApiSignature(context, origin, `function ${entry.name}`, signature, {
-          fallback,
-          parentDescription: description,
-          render,
-        }),
+        toApiSignature(context, origin, `function ${entry.name}`, signature, description, render),
       );
       typeParamTags.push(...signature.jsdocTags);
 
@@ -143,8 +135,6 @@ export function toApiSymbol(
 
     declaration = `type ${entry.name}${generics(alias.generics, false)} = ${alias.type}`;
     typeParams = toTypeParams(alias.generics, tags, render);
-  } else if (kind === "enum") {
-    declaration = `enum ${entry.name}`;
   } else if (kind === "interface") {
     const interfaceEntry = entry as DocEntryWithSourceInfo & InterfaceEntry;
     let heritage = "";
@@ -155,7 +145,7 @@ export function toApiSymbol(
 
     declaration = declarationHeader(`interface ${entry.name}`, interfaceEntry.generics, heritage);
     typeParams = toTypeParams(interfaceEntry.generics, tags, render);
-    members = toApiMembers(context, origin, interfaceEntry.members, () => false, render);
+    members = toApiMembers(context, origin, interfaceEntry.members, render);
   } else {
     const classEntry = entry as DocEntryWithSourceInfo & ClassEntry;
     let prefix = "class";
@@ -175,16 +165,7 @@ export function toApiSymbol(
 
     declaration = declarationHeader(`${prefix} ${entry.name}`, classEntry.generics, heritage);
     typeParams = toTypeParams(classEntry.generics, tags, render);
-
-    if (kind !== "pipe") {
-      members = toApiMembers(
-        context,
-        origin,
-        classMembers(classEntry.members, source),
-        methodBodies(source),
-        render,
-      );
-    }
+    members = toApiMembers(context, origin, classMembers(classEntry.members, source), render);
 
     if (kind === "directive" || kind === "component") {
       const directive = entry as DocEntryWithSourceInfo & DirectiveEntry;
@@ -197,13 +178,6 @@ export function toApiSymbol(
     signatures = [declarationSignature(context, origin, declaration)];
   }
 
-  const deprecated = findTag(tags, "deprecated");
-  let deprecatedHtml: string | null = null;
-
-  if (deprecated !== undefined) {
-    deprecatedHtml = render(deprecated.comment);
-  }
-
   return {
     name: entry.name,
     slug: symbolSlug(entry.name, importPath),
@@ -214,11 +188,11 @@ export function toApiSymbol(
     typeParams,
     signatures,
     examplesHtml: renderTags(tags, "example", render),
-    deprecatedHtml,
     members,
     angular,
     sourceUrl:
-      repositoryUrl(context, file, "blob") + `#L${entry.source.startLine}-L${entry.source.endLine}`,
+      repositoryLink(context, context.commit, file)! +
+      `#L${entry.source.startLine}-L${entry.source.endLine}`,
   };
 }
 
@@ -352,66 +326,6 @@ function classMembers(entries: readonly MemberEntry[], source: DeclarationSource
   return result;
 }
 
-/** Whether an extracted method's own declarations include one with a body. */
-type HasBody = (method: MemberEntry) => boolean;
-
-/**
- * Resolves each extracted method to its own declarations: the static or instance side of the
- * class, inherited members to their declaring base class. Ambient and abstract methods have no
- * body, and the extractor then reports a bodyless overload as the implementation.
- */
-function methodBodies(source: DeclarationSource): HasBody {
-  const declaration = source.declarations.find((candidate) => ts.isClassDeclaration(candidate));
-
-  if (declaration === undefined) {
-    return () => false;
-  }
-
-  // The same types the extractor reads its members from.
-  const instance = source.checker.getTypeAtLocation(declaration);
-  const symbol = instance.getSymbol();
-
-  if (symbol === undefined) {
-    return () => false;
-  }
-
-  const statics = source.checker.getTypeOfSymbol(symbol);
-  const constructor = symbol.members?.get(ts.InternalSymbolName.Constructor);
-
-  return (method) => {
-    if (method.name === "constructor") {
-      for (const candidate of constructor?.declarations ?? []) {
-        if (ts.isConstructorDeclaration(candidate) && candidate.body !== undefined) {
-          return true;
-        }
-      }
-
-      return false;
-    }
-
-    let side = instance;
-
-    if ((method.memberTags as readonly string[]).includes("static")) {
-      side = statics;
-    }
-
-    for (const property of side.getProperties()) {
-      for (const candidate of property.declarations ?? []) {
-        // The extractor names members by their source text.
-        if (
-          ts.isMethodDeclaration(candidate) &&
-          candidate.name.getText() === method.name &&
-          candidate.body !== undefined
-        ) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  };
-}
-
 /**
  * The extractor's exclusions for Angular-internal members: names starting with `ɵ` or `_`, and
  * `@internal` in the member's TSDoc or leading comments.
@@ -454,78 +368,31 @@ function functionSignatures(entry: FunctionEntry): FunctionSignatureMetadata[] {
 }
 
 /**
- * The documentation an implementation shares with its overloads. Without overloads the
- * implementation is the only signature. Without a body (ambient or abstract declarations,
- * interface methods) the extractor reports an overload as the implementation, whose docs belong
- * to that overload alone.
+ * @param parentDescription - The symbol's or member's description; an overload repeating it has no
+ * description of its own.
  */
-function implementationDocs(
-  entry: FunctionEntry,
-  hasBody: boolean,
-): FunctionSignatureMetadata | undefined {
-  if (!hasBody || entry.signatures.length === 0 || !hasDocs(entry.implementation)) {
-    return undefined;
-  }
-
-  return entry.implementation;
-}
-
-function hasDocs(docs: { description: string; jsdocTags: readonly JsDocTagEntry[] }): boolean {
-  return docs.description.trim() !== "" || docs.jsdocTags.length > 0;
-}
-
-interface SignatureDocs {
-  /** Implementation docs for an overload without its own: params, returns and throws. */
-  readonly fallback: FunctionSignatureMetadata | undefined;
-  /** The symbol's or member's description; an overload repeating it has no own description. */
-  readonly parentDescription: string;
-  readonly render: Render;
-}
-
 function toApiSignature(
   context: PackageContext,
   origin: Origin,
   prefix: string,
   signature: FunctionSignatureMetadata,
-  { fallback, parentDescription, render }: SignatureDocs,
+  parentDescription: string,
+  render: Render,
   hidden?: Hidden,
 ): ApiSignature {
-  const own = hasDocs(signature);
-  let docs = signature;
-
-  if (!own && fallback !== undefined) {
-    docs = fallback;
-  }
-
-  const params: ApiParam[] = [];
-
-  for (const param of signature.params) {
-    let description = param.description;
-
-    if (!own) {
-      for (const documented of docs.params) {
-        if (documented.name === param.name) {
-          description = documented.description;
-        }
-      }
-    }
-
-    params.push(toApiParam(param, description, render));
-  }
-
   const description = fullDescription(signature.description, signature.jsdocTags);
   let descriptionHtml = "";
 
-  if (own && description.trim() !== parentDescription.trim()) {
+  if (description.trim() !== parentDescription.trim()) {
     descriptionHtml = render(description);
   }
 
   return {
     html: highlightSignature(context, origin, callSignature(prefix, signature), hidden),
     descriptionHtml,
-    params,
-    returnsHtml: render(findTag(docs.jsdocTags, "returns")?.comment ?? ""),
-    throwsHtml: renderTags(docs.jsdocTags, "throws", render),
+    params: signature.params.map((param) => toApiParam(param, render)),
+    returnsHtml: render(findTag(signature.jsdocTags, "returns")?.comment ?? ""),
+    throwsHtml: renderTags(signature.jsdocTags, "throws", render),
   };
 }
 
@@ -592,7 +459,6 @@ function toApiMembers(
   context: PackageContext,
   origin: Origin,
   entries: readonly MemberEntry[],
-  hasBody: HasBody,
   render: Render,
 ): ApiMember[] {
   // Interfaces report each method overload as its own entry; classes report one per method.
@@ -647,7 +513,7 @@ function toApiMembers(
       let documented = methods[0];
 
       for (const method of methods) {
-        if (hasDocs(method)) {
+        if (isDocumented(method)) {
           documented = method;
           break;
         }
@@ -657,8 +523,6 @@ function toApiMembers(
       const signatures: ApiSignature[] = [];
 
       for (const method of methods) {
-        const fallback = implementationDocs(method, hasBody(method));
-
         for (const signature of functionSignatures(method)) {
           signatures.push(
             toApiSignature(
@@ -666,7 +530,8 @@ function toApiMembers(
               origin,
               `${modifiers}${name}`,
               signature,
-              { fallback, parentDescription: description, render },
+              description,
+              render,
               // The TypeScript grammar doesn't recognize a method whose type parameters span lines,
               // so methods are highlighted as functions.
               { column: modifiers.length, text: "function " },
@@ -726,7 +591,7 @@ function toApiMembers(
   return members;
 }
 
-function toApiParam(param: ParameterEntry, description: string, render: Render): ApiParam {
+function toApiParam(param: ParameterEntry, render: Render): ApiParam {
   let name = param.name;
 
   if (param.isRestParam) {
@@ -737,7 +602,7 @@ function toApiParam(param: ParameterEntry, description: string, render: Render):
     name,
     type: param.type,
     optional: param.isOptional,
-    descriptionHtml: render(stripParamHyphen(description)),
+    descriptionHtml: render(stripParamHyphen(param.description)),
   };
 }
 

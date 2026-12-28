@@ -13,54 +13,54 @@ import { destination as generatedApi } from "../generated-api/destination.genera
 @Component({
   imports: [RouterLink, Article, ContentHtml],
   template: `
-    @if (page(); as page) {
-      <docs-article [contents]="page.contents">
-        <header>
-          <h1>{{ page.content.name }}</h1>
-          <p class="meta">Version {{ page.content.version }}</p>
-        </header>
-        <div [docsContentHtml]="page.content.overviewHtml"></div>
+    @let page = this.page();
 
-        @if (page.guides.length > 0) {
-          <h2 id="guides">Guides</h2>
-          <ul>
-            @for (entry of page.guides; track entry.slug) {
-              <li>
-                <a [routerLink]="entry.link">{{ entry.title }}</a>
-              </li>
-            }
-          </ul>
-        }
+    <docs-article [contents]="page.contents">
+      <header>
+        <h1>{{ page.content.name }}</h1>
+        <p class="meta">Version {{ page.content.version }}</p>
+      </header>
+      <div [docsContentHtml]="page.content.overviewHtml"></div>
 
-        @if (page.entryPoints.length > 0) {
-          <h2 id="api">API</h2>
-          @for (entryPoint of page.entryPoints; track entryPoint.importPath) {
-            <h3 [id]="entryPoint.id">
-              <code>{{ entryPoint.importPath }}</code>
-            </h3>
-            <dl class="symbol-index">
-              @for (entry of entryPoint.symbols; track entry.symbol.slug) {
-                <dt>
-                  <a [routerLink]="entry.link"
-                    ><code>{{ entry.symbol.name }}</code></a
-                  >
-                  <span class="kind">{{ kindLabels[entry.symbol.kind] }}</span>
-                </dt>
-                <dd [docsContentHtml]="entry.symbol.summaryHtml"></dd>
-              }
-            </dl>
+      @if (page.guides.length > 0) {
+        <h2 id="guides">Guides</h2>
+        <ul>
+          @for (entry of page.guides; track entry.slug) {
+            <li>
+              <a [routerLink]="entry.link">{{ entry.title }}</a>
+            </li>
           }
-        }
+        </ul>
+      }
 
-        @if (page.generatedApi; as link) {
-          <h2 id="generated-code">Generated code</h2>
-          <p>
-            Some types reach your code through files the package generates for you.
-            <a [routerLink]="link">See the generated API</a>.
-          </p>
+      @if (page.entryPoints.length > 0) {
+        <h2 id="api">API</h2>
+        @for (entryPoint of page.entryPoints; track entryPoint.importPath) {
+          <h3 [id]="entryPoint.id">
+            <code>{{ entryPoint.importPath }}</code>
+          </h3>
+          <dl class="symbol-index">
+            @for (entry of entryPoint.symbols; track entry.symbol.slug) {
+              <dt>
+                <a [routerLink]="entry.link"
+                  ><code>{{ entry.symbol.name }}</code></a
+                >
+                <span class="kind">{{ kindLabels[entry.symbol.kind] }}</span>
+              </dt>
+              <dd [docsContentHtml]="entry.symbol.summaryHtml"></dd>
+            }
+          </dl>
         }
-      </docs-article>
-    }
+      }
+
+      @if (page.generatedApi; as link) {
+        <h2 id="generated-code">Generated code</h2>
+        <p>
+          Some types reach your code through files the package generates for you.
+          <a [routerLink]="link">See the generated API</a>.
+        </p>
+      }
+    </docs-article>
   `,
 })
 export default class PackageOverview {

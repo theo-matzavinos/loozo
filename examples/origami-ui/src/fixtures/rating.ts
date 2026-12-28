@@ -678,10 +678,4 @@ export class RatingFixture implements ReplacementRating {
   setSteps(steps: readonly Step[]): void {
     this.steps.set(steps);
   }
-
-  /** Disables and re-enables the replaced Rating in one task. */
-  blinkReplaced(): void {
-    this.disabled.set(true);
-    this.disabled.set(false);
-  }
 }

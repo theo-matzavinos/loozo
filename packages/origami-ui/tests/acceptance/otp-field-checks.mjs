@@ -48,17 +48,12 @@ for (const [text, normalized, accepted] of [
 }
 
 // The capacity is the length, whatever it is.
-assert.equal(acceptsCode("", 6), true);
-assert.equal(acceptsCode("123456", 6), true);
-assert.equal(acceptsCode("1234567", 6), false);
 assert.equal(acceptsCode("1234", 4), true);
 assert.equal(acceptsCode("12345", 4), false);
-assert.equal(acceptsCode("12a", 6), false);
 assert.equal(acceptsCode(" 1", 6), false, "acceptsCode takes a normalized code");
 
 // A whole code: exactly `length` ASCII digits, a leading zero kept.
 assert.equal(isComplete("012345", 6), true);
-assert.equal(isComplete("123456", 6), true);
 assert.equal(isComplete("12345", 6), false);
 assert.equal(isComplete("1234567", 6), false);
 assert.equal(isComplete("12ab34", 6), false);

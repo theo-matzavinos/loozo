@@ -6,11 +6,7 @@ import {
   OrigamiSplitterPanel,
 } from "@loozo/origami-ui/splitter";
 
-// A sidebar beside an editor over a terminal: a vertical root nested on the content panel. Each
-// panel has an authored `value`, so a saved layout finds it again. Panels share the root by
-// their `--og-splitter-size`, with padding on a child; a Handle needs `touch-action: none` for
-// touch drags. Drag a Handle, or focus it and use the arrows, Home, End or Enter. The saved
-// layout updates on commit only.
+// A sidebar beside an editor over a terminal: a vertical root nested on the content panel.
 @Component({
   selector: "app-workspace",
   imports: [OrigamiSplitter, OrigamiSplitterPanel, OrigamiSplitterHandle],

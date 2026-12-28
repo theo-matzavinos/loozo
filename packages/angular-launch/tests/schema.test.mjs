@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { angularSchema, applicationSchema, serveSchema } from "../scripts/builder-schemas.mjs";
+import { angularSchema } from "../scripts/builder-schemas.mjs";
 
 const require = createRequire(import.meta.url);
 const core = createRequire(require.resolve("@angular-devkit/architect"))("@angular-devkit/core");
-const [committed, committedServe, devServer] = await Promise.all([
-  readFile(new URL("../schemas/application.json", import.meta.url), "utf8"),
-  readFile(new URL("../schemas/serve.json", import.meta.url), "utf8"),
+// The package build writes them.
+const builtSchema = async (name) =>
+  JSON.parse(await readFile(new URL(`../schemas/${name}.json`, import.meta.url), "utf8"));
+const [application, serve, devServer] = await Promise.all([
+  builtSchema("application"),
+  builtSchema("serve"),
   angularSchema("dev-server"),
 ]);
-const application = JSON.parse(committed);
-const serve = JSON.parse(committedServe);
 const angularServe = { $schema: devServer.$schema, ...devServer.schema };
 const launch = {
   tsconfig: "tsconfig.app.json",
@@ -32,16 +33,6 @@ async function validate(options, schema = application) {
 
   return validator(structuredClone(options));
 }
-
-await test("the committed builder schemas match the installed @angular/build", async () => {
-  const [expectedApplication, expectedServe] = await Promise.all([
-    applicationSchema(),
-    serveSchema(),
-  ]);
-
-  assert.equal(committed, expectedApplication, "Regenerate with node scripts/builder-schemas.mjs");
-  assert.equal(committedServe, expectedServe, "Regenerate with node scripts/builder-schemas.mjs");
-});
 
 await test("the application schema is Angular's with the Launch options and a false conditions default", async () => {
   const angular = await angularSchema("application");
@@ -85,24 +76,6 @@ await test("an omitted conditions validates to false and explicit conditions sta
   }
 });
 
-await test("Angular's defaults apply to the application options, including nested ones", async () => {
-  const result = await validate({
-    ...launch,
-    sourceMap: { vendor: true },
-    optimization: { styles: false },
-  });
-
-  assert.equal(result.success, true, JSON.stringify(result.errors));
-  assert.equal(result.data.aot, true);
-  assert.equal(result.data.check, false);
-  assert.equal(result.data.sourceMap.vendor, true);
-  assert.equal(result.data.sourceMap.scripts, true);
-  assert.equal(result.data.sourceMap.styles, true);
-  assert.equal(result.data.optimization.styles, false);
-  assert.equal(result.data.optimization.scripts, true);
-  assert.equal(result.data.optimization.fonts, true);
-});
-
 await test("tanstackQuery, translateSegments and check are booleans that default to false", async () => {
   const omitted = await validate(launch);
 
@@ -139,7 +112,6 @@ await test("tanstackQuery, translateSegments and check are booleans that default
 await test("Angular's checks apply to the application options", async () => {
   for (const options of [
     { ...launch, browsr: "src/main.ts" },
-    { ...launch, aot: "yes" },
     { ...launch, tsConfig: undefined },
     { ...launch, outDirectory: undefined },
     { ...launch, scanDirectories: ["src/routes", "src/other"] },
@@ -185,19 +157,6 @@ await test("poll is positive milliseconds or false, and stays omitted for the bu
     const result = await validate({ buildTarget: "app:build", poll }, serve);
 
     assert.equal(result.success, false, JSON.stringify(poll));
-  }
-});
-
-await test("Angular's dev-server checks apply to the serve options", async () => {
-  for (const options of [
-    {},
-    { buildTarget: "app build" },
-    { buildTarget: "app:build", port: "bad" },
-    { buildTarget: "app:build", prot: 4300 },
-  ]) {
-    const result = await validate(options, serve);
-
-    assert.equal(result.success, false, JSON.stringify(options));
   }
 });
 

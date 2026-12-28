@@ -116,7 +116,6 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
   readonly #context = inject(MenuContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
   /**
    * The Space press this Trigger handled and is still held on it: its keyup must not click the
    * button. Only that press's own keyup is consumed.
@@ -129,10 +128,6 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
   );
 
   constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-
     // Disabling this Trigger closes an open menu; the root closes it for the Menu's disabled.
     let wasDisabled: boolean | null = null;
 
@@ -170,7 +165,6 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
     }
 
     if (
-      this.#destroyed ||
       event.defaultPrevented ||
       event.isComposing ||
       event.altKey ||
@@ -261,7 +255,7 @@ export class OrigamiMenuTrigger implements OrigamiMenuTriggerOptions {
     // switch makes the opening's one focus attempt, which a refused switch doesn't repeat.
     const isLinked = this.#context.linked();
 
-    if (this.#destroyed || this.#effectiveDisabled() || this.#context.open() || isLinked) {
+    if (this.#effectiveDisabled() || this.#context.open() || isLinked) {
       return;
     }
 

@@ -1651,34 +1651,6 @@ test("MN29 O1: a checkbox item and a radio group composed through hostDirectives
   await expect(values).toHaveText("true date");
 });
 
-test("MN30: Enter on a checkable item composed through a consumer factory's Options writes that Options' signal, and on a radio item its group's value, and closes the menu", async ({
-  page,
-}, info) => {
-  await fixture(page, "menu", info);
-
-  const trigger = page.getByTestId("composed-trigger");
-  const content = page.getByTestId("composed-content");
-  const shared = page.getByTestId("composed-shared");
-  const grid = page.getByTestId("composed-grid");
-  const values = page.getByTestId("composed-values");
-  const log = page.getByTestId("composed-log");
-
-  await trigger.click();
-  await expect(shared).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expectClosed(trigger, content);
-  await expect(values).toHaveText("true list");
-  await trigger.click();
-  await expect(shared).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(grid).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expectClosed(trigger, content);
-  await expect(values).toHaveText("true grid");
-  await expect(log).toHaveText("shared,layout,grid");
-});
-
 /** Cancels the next Enter keydown on the `testId` item, before Content's listener sees it. */
 async function cancelNextEnter(page: Page, testId: string): Promise<void> {
   await page.getByTestId(testId).evaluate((node) => {

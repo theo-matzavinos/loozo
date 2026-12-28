@@ -11,33 +11,33 @@ import { destination as guide } from "../../guide/$guide/destination.generated.j
 @Component({
   imports: [RouterLink, Article, SymbolDetails],
   template: `
-    @if (page(); as page) {
-      <docs-article [contents]="page.contents">
-        <header>
-          <nav class="meta breadcrumb" aria-label="Breadcrumb">
-            <ol>
-              @if (page.entryGuide; as entryGuide) {
-                <li>
-                  <a [routerLink]="page.overview">{{ page.packageName }}</a>
-                </li>
-                <li>
-                  <a [routerLink]="entryGuide.link">{{ entryGuide.title }}</a>
-                </li>
-              } @else {
-                <!-- Without a guide, the entry point's place is its section of the API index. -->
-                <li>
-                  <a [routerLink]="page.apiIndex">{{ page.importPath }}</a>
-                </li>
-              }
-            </ol>
-          </nav>
-          <h1>
-            <code>{{ page.symbol.name }}</code>
-          </h1>
-        </header>
-        <docs-symbol-details [symbol]="page.symbol" [importable]="true" />
-      </docs-article>
-    }
+    @let page = this.page();
+
+    <docs-article [contents]="page.contents">
+      <header>
+        <nav class="meta breadcrumb" aria-label="Breadcrumb">
+          <ol>
+            @if (page.entryGuide; as entryGuide) {
+              <li>
+                <a [routerLink]="page.overview">{{ page.packageName }}</a>
+              </li>
+              <li>
+                <a [routerLink]="entryGuide.link">{{ entryGuide.title }}</a>
+              </li>
+            } @else {
+              <!-- Without a guide, the entry point's place is its section of the API index. -->
+              <li>
+                <a [routerLink]="page.apiIndex">{{ page.importPath }}</a>
+              </li>
+            }
+          </ol>
+        </nav>
+        <h1>
+          <code>{{ page.symbol.name }}</code>
+        </h1>
+      </header>
+      <docs-symbol-details [symbol]="page.symbol" [importable]="true" />
+    </docs-article>
   `,
 })
 export default class ApiSymbolPage {
@@ -77,18 +77,10 @@ export default class ApiSymbolPage {
       }
     }
 
-    return undefined;
+    throw new Error(`${content.name} has no symbol "${params.symbol}"`);
   });
 
   constructor() {
-    pageTitle(() => {
-      const page = this.page();
-
-      if (page === undefined) {
-        return undefined;
-      }
-
-      return `${page.symbol.name} · ${page.packageName}`;
-    });
+    pageTitle(() => `${this.page().symbol.name} · ${this.page().packageName}`);
   }
 }

@@ -5,9 +5,16 @@ import { join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { verifyFiles } from "./verify-files.mjs";
+import {
+  addChannel,
+  bounded,
+  channelOpen,
+  rawUpgrade,
+  verifyLive,
+  within,
+} from "./verify-live.mjs";
 import { verifyUploads } from "./verify-uploads.mjs";
 
 // Runs the platform-neutral build (`ng run todos:build:neutral`) on Deno, in its default and
@@ -95,18 +102,6 @@ assert.deepEqual(
 );
 
 const runtimes = allRuntimes.filter((runtime) => !only || only.includes(runtime.name));
-
-// Rejects with a labelled error unless `promise` settles within `ms`.
-function bounded(promise, ms, label) {
-  let timer;
-
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} took over ${ms} ms`)), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
 
 // Every runtime still running, so a failure, a timeout or Ctrl-C stops them all.
 const running = new Set();
@@ -217,68 +212,11 @@ async function serve(runtime) {
   return server;
 }
 
-// A websocket upgrade over raw HTTP: the status, headers and body of a refusal, or 101. The
-// whole exchange, body included, has 10 s.
-function rawUpgrade(base, path, headers, { key = "dGhlIHNhbXBsZSBub25jZQ==" } = {}) {
-  return new Promise((resolve, reject) => {
-    const sent = httpRequest(`${base}${path}`, {
-      headers: {
-        connection: "Upgrade",
-        upgrade: "websocket",
-        "sec-websocket-version": "13",
-        ...(key === null ? {} : { "sec-websocket-key": key }),
-        ...headers,
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    sent.on("upgrade", (response, socket) => {
-      socket.destroy();
-      resolve({ status: response.statusCode, headers: response.headers, body: "" });
-    });
-    sent.on("response", (response) => {
-      let body = "";
-
-      response.setEncoding("utf8");
-      response.on("data", (chunk) => (body += chunk));
-      response.on("error", reject);
-      response.on("end", () =>
-        resolve({ status: response.statusCode, headers: response.headers, body }),
-      );
-    });
-    sent.on("error", reject);
-    sent.end();
-  });
-}
-
 // Fetches `url` and reads its whole body within `ms`.
 async function fetchText(url, init, ms) {
   const response = await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
 
   return { status: response.status, text: await response.text() };
-}
-
-// Polls `read` until it returns true or `ms` pass; resolves to the milliseconds taken, or -1,
-// also when the read that returned true finished past the deadline.
-async function within(ms, read) {
-  const started = Date.now();
-
-  while (Date.now() - started < ms) {
-    const isMet = await read();
-    const elapsed = Date.now() - started;
-
-    if (isMet && elapsed <= ms) {
-      return elapsed;
-    }
-
-    if (isMet) {
-      return -1;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-
-  return -1;
 }
 
 // Pushes each check to `checks` as it passes, so a failing runtime's report shows how far it got.
@@ -303,10 +241,6 @@ async function verify(runtime, base, browser, checks) {
 
     return { status, body: JSON.parse(text) };
   };
-  // Runs a browser helper with a deadline: they wait on the network.
-  const run = (page, helper, ...args) =>
-    bounded(page.evaluate(helper, ...args), 30_000, "a browser helper");
-
   const { status, text: html } = await fetchText(
     `${base}/todos`,
     { headers: { cookie: "proof-user=alice" } },
@@ -340,231 +274,36 @@ async function verify(runtime, base, browser, checks) {
   context.setDefaultTimeout(30_000);
   await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
 
-  const live = await context.newPage();
-
-  live.on("pageerror", (error) => errors.push(String(error)));
-  await live.goto(`${base}/live`);
-  await live.waitForFunction(() => document.getElementById("live-status")?.textContent === "Live");
-
-  const streamed = `Streamed ${crypto.randomUUID()}`;
-
-  assert.equal((await add(streamed)).status, 200);
-  await live.waitForFunction(
-    (text) => document.getElementById("live-list")?.textContent.includes(text),
-    streamed,
-  );
-  checks.push("a page follows a stream with connect() after hydration and shows a write");
-
-  // The channel's own values, not the stream's: its status line counts the list it last sent.
-  await live.waitForFunction(() =>
-    document.getElementById("live-channel")?.textContent.startsWith("Add channel open: "),
-  );
-
-  const sent = `Over the channel ${crypto.randomUUID()}`;
-  const beforeSend = await stats();
-
-  await live.locator("#live-title").fill(sent);
-  await live.keyboard.press("Enter");
-  await live.waitForFunction(
-    (text) => document.getElementById("live-list")?.textContent.includes(text),
-    sent,
-  );
-
-  const listed = await live.locator("#live-list li").count();
-
-  await live.waitForFunction(
-    (count) =>
-      document.getElementById("live-channel")?.textContent ===
-      `Add channel open: the server has ${count} todos.`,
-    listed,
-  );
-  assert.equal(await live.locator("#live-title").inputValue(), "");
-  assert.equal((await stats()).addCalls - beforeSend.addCalls, 1);
-  checks.push("a page opens a channel with connect(), adds a title over it and shows its reply");
-
-  let before = await stats();
-  const raw = await run(live, () =>
-    globalThis.__launchChannel([`Raw ${crypto.randomUUID()}`, `Raw ${crypto.randomUUID()}`]),
-  );
-
-  assert.deepEqual(raw, { lists: [listed, listed + 1, listed + 2], outcome: "closed" });
-  assert.notEqual(
-    await within(5_000, async () => (await stats()).channelsReturned > before.channelsReturned),
-    -1,
-  );
-
-  let after = await stats();
-
-  assert.equal(after.channelsStarted - before.channelsStarted, 1);
-  assert.equal(after.channelsAborted - before.channelsAborted, 1);
-  assert.equal(after.channelsReturned - before.channelsReturned, 1);
-  assert.equal(after.addCalls - before.addCalls, 2);
-  checks.push(
-    "the raw channel client yields the lists in order while sending, and break aborts the handler's signal and it returns",
-  );
-
-  const refused = await run(live, () => globalThis.__launchChannel(["   "]));
-
-  assert.deepEqual(refused, {
-    lists: [listed + 2],
-    outcome:
-      'RpcError:INVALID_INPUT:400:{"issues":[{"path":["title"],"message":"Title must contain 1–200 characters"}]}',
-  });
-  checks.push("a refused channel message ends the call with its INVALID_INPUT issues");
-
-  await context.addCookies([{ name: "proof-user", value: "nobody", url: base }]);
-  assert.deepEqual(await run(live, () => globalThis.__launchChannel(["Unseen"])), {
-    lists: [],
-    outcome: "RpcRedirect:/sign-in",
-  });
-  await context.addCookies([{ name: "proof-user", value: "alice", url: base }]);
-  checks.push("a channel's stage redirects a signed-out caller over the socket");
-
-  assert.deepEqual(
-    await run(live, () => globalThis.__launchTicks({ count: 3, everyMs: 10, fail: false })),
-    {
-      values: [
-        { tick: 0, user: "alice" },
-        { tick: 1, user: "alice" },
-        { tick: 2, user: "alice" },
-      ],
-      outcome: "ended",
-    },
-  );
-  assert.deepEqual(
-    await run(live, () => globalThis.__launchTicks({ count: 1, everyMs: 10, fail: true })),
-    { values: [{ tick: 0, user: "alice" }], outcome: "RpcError:STOPPED:409:The ticks stopped" },
-  );
-  checks.push("a stream ends, and rejects with its declared error");
-
-  // The caller leaves while the handler waits on its next 1 s timer: the host starts it as soon
-  // as it drains the first value, long before the browser's break arrives. workerd cancels
-  // that timer unless the Worker hands Launch its waitUntil.
-  before = await stats();
-
-  const broken = await run(live, () =>
-    globalThis.__launchTicks({ count: 1000, everyMs: 1_000, fail: false }, 1),
-  );
-
-  assert.equal(broken.values.length, 1);
-
-  const aborted = await within(
-    10_000,
-    async () => (await stats()).streamsAborted > before.streamsAborted,
-  );
-
-  assert.notEqual(aborted, -1, "the stream's signal didn't abort within 10 s");
-
-  // Resuming and returning share one 10 s window, from when the abort was seen.
-  const abortSeen = Date.now();
-  const left = () => 10_000 - (Date.now() - abortSeen);
-
-  assert.equal(
-    (await stats()).streamsAbortedWhileWaiting - before.streamsAbortedWhileWaiting,
-    1,
-    "the abort landed outside the handler's timer, so this run doesn't test resuming from it",
-  );
-
-  const resumed = await within(
-    left(),
-    async () => (await stats()).streamsResumedAfterAbort > before.streamsResumedAfterAbort,
-  );
-
-  assert.notEqual(resumed, -1, "the handler's timer didn't fire within 10 s of the abort");
-
-  const returned = await within(
-    left(),
-    async () => (await stats()).streamsReturned > before.streamsReturned,
-  );
-
-  assert.notEqual(returned, -1, "the stream's handler didn't return within 10 s of the abort");
-
-  after = await stats();
-  assert.equal(after.streamsResumedAfterAbort - before.streamsResumedAfterAbort, 1);
-  assert.equal(after.streamsReturned - before.streamsReturned, 1);
-  checks.push(
-    `break on a stream aborts its handler's signal in ${aborted} ms while it waits on a timer, which fires ${resumed} ms later, and it returns ${returned} ms after that`,
-  );
+  const live = await verifyLive({ base, context, stats, add, checks, errors });
 
   // Closing a page with a channel open ends that call on the server; `live`'s stays open.
   const leaving = await context.newPage();
 
   await leaving.goto(`${base}/live`);
-  await leaving.waitForFunction(() =>
-    document.getElementById("live-channel")?.textContent.startsWith("Add channel open: "),
-  );
-  before = await stats();
+  await channelOpen(leaving);
+
+  const beforeLeaving = await stats();
+
   await leaving.close();
 
   const closed = await within(
     5_000,
-    async () => (await stats()).channelsReturned > before.channelsReturned,
+    async () => (await stats()).channelsReturned > beforeLeaving.channelsReturned,
   );
 
   assert.notEqual(closed, -1, "the channel's handler didn't return within 5 s of the page closing");
   await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal((await stats()).channelsReturned - before.channelsReturned, 1);
+  assert.equal((await stats()).channelsReturned - beforeLeaving.channelsReturned, 1);
   assert.ok((await live.locator("#live-channel").textContent()).startsWith("Add channel open: "));
   checks.push(`closing a page ends its open channel's handler in ${closed} ms`);
-
-  // Refusals are plain HTTP answers; an accepted upgrade carries the call's cookies.
-  const query = `?input=${encodeURIComponent("null")}`;
-  const foreignUpgrade = await rawUpgrade(base, `/_rpc/live/add${query}`, {
-    origin: "http://evil.example",
-    cookie: "proof-user=alice",
-  });
-  const malformedUpgrade = await rawUpgrade(base, "/_rpc/live/add", {
-    origin,
-    cookie: "proof-user=alice",
-  });
-  const beforeAccepted = await stats();
-  // Only this call cleans up after a 200 ms timer once its socket closed.
-  const acceptedUpgrade = await rawUpgrade(base, `/_rpc/live/add${query}`, {
-    origin,
-    cookie: "proof-user=alice",
-    "x-proof-slow-cleanup": "1",
-  });
-
-  // The raw socket closes at once. Its call's middleware counts it settled, then finishes a
-  // cleanup that awaits a 200 ms timer, before the next check counts calls.
-  const cleaned = await within(
-    5_000,
-    async () =>
-      (await stats()).channelCleanupsAfterClose > beforeAccepted.channelCleanupsAfterClose,
-  );
-
-  assert.notEqual(
-    cleaned,
-    -1,
-    "the accepted upgrade's middleware didn't finish its cleanup within 5 s of its socket closing",
-  );
-  assert.ok((await stats()).channelCallsSettled > beforeAccepted.channelCallsSettled);
-
-  assert.equal(foreignUpgrade.status, 403);
-  assert.equal(JSON.parse(foreignUpgrade.body).error.code, "FORBIDDEN");
-  assert.equal(malformedUpgrade.status, 400);
-  assert.equal(JSON.parse(malformedUpgrade.body).error.code, "INVALID_INPUT");
-  assert.equal(acceptedUpgrade.status, 101);
-  assert.deepEqual(acceptedUpgrade.headers["set-cookie"], [
-    "proof-channel=alice; Path=/; HttpOnly; Secure; SameSite=Lax",
-  ]);
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal(
-    (await stats()).channelCleanupsAfterClose - beforeAccepted.channelCleanupsAfterClose,
-    1,
-  );
-  checks.push(
-    `refuses foreign-origin and input-less upgrades over HTTP, and sends the call's cookie on the 101; that call ends when its socket closes, and its middleware's cleanup awaiting a 200 ms timer finishes in ${cleaned} ms`,
-  );
 
   // Deno requires Sec-WebSocket-Key, which Launch doesn't check: the host refuses the handshake
   // after Launch started the call, and must end it.
   if (runtime.deno) {
-    before = await stats();
-
+    const before = await stats();
     const keyless = await rawUpgrade(
       base,
-      `/_rpc/live/add${query}`,
+      addChannel,
       { origin, cookie: "proof-user=alice" },
       { key: null },
     );
@@ -579,7 +318,9 @@ async function verify(runtime, base, browser, checks) {
       "the refused handshake's call didn't end within 5 s",
     );
     await new Promise((resolve) => setTimeout(resolve, 500));
-    after = await stats();
+
+    const after = await stats();
+
     assert.equal(after.channelCallsSettled - before.channelCallsSettled, 1);
     assert.equal(after.channelsStarted, before.channelsStarted);
     checks.push(

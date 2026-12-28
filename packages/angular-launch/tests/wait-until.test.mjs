@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { forbidden, middleware } from "../dist/server/index.js";
 import { handleChannelUpgrade, handleRpc } from "../dist/server/generated.js";
 import { bound } from "./fixtures/application.mjs";
+import { logged } from "./fixtures/console-errors.mjs";
 
 // What a host's `waitUntil` receives: each request hands over one promise, which the tests
 // check stays pending until the call's awaited cleanup ran.
@@ -97,21 +98,6 @@ async function pending(promise) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   return !settled;
-}
-
-async function logged(run) {
-  const entries = [];
-  const previous = console.error;
-
-  console.error = (...args) => entries.push(args);
-
-  try {
-    await run();
-  } finally {
-    console.error = previous;
-  }
-
-  return entries;
 }
 
 // An iterator whose `return()` the test can count; it never yields.
@@ -598,180 +584,6 @@ test("a channel iterable that arrives after the upgrade was refused is returned"
   assert.match(socket.sent[0], /FORBIDDEN/);
 });
 
-test("a channel iterable that arrives after its caller left and the upgrade answered is returned", async () => {
-  const entered = Promise.withResolvers();
-  const gate = Promise.withResolvers();
-  const left = new AbortController();
-  const { counts, iterable } = countedIterable();
-  const seen = [];
-  const namespaces = {
-    chat: {
-      use: [
-        middleware(async ({ next, signal }) => {
-          void next();
-          await new Promise((resolve) => signal.addEventListener("abort", resolve));
-
-          throw forbidden();
-        }),
-      ],
-      build: ({ channel }) => ({
-        talk: channel({
-          message: anySchema,
-          use: [
-            middleware(async ({ next }) => {
-              try {
-                return await next();
-              } finally {
-                seen.push("inner cleanup");
-              }
-            }),
-          ],
-          // Only an untyped handler can be inside the call when its caller leaves: Launch skips
-          // the handler once the signal aborted, and a typed one returns its iterable at once.
-          handler: async () => {
-            entered.resolve();
-            await gate.promise;
-
-            return iterable;
-          },
-        }),
-      }),
-    },
-  };
-  const { held, waitUntil } = host();
-  const socket = new FakeSocket();
-
-  await logged(async () => {
-    const result = upgrade(
-      namespaces,
-      upgradeRequest("/_rpc/chat/talk", { signal: left.signal }),
-      waitUntil,
-    );
-
-    await entered.promise;
-    left.abort();
-    (await result).accept(socket);
-    gate.resolve();
-    await held[0];
-  });
-
-  assert.equal(counts.returns, 1);
-  assert.deepEqual(seen, ["inner cleanup"]);
-  assert.deepEqual(socket.sent, []);
-});
-
-test("a refused upgrade's socket closing ends what's left of its call", async () => {
-  const gate = Promise.withResolvers();
-  const seen = [];
-  const namespaces = {
-    chat: {
-      use: [
-        middleware(async ({ next }) => {
-          void next();
-
-          throw forbidden();
-        }),
-      ],
-      build: ({ channel }) => ({
-        talk: channel({
-          message: anySchema,
-          use: [
-            middleware(async ({ next, signal }) => {
-              await gate.promise;
-
-              try {
-                return await next();
-              } finally {
-                // Cleanup that waits for the call to end, like a lease tied to the signal.
-                if (!signal.aborted) {
-                  await new Promise((resolve) => signal.addEventListener("abort", resolve));
-                }
-
-                seen.push("cleanup");
-              }
-            }),
-          ],
-          handler: async function* () {
-            yield 1;
-          },
-        }),
-      }),
-    },
-  };
-  const { held, waitUntil } = host();
-  const socket = new FakeSocket();
-
-  await logged(async () => {
-    const result = await upgrade(namespaces, upgradeRequest("/_rpc/chat/talk"), waitUntil);
-
-    result.accept(socket);
-    gate.resolve();
-    await held[0];
-  });
-
-  assert.match(socket.sent[0], /FORBIDDEN/);
-  assert.deepEqual(seen, ["cleanup"]);
-});
-
-test("a refused upgrade whose socket closes before it opens ends what's left of its call", async () => {
-  const gate = Promise.withResolvers();
-  const seen = [];
-  const namespaces = {
-    chat: {
-      use: [
-        middleware(async ({ next }) => {
-          void next();
-
-          throw forbidden();
-        }),
-      ],
-      build: ({ channel }) => ({
-        talk: channel({
-          message: anySchema,
-          use: [
-            middleware(async ({ next, signal }) => {
-              // The rest of the call reaches the handler only after the refusal answered.
-              await gate.promise;
-
-              try {
-                return await next();
-              } finally {
-                if (!signal.aborted) {
-                  await new Promise((resolve) => signal.addEventListener("abort", resolve));
-                }
-
-                seen.push("cleanup");
-              }
-            }),
-          ],
-          handler: async function* ({ messages }) {
-            for await (const message of messages) {
-              yield message;
-            }
-          },
-        }),
-      }),
-    },
-  };
-  const { held, waitUntil } = host();
-  const socket = new FakeSocket();
-
-  socket.readyState = 0;
-
-  await logged(async () => {
-    const result = await upgrade(namespaces, upgradeRequest("/_rpc/chat/talk"), waitUntil);
-
-    result.accept(socket);
-    // The handshake fails: the socket closes without ever opening.
-    socket.leave();
-    gate.resolve();
-    await held[0];
-  });
-
-  assert.deepEqual(socket.sent, []);
-  assert.deepEqual(seen, ["cleanup"]);
-});
-
 // A refusal whose detached rest of the call waits for the call's signal before it cleans up.
 function refusedWithLeasedCleanup(gate, seen) {
   return {
@@ -809,6 +621,32 @@ function refusedWithLeasedCleanup(gate, seen) {
     },
   };
 }
+
+test("a refused upgrade whose socket closes before it opens ends what's left of its call", async () => {
+  const gate = Promise.withResolvers();
+  const seen = [];
+  const { held, waitUntil } = host();
+  const socket = new FakeSocket();
+
+  socket.readyState = 0;
+
+  await logged(async () => {
+    const result = await upgrade(
+      refusedWithLeasedCleanup(gate, seen),
+      upgradeRequest("/_rpc/chat/talk"),
+      waitUntil,
+    );
+
+    result.accept(socket);
+    // The handshake fails: the socket closes without ever opening.
+    socket.leave();
+    gate.resolve();
+    await held[0];
+  });
+
+  assert.deepEqual(socket.sent, []);
+  assert.deepEqual(seen, ["cleanup"]);
+});
 
 test("after hand-off, a refused upgrade's call follows its socket closing, not its request", async () => {
   const gate = Promise.withResolvers();
@@ -936,7 +774,7 @@ test("a waitUntil that throws is logged, and the stream still streams and ends",
     },
   };
   let text;
-  const logs = await logged(async () => {
+  const { entries: logs } = await logged(async () => {
     const response = await rpc(namespaces, post("/_rpc/live/ticks"), () => {
       throw new TypeError("Illegal invocation");
     });

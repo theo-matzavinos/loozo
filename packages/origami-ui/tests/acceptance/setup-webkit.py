@@ -64,7 +64,6 @@ gnupg.mkdir(exist_ok=True, mode=0o700)
 keys = subprocess.check_output(["gpg", "--homedir", str(gnupg), "--batch", "--show-keys",
                                 "--with-colons", str(keyring)], text=True)
 assert f"fpr:::::::::{FINGERPRINT}:" in keys
-(metadata / "archive-key-fingerprints.txt").write_text(keys)
 index_records = {}
 for suite in ["noble", "noble-security", "noble-updates"]:
     base = "https://archive.ubuntu.com/ubuntu"
@@ -75,7 +74,6 @@ for suite in ["noble", "noble-security", "noble-updates"]:
     signature = subprocess.run(["gpgv", "--status-fd", "1", "--keyring", str(keyring), str(release)],
                                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
     assert f"[GNUPG:] VALIDSIG {FINGERPRINT} " in signature.stdout
-    (metadata / f"{suite}-signature.log").write_text(signature.stdout + signature.stderr)
     hashes = {}
     section = release.read_text().split("SHA256:\n", 1)[1].split("\nSHA512:", 1)[0]
     for line in section.splitlines():
@@ -123,7 +121,6 @@ for package in manifest["packages"]:
 library = root / "usr/lib/x86_64-linux-gnu"
 environment = dict(os.environ)
 environment["LD_LIBRARY_PATH"] = f"{library}:{bundle}/minibrowser-wpe/lib:{bundle}/minibrowser-wpe/sys/lib"
-checks = []
 targets = list((bundle / "minibrowser-wpe/bin").iterdir())
 for filename in library.rglob("*"):
     if filename.is_file() and not filename.is_symlink() and ".so" in filename.name:
@@ -131,9 +128,7 @@ for filename in library.rglob("*"):
 for filename in targets:
     result = subprocess.run(["ldd", "-r", str(filename)], env=environment, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    checks.append(f"\n{filename}\n{result.stdout}")
     assert result.returncode == 0 and "not found" not in result.stdout and "undefined symbol" not in result.stdout, result.stdout
-(metadata / "relocation-closure.log").write_text("".join(checks))
 files = []
 links = []
 for filename in sorted(root.rglob("*")):
@@ -144,7 +139,7 @@ for filename in sorted(root.rglob("*")):
         files.append(f"{checksum}  {filename.relative_to(root)}")
 (metadata / "extracted-files.sha256").write_text("\n".join(files) + "\n")
 (metadata / "extracted-symlinks.txt").write_text("\n".join(links) + "\n")
-receipt = {"status": "authenticated-relocations-passed", "productQualification": False,
+receipt = {"status": "authenticated-relocations-passed",
            "manifestSha256": hashlib.sha256(manifest_data).hexdigest(),
            "signingFingerprint": FINGERPRINT, "packages": packages,
            "webkitBundle": str(bundle), "root": str(root)}

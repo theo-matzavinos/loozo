@@ -146,7 +146,6 @@ export class ReportContent {}
       <button type="button" data-testid="composer-swap" (click)="swapped.set(!swapped())">
         Swap the Input
       </button>
-      <output data-testid="composer-query">{{ query() }}</output>
       <output data-testid="composer-log">{{ log().join(",") }}</output>
       <output data-testid="composer-state-log">{{ field.log().join(",") }}</output>
       <output data-testid="composer-first">{{ field.state.suggestions()[0]?.label ?? "" }}</output>
@@ -196,7 +195,6 @@ export class ReportContent {}
       <h2>Factory composer</h2>
       <output data-testid="factory-query">{{ factory.state.query() }}</output>
       <output data-testid="factory-query-changes">{{ factoryQueryChanges() }}</output>
-      <output data-testid="factory-carets">{{ factoryCarets().join(",") }}</output>
       <output data-testid="factory-searches">{{ factorySearches() }}</output>
       <button type="button" data-testid="factory-replace-rows" (click)="factory.replaceRows()">
         Replace the factory composer's rows
@@ -206,7 +204,6 @@ export class ReportContent {}
         #factory="acceptanceFactoryReportField"
         class="field"
         (queryChange)="factoryQueryChanges.set(factoryQueryChanges() + 1)"
-        (caretChange)="factoryCarets.set([...factoryCarets(), $event])"
         (search)="factorySearches.set(factorySearches() + 1)"
       >
         <input ogQueryFieldInput data-testid="factory-input" aria-label="Εργοστάσιο" />
@@ -245,7 +242,6 @@ export class QueryFieldComposer {
   readonly swapped = signal(false);
   readonly log = signal<readonly string[]>([]);
   readonly factoryQueryChanges = signal(0);
-  readonly factoryCarets = signal<readonly (number | null)[]>([]);
   readonly factorySearches = signal(0);
   /** One analysis per query and caret, so a suggestion keeps its identity when its stamp returns. */
   readonly #analyses = new Map<string, ReportAnalysis>();

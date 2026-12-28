@@ -16,7 +16,7 @@ import {
   type RedirectFunction,
   type Routes,
 } from "@angular/router";
-import { from, isObservable, map, type ObservableInput } from "rxjs";
+import { from, isObservable, map } from "rxjs";
 import {
   branchPath,
   destinationRecord,
@@ -141,7 +141,7 @@ export function callbacks(
       const decision = handler(path.error, native, segments, snapshot);
 
       if (isObservable(decision) || isPromiseResult(decision)) {
-        return from(decision as ObservableInput<unknown>).pipe(map(invalidParamsResult));
+        return from(decision).pipe(map(invalidParamsResult));
       }
 
       return invalidParamsResult(decision);

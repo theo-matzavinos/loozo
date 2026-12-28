@@ -10,7 +10,6 @@ const snippetLanguages: Record<string, string> = {
   ".html": "html",
 };
 
-const reservedViews = new Set(["output"]);
 const markerLine = /^\s*(?:\/\/|<!--)\s*#(?:end)?region\b/;
 
 /** A paragraph that consists of a single link to a file in the package's `snippets/` directory. */
@@ -56,7 +55,7 @@ export class SourceError extends Error {
  * @param baseDir - Directory that relative links in this markdown resolve against.
  * @param line - 1-based line of the paragraph, for error context.
  * @returns The embed, or undefined for an ordinary paragraph.
- * @throws SourceError for a nested embed, a reserved or unknown view, an unsupported snippet file
+ * @throws SourceError for a nested embed, an unknown view, an unsupported snippet file
  * type, or a paragraph-only link to a code file outside the package's `snippets/` directory.
  */
 export function findSnippetEmbed(
@@ -115,10 +114,6 @@ export function findSnippetEmbed(
   const view = attribute(link, "title") ?? "source";
 
   if (view !== "source" && view !== "both" && view !== "playground") {
-    if (reservedViews.has(view)) {
-      throw new SourceError(file, line, `snippet view "${view}" is not supported yet: ${href}`);
-    }
-
     throw new SourceError(file, line, `unknown snippet view "${view}": ${href}`);
   }
 
@@ -267,41 +262,8 @@ function dedent(lines: string[]): string {
     lines.pop();
   }
 
-  // Remove the longest whitespace prefix shared by all non-blank lines, so mixed tabs and spaces
-  // keep their relative indentation.
-  let prefix: string | undefined = undefined;
+  const text = lines.filter((line) => line.trim() !== "");
+  const indent = Math.min(...text.map((line) => line.search(/\S/)));
 
-  for (const line of lines) {
-    if (line.trim() === "") {
-      continue;
-    }
-
-    const indent = /^\s*/.exec(line)![0];
-
-    if (prefix === undefined) {
-      prefix = indent;
-      continue;
-    }
-
-    let length = 0;
-
-    while (length < prefix.length && length < indent.length && prefix[length] === indent[length]) {
-      length++;
-    }
-
-    prefix = prefix.slice(0, length);
-  }
-
-  const result: string[] = [];
-
-  for (const line of lines) {
-    if (prefix !== undefined && line.startsWith(prefix)) {
-      result.push(line.slice(prefix.length));
-    } else {
-      // Only blank lines lack the prefix; their remaining whitespace is dropped.
-      result.push(line.trimStart());
-    }
-  }
-
-  return result.join("\n");
+  return lines.map((line) => line.slice(indent)).join("\n");
 }

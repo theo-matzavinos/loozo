@@ -1,7 +1,8 @@
 import { test, expect } from "./contract-test.js";
 import type { CDPSession, Locator, Page, TestInfo } from "playwright/test";
 import { open, writeFile } from "node:fs/promises";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
+import { focusedTestId, moveFocus } from "./text-editing.js";
 
 // File field (section 33, FF). FF1 is the package, type and documentation gates, FF8 the `errors`
 // fixture. Chromium drives native external drops of a disk file through CDP
@@ -22,18 +23,6 @@ declare global {
 
 function out(page: Page, id: string): Locator {
   return page.getByTestId(id);
-}
-
-/**
- * Focuses `target` from script, as a click or a key does: focus moves straight to it. Playwright's
- * own `focus()` blurs to nothing first.
- */
-async function moveFocus(target: Locator): Promise<void> {
-  await target.evaluate((element: HTMLElement) => element.focus());
-}
-
-async function focusedTestId(page: Page): Promise<string | null> {
-  return page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
 }
 
 /** The Input's native selection: its file names. */
@@ -621,66 +610,18 @@ test("FF6 Signal Forms: required after submit() and blur, a bare reset() keeps t
   await expect(out(page, "owned-input")).toBeDisabled();
 });
 
-/**
- * Loads `url` with bootstrap held and runs `before` while the fixture is still the server's: under
- * eager hydration before the application bootstraps, under incremental hydration once the shell
- * attached with the fixture's block still dehydrated, so `before` is what hydrates it. With
- * `holdChunks`, incremental hydration's script requests after the shell attached are held until
- * `before` has run, so a pick made then lands before the block hydrates.
- */
+/** Runs `before` on the server-rendered fixture, then lets it hydrate. */
 async function hydrateAfter(
   page: Page,
   info: TestInfo,
   before: () => Promise<void>,
-  { url = "/file-field", holdChunks = false }: { url?: string; holdChunks?: boolean } = {},
+  options: { url?: string; holdChunks?: boolean } = {},
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const host = page.locator("acceptance-file-field-fixture");
-  const release = await bootstrapHeld(page, url, info);
-  let releaseChunks = (): void => {};
-  let chunkHeld = false;
-
-  try {
-    if (incremental) {
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      if (holdChunks) {
-        const gate = new Promise<void>((resolve) => {
-          releaseChunks = resolve;
-        });
-
-        await page.route("**/*", async (route) => {
-          if (route.request().resourceType() !== "script") {
-            await route.fallback();
-
-            return;
-          }
-
-          chunkHeld = true;
-          await gate;
-          await route.continue();
-        });
-      }
-    }
-
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    await before();
-
-    if (incremental && holdChunks) {
-      await expect.poll(() => chunkHeld).toBe(true);
-      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    }
-  } finally {
-    releaseChunks();
-    release();
-  }
-
-  if (!incremental) {
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  }
-
-  await expect(host).toHaveAttribute("data-client-rendered", "true");
+  await hydrateFixtureAfter(page, info, before, {
+    url: "/file-field",
+    host: "acceptance-file-field-fixture",
+    ...options,
+  });
 }
 
 /**

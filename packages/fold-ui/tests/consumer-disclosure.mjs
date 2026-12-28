@@ -3,20 +3,14 @@
 // to the right `hidden` with no phase left behind, snap under reduced motion; native find-in-page
 // reveals (ID and text fragments, from a link and on a fresh page) open the right item at once and
 // close only what their request closes, with the match on the screen; the
-// form recipe opens the section with errors and focuses its first control; Tab during motion is logged. Each scenario starts from a
-// fresh hydrated page, and any page or hydration error fails the run. Expectations derive from the
-// engine's capabilities and the approved entrance option (D3).
+// form recipe opens the section with errors and focuses its first control. Each scenario starts
+// from a fresh hydrated page, and any page or hydration error fails the run.
 //
 // Usage: node tests/consumer-disclosure.mjs <app directory> <chromium|firefox|webkit>
 import assert from "node:assert/strict";
-import { chromium, firefox, webkit } from "playwright";
-import { webkitLaunchOptions } from "../../origami-ui/tests/acceptance/webkit-launch.ts";
-import { openPage } from "./consumer-scrolling.mjs";
+import { launch, openPage } from "./consumer-scrolling.mjs";
 import { startServer } from "./consumer-server.mjs";
 
-// The approved entrance: every entering panel starts from `@starting-style` ("broad"), not only
-// opted-out ones ("scoped"). components/disclosure/disclosure.ts encodes it.
-const D3 = "broad";
 const VIEWPORT = { width: 1184, height: 768 };
 // Long enough for a 180 ms transition, Presence's settle and a reversal after 60 ms.
 const TRACE = 700;
@@ -27,28 +21,15 @@ const REVEAL_TRACE = 2500;
 // How far a panel's share of its open height may sit outside its opacity around one frame.
 const LOCKSTEP = 0.05;
 
-async function launch(engine) {
-  if (engine === "chromium") {
-    return chromium.launch();
-  }
-
-  if (engine === "firefox") {
-    return firefox.launch();
-  }
-
-  assert.equal(engine, "webkit", `unknown engine ${engine}`);
-
-  return webkit.launch(webkitLaunchOptions());
-}
-
 // Installed in the page before the action. Samples every watched panel on each frame for `TRACE`
 // ms, records the action's time (the first trusted or scripted click or keydown) and, when asked,
 // clicks `reverse` on the first frame at or after `REVERSE_AFTER` ms from the action at which the
-// first panel is mid-motion. Each sample also lists the panel's running opacity transitions with
-// their start and end values, which frame sampling can miss. After a reversal click, the first
-// panel's height is also read where its `data-expanded` flips: the read forces the style change
-// that starts the new transitions, so it's the track's start (`boundary`). Its keyframes can't
-// give that start: Chromium reports the current value in both.
+// first panel is mid-motion, never on the first since the action. Each sample also lists the
+// panel's running opacity transitions with their start and end values, which frame sampling can
+// miss. After a reversal click, the first panel's height is also read where its `data-expanded`
+// flips: the read forces the style change that starts the new transitions, so it's the track's
+// start (`boundary`). Its keyframes can't give that start: Chromium reports the current value in
+// both.
 function armTrace({ ids, duration, reverse, reverseAfter }) {
   const trace = {
     frames: [],
@@ -152,8 +133,11 @@ function armTrace({ ids, duration, reverse, reverseAfter }) {
     trace.frames.push(frame);
 
     if (reverse && trace.actionAt !== null && trace.reversedAt === null) {
-      // Mid-motion: a stalled engine can reach 60 ms before the panel has moved at all.
+      // Mid-motion: a stalled engine can reach 60 ms before the panel has moved at all. The checks
+      // read the old motion's speed from two frames, and on a slow machine the first comes after
+      // 60 ms.
       const moving = frame.panels[ids[0]];
+      const framesSinceAction = trace.frames.filter(({ at }) => at >= trace.actionAt).length;
       const midMotion =
         moving !== null &&
         moving.phase !== "present" &&
@@ -161,7 +145,7 @@ function armTrace({ ids, duration, reverse, reverseAfter }) {
         moving.opacity > 0.01 &&
         moving.opacity < 0.99;
 
-      if (now - trace.actionAt >= reverseAfter && midMotion) {
+      if (now - trace.actionAt >= reverseAfter && framesSinceAction > 1 && midMotion) {
         const panel = document.getElementById(ids[0]);
         const flip = new MutationObserver(() => {
           flip.disconnect();
@@ -612,51 +596,12 @@ async function run(browser, base, engine) {
     await page.focus(`#${id}`);
   };
 
-  let caps;
-
-  await scenario("capabilities", {}, async (page) => {
-    caps = await page.evaluate(() => ({
-      reveal: "onbeforematch" in document.getElementById("cancel-panel"),
-      textFragment: "fragmentDirective" in document,
-      startingStyle: typeof CSSStartingStyleRule !== "undefined",
-    }));
-    console.log(
-      `${engine}: beforematch ${caps.reveal}, text fragments ${caps.textFragment}, ` +
-        `@starting-style ${caps.startingStyle}`,
-    );
-  });
-
-  // Closed enabled panels: until-found where the engine supports it, plain hidden elsewhere.
-  let closedHidden = "";
-
-  if (caps.reveal) {
-    closedHidden = "until-found";
-  }
-
-  // Does opening this panel interpolate? Only panels without a previous box depend on D3, and
-  // none animates in an engine without @starting-style.
-  const opensAnimated = ({ ordinaryHidden }) => {
-    if (!ordinaryHidden) {
-      return true;
-    }
-
-    return caps.startingStyle && D3 === "broad";
-  };
-  // A closed panel's box: until-found keeps one (0fr), plain `hidden` doesn't.
-  const assertOpen = (samples, { ordinaryHidden }, label) => {
-    if (opensAnimated({ ordinaryHidden })) {
-      assertAnimatedOpen(samples, label);
-
-      return;
-    }
-
-    console.log(`${engine}: ${label}: ordinary-hidden fallback, open snaps`);
-    assertSnapOpen(samples, label);
-  };
+  // A closed panel that isn't opted out or disabled.
+  const closedHidden = "until-found";
 
   // Click open and closed, then reversals both ways, in the FAQ (Single), the sidebar Collapsible
-  // and "Show more", whose closed panels are until-found where the engine supports it, and in
-  // the opted-out Collapsible, whose closed panel is plainly hidden.
+  // and "Show more", whose closed panels are until-found, and in the opted-out Collapsible, whose
+  // closed panel is plainly hidden.
   const togglers = [
     { name: "FAQ item", trigger: "cancel-trigger", panel: "cancel-panel", hidden: closedHidden },
     {
@@ -680,15 +625,13 @@ async function run(browser, base, engine) {
   ];
 
   for (const { name, trigger, panel, hidden } of togglers) {
-    const shape = { ordinaryHidden: hidden === "" };
-
     await scenario(`${name} open, close and reversals`, {}, async (page) => {
       assert.equal(await attribute(page, panel, "hidden"), hidden, `${name} closed`);
 
       const opening = await traced(page, { ids: [panel] }, () => page.click(`#${trigger}`));
       const opened = series(opening, panel);
 
-      assertOpen(opened, shape, `${name} open`);
+      assertAnimatedOpen(opened, `${name} open`);
 
       const full = opened[opened.length - 1].height;
       const closing = await traced(page, { ids: [panel] }, () => page.click(`#${trigger}`));
@@ -715,25 +658,23 @@ async function run(browser, base, engine) {
         `${name} exit → enter settled: ${describe(turned)}`,
       );
 
-      // Enter, then exit again: only where the open animated (a snapped open has no entrance).
+      // Enter, then exit again.
       await page.click(`#${trigger}`);
       await page.waitForFunction(
         ([id, hidden]) => document.getElementById(id).getAttribute("hidden") === hidden,
         [panel, hidden],
       );
 
-      if (opensAnimated(shape)) {
-        const enterExit = await traced(page, { ids: [panel], reverse: `#${trigger}` }, () =>
-          page.click(`#${trigger}`),
-        );
-        const back = series(enterExit, panel);
+      const enterExit = await traced(page, { ids: [panel], reverse: `#${trigger}` }, () =>
+        page.click(`#${trigger}`),
+      );
+      const back = series(enterExit, panel);
 
-        assert.ok(enterExit.reversedAt !== null, `${name} reversed back`);
-        console.log(
-          `${engine}: ${name} enter → exit ${assertReversal(enterExit, back, full, false, `${name} enter → exit`)}`,
-        );
-        assertSettledClosed(back, hidden, `${name} enter → exit`);
-      }
+      assert.ok(enterExit.reversedAt !== null, `${name} reversed back`);
+      console.log(
+        `${engine}: ${name} enter → exit ${assertReversal(enterExit, back, full, false, `${name} enter → exit`)}`,
+      );
+      assertSettledClosed(back, hidden, `${name} enter → exit`);
     });
   }
 
@@ -747,26 +688,22 @@ async function run(browser, base, engine) {
     );
     const leaving = series(switching, "cancel-panel");
     const entering = series(switching, "exports-panel");
-    const enteringShape = { ordinaryHidden: closedHidden === "" };
 
     assertAnimatedClose(leaving, closedHidden, "Single switch, leaving");
-    assertOpen(entering, enteringShape, "Single switch, entering");
+    assertAnimatedOpen(entering, "Single switch, entering");
 
-    // Both move at once, where the entering one animates at all.
-    if (opensAnimated(enteringShape)) {
-      let overlap = 0;
+    let overlap = 0;
 
-      for (const [index, sample] of leaving.entries()) {
-        const other = entering[index];
+    for (const [index, sample] of leaving.entries()) {
+      const other = entering[index];
 
-        if (sample.phase === "leaving" && other && other.phase === "entering") {
-          overlap++;
-        }
+      if (sample.phase === "leaving" && other && other.phase === "entering") {
+        overlap++;
       }
-
-      assert.ok(overlap > 0, "both panels move together");
-      console.log(`${engine}: Single switch overlap ${overlap} frames`);
     }
+
+    assert.ok(overlap > 0, "both panels move together");
+    console.log(`${engine}: Single switch overlap ${overlap} frames`);
 
     assert.equal(await text(page, "faq-value"), "exports");
 
@@ -775,7 +712,7 @@ async function run(browser, base, engine) {
     );
 
     assertAnimatedClose(series(settings, "profile-panel"), "", "opted-out item closing");
-    assertOpen(series(settings, "notifications-panel"), { ordinaryHidden: true }, "opted-out item");
+    assertAnimatedOpen(series(settings, "notifications-panel"), "opted-out item");
   });
 
   // An app write opens and closes a disabled collapsed Collapsible, plainly hidden.
@@ -784,7 +721,7 @@ async function run(browser, base, engine) {
       page.click("#locked-more-write"),
     );
 
-    assertOpen(series(opening, "locked-more-panel"), { ordinaryHidden: true }, "model write open");
+    assertAnimatedOpen(series(opening, "locked-more-panel"), "model write open");
 
     const closing = await traced(page, { ids: ["locked-more-panel"] }, () =>
       page.click("#locked-more-write"),
@@ -795,8 +732,8 @@ async function run(browser, base, engine) {
 
   // Panels open in the server HTML don't slide in on load, from first paint through hydration:
   // `@starting-style` applies to every element's first style, so only the entering gate keeps it
-  // off them. Recorded from before the page's own scripts. The client-inserted panels are the
-  // other side of D3: their entrance shows up in the same recorder.
+  // off them. Recorded from before the page's own scripts. The client-inserted panels show
+  // that the recorder sees an `@starting-style` entrance.
   await scenario(
     "server-rendered open panels on load",
     {
@@ -856,12 +793,10 @@ async function run(browser, base, engine) {
       const inserted = await page.evaluate(() => window.__loadMotion.runs);
       const insertedIds = new Set(inserted.map((run) => run.id));
 
-      if (caps.startingStyle) {
-        assert.ok(
-          insertedIds.has("late-findable-panel") && insertedIds.has("late-hidden-panel"),
-          `inserted panels' entrance recorded: ${JSON.stringify(inserted)}`,
-        );
-      }
+      assert.ok(
+        insertedIds.has("late-findable-panel") && insertedIds.has("late-hidden-panel"),
+        `inserted panels' entrance recorded: ${JSON.stringify(inserted)}`,
+      );
 
       console.log(
         `${engine}: ${load.open.length} panels open in the server HTML moved 0 times on load; ` +
@@ -870,19 +805,19 @@ async function run(browser, base, engine) {
     },
   );
 
-  // Panels mounted open on the client: under the broad entrance both slide in once, then settle.
+  // Panels mounted open on the client: both slide in once, then settle.
   await scenario("inserted open accordion", {}, async (page) => {
     const ids = ["late-findable-panel", "late-hidden-panel"];
     const inserting = await traced(page, { ids }, () => page.click("#late-insert"));
 
     for (const id of ids) {
       // No box before it mounted, like an ordinary-hidden panel.
-      assertOpen(series(inserting, id), { ordinaryHidden: true }, `inserted ${id}`);
+      assertAnimatedOpen(series(inserting, id), `inserted ${id}`);
     }
   });
 
   // A nested open panel inside a closed outer one ends present at full height; whether it also
-  // grew is the broad entrance's documented cost, logged.
+  // grew is the `@starting-style` entrance's documented cost, logged.
   await scenario("nested open inside a closed outer panel", {}, async (page) => {
     const ids = ["preferences-panel", "receipts-panel"];
     const opening = await traced(page, { ids }, () => page.click("#preferences-trigger"));
@@ -890,7 +825,7 @@ async function run(browser, base, engine) {
     const inner = series(opening, "receipts-panel");
     const last = inner[inner.length - 1];
 
-    assertOpen(outer, { ordinaryHidden: closedHidden === "" }, "outer");
+    assertAnimatedOpen(outer, "outer");
     assert.deepEqual(
       [last.phase, last.hidden, last.opacity],
       ["present", null, 1],
@@ -1137,45 +1072,23 @@ async function run(browser, base, engine) {
       target: "tax-summaries",
       motion: { panel: "reports-panel", trigger: "reports-trigger", write: "reports-write" },
     },
-  ];
-
-  if (caps.textFragment) {
-    reveals.push({
+    {
       ...exportsReveal,
       link: "faq-text-link",
       target: "faq-export-phrase",
       motion: null,
-    });
-  }
+    },
+  ];
 
   for (const height of revealHeights) {
     for (const options of reveals) {
       await scenario(`reveal from ${options.link} at ${height} px`, { height }, async (page) => {
-        if (caps.reveal) {
-          await reveal(page, options);
+        await reveal(page, options);
 
-          if (options.motion) {
-            await motionAfterReveal(page, options.motion);
-          }
-
-          return;
+        if (options.motion) {
+          await motionAfterReveal(page, options.motion);
         }
-
-        // Without beforematch, ordinary hiding stays authoritative: nothing opens, the value stays.
-        const [[valueId]] = options.values;
-        const value = await text(page, valueId);
-
-        assert.equal(await attribute(page, options.panel, "hidden"), "");
-        await page.click(`#${options.link}`);
-        await page.waitForTimeout(300);
-        assert.equal(await text(page, valueId), value, `${options.link} kept the value`);
-        assert.equal(await attribute(page, options.panel, "hidden"), "");
-        console.log(`${engine}: beforematch unsupported; ordinary hiding stays authoritative`);
       });
-    }
-
-    if (!caps.reveal) {
-      continue;
     }
 
     // The Single's open item above the match closes in the same reveal, at once, so it doesn't
@@ -1459,87 +1372,6 @@ async function run(browser, base, engine) {
 
     assert.equal(ring, "solid 2px", "the indicator's ring");
   });
-
-  // Tab during motion, logged: Space then Tab at about 40 ms into the entry and the exit of the
-  // sidebar group and the FAQ item with a link. On exit, focus inside the leaving panel falls to
-  // the page when it hides; the next Tab continues after the panel.
-  for (const { name, trigger, panel } of [
-    { name: "sidebar group", trigger: "reports-trigger", panel: "reports-panel" },
-    { name: "FAQ link item", trigger: "exports-trigger", panel: "exports-panel" },
-  ]) {
-    await scenario(`Tab during ${name} motion`, {}, async (page) => {
-      const tabAt = async (ms) => {
-        await page.evaluate(() => {
-          window.__keyAt = null;
-          document.addEventListener("keyup", () => (window.__keyAt ??= performance.now()), {
-            once: true,
-            capture: true,
-          });
-        });
-        await page.keyboard.press("Space");
-        await page.waitForFunction(
-          (ms) => window.__keyAt !== null && performance.now() - window.__keyAt >= ms,
-          ms,
-        );
-        await page.keyboard.press("Tab");
-      };
-      const focusReport = () =>
-        page.evaluate((panelId) => {
-          const active = document.activeElement;
-          const clipElement = document
-            .getElementById(panelId)
-            .querySelector(":scope > [data-slot$=panel-clip]");
-          const clip = clipElement.getBoundingClientRect();
-          const rect = active.getBoundingClientRect();
-          const style = getComputedStyle(active);
-          let grow = 0;
-
-          if (style.outlineStyle !== "none") {
-            grow = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
-          }
-
-          // The clip cuts the ring only while it hides overflow, during the motion.
-          const clipsOverflow = getComputedStyle(clipElement).overflowY !== "visible";
-          const inside = rect.top - grow >= clip.top - 1 && rect.bottom + grow <= clip.bottom + 1;
-          let ring = "clipped";
-
-          if (!clipsOverflow || inside) {
-            ring = "clear";
-          }
-
-          return `${active.id || active.tagName} ring ${ring}`;
-        }, panel);
-
-      await keyboardFocus(page, trigger);
-      await tabAt(40);
-      console.log(`${engine}: ${name} entry Tab → ${await focusReport()}`);
-      await settledOpen(page, panel);
-      console.log(`${engine}: ${name} entry settled → ${await focusReport()}`);
-
-      await keyboardFocus(page, trigger);
-      await tabAt(40);
-
-      const during = await page.evaluate(
-        () => document.activeElement.id || document.activeElement.tagName,
-      );
-
-      await page.waitForFunction((id) => document.getElementById(id).hasAttribute("hidden"), panel);
-
-      const after = await page.evaluate(
-        () => document.activeElement.id || document.activeElement.tagName,
-      );
-
-      await page.keyboard.press("Tab");
-
-      const next = await page.evaluate(
-        () => document.activeElement.id || document.activeElement.tagName,
-      );
-
-      console.log(
-        `${engine}: ${name} exit Tab → ${during}, after hiding ${after}, next Tab ${next}`,
-      );
-    });
-  }
 
   assert.deepEqual(errors, [], "page or hydration errors");
   console.log(`${engine} disclosure check passed.`);
