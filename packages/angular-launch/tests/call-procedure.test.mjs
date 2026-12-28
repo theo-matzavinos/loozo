@@ -510,7 +510,8 @@ function files() {
             return new Blob(["trailing"], { type: "image/png; " });
           }
 
-          return new Blob(["plain"]);
+          // An empty name counts as no name.
+          return new File(["plain"], "");
         },
       }),
     },
