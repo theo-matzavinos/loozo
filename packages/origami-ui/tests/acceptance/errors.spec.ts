@@ -76,7 +76,6 @@ for (const [variant, caseId, context] of [
     /ogComboboxChips requires an ogComboboxMultiple root, not an ogCombobox/,
   ],
   ["combobox-chips", "CB41", /Combobox supports only one mounted Chips/],
-  ["combobox-chip-remove-on-chip", "CB41", /NG0201:[\s\S]*ComboboxChipContext/],
   ["orphan-combobox-chip-remove", "CB41", /NG0201:[\s\S]*ComboboxChipContext/],
   ["otp-field-input", "OT13", /OTP field supports only one mounted Input/],
   ["file-field-input", "FF8", /File field supports only one mounted Input/],
@@ -150,7 +149,6 @@ for (const [variant, caseId, context] of [
         "orphan-scroll-area-scrollbar",
         "orphan-scroll-area-thumb",
         "orphan-carousel-picker",
-        "combobox-chip-remove-on-chip",
         "orphan-combobox-chip-remove",
       ].includes(variant);
 

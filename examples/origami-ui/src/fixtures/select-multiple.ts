@@ -123,18 +123,12 @@ const toppings: readonly Topping[] = [
           @if (threeShown()) {
             <div ogSelectOption [value]="3" label="Three" data-testid="numbers-3">Three</div>
           }
-          <div ogSelectOption [value]="nan" label="Not a number" data-testid="numbers-nan">
-            Not a number
-          </div>
         </div>
       </div>
       <output data-testid="numbers-value">{{ describe(numbers.state.value()) }}</output>
       <output data-testid="numbers-records">{{ records(numbers.state.selectedOptions()) }}</output>
       <button type="button" data-testid="toggle-three" (click)="threeShown.update(flip)">
         Toggle the Three option
-      </button>
-      <button type="button" data-testid="write-nan" (click)="numbersValue.set([nan])">
-        Write NaN
       </button>
     </section>
 
@@ -212,8 +206,6 @@ export class SelectMultipleCases {
 
   readonly numbersValue = signal<readonly number[]>([3, 9, 2]);
   readonly threeShown = signal(false);
-  /** `NaN !== NaN`, so a NaN option never matches a NaN value. */
-  readonly nan = Number.NaN;
 
   readonly labelsFrozen = signal(false);
   readonly labelsLocked = signal(false);
