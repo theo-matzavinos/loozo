@@ -105,7 +105,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       # A fold release's ng add installs the Origami version pinned in its schematic; that version
       # must be on npm and export every @loozo/origami-ui subpath fold's components import.
       - if: inputs.package == 'fold-ui'
@@ -149,7 +148,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       - run: pnpm --filter "${{ needs.release.outputs.name }}..." run build
       - run: npm publish
         working-directory: packages/${{ inputs.package }}/dist

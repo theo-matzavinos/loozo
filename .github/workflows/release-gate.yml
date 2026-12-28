@@ -32,14 +32,15 @@ jobs:
       - uses: actions/checkout@v7
       # Reads the pnpm version from devEngines.packageManager in package.json.
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - &setup-node
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
         env:
           pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
       # The runner is disposable, so the engines' host libraries come from apt.
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       # Measure the reference host's font; the runner would otherwise pick DejaVu Sans.
@@ -75,14 +76,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: package.json
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-node
+      - *install
       - run: pnpm exec playwright install --with-deps "$ORIGAMI_BROWSER"
       - run: |
           install -D tests/acceptance/fonts.conf ~/.config/fontconfig/fonts.conf
@@ -122,14 +117,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: package.json
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        env:
-          pnpm_config_pm_on_fail: error
-          pnpm_config_verify_deps_before_run: error
+      - *setup-node
+      - *install
       # The summary records the versions from this consumer installation.
       - run: pnpm run acceptance:prepare
       - uses: actions/download-artifact@v8
