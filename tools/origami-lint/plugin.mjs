@@ -266,19 +266,6 @@ function disabledReport(className, attribute) {
   return { message: indirect.fix };
 }
 
-// A string Angular reads statically: a string literal, or a template literal without substitutions.
-function staticString(node) {
-  if (node.type === "Literal" && typeof node.value === "string") {
-    return node.value;
-  }
-
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis[0].value.cooked;
-  }
-
-  return undefined;
-}
-
 // `{ directive: ClassName, inputs: [...] }`, with no spread that could hide or replace `directive`.
 function readableDirectiveEntry(entry) {
   if (entry.type !== "ObjectExpression") {
@@ -304,7 +291,11 @@ function propertyName(property) {
     return property.key.name;
   }
 
-  return staticString(property.key);
+  if (property.key.type === "Literal" && typeof property.key.value === "string") {
+    return property.key.value;
+  }
+
+  return undefined;
 }
 
 // The DOM ASCII-lowercases attribute names on HTML elements, so ARIA-DESCRIBEDBY is aria-describedby.
@@ -312,20 +303,16 @@ function attributeName(name) {
   return name.replace(/[A-Z]+/gu, (letters) => letters.toLowerCase());
 }
 
-// A binding's target, as HostBinding takes it: "attr.aria-disabled", or a property such as "disabled".
-// Property names stay case-sensitive.
-function boundAttribute(target) {
-  if (target.startsWith("attr.")) {
-    return attributeName(target.slice("attr.".length));
-  }
-
-  return reflectedAttributes.get(target) ?? target;
-}
-
 // Host metadata brackets a binding ("[attr.aria-disabled]") and leaves a static attribute bare.
 function hostKeyAttribute(key) {
   if (key.startsWith("[") && key.endsWith("]")) {
-    return boundAttribute(key.slice(1, -1));
+    const target = key.slice(1, -1);
+    if (target.startsWith("attr.")) {
+      return attributeName(target.slice("attr.".length));
+    }
+
+    // Property names stay case-sensitive.
+    return reflectedAttributes.get(target) ?? target;
   }
 
   return attributeName(key);
@@ -338,8 +325,10 @@ const hostAttributeOwner = defineRule({
         "Register description IDs with ɵOrigamiDescribedBy instead of binding aria-describedby.",
       directDisabled:
         "Add this condition to {{part}}'s disabled policy, the one its activation and its OrigamiButtonOptions both read, instead of binding {{attribute}}.",
+      angularImport:
+        "Import {{name}} by its plain name and declare host bindings in the decorator's host, not with HostBinding, so host-attribute-owner can check them.",
       metadataNotLiteral:
-        "Write the decorator's metadata as an object literal without spreads, so host-attribute-owner can read its host and hostDirectives.",
+        "Write the decorator's metadata as an object literal with literal keys and no spreads, so host-attribute-owner can read its host and hostDirectives.",
       hostNotLiteral:
         "Write host as an object literal with literal keys and no spreads, so host-attribute-owner can check every binding.",
       hostDirectivesNotLiteral:
@@ -375,13 +364,14 @@ const hostAttributeOwner = defineRule({
 
           for (const specifier of statement.specifiers) {
             if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") {
-              // `import { "Directive" as AngularDirective }` names the export with a string.
-              let exportName = specifier.imported.name;
-              if (specifier.imported.type === "Literal") {
-                exportName = specifier.imported.value;
+              const { imported } = specifier;
+              if (imported.type === "Literal" || imported.name === "HostBinding") {
+                const name = imported.name ?? imported.value;
+                context.report({ node: specifier, messageId: "angularImport", data: { name } });
+                continue;
               }
 
-              angularImports.set(specifier.local.name, exportName);
+              angularImports.set(specifier.local.name, imported.name);
             }
           }
         }
@@ -452,14 +442,12 @@ const hostAttributeOwner = defineRule({
           }
         }
 
-        let isAngularClass = false;
         for (const decorator of node.decorators) {
           const kind = angularDecorator(decorator);
           if (kind !== "Directive" && kind !== "Component") {
             continue;
           }
 
-          isAngularClass = true;
           const [metadata] = decorator.expression.arguments;
           // `@Directive()` without metadata declares no host bindings.
           if (metadata === undefined) {
@@ -479,40 +467,16 @@ const hostAttributeOwner = defineRule({
 
             // A shorthand `{ host }` or `{ hostDirectives }` has an identifier value, so it's reported.
             const name = propertyName(property);
+            if (name === undefined) {
+              context.report({ node: property.key, messageId: "metadataNotLiteral" });
+            }
+
             if (name === "host") {
               checkHost(property.value);
             }
 
             if (name === "hostDirectives") {
               checkHostDirectives(property.value);
-            }
-          }
-        }
-
-        if (!isAngularClass) {
-          return;
-        }
-
-        for (const member of node.body.body) {
-          for (const decorator of member.decorators ?? []) {
-            if (angularDecorator(decorator) !== "HostBinding") {
-              continue;
-            }
-
-            // Without an argument, Angular binds the member's own name, e.g. `ariaDisabled`.
-            const [target] = decorator.expression.arguments;
-            if (target === undefined) {
-              const memberName = propertyName(member);
-              if (memberName !== undefined) {
-                check(boundAttribute(memberName), member.key);
-              }
-
-              continue;
-            }
-
-            const name = staticString(target);
-            if (name !== undefined) {
-              check(boundAttribute(name), target);
             }
           }
         }

@@ -137,26 +137,15 @@ export default defineConfig({
           "typescript/no-unsafe-member-access": "error",
         },
       },
-      // The preset turns these off in TypeScript as the compiler's job, but typescript 6 reports
-      // unreachable code only as a suggestion, and they applied there before the preset.
+      // The preset turns these off in TypeScript as the compiler's job, but the compiler misses a
+      // conditional super call and a getter that returns on only some paths, and reports unreachable
+      // code only as a suggestion.
       {
         files: ["**/*.{ts,tsx,mts,cts}"],
         rules: {
           "constructor-super": "warn",
           "getter-return": "warn",
-          "no-class-assign": "warn",
-          "no-const-assign": "warn",
-          "no-dupe-class-members": "warn",
-          "no-dupe-keys": "warn",
-          "no-func-assign": "warn",
-          "no-import-assign": "warn",
-          "no-new-native-nonconstructor": "warn",
-          "no-obj-calls": "warn",
-          "no-setter-return": "warn",
-          "no-this-before-super": "warn",
           "no-unreachable": "warn",
-          "no-unsafe-negation": "warn",
-          "no-with": "warn",
         },
       },
       // Snippets are consumer code shown in the README; consumers' Angular specs import Vitest.

@@ -10,13 +10,17 @@ const describedByMessage =
   "Register description IDs with ɵOrigamiDescribedBy instead of binding aria-describedby.";
 
 const metadataNotLiteralMessage =
-  "Write the decorator's metadata as an object literal without spreads, so host-attribute-owner can read its host and hostDirectives.";
+  "Write the decorator's metadata as an object literal with literal keys and no spreads, so host-attribute-owner can read its host and hostDirectives.";
 const hostDirectiveEntryNotLiteralMessage =
   "Write each hostDirectives entry as a class name or { directive: ClassName, … } without spreads, so host-attribute-owner's Button-part check can read it.";
 const hostNotLiteralMessage =
   "Write host as an object literal with literal keys and no spreads, so host-attribute-owner can check every binding.";
 const hostDirectivesNotLiteralMessage =
   "Write hostDirectives as an array literal without spreads, so host-attribute-owner's Button-part check can read the composition.";
+
+function angularImportMessage(name) {
+  return `Import ${name} by its plain name and declare host bindings in the decorator's host, not with HostBinding, so host-attribute-owner can check them.`;
+}
 
 function directMessage(part, attribute) {
   return `Add this condition to ${part}'s disabled policy, the one its activation and its OrigamiButtonOptions both read, instead of binding ${attribute}.`;
@@ -325,13 +329,20 @@ class OrigamiAccordionTrigger {}`,
         errors: [hostNotLiteralMessage],
       },
       {
-        name: "a named Angular import quoted as a string still counts",
+        name: "importing HostBinding, or any Angular export by a quoted name, is reported",
         code: `
-          import { "Directive" as AngularDirective } from "@angular/core";
-          @AngularDirective({ host: { "[attr.aria-describedby]": "hint" } })
-          class QuotedImportWriter {}
+          import { HostBinding as BindHost, "Directive" as AngularDirective } from "@angular/core";
         `,
-        errors: [describedByMessage],
+        errors: [angularImportMessage("HostBinding"), angularImportMessage("Directive")],
+      },
+      {
+        name: "a computed metadata key is reported",
+        code: `
+          import { Directive } from "@angular/core";
+          @Directive({ [\`host\`]: { "[attr.aria-describedby]": "hint" } })
+          class ComputedMetadataWriter {}
+        `,
+        errors: [metadataNotLiteralMessage],
       },
       {
         name: "static aria-describedby on an aliased Angular Component is reserved too",
@@ -364,71 +375,16 @@ class OrigamiAccordionTrigger {}`,
         errors: [directMessage("OrigamiSwitch", "aria-disabled"), describedByMessage],
       },
       {
-        name: "a no-argument HostBinding binds its member's name, reflected names included",
-        code: `
-          import { Directive, HostBinding } from "@angular/core";
-          @Directive({})
-          class OrigamiSwitch {
-            @HostBinding() ariaDisabled = "true";
-            @HostBinding() ariaDescribedByElements = [];
-            @HostBinding() disabled = true;
-            @HostBinding() title = "unrelated";
-          }
-        `,
-        // Reported at the member key, column 27, not at the decorator, column 12.
-        errors: [
-          { message: directMessage("OrigamiSwitch", "aria-disabled"), line: 5, column: 27 },
-          { message: describedByMessage, line: 6, column: 27 },
-          { message: directMessage("OrigamiSwitch", "disabled"), line: 7, column: 27 },
-        ],
-      },
-      {
         name: "attribute names match in any letter case, as the DOM lowercases them",
         code: `
-          import { Directive, HostBinding } from "@angular/core";
+          import { Directive } from "@angular/core";
           @Directive({ host: {
             "[attr.ARIA-DESCRIBEDBY]": "contentId()",
             "Aria-DescribedBy": "hint",
           } })
-          class OrigamiCheckbox {
-            @HostBinding("attr.ARIA-DISABLED") disabledAria = "true";
-          }
+          class OrigamiCheckbox {}
         `,
-        errors: [
-          describedByMessage,
-          describedByMessage,
-          directMessage("OrigamiCheckbox", "aria-disabled"),
-        ],
-      },
-      {
-        name: "template literals without substitutions count as literals",
-        code: `
-          import { Directive, HostBinding } from "@angular/core";
-          @Directive({ host: { [\`[attr.aria-disabled]\`]: "disabledAria()" } })
-          class OrigamiTabsTrigger {
-            @HostBinding(\`attr.aria-describedby\`) description = "hint";
-          }
-        `,
-        errors: [directMessage("OrigamiTabsTrigger", "aria-disabled"), describedByMessage],
-      },
-      {
-        name: "literal HostBinding names use both ownership policies",
-        code: `
-          import { Directive, HostBinding as BindHost } from "@angular/core";
-          @Directive({})
-          class OrigamiToggle {
-            @BindHost("attr.aria-describedby") description = "hint";
-            @BindHost("disabled") disabled = true;
-            @BindHost("ariaDescribedByElements") descriptions = [];
-            @BindHost("ariaDisabled") disabledAria = "true";
-          }
-        `,
-        errors: [
-          describedByMessage,
-          directMessage("OrigamiToggle", "disabled"),
-          describedByMessage,
-          directMessage("OrigamiToggle", "aria-disabled"),
-        ],
+        errors: [describedByMessage, describedByMessage],
       },
     ],
   },
