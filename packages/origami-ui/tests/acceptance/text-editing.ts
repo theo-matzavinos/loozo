@@ -47,10 +47,13 @@ export type CompositionStep =
 
 /**
  * Dispatches a composition's events on `target`. They bubble, as a browser's do, so Angular's
- * event contract on the body records them for replay before the Input hydrates.
+ * event contract on the body records them for replay before the Input hydrates. The end carries
+ * the composed text: with a `range`, only that part of the element's.
  */
 export async function compose(target: Locator, steps: readonly CompositionStep[]): Promise<void> {
   await target.evaluate((element: HTMLInputElement, steps: readonly CompositionStep[]) => {
+    let composed: string | null = null;
+
     for (const step of steps) {
       if (step === "start") {
         element.dispatchEvent(
@@ -58,13 +61,18 @@ export async function compose(target: Locator, steps: readonly CompositionStep[]
         );
       } else if (step === "end") {
         element.dispatchEvent(
-          new CompositionEvent("compositionend", { bubbles: true, data: element.value }),
+          new CompositionEvent("compositionend", {
+            bubbles: true,
+            data: composed ?? element.value,
+          }),
         );
       } else if (step === "trailing") {
         element.dispatchEvent(
           new InputEvent("input", { bubbles: true, inputType: "insertCompositionText" }),
         );
       } else {
+        composed = step.text;
+
         if (step.range === undefined) {
           element.value = step.text;
         } else {

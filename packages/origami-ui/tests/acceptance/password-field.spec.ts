@@ -297,8 +297,15 @@ function expectSteady(server: Record<string, Record<string, Attributes>>): void 
     autocomplete: "current-password",
     "aria-describedby": expect.stringMatching(/^og-field-description-s\d+$/),
   });
-  expect(server["before"]!.input["id"]).toMatch(generatedServerId);
-  expect(server["after"]!.input["id"]).toMatch(generatedServerId);
+
+  // A Toggle before its Input and one after it.
+  for (const order of ["before", "after"]) {
+    const { input, toggle } = server[order]!;
+
+    expect(input["id"], order).toMatch(generatedServerId);
+    expect(toggle, order).toEqual(enabledToggle(input["id"]!));
+  }
+
   expect(server["owner"]!.input["autocomplete"]).toBe("new-password");
   expect(server["root-disabled"]!.toggle).toEqual({
     ...enabledToggle(server["root-disabled"]!.input["id"]!),
@@ -1011,7 +1018,11 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
     "aria-controls": input["id"],
     ...disabledToggleAttributes,
   });
-  expect(input).toMatchObject({ type: "password", disabled: "" });
+  expect(input).toMatchObject({
+    type: "password",
+    disabled: "",
+    id: expect.stringMatching(generatedServerId),
+  });
 
   const settled = watched.map((name) => server[name] ?? null);
 
@@ -1033,6 +1044,7 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
   }
 
   expect(present(await attributes(out(page, "child-toggle")))).toEqual(server);
+  await expect(out(page, "child-input")).toHaveAttribute("id", input["id"]!);
 });
 
 test("PW13 replacement Options by factory and by an existing provider drive the Input's type, the Toggle's aria-pressed and its Button's disabled; nested roots are independent", async ({

@@ -351,7 +351,7 @@ test("NF4 an edit that leaves text outside the grammar is undone with its select
   await expect(input).toHaveValue("12,5");
   expect(await selection(input)).toEqual([1, 3]);
   expect(await selectionDirection(input)).toBe("backward");
-  await compose(input, ["start", { text: "12,56" }, "end"]);
+  await compose(input, ["start", { text: "6", range: [4, 4] }, "end"]);
   await expect(input).toHaveValue("12,56");
   await expect(value).toHaveText("12.56");
 
@@ -364,14 +364,14 @@ test("NF4 an edit that leaves text outside the grammar is undone with its select
   const sets = out(page, "counted-sets");
 
   await select(counted, 1, 3, "backward");
-  await compose(counted, ["start", { text: "1,23ü" }, "end", "trailing"]);
+  await compose(counted, ["start", { text: "ü", range: [4, 4] }, "end", "trailing"]);
   await expect(counted).toHaveValue("1,23");
   expect(await selection(counted)).toEqual([1, 3]);
   expect(await selectionDirection(counted)).toBe("backward");
   await expect(countedValue).toHaveText("1.234");
   await expect(sets).toHaveText("0");
   await select(counted, 3, 4);
-  await compose(counted, ["start", { text: "1,25" }, "end", "trailing"]);
+  await compose(counted, ["start", { text: "5", range: [3, 4] }, "end", "trailing"]);
   await expect(counted).toHaveValue("1,25");
   await expect(countedValue).toHaveText("1.25");
   await expect(sets).toHaveText("1");
