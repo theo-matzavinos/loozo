@@ -44,7 +44,7 @@ await writeFile(
 export default class Missing {}
 `,
 );
-// Prototype-2 Q3's first ordering competition inside a group: an ordinary redirect beats an
+// An ordering competition inside a group: an ordinary redirect beats an
 // ordinary catchall page. (The second, a hoisted catchall redirect, would compete with this
 // fixture's root not-found catchall, which the generator rejects; tests/navigation.mjs runs it.)
 for (const [path, text] of [
