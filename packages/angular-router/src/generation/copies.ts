@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { markers, specifier } from "./files.js";
-import { fail, properties, type Declaration } from "./sources.js";
+import { fail, type Declaration } from "./sources.js";
 import { segmentMessage } from "./localization.js";
 
 /** A JSON value, as generation writes it into a route copy. */
@@ -360,23 +360,24 @@ export function copies(
     unit.refs.delete(unit);
   }
 
-  const facts = properties(root.arguments[1], "URL facts");
-  const parentValue = facts.get("parent");
-  const stripped = declaration.steps.filter((step) => step.serverOnly);
-  const kept = declaration.steps.filter((step) => !step.serverOnly);
+  const parentValue = declaration.config.get("parent");
 
   // Route copy: the stripped steps' regions and the root call's arguments go;
   // whatever they reach goes unless a kept step, an inserted binding or an untouched
   // statement still reaches it.
   const removedRegions: ts.Node[] = [...root.arguments];
   const keptRegions: ts.Node[] = [];
+  const serverStepEdits: Edit[] = [];
 
-  for (const step of stripped) {
-    removedRegions.push(...regions(step.call));
-  }
+  for (const step of declaration.steps) {
+    if (step.serverOnly) {
+      const link = step.call.expression as ts.PropertyAccessExpression;
 
-  for (const step of kept) {
-    keptRegions.push(...regions(step.call));
+      removedRegions.push(...regions(step.call));
+      serverStepEdits.push({ start: link.expression.end, end: step.call.end, text: "" });
+    } else {
+      keptRegions.push(...regions(step.call));
+    }
   }
 
   const inserted: ts.Node[] = [];
@@ -657,20 +658,6 @@ export function copies(
     return edits;
   }
 
-  function steps(remove: (step: Declaration["steps"][number]) => boolean): Edit[] {
-    const edits: Edit[] = [];
-
-    for (const step of declaration.steps) {
-      if (remove(step)) {
-        const link = step.call.expression as ts.PropertyAccessExpression;
-
-        edits.push({ start: link.expression.end, end: step.call.end, text: "" });
-      }
-    }
-
-    return edits;
-  }
-
   const exportPrefix = {
     start: exported.getStart(source),
     end: exported.expression.getStart(source),
@@ -701,9 +688,13 @@ export function copies(
       text: "routegen$defineDestination",
     },
     { start: lastArgument.end, end: lastArgument.end, text: destinationArguments },
-    ...steps(() => true),
     ...removals(destinationLive),
   ];
+
+  if (declaration.steps.length > 0) {
+    destinationEdits.push({ start: root.end, end: exported.expression.end, text: "" });
+  }
+
   const routeArguments = [factory, "routegen$destination"];
   // Typed from its authored declaration, so its kept callbacks see what the stripped steps
   // added.
@@ -739,7 +730,7 @@ export function copies(
       end: root.end,
       text: routeStart,
     },
-    ...steps((step) => step.serverOnly),
+    ...serverStepEdits,
     ...removals(routeLive),
   ];
 
