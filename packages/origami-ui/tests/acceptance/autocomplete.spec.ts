@@ -1293,15 +1293,19 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
   }
 });
 
-/** Acts on the fixture `name`, whose chunk contains `marker`, before it hydrates, then attaches it. */
+/**
+ * Runs `server` on the server's page of the fixture `name`, whose chunk contains `marker`, and
+ * `act` before it hydrates, then attaches it.
+ */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   name: string,
   marker: string,
+  server: () => Promise<void>,
   act: () => Promise<void>,
 ): Promise<void> {
-  await actBeforeHydration(page, info, { url: `/${name}`, marker, act });
+  await actBeforeHydration(page, info, { url: `/${name}`, marker, server, act });
   await page.getByTestId("attach-fixture").click();
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
   await assertReferences(page, info);
@@ -1547,12 +1551,14 @@ test("AC29 hydration adopts a draft typed before it without requesting a list, i
   const search = page.getByTestId("server-search-input");
   const palette = page.getByTestId("server-palette-input");
 
-  await beforeHydration(page, info, "autocomplete-server", serverMarker, async () => {
-    await search.evaluate((node) => {
+  const keepPage = () =>
+    search.evaluate((node) => {
       node.closest("form")!.addEventListener("submit", (event) => event.preventDefault(), {
         once: true,
       });
     });
+
+  await beforeHydration(page, info, "autocomplete-server", serverMarker, keepPage, async () => {
     await search.focus();
     await page.keyboard.type("ap");
     await page.keyboard.press("Enter");

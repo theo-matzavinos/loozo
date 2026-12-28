@@ -992,15 +992,20 @@ test("SP22 a root whose disabled switch turns on during the move's own touch sto
   await expect(out(page, "lock-c-next")).toBeDisabled();
 });
 
-/** Acts on the stepper route before it hydrates; the model stays empty until then. */
+/**
+ * Runs `server` on the server's stepper page and `act` before it hydrates; the model stays empty
+ * until then.
+ */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
+  server: () => Promise<void>,
   act: () => Promise<void>,
 ): Promise<void> {
   await actBeforeHydration(page, info, {
     url: "/stepper",
     marker: "Attach stepper behavior",
+    server,
     act,
     dormant: () => expect(out(page, "replay-value")).toHaveText("null"),
   });
@@ -1013,7 +1018,7 @@ for (const [name, target] of [
   test(`SP18 ${name} clicked before hydration replays once after it and writes the model once, while the Triggers' locks change as the Steps register`, async ({
     page,
   }, info) => {
-    await beforeHydration(page, info, async () => {
+    const recordLocks = async () => {
       // Trigger two's native `disabled` writes from here on: its Steps register in a child
       // component's view, after its first binding pass, so attaching locks it, then unlocks it.
       await out(page, "replay-trigger-two").evaluate((node) => {
@@ -1031,8 +1036,9 @@ for (const [name, target] of [
           attributeOldValue: true,
         });
       });
-      await out(page, target).click();
-    });
+    };
+
+    await beforeHydration(page, info, recordLocks, () => out(page, target).click());
     await expect(page.locator("acceptance-stepper-fixture")).toHaveAttribute(
       "data-client-rendered",
       "true",

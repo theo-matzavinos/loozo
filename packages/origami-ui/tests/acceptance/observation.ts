@@ -742,9 +742,9 @@ export async function holdDependency(page: Page, marker: string): Promise<HeldDe
  * `dormant` to check that nothing was applied yet, then lets it hydrate. Under eager hydration the
  * main bundle is held, so Angular's early event contract replays what `act` did. Under incremental
  * hydration the shell runs and the fixture's deferred chunk, the script containing `marker`, is
- * held, so the block's queue replays it; that chunk must not be requested before `act`. `holdMain`
- * holds the main bundle there as well. `clicks` first waits until Angular's event contract captures
- * clicks.
+ * held, so the block's queue replays it; that chunk must not be requested before `act`, so what
+ * `act` needs first goes in `server`. `holdMain` holds the main bundle there as well. `clicks` first
+ * waits until Angular's event contract captures clicks.
  */
 export async function actBeforeHydration(
   page: Page,
