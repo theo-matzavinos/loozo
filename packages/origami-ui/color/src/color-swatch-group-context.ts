@@ -1,4 +1,12 @@
-import { DestroyRef, ElementRef, Service, computed, inject, signal } from "@angular/core";
+import {
+  DestroyRef,
+  ElementRef,
+  Service,
+  computed,
+  inject,
+  signal,
+  untracked,
+} from "@angular/core";
 import type { Signal, WritableSignal } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
@@ -87,7 +95,7 @@ export class ColorSwatchGroupContext {
         this.#activate(id);
       },
       update: (update: (value: string | null) => string | null): void => {
-        this.#activate(update(read()));
+        this.#activate(update(untracked(read)));
       },
       asReadonly: () => read,
     });
@@ -146,8 +154,9 @@ export class ColorSwatchGroupContext {
    * colour is written once, committing once when written.
    */
   #activate(id: string | null): void {
-    const swatch = this.#swatches().find((registered) => registered.id === id);
-    const isBlocked = this.#destroyRef.destroyed || this.disabled() || this.owner.readonly();
+    const swatch = untracked(this.#swatches).find((registered) => registered.id === id);
+    const isBlocked =
+      this.#destroyRef.destroyed || untracked(this.disabled) || untracked(this.owner.readonly);
 
     if (swatch === undefined || isBlocked) {
       return;
@@ -155,7 +164,7 @@ export class ColorSwatchGroupContext {
 
     this.#lastActivated.set(swatch.id);
 
-    if (this.owner.write(swatch.color())) {
+    if (this.owner.write(untracked(swatch.color))) {
       this.owner.commit();
     }
   }

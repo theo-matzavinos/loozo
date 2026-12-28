@@ -1,4 +1,4 @@
-import { DOCUMENT, Service, inject } from "@angular/core";
+import { DOCUMENT, Service, inject, untracked } from "@angular/core";
 import type { DestroyRef, Signal } from "@angular/core";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
 import { ɵOrigamiMenuBarLink } from "@loozo/origami-ui/menu";
@@ -61,7 +61,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
 
     this.#closeOpen(destination);
 
-    return !this.anyOpen(destination) && !target.disabled();
+    return !this.anyOpen(destination) && !untracked(target.disabled);
   }
 
   /**
@@ -96,7 +96,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
   /** Whether one of the bar's menus but `except` is requested open. */
   anyOpen(except: ɵOrigamiMenuRoot | null = null): boolean {
     for (const { menu } of this.#controls) {
-      if (menu !== except && menu.open()) {
+      if (menu !== except && untracked(menu.open)) {
         return true;
       }
     }
@@ -295,7 +295,7 @@ export class MenubarContext extends ɵOrigamiMenuBarLink {
   /** Closes every requested-open menu but `except`'s, without moving focus. */
   #closeOpen(except: ɵOrigamiMenuRoot | null): void {
     for (const { menu } of this.#ordered()) {
-      if (menu !== except && menu.open()) {
+      if (menu !== except && untracked(menu.open)) {
         menu.closeTree();
       }
     }

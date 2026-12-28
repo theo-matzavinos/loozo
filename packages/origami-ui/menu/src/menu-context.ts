@@ -319,7 +319,7 @@ export class MenuContext {
     }
 
     if (this.parent !== null) {
-      this.#bound = { intent, under: this.parent.intent() };
+      this.#bound = { intent, under: untracked(this.parent.intent) };
     }
 
     if (edge === null) {
@@ -340,7 +340,7 @@ export class MenuContext {
     const focused = this.#document.activeElement;
 
     if (focused === null || focused === this.#document.body) {
-      opener?.focus({ preventScroll: this.areaOpener() !== null });
+      opener?.focus({ preventScroll: untracked(this.areaOpener) !== null });
     }
   }
 
@@ -457,13 +457,13 @@ export class MenuContext {
    */
   closeSubs(keep: MenuContext | null): boolean {
     for (const sub of this.#subs) {
-      if (sub !== keep && sub.open()) {
+      if (sub !== keep && untracked(sub.open)) {
         sub.close();
       }
     }
 
     for (const sub of this.#subs) {
-      if (sub !== keep && sub.open()) {
+      if (sub !== keep && untracked(sub.open)) {
         return false;
       }
     }

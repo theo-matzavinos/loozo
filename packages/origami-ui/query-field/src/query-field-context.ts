@@ -832,7 +832,7 @@ export class QueryFieldContext {
   }
 
   #retire(): void {
-    if (this.#snapshot() !== null) {
+    if (untracked(this.#snapshot) !== null) {
       this.#snapshot.set(null);
     }
 
