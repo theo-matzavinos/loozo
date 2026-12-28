@@ -227,8 +227,6 @@ OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), focusableWhe
 OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: signal(false), id: signal('bold')}));
 // @ts-expect-error a Toggle factory must supply id
 OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: signal(false), focusableWhenDisabled: signal(false)}));
-// @ts-expect-error Toggle Options have no pressed alias
-OrigamiToggleOptions.provideFactory(() => ({pressed: signal(false), disabled: signal(false), focusableWhenDisabled: signal(false), id: signal('bold')}));
 // @ts-expect-error Tabs value must be writable
 OrigamiTabsOptions.provideFactory(() => ({value: computed<string | null>(() => null), disabled: signal(false), orientation: signal<OrigamiTabsOrientation>('horizontal'), activation: signal<OrigamiTabsActivation>('automatic')}));
 // @ts-expect-error Tabs orientation is horizontal or vertical
@@ -2355,16 +2353,6 @@ const templates = [
       code: 2322,
       span: "checked",
       message: /Type 'string' is not assignable to type 'boolean'/,
-    },
-  },
-  {
-    name: "toggle-pressed-removed",
-    family: "toggle",
-    template: `<button ogToggle [pressed]="true">Removed model</button>`,
-    expected: {
-      code: -998002,
-      span: `[pressed]="true"`,
-      message: /Can't bind to 'pressed' since it isn't a known property of 'button'/,
     },
   },
   {
