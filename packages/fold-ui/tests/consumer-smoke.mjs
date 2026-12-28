@@ -100,6 +100,24 @@ try {
     assert.match(openingTag(html, id), new RegExp(`\\bdata-slot="${slot}"`), `${id}'s slot`);
   }
 
+  // Parts that keep their look without their Origami directive still have its role or name.
+  for (const [id, attribute] of Object.entries({
+    content: 'role="alertdialog"',
+    cycle: 'aria-labelledby="cycle-label"',
+    "zoom-thumb": 'aria-labelledby="zoom-label"',
+    "status-trigger": 'aria-labelledby="status-label"',
+    "tabs-list": 'role="tablist"',
+    "panel-all": 'role="tabpanel"',
+    "tip-copy-trigger": 'aria-describedby="tip-copy-content"',
+    "menu-row-separator": 'role="separator"',
+    "menu-view-show": 'aria-labelledby="menu-view-show-label"',
+    "progress-40": 'role="progressbar"',
+    "tg-status": 'role="group"',
+    toolbar: 'role="toolbar"',
+  })) {
+    assert.ok(openingTag(html, id).includes(` ${attribute}`), `${id} has ${attribute}`);
+  }
+
   assert.match(html, /\bngh="/, "the server HTML carries hydration annotations");
   assert.match(openingTag(html, "email-field"), /\bdata-orientation="vertical"/);
   assert.match(openingTag(html, "terms-field"), /\bdata-orientation="horizontal"/);
