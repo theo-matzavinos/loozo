@@ -2,6 +2,7 @@ import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
 import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
+import { frames } from "./page.js";
 
 // CB means section 31. Cases run against the `combobox` fixture. "Open" is `:popover-open` on
 // Content with the input's `aria-expanded="true"`; "active" is the input's
@@ -36,20 +37,6 @@ async function expectActive(input: Locator, option: Locator, content: Locator): 
 async function expectNoneActive(input: Locator, content: Locator): Promise<void> {
   await expect(input).not.toHaveAttribute("aria-activedescendant", /.*/);
   await expect(content.locator("[data-active]")).toHaveCount(0);
-}
-
-/** Two animation frames, so a stray write or a scheduled reopen would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /** A script action: a click without the pointer, so no layer sees an outside press. */

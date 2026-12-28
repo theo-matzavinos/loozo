@@ -1,10 +1,9 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Page } from "playwright/test";
 import { fixture } from "./observation.js";
+import { type Attributes, attributes, out } from "./page.js";
 
 // Fieldset (section 44, FS). FS1 is the package, type and documentation gates.
-
-type Attributes = Record<string, string | null>;
 
 type Address = { street?: string; postcode?: string; city?: string };
 
@@ -33,23 +32,6 @@ const names = [
   "data-invalid",
   "data-disabled",
 ];
-
-/** Every attribute a Fieldset binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 async function idOf(page: Page, testId: string): Promise<string> {
   const id = await out(page, testId).getAttribute("id");
@@ -121,7 +103,7 @@ test("FS2 server HTML carries every part's ID and each Fieldset's aria-labelledb
 
   await fixture(page, "fieldset", info, async () => {
     for (const id of serverGroups) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     for (const id of serverParts) {
@@ -172,7 +154,7 @@ test("FS2 server HTML carries every part's ID and each Fieldset's aria-labelledb
 
   // `fixture` already proved the saved nodes were kept; their attributes are unchanged too.
   for (const id of serverGroups) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   for (const id of serverParts) {

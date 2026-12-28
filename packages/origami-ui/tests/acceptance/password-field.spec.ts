@@ -1,11 +1,9 @@
-import { test, expect } from "./contract-test.js";
-import type { ErrorRecord } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import { test, expect, consoleMessage } from "./contract-test.js";
+import type { Page } from "playwright/test";
 import { attachFile, bootstrapHeld, fixture, stopRetentionObservation } from "./observation.js";
+import { type Attributes, out, attributes, frames } from "./page.js";
 
 // Password field (section 46, PW). PW1 is also the package, type, documentation and Node gates.
-
-type Attributes = Record<string, string | null>;
 
 const names = [
   "type",
@@ -27,23 +25,6 @@ const names = [
 
 const generatedServerId = /^og-password-field-input-s\d+$/;
 
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
-/** Every attribute a password part binds, composes or promises not to, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
 /** Only the attributes that are present. */
 function present(attributes: Attributes): Attributes {
   const result: Attributes = {};
@@ -60,9 +41,9 @@ function present(attributes: Attributes): Attributes {
 /** The unit's root, Input and Toggle attributes, keyed `root`, `input` and `toggle`. */
 async function unit(page: Page, prefix: string): Promise<Record<string, Attributes>> {
   return {
-    root: present(await attributes(out(page, `${prefix}-root`))),
-    input: present(await attributes(out(page, `${prefix}-input`))),
-    toggle: present(await attributes(out(page, `${prefix}-toggle`))),
+    root: present(await attributes(out(page, `${prefix}-root`), names)),
+    input: present(await attributes(out(page, `${prefix}-input`), names)),
+    toggle: present(await attributes(out(page, `${prefix}-toggle`), names)),
   };
 }
 
@@ -72,16 +53,6 @@ async function attach(page: Page): Promise<void> {
   await page.getByTestId("attach-fixture").click();
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
   await stopRetentionObservation(page);
-}
-
-/** Waits two frames: a write a press makes, or Angular's replay, has rendered by then. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 /** A unit's visibility everywhere Origami shows it: `type`, `aria-pressed` and the markers. */
@@ -831,25 +802,7 @@ test("PW11 a Toggle without an Input stays enabled and writes; an Input mounted 
   runtimeErrors.expectExactly([
     {
       description: "one second-Input Error reported through ErrorHandler",
-      matches: (record: ErrorRecord) => {
-        if (record.text.includes(message)) {
-          return true;
-        }
-
-        // Firefox's console text names only the Error; its argument carries the message.
-        for (const argument of record.arguments ?? []) {
-          const isError =
-            typeof argument === "object" &&
-            argument !== null &&
-            (argument as { message?: unknown }).message === message;
-
-          if (isError) {
-            return true;
-          }
-        }
-
-        return false;
-      },
+      matches: (record) => consoleMessage(record, message),
     },
   ]);
   await countListeners(page);
@@ -972,8 +925,8 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
   page,
 }, info) => {
   const release = await bootstrapHeld(page, "/password-field", info);
-  const server = present(await attributes(out(page, "child-toggle")));
-  const input = present(await attributes(out(page, "child-input")));
+  const server = present(await attributes(out(page, "child-toggle"), names));
+  const input = present(await attributes(out(page, "child-input"), names));
   const watched = ["aria-controls", "disabled", "aria-disabled", "data-disabled"];
 
   // Each observer callback is a microtask checkpoint, which comes before the end of the task
@@ -1043,7 +996,7 @@ test("PW12 a Toggle in a parent view of a child-view Input removes and restores 
     }
   }
 
-  expect(present(await attributes(out(page, "child-toggle")))).toEqual(server);
+  expect(present(await attributes(out(page, "child-toggle"), names))).toEqual(server);
   await expect(out(page, "child-input")).toHaveAttribute("id", input["id"]!);
 });
 
@@ -1093,7 +1046,7 @@ test("PW14 split hydration: a dormant Toggle keeps the server's attributes and i
   const release = await bootstrapHeld(page, "/password-field-block", info);
 
   if (incremental) {
-    serverToggle = present(await attributes(out(page, "split-toggle-toggle")));
+    serverToggle = present(await attributes(out(page, "split-toggle-toggle"), names));
     serverInputId = await out(page, "split-input-input").getAttribute("id");
     await saveNodes(page, [
       "split-toggle-toggle",
@@ -1120,7 +1073,9 @@ test("PW14 split hydration: a dormant Toggle keeps the server's attributes and i
     await frames(page);
     await expect(out(page, "split-toggle-visible")).toHaveText("false");
     expect(await replacedNodes(page, ["split-toggle-toggle"])).toEqual([]);
-    expect(present(await attributes(out(page, "split-toggle-toggle")))).toEqual(serverToggle);
+    expect(present(await attributes(out(page, "split-toggle-toggle"), names))).toEqual(
+      serverToggle,
+    );
 
     // The hydrated Toggle doesn't name the dormant Input.
     expect(serverInputId).toMatch(generatedServerId);

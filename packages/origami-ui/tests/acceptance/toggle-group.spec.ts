@@ -1,7 +1,8 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
-import { recordAtNextFocus } from "./roving.js";
+import { recordAtNextFocus, preventNextMousedownFocus } from "./roving.js";
+import { settle } from "./page.js";
 
 const alignmentKeys = ["start", "center", "end"];
 
@@ -16,26 +17,6 @@ function mark(page: Page, key: string): Locator {
 /** Locates `role` inside the cases fixture's group or element marked `name`. */
 function casePart(page: Page, name: string, role: string): Locator {
   return page.locator(`[data-toggle-group-case="${name}"] [data-role="${role}"]`);
-}
-
-/**
- * A wrong write would render only after the zoneless scheduler's next turn (an animation frame
- * or a timer), so let both pass before asserting it never happened.
- */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
-
-/** Safari on macOS doesn't focus a clicked button; preventing mousedown's default reproduces that in every engine. */
-async function preventNextMousedownFocus(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    document.addEventListener("mousedown", (event) => event.preventDefault(), {
-      capture: true,
-      once: true,
-    });
-  });
 }
 
 /** Exactly one item of `group` is the tab stop, and it is `expected`; null means none is. */

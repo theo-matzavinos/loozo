@@ -1,5 +1,5 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { Page, TestInfo } from "playwright/test";
 import {
   assertReferences,
   attachFile,
@@ -7,10 +7,9 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { type Attributes, attributes, out, frames, saveNodes, sameNode } from "./page.js";
 
 // Sort (section 43, SH). SH1 is also the package, type, documentation and Node cycle gates.
-
-type Attributes = Record<string, string | null>;
 
 /** A header or header button: its owned attributes and its rendered text, fixture outputs aside. */
 interface Control {
@@ -28,19 +27,6 @@ const names = [
   "aria-pressed",
   "tabindex",
 ];
-
-/** Every attribute a Sort part binds or composes, and those it promises not to, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
 
 /** A header's attributes: marked with `direction` or not. */
 function header(direction: string | null = null): Attributes {
@@ -130,20 +116,6 @@ async function roots(page: Page, host: string): Promise<Record<string, string[]>
   });
 }
 
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
-/** Waits two frames: a write a click would make, or Angular's replay, has rendered by then. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
-}
-
 /**
  * Expects `active` marked with `direction` on its header and its button, and every other column of
  * `table` unmarked on both. A link table's anchors carry no mark of their own.
@@ -177,27 +149,6 @@ async function marks(
       expect(await control.getAttribute("data-sort"), `${table} ${column} button`).toBe(mark);
     }
   }
-}
-
-/** Saves each element under its name on the window, for identity checks after hydration. */
-async function saveNodes(page: Page, nodes: Record<string, Locator>): Promise<void> {
-  for (const [name, locator] of Object.entries(nodes)) {
-    await locator.evaluate((element, name) => {
-      const saved = ((window as unknown as { sortNodes?: Record<string, Element> }).sortNodes ??=
-        {});
-
-      saved[name] = element;
-    }, name);
-  }
-}
-
-/** Whether the element is the node saved under `name`. */
-async function sameNode(locator: Locator, name: string): Promise<boolean> {
-  return locator.evaluate(
-    (element, name) =>
-      (window as unknown as { sortNodes: Record<string, Element> }).sortNodes[name] === element,
-    name,
-  );
 }
 
 async function shellAttached(page: Page, info: TestInfo): Promise<void> {
@@ -575,7 +526,9 @@ test("SH7 a disabled root's Sort Buttons stay focusable and write nothing, the g
   const seededName = out(page, "seeded-name");
   const seededSubmitted = out(page, "seeded-submitted");
 
-  expect(await attributes(seededSubmitted)).toEqual(button("descending", { disabled: true }));
+  expect(await attributes(seededSubmitted, names)).toEqual(
+    button("descending", { disabled: true }),
+  );
   await seededName.focus();
   await page.keyboard.press("Tab");
   await expect(seededSubmitted).toBeFocused();
@@ -949,7 +902,10 @@ test("SH9 a press held in a dormant header block is replayed once and writes fro
       return;
     }
 
-    server = [await attributes(out(page, "replay-name-header")), await attributes(name)];
+    server = [
+      await attributes(out(page, "replay-name-header"), names),
+      await attributes(name, names),
+    ];
   });
 
   if (incremental) {
@@ -963,7 +919,7 @@ test("SH9 a press held in a dormant header block is replayed once and writes fro
   if (incremental) {
     // Still dormant: the server's mark stays while the live sort moved.
     await expect(name).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await attributes(out(page, "replay-name-header"))).toEqual(header("ascending"));
+    expect(await attributes(out(page, "replay-name-header"), names)).toEqual(header("ascending"));
   } else {
     await marks(page, "replay", columns, "name", "descending");
   }
@@ -990,7 +946,7 @@ test("SH9 a press held in a dormant header block of a root disabled meanwhile re
   await fixture(page, "sort-block", info);
 
   if (incremental) {
-    expect(await attributes(name)).toEqual(button());
+    expect(await attributes(name, names)).toEqual(button());
     await saveNodes(page, { name });
   } else {
     await expect(name).toHaveCount(1);
@@ -1003,7 +959,7 @@ test("SH9 a press held in a dormant header block of a root disabled meanwhile re
   if (incremental) {
     // Still dormant, the button shows the server's enabled attributes.
     await expect(name).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await attributes(name)).toEqual(button());
+    expect(await attributes(name, names)).toEqual(button());
   }
 
   await name.click({ force: true });
@@ -1122,8 +1078,12 @@ test("SH9 sibling roots with the same keys in blocks hydrated in reverse order e
   await fixture(page, "sort-block", info);
 
   if (incremental) {
-    expect(await attributes(out(page, "sibling-a-name-header"))).toEqual(header("descending"));
-    expect(await attributes(out(page, "sibling-b-name-header"))).toEqual(header("descending"));
+    expect(await attributes(out(page, "sibling-a-name-header"), names)).toEqual(
+      header("descending"),
+    );
+    expect(await attributes(out(page, "sibling-b-name-header"), names)).toEqual(
+      header("descending"),
+    );
     await saveNodes(page, { a, b, aHeader: out(page, "sibling-a-name-header") });
   }
 
@@ -1138,7 +1098,7 @@ test("SH9 sibling roots with the same keys in blocks hydrated in reverse order e
     await expect(b).toHaveAttribute("data-block-hydrated", "true");
     // A is still dormant, on its server nodes with the server's attributes.
     await expect(a).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await attributes(a)).toEqual(button("descending"));
+    expect(await attributes(a, names)).toEqual(button("descending"));
     expect(await sameNode(a, "a")).toBe(true);
     expect(await sameNode(out(page, "sibling-a-name-header"), "aHeader")).toBe(true);
   }
@@ -1172,8 +1132,8 @@ test("SH10 composers: replacement root Options over decoys, a header key from a 
     "data-state",
     "submitted ascending | enabled",
   );
-  expect(await attributes(composerName)).toEqual(button());
-  expect(await attributes(out(page, "composer-submitted"))).toEqual(button("ascending"));
+  expect(await attributes(composerName, names)).toEqual(button());
+  expect(await attributes(out(page, "composer-submitted"), names)).toEqual(button("ascending"));
 
   // Then start descending, clearable, a plain writable sort.
   for (const [sort, direction] of [
@@ -1234,7 +1194,9 @@ test("SH10 a table nested in a deferred block under an outer root resolves to it
 
   try {
     if (incremental) {
-      expect(await attributes(out(page, "nest-inner-name-header"))).toEqual(header("descending"));
+      expect(await attributes(out(page, "nest-inner-name-header"), names)).toEqual(
+        header("descending"),
+      );
     } else {
       // Without incremental hydration the server renders the block's placeholder.
       await expect(inner).toHaveCount(0);

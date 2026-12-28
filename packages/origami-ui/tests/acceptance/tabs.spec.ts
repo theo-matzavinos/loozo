@@ -2,6 +2,7 @@ import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
 import { recordAtNextFocus } from "./roving.js";
+import { settle } from "./page.js";
 
 const coreKeys = ["profile", "billing", "security"];
 
@@ -191,9 +192,7 @@ test("S2: automatic horizontal arrows skip disabled Triggers, wrap, select once 
   await page.keyboard.press("Home");
   // A duplicate write would render only after the zoneless scheduler's next turn (an animation
   // frame or a timer), so let both pass before asserting it never happened.
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
+  await settle(page);
   await expect(outputs).toHaveText("2");
 
   const moves = [
@@ -302,9 +301,7 @@ test("S3: manual vertical arrows move focus only; Enter selects; Shift+Tab leave
   await expect(part("profile")).toBeFocused();
   // A wrong selection would render only after the zoneless scheduler's next turn (an animation
   // frame or a timer), so let both pass before asserting it never happened.
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
+  await settle(page);
   await expect(part("value")).toHaveText("security");
   await expect(part("outputs")).toHaveText("1");
 });
@@ -331,9 +328,7 @@ test("S10: an arrow move writes the DOM tab stop in its own task, so an unpaced 
   await expect(list.locator('[role="tab"][data-focus-tabindex="0"]')).toHaveCount(1);
   await expect(part("value")).toHaveText("profile");
   await expectTabStop(list, part("profile"));
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
+  await settle(page);
   await expectTabStop(list, part("profile"));
 });
 

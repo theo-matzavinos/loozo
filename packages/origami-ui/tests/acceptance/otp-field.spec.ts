@@ -2,16 +2,13 @@ import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
 import { compose, focusedTestId, moveFocus, select, selection } from "./text-editing.js";
+import { out, frames } from "./page.js";
 
 // OTP field (section 32, OT). OT1 is the package and type gates, OT2 the code rules in Node
 // (otp-field-checks.mjs), OT13 the `errors` fixture.
 
 function field(page: Page, name: string): Locator {
   return page.getByTestId(`${name}-input`);
-}
-
-function out(page: Page, id: string): Locator {
-  return page.getByTestId(id);
 }
 
 /** Clicks a fixture control from script, so focus stays where it is. */
@@ -1288,16 +1285,6 @@ async function hydrateAfter(
   await expect(host).toHaveAttribute("data-client-rendered", "true");
 }
 
-/** Waits two frames: Angular replays the events a block queued before it hydrated by then. */
-async function replayed(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
-}
-
 /**
  * While the block is still the server's HTML: the Input shows the browser's own `text`, and
  * nothing is committed or touched yet.
@@ -1331,7 +1318,7 @@ test("OT12 digits typed before the block hydrates commit once it hydrates, not a
   await expect(out(page, "direct-changes")).toHaveText("12/false");
 
   // Angular's replay of the two keystrokes isn't another edit.
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-changes")).toHaveText("12/false");
 
   // It keeps working afterwards.
@@ -1353,7 +1340,7 @@ test("OT12 a letter typed before hydration is undone without a write", async ({ 
   );
   await expect(input).toHaveValue("");
   await expect(out(page, "direct-changes")).toHaveText("");
-  await replayed(page);
+  await frames(page);
   await expect(input).toHaveValue("");
   await expect(out(page, "direct-changes")).toHaveText("");
 });
@@ -1375,7 +1362,7 @@ test("OT12 a formatted code pasted before hydration is read as a code once", asy
   );
   await expect(input).toHaveValue("123456");
   await expect(out(page, "direct-changes")).toHaveText("123456/true");
-  await replayed(page);
+  await frames(page);
   await expect(input).toHaveValue("123456");
   await expect(out(page, "direct-changes")).toHaveText("123456/true");
 });
@@ -1396,17 +1383,17 @@ test("OT12 a composition still open when the block hydrates is checked once, at 
   );
 
   // Hydrated with the composition open: nothing checked yet, also after the replay.
-  await replayed(page);
+  await frames(page);
   await expect(input).toHaveValue("１");
   await expect(out(page, "direct-changes")).toHaveText("");
   await compose(input, [{ text: "１２" }]);
-  await replayed(page);
+  await frames(page);
   expect(await input.inputValue()).toBe("１２");
   await expect(out(page, "direct-changes")).toHaveText("");
   await compose(input, ["end"]);
   await expect(input).toHaveValue("12");
   await expect(out(page, "direct-changes")).toHaveText("12/false");
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-changes")).toHaveText("12/false");
 });
 
@@ -1424,7 +1411,7 @@ test("OT12 a composition ended before hydration commits once", async ({ page }, 
   );
   await expect(input).toHaveValue("123");
   await expect(out(page, "direct-changes")).toHaveText("123/false");
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-changes")).toHaveText("123/false");
 
   // Not left composing: typing commits.
@@ -1461,7 +1448,7 @@ test("OT12 leaving the Input before its block hydrates touches the field once it
   await expect(out(page, "direct-touched")).toHaveText("true");
   await expect(out(page, "direct-value")).toHaveText("12");
   await expect(out(page, "direct-changes")).toHaveText("12/false");
-  await replayed(page);
+  await frames(page);
   await expect(out(page, "direct-touches")).toHaveText("1:12");
 });
 

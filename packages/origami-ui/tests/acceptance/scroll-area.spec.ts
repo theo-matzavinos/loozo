@@ -1,11 +1,12 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { Locator, Page } from "playwright/test";
 import {
   assertReferences,
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { out, incremental, box } from "./page.js";
 
 // ScrollArea (section 36, SA). SA1 is the package, type and documentation gates, SA13 the `errors`
 // fixture. Every area is styled by the README recipe (`scrollAreaRecipe` in the fixture): 10 px
@@ -53,20 +54,12 @@ interface AxisReading {
   readonly inside: boolean;
 }
 
-function out(page: Page, testid: string): Locator {
-  return page.getByTestId(testid);
-}
-
 function bar(area: string, axis: Axis): string {
   if (axis === "y") {
     return `${area}-vbar`;
   }
 
   return `${area}-hbar`;
-}
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
 }
 
 /**
@@ -250,18 +243,6 @@ async function settle(page: Page): Promise<void> {
         requestAnimationFrame(next);
       }),
   );
-}
-
-async function box(
-  locator: Locator,
-): Promise<{ x: number; y: number; width: number; height: number }> {
-  const value = await locator.boundingBox();
-
-  if (value === null) {
-    throw new Error("Expected a rendered element");
-  }
-
-  return value;
 }
 
 async function center(locator: Locator): Promise<{ x: number; y: number }> {

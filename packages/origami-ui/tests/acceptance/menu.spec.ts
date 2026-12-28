@@ -11,6 +11,7 @@ import {
   settled,
   shifted,
 } from "./geometry.js";
+import { frames, script } from "./page.js";
 
 // MN means the Menu section. Cases run against the `menu` fixture; MN8's replay runs in
 // hydration.spec.ts.
@@ -40,20 +41,6 @@ async function expectOpen(trigger: Locator, content: Locator): Promise<void> {
 async function expectClosed(trigger: Locator, content: Locator): Promise<void> {
   await expect.poll(shown(content)).toBe(false);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-}
-
-/** Two animation frames, so a stray click or a scheduled reopen would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /**
@@ -834,11 +821,6 @@ test("MN8: server HTML is closed with the menu's roles, names and tabindex, and 
   await expect(page.getByTestId("waiting-first")).toBeFocused();
   await page.keyboard.press("Escape");
 });
-
-/** A scripted click, which moves no focus. */
-async function script(page: Page, testId: string): Promise<void> {
-  await page.getByTestId(testId).evaluate((node) => (node as HTMLElement).click());
-}
 
 test("MN9: Enter and Space while an opening hasn't reached its item keep the menu opening on the requested item; focus moved anywhere but the Trigger or the menu cancels a pending entry for good, also when it comes back or falls to the body", async ({
   page,

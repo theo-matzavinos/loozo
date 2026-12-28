@@ -7,11 +7,10 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { type Attributes, attributes, out, frames } from "./page.js";
 
 // Rating (section 47, RT). RT1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag = "starsDisabled" | "rtl" | "locked" | "frozen" | "foreignDisabled" | "foreignEmpty";
 
@@ -56,23 +55,6 @@ const names = [
   "aria-readonly",
 ];
 
-/** Every attribute a Rating part binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
 async function flag(page: Page, name: Flag, value: boolean): Promise<void> {
   await page.evaluate(
     ([name, value]) => {
@@ -110,15 +92,6 @@ function wholeSteps(): Step[] {
   }
 
   return steps;
-}
-
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 /** The section's value as the fixture prints it (`none` for null) and its user writes. */
@@ -364,7 +337,7 @@ test("RT1 server HTML carries the radio group, every radio's checked, filled and
 
   await fixture(page, "rating", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     labelId = await out(page, "review-label").getAttribute("id");
@@ -494,7 +467,7 @@ test("RT1 server HTML carries the radio group, every radio's checked, filled and
 
   // `fixture` already proved the saved nodes were kept; their attributes are unchanged too.
   for (const id of serverParts) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   // Attaching the repeated stars changes no settled attribute; a transient second stop, if any, is

@@ -1,6 +1,7 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
+import { out, frames } from "./page.js";
 
 // QF means section 38. QF1 is the package, type and documentation gates. Cases run against the
 // `query-field` fixture; QF2, QF3 and QF25 run from
@@ -14,10 +15,6 @@ function parts(page: Page, prefix: string) {
     message: page.getByTestId(`${prefix}-message`),
     row: (index: number) => page.getByTestId(`${prefix}-row-${index}`),
   };
-}
-
-function out(page: Page, id: string): Locator {
-  return page.getByTestId(id);
 }
 
 function presented(content: Locator): () => Promise<boolean> {
@@ -50,20 +47,6 @@ async function expectHighlighted(input: Locator, row: Locator): Promise<void> {
   await expect(input).toHaveAttribute("aria-activedescendant", id ?? "");
   await expect(row).toHaveAttribute("aria-selected", "true");
   await expect(row).toHaveAttribute("data-active", "");
-}
-
-/** Two animation frames, so a stray write or a scheduled reopen would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /** Clicks a fixture control from script, so focus stays where it is. */

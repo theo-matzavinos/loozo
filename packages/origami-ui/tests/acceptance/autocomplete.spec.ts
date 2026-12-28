@@ -1,8 +1,8 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { expect, test } from "./contract-test.js";
-import type { ErrorRecord } from "./contract-test.js";
+import { expect, test, consoleMessage } from "./contract-test.js";
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";
 import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import { incremental } from "./page.js";
 
 // Autocomplete (section 50, AC).
 
@@ -1234,25 +1234,6 @@ test("AC26 Signal Forms: [formField] binds the text both ways, marks dirty on ty
   await expect(wrapped).toBeFocused();
 });
 
-function consoleMessage(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 test("AC16 a second mounted list fails, and an item outside its nearest root's list fails: loose in the root, without a root, inside another root's list or on its list's own element; nested roots each own their items", async ({
   page,
   runtimeErrors,
@@ -1318,10 +1299,6 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
       .toBe(true);
   }
 });
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
-}
 
 /** Waits for the application shell after a held bootstrap. */
 async function shell(page: Page, info: TestInfo): Promise<void> {

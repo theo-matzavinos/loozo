@@ -6,6 +6,7 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { settle } from "./page.js";
 
 /** The fixture's calendar marked `name`. */
 function root(page: Page, name: string): Locator {
@@ -15,16 +16,6 @@ function root(page: Page, name: string): Locator {
 /** The cell of `date` in the calendar marked `name`. */
 function cell(page: Page, name: string, date: string): Locator {
   return root(page, name).locator(`td[data-date="${date}"]`);
-}
-
-/**
- * A wrong write would render only after the zoneless scheduler's next turn (an animation frame
- * or a timer), so let both pass before asserting it never happened.
- */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
 }
 
 /** Exactly one cell of the calendar is the tab stop, and it is `date`; null means none is. */

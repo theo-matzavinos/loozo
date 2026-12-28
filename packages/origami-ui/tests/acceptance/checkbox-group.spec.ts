@@ -7,11 +7,10 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { type Attributes, attributes, out } from "./page.js";
 
 // Checkbox group (section 45, CG). CG1's Node half is ssr-checks.mjs; its package, type and
 // documentation half is the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag =
   | "secondLabel"
@@ -68,23 +67,6 @@ const names = [
   "aria-readonly",
   "aria-required",
 ];
-
-/** Every attribute a group part binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 async function idOf(page: Page, testId: string): Promise<string> {
   const id = await out(page, testId).getAttribute("id");
@@ -296,7 +278,7 @@ test("CG1 server HTML carries the root's role and Field IDs only, every part's C
 
   await fixture(page, "checkbox-group", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     labelId = await out(page, "toppings-label").getAttribute("id");
@@ -399,7 +381,7 @@ test("CG1 server HTML carries the root's role and Field IDs only, every part's C
 
   // `fixture` already proved the saved nodes were kept; their attributes are unchanged too.
   for (const id of serverParts) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   await expect(out(page, "toppings")).toHaveRole("group");

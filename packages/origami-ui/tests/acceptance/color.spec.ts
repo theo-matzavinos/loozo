@@ -1,8 +1,7 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
-
-type Attributes = Record<string, string | null>;
+import { type Attributes, out } from "./page.js";
 
 /** The fixture's browser handle, `window.colorFixture`, as CP12 drives it. */
 interface ColorWindow {
@@ -15,10 +14,6 @@ interface ColorWindow {
 const HUE_STOPS =
   "hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), " +
   "hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%)";
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 function thumb(page: Page, name: string): Locator {
   return page.getByTestId(`${name}-thumb`);
@@ -107,28 +102,8 @@ async function keys(page: Page, name: string, steps: [string, string][]): Promis
   }
 }
 
-/** The incompatible-pair error, through `ErrorHandler`. */
-function isIncompatible(record: ErrorRecord): boolean {
-  const message =
-    'ogColorSlider: channel "hue" is not in space "rgb"; use hsb or leave space unset';
-
-  if (record.text.includes(message)) {
-    return true;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
+const incompatible =
+  'ogColorSlider: channel "hue" is not in space "rgb"; use hsb or leave space unset';
 
 test("CP5: server HTML carries the picker's group semantics, colour and Field associations and each part's channel, gradient and value text, and eager and incremental hydration keep them", async ({
   page,
@@ -326,9 +301,14 @@ test("CP19: a channel outside its explicit space fails when the slider first ren
 }, info) => {
   await fixture(page, "color", info);
   await out(page, "invalid-show").click();
-  await expect.poll(() => runtimeErrors.records.some(isIncompatible)).toBe(true);
+  await expect
+    .poll(() => runtimeErrors.records.some((record) => consoleMessage(record, incompatible)))
+    .toBe(true);
   runtimeErrors.expectExactly([
-    { description: "incompatible channel and space", matches: isIncompatible },
+    {
+      description: "incompatible channel and space",
+      matches: (record) => consoleMessage(record, incompatible),
+    },
   ]);
 });
 

@@ -6,6 +6,7 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { incremental } from "./page.js";
 
 // Avatar (section 35, AV). AV1 is the package, type and documentation gates, AV12 the `errors`
 // fixture. Images are `page.route` responses set before navigation, so the server-rendered
@@ -570,10 +571,6 @@ async function expectLateAnswer(
   info.annotations.push({ type: "late answer", description: `${name}: ${outcomes.join(", ")}` });
   expect(outcomes, `${name}'s held request`).toHaveLength(1);
   await frames(page);
-}
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
 }
 
 /** Saves each avatar's root, Image and Fallback before hydration, to compare by identity. */

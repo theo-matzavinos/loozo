@@ -1,23 +1,19 @@
-import { test, expect } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Page } from "playwright/test";
 import {
   cell,
   describeAllClosed,
   pressUntilFocused,
-  scriptControl,
   segment,
   segmentTexts,
   shown,
 } from "./date-picker-parts.js";
 import { fixture } from "./observation.js";
 import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
+import { script } from "./page.js";
 
 // Date picker (section 27, DP), against the `date-picker` fixture. Every Calendar shows
 // 27 October 2026 as today.
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 /** Records every `focusout` reaching picker `name`'s root host. */
 async function recordFocusOut(page: Page, name: string): Promise<void> {
@@ -361,11 +357,11 @@ test("DP7 Signal Forms and the Field: focusBoundControl() focuses the Trigger, s
 
   const trigger = page.getByTestId("a-trigger");
 
-  await scriptControl(page, "a-focus");
+  await script(page, "a-focus");
   await expect(trigger).toBeFocused();
   await expect(page.getByTestId("a-touched")).toHaveText("false");
 
-  await scriptControl(page, "a-submit");
+  await script(page, "a-submit");
   await expect(page.getByTestId("a-error")).toBeVisible();
   await expect(trigger).toHaveAttribute("aria-invalid", "true");
 
@@ -381,14 +377,14 @@ test("DP7 Signal Forms and the Field: focusBoundControl() focuses the Trigger, s
   await expect(trigger).toHaveAccessibleName("Valid from 2026-10-20");
 
   // A model write shows on the Trigger and on reopen.
-  await scriptControl(page, "a-write");
+  await script(page, "a-write");
   await expect(trigger).toHaveText("2026-12-24");
   await trigger.click();
   await expect(page.getByTestId("a-heading")).toHaveText("December 2026");
   await expect(cell(page, "a", "2026-12-24")).toBeFocused();
   await page.keyboard.press("Escape");
 
-  await scriptControl(page, "a-clear");
+  await script(page, "a-clear");
   await expect(page.getByTestId("a-value")).toHaveText("null");
   await expect(trigger).toHaveText("Choose a date");
 
@@ -436,10 +432,10 @@ test("DP8 readonly opens and browses but never chooses or closes on a choice; di
   await expect(page.getByTestId("d-open")).toHaveText("false");
   expect(await shown(page, "d")).toBe(false);
 
-  await scriptControl(page, "d-open-write");
+  await script(page, "d-open-write");
   await expect.poll(() => shown(page, "d")).toBe(true);
   await expect(page.getByTestId("d-grid")).toHaveAttribute("aria-disabled", "true");
-  await scriptControl(page, "d-close-write");
+  await script(page, "d-close-write");
   await expect.poll(() => shown(page, "d")).toBe(false);
 });
 
@@ -453,23 +449,11 @@ test("DP9 a Calendar of another mode inside Content is reported through ErrorHan
   runtimeErrors.expectExactly([
     {
       description: "one mode-mismatch Error reported through ErrorHandler",
-      matches: (record) => {
-        if (record.source !== "console") {
-          return false;
-        }
-
-        for (const argument of record.arguments ?? []) {
-          if (isRecord(argument) && argument["message"] === message) {
-            return true;
-          }
-        }
-
-        return false;
-      },
+      matches: (record) => consoleMessage(record, message),
     },
   ]);
   await fixture(page, "date-picker", info);
-  await scriptControl(page, "m-mount");
+  await script(page, "m-mount");
   await page.getByTestId("m-trigger").click();
   await expect(page.getByTestId("m-open")).toHaveText("true");
   await expect.poll(() => shown(page, "m")).toBe(true);
@@ -559,7 +543,7 @@ test("DP12 disabling an open picker closes it; focus in Content doesn't return t
 
   await page.getByTestId("c-trigger").click();
   await expect(cell(page, "c", "2026-10-27")).toBeFocused();
-  await scriptControl(page, "c-disable");
+  await script(page, "c-disable");
   await expect(page.getByTestId("c-open")).toHaveText("false");
   await expect.poll(() => shown(page, "c")).toBe(false);
   await expect(page.getByTestId("c-trigger")).toBeDisabled();
@@ -568,7 +552,7 @@ test("DP12 disabling an open picker closes it; focus in Content doesn't return t
   // Focus fell from the inert closing Content, not to another element: no touch.
   await expect(page.getByTestId("c-touches")).toHaveText("0");
 
-  await scriptControl(page, "c-enable");
+  await script(page, "c-enable");
   await page.getByTestId("c-trigger").click();
   await expect(cell(page, "c", "2026-10-27")).toBeFocused();
   await expect(page.getByTestId("c-open")).toHaveText("true");
@@ -796,7 +780,7 @@ test("DP16 field shape: focusBoundControl() focuses the first segment; moving be
 
   const trigger = page.getByTestId("f-trigger");
 
-  await scriptControl(page, "f-focus");
+  await script(page, "f-focus");
   await expect(segment(page, "f", "month")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(segment(page, "f", "day")).toBeFocused();
@@ -1162,11 +1146,11 @@ test("DP24 range, multiple and month by Signal Forms: focusBoundControl() focuse
   await fixture(page, "date-picker", info);
 
   for (const name of ["ra", "mu", "mo"]) {
-    await scriptControl(page, `${name}-focus`);
+    await script(page, `${name}-focus`);
     await expect(page.getByTestId(`${name}-trigger`)).toBeFocused();
   }
 
-  await scriptControl(page, "policy-readonly");
+  await script(page, "policy-readonly");
 
   for (const [name, start, other, value] of [
     ["ra", "2026-10-05", "2026-10-20", "2026-10-05 2026-10-09"],
@@ -1191,7 +1175,7 @@ test("DP24 range, multiple and month by Signal Forms: focusBoundControl() focuse
 
   await expect(page.getByTestId("ra-anchor")).toHaveText("null");
 
-  await scriptControl(page, "policy-disabled");
+  await script(page, "policy-disabled");
 
   for (const name of ["ra", "mu", "mo"]) {
     const trigger = page.getByTestId(`${name}-trigger`);
@@ -1204,7 +1188,7 @@ test("DP24 range, multiple and month by Signal Forms: focusBoundControl() focuse
     expect(await shown(page, name)).toBe(false);
   }
 
-  await scriptControl(page, "policy-none");
+  await script(page, "policy-none");
 
   for (const name of ["ra", "mu", "mo"]) {
     await expect(page.getByTestId(`${name}-trigger`)).toBeEnabled();
@@ -1363,12 +1347,12 @@ for (const shape of [
 
     // Disabling the open picker closes it; focus in the Calendar doesn't return to the focusable
     // disabled Trigger either, and its fall to the page doesn't touch.
-    await scriptControl(page, `${name}-enable`);
+    await script(page, `${name}-enable`);
     await expect(trigger).not.toHaveAttribute("aria-disabled", /.*/);
     await trigger.click();
     await expect(cell(page, name, "2026-10-27")).toBeFocused();
     await expect(page.getByTestId(`${name}-open`)).toHaveText("true");
-    await scriptControl(page, `${name}-disable`);
+    await script(page, `${name}-disable`);
     await expect(page.getByTestId(`${name}-open`)).toHaveText("false");
     await expect.poll(() => shown(page, name)).toBe(false);
     await expect(trigger).toHaveAttribute("aria-disabled", "true");

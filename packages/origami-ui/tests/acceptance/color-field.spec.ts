@@ -1,4 +1,4 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import {
   assertReferences,
@@ -6,8 +6,7 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
-
-type Attributes = Record<string, string | null>;
+import { type Attributes, out } from "./page.js";
 
 /** The fixture's browser handle, `window.colorFieldFixture`. */
 /** A colour as the fixture's models hold it, read in the page. */
@@ -77,10 +76,6 @@ async function splitChanges(page: Page): Promise<readonly string[]> {
 async function retained(page: Page, info: TestInfo): Promise<void> {
   await assertReferences(page, info);
   await stopRetentionObservation(page);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
 }
 
 async function inputAttributes(locator: Locator): Promise<Attributes> {
@@ -154,27 +149,6 @@ async function onlyChecked(page: Page, all: string[], id: string | null): Promis
 }
 
 const swatchIds = ["swatch-rose", "swatch-red", "swatch-pure", "swatch-blue", "swatch-grey"];
-
-function isMessage(message: string): (record: ErrorRecord) => boolean {
-  return (record) => {
-    if (record.text.includes(message)) {
-      return true;
-    }
-
-    for (const argument of record.arguments ?? []) {
-      if (
-        typeof argument === "object" &&
-        argument !== null &&
-        "message" in argument &&
-        argument.message === message
-      ) {
-        return true;
-      }
-    }
-
-    return false;
-  };
-}
 
 /**
  * Opens a route and acts before it hydrates: under eager hydration while the main bundle is
@@ -768,8 +742,12 @@ test("CP48: removing only the Input, or the whole field, clears a published pars
   const message = "A colour owner supports only one mounted ogColorFieldInput.";
 
   await out(page, "picker-toggle-second").click();
-  await expect.poll(() => runtimeErrors.records.some(isMessage(message))).toBe(true);
-  runtimeErrors.expectExactly([{ description: "second field", matches: isMessage(message) }]);
+  await expect
+    .poll(() => runtimeErrors.records.some((record) => consoleMessage(record, message)))
+    .toBe(true);
+  runtimeErrors.expectExactly([
+    { description: "second field", matches: (record) => consoleMessage(record, message) },
+  ]);
 });
 
 test("CP49 replay: text left or entered before hydration commits once when the field hydrates, touching once for a blur; unparseable text publishes its error", async ({
@@ -1235,9 +1213,14 @@ test("CP58: a swatch's colour changing re-projects the check without a write, an
 
   const message = 'ogColorSwatchItem: "nope" is not a colour OrigamiColor.parse accepts';
   await out(page, "bad-toggle").click();
-  await expect.poll(() => runtimeErrors.records.some(isMessage(message))).toBe(true);
+  await expect
+    .poll(() => runtimeErrors.records.some((record) => consoleMessage(record, message)))
+    .toBe(true);
   runtimeErrors.expectExactly([
-    { description: "unparseable swatch colour", matches: isMessage(message) },
+    {
+      description: "unparseable swatch colour",
+      matches: (record) => consoleMessage(record, message),
+    },
   ]);
 });
 

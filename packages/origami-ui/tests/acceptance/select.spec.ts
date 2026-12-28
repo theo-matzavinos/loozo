@@ -2,6 +2,7 @@ import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
 import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
+import { frames } from "./page.js";
 
 // Z means section 23. Cases run against the `select` fixture; Z8's replay runs in hydration.spec.ts.
 
@@ -29,20 +30,6 @@ async function expectActive(trigger: Locator, option: Locator, content: Locator)
   await expect(trigger).toHaveAttribute("aria-activedescendant", id ?? "");
   await expect(option).toHaveAttribute("data-active", "");
   await expect(content.locator("[data-active]")).toHaveCount(1);
-}
-
-/** Two animation frames, so a stray click or a scheduled reopen would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /** A script action: a click without the pointer, so no layer sees an outside press. */

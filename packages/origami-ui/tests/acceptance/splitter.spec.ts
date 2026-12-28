@@ -2,11 +2,10 @@ import type { Locator, Page, TestInfo } from "playwright/test";
 import { expect, test } from "./contract-test.js";
 import type { ErrorExpectation } from "./contract-test.js";
 import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
+import { type Attributes, out, attributes, frames } from "./page.js";
 
 // Splitter (section 53, SR). SR2 is splitter-checks.mjs; SR1's Node half is ssr-checks.mjs and
 // its package, type and documentation half the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag =
   | "rtl"
@@ -91,22 +90,6 @@ const parts = [
   "late-handle",
 ];
 
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
 /** Every part's attributes and border box, keyed by test ID. */
 async function snapshot(page: Page): Promise<Record<string, Attributes & { box: string }>> {
   const result: Record<string, Attributes & { box: string }> = {};
@@ -119,7 +102,7 @@ async function snapshot(page: Page): Promise<Record<string, Attributes & { box: 
       return [rect.x, rect.y, rect.width, rect.height].map((value) => value.toFixed(2)).join(" ");
     });
 
-    result[id] = { ...(await attributes(locator)), box };
+    result[id] = { ...(await attributes(locator, names)), box };
   }
 
   return result;
@@ -899,9 +882,7 @@ test("SR8 a drag pressed before hydration does nothing once it hydrates, and lat
     await page.mouse.move(hover.x - 40, hover.y);
     await page.mouse.move(hover.x + 40, hover.y, { steps: 8 });
     await page.mouse.move(hover.x, hover.y + 30, { steps: 4 });
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
+    await frames(page);
     expect(scripts, "no chunk for a hover").toBe(0);
     await expect(page.locator("acceptance-splitter-fixture")).not.toHaveAttribute(
       "data-client-rendered",

@@ -2,11 +2,10 @@ import type { Locator, Page, TestInfo } from "playwright/test";
 import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
 import { attachFile, bootstrapHeld, fixture } from "./observation.js";
+import { type Attributes, attributes, out, frames } from "./page.js";
 
 // Tree (section 49, TR). TR1's Node half is ssr-checks.mjs; its package,
 // type and documentation half is the P/D gates.
-
-type Attributes = Record<string, string | null>;
 
 type Flag =
   | "rtl"
@@ -74,32 +73,6 @@ const names = [
   "aria-invalid",
   "aria-required",
 ];
-
-/** Every attribute a Tree part binds or must not bind, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
-}
 
 async function flag(page: Page, name: Flag, value: boolean): Promise<void> {
   await page.evaluate(
@@ -296,7 +269,7 @@ test("TR1 server HTML carries the tree, every item's role, level, selection, exp
 
   await fixture(page, "tree", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     labelId = await out(page, "field-label").getAttribute("id");
@@ -468,7 +441,7 @@ test("TR1 server HTML carries the tree, every item's role, level, selection, exp
       expected = { ...server[id], hidden: revealable };
     }
 
-    expect(await attributes(out(page, id)), id).toEqual(expected);
+    expect(await attributes(out(page, id), names), id).toEqual(expected);
   }
 
   await expect(out(page, "child-lazy-file")).toHaveCount(0);

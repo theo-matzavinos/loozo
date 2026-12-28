@@ -1,8 +1,7 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Locator } from "playwright/test";
 import { fixture } from "./observation.js";
-
-type Attributes = Record<string, string | null>;
+import { type Attributes, out } from "./page.js";
 
 const names = [
   "role",
@@ -31,10 +30,6 @@ async function attributes(locator: Locator): Promise<Attributes> {
 
     return result;
   }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
 }
 
 /** The State a descendant probe reads through DI: value, percent, complete and valueText. */

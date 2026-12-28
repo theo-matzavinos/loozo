@@ -1,7 +1,7 @@
-import { test, expect } from "./contract-test.js";
-import type { ErrorRecord } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import { test, expect, consoleMessage } from "./contract-test.js";
+import type { Locator, Page } from "playwright/test";
 import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import { type Point, incremental, ownAttributes, elapse } from "./page.js";
 
 // Navigation menu (section 51, NV). Cases run against the `navigation-menu` fixture: the main
 // header navigation (open delay 200 ms, close delay 150 ms unless a case sets them) with a
@@ -45,12 +45,6 @@ declare global {
   }
 }
 
-type Point = { x: number; y: number };
-
-function incremental(info: TestInfo): boolean {
-  return info.project.metadata.hydration === "incremental";
-}
-
 type MainState = Parameters<Hooks["main"]>[0];
 type LifeState = Parameters<Hooks["life"]>[0];
 
@@ -80,47 +74,6 @@ async function center(locator: Locator): Promise<Point> {
   expect(box).not.toBeNull();
 
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
-}
-
-/** Attributes the consumer didn't author on an element, without Angular's own markers. */
-async function attributes(locator: Locator): Promise<string[]> {
-  return locator.evaluate((node) => {
-    const names: string[] = [];
-
-    for (const attribute of node.attributes) {
-      const isAngular =
-        attribute.name.startsWith("_ng") ||
-        attribute.name === "ngh" ||
-        attribute.name === "ngb" ||
-        attribute.name === "jsaction";
-
-      if (!isAngular) {
-        names.push(`${attribute.name}=${attribute.value}`);
-      }
-    }
-
-    return names.sort();
-  });
-}
-
-function consoleMessage(record: ErrorRecord, message: string): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    const matches =
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === message;
-
-    if (matches) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 async function shell(page: Page, runtime: unknown): Promise<void> {
@@ -155,11 +108,6 @@ async function disclosure(page: Page, name: string) {
 async function clickOpen(page: Page, name: string): Promise<void> {
   await trigger(page, name).click();
   await expect(panel(page, name)).not.toHaveAttribute("hidden");
-}
-
-/** Waits in the page for `ms`, so pending timers run. */
-async function elapse(page: Page, ms: number): Promise<void> {
-  await page.evaluate((delay) => new Promise((resolve) => setTimeout(resolve, delay)), ms);
 }
 
 /**
@@ -243,9 +191,9 @@ test("NV1 server HTML: each Trigger is a native button with aria-expanded=false 
     products: await disclosure(page, "products"),
     docs: await disclosure(page, "docs"),
     docsLabel: await trigger(page, "docs").getAttribute("aria-label"),
-    root: await attributes(page.getByTestId("main-root")),
-    item: await attributes(page.getByTestId("products-item")),
-    pricing: await attributes(page.getByTestId("pricing")),
+    root: await ownAttributes(page.getByTestId("main-root")),
+    item: await ownAttributes(page.getByTestId("products-item")),
+    pricing: await ownAttributes(page.getByTestId("pricing")),
   });
   let server: Awaited<ReturnType<typeof read>> | null = null;
 
@@ -539,13 +487,7 @@ for (const [control, part, message] of [
     ]);
 
     await page.getByTestId(control).click();
-    await expect
-      .poll(async () => {
-        await drainIssues();
-
-        return runtimeErrors.records.length;
-      })
-      .toBe(1);
+    await runtimeErrors.reported(1);
   });
 }
 
@@ -1644,13 +1586,7 @@ test("NV24 delays: 0 opens in the hover's own event and closes once the pointer 
   await expectOpen(page, null);
   await away(page);
 
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(2);
+  await runtimeErrors.reported(2);
 
   // The corridor's document listener schedules the close: its error goes to the root's injected
   // ErrorHandler, here the fixture's.

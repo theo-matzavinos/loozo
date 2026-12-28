@@ -1,6 +1,7 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
+import type { Page } from "playwright/test";
 import { attachFile, fixture } from "./observation.js";
+import { out } from "./page.js";
 
 // Password field (section 46, PW9): a real back/forward cache restore. Playwright's Chromium
 // disables the cache by default; this file's worker launches the bundled full Chromium with the
@@ -23,10 +24,6 @@ test.use({
     { scope: "worker" },
   ],
 });
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 async function inputType(page: Page, testId: string): Promise<string> {
   return out(page, testId).evaluate((element: HTMLInputElement) => element.type);
