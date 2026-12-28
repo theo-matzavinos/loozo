@@ -97,7 +97,16 @@ export async function loadRuntimeGraph(
         continue;
       }
 
-      const file = path.resolve(base, platform, output);
+      // The combined format's extension classification, kept as a cross-check of the platform.
+      let directory = "browser";
+
+      if (output.endsWith(".mjs")) {
+        directory = "server";
+      }
+
+      assert.equal(directory, platform, `Runtime output in the ${platform} metafile: ${output}`);
+
+      const file = path.resolve(base, directory, output);
 
       assert.ok(file.startsWith(base + path.sep), `Runtime output escapes distribution: ${output}`);
       assert.ok(!outputs.has(file), `Duplicate runtime output identity: ${output}`);
