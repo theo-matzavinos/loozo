@@ -494,6 +494,7 @@ test("a tsconfig or package.json change runs one pass, also mixed with a source 
   await passed(4, "the source edit's pass");
   await check();
   assert.equal(state.passes.length, 4, "The config edit the pass read runs no second pass");
+  assert.equal(state.watchers.length, 1, "Later passes keep the one watcher");
 
   // A change while a pass runs queues exactly one more.
   await writeFile(path("tsconfig.json"), json({ compilerOptions: {} }));
