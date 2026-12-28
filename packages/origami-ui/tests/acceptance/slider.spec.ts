@@ -161,6 +161,10 @@ function isDuplicate(record: ErrorRecord, role: string): boolean {
 function isFieldConflict(record: ErrorRecord): boolean {
   const message = "Field supports only one control.";
 
+  if (record.source !== "console") {
+    return false;
+  }
+
   if (record.text.includes(message)) {
     return true;
   }

@@ -693,9 +693,9 @@ test("CR12 a destination the browser refuses, stopping 40 px short after the one
   await rests(page, "c");
   expect(changes(await log(page))).toEqual(["valueChange c"]);
 
-  // The re-send starts late too, three frames after it's written: its stillness check waits for as
-  // many frames as the first write's, so the move stays in progress until it lands, never resting
-  // in between.
+  // The re-send starts late too, three frames and 60 ms after it's written: its stillness check
+  // waits as long as the first write's, so the move stays in progress until it lands, never
+  // resting in between.
   await open(page, info, "initial=b");
   await rests(page, "b");
   await page.getByTestId("viewport").evaluate((viewport) => {
@@ -718,11 +718,12 @@ test("CR12 a destination the browser refuses, stopping 40 px short after the one
       }
 
       if (calls === 2) {
+        const written = performance.now();
         let frames = 0;
         const start = () => {
           frames += 1;
 
-          if (frames < 3) {
+          if (frames < 3 || performance.now() - written < 60) {
             requestAnimationFrame(start);
 
             return;
@@ -768,7 +769,7 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
   // press; wheel once the viewport has visibly left a. A capture listener records where the
   // wheel arrived: a wheel that missed the move is another attempt.
   let during = false;
-  let arrived = false;
+  let jumpWon = false;
 
   for (let attempt = 0; attempt < 5 && !during; attempt += 1) {
     if (attempt > 0) {
@@ -834,8 +835,24 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
       () => (window as { wheelDuring?: boolean }).wheelDuring !== undefined,
     );
     // Engines snap after the wheel with an animation of their own; wait for the move to end.
-    await expect.poll(async () => (await snapshot(page)).moving, { timeout: 4000 }).toBe(false);
+    await expect
+      .poll(
+        async () => {
+          const state = await snapshot(page);
 
+          return [
+            state.moving,
+            state.interactive !== "" && state.interactive === state.current,
+            state.requested === state.current,
+            state.snapError <= 1,
+          ];
+        },
+        { timeout: 4000 },
+      )
+      .toEqual([false, true, true, true]);
+    await page.waitForTimeout(300);
+
+    const settled = (await snapshot(page)).current;
     const outcome = await page.evaluate(() => {
       const record = window as { wheelDuring?: boolean; pulledBack?: boolean };
 
@@ -844,38 +861,25 @@ test("CR14 a backwards wheel during a picker jump takes the move over: the slide
 
     // The wheel arrived mid-move and scrolled the viewport back.
     during = outcome.arrived && outcome.pulledBack;
-    arrived ||= outcome.arrived;
+
+    if (during) {
+      // The gesture pulls back short of f, so the takeover commits its own slide with one write.
+      expect(settled).not.toBe("f");
+      expect(changes(await log(page))).toEqual(["valueChange f", `valueChange ${settled}`]);
+    } else if (outcome.arrived && info.project.name.startsWith("webkit")) {
+      // WebKit can let the move's own motion win over a wheel that arrives during it. That is the
+      // browser's choice: there is no takeover, so the jump alone must rest on f.
+      expect(settled).toBe("f");
+      expect(changes(await log(page))).toEqual(["valueChange f"]);
+      jumpWon = true;
+    }
   }
 
-  await expect
-    .poll(
-      async () => {
-        const state = await snapshot(page);
-
-        return [
-          state.moving,
-          state.interactive !== "" && state.interactive === state.current,
-          state.requested === state.current,
-          state.snapError <= 1,
-        ];
-      },
-      { timeout: 4000 },
-    )
-    .toEqual([false, true, true, true]);
-  await page.waitForTimeout(300);
-  const settled = (await snapshot(page)).current;
-
-  if (!during && arrived && info.project.name.startsWith("webkit")) {
-    // WebKit can let the move's own motion win over a wheel that arrives during it. That is the
-    // browser's choice: there is no takeover to check, only that the last write is where it rests.
+  if (!during && jumpWon) {
     info.annotations.push({ type: "browser motion", description: "the jump won over each wheel" });
-    expect(changes(await log(page)).at(-1)).toBe(`valueChange ${settled}`);
-  } else {
-    expect(during).toBe(true);
-    // The gesture pulls back short of f, so the takeover commits its own slide with one write.
-    expect(settled).not.toBe("f");
-    expect(changes(await log(page))).toEqual(["valueChange f", `valueChange ${settled}`]);
   }
+
+  expect(during || jumpWon).toBe(true);
 
   // A move hidden right after the wheel's first scroll (taken over when that scroll is the
   // wheel's) still completes, on its target: no width has no nearest slide. The browser may continue the gesture after the reveal
