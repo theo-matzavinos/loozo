@@ -1201,9 +1201,10 @@ test("stopping while the dev server's options are validated never runs it", asyn
 });
 
 // Serve ends itself on these, and reports it only once every release settled.
-for (const { ending, end } of [
+for (const { ending, reported, end } of [
   {
     ending: "the dev server ends",
+    reported: [],
     end: async (state) => {
       await reachServing(state);
       state.servers[0].push({ kind: "end" });
@@ -1211,6 +1212,7 @@ for (const { ending, end } of [
   },
   {
     ending: "the dev server fails",
+    reported: ["Port in use"],
     end: async (state) => {
       await reachServing(state);
       state.servers[0].push({ kind: "fail", error: new Error("Port in use") });
@@ -1218,6 +1220,7 @@ for (const { ending, end } of [
   },
   {
     ending: "the initial generation fails",
+    reported: [],
     end: async (state) => {
       watcherOf(state).emit("ready");
       await until(() => state.passes.length === 1, "the initial generation");
@@ -1226,6 +1229,7 @@ for (const { ending, end } of [
   },
   {
     ending: "the watcher fails before ready",
+    reported: ["EMFILE"],
     end: async (state) => {
       watcherOf(state).emit("error", new Error("EMFILE"));
     },
@@ -1251,6 +1255,10 @@ for (const { ending, end } of [
     }
 
     await until(() => state.done, "the end");
+    assert.deepEqual(
+      state.errors.map((error) => error.message),
+      reported,
+    );
     released(state);
     await run.stop();
   });
