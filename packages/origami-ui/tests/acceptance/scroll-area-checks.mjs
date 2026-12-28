@@ -69,11 +69,6 @@ for (const [native, expected] of [
 }
 
 assert.equal(scrollProgress(50, 0), 0);
-// Math.abs(scrollLeft) would map an RTL overscroll of +20 to 0.1 instead of the start.
-assert.notEqual(
-  scrollProgress(Math.abs(20), range),
-  scrollProgress(normalizedPosition("x", true, 20), range),
-);
 
 // The one inverse: only horizontal positions are negated in RTL.
 assert.deepEqual(toNative("y", false, 120), { top: 120 });

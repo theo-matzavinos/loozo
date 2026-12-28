@@ -537,124 +537,92 @@ test("Z6: opening scrolls the selected option into view in a capped list of 111;
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 });
 
-test("Z6: under a half scale and a fractional height, opening, End and Home keep the active option inside the painted list", async ({
-  page,
-}, info) => {
-  await fixture(page, "select", info);
+for (const scaled of [
+  {
+    title: "under a half scale and a fractional height, opening, End and Home",
+    scale: 0.5,
+    // The fraction makes `offsetHeight` round: a scale read from it clips an option far down.
+    height: "80.3px",
+    within: 1,
+    steps: [
+      ["ArrowDown", 80],
+      ["End", 111],
+      ["Home", 1],
+    ],
+  },
+  {
+    title: "enlarged by `scale: 4` with a fractional height, opening, End, Home and ArrowDown",
+    scale: 4,
+    // A 51.5 px padding box whose `clientHeight` rounds to 52: an edge rebuilt from it lies two
+    // painted pixels below the real one at this scale, so the reveal must use the painted edge.
+    height: "43.5px",
+    within: 0.5,
+    steps: [
+      ["ArrowDown", 80],
+      ["End", 111],
+      ["Home", 1],
+      ["ArrowDown", 2],
+      ["ArrowDown", 3],
+      ["ArrowDown", 4],
+    ],
+  },
+] as const) {
+  test(`Z6: ${scaled.title} keep the active option inside the painted list`, async ({
+    page,
+  }, info) => {
+    await fixture(page, "select", info);
 
-  const trigger = page.getByTestId("long-trigger");
-  const content = page.getByTestId("long-content");
+    const trigger = page.getByTestId("long-trigger");
+    const content = page.getByTestId("long-content");
 
-  // The fraction makes `offsetHeight` round: a scale read from it clips an option far down.
-  await page.addStyleTag({
-    content:
-      '[data-testid="long-content"] { scale: 0.5; transform-origin: top left; max-block-size: 80.3px !important; }',
-  });
+    await page.addStyleTag({
+      content: `[data-testid="long-content"] { scale: ${scaled.scale}; transform-origin: top left; max-block-size: ${scaled.height} !important; }`,
+    });
 
-  /** How far the option's painted box lies outside the list's painted padding box, in px. */
-  const miss = (item: number) =>
-    page.evaluate(
-      ([list, target]) => {
-        const box = document.querySelector<HTMLElement>(`[data-testid="${list}"]`);
-        const node = document.querySelector<HTMLElement>(`[data-testid="${target}"]`);
+    /** How far the option's painted box lies outside the list's painted padding box, in px. */
+    const miss = (item: number) =>
+      page.evaluate(
+        ([list, target, scale]) => {
+          const box = document.querySelector<HTMLElement>(`[data-testid="${list}"]`);
+          const node = document.querySelector<HTMLElement>(`[data-testid="${target}"]`);
 
-        if (box === null || node === null) {
-          return Infinity;
-        }
+          if (box === null || node === null) {
+            return Infinity;
+          }
 
-        const style = getComputedStyle(box);
-        const outer = box.getBoundingClientRect();
-        const top = outer.top + parseFloat(style.borderTopWidth) * 0.5;
-        const bottom = outer.bottom - parseFloat(style.borderBottomWidth) * 0.5;
-        const inner = node.getBoundingClientRect();
+          const style = getComputedStyle(box);
+          const outer = box.getBoundingClientRect();
+          const top = outer.top + parseFloat(style.borderTopWidth) * scale;
+          const bottom = outer.bottom - parseFloat(style.borderBottomWidth) * scale;
+          const inner = node.getBoundingClientRect();
 
-        return Math.max(0, top - inner.top, inner.bottom - bottom);
-      },
-      ["long-content", `long-${item}`],
+          return Math.max(0, top - inner.top, inner.bottom - bottom);
+        },
+        ["long-content", `long-${item}`, scaled.scale] as const,
+      );
+
+    await trigger.scrollIntoViewIfNeeded();
+
+    const scrollY = await page.evaluate(() => window.scrollY);
+
+    await trigger.evaluate((node) => (node as HTMLElement).focus({ preventScroll: true }));
+
+    for (const [key, item] of scaled.steps) {
+      await page.keyboard.press(key);
+      await expectOpen(trigger, content);
+      await expectActive(trigger, page.getByTestId(`long-${item}`), content);
+      await expect
+        .poll(() => miss(item), `${key} to Option ${item}`)
+        .toBeLessThanOrEqual(scaled.within);
+    }
+
+    expect(await content.evaluate((node) => getComputedStyle(node).scale)).toBe(
+      String(scaled.scale),
     );
-
-  await trigger.scrollIntoViewIfNeeded();
-
-  const scrollY = await page.evaluate(() => window.scrollY);
-
-  await trigger.evaluate((node) => (node as HTMLElement).focus({ preventScroll: true }));
-
-  for (const [key, item] of [
-    ["ArrowDown", 80],
-    ["End", 111],
-    ["Home", 1],
-  ] as const) {
-    await page.keyboard.press(key);
-    await expectOpen(trigger, content);
-    await expectActive(trigger, page.getByTestId(`long-${item}`), content);
-    await expect.poll(() => miss(item)).toBeLessThanOrEqual(1);
-  }
-
-  expect(await content.evaluate((node) => getComputedStyle(node).scale)).toBe("0.5");
-  expect(await content.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
-});
-
-test("Z6: enlarged by `scale: 4` with a fractional height, opening, End, Home and ArrowDown keep the active option inside the painted list", async ({
-  page,
-}, info) => {
-  await fixture(page, "select", info);
-
-  const trigger = page.getByTestId("long-trigger");
-  const content = page.getByTestId("long-content");
-
-  // A 51.5 px padding box whose `clientHeight` rounds to 52: an edge rebuilt from it lies two
-  // painted pixels below the real one at this scale, so the reveal must use the painted edge.
-  await page.addStyleTag({
-    content:
-      '[data-testid="long-content"] { scale: 4; transform-origin: top left; max-block-size: 43.5px !important; }',
+    expect(await content.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
   });
-
-  /** How far the option's painted box lies outside the list's painted padding box, in px. */
-  const miss = (item: number) =>
-    page.evaluate(
-      ([list, target]) => {
-        const box = document.querySelector<HTMLElement>(`[data-testid="${list}"]`);
-        const node = document.querySelector<HTMLElement>(`[data-testid="${target}"]`);
-
-        if (box === null || node === null) {
-          return Infinity;
-        }
-
-        const style = getComputedStyle(box);
-        const outer = box.getBoundingClientRect();
-        const top = outer.top + parseFloat(style.borderTopWidth) * 4;
-        const bottom = outer.bottom - parseFloat(style.borderBottomWidth) * 4;
-        const inner = node.getBoundingClientRect();
-
-        return Math.max(0, top - inner.top, inner.bottom - bottom);
-      },
-      ["long-content", `long-${item}`],
-    );
-
-  await trigger.scrollIntoViewIfNeeded();
-
-  const scrollY = await page.evaluate(() => window.scrollY);
-
-  await trigger.evaluate((node) => (node as HTMLElement).focus({ preventScroll: true }));
-
-  for (const [key, item] of [
-    ["ArrowDown", 80],
-    ["End", 111],
-    ["Home", 1],
-    ["ArrowDown", 2],
-    ["ArrowDown", 3],
-    ["ArrowDown", 4],
-  ] as const) {
-    await page.keyboard.press(key);
-    await expectOpen(trigger, content);
-    await expectActive(trigger, page.getByTestId(`long-${item}`), content);
-    await expect.poll(() => miss(item), `${key} to Option ${item}`).toBeLessThanOrEqual(0.5);
-  }
-
-  expect(await content.evaluate((node) => getComputedStyle(node).scale)).toBe("4");
-  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
-});
+}
 
 test("Z6: under `zoom: 0.5` and an odd height without a scrollbar gutter, opening, End and Home land the active option at the painted list's edge", async ({
   page,
