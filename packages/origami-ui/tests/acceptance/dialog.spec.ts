@@ -266,27 +266,12 @@ test("Y2: falsifier — through a 300 ms exit the dialog stays modal, the page s
   await pressOpen(page, "open-motion");
   await expectModal(content);
   await expect(content).toHaveAttribute("data-present", "");
-  // Reopened from the page on the exit's first frame, so the exit can't end before it.
-  const reopened = content.evaluate(
-    (dialog) =>
-      new Promise<{ modal: boolean; leaving: boolean }>((resolve) => {
-        function frame(): void {
-          if (!dialog.hasAttribute("data-leaving")) {
-            requestAnimationFrame(frame);
-
-            return;
-          }
-
-          dialog.querySelector<HTMLButtonElement>('[data-testid="motion-reopen"]')!.click();
-          resolve({ modal: dialog.matches(":modal"), leaving: true });
-        }
-
-        requestAnimationFrame(frame);
-      }),
-  );
-
+  // Held at its start, so the exit can't end before the reopening.
+  await pauseExitOnStart(content);
   await page.getByTestId("motion-close").click();
-  expect(await reopened).toEqual({ modal: true, leaving: true });
+  await expect(content).toHaveAttribute("data-leaving");
+  expect(await modal(content)).toBe(true);
+  await script(page, "motion-reopen");
   await expect(content).not.toHaveAttribute("data-leaving");
   await elapse(page, 400);
   expect(await modal(content)).toBe(true);
@@ -908,36 +893,14 @@ test("Y10: a Dialog natively closed while a Dialog inside its Content is still r
   await script(page, "open-chain-outer");
   await expectModal(outer);
 
-  const openedDuringExit = await outer.evaluate(
-    (dialog: HTMLDialogElement) =>
-      new Promise<{ outerOpen: boolean; outerLeaving: boolean }>((resolve, reject) => {
-        const close = dialog.querySelector('[data-testid="close-chain-outer"]');
-        const open = dialog.querySelector('[data-testid="open-chain-inner"]');
-
-        if (!(close instanceof HTMLButtonElement) || !(open instanceof HTMLButtonElement)) {
-          reject(new Error("Expected the chain fixture buttons"));
-
-          return;
-        }
-
-        close.click();
-
-        const waitForExit = (): void => {
-          if (!dialog.hasAttribute("data-leaving")) {
-            requestAnimationFrame(waitForExit);
-
-            return;
-          }
-
-          open.click();
-          resolve({ outerOpen: dialog.open, outerLeaving: dialog.hasAttribute("data-leaving") });
-        };
-
-        requestAnimationFrame(waitForExit);
-      }),
-  );
-
-  expect(openedDuringExit).toEqual({ outerOpen: true, outerLeaving: true });
+  await pauseExitOnStart(outer);
+  await page.getByTestId("close-chain-outer").click();
+  await expect(outer).toHaveAttribute("data-leaving");
+  await script(page, "open-chain-inner");
+  await expectModal(inner);
+  await expect(outer).toHaveAttribute("open");
+  await expect(outer).toHaveAttribute("data-leaving");
+  await resumeAnimations(outer);
   await expectModal(inner);
   await expectClosed(outer);
   await elapse(page, 100);
@@ -1255,60 +1218,19 @@ test("Y15: a Tooltip and a Popover projected through <ng-content> into a wrapper
   await expect.poll(shown(tooltip)).toBe(true);
   await expect(state).toHaveText("true true true");
 
-  // In the page, on the exit's first frame: whether both are hidden, then an Escape keydown and a
-  // cancelable close request while the Dialog is still modal.
-  const exit = await content.evaluate(
-    (dialog: HTMLDialogElement) =>
-      new Promise<{ hidden: boolean; leaving: boolean; modal: boolean }>((resolve, reject) => {
-        const part = (id: string) => document.querySelector(`[data-testid="${id}"]`);
-        const close = part("close-projected");
-        const parts = [part("projected-popover-content"), part("projected-tooltip-content")];
-        const deadline = performance.now() + 5000;
-
-        if (!(close instanceof HTMLButtonElement)) {
-          reject(new Error("Expected the close button"));
-
-          return;
-        }
-
-        const frame = (): void => {
-          if (performance.now() > deadline) {
-            reject(new Error("The exit did not start within 5 s"));
-
-            return;
-          }
-
-          if (!dialog.hasAttribute("data-leaving")) {
-            requestAnimationFrame(frame);
-
-            return;
-          }
-
-          let hidden = true;
-
-          for (const shownPart of parts) {
-            if (shownPart === null || shownPart.matches(":popover-open")) {
-              hidden = false;
-            }
-          }
-
-          (dialog.ownerDocument.activeElement ?? dialog.ownerDocument).dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-          );
-          dialog.requestClose();
-          resolve({
-            hidden,
-            leaving: dialog.hasAttribute("data-leaving"),
-            modal: dialog.matches(":modal"),
-          });
-        };
-
-        close.click();
-        requestAnimationFrame(frame);
-      }),
-  );
-
-  expect(exit).toEqual({ hidden: true, leaving: true, modal: true });
+  // With the exit held at its start, one read of whether both are hidden, since a waiting one would
+  // accept a late hide; then an Escape keydown and a cancelable close request while the Dialog is
+  // still modal.
+  await pauseExitOnStart(content);
+  await script(page, "close-projected");
+  await expect(content).toHaveAttribute("data-leaving");
+  expect(await shown(popover)()).toBe(false);
+  expect(await shown(tooltip)()).toBe(false);
+  await escape();
+  await content.evaluate((node: HTMLDialogElement) => node.requestClose());
+  await expect(content).toHaveAttribute("data-leaving");
+  expect(await modal(content)).toBe(true);
+  await resumeAnimations(content);
   await expectClosed(content);
   await expect(state).toHaveText("false true true");
   expect(await shown(popover)()).toBe(false);
@@ -1541,58 +1463,6 @@ function opens(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { acceptanceOpens: number }).acceptanceOpens);
 }
 
-type ExitReads = { modal: string; host: string; text: string };
-
-type ExitSnapshot = { modal: boolean; mounted: number; text: string | null };
-
-/**
- * Waits for `content` to get `data-leaving` and, in that animation frame, reads whether the element
- * with test ID `modal` is `:modal`, how many `host` elements the body has as children and the text
- * of the element with test ID `text`: one snapshot while the exit runs, however short it is. Call it
- * before the action that closes.
- */
-function duringExit(content: Locator, reads: ExitReads): Promise<ExitSnapshot> {
-  // Not async: the evaluation is dispatched before any later action, such as the closing click.
-  return content.evaluate(
-    (dialog, { modal, host, text }) =>
-      new Promise<ExitSnapshot>((resolve, reject) => {
-        const deadline = performance.now() + 5000;
-
-        function frame(): void {
-          if (performance.now() > deadline) {
-            reject(new Error("The exit did not start within 5 s"));
-
-            return;
-          }
-
-          if (!dialog.hasAttribute("data-leaving")) {
-            requestAnimationFrame(frame);
-
-            return;
-          }
-
-          const document = dialog.ownerDocument;
-          const target = document.querySelector(`[data-testid="${modal}"]`);
-
-          if (target === null) {
-            reject(new Error(`Expected an element with test ID ${modal}`));
-
-            return;
-          }
-
-          resolve({
-            modal: target.matches(":modal"),
-            mounted: document.body.querySelectorAll(`:scope > ${host}`).length,
-            text: document.querySelector(`[data-testid="${text}"]`)?.textContent ?? null,
-          });
-        }
-
-        requestAnimationFrame(frame);
-      }),
-    reads,
-  );
-}
-
 test("Y19: a component opened from code binds a required, a defaulted signal-valued, a transformed and an aliased input, a model one- and two-way and an output; inputs stay live without Zone.js; it opens modally and closes itself through its own root; closed resolves after the exit, with its host removed and the component destroyed, and again when awaited later; nothing keeps a destroyed one alive", async ({
   page,
 }, info) => {
@@ -1624,18 +1494,14 @@ test("Y19: a component opened from code binds a required, a defaulted signal-val
   // The output fires while open; the component closes itself through its own root.
   await page.getByTestId("search-query").fill("INV-2");
 
-  const submitted = duringExit(content, {
-    modal: "search-content",
-    host: "opener-search-dialog",
-    text: "search-closes",
-  });
-
+  await pauseExitOnStart(content);
   await page.getByTestId("search-submit").click();
   await expect(state).toHaveText("INV-2 4 11 1");
-
-  const submitExit = await submitted;
-
-  expect(submitExit).toEqual({ modal: true, mounted: 1, text: "0 0 0" });
+  await expect(content).toHaveAttribute("data-leaving");
+  expect(await modal(content)).toBe(true);
+  expect(await mounted(page, "opener-search-dialog")).toBe(1);
+  await expect(closes).toHaveText("0 0 0");
+  await resumeAnimations(content);
   await expect.poll(() => mounted(page, "opener-search-dialog")).toBe(0);
   await expect(closes).toHaveText("1 1 0");
   expect(await rootOverflow(page)).toBe("");
@@ -1679,22 +1545,16 @@ test("Y20: a component opened from code closes, and is torn down, by the referen
   const closes = page.getByTestId("search-closes");
   const search = () => mounted(page, "opener-search-dialog");
 
-  const exitReads = {
-    modal: "search-content",
-    host: "opener-search-dialog",
-    text: "search-closes",
-  };
-
   await script(page, "open-search");
   await expectModal(content);
 
-  const closing = duringExit(content, exitReads);
-
+  await pauseExitOnStart(content);
   await script(page, "close-search");
-
-  const closeExit = await closing;
-
-  expect(closeExit).toEqual({ modal: true, mounted: 1, text: "0 0 0" });
+  await expect(content).toHaveAttribute("data-leaving");
+  expect(await modal(content)).toBe(true);
+  expect(await search()).toBe(1);
+  await expect(closes).toHaveText("0 0 0");
+  await resumeAnimations(content);
   await expect.poll(search).toBe(0);
   await expect(closes).toHaveText("1 1 0");
   // Idempotent after teardown.
@@ -1729,13 +1589,13 @@ test("Y20: a component opened from code closes, and is torn down, by the referen
   await script(page, "open-search");
   await expectModal(content);
 
-  const navigating = duringExit(content, exitReads);
-
+  await pauseExitOnStart(content);
   await script(page, "navigate");
-
-  const navigationExit = await navigating;
-
-  expect(navigationExit).toEqual({ modal: true, mounted: 1, text: "5 5 0" });
+  await expect(content).toHaveAttribute("data-leaving");
+  expect(await modal(content)).toBe(true);
+  expect(await search()).toBe(1);
+  await expect(closes).toHaveText("5 5 0");
+  await resumeAnimations(content);
   await expect.poll(search).toBe(0);
   await expect(closes).toHaveText("6 6 0");
   expect(new URL(page.url()).search).toBe("?navigated");
@@ -1764,42 +1624,12 @@ test("Y20: a component opened from code closes, and is torn down, by the referen
   await launch.focus();
   await page.keyboard.press("Enter");
   await expectModal(slow);
+  // Held at its start, so the removal is always during the exit.
+  await pauseExitOnStart(slow);
   await script(page, "owner-close");
-  // Removed in the page task that sees the exit running, so the removal is always during it.
-  await slow.evaluate(
-    (dialog) =>
-      new Promise<void>((resolve, reject) => {
-        const deadline = performance.now() + 5000;
-
-        function frame(): void {
-          if (performance.now() > deadline) {
-            reject(new Error("The exit did not start within 5 s"));
-
-            return;
-          }
-
-          if (!dialog.hasAttribute("data-leaving")) {
-            requestAnimationFrame(frame);
-
-            return;
-          }
-
-          const destroy = dialog.ownerDocument.querySelector('[data-testid="destroy-owner"]');
-
-          if (!(destroy instanceof HTMLButtonElement)) {
-            reject(new Error("Expected the destroy-owner button"));
-
-            return;
-          }
-
-          destroy.click();
-          resolve();
-        }
-
-        requestAnimationFrame(frame);
-      }),
-  );
-  // At once: well within the 1500 ms exit.
+  await expect(slow).toHaveAttribute("data-leaving");
+  await script(page, "destroy-owner");
+  // At once: the held exit never ends.
   await expect.poll(() => mounted(page, "opener-slow-dialog"), { timeout: 1000 }).toBe(0);
   await expect(page.getByTestId("owner-state")).toHaveText("false 2");
   await expect(launch).toBeFocused();
@@ -2035,17 +1865,14 @@ test("Y24: a dialog opened from code ends after the dialog its component's own o
   await expectModal(slow);
   await page.getByTestId("slow-confirm").click();
   await expectModal(confirm);
-  const outerClosing = duringExit(slow, {
-    modal: "confirm-content",
-    host: "opener-confirm",
-    text: "owner-confirm-closes",
-  });
 
+  await pauseExitOnStart(slow);
   await script(page, "owner-close");
-
-  const outerExit = await outerClosing;
-
-  expect(outerExit).toEqual({ modal: true, mounted: 1, text: "1" });
+  await expect(slow).toHaveAttribute("data-leaving");
+  expect(await modal(confirm)).toBe(true);
+  expect(await mounted(page, "opener-confirm")).toBe(1);
+  await expect(confirmCloses).toHaveText("1");
+  await resumeAnimations(slow);
   await expect.poll(() => mounted(page, "opener-slow-dialog")).toBe(0);
   expect(await mounted(page, "opener-confirm")).toBe(0);
   await expect(state).toHaveText("true 2");

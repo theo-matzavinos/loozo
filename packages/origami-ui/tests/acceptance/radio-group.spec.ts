@@ -48,14 +48,6 @@ async function expectTabStop(container: Locator, expected: Locator | null): Prom
   await expect(expected).toHaveAttribute("tabindex", "0");
 }
 
-type AXNode = {
-  nodeId: string;
-  parentId?: string;
-  role?: { value: string };
-  name?: { value: string };
-  properties?: { name: string; value: { value: unknown } }[];
-};
-
 test("Q1: radiogroup semantics, exactly-once activation without unchecking, a click takes the tab stop, unknown and null kept, disabled blocks only user selection", async ({
   page,
 }, info) => {
@@ -121,49 +113,12 @@ test("Q1: radiogroup semantics, exactly-once activation without unchecking, a cl
   await expect(outputs).toHaveText("4");
   await expect(page.getByTestId("speed-submits")).toHaveText("0");
 
-  // Chromium's own accessibility tree; other engines have only the ARIA attributes above.
-  if (info.project.use.browserName === "chromium") {
-    const session = await page.context().newCDPSession(page);
-    const { nodes } = (await session.send("Accessibility.getFullAXTree")) as {
-      nodes: AXNode[];
-    };
-    const byId = new Map<string, AXNode>();
-    const radios: { name: string; checked: unknown; group: unknown }[] = [];
-
-    for (const node of nodes) {
-      byId.set(node.nodeId, node);
-    }
-
-    for (const node of nodes) {
-      const name = String(node.name?.value);
-
-      if (node.role?.value !== "radio" || !/^(Standard|Express|Same day)/.test(name)) {
-        continue;
-      }
-
-      let parent = byId.get(node.parentId ?? "");
-
-      while (parent !== undefined && parent.role?.value !== "radiogroup") {
-        parent = byId.get(parent.parentId ?? "");
-      }
-
-      let checked: unknown = undefined;
-
-      for (const property of node.properties ?? []) {
-        if (property.name === "checked") {
-          checked = property.value.value;
-        }
-      }
-
-      radios.push({ name, checked, group: parent?.name?.value });
-    }
-
-    expect(radios).toEqual([
-      { name: "Standard · 3–5 days", checked: "true", group: "Shipping speed" },
-      { name: "Express · next day", checked: "false", group: "Shipping speed" },
-      { name: "Same day", checked: "false", group: "Shipping speed" },
-    ]);
-  }
+  await expect(page.getByRole("radiogroup", { name: "Shipping speed" })).toMatchAriaSnapshot(`
+    - radiogroup "Shipping speed":
+      - radio "Standard · 3–5 days" [checked]
+      - radio "Express · next day" [checked=false]
+      - radio "Same day" [checked=false] [disabled]
+  `);
 
   // Unknown and null check nothing, aren't rewritten and leave the tab stop on the first enabled radio.
   for (const [control, text] of [

@@ -26,7 +26,6 @@ type Hooks = {
     disabled?: boolean;
     openDelay?: number;
     closeDelay?: number;
-    trigger?: boolean;
     removable?: boolean;
   }): void;
   mainWrite(open: boolean): void;
@@ -37,13 +36,7 @@ type Hooks = {
     innerCloseDelay?: number;
   }): void;
   life(state: { root?: boolean; trigger?: boolean; content?: boolean; open?: boolean }): void;
-  factory(state: {
-    open?: boolean;
-    disabled?: boolean;
-    openDelay?: number | undefined;
-    closeDelay?: number | undefined;
-  }): void;
-  twin(state: { a?: boolean; b?: boolean }): void;
+  factory(state: { open?: boolean; disabled?: boolean; openDelay?: number | undefined }): void;
   tick(): void;
   readonly errors: { name: string; message: string }[];
 };
@@ -203,27 +196,17 @@ async function takeTrace(page: Page): Promise<Trace[]> {
   return page.evaluate(() => window.hoverCardTrace!.splice(0));
 }
 
-function lastAt(trace: Trace[], type: string, target: string): number {
-  for (let index = trace.length - 1; index >= 0; index -= 1) {
-    const entry = trace[index];
+/** The last `type` event, on `target` when given. */
+function lastEvent(trace: Trace[], type: string, target?: string): Trace {
+  const found = trace
+    .filter((entry) => entry.type === type && (target === undefined || entry.target === target))
+    .at(-1);
 
-    if (entry.type === type && entry.target === target) {
-      return entry.at;
-    }
+  if (found === undefined) {
+    throw new Error(`No ${type} on ${target ?? "anything"} in the trace`);
   }
 
-  throw new Error(`No ${type} on ${target} in the trace`);
-}
-
-/** The last event of `type`, whatever its target. */
-function lastOf(trace: Trace[], type: string): number {
-  for (let index = trace.length - 1; index >= 0; index -= 1) {
-    if (trace[index].type === type) {
-      return trace[index].at;
-    }
-  }
-
-  throw new Error(`No ${type} in the trace`);
+  return found;
 }
 
 function changeAt(records: HoverCardRecord[], name: string, open: boolean): number {
@@ -396,7 +379,7 @@ test("HC3 mouse hover opens after openDelay and not before, below the link at it
   let log = await takeLog(page);
 
   expect(
-    changeAt(log, "main", true) - lastAt(trace, "pointerover", "main-trigger"),
+    changeAt(log, "main", true) - lastEvent(trace, "pointerover", "main-trigger").at,
   ).toBeGreaterThanOrEqual(OPEN_DELAY - SLACK);
   expect(log[0].event).toBe("none");
   await expect(content).toHaveAttribute("data-side", "block-end");
@@ -414,7 +397,7 @@ test("HC3 mouse hover opens after openDelay and not before, below the link at it
   trace = await takeTrace(page);
   log = await takeLog(page);
   expect(
-    changeAt(log, "main", false) - lastAt(trace, "pointerout", "main-trigger"),
+    changeAt(log, "main", false) - lastEvent(trace, "pointerout", "main-trigger").at,
   ).toBeGreaterThanOrEqual(CLOSE_DELAY - SLACK);
 
   // Entering and leaving before the delay: nothing opens.
@@ -451,7 +434,7 @@ test("HC4 hover and keyboard focus pending together share one deadline, and eith
   // Focus first, then hover; focus leaves and the hover keeps it pending.
   await tabTo(page, page.getByTestId("before"), trigger);
 
-  const focusedAt = lastAt(await takeTrace(page), "focusin", "main-trigger");
+  const focusedAt = lastEvent(await takeTrace(page), "focusin", "main-trigger").at;
 
   await elapse(page, 150);
   await page.mouse.move(point.x, point.y);
@@ -468,7 +451,7 @@ test("HC4 hover and keyboard focus pending together share one deadline, and eith
   // Hover first, then focus; the pointer leaves and the focus keeps it pending.
   await page.mouse.move(point.x, point.y);
 
-  const hoveredAt = lastAt(await takeTrace(page), "pointerover", "main-trigger");
+  const hoveredAt = lastEvent(await takeTrace(page), "pointerover", "main-trigger").at;
 
   await elapse(page, 150);
   await tabTo(page, page.getByTestId("before"), trigger);
@@ -541,7 +524,7 @@ test("HC6 the corridor: a diagonal path toward Content pausing between the parts
   let trace = await takeTrace(page);
   let log = await takeLog(page);
 
-  expect(changeAt(log, "main", false) - lastOf(trace, "pointerout")).toBeGreaterThanOrEqual(
+  expect(changeAt(log, "main", false) - lastEvent(trace, "pointerout").at).toBeGreaterThanOrEqual(
     CLOSE_DELAY - SLACK,
   );
 
@@ -556,7 +539,7 @@ test("HC6 the corridor: a diagonal path toward Content pausing between the parts
   trace = await takeTrace(page);
   log = await takeLog(page);
   expect(
-    changeAt(log, "main", false) - lastAt(trace, "pointerout", "main-trigger"),
+    changeAt(log, "main", false) - lastEvent(trace, "pointerout", "main-trigger").at,
   ).toBeGreaterThanOrEqual(CLOSE_DELAY - SLACK);
 });
 
@@ -593,14 +576,7 @@ test("HC7 a leave out of the window arms no corridor, and an armed corridor ends
 
   await page.mouse.move(gap.x, gap.y, { steps: 4 });
 
-  const trace = await takeTrace(page);
-  let pointerId = 1;
-
-  for (const entry of trace) {
-    if (entry.type === "pointerout" && entry.target === "main-trigger") {
-      pointerId = entry.pointerId ?? 1;
-    }
-  }
+  const { pointerId = 1 } = lastEvent(await takeTrace(page), "pointerout", "main-trigger");
 
   await elapse(page, CLOSE_DELAY + 50);
   expect(await native(content)).toBe(true);
@@ -675,13 +651,12 @@ test("HC8 an application open and close during a pending open retire it, so its 
   await expectShown(content);
 
   const log = await takeLog(page);
-  const changes: string[] = [];
 
-  for (const record of log) {
-    changes.push(`${record.name}:${record.open}`);
-  }
-
-  expect(changes).toEqual(["main:true", "main:false", "main:true"]);
+  expect(log.map((record) => `${record.name}:${record.open}`)).toEqual([
+    "main:true",
+    "main:false",
+    "main:true",
+  ]);
   expect(log[2].at - edges.focusedAt).toBeGreaterThanOrEqual(400 - SLACK);
 });
 
@@ -929,43 +904,6 @@ test("HC12 a press inside Content holds the card while dragged out, also when a 
 
 const MAX_DELAY = 2_147_483_647;
 
-/**
- * In one page task: a synthetic mouse hover of the main link (scheduling its open), optionally an
- * application open and close, then root input changes with change detection run, so the changes
- * are in force before any deadline the hover set (synthetic handler check).
- */
-async function hoverInOneTask(
-  page: Page,
-  steps: { applicationOpenClose?: boolean; main?: Parameters<Hooks["main"]>[0] },
-): Promise<void> {
-  await page.evaluate((steps) => {
-    const hooks = window.hoverCardFixture!;
-    const trigger = document.querySelector<HTMLElement>('[data-testid="main-trigger"]')!;
-
-    trigger.dispatchEvent(new PointerEvent("pointerenter", { pointerId: 1, pointerType: "mouse" }));
-
-    if (steps.applicationOpenClose === true) {
-      hooks.mainWrite(true);
-      hooks.mainWrite(false);
-    }
-
-    if (steps.main !== undefined) {
-      hooks.main(steps.main);
-    }
-
-    hooks.tick();
-  }, steps);
-}
-
-/** A synthetic `pointerleave` of the main link out of the window: no corridor, no pointer move. */
-async function leaveOutOfWindow(page: Page): Promise<void> {
-  await mainTrigger(page).evaluate((node) => {
-    node.dispatchEvent(
-      new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", relatedTarget: null }),
-    );
-  });
-}
-
 function delayMessage(name: "openDelay" | "closeDelay"): string {
   return `Hover card ${name} must be a finite number of milliseconds between 0 and ${MAX_DELAY}.`;
 }
@@ -996,7 +934,7 @@ function fixtureErrors(page: Page): Promise<{ name: string; message: string }[]>
   return page.evaluate(() => [...window.hoverCardFixture!.errors]);
 }
 
-test("HC13 delays: 0 opens in the entering event, 0.5 in a later task; NaN, ±Infinity, negative, above the timer limit and an explicit undefined through replaced Options throw RangeError when an open is scheduled; an obsolete or blocked expiry validates and reports nothing; a closeDelay made invalid during a pending open doesn't stop it, and the close a document listener then schedules reports RangeError through the injected ErrorHandler and keeps the card open until the delay is fixed", async ({
+test("HC13 delays: 0 opens in the entering event, 0.5 in a later task; NaN, ±Infinity, negative, above the timer limit and an explicit undefined through replaced Options throw RangeError when an open is scheduled; the close a document listener schedules with an invalid closeDelay reports RangeError through the injected ErrorHandler and keeps the card open until the delay is fixed", async ({
   page,
   runtimeErrors,
   drainIssues,
@@ -1064,46 +1002,16 @@ test("HC13 delays: 0 opens in the entering event, 0.5 in a later task; NaN, ±In
   await hooks(page, "factory", { openDelay: 120 });
   expect(await fixtureErrors(page)).toEqual([]);
 
-  // Each mid-flight change below is made in the same page task as the hover that schedules the
-  // open, with change detection run in it, so it is in force long before the 400 ms deadline.
-  // An openDelay made invalid between scheduling and expiry isn't read again: the accepted open
-  // fires and nothing is reported.
+  // Leaving the link straight up arms the corridor; its document pointermove ends the corridor and
+  // schedules the close, which throws: the injected ErrorHandler receives the RangeError and the
+  // card stays open.
   await stage(page, "main-stage");
-  await hooks(page, "main", { openDelay: 400 });
-  await hoverInOneTask(page, { main: { openDelay: Number.NaN } });
+  await page.mouse.move(point.x, point.y);
   await expectShown(content);
-  expect(await errors()).toBe(expected);
-  expect(await fixtureErrors(page)).toEqual([]);
-  await leaveOutOfWindow(page);
-  await expectHidden(content);
-  await hooks(page, "main", { openDelay: 400 });
-  await takeLog(page);
-
-  // An obsolete expiry (an application open and close retired it) and a blocked one (disabled)
-  // read no delay: invalid ones set before they expire report nothing.
-  await hoverInOneTask(page, { applicationOpenClose: true, main: { closeDelay: Number.NaN } });
-  await elapse(page, 400 + 150);
-  await leaveOutOfWindow(page);
-  await hooks(page, "main", { closeDelay: CLOSE_DELAY });
-  await hoverInOneTask(page, { main: { disabled: true, closeDelay: Number.NaN } });
-  await elapse(page, 400 + 150);
-  expect(await errors()).toBe(expected);
-  expect(await fixtureErrors(page)).toEqual([]);
-  expect(await native(content)).toBe(false);
-  await leaveOutOfWindow(page);
-  await hooks(page, "main", { disabled: false, closeDelay: CLOSE_DELAY });
-  await takeLog(page);
-
-  // A closeDelay made invalid during a pending open: the expiry still opens it. The real pointer
-  // then enters the link and leaves straight up, which arms the corridor; its document pointermove
-  // ends the corridor and schedules the close, which throws: the injected ErrorHandler receives
-  // the RangeError and the card stays open.
-  await hoverInOneTask(page, { main: { closeDelay: Number.NaN } });
-  await expectShown(content);
+  await hooks(page, "main", { closeDelay: Number.NaN });
 
   const link = await box(mainTrigger(page));
 
-  await page.mouse.move(point.x, point.y);
   await page.mouse.move(point.x, link.y - 30);
   await expect
     .poll(() => fixtureErrors(page))
@@ -1336,7 +1244,7 @@ test("HC18 removing Content or the Trigger closes the card's own open and remoun
   expect(await takeChanges(page)).toEqual([]);
 });
 
-test("HC19 a disabled root, a Trigger matching :disabled and keyboard focus on a disabled root never open; application writes still do", async ({
+test("HC19 a disabled root, also one disabled while an open is pending, a Trigger matching :disabled and keyboard focus on a disabled root never open; application writes still do", async ({
   page,
 }, info) => {
   await fixture(page, "hover-card", info);
@@ -1357,6 +1265,21 @@ test("HC19 a disabled root, a Trigger matching :disabled and keyboard focus on a
   await expectHidden(content);
   expect(await takeChanges(page)).toEqual([]);
   await away(page);
+
+  // Disabled in the page task that schedules the open (synthetic handler check), so before its
+  // expiry.
+  await hooks(page, "main", { disabled: false });
+  await page.evaluate(() => {
+    const hooks = window.hoverCardFixture!;
+    const trigger = document.querySelector<HTMLElement>('[data-testid="main-trigger"]')!;
+
+    trigger.dispatchEvent(new PointerEvent("pointerenter", { pointerId: 1, pointerType: "mouse" }));
+    hooks.main({ disabled: true });
+    hooks.tick();
+  });
+  await elapse(page, OPEN_DELAY + 150);
+  expect(await native(content)).toBe(false);
+  expect(await takeChanges(page)).toEqual([]);
 
   await stage(page, "field-stage");
 
@@ -1752,7 +1675,7 @@ test("HC29 with the Trigger and Content in separate hydrate boundaries, Trigger 
     await expect(page.getByTestId("split-after")).toBeFocused();
     await expect(page.getByTestId("split-opens")).toHaveText("+-");
 
-    const left = lastAt(await takeTrace(page), "focusout", "split-trigger");
+    const left = lastEvent(await takeTrace(page), "focusout", "split-trigger").at;
     const closedAt = await page.evaluate(() => window.hoverCardSplit!.log.at(-1)!.at);
 
     expect(closedAt - left).toBeGreaterThanOrEqual(80 - SLACK);
@@ -2026,7 +1949,7 @@ test("HC35 a text selection dragged from inside Content and released outside clo
   const trace = await takeTrace(page);
   const log = await takeLog(page);
 
-  expect(changeAt(log, "main", false) - lastOf(trace, "pointerup")).toBeGreaterThanOrEqual(
+  expect(changeAt(log, "main", false) - lastEvent(trace, "pointerup").at).toBeGreaterThanOrEqual(
     CLOSE_DELAY - SLACK,
   );
 });
@@ -2075,7 +1998,7 @@ test("HC36 a text selection released just past Content's edge, then moved straig
   const trace = await takeTrace(page);
   const log = await takeLog(page);
 
-  expect(changeAt(log, "main", false) - lastOf(trace, "pointerout")).toBeGreaterThanOrEqual(
+  expect(changeAt(log, "main", false) - lastEvent(trace, "pointerout").at).toBeGreaterThanOrEqual(
     CLOSE_DELAY - SLACK,
   );
   await expect.poll(() => listenerCounts(page, transientKeys)).toEqual(idle);

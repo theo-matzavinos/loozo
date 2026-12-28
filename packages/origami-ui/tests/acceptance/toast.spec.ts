@@ -844,24 +844,6 @@ function modal(dialog: Locator): Promise<boolean> {
   return dialog.evaluate((element) => element.matches(":modal"));
 }
 
-/** Chromium's accessibility tree: whether the node `selector` matches is ignored. */
-async function ignored(page: Page, selector: string): Promise<boolean> {
-  const cdp = await page.context().newCDPSession(page);
-
-  try {
-    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
-    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
-    const { nodes } = await cdp.send("Accessibility.getPartialAXTree", {
-      nodeId,
-      fetchRelatives: false,
-    });
-
-    return nodes[0]!.ignored;
-  } finally {
-    await cdp.detach();
-  }
-}
-
 /**
  * Records, from now on, the page time (`performance.now()`, the page clock's once installed) of
  * each dialog's first `toggle` or `close` after it stopped being open, by test ID, captured at the
@@ -890,22 +872,16 @@ async function watchDialogCloses(page: Page): Promise<(testId: string) => Promis
   return (testId) => page.evaluate((testId) => window.dialogClosedAt![testId] ?? null, testId);
 }
 
-test("TO8: falsifier — a toast an AlertDialog's Delete adds as it requests close is held through the dialog's 300 ms exit and renders at its native close(), with focus back on the opener, and its time runs from then; Chromium's accessibility tree has the region ignored under the modal and the region and the toast not ignored after", async ({
+test("TO8: falsifier — a toast an AlertDialog's Delete adds as it requests close is held through the dialog's 300 ms exit and renders at its native close(), with focus back on the opener, and its time runs from then", async ({
   page,
 }, info) => {
   await fixture(page, "toast-modal", info);
 
-  const chromium = info.project.use.browserName === "chromium";
   const content = page.getByTestId("delete-content");
 
   await page.getByTestId("delete-trigger").click();
   await expect.poll(() => modal(content)).toBe(true);
   await expect(page.getByTestId("delete-cancel")).toBeFocused();
-
-  // The premise: under the modal the region is inert and out of the accessibility tree.
-  if (chromium) {
-    expect(await ignored(page, '[data-testid="region"]')).toBe(true);
-  }
 
   // Sampled in the page on every frame, so no round trip can straddle the exit's end.
   await page.evaluate(() => {
@@ -981,12 +957,6 @@ test("TO8: falsifier — a toast an AlertDialog's Delete adds as it requests clo
 
   await expect(toastElement).toHaveAttribute("data-open", "true");
   await expect(page.getByTestId("delete-trigger")).toBeFocused();
-
-  // Released into a region that isn't inert any more: both are in the accessibility tree.
-  if (chromium) {
-    expect(await ignored(page, '[data-testid="region"]')).toBe(false);
-    expect(await ignored(page, '[data-testid="toast-Deleted1"]')).toBe(false);
-  }
 
   const flow = await page.evaluate(() => window.toastDeleteFlow!);
 

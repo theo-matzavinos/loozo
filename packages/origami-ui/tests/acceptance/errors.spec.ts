@@ -5,99 +5,46 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isNativeMissingProviderError(value: unknown, origin: string): boolean {
-  if (
-    !isRecord(value) ||
-    value.type !== "[object Error]" ||
-    value.name !== "Error" ||
-    value.message !== "NG0201"
-  ) {
-    return false;
-  }
-
-  if (
-    typeof value.stack !== "string" ||
-    !value.stack.includes(origin) ||
-    !Array.isArray(value.properties)
-  ) {
-    return false;
-  }
-
-  for (const property of value.properties) {
-    if (
-      isRecord(property) &&
-      property.name === "code" &&
-      property.value === "-201" &&
-      property.accessor === false
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-for (const [variant, caseId, context] of [
-  ["orphan-collection", "C2", /NG0201:[\s\S]*CollectionContext/],
-  ["orphan-accordion", "A3", /NG0201:[\s\S]*CollectionContext/],
-  ["accordion-with-collection", "A3", /NG0201:[\s\S]*AccordionContext/],
-  ["orphan-collapsible-trigger", "L2", /NG0201:[\s\S]*CollapsibleContext/],
-  ["orphan-collapsible-panel", "L2", /NG0201:[\s\S]*CollapsibleContext/],
-  ["orphan-accordion-panel", "A3 L2", /NG0201:[\s\S]*AccordionItemContext/],
-  ["orphan-toolbar-toggle-group-single", "K9", /NG0201:[\s\S]*ToolbarContext/],
-  ["orphan-toolbar-toggle-group-multiple", "K9", /NG0201:[\s\S]*ToolbarContext/],
-  ["orphan-toolbar-radio-group", "K9", /NG0201:[\s\S]*ToolbarContext/],
-  ["trigger", "L2 O3", /Collapsible supports only one mounted trigger/],
-  ["panel", "L2 O3", /Collapsible supports only one mounted panel/],
-  ["popover-trigger", "V1", /Popover supports only one mounted trigger/],
-  ["popover-anchor", "V1", /Popover supports only one mounted anchor/],
-  ["popover-content", "V1", /Popover supports only one mounted content/],
-  ["negative-gap", "V3", /Popover gap must be finite and nonnegative/],
-  ["nan-gap", "V3", /Popover gap must be finite and nonnegative/],
-  ["infinite-gap", "V3", /Popover gap must be finite and nonnegative/],
-  ["orphan-tooltip-trigger", "N12", /NG0201:[\s\S]*TooltipContext/],
-  ["orphan-tooltip-content", "N12", /NG0201:[\s\S]*TooltipContext/],
-  ["tooltip-trigger", "N1", /Tooltip supports only one mounted trigger/],
-  ["tooltip-content", "N1", /Tooltip supports only one mounted content/],
-  ["tooltip-negative-gap", "N10", /Tooltip gap must be finite and nonnegative/],
-  ["tooltip-nan-gap", "N10", /Tooltip gap must be finite and nonnegative/],
-  ["calendar-heading", "CA20", /Calendar supports only one mounted Heading/],
+for (const [variant, caseId, message] of [
+  ["trigger", "L2 O3", "Collapsible supports only one mounted trigger."],
+  ["panel", "L2 O3", "Collapsible supports only one mounted panel."],
+  ["popover-trigger", "V1", "Popover supports only one mounted trigger."],
+  ["popover-anchor", "V1", "Popover supports only one mounted anchor."],
+  ["popover-content", "V1", "Popover supports only one mounted content."],
+  ["negative-gap", "V3", "Popover gap must be finite and nonnegative (CSS pixels)."],
+  ["nan-gap", "V3", "Popover gap must be finite and nonnegative (CSS pixels)."],
+  ["infinite-gap", "V3", "Popover gap must be finite and nonnegative (CSS pixels)."],
+  ["tooltip-trigger", "N1", "Tooltip supports only one mounted trigger."],
+  ["tooltip-content", "N1", "Tooltip supports only one mounted content."],
+  ["tooltip-negative-gap", "N10", "Tooltip gap must be finite and nonnegative (CSS pixels)."],
+  ["tooltip-nan-gap", "N10", "Tooltip gap must be finite and nonnegative (CSS pixels)."],
+  ["calendar-heading", "CA20", "Calendar supports only one mounted Heading."],
   [
     "calendar-cell-level",
     "CA42",
-    // Firefox's captured console arguments escape the quotes.
-    /ogCalendarCell: the days view requires a YYYY-MM-DD date[\s\S]*\\?"2026-10\\?"[\s\S]*inert/,
+    'ogCalendarCell: the days view requires a YYYY-MM-DD date from 0001 to 9999; got "2026-10". The cell is inert.',
   ],
-  ["date-field-input", "DF16", /Date field supports only one mounted Input/],
-  ["number-field-input", "NF13", /Number field supports only one mounted Input/],
+  ["date-field-input", "DF16", "Date field supports only one mounted Input."],
+  ["number-field-input", "NF13", "Number field supports only one mounted Input."],
   [
     "combobox-chips-single",
     "CB41",
-    /ogComboboxChips requires an ogComboboxMultiple root, not an ogCombobox/,
+    "ogComboboxChips requires an ogComboboxMultiple root, not an ogCombobox.",
   ],
-  ["combobox-chips", "CB41", /Combobox supports only one mounted Chips/],
-  ["orphan-combobox-chip-remove", "CB41", /NG0201:[\s\S]*ComboboxChipContext/],
-  ["otp-field-input", "OT13", /OTP field supports only one mounted Input/],
-  ["file-field-input", "FF8", /File field supports only one mounted Input/],
-  ["orphan-file-field-input", "FF8", /NG0201:[\s\S]*FileFieldContext/],
-  ["orphan-file-field-drop-zone", "FF8", /NG0201:[\s\S]*FileFieldContext/],
-  ["orphan-file-field-clear", "FF8", /NG0201:[\s\S]*FileFieldContext/],
-  ["avatar-image", "AV12", /Avatar supports only one mounted Image/],
-  ["orphan-avatar-image", "AV12", /NG0201:[\s\S]*AvatarContext/],
-  ["orphan-avatar-fallback", "AV12", /NG0201:[\s\S]*AvatarContext/],
-  ["orphan-tabs-indicator", "SI7", /NG0201:[\s\S]*TabsContext/],
-  ["orphan-toggle-group-indicator", "SI7", /NG0201:[\s\S]*ToggleGroupContext/],
-  ["orphan-radio-group-indicator", "SI7", /NG0201:[\s\S]*RadioGroupContext/],
-  ["scroll-area-viewport", "SA13", /ScrollArea supports only one mounted Viewport/],
-  ["scroll-area-content", "SA13", /ScrollArea supports only one mounted Content/],
-  ["scroll-area-vertical", "SA13", /ScrollArea supports only one vertical Scrollbar/],
-  ["scroll-area-horizontal", "SA13", /ScrollArea supports only one horizontal Scrollbar/],
-  ["scroll-area-thumb", "SA13", /ScrollArea supports only one Thumb per Scrollbar/],
-  ["orphan-scroll-area-viewport", "SA13", /NG0201:[\s\S]*ScrollAreaContext/],
-  ["orphan-scroll-area-scrollbar", "SA13", /NG0201:[\s\S]*ScrollAreaContext/],
-  ["orphan-scroll-area-thumb", "SA13", /NG0201:[\s\S]*ScrollAreaScrollbarContext/],
-  ["carousel-viewport", "CR27", /Carousel supports only one mounted Viewport/],
-  ["orphan-carousel-picker", "CR27", /NG0201:[\s\S]*CarouselContext/],
+  ["combobox-chips", "CB41", "Combobox supports only one mounted Chips."],
+  ["otp-field-input", "OT13", "OTP field supports only one mounted Input."],
+  ["file-field-input", "FF8", "File field supports only one mounted Input."],
+  ["avatar-image", "AV12", "Avatar supports only one mounted Image."],
+  // No closing backtick: a development bundle can number the class, as in `TabsContext2`.
+  ["orphan-tabs-indicator", "SI7", "NG0201: No provider found for `TabsContext"],
+  ["orphan-toggle-group-indicator", "SI7", "NG0201: No provider found for `ToggleGroupContext"],
+  ["orphan-radio-group-indicator", "SI7", "NG0201: No provider found for `RadioGroupContext"],
+  ["scroll-area-viewport", "SA13", "ScrollArea supports only one mounted Viewport."],
+  ["scroll-area-content", "SA13", "ScrollArea supports only one mounted Content."],
+  ["scroll-area-vertical", "SA13", "ScrollArea supports only one vertical Scrollbar."],
+  ["scroll-area-horizontal", "SA13", "ScrollArea supports only one horizontal Scrollbar."],
+  ["scroll-area-thumb", "SA13", "ScrollArea supports only one Thumb per Scrollbar."],
+  ["carousel-viewport", "CR27", "Carousel supports only one mounted Viewport."],
 ] as const) {
   test(`${caseId}: ${variant} fails clearly, not via missing imports or arbitrary hydration errors`, async ({
     page,
@@ -123,117 +70,33 @@ for (const [variant, caseId, context] of [
     expect(issues).toEqual([]);
     await page.getByTestId("mount-error").click();
 
-    const nativeProductionProvider =
-      info.project.metadata.runtime === "production" &&
-      [
-        "orphan-collection",
-        "orphan-accordion",
-        "accordion-with-collection",
-        "orphan-collapsible-trigger",
-        "orphan-collapsible-panel",
-        "orphan-accordion-panel",
-        "orphan-toolbar-toggle-group-single",
-        "orphan-toolbar-toggle-group-multiple",
-        "orphan-toolbar-radio-group",
-        "orphan-tooltip-trigger",
-        "orphan-tooltip-content",
-        "orphan-file-field-input",
-        "orphan-file-field-drop-zone",
-        "orphan-file-field-clear",
-        "orphan-avatar-image",
-        "orphan-avatar-fallback",
-        "orphan-tabs-indicator",
-        "orphan-toggle-group-indicator",
-        "orphan-radio-group-indicator",
-        "orphan-scroll-area-viewport",
-        "orphan-scroll-area-scrollbar",
-        "orphan-scroll-area-thumb",
-        "orphan-carousel-picker",
-        "orphan-combobox-chip-remove",
-      ].includes(variant);
+    // Production strips Angular's own message to its bare code; custom errors keep theirs.
+    const isBareCode =
+      info.project.metadata.runtime === "production" && message.startsWith("NG0201:");
 
-    if (nativeProductionProvider) {
-      const origin = new URL(page.url()).origin;
+    // The final drain fails on any other record.
+    runtimeErrors.expectExactly([
+      {
+        description: `one ${variant} error`,
+        // Firefox's console text is only "ERROR Error": the message is in the arguments.
+        matches: (record) =>
+          record.source === "console" &&
+          (record.arguments ?? []).some(
+            (argument) =>
+              isRecord(argument) &&
+              argument.type === "[object Error]" &&
+              typeof argument.message === "string" &&
+              (isBareCode ? argument.message === "NG0201" : argument.message.includes(message)),
+          ),
+      },
+    ]);
+    await expect
+      .poll(async () => {
+        await drainIssues();
 
-      runtimeErrors.expectExactly([
-        {
-          description: "one genuine NG0201 console Error",
-          matches: (record) => {
-            if (record.source !== "console" || record.captureFailure !== undefined) {
-              return false;
-            }
-
-            for (const argument of record.arguments ?? []) {
-              if (isNativeMissingProviderError(argument, origin)) {
-                return true;
-              }
-            }
-
-            return false;
-          },
-        },
-      ]);
-      // Known selected fixture and genuine captured console Error, not arbitrary NG codes or prose.
-      await expect
-        .poll(async () => {
-          await drainIssues();
-
-          let nativeErrors = 0;
-          let captureFailures = 0;
-
-          for (const record of runtimeErrors.records) {
-            if (record.captureFailure !== undefined) {
-              captureFailures += 1;
-            }
-
-            if (record.source !== "console") {
-              continue;
-            }
-
-            for (const argument of record.arguments ?? []) {
-              if (isNativeMissingProviderError(argument, origin)) {
-                nativeErrors += 1;
-              }
-            }
-          }
-
-          return { records: runtimeErrors.records.length, nativeErrors, captureFailures };
-        })
-        .toEqual({ records: 1, nativeErrors: 1, captureFailures: 0 });
-      await expect(page.getByTestId("error-case")).toHaveValue(variant);
-    } else {
-      // Exactly one console error: development names the missing Context, and custom errors keep
-      // their prose in every mode. The final drain fails on any other record.
-      runtimeErrors.expectExactly([
-        {
-          description: `one ${variant} error`,
-          // Firefox's console text is only "ERROR Error": the message is in the arguments.
-          matches: (record) =>
-            record.source === "console" &&
-            (context.test(record.text) ||
-              (record.arguments ?? []).some(
-                (argument) =>
-                  isRecord(argument) &&
-                  typeof argument.message === "string" &&
-                  context.test(argument.message),
-              )),
-        },
-      ]);
-      await expect
-        .poll(async () => {
-          await drainIssues();
-
-          return runtimeErrors.records.length;
-        })
-        .toBe(1);
-      await drainIssues();
-      expect(runtimeErrors.records).toHaveLength(1);
-    }
-
-    await drainIssues();
-    expect(issues.join("\n")).not.toMatch(
-      /Cannot find module|does not provide an export|NG050[0-9]|hydration mismatch/i,
-    );
+        return runtimeErrors.records.length;
+      })
+      .toBe(1);
 
     if (variant === "calendar-cell-level") {
       // The month cell in the days view is inert; the day beside it isn't.

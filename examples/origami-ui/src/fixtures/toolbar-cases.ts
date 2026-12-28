@@ -96,24 +96,6 @@ export class ToolbarAlignment {
       <button ogToolbarItem data-role="chart">Chart</button>
     </div>
 
-    <h2>Right-to-left Toolbars</h2>
-    <div dir="rtl">
-      <div ogToolbar aria-label="Right-to-left" data-toolbar-case="rtl">
-        <button ogToolbarItem data-role="first">First</button>
-        <button ogToolbarItem data-role="second">Second</button>
-        <button ogToolbarItem data-role="third">Third</button>
-      </div>
-      <div
-        ogToolbar
-        orientation="vertical"
-        aria-label="Right-to-left vertical"
-        data-toolbar-case="rtl-vertical"
-      >
-        <button ogToolbarItem data-role="first">First</button>
-        <button ogToolbarItem data-role="second">Second</button>
-      </div>
-    </div>
-
     <h2>Toolbar with Toolbar groups</h2>
     <div ogToolbar aria-label="Clipboard and format" data-toolbar-case="joined">
       @for (key of joinedKeys(); track key) {
