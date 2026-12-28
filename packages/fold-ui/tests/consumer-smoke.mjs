@@ -1284,6 +1284,7 @@ try {
   const dot = `${indicator("cycle-monthly")} > span`;
   const thumb = "#renew > [data-slot=switch-thumb]";
   const minus = "#all-invoices > [data-slot=checkbox-mixed-indicator]";
+  const check = "#all-invoices > [data-slot=checkbox-indicator]";
 
   assert.equal((await styleOf(dot, ["opacity"])).opacity, "0", "an unselected dot is hidden");
   await page.click("#cycle-monthly");
@@ -1298,6 +1299,14 @@ try {
   await assertStandsOut(thumb, "backgroundColor", "#renew", "the on thumb");
   assert.equal(await attribute("all-invoices", "aria-checked"), "mixed");
   await assertStandsOut(minus, "color", "#all-invoices", "the minus");
+  assert.equal((await styleOf(minus, ["opacity"])).opacity, "1", "the minus shows while mixed");
+  assert.equal((await styleOf(check, ["opacity"])).opacity, "0", "no check while mixed");
+  await page.click("#all-invoices");
+  await until("all-invoices", "aria-checked", "true");
+  await rendered();
+  await assertStandsOut(check, "color", "#all-invoices", "the check");
+  assert.equal((await styleOf(check, ["opacity"])).opacity, "1", "the check shows once checked");
+  assert.equal((await styleOf(minus, ["opacity"])).opacity, "0", "no minus once checked");
   await page.emulateMedia({ forcedColors: "none" });
 
   // Number field and Slider. Exact outline and border widths are DPR-1 values: at a fractional
@@ -4759,6 +4768,8 @@ try {
     return {
       circle: look("avatar-circle-md"),
       square: look("avatar-square-md"),
+      squareSmall: look("avatar-square-sm"),
+      squareBig: look("avatar-square-lg"),
       large: look("avatar-large"),
       squareLarge: look("avatar-square-large"),
       squareLargeRadius: look("avatar-square-large-radius"),
@@ -4775,6 +4786,9 @@ try {
   assert.equal(avatars.circle.box, "32px 32px");
   assert.ok(avatars.circle.radius >= 16, `circle radius ${avatars.circle.radius}`);
   assert.equal(avatars.square.radius, 8);
+  assert.ok(avatars.squareSmall.radius > 0, "a small square is rounded");
+  assert.ok(avatars.squareSmall.radius < avatars.square.radius, "less than the default");
+  assert.ok(avatars.squareBig.radius > avatars.square.radius, "a big one more");
   assert.equal(avatars.large.box, "128px 128px");
   assert.equal(avatars.squareLarge.box, "128px 128px");
   assert.equal(avatars.squareLarge.radius, 8);
@@ -4877,12 +4891,13 @@ try {
       const look = (id) => {
         const bar = document.getElementById(id);
         const fill = bar.querySelector("[data-slot=progress-fill]");
-        const { opacity, animationName } = getComputedStyle(fill);
+        const { opacity, animationName, backgroundColor } = getComputedStyle(fill);
 
         return {
           height: bar.getBoundingClientRect().height,
           share: Math.round((fill.getBoundingClientRect().width / bar.clientWidth) * 100),
           opacity,
+          neutral: backgroundColor === getComputedStyle(document.body).color,
           animated: animationName !== "none",
         };
       };
@@ -4897,11 +4912,11 @@ try {
     });
 
   assert.deepEqual(await barLooks(), {
-    upload: { height: 2, share: 40, opacity: "1", animated: false },
-    complete: { height: 2, share: 100, opacity: "1", animated: false },
-    unknown: { height: 4, share: 40, opacity: "1", animated: true },
-    still: { height: 2, share: 40, opacity: "1", animated: false },
-    campaign: { height: 24, share: 62, opacity: "1", animated: false },
+    upload: { height: 2, share: 40, opacity: "1", neutral: true, animated: false },
+    complete: { height: 2, share: 100, opacity: "1", neutral: true, animated: false },
+    unknown: { height: 4, share: 40, opacity: "1", neutral: true, animated: true },
+    still: { height: 2, share: 40, opacity: "1", neutral: true, animated: false },
+    campaign: { height: 24, share: 62, opacity: "1", neutral: true, animated: false },
   });
   assert.equal(await attribute("progress-complete", "data-complete"), "");
   assert.equal(await attribute("progress-unknown", "aria-valuenow"), null);
@@ -4988,6 +5003,7 @@ try {
     height: 4,
     share: 100,
     opacity: "0.5",
+    neutral: true,
     animated: false,
   });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -6150,10 +6166,11 @@ try {
       }, id);
     const sweep = await arcStyle("ring-disk-35");
 
-    assert.match(
-      sweep.mask,
-      /radial-gradient\(farthest-side, rgba\(0, 0, 0, 0\) calc\(100% - 8px\), rgb\(0, 0, 0\) calc\(100% - 7\.5px\)\)/,
-    );
+    // The hole: everything further than 8px inside the edge is masked out.
+    const hole =
+      /radial-gradient\(farthest-side, rgba\(0, 0, 0, 0\) calc\(100% - 8px\), rgb\(0, 0, 0\) calc\(100% - 7\.5px\)\)/;
+
+    assert.match(sweep.mask, hole);
     assert.equal(sweep.gradient, conic(dark.foreground, 35));
 
     const meterGround = await groundOf(page, "meters");
@@ -6389,6 +6406,7 @@ try {
         forced.arc.startsWith(`conic-gradient(${system.canvasText} 92%`),
         `${label} arc: ${forced.arc}`,
       );
+      assert.match((await arcStyle("ring-forced-92")).mask, hole, `${label}: the ring's hole`);
     }
 
     // Playwright's default scheme, which the blocks after this one ran under.
@@ -7526,31 +7544,31 @@ try {
 
     assert.deepEqual(await segmentTexts("df-birth"), ["27", "10", "2026"]);
 
+    const chipOf = (selector) =>
+      page.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        const range = document.createRange();
+
+        range.selectNodeContents(element);
+
+        const own = element.getBoundingClientRect();
+        const cell = element.parentElement.getBoundingClientRect();
+        const text = range.getBoundingClientRect();
+
+        return {
+          width: own.width,
+          textWidth: text.width,
+          before: own.left - cell.left,
+          after: cell.right - own.right,
+        };
+      }, selector);
+
     // A focused digit unit's chip hugs its text with 2px each side, centred in its cell, so it
     // stays clear of both separators; focusing it moves nothing.
     for (let index = 0; index < 3; index += 1) {
       await focusByKeyboard(segment("df-birth", index));
 
-      const chip = await page.evaluate(
-        (selector) => {
-          const element = document.querySelector(selector);
-          const range = document.createRange();
-
-          range.selectNodeContents(element);
-
-          const own = element.getBoundingClientRect();
-          const cell = element.parentElement.getBoundingClientRect();
-          const text = range.getBoundingClientRect();
-
-          return {
-            width: own.width,
-            textWidth: text.width,
-            before: own.left - cell.left,
-            after: cell.right - own.right,
-          };
-        },
-        segment("df-birth", index),
-      );
+      const chip = await chipOf(segment("df-birth", index));
 
       assert.ok(Math.abs(chip.width - chip.textWidth - 4) <= 0.5, `df-birth ${index} chip width`);
       assert.ok(
@@ -8237,6 +8255,10 @@ try {
         { color: systemColors.highlightText, backgroundColor: systemColors.highlight },
         `forced focused ${id} ${index}`,
       );
+
+      const chip = await chipOf(segment(id, index));
+
+      assert.ok(Math.abs(chip.width - chip.textWidth - 4) <= 0.5, `forced ${id} ${index} chip`);
     }
 
     assert.equal((await outline(box("df-en-us"))).style, "solid");
@@ -9671,10 +9693,12 @@ try {
             fill: style.backgroundColor,
             outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
             offset: style.outlineOffset,
+            underline: `${style.textDecorationLine} ${style.textDecorationStyle} ${style.textDecorationThickness} ${style.textDecorationColor}`,
           };
         };
 
         return {
+          ground: getComputedStyle(root).backgroundColor,
           input: getComputedStyle(input).backgroundColor,
           // Opted out: a browser's backplate behind the input's text would cover the marks.
           adjust: getComputedStyle(input).forcedColorAdjust,
@@ -9682,36 +9706,26 @@ try {
           row: getComputedStyle(root.querySelector("[data-slot=search-bar-marks-row]")).color,
           qualifier: look(parts.qualifier),
           value: look(parts.value),
-          underline: getComputedStyle(
-            root.querySelector("[data-slot=search-bar-mark][data-invalid]"),
-          ).textDecorationColor,
         };
       }, parts);
 
       assert.match(forcedSearch.input, /^rgba\(\d+, \d+, \d+, 0\)$/, `${label}: input background`);
-      assert.deepEqual(
-        {
-          adjust: forcedSearch.adjust,
-          selection: forcedSearch.selection,
-          row: forcedSearch.row,
-          qualifier: forcedSearch.qualifier,
-          value: forcedSearch.value,
-          underline: forcedSearch.underline,
-        },
-        {
-          adjust: "none",
-          selection: [highlight, highlightText],
-          row: "rgba(0, 0, 0, 0)",
-          qualifier: {
-            fill: "rgba(0, 0, 0, 0)",
-            outline: `solid 1px ${canvasText}`,
-            offset: "-1px",
-          },
-          value: { fill: "rgba(0, 0, 0, 0)", outline: `dotted 1px ${canvasText}`, offset: "-1px" },
-          underline: canvasText,
-        },
-        `${label}: the marks' paint`,
-      );
+      // The query's ink, on the root's ground behind the transparent input and the marks.
+      assert.equal(forcedSearch.ground, canvas, `${label}: the ground`);
+      assert.equal(searchInputColors.rest.color, canvasText, `${label}: the ink`);
+      assert.equal(forcedSearch.adjust, "none", `${label}: no backplate`);
+      assert.deepEqual(forcedSearch.selection, [highlight, highlightText], `${label}: selection`);
+      assert.equal(forcedSearch.row, "rgba(0, 0, 0, 0)", `${label}: the row's own text`);
+
+      const { qualifier, value } = forcedSearch;
+
+      assert.equal(qualifier.fill, "rgba(0, 0, 0, 0)", `${label}: qualifier fill`);
+      assert.equal(value.fill, "rgba(0, 0, 0, 0)", `${label}: value fill`);
+      assert.equal(qualifier.outline, `solid 1px ${canvasText}`, `${label}: qualifier outline`);
+      assert.equal(value.outline, `dotted 1px ${canvasText}`, `${label}: value outline`);
+      assert.deepEqual([qualifier.offset, value.offset], ["-1px", "-1px"], `${label}: offsets`);
+      assert.equal(qualifier.underline, `underline wavy 1px ${canvasText}`, `${label}: qualifier`);
+      assert.equal(value.underline, `underline wavy 1px ${canvasText}`, `${label}: value`);
     }
 
     assert.equal(canvases.size, 2, "the light and the dark palette");
@@ -10202,13 +10216,9 @@ try {
     assert.equal(await resultOf("toggle-result"), "true true true 0");
 
     // A Segmented item is transparent until pressed.
-    const segmentLook = ["backgroundColor", "color"];
-
-    assert.ok(transparent((await styleOf("#seg-all", segmentLook)).backgroundColor));
-    assert.deepEqual(await styleOf("#seg-active", segmentLook), {
-      backgroundColor: dark.mutedFill,
-      color: dark.foreground,
-    });
+    // Pressed, it's a pressed Toggle: its own classes give way.
+    assert.ok(transparent((await styleOf("#seg-all", ["backgroundColor"])).backgroundColor));
+    assert.deepEqual(await styleOf("#seg-active", lookProperties), on);
 
     // The dot: on the pressed item of an indicator Single only; never in Multiple, and a root
     // nested in an indicator root resets it. Without that reset the variable inherits.
