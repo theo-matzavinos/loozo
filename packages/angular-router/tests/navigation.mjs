@@ -1977,7 +1977,11 @@ const pageModule = (directory) => `src/routes/${directory}/page.ts`;
 const { discover } = await import(
   pathToFileURL(join(packageDirectory, "node/src/generation/sources.js")).href
 );
-const groupSources = await discover(fixture, "tsconfig.routes.json", ["src/routes"], "generated");
+const groupSources = await discover(fixture, {
+  tsconfig: "tsconfig.routes.json",
+  scanDirectories: ["src/routes"],
+  outDirectory: "generated",
+});
 const isGroupRoot = (declaration) =>
   declaration.retained && declaration.children.some((child) => child.retained);
 const descendants = groupSources.declarations.filter((declaration) => {

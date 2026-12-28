@@ -3862,15 +3862,11 @@ const generation = (file) =>
 const { discover } = await generation("sources.js");
 const { createValidationProgram, emitLaunchRoutes, planOutputs, publish, validateRoutes, walk } =
   await generation("index.js");
-const launchSources = await discover(
-  fixture,
-  "launch-app/tsconfig.json",
-  ["src/routes"],
-  "launch-app/generated",
-  undefined,
-  new Map(),
-  false,
-);
+const launchSources = await discover(fixture, {
+  tsconfig: "launch-app/tsconfig.json",
+  scanDirectories: ["src/routes"],
+  outDirectory: "launch-app/generated",
+});
 const launchData = new Map();
 
 for (const declaration of launchSources.declarations) {

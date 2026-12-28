@@ -765,8 +765,11 @@ async function authenticateExtension(
     fail(imported, "Factory import must name a concrete package public entry");
   }
 
-  const actualEntry = await physical(resolveModule(specifier, source.fileName, options, host));
-  const expectedEntry = await physical(resolveModule(specifier, source.fileName, canonicalOptions));
+  const resolution = { options, host };
+  const actualEntry = await physical(resolveModule(specifier, source.fileName, resolution));
+  const expectedEntry = await physical(
+    resolveModule(specifier, source.fileName, { options: canonicalOptions }),
+  );
 
   if (!actualEntry || !expectedEntry || actualEntry !== expectedEntry) {
     fail(imported, "Factory import does not resolve to the canonical package public entry");
@@ -795,7 +798,7 @@ async function authenticateExtension(
   }
 
   const appRouter = await physical(
-    resolveModule("@loozo/angular-router", source.fileName, options, host),
+    resolveModule("@loozo/angular-router", source.fileName, resolution),
   );
 
   if (appRouter !== sources.factoryEntry) {
@@ -807,7 +810,7 @@ async function authenticateExtension(
   }
 
   const appCore = await physical(
-    resolveModule("@loozo/angular-router/_core", source.fileName, options, host),
+    resolveModule("@loozo/angular-router/_core", source.fileName, resolution),
   );
 
   if (appCore !== sources.coreEntry) {
@@ -1528,7 +1531,7 @@ export async function validateRoutes(
         ts.isStringLiteral(node.arguments[0])
       ) {
         const name = node.arguments[0].text;
-        const resolved = resolveModule(name, table, sources.parsed.options, host);
+        const resolved = resolveModule(name, table, { options: sources.parsed.options, host });
         // On Windows, path.relative ignores case, so a generated specifier can spell the target
         // under the table's capitals rather than the planner's.
         const named = key(`${resolve(dirname(table), name)}.ts`);

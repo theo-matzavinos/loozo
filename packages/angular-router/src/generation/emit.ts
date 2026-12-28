@@ -19,21 +19,20 @@ function lazySpecifier(
   const emitted = specifier(from, file);
   const page = fileKey(file);
   const extensionless = emitted.slice(0, -3);
-  const ordinary = resolveModule(extensionless, from, {
-    ...options,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-  });
+  const resolution = {
+    options: {
+      ...options,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+    },
+  };
+  const ordinary = resolveModule(extensionless, from, resolution);
 
   if (ordinary !== undefined && fileKey(ordinary) === page) {
     return extensionless;
   }
 
-  const fallback = resolveModule(emitted, from, {
-    ...options,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-  });
+  const fallback = resolveModule(emitted, from, resolution);
 
   if (fallback === undefined || fileKey(fallback) !== page) {
     throw new Error(`Cannot emit an identity-preserving lazy page import: ${file}`);

@@ -60,17 +60,7 @@ export async function generate(
     auto = autoDefineRoutes;
   }
 
-  const sources = await discover(
-    workspace,
-    options.tsconfig,
-    options.scanDirectories,
-    options.outDirectory,
-    auto,
-    undefined,
-    undefined,
-    undefined,
-    state?.discovery,
-  );
+  const sources = await discover(workspace, options, { auto, compiler: state?.discovery });
   const selected = selections(sources);
   let words: LocaleWords | undefined;
 
