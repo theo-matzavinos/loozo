@@ -177,9 +177,7 @@ export const test = base.extend<{
         return;
       }
 
-      if (!testInfo.annotations.some((annotation) => annotation.type === "expected-error")) {
-        expect(issues, "No page/console/hydration errors").toEqual([]);
-      }
+      expect(issues, "No page/console/hydration errors").toEqual([]);
     },
     { auto: true },
   ],

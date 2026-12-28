@@ -1303,7 +1303,6 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
 
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "misplaced Autocomplete parts" });
 
   const list = "Autocomplete supports only one mounted list.";
   const item =
@@ -1315,6 +1314,13 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
     ["mount-foreign-item", item],
     ["mount-same-host", item],
   ];
+
+  runtimeErrors.expectExactly(
+    cases.map(([control, message]) => ({
+      description: control,
+      matches: (record) => consoleMessage(record, message),
+    })),
+  );
 
   for (const [control, message] of cases) {
     const before = runtimeErrors.records.length;
@@ -1332,10 +1338,6 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
         { message: control },
       )
       .toBe(true);
-  }
-
-  for (const record of runtimeErrors.records) {
-    expect(consoleMessage(record, list) || consoleMessage(record, item), record.text).toBe(true);
   }
 });
 

@@ -1580,7 +1580,11 @@ test("CM25 a second opener fails as a second Anchor in either order, and an area
   await fixture(page, "context-menu", info);
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "second opener, area under a Sub" });
+  runtimeErrors.expectExactly([
+    { description: "Trigger after the area", matches: (record) => isError(record, secondAnchor) },
+    { description: "area after the Trigger", matches: (record) => isError(record, secondAnchor) },
+    { description: "area under a Sub", matches: (record) => isError(record, subArea) },
+  ]);
 
   for (const [control, message] of [
     ["mount-area-then-trigger", secondAnchor],
@@ -1597,10 +1601,6 @@ test("CM25 a second opener fails as a second Anchor in either order, and an area
         return runtimeErrors.records.filter((record) => isError(record, message)).length;
       })
       .toBeGreaterThan(before);
-  }
-
-  for (const record of runtimeErrors.records) {
-    expect(isError(record, secondAnchor) || isError(record, subArea), record.text).toBe(true);
   }
 });
 

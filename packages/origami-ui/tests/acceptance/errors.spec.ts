@@ -38,23 +38,23 @@ function isNativeMissingProviderError(value: unknown, origin: string): boolean {
 }
 
 for (const [variant, caseId, context] of [
-  ["orphan-collection", "C2", /collection/i],
+  ["orphan-collection", "C2", /NG0201:[\s\S]*CollectionContext/],
   ["orphan-accordion", "A3", /NG0201:[\s\S]*CollectionContext/],
   ["accordion-with-collection", "A3", /NG0201:[\s\S]*AccordionContext/],
-  ["orphan-collapsible-trigger", "L2", /NG0201/],
-  ["orphan-collapsible-panel", "L2", /NG0201/],
-  ["orphan-accordion-panel", "A3 L2", /NG0201/],
+  ["orphan-collapsible-trigger", "L2", /NG0201:[\s\S]*CollapsibleContext/],
+  ["orphan-collapsible-panel", "L2", /NG0201:[\s\S]*CollapsibleContext/],
+  ["orphan-accordion-panel", "A3 L2", /NG0201:[\s\S]*AccordionItemContext/],
   ["orphan-toolbar-toggle-group-single", "K9", /NG0201:[\s\S]*ToolbarContext/],
   ["orphan-toolbar-toggle-group-multiple", "K9", /NG0201:[\s\S]*ToolbarContext/],
   ["orphan-toolbar-radio-group", "K9", /NG0201:[\s\S]*ToolbarContext/],
-  ["trigger", "L2 O3", /trigger/i],
-  ["panel", "L2 O3", /panel/i],
-  ["popover-trigger", "V1", /trigger/i],
-  ["popover-anchor", "V1", /anchor/i],
-  ["popover-content", "V1", /content/i],
-  ["negative-gap", "V3", /gap/i],
-  ["nan-gap", "V3", /gap/i],
-  ["infinite-gap", "V3", /gap/i],
+  ["trigger", "L2 O3", /Collapsible supports only one mounted trigger/],
+  ["panel", "L2 O3", /Collapsible supports only one mounted panel/],
+  ["popover-trigger", "V1", /Popover supports only one mounted trigger/],
+  ["popover-anchor", "V1", /Popover supports only one mounted anchor/],
+  ["popover-content", "V1", /Popover supports only one mounted content/],
+  ["negative-gap", "V3", /Popover gap must be finite and nonnegative/],
+  ["nan-gap", "V3", /Popover gap must be finite and nonnegative/],
+  ["infinite-gap", "V3", /Popover gap must be finite and nonnegative/],
   ["orphan-tooltip-trigger", "N12", /NG0201:[\s\S]*TooltipContext/],
   ["orphan-tooltip-content", "N12", /NG0201:[\s\S]*TooltipContext/],
   ["tooltip-trigger", "N1", /Tooltip supports only one mounted trigger/],
@@ -203,12 +203,12 @@ for (const [variant, caseId, context] of [
         })
         .toEqual({ records: 1, nativeErrors: 1, captureFailures: 0 });
       await expect(page.getByTestId("error-case")).toHaveValue(variant);
-    } else if (variant.endsWith("-indicator")) {
-      // SI7: exactly one console error, the NG0201 naming the Indicator's own group Context; the
-      // final drain fails on any other record.
+    } else {
+      // Exactly one console error: development names the missing Context, and custom errors keep
+      // their prose in every mode. The final drain fails on any other record.
       runtimeErrors.expectExactly([
         {
-          description: `one NG0201 naming the ${variant} Context`,
+          description: `one ${variant} error`,
           // Firefox's console text is only "ERROR Error": the message is in the arguments.
           matches: (record) =>
             record.source === "console" &&
@@ -230,20 +230,6 @@ for (const [variant, caseId, context] of [
         .toBe(1);
       await drainIssues();
       expect(runtimeErrors.records).toHaveLength(1);
-    } else {
-      info.annotations.push({ type: "expected-error", description: variant });
-      // Development keeps exact CollectionContext/AccordionContext/ToolbarContext distinction. Custom errors keep prose in all modes.
-      await expect
-        .poll(async () => {
-          await drainIssues();
-
-          return issues.join("\n");
-        })
-        .toMatch(context);
-      await drainIssues();
-      expect(issues.join("\n")).toMatch(
-        /duplicate|one|already|registered|owner|context|ancestor|requires|finite|negative|invalid|nonnegative/i,
-      );
     }
 
     await drainIssues();

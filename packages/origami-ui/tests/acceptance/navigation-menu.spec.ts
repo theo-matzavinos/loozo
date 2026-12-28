@@ -535,7 +535,9 @@ for (const [control, part, message] of [
     await fixture(page, "navigation-menu", info);
     await drainIssues();
     expect(runtimeErrors.records).toEqual([]);
-    info.annotations.push({ type: "expected-error", description: `second ${part}` });
+    runtimeErrors.expectExactly([
+      { description: `second ${part}`, matches: (record) => consoleMessage(record, message) },
+    ]);
 
     await page.getByTestId(control).click();
     await expect
@@ -544,11 +546,7 @@ for (const [control, part, message] of [
 
         return runtimeErrors.records.length;
       })
-      .toBeGreaterThan(0);
-
-    for (const record of runtimeErrors.records) {
-      expect(consoleMessage(record, message), record.text).toBe(true);
-    }
+      .toBe(1);
   });
 }
 
@@ -1622,7 +1620,16 @@ test("NV24 delays: 0 opens in the hover's own event and closes once the pointer 
   await expectOpen(page, null);
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "invalid delays" });
+  runtimeErrors.expectExactly([
+    {
+      description: "invalid openDelay",
+      matches: (record) => consoleMessage(record, message("openDelay")),
+    },
+    {
+      description: "invalid closeDelay",
+      matches: (record) => consoleMessage(record, message("closeDelay")),
+    },
+  ]);
 
   // A Trigger's pointerenter throws: Angular reports its listener's error to the application's
   // ErrorHandler, which logs it.
@@ -1645,8 +1652,6 @@ test("NV24 delays: 0 opens in the hover's own event and closes once the pointer 
       return runtimeErrors.records.length;
     })
     .toBe(2);
-  expect(consoleMessage(runtimeErrors.records[0]!, message("openDelay"))).toBe(true);
-  expect(consoleMessage(runtimeErrors.records[1]!, message("closeDelay"))).toBe(true);
 
   // The corridor's document listener schedules the close: its error goes to the root's injected
   // ErrorHandler, here the fixture's.
@@ -1667,8 +1672,6 @@ test("NV24 delays: 0 opens in the hover's own event and closes once the pointer 
   expect(await page.evaluate(() => window.navigationMenuFixture!.errors)).toEqual([
     { name: "RangeError", message: message("closeDelay") },
   ]);
-  await drainIssues();
-  expect(runtimeErrors.records).toHaveLength(2);
 });
 
 test("NV25 a hover open scheduled for a Trigger that is removed before openDelay opens nothing", async ({

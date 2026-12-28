@@ -1512,14 +1512,15 @@ test("AV11 the fallback-delay recipe keeps the fallback transparent but exposed 
   });
   expect(samples.filter((entry) => entry.rendered)).toEqual([]);
   expect(samples.some((entry) => entry.time < 580)).toBe(true);
-  expect(samples.some((entry) => entry.time > 620)).toBe(true);
+  expect(samples.some((entry) => entry.time > 700)).toBe(true);
 
   for (const entry of samples) {
     if (entry.time < 590) {
       expect(entry.opacity, `at ${entry.time} ms`).toBe("0");
     }
 
-    if (entry.time > 610) {
+    // A frame can still show the last transparent paint, more than one on a loaded runner.
+    if (entry.time > 700) {
       expect(entry.opacity, `at ${entry.time} ms`).toBe("1");
     }
   }

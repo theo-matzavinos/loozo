@@ -914,7 +914,10 @@ test("SL11: a second mounted Thumb or Track fails through ErrorHandler", async (
   await fixture(page, "slider", info);
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  info.annotations.push({ type: "expected-error", description: "second Thumb and Track" });
+  runtimeErrors.expectExactly([
+    { description: "second Thumb", matches: (record) => isDuplicate(record, "thumb") },
+    { description: "second Track", matches: (record) => isDuplicate(record, "track") },
+  ]);
 
   await page.getByTestId("mount-duplicate-thumb").click();
   await expect
@@ -932,10 +935,6 @@ test("SL11: a second mounted Thumb or Track fails through ErrorHandler", async (
       return runtimeErrors.records.some((record) => isDuplicate(record, "track"));
     })
     .toBe(true);
-
-  for (const record of runtimeErrors.records) {
-    expect(isDuplicate(record, "thumb") || isDuplicate(record, "track"), record.text).toBe(true);
-  }
 });
 
 /**
@@ -2317,7 +2316,7 @@ test("SL28: inside a Field the root of several thumbs is the Field's group: name
 
   // A second slider in the Field is ignored through ErrorHandler and keeps its own aria-invalid.
   await drainIssues();
-  info.annotations.push({ type: "expected-error", description: "second Field control" });
+  runtimeErrors.expectExactly([{ description: "second Field control", matches: isFieldConflict }]);
   await page.getByTestId("price-mount-second").click();
   await expect(page.getByTestId("price-second-thumb")).toHaveAttribute("aria-invalid", "false");
   await expect(root(page, "price-second")).not.toHaveAttribute("aria-labelledby");
