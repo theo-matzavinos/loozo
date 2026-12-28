@@ -704,8 +704,6 @@ test("CA16: the cell structure's accessibility tree: a focused cell, a selected 
   expect(grid).toContain('- columnheader "Sun"');
   expect(grid).toContain('- gridcell "Tuesday, October 27, 2026"');
 
-  const snapshots: Record<string, unknown> = { focused, selected, grid };
-
   // Chromium's own accessibility tree; other engines have only Playwright's snapshot above.
   if (info.project.use.browserName === "chromium") {
     const session = await page.context().newCDPSession(page);
@@ -741,14 +739,7 @@ test("CA16: the cell structure's accessibility tree: a focused cell, a selected 
 
     expect(cells["Thursday, October 15, 2026"]).toMatchObject({ selected: true, focusable: true });
     expect(cells["Friday, October 16, 2026"]).toMatchObject({ focusable: true, focused: true });
-    snapshots.chromiumCells = cells;
   }
-
-  await info.attach("calendar-accessibility", {
-    body: JSON.stringify(snapshots, null, 2),
-    contentType: "application/json",
-  });
-  console.log(`CA16 ${info.project.name}\n${JSON.stringify(snapshots, null, 2)}`);
 });
 
 test("CA17: a hydrated Grid's name follows its Heading's rename and removal as a browser-created one does, and keeps a static aria-labelledby", async ({

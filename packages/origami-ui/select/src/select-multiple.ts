@@ -157,9 +157,7 @@ export class OrigamiSelectMultipleState<
     OrigamiSelectMultipleOptions.provideExisting(() => OrigamiSelectMultiple),
     SelectRootOptions.provideFactory(() => {
       const options = inject(OrigamiSelectMultipleOptions);
-      // `===`, as in `selectedOptions` and the write rule's removal, not `includes`, whose
-      // SameValueZero would select a NaN option that no toggle could then remove.
-      const selected = (value: SelectValue) => options.value().some((entry) => entry === value);
+      const selected = (value: SelectValue) => options.value().includes(value);
 
       return {
         multiple: true,

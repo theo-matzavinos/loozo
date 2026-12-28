@@ -164,7 +164,6 @@ import {
         <option value="number-field-input">Duplicate number field Input</option>
         <option value="combobox-chips-single">Combobox Chips under a single Combobox</option>
         <option value="combobox-chips">Duplicate Combobox Chips</option>
-        <option value="combobox-chip-remove-on-chip">Combobox chip Remove on its chip</option>
         <option value="orphan-combobox-chip-remove">Combobox chip Remove outside a chip</option>
         <option value="otp-field-input">Duplicate OTP field Input</option>
         <option value="file-field-input">Duplicate file field Input</option>
@@ -274,9 +273,6 @@ import {
     </section>
     <section ogComboboxMultiple>
       <div ogComboboxChips aria-label="First chips">
-        @if (mounted() && selected() === "combobox-chip-remove-on-chip") {
-          <button ogComboboxChip ogComboboxChipRemove value="a" aria-label="Remove a">a</button>
-        }
       </div>
       @if (mounted() && selected() === "combobox-chips") {
         <div ogComboboxChips aria-label="Second chips"></div>

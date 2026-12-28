@@ -165,9 +165,7 @@ export class OrigamiComboboxMultipleState<
     OrigamiComboboxMultipleOptions.provideExisting(() => OrigamiComboboxMultiple),
     ComboboxRootOptions.provideFactory(() => {
       const options = inject(OrigamiComboboxMultipleOptions);
-      // `===`, as the write rule's removal, not `includes`, whose SameValueZero would select a NaN
-      // option that no toggle could then remove.
-      const selected = (value: ComboboxValue) => options.value().some((entry) => entry === value);
+      const selected = (value: ComboboxValue) => options.value().includes(value);
 
       return {
         multiple: true,

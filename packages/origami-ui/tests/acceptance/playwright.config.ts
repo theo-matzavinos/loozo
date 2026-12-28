@@ -36,7 +36,7 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 // Heading boundary (CA21), its hydrated several days and range (CA23) and its hydrated years view
 // and month Calendar (CA44), and the date field's seed (DF12) and its typing replayed into a
 // hydrating block (DF13), the time field's and the date-time field's seeds under eager and
-// incremental hydration (DF32, DF33, DF47, DF48), and the Menu's server HTML and deferred items
+// incremental hydration (DF32, DF47), and the Menu's server HTML and deferred items
 // (MN8), its checkable items' server HTML (MN23) and its submenus' server HTML (MN33), the Toast
 // region's server HTML (TO1) and its toasts waiting for, and replaced before, a deferred region
 // (TO7), the Slider's server HTML (SL1), its input replayed into a hydrating slider (SL12), the
@@ -108,7 +108,7 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 const presenceSpecs =
   /\b(?:core|composition|popover|tooltip|hover-card|autocomplete|navigation-menu|dialog-swipe|carousel|lifetimes|hydration)\.spec\.ts\b/;
 const hydrationAndErrorCases =
-  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|3[23]|4[78])\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|2[01]|3[03])\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[034]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b|\bAC(?:4|13|2[89]|31)\b|\bNV(?:1|8|9|10)\b|\bCP(?:5|2[0245]|3[239]|4[79]|5[01]|6[02])\b|\bSR(?:1|4|5|6|8|1[1456])\b|\bSW13\b|\bCR(?:2|2[0-5])\b|\bDN(?:6|7|9|1[0-2])\b/;
+  /\b(?:hydration|errors)\.spec\.ts\b|\bH\d+\b|\bCA(?:1[0-2]|2[13]|44)\b|\bDF(?:1[23]|32|47)\b|\bMN(?:8|23|33)\b|\bTO[17]\b|\bSL(?:1|12|17|2[01]|3[03])\b|\bNF(?:9|12)\b|\bOT(?:11|12)\b|\bY26\b|\bFF(?:2|7|9)\b|\bJ1[034]\b|\bPR(?:2|7)\b|\bAV(?:2|3|4|10|11)\b|\bSA(?:2|3|12|18|19)\b|\bME(?:2|7)\b|\bPG(?:2|1[1-3])\b|\bMB(?:2|5|16|26)\b|\bSP(?:2|18|19)\b|\bTC(?:2|11)\b|\bSH(?:1|9|10)\b|\bFS(?:[2-4]|8)\b|\bCG(?:1|9|10)\b|\bPW(?:1|1[02456])\b|\bSI2\b|\bCM(?:2|12|20|26|27|40)\b|\bRT(?:1|1[2-4678])\b|\bHC(?:1|2[7-9])\b|\bTR(?:1|1[78]|2[7-9]|3[013])\b|\bAC(?:4|13|2[89]|31)\b|\bNV(?:1|8|9|10)\b|\bCP(?:5|2[0245]|3[239]|4[79]|5[01]|6[02])\b|\bSR(?:1|4|5|6|8|1[1456])\b|\bSW13\b|\bCR(?:2|2[0-5])\b|\bDN(?:6|7|9|1[0-2])\b/;
 
 let browsers = browserNames;
 
@@ -166,6 +166,7 @@ function productionCommand(configuration: string, output: string, port: number):
 // "today" computed twice, once by the server and once by the browser, can't go unnoticed (CA10).
 const serverEnvironment = { TZ: "Pacific/Kiritimati" };
 
+// Development runs without HMR (`--no-hmr`): with it, Angular fetches deferred chunks eagerly.
 const servers: Record<string, Server> = {
   "development-eager": {
     cwd: resolve(".scratch/consumer"),
