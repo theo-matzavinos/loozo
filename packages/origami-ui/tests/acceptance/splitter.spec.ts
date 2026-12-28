@@ -748,6 +748,23 @@ test("SR6 dragging a Handle moves its line with the pointer through its pair's o
   expect((await history(page, "workspace")).at(-1)).toBe("content:30 sidebar:40");
   expect((await commits(page, "workspace")).at(-1)).toBe("content:30 sidebar:40");
 
+  // Press sizes outside the reach give the nearest reachable ones: B pressed at 39.9999999985,
+  // 1.5e-9 below its min 40 and beyond the tolerance, gets its min, and A the rest of the total.
+  const h1 = out(page, "h1");
+
+  await setLayout(page, "three", { a: 30, b: 39.9999999985, c: 30 });
+  await expect(h1).toHaveAttribute("aria-valuenow", "30");
+
+  const outsideMin = await center(h1);
+
+  await page.mouse.move(outsideMin.x, outsideMin.y);
+  await page.mouse.down();
+  await page.mouse.move(outsideMin.x - 30, outsideMin.y);
+  await page.mouse.move(outsideMin.x, outsideMin.y);
+  await page.mouse.up();
+  expect((await history(page, "three")).at(-1)).toBe(`a:${30 + 39.9999999985 - 40} b:40 c:30`);
+  expect((await commits(page, "three")).at(-1)).toBe(`a:${30 + 39.9999999985 - 40} b:40 c:30`);
+
   // Right to left: the sidebar sits on the right, so a drag to the right shrinks it.
   await setFlag(page, "rtl", true);
   await expect(out(page, "workspace")).toHaveAttribute("dir", "rtl");
