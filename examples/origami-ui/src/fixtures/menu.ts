@@ -366,9 +366,7 @@ export class MenuFixture {
     return this.#document.activeElement?.getAttribute("data-testid") ?? "none";
   }
 
-  protected append(entry: string): (entries: readonly string[]) => readonly string[] {
-    return append(entry);
-  }
+  protected readonly append = append;
 
   /**
    * The README's recipe: a confirmed deletion removes the row, its Trigger and its dialog, so

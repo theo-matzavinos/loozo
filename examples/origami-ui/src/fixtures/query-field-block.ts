@@ -27,14 +27,11 @@ import { reportAnalysis } from "./query-field-report.js";
   ],
   template: `
     <output data-testid="block-query">{{ query() }}</output>
-    <output data-testid="block-query-changes">{{ queryChanges().join(",") }}</output>
-    <output data-testid="block-carets">{{ carets().join(",") }}</output>
     <div
       ogQueryField
       #block="ogQueryField"
       class="field"
       [(query)]="query"
-      (queryChange)="queryChanges.set([...queryChanges(), $event])"
       (caretChange)="caretChanged($event)"
       [analysis]="analysis()"
     >
@@ -68,12 +65,9 @@ export class QueryFieldBlock {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly query = signal("report staus:open ");
   readonly caret = signal<number | null>(null);
-  readonly queryChanges = signal<readonly string[]>([]);
-  readonly carets = signal<readonly (number | null)[]>([]);
   readonly analysis = computed(() => reportAnalysis(this.query(), this.caret()));
 
   caretChanged(caret: number | null): void {
     this.caret.set(caret);
-    this.carets.update((carets) => [...carets, caret]);
   }
 }

@@ -45,8 +45,8 @@ interface TreeFixture {
   readonly dateValue: { set(value: string): void };
   readonly replacedValue: { set(value: string | null): void };
   readonly replacedDisabled: { set(value: boolean): void };
-  seed(section: ValueSection, value: string | null): void;
-  seedExpanded(section: ExpandedSection, value: readonly string[]): void;
+  readonly values: Record<ValueSection, { set(value: string | null): void }>;
+  readonly expanded: Record<ExpandedSection, { set(value: readonly string[]): void }>;
   resolveLazy(): void;
 }
 
@@ -115,7 +115,7 @@ async function flag(page: Page, name: Flag, value: boolean): Promise<void> {
 async function seed(page: Page, section: ValueSection, value: string | null): Promise<void> {
   await page.evaluate(
     ([section, value]) => {
-      (window as unknown as TreeWindow).treeFixture.seed(section, value);
+      (window as unknown as TreeWindow).treeFixture.values[section].set(value);
     },
     [section, value] as const,
   );
@@ -130,7 +130,7 @@ async function seedExpanded(
 ): Promise<void> {
   await page.evaluate(
     ([section, value]) => {
-      (window as unknown as TreeWindow).treeFixture.seedExpanded(section, value);
+      (window as unknown as TreeWindow).treeFixture.expanded[section].set(value);
     },
     [section, value] as const,
   );

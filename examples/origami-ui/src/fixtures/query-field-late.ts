@@ -81,7 +81,6 @@ const lateUsers = [
       <output data-testid="late-query">{{ query() }}</output>
       <output data-testid="late-caret">{{ caret() ?? "null" }}</output>
       <output data-testid="late-pending">{{ pendingCount() }}</output>
-      <output data-testid="late-requests">{{ requests() }}</output>
       <output data-testid="late-lookups">{{ lookups().join(",") }}</output>
       <output data-testid="late-open">{{ late.state.open() }}</output>
       <output data-testid="late-leaving">{{ leaving() }}</output>
@@ -150,7 +149,6 @@ export class QueryFieldLate {
   readonly contentMounted = signal(true);
   readonly searches = signal(0);
   readonly leaving = signal(0);
-  readonly requests = signal(0);
   /** Every lookup's query and caret, as `query@caret`. */
   readonly lookups = signal<readonly string[]>([]);
   readonly #pending = signal<readonly Pending[]>([]);
@@ -326,8 +324,6 @@ export class QueryFieldLate {
     query: string,
     abortSignal: AbortSignal,
   ): Promise<void> {
-    this.requests.update((count) => count + 1);
-
     return new Promise<void>((resolve, reject) => {
       const request: Pending = {
         range,

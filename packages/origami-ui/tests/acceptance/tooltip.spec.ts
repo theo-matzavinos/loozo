@@ -1,5 +1,5 @@
 import { test, expect, type ErrorRecord } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
 import { expectPreferred, settled } from "./geometry.js";
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";

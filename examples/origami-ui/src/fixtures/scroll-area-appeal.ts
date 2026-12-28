@@ -1,5 +1,4 @@
 import {
-  ChangeDetectionStrategy,
   Component,
   ViewEncapsulation,
   input,
@@ -30,7 +29,6 @@ for (let row = 0; row < 20; row++) {
  */
 @Component({
   selector: "appeal-area",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrigamiScrollAreaViewport, OrigamiScrollAreaContent, ScrollAreaStateProbe, ScrollBar],
   hostDirectives: [OrigamiScrollArea],
   host: { class: "sa appeal-area" },

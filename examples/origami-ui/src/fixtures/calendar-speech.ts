@@ -192,7 +192,7 @@ const stepLabels = {
           ></table>
         </div>
       </div>
-      <!-- The README's prompt: plain text, not live. -->
+      <!-- The README's prompt: a polite live region. -->
       <p aria-live="polite">
         {{ trip.state.anchor() ? "Choose the last day" : "Choose the first day" }}
       </p>

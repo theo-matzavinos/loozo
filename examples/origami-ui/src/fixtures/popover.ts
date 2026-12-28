@@ -27,7 +27,6 @@ import {
 } from "@loozo/origami-ui/popover";
 import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
 import { ActivatedRoute } from "@angular/router";
-import { PopoverConsumer } from "./seeds/popover-consumer.js";
 import { PopoverPresentation } from "./popover-presentation.js";
 import { LatePointer } from "./pointer-lifetime.js";
 import { PopoverRestoreTiming } from "./popover-restore-timing.js";
@@ -36,14 +35,6 @@ import { PopoverHasPopup } from "./popover-has-popup.js";
 @Service({ autoProvided: false })
 export class BranchJournal {
   readonly writes = signal<readonly string[]>([]);
-}
-
-@Service({ autoProvided: false })
-export class ConsumerPaint {
-  readonly opacity = signal("1");
-  readonly pointer = signal("auto");
-  readonly transform = signal("translateX(0px)");
-  readonly text = signal("initial");
 }
 
 /** Reports through the application's ErrorHandler, after a callback armed for the next report. */
@@ -80,7 +71,6 @@ export class NativeSettings {
   readonly openings = signal(0);
   readonly closings = signal(0);
   readonly autofocuses = signal(0);
-  readonly mounted = signal(true);
   readonly triggerMounted = signal(true);
   readonly anchorMounted = signal(true);
   readonly contentMounted = signal(true);
@@ -187,7 +177,6 @@ export class NativeContent implements OrigamiPopoverContentOptions {
 @Component({
   selector: "acceptance-popover-fixture",
   imports: [
-    PopoverConsumer,
     PopoverPresentation,
     LatePointer,
     PopoverRestoreTiming,
@@ -201,7 +190,6 @@ export class NativeContent implements OrigamiPopoverContentOptions {
   ],
   providers: [
     BranchJournal,
-    ConsumerPaint,
     FixtureErrorHandler,
     { provide: ErrorHandler, useExisting: FixtureErrorHandler },
   ],
@@ -214,7 +202,7 @@ export class NativeContent implements OrigamiPopoverContentOptions {
     <button type="button" data-testid="after-native">After content in authored order</button>
     <section nativePopover #root="nativePopover" name="parent" (unusedOpenChange)="unusedOutputs.update(increment)">
       <div class="controls">
-        <label>Callback action <select data-testid="native-action" (change)="setAction($event, root.settings)">
+        <label>Callback action <select data-testid="native-action" (change)="select($event, root.settings.action)">
           <option value="none">None</option><option value="cancel">Cancel opening</option>
         </select></label>
         <label>Motion <select data-testid="native-motion" (change)="select($event, motion)">
@@ -229,18 +217,16 @@ export class NativeContent implements OrigamiPopoverContentOptions {
         <label>Anchor direction <select data-testid="anchor-direction" (change)="select($event, direction)"><option value="ltr">LTR</option><option value="rtl">RTL</option></select></label>
         <label>Content direction <select data-testid="content-direction" (change)="select($event, contentDirection)"><option value="rtl">RTL</option><option value="ltr">LTR</option></select></label>
         <button type="button" data-testid="native-anchor-rtl" (click)="anchorDirection.set('rtl')">Bind RTL on the separate anchor only</button>
-        <label>Logical side <select data-testid="native-side" (change)="setSide($event, root.settings)">
+        <label>Logical side <select data-testid="native-side" (change)="select($event, root.settings.side)">
           <option value="block-end">Block end</option><option value="block-start">Block start</option><option value="inline-end">Inline end</option><option value="inline-start">Inline start</option>
         </select></label>
-        <label>Alignment <select data-testid="native-align" (change)="setAlign($event, root.settings)"><option value="start">Start</option><option value="center">Center</option><option value="end">End</option></select></label>
+        <label>Alignment <select data-testid="native-align" (change)="select($event, root.settings.align)"><option value="start">Start</option><option value="center">Center</option><option value="end">End</option></select></label>
         <button type="button" data-testid="native-autofocus-toggle" (click)="autofocus.set(!autofocus())">Use consumer autofocus</button>
-        <button type="button" data-testid="native-protect" (click)="root.settings.dismissible.set(!root.settings.dismissible())">Protect root</button>
         <button type="button" data-testid="native-open" (click)="root.settings.open.set(true)">Request open from Options</button>
         <button type="button" data-testid="native-close" (click)="root.settings.open.set(false)">Request close from Options</button>
         <button type="button" data-testid="native-trigger-mount" (click)="root.settings.triggerMounted.set(!root.settings.triggerMounted())">Mount trigger</button>
         <button type="button" data-testid="native-anchor-mount" (click)="root.settings.anchorMounted.set(!root.settings.anchorMounted())">Mount anchor</button>
         <button type="button" data-testid="native-content-mount" (click)="root.settings.contentMounted.set(!root.settings.contentMounted())">Mount content</button>
-        <button type="button" data-testid="native-owner-mount" (click)="root.settings.mounted.set(!root.settings.mounted())">Mount owner's parts</button>
         <button type="button" data-testid="native-disabled" (click)="root.settings.disabled.set(!root.settings.disabled())">Disable trigger</button>
         <button type="button" data-testid="native-trigger-disabled" (click)="triggerDisabled.set(!triggerDisabled())">Disable the trigger itself</button>
         <button type="button" data-testid="native-trigger-focusable" (click)="triggerFocusable.set(!triggerFocusable())">Keep the disabled trigger focusable</button>
@@ -273,70 +259,68 @@ export class NativeContent implements OrigamiPopoverContentOptions {
         <button type="button" draggable="true" data-testid="native-drag-source" (dragstart)="dragStart($event)">Native drag source: cancel acquired pointer</button>
         <div data-testid="native-drag-target" (dragover)="$event.preventDefault()" (drop)="$event.preventDefault()">Native drop target</div>
       </div>
-      @if (root.settings.mounted()) {
-        <div class="scroll-one" [style.left.px]="left()" [style.top.px]="top()" data-testid="native-scroll-one">
-          <div class="scroll-two" data-testid="native-scroll-two">
-            <div class="anchor-region" [style.writing-mode]="writingMode()" [style.direction]="direction()">
-              @if (root.settings.triggerMounted()) {
-                @if (coLocated()) {
-                  <button ogPopoverTrigger ogPopoverAnchor id="co-located-trigger" [inert]="triggerInert()" [disabled]="triggerDisabled()" [focusableWhenDisabled]="triggerFocusable()" data-testid="native-trigger">Native co-located trigger</button>
-                } @else {
-                  <button ogPopoverTrigger id="native-trigger-id" [inert]="triggerInert()" [disabled]="triggerDisabled()" [focusableWhenDisabled]="triggerFocusable()" data-testid="native-trigger">Native trigger</button>
+      <div class="scroll-one" [style.left.px]="left()" [style.top.px]="top()" data-testid="native-scroll-one">
+        <div class="scroll-two" data-testid="native-scroll-two">
+          <div class="anchor-region" [style.writing-mode]="writingMode()" [style.direction]="direction()">
+            @if (root.settings.triggerMounted()) {
+              @if (coLocated()) {
+                <button ogPopoverTrigger ogPopoverAnchor id="co-located-trigger" [inert]="triggerInert()" [disabled]="triggerDisabled()" [focusableWhenDisabled]="triggerFocusable()" data-testid="native-trigger">Native co-located trigger</button>
+              } @else {
+                <button ogPopoverTrigger id="native-trigger-id" [inert]="triggerInert()" [disabled]="triggerDisabled()" [focusableWhenDisabled]="triggerFocusable()" data-testid="native-trigger">Native trigger</button>
+              }
+            }
+            @if (!coLocated() && root.settings.anchorMounted()) {
+              <span ogPopoverAnchor id="native-anchor-id" data-testid="native-anchor" [style.direction]="anchorDirection()">Separate anchor</span>
+            }
+            @if (root.settings.contentMounted()) {
+              <section nativeContent #content="nativeContent" id="native-content-id" class="surface motion"
+                [class.capped]="capped()"
+                data-testid="native-content" [attr.data-phase]="content.presence.phase()"
+                [attr.data-retained]="content.state.open()" [attr.data-motion]="motion()"
+                [style.direction]="contentDirection()" [style.width.px]="width()" [style.height.px]="height()"
+                [style.opacity]="consumerOpacity()" [style.pointer-events]="consumerPointer()"
+                [style.transform]="consumerTransform()" style="z-index: 42;"
+                (beforetoggle)="root.settings.beforeToggle($event)" (toggle)="root.settings.record('toggle')">
+                @if (content.state.open()) {
+                  @if (autofocus()) {
+                    <input autofocus data-testid="native-autofocus" aria-label="Consumer autofocus" (focus)="root.settings.autofocus()" />
+                  }
+                  <button type="button" data-testid="native-first">First content control</button>
+                  <button type="button" data-testid="native-inside-close" (click)="root.settings.open.set(false)">Close from inside</button>
+                  <button type="button" data-testid="native-inside-layout" (click)="root.settings.side.set('inline-end'); root.settings.align.set('end'); root.settings.gap.set(12)">Change placement</button>
+                  <button type="button" data-testid="native-inside-size" (click)="width.set(220); height.set(180)">Resize content</button>
+                  <button type="button" data-testid="native-inside-style" (click)="consumerOpacity.set('.75'); consumerPointer.set('auto'); liveText.set('updated')">Update consumer styles/binding</button>
+                  <p data-testid="native-live-text">{{ liveText() }}</p>
                 }
-              }
-              @if (!coLocated() && root.settings.anchorMounted()) {
-                <span ogPopoverAnchor id="native-anchor-id" data-testid="native-anchor" [style.direction]="anchorDirection()">Separate anchor</span>
-              }
-              @if (root.settings.contentMounted()) {
-                <section nativeContent #content="nativeContent" id="native-content-id" class="surface motion"
-                  [class.capped]="capped()"
-                  data-testid="native-content" [attr.data-phase]="content.presence.phase()"
-                  [attr.data-retained]="content.state.open()" [attr.data-motion]="motion()"
-                  [style.direction]="contentDirection()" [style.width.px]="width()" [style.height.px]="height()"
-                  [style.opacity]="consumerOpacity()" [style.pointer-events]="consumerPointer()"
-                  [style.transform]="consumerTransform()" style="z-index: 42;"
-                  (beforetoggle)="root.settings.beforeToggle($event)" (toggle)="root.settings.record('toggle')">
-                  @if (content.state.open()) {
-                    @if (autofocus()) {
-                      <input autofocus data-testid="native-autofocus" aria-label="Consumer autofocus" (focus)="root.settings.autofocus()" />
-                    }
-                    <button type="button" data-testid="native-first">First content control</button>
-                    <button type="button" data-testid="native-inside-close" (click)="root.settings.open.set(false)">Close from inside</button>
-                    <button type="button" data-testid="native-inside-layout" (click)="root.settings.side.set('inline-end'); root.settings.align.set('end'); root.settings.gap.set(12)">Change placement</button>
-                    <button type="button" data-testid="native-inside-size" (click)="width.set(220); height.set(180)">Resize content</button>
-                    <button type="button" data-testid="native-inside-style" (click)="consumerOpacity.set('.75'); consumerPointer.set('auto'); liveText.set('updated')">Update consumer styles/binding</button>
-                    <p data-testid="native-live-text">{{ liveText() }}</p>
-                  }
-                  @if (filler()) {
-                    <div class="filler" data-testid="native-filler-box" aria-hidden="true"></div>
-                  }
-                  <!-- Logical child lifetime is independent of the parent's ordinary gated children. -->
-                    <section nativePopover #child="nativePopover" name="child" data-testid="native-child-owner">
-                      <button ogPopoverTrigger ogPopoverAnchor id="native-child-trigger" data-testid="native-child-trigger">Child trigger</button>
-                      <section nativeContent #childContent="nativeContent" id="native-child-content" class="child-surface motion"
-                        [attr.data-motion]="motion()" data-testid="native-child-content" [attr.data-retained]="childContent.state.open()">
-                        @if (childContent.state.open()) {
-                          <button type="button" data-testid="native-child-action">Child action</button>
-                          <button type="button" data-testid="native-child-protect" (click)="child.settings.dismissible.set(!child.settings.dismissible())">Toggle child protection</button>
-                          <button type="button" data-testid="native-child-suppress-parent" (click)="root.settings.open.set(false)">Suppress parent without clearing child intent</button>
-                        }
-                      </section>
-                      <output data-testid="native-child-intent">{{ child.state.open() }}</output>
+                @if (filler()) {
+                  <div class="filler" data-testid="native-filler-box" aria-hidden="true"></div>
+                }
+                <!-- Logical child lifetime is independent of the parent's ordinary gated children. -->
+                  <section nativePopover #child="nativePopover" name="child" data-testid="native-child-owner">
+                    <button ogPopoverTrigger ogPopoverAnchor id="native-child-trigger" data-testid="native-child-trigger">Child trigger</button>
+                    <section nativeContent #childContent="nativeContent" id="native-child-content" class="child-surface motion"
+                      [attr.data-motion]="motion()" data-testid="native-child-content" [attr.data-retained]="childContent.state.open()">
+                      @if (childContent.state.open()) {
+                        <button type="button" data-testid="native-child-action">Child action</button>
+                        <button type="button" data-testid="native-child-protect" (click)="child.settings.dismissible.set(!child.settings.dismissible())">Toggle child protection</button>
+                        <button type="button" data-testid="native-child-suppress-parent" (click)="root.settings.open.set(false)">Suppress parent without clearing child intent</button>
+                      }
                     </section>
-                  @if (pressChildMounted()) {
-                    <section ogPopover [open]="pressChildOpen()" (openChange)="pressChildChange($event)">
-                      <button ogPopoverTrigger ogPopoverAnchor id="native-press-child-trigger" data-testid="native-press-child-trigger">Press child trigger</button>
-                      <section ogPopoverContent id="native-press-child-content" class="child-surface" data-testid="native-press-child-content">Mounted during an outside press</section>
-                      <output data-testid="native-press-child-intent">{{ pressChildOpen() }}</output>
-                    </section>
-                  }
-                </section>
-              }
-            </div>
-            <div class="scroll-space" aria-hidden="true"></div>
+                    <output data-testid="native-child-intent">{{ child.state.open() }}</output>
+                  </section>
+                @if (pressChildMounted()) {
+                  <section ogPopover [open]="pressChildOpen()" (openChange)="pressChildChange($event)">
+                    <button ogPopoverTrigger ogPopoverAnchor id="native-press-child-trigger" data-testid="native-press-child-trigger">Press child trigger</button>
+                    <section ogPopoverContent id="native-press-child-content" class="child-surface" data-testid="native-press-child-content">Mounted during an outside press</section>
+                    <output data-testid="native-press-child-intent">{{ pressChildOpen() }}</output>
+                  </section>
+                }
+              </section>
+            }
           </div>
+          <div class="scroll-space" aria-hidden="true"></div>
         </div>
-      }
+      </div>
       <output data-testid="native-intent">{{ root.state.open() }}</output>
       <output data-testid="native-root-disabled">{{ root.state.disabled() }}</output>
       <output data-testid="native-openings">{{ root.settings.openings() }}</output>
@@ -367,7 +351,6 @@ export class NativeContent implements OrigamiPopoverContentOptions {
     @if (timingMounted()) {
       <acceptance-popover-restore-timing />
     }
-    <acceptance-popover />
     <acceptance-popover-has-popup />
   `,
   styles: `
@@ -595,11 +578,10 @@ export class PopoverFixture {
   readonly triggerDisabled = signal(false);
   readonly triggerFocusable = signal(false);
   readonly pointerPolicy = signal("normal");
-  readonly paint = inject(ConsumerPaint);
-  readonly consumerOpacity = this.paint.opacity;
-  readonly consumerPointer = this.paint.pointer;
-  readonly consumerTransform = this.paint.transform;
-  readonly liveText = this.paint.text;
+  readonly consumerOpacity = signal("1");
+  readonly consumerPointer = signal("auto");
+  readonly consumerTransform = signal("translateX(0px)");
+  readonly liveText = signal("initial");
   readonly left = signal(300);
   readonly top = signal(300);
   readonly width = signal(180);
@@ -676,43 +658,6 @@ export class PopoverFixture {
       { injector: this.#environment },
     );
     settings.gap.set(12);
-  }
-
-  setAction(event: Event, settings: NativeSettings): void {
-    this.select(event, settings.action);
-  }
-
-  setSide(event: Event, settings: NativeSettings): void {
-    if (!(event.target instanceof HTMLSelectElement)) {
-      throw new Error("Expected a side select");
-    }
-
-    const value = event.target.value;
-
-    if (
-      value !== "block-start" &&
-      value !== "block-end" &&
-      value !== "inline-start" &&
-      value !== "inline-end"
-    ) {
-      throw new Error("Invalid logical side");
-    }
-
-    settings.side.set(value);
-  }
-
-  setAlign(event: Event, settings: NativeSettings): void {
-    if (!(event.target instanceof HTMLSelectElement)) {
-      throw new Error("Expected an alignment select");
-    }
-
-    const value = event.target.value;
-
-    if (value !== "start" && value !== "center" && value !== "end") {
-      throw new Error("Invalid alignment");
-    }
-
-    settings.align.set(value);
   }
 
   setLayout(event: Event): void {
