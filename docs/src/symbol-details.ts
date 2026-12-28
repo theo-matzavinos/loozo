@@ -13,10 +13,8 @@ export const kindLabels: Record<ApiSymbolKind, string> = {
   interface: "Interface",
   "type-alias": "Type alias",
   class: "Class",
-  enum: "Enum",
   directive: "Directive",
   component: "Component",
-  pipe: "Pipe",
 };
 
 /**
@@ -90,8 +88,9 @@ export class Signatures {
 
 /**
  * Everything documented about one symbol below its name. `headingLevel` places the section
- * headings under the page's own heading for the symbol. Its section and member headings get IDs
- * from `symbolContents`, prefixed with `idPrefix` to keep them unique on a page of several symbols.
+ * headings under the page's own heading for the symbol. Its section and member headings get the
+ * IDs `symbolContents` lists, prefixed with `idPrefix` to keep them unique on a page of several
+ * symbols.
  */
 @Component({
   selector: "docs-symbol-details",
@@ -103,13 +102,6 @@ export class Signatures {
       <span class="kind">{{ kindLabels[item.kind] }}</span>
       <a [href]="item.sourceUrl">Source</a>
     </p>
-
-    @if (item.deprecatedHtml !== null) {
-      <div class="callout deprecated" role="note">
-        <strong>Deprecated.</strong>
-        <div [docsContentHtml]="item.deprecatedHtml"></div>
-      </div>
-    }
 
     @if (importable()) {
       <pre
@@ -202,23 +194,23 @@ export class SymbolDetails {
 }
 
 /** The table of contents for `SymbolDetails` of `symbol`: its sections, with its members nested. */
-export function symbolContents(symbol: ApiSymbol, idPrefix = ""): ContentsEntry[] {
+export function symbolContents(symbol: ApiSymbol): ContentsEntry[] {
   const contents: ContentsEntry[] = [];
 
   if (symbol.typeParams.length > 0) {
-    contents.push({ id: `${idPrefix}type-parameters`, text: "Type parameters", nested: false });
+    contents.push({ id: "type-parameters", text: "Type parameters", nested: false });
   }
 
   if (symbol.members.length > 0) {
-    contents.push({ id: `${idPrefix}members`, text: "Members", nested: false });
+    contents.push({ id: "members", text: "Members", nested: false });
 
     for (const member of symbol.members) {
-      contents.push({ id: `${idPrefix}member-${member.name}`, text: member.name, nested: true });
+      contents.push({ id: `member-${member.name}`, text: member.name, nested: true });
     }
   }
 
   if (symbol.examplesHtml.length > 0) {
-    contents.push({ id: `${idPrefix}examples`, text: "Examples", nested: false });
+    contents.push({ id: "examples", text: "Examples", nested: false });
   }
 
   return contents;

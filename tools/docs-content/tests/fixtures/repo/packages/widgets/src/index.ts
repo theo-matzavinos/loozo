@@ -62,7 +62,6 @@ export interface ToggleState {
  * @param size - Optional size.
  * @returns The formatted label.
  * @throws RangeError when `text` is empty.
- * @deprecated Use `Toggle` labels directly.
  * @example
  * ```ts
  * toggleLabel("On");
@@ -88,7 +87,7 @@ export function toggleValue(value: string | boolean): string | boolean {
 }
 
 /**
- * Thrown by {@link Toggle | the `Toggle` directive}; {@link Missing | `Missing`} is not a symbol.
+ * Thrown by {@link Toggle | the Toggle directive}; {@link Missing | Missing} is not a symbol.
  */
 export class ToggleError extends Error {
   /**
@@ -117,6 +116,14 @@ export class ToggleRegistry {
   /** Creates an empty registry. */
   static create(): ToggleRegistry {
     return new ToggleRegistry("");
+  }
+
+  /** Whether a toggle has this key. */
+  has(key: string): boolean;
+  /** Whether a toggle has this position. */
+  has(position: number): boolean;
+  has(toggle: string | number): boolean {
+    return String(toggle) !== "";
   }
 }
 
@@ -152,44 +159,6 @@ export interface ToggleGroup<Value, Key extends string = string> {
   readonly values: readonly Value[];
 }
 
-/** Parses toggle input. */
-export interface ToggleParser {
-  /**
-   * Parses a count.
-   *
-   * @param value - Decimal digits.
-   * @returns An integer.
-   * @throws RangeError if out of range.
-   */
-  parse(value: string): number;
-  parse(value: boolean): string;
-}
-
-/**
- * Parses a toggle count.
- *
- * @param value - Decimal digits.
- * @returns An integer.
- * @throws RangeError if out of range.
- */
-export function parseToggle(value: string): number;
-export function parseToggle(value: boolean): string;
-export function parseToggle(value: string | boolean): string | number {
-  return String(value);
-}
-
-export function countToggles(toggles: string): number;
-export function countToggles(toggles: readonly string[]): number;
-/**
- * Counts toggles.
- *
- * @param toggles - Toggle names.
- * @returns How many there are.
- */
-export function countToggles(toggles: string | readonly string[]): number {
-  return toggles.length;
-}
-
 /** A toggle's state at one point in time. */
 export class ToggleSnapshot {
   /** @param state - The captured state. */
@@ -199,74 +168,4 @@ export class ToggleSnapshot {
     readonly ɵsecret: string,
     readonly _cache: string,
   ) {}
-}
-
-/**
- * Parses a toggle count, declared elsewhere.
- *
- * @param value - Decimal digits.
- * @returns An integer.
- * @throws RangeError if out of range.
- */
-export declare function parseAmbientToggle(value: string): number;
-export declare function parseAmbientToggle(value: boolean): string;
-
-/** Parses toggle input, declared elsewhere. */
-export declare class AmbientToggleParser {
-  parse(value: boolean): string;
-  /**
-   * Parses a count.
-   *
-   * @param value - Decimal digits.
-   * @returns An integer.
-   * @throws RangeError if out of range.
-   */
-  parse(value: string): number;
-}
-
-/** Parses toggle input in subclasses. */
-export abstract class AbstractToggleParser {
-  abstract parse(value: boolean): string;
-  /**
-   * Parses a count.
-   *
-   * @param value - Decimal digits.
-   * @returns An integer.
-   * @throws RangeError if out of range.
-   */
-  abstract parse(value: string): number;
-}
-
-/** Parses toggle input. */
-export class ImplementedToggleParser {
-  parse(value: string): number;
-  parse(value: boolean): string;
-  /**
-   * Parses a count or a flag.
-   *
-   * @param value - Digits or a flag.
-   * @returns The parsed value.
-   */
-  parse(value: string | boolean): number | string {
-    return String(value);
-  }
-}
-
-/** Inherits documented parsing. */
-export class InheritedToggleParser extends ImplementedToggleParser {}
-
-/** Parses toggle input in subclasses, or numbers statically. */
-export abstract class MixedToggleParser {
-  abstract parse(value: boolean): string;
-  /**
-   * Parses a count.
-   *
-   * @param value - Decimal digits.
-   * @returns An integer.
-   * @throws RangeError if out of range.
-   */
-  abstract parse(value: string): number;
-  static parse(value: number): number {
-    return value;
-  }
 }

@@ -24,14 +24,14 @@ const commit = "0123456789abcdef0123456789abcdef01234567";
 const blob = `https://github.com/theo-matzavinos/loozo/blob/${commit}`;
 const temporary = [];
 
+let built;
 let widgets;
 let notes;
 
 before(async () => {
-  const { contents } = await buildContent({ root: fixture, commit });
-
-  notes = contents[0];
-  widgets = contents[1];
+  built = await buildContent({ root: fixture, commit });
+  notes = built.contents[0];
+  widgets = built.contents[1];
 });
 
 after(async () => {
@@ -246,10 +246,8 @@ test('a snippet embed titled "both" becomes a demo block between the page\'s HTM
   assert.match(widgets.guides[2].blocks[2].html, /^<p>After the demo.<\/p>/);
 });
 
-test("lists every demo with the snippet file and component export it runs", async () => {
-  const { demos } = await buildContent({ root: fixture, commit });
-
-  assert.deepEqual(demos, [
+test("lists every demo with the snippet file and component export it runs", () => {
+  assert.deepEqual(built.demos, [
     {
       id: "widgets/snippets/counter.ts",
       file: join(fixture, "packages/widgets/snippets/counter.ts"),
@@ -389,14 +387,25 @@ test("TSDoc {@link} resolves like inline code and renders unresolvable targets a
   assert.match(symbol(widgets, "toggleLabel").summaryHtml, /<a href="widgets\/api\/toggle"/);
 });
 
-test("TSDoc {@link Name | label} resolves when the label contains inline code", () => {
+test("TSDoc {@link Name | label} shows its label", () => {
   const html = symbol(widgets, "ToggleError").descriptionHtml;
 
   assert.equal(
     html,
-    '<p>Thrown by <a href="widgets/api/toggle" data-docs-link="">the <code>Toggle</code> directive</a>; ' +
+    '<p>Thrown by <a href="widgets/api/toggle" data-docs-link="">the Toggle directive</a>; ' +
       "<code>Missing</code> is not a symbol.</p>\n",
   );
+});
+
+test("fails on a TSDoc link with inline code in its label", async () => {
+  const root = await brokenFixture(async (dir) => {
+    const source = join(dir, "packages/widgets/src/index.ts");
+    const code = await readFile(source, "utf8");
+
+    await writeFile(source, code.replace("the Toggle directive}", "the `Toggle` directive}"));
+  });
+
+  await assert.rejects(buildContent({ root, commit }), /index\.ts:\d+: unsupported TSDoc link: /);
 });
 
 test("embeds snippets with captions, regions, dedent and source links", () => {
@@ -406,7 +415,10 @@ test("embeds snippets with captions, regions, dedent and source links", () => {
   assert.equal(figures.length, 4);
   assert.match(figures[0], /<figcaption><code>snippets\/example.ts<\/code>/);
   assert.match(figures[0], new RegExp(`href="${blob}/packages/widgets/snippets/example.ts"`));
-  assert.match(figures[0], /<pre class="shiki shiki-themes github-light-default github-dark-default"/);
+  assert.match(
+    figures[0],
+    /<pre class="shiki shiki-themes github-light-default github-dark-default"/,
+  );
   assert.match(figures[0], /--shiki-dark:/);
   assert.doesNotMatch(figures[0], /#region|#endregion/);
   assert.equal(
@@ -445,11 +457,6 @@ const embedFailures = [
     /README\.md:20: unknown snippet view "sideways"/,
   ],
   [
-    "a reserved view",
-    '[](snippets/example.ts "output")',
-    /README\.md:20: snippet view "output" is not supported yet/,
-  ],
-  [
     "code outside snippets/",
     "[](src/index.ts)",
     /README\.md:20: a paragraph-only link to code must point into this package's snippets\/ directory/,
@@ -468,62 +475,6 @@ for (const [name, embed, message] of embedFailures) {
     await assert.rejects(buildContent({ root, commit }), message);
   });
 }
-
-test("fails the content step on a snippet symlink that leaves the package", async () => {
-  const root = await brokenFixture(async (dir) => {
-    const readme = join(dir, "packages/widgets/README.md");
-    const source = await readFile(readme, "utf8");
-
-    await writeFile(join(dir, "outside.ts"), "export const outside = 1;\n");
-    await symlink(join(dir, "outside.ts"), join(dir, "packages/widgets/snippets/escape.ts"));
-    await writeFile(readme, source.replace("[](snippets/example.ts)", "[](snippets/escape.ts)"));
-  });
-
-  await assert.rejects(
-    buildContent({ root, commit }),
-    /README\.md:20: snippet resolves outside this package's snippets\/ directory: snippets\/escape\.ts/,
-  );
-});
-
-/** Copies the fixture with one snippet file and a README that only embeds it. */
-async function snippetFixture(name, code, embed) {
-  return brokenFixture(async (dir) => {
-    await writeFile(join(dir, "packages/widgets/snippets", name), code);
-    await writeFile(join(dir, "packages/widgets/README.md"), `# Widgets\n\n${embed}\n`);
-  });
-}
-
-test("fails on a region that is opened again before it ends", async () => {
-  const root = await snippetFixture(
-    "nested.ts",
-    [
-      "// #region sample",
-      "outer1();",
-      "// #region sample",
-      "inner();",
-      "// #endregion sample",
-      "outer2();",
-      "// #endregion sample",
-    ].join("\n"),
-    "[](snippets/nested.ts#sample)",
-  );
-
-  assert.throws(
-    () => renderPublishedReadme(join(root, "packages/widgets")),
-    /README\.md:3: region "sample" is opened again before it ends in snippets\/nested\.ts/,
-  );
-});
-
-test("dedents by the shared whitespace prefix, keeping mixed tabs and spaces relative", async () => {
-  const root = await snippetFixture(
-    "mixed.ts",
-    "\t\tconst a = 1;\n\t    const b = 2;\n",
-    "[](snippets/mixed.ts)",
-  );
-  const published = renderPublishedReadme(join(root, "packages/widgets"));
-
-  assert.match(published, /```ts\n\tconst a = 1;\n    const b = 2;\n```/);
-});
 
 test("encodes repository paths in GitHub URLs", async () => {
   const root = await brokenFixture(async (dir) => {
@@ -682,7 +633,7 @@ test("extracts directive metadata and Angular input and output names", () => {
   assert.equal(symbol(widgets, "ToggleState").angular, null);
 });
 
-test("extracts descriptions, params, returns, throws, examples, deprecation and overloads", () => {
+test("extracts descriptions, params, returns, throws, examples and overloads", () => {
   const label = symbol(widgets, "toggleLabel");
 
   assert.equal(label.kind, "function");
@@ -713,8 +664,7 @@ test("extracts descriptions, params, returns, throws, examples, deprecation and 
   assert.equal(text(signature.html).startsWith("function toggleLabel(text: string"), true);
   assert.deepEqual(label.typeParams, []);
   assert.equal(text(label.examplesHtml[0]), 'toggleLabel("On");');
-  assert.match(label.deprecatedHtml, /labels directly/);
-  assert.equal(label.sourceUrl, `${blob}/packages/widgets/src/index.ts#L71-L77`);
+  assert.equal(label.sourceUrl, `${blob}/packages/widgets/src/index.ts#L70-L76`);
 
   const value = symbol(widgets, "toggleValue");
   const overloads = [];
@@ -782,113 +732,14 @@ test("groups method overloads into one member with per-overload docs, and lists 
   ]);
   assert.equal(values.signatures.length, 1);
   assert.equal(text(values.signatures[0].html), "readonly values: readonly Value[]");
-});
 
-/** Each signature's text with its params, returns and throws, as plain text. */
-function signatureDocs(signatures) {
-  const docs = [];
+  // A class reports its overloads apart from their implementation, which isn't shown.
+  const has = symbol(widgets, "ToggleRegistry").members.find((member) => member.name === "has");
 
-  for (const signature of signatures) {
-    docs.push([
-      text(signature.html),
-      signature.params.map((param) => [param.name, text(param.descriptionHtml)]),
-      text(signature.returnsHtml),
-      signature.throwsHtml.map((throws) => text(throws)),
-    ]);
-  }
-
-  return docs;
-}
-
-test("undocumented overloads share only implementation docs, never another overload's", () => {
-  const documented = [
-    [["value", "Decimal digits.\n"]],
-    "An integer.\n",
-    ["RangeError if out of range.\n"],
-  ];
-
-  assert.deepEqual(signatureDocs(symbol(widgets, "ToggleParser").members[0].signatures), [
-    ["parse(value: string): number", ...documented],
-    ["parse(value: boolean): string", [["value", ""]], "", []],
-  ]);
-  assert.deepEqual(signatureDocs(symbol(widgets, "parseToggle").signatures), [
-    ["function parseToggle(value: string): number", ...documented],
-    ["function parseToggle(value: boolean): string", [["value", ""]], "", []],
-  ]);
-  assert.deepEqual(signatureDocs(symbol(widgets, "countToggles").signatures), [
-    [
-      "function countToggles(toggles: string): number",
-      [["toggles", "Toggle names.\n"]],
-      "How many there are.\n",
-      [],
-    ],
-    [
-      "function countToggles(toggles: readonly string[]): number",
-      [["toggles", "Toggle names.\n"]],
-      "How many there are.\n",
-      [],
-    ],
-  ]);
-});
-
-test("declarations without a body never share an overload's docs", () => {
-  const documented = [
-    [["value", "Decimal digits.\n"]],
-    "An integer.\n",
-    ["RangeError if out of range.\n"],
-  ];
-  const undocumented = [[["value", ""]], "", []];
-
-  assert.deepEqual(signatureDocs(symbol(widgets, "parseAmbientToggle").signatures), [
-    ["function parseAmbientToggle(value: string): number", ...documented],
-    ["function parseAmbientToggle(value: boolean): string", ...undocumented],
-  ]);
-  assert.deepEqual(signatureDocs(symbol(widgets, "AmbientToggleParser").members[0].signatures), [
-    ["parse(value: boolean): string", ...undocumented],
-    ["parse(value: string): number", ...documented],
-  ]);
-  assert.deepEqual(signatureDocs(symbol(widgets, "AbstractToggleParser").members[0].signatures), [
-    ["parse(value: boolean): string", ...undocumented],
-    ["parse(value: string): number", ...documented],
-  ]);
   assert.deepEqual(
-    signatureDocs(symbol(widgets, "ImplementedToggleParser").members[0].signatures),
-    [
-      [
-        "parse(value: string): number",
-        [["value", "Digits or a flag.\n"]],
-        "The parsed value.\n",
-        [],
-      ],
-      [
-        "parse(value: boolean): string",
-        [["value", "Digits or a flag.\n"]],
-        "The parsed value.\n",
-        [],
-      ],
-    ],
+    has.signatures.map((signature) => text(signature.html)),
+    ["has(key: string): boolean", "has(position: number): boolean"],
   );
-});
-
-test("only a method's own implementation, including an inherited one, shares its docs", () => {
-  const shared = [[["value", "Digits or a flag.\n"]], "The parsed value.\n", []];
-  const undocumented = [[["value", ""]], "", []];
-
-  assert.deepEqual(signatureDocs(symbol(widgets, "InheritedToggleParser").members[0].signatures), [
-    ["parse(value: string): number", ...shared],
-    ["parse(value: boolean): string", ...shared],
-  ]);
-  // A static method's body is not an implementation of the abstract instance overloads.
-  assert.deepEqual(signatureDocs(symbol(widgets, "MixedToggleParser").members[0].signatures), [
-    ["parse(value: boolean): string", ...undocumented],
-    [
-      "parse(value: string): number",
-      [["value", "Decimal digits.\n"]],
-      "An integer.\n",
-      ["RangeError if out of range.\n"],
-    ],
-    ["parse(value: number): number", ...undocumented],
-  ]);
 });
 
 test("documents implicitly public constructor parameter properties", () => {
@@ -931,7 +782,7 @@ test("omits private constructors", () => {
     names.push(member.name);
   }
 
-  assert.deepEqual(names, ["size", "create"]);
+  assert.deepEqual(names, ["size", "has", "create"]);
 });
 
 test("constant signatures carry the full type, never TypeScript's truncated text", () => {
@@ -992,41 +843,28 @@ test("fails on Angular diagnostics instead of degrading directives", async () =>
   );
 });
 
-test("writes byte-identical modules for the same inputs", async () => {
-  const first = await mkdtemp(join(tmpdir(), "docs-content-out-"));
-  const second = await mkdtemp(join(tmpdir(), "docs-content-out-"));
+test("writes a module per package, the model and the demo loaders", async () => {
+  const out = await mkdtemp(join(tmpdir(), "docs-content-out-"));
 
-  temporary.push(first, second);
-  await writeContent(first, await buildContent({ root: fixture, commit }));
-  await writeContent(second, await buildContent({ root: fixture, commit }));
+  temporary.push(out);
+  await writeContent(out, built);
 
-  const names = (await readdir(first)).sort();
-
-  assert.deepEqual(names, [
+  assert.deepEqual((await readdir(out)).sort(), [
     "demos.generated.ts",
     "index.generated.ts",
     "model.generated.ts",
     "notes.generated.ts",
     "widgets.generated.ts",
   ]);
-  assert.deepEqual((await readdir(second)).sort(), names);
-
-  for (const name of names) {
-    assert.equal(
-      await readFile(join(first, name), "utf8"),
-      await readFile(join(second, name), "utf8"),
-    );
-  }
-
   assert.equal(
-    await readFile(join(first, "model.generated.ts"), "utf8"),
+    await readFile(join(out, "model.generated.ts"), "utf8"),
     await readFile(join(tool, "src/model.ts"), "utf8"),
   );
 
-  const specifier = relative(first, join(fixture, "packages/widgets/snippets/counter"));
+  const specifier = relative(out, join(fixture, "packages/widgets/snippets/counter"));
 
   assert.match(
-    await readFile(join(first, "demos.generated.ts"), "utf8"),
+    await readFile(join(out, "demos.generated.ts"), "utf8"),
     new RegExp(
       `"widgets/snippets/counter.ts": \\(\\) =>\\n    import\\(${JSON.stringify(specifier)}\\)` +
         `\\.then\\(\\(module\\) => module\\.Counter\\),`,

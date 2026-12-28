@@ -208,7 +208,7 @@ export function transformTokens(context: PackageContext, tokens: Token[], origin
 
       if (embed !== undefined) {
         const snippet = readSnippet(embed, origin.file, line);
-        let sourceUrl = repositoryUrl(context, snippet.file, "blob");
+        let sourceUrl = repositoryLink(context, context.commit, snippet.file)!;
 
         if (snippet.lines !== undefined) {
           sourceUrl += `#L${snippet.lines[0]}-L${snippet.lines[1]}`;
@@ -262,8 +262,6 @@ function transformInline(
   const children = inline.children ?? [];
   let line = blockStart;
   let insideLink = false;
-  // A `{@link Name | label}` whose label spans several tokens, e.g. a label with inline code.
-  let openTsdocLink: OpenTsdocLink | undefined = undefined;
 
   for (let index = 0; index < children.length; index++) {
     const child = children[index];
@@ -286,11 +284,6 @@ function transformInline(
       }
     } else if (child.type === "link_close") {
       insideLink = false;
-    } else if (child.type === "code_inline" && openTsdocLink !== undefined) {
-      // Label code is not linked again; inside an unresolved link's <code> it is plain text.
-      if (openTsdocLink.closing === "</code>") {
-        child.type = "text";
-      }
     } else if (child.type === "code_inline" && !insideLink && !heading) {
       const href = context.symbols.get(child.content);
 
@@ -298,62 +291,20 @@ function transformInline(
         child.type = "html_inline";
         child.content = docsLink(href, `<code>${escapeHtml(child.content)}</code>`);
       }
-    } else if (
-      child.type === "text" &&
-      origin.tsdoc &&
-      (openTsdocLink !== undefined || child.content.includes("{@link"))
-    ) {
-      let text = child.content;
-      let html = "";
-
-      if (openTsdocLink !== undefined) {
-        const end = text.indexOf("}");
-
-        if (end === -1) {
-          continue;
-        }
-
-        html = escapeHtml(text.slice(0, end).trimEnd()) + openTsdocLink.closing;
-        text = text.slice(end + 1);
-        openTsdocLink = undefined;
-      }
-
-      const rendered = renderTsdocLinks(context, text, closesLater(children, index));
-
+    } else if (child.type === "text" && origin.tsdoc && child.content.includes("{@link")) {
       child.type = "html_inline";
-      child.content = html + rendered.html;
-      openTsdocLink = rendered.open;
+      child.content = renderTsdocLinks(context, child.content, origin);
     }
   }
-}
-
-interface OpenTsdocLink {
-  /** `</a>`, or `</code>` for an unresolvable target. */
-  readonly closing: string;
-}
-
-/** Whether a text token after `index` can close a `{@link … | label}` opened in `index`. */
-function closesLater(children: readonly Token[], index: number): boolean {
-  for (let position = index + 1; position < children.length; position++) {
-    if (children[position].type === "text" && children[position].content.includes("}")) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 /**
  * Replaces `{@link Name}`, `{@link Name | text}` and `{@link https://… | text}` in plain text.
  *
- * @param canOpen - Whether a trailing `{@link Name | ` may leave its link open for a label that
- * continues in later tokens.
+ * @throws SourceError for a link that doesn't end in the same text, such as one with inline code in
+ * its label.
  */
-function renderTsdocLinks(
-  context: PackageContext,
-  text: string,
-  canOpen: boolean,
-): { html: string; open: OpenTsdocLink | undefined } {
+function renderTsdocLinks(context: PackageContext, text: string, origin: MarkdownOrigin): string {
   const pattern = /\{@link\s+([^\s|}]+)\s*(?:\|\s*([^}]*?)\s*)?\}/g;
   let html = "";
   let last = 0;
@@ -377,17 +328,12 @@ function renderTsdocLinks(
   }
 
   const rest = text.slice(last);
-  const open = /\{@link\s+([^\s|}]+)\s*\|\s*([^}]*)$/.exec(rest);
 
-  if (!canOpen || open === null) {
-    return { html: html + escapeHtml(rest), open: undefined };
+  if (rest.includes("{@link")) {
+    throw new SourceError(origin.file, origin.line, `unsupported TSDoc link: ${rest}`);
   }
 
-  const opening = tsdocLinkOpening(context, open[1]);
-
-  html += escapeHtml(rest.slice(0, open.index)) + opening.html + escapeHtml(open[2]);
-
-  return { html, open: { closing: opening.closing } };
+  return html + escapeHtml(rest);
 }
 
 function tsdocLinkOpening(context: PackageContext, target: string) {
@@ -436,25 +382,16 @@ function resolveHref(
     return { href, docs: false };
   }
 
-  const hashIndex = href.indexOf("#");
-  let path = href;
-  let hash = "";
+  const link = linkTarget(context.root, baseDir, href);
+  const hash = link.hash;
+  let target = link.target;
 
-  if (hashIndex !== -1) {
-    path = href.slice(0, hashIndex);
-    hash = href.slice(hashIndex + 1);
-  }
-
-  let target = resolve(baseDir, decodeURIComponent(path));
-
-  if (path === "") {
+  if (href.startsWith("#")) {
     if (origin.tsdoc) {
       throw new SourceError(origin.file, line, `same-page anchor links are not supported: ${href}`);
     }
 
     target = origin.file;
-  } else if (path.startsWith("/")) {
-    target = join(context.root, decodeURIComponent(path));
   }
 
   const readme = context.readmes.get(target);
@@ -464,17 +401,53 @@ function resolveHref(
       return { href: readme.href, docs: true };
     }
 
-    const anchor = readme.anchors.get(decodeURIComponent(hash));
+    const anchor = readme.anchors.get(decodeURIComponent(hash.slice(1)));
 
     if (anchor === undefined) {
-      throw new SourceError(origin.file, line, `no heading "#${hash}" in ${target}`);
+      throw new SourceError(origin.file, line, `no heading "${hash}" in ${target}`);
     }
 
     return { href: anchor, docs: true };
   }
 
-  if (relative(context.root, target).startsWith("..") || !existsSync(target)) {
+  const url = repositoryLink(context, context.commit, target);
+
+  if (url === undefined) {
     throw new SourceError(origin.file, line, `link target not found in the repository: ${href}`);
+  }
+
+  return { href: url + hash, docs: false };
+}
+
+/** The path a relative link names, and its fragment with the `#`, or "". */
+export function linkTarget(root: string, baseDir: string, href: string) {
+  const [, path, hash] = /^([^#]*)(.*)$/.exec(href)!;
+  const file = decodeURIComponent(path);
+  let target = resolve(baseDir, file);
+
+  if (path.startsWith("/")) {
+    target = join(root, file);
+  }
+
+  return { target, hash };
+}
+
+/** Where a repository is on disk and on GitHub, without a trailing slash. */
+interface Repository {
+  readonly root: string;
+  readonly repository: string;
+}
+
+/** The GitHub URL of a file or directory at a commit or tag; undefined outside the repository. */
+export function repositoryLink(
+  { root, repository }: Repository,
+  ref: string,
+  target: string,
+): string | undefined {
+  const path = relative(root, target);
+
+  if (path.startsWith("..") || !existsSync(target)) {
+    return undefined;
   }
 
   let kind = "blob";
@@ -483,13 +456,7 @@ function resolveHref(
     kind = "tree";
   }
 
-  let url = repositoryUrl(context, target, kind);
-
-  if (hash !== "") {
-    url += `#${hash}`;
-  }
-
-  return { href: url, docs: false };
+  return `${repository}/${kind}/${ref}/${path.split(sep).map(encodeURIComponent).join("/")}`;
 }
 
 function blockLine(token: Token, origin: MarkdownOrigin): number {
@@ -500,27 +467,19 @@ function blockLine(token: Token, origin: MarkdownOrigin): number {
   return origin.line + token.map[0];
 }
 
-export function repositoryUrl(context: PackageContext, file: string, kind: string): string {
-  const segments: string[] = [];
-
-  for (const segment of relative(context.root, file).split(sep)) {
-    segments.push(encodeURIComponent(segment));
-  }
-
-  return `${context.repository}/${kind}/${context.commit}/${segments.join("/")}`;
-}
-
 function docsLink(href: string, html: string): string {
   return `<a href="${escapeHtml(href)}" data-docs-link="">${html}</a>`;
 }
 
-/** The visible text of an inline token, without markup. */
-function plainText(inline: Token): string {
+/** The visible text of an inline token on one line, without markup. */
+export function plainText(inline: Token): string {
   let text = "";
 
   for (const child of inline.children ?? []) {
     if (child.type === "text" || child.type === "code_inline") {
       text += child.content;
+    } else if (child.type === "softbreak" || child.type === "hardbreak") {
+      text += " ";
     }
   }
 

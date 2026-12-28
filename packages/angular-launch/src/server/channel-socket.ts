@@ -85,7 +85,7 @@ export interface ChannelSocket {
  */
 export function createChannelSocket(
   requestSignal: AbortSignal,
-  isWorkRunning: () => boolean = () => false,
+  isWorkRunning: () => boolean,
 ): ChannelSocket {
   const controller = new AbortController();
   let socket: WebSocket | undefined;

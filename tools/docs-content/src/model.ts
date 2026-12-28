@@ -1,5 +1,3 @@
-// Contract v5 (v4 + playground views with controls for the running component's inputs).
-//
 // Content contract between the docs content step (tools/docs-content) and the docs app (docs/).
 //
 // The content step writes, into the output directory it is given:
@@ -7,13 +5,6 @@
 //   index.generated.ts          exports `packageSlugs`, `packages` and `loadPackage`
 //   <slug>.generated.ts         exports `content: PackageContent` for one package
 //   demos.generated.ts          exports `demos`: demo id → lazy loader of its component
-//
-// index.generated.ts shape:
-//   export const packageSlugs = ["angular-launch", "angular-router"] as const;
-//   export type PackageSlug = (typeof packageSlugs)[number];
-//   export interface GeneratedPackageSummary extends PackageSummary { readonly slug: PackageSlug }
-//   export const packages: readonly GeneratedPackageSummary[] = [...];
-//   export function loadPackage(slug: PackageSlug): Promise<PackageContent>; // lazy import of <slug>.generated.ts
 //
 // All HTML is produced at build time from repository sources and is trusted.
 // Code blocks are highlighted with Shiki dual themes (light + dark) using CSS variables
@@ -125,10 +116,8 @@ export type ApiSymbolKind =
   | "interface"
   | "type-alias"
   | "class"
-  | "enum"
   | "directive"
-  | "component"
-  | "pipe";
+  | "component";
 
 export interface ApiSymbol {
   readonly name: string;
@@ -149,8 +138,6 @@ export interface ApiSymbol {
   readonly signatures: readonly ApiSignature[];
   /** @example blocks, rendered. */
   readonly examplesHtml: readonly string[];
-  /** @deprecated text, rendered; null when not deprecated. */
-  readonly deprecatedHtml: string | null;
   /** Members of interfaces, classes, directives and components; [] otherwise. */
   readonly members: readonly ApiMember[];
   /** Angular metadata for directives/components; null otherwise. */

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import type { Demo } from "./demos.ts";
 import type { DemoControl } from "./model.ts";
+import { readTsconfig } from "./packages.ts";
 import { SourceError } from "./snippets.ts";
 
 /**
@@ -23,16 +24,7 @@ export function snippetProgramLoader(packageDir: string): () => ts.Program {
       throw new Error(`${path}: playground snippets are typechecked with this tsconfig`);
     }
 
-    const parsed = ts.getParsedCommandLineOfConfigFile(path, undefined, {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic(diagnostic) {
-        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
-      },
-    });
-
-    if (parsed === undefined) {
-      throw new Error(`${path}: could not be read`);
-    }
+    const parsed = readTsconfig(path);
 
     program = ts.createProgram(parsed.fileNames, parsed.options);
 

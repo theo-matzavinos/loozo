@@ -9,8 +9,6 @@
   --border: light-dark(#d1d9e0, #30363d);
   --link: light-dark(#0954c4, #4493f8);
   --accent-surface: light-dark(#ddf4ff, #102a44);
-  --warning-border: light-dark(#bf8700, #d29922);
-  --warning-surface: light-dark(#fff8c5, #272115);
   --focus: light-dark(#0954c4, #4493f8);
   /* Snippets use it as a design system's accent, for example a pressed Toggle. */
   --accent: light-dark(#b6e3ff, #1f4f8f);
@@ -337,7 +335,8 @@ h4 {
 }
 
 .theme-toggle,
-.menu-button {
+.menu-button,
+.toc-button {
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -348,7 +347,8 @@ h4 {
   cursor: pointer;
 }
 
-.theme-toggle[aria-pressed="true"] {
+.theme-toggle[aria-pressed="true"],
+.toc-button[aria-expanded="true"] {
   background: var(--accent-surface);
   border-color: var(--link);
 }
@@ -654,18 +654,6 @@ h4 {
   margin: 0;
 }
 
-.callout {
-  margin: 1rem 0;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--warning-border);
-  border-radius: 6px;
-  background: var(--warning-surface);
-}
-
-.callout p {
-  margin: 0.25rem 0 0;
-}
-
 .member {
   margin-top: 1.5rem;
 }
@@ -725,21 +713,6 @@ h4 {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.toc-button {
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.toc-button[aria-expanded="true"] {
-  background: var(--accent-surface);
-  border-color: var(--link);
 }
 
 .toc-list {

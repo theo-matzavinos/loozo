@@ -1,10 +1,13 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Token } from "markdown-it";
 import type { GuideBlock, GuideHeading, GuidePage } from "./model.ts";
 import {
   demoOf,
+  linkTarget,
   markdown,
+  plainText,
+  repositoryLink,
   transformTokens,
   type PackageContext,
   type ReadmeAnchors,
@@ -96,7 +99,7 @@ function parseWithHeadingIds(file: string): Token[] {
 
   for (let index = 0; index < tokens.length; index++) {
     if (tokens[index].type === "heading_open") {
-      tokens[index].attrSet("id", uniqueSlug(seen, headingText(tokens[index + 1])));
+      tokens[index].attrSet("id", uniqueSlug(seen, plainText(tokens[index + 1])));
     }
   }
 
@@ -130,7 +133,7 @@ export function renderReadme(
       if (token.tag === "h2") {
         current = {
           slug: attribute(token, "id")!,
-          title: headingText(tokens[index + 1]),
+          title: plainText(tokens[index + 1]),
           tokens: [],
           headings: [],
         };
@@ -157,7 +160,7 @@ export function renderReadme(
     if (token.type === "heading_open" && (token.tag === "h3" || token.tag === "h4")) {
       current.headings.push({
         id: attribute(token, "id")!,
-        text: headingText(tokens[index + 1]),
+        text: plainText(tokens[index + 1]),
         level: Number(token.tag.slice(1)) as 3 | 4,
       });
     }
@@ -191,7 +194,7 @@ export function renderEntryReadme(
     if (token.type === "heading_open" && token.tag !== "h5" && token.tag !== "h6") {
       headings.push({
         id: attribute(token, "id")!,
-        text: headingText(tokens[index + 1]),
+        text: plainText(tokens[index + 1]),
         level: Number(token.tag.slice(1)) as 2 | 3 | 4,
       });
     }
@@ -199,7 +202,7 @@ export function renderEntryReadme(
 
   return {
     slug,
-    title: headingText(tokens[1]),
+    title: plainText(tokens[1]),
     blocks: renderBlocks(tokens.slice(3)),
     headings,
   };
@@ -321,29 +324,17 @@ interface PinnedRepository {
   /** Repository root on disk. */
   readonly root: string;
   /** GitHub repository URL without a trailing slash. */
-  readonly url: string;
+  readonly repository: string;
   readonly tag: string;
 }
 
 function readPinnedRepository(packageDir: string): PinnedRepository {
   const manifestPath = join(packageDir, "package.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const directory: unknown = manifest.repository?.directory;
-  const mismatch = `${manifestPath}: "repository.directory" must be this package's directory`;
-
-  if (typeof directory !== "string") {
-    throw new Error(mismatch);
-  }
-
-  const suffix = `${sep}${directory.split("/").join(sep)}`;
-
-  if (!packageDir.endsWith(suffix)) {
-    throw new Error(mismatch);
-  }
 
   return {
-    root: packageDir.slice(0, -suffix.length),
-    url: repositoryUrl(manifestPath, manifest.repository),
+    root: resolve(packageDir, "../.."),
+    repository: repositoryUrl(manifestPath, manifest.repository),
     tag: `${basename(packageDir)}@${manifest.version}`,
   };
 }
@@ -390,52 +381,14 @@ function pinLinks(
 }
 
 function pinnedUrl(repository: PinnedRepository, file: string, line: number, href: string) {
-  const hashIndex = href.indexOf("#");
-  let path = href;
-  let hash = "";
+  const { target, hash } = linkTarget(repository.root, dirname(file), href);
+  const url = repositoryLink(repository, repository.tag, target);
 
-  if (hashIndex !== -1) {
-    path = href.slice(0, hashIndex);
-    hash = href.slice(hashIndex);
-  }
-
-  let target = resolve(dirname(file), decodeURIComponent(path));
-
-  if (path.startsWith("/")) {
-    target = join(repository.root, decodeURIComponent(path));
-  }
-
-  if (relative(repository.root, target).startsWith("..") || !existsSync(target)) {
+  if (url === undefined) {
     throw new SourceError(file, line, `link target not found in the repository: ${href}`);
   }
 
-  let kind = "blob";
-
-  if (statSync(target).isDirectory()) {
-    kind = "tree";
-  }
-
-  const segments: string[] = [];
-
-  for (const segment of relative(repository.root, target).split(sep)) {
-    segments.push(encodeURIComponent(segment));
-  }
-
-  return `${repository.url}/${kind}/${repository.tag}/${segments.join("/")}${hash}`;
-}
-
-function headingText(inline: Token): string {
-  let text = "";
-
-  for (const child of inline.children ?? []) {
-    if (child.type === "text" || child.type === "code_inline") {
-      text += child.content;
-    } else if (child.type === "softbreak" || child.type === "hardbreak") {
-      text += " ";
-    }
-  }
-
-  return text.trim();
+  return url + hash;
 }
 
 /** GitHub's heading anchor algorithm, so README `#anchor` links resolve the same way. */
