@@ -5,7 +5,7 @@ import { expectPreferred, settled } from "./geometry.js";
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";
 import { timingTest, type TimerWindow } from "./timing.js";
 import {
-  sharedOwnerCase,
+  composedOwnerCase,
   tooltipOutsideFieldCase,
   withoutStaticCase,
 } from "./co-applied-description.js";
@@ -2908,10 +2908,10 @@ test("N15: a Tooltip Trigger co-applied with a Checkbox, a Switch or an ogFieldC
   await tooltipOutsideFieldCase(page, info);
 });
 
-test("N16: a Field control and a Tooltip Trigger on one element share one description owner, in both directive orders and through a consumer's hostDirectives: each side's change keeps the other's IDs", async ({
+test("N16: a Field control and a Tooltip Trigger composed through a consumer's hostDirectives share one description owner: the Content's change keeps the Field's IDs", async ({
   page,
 }, info) => {
-  await sharedOwnerCase(page, info);
+  await composedOwnerCase(page, info);
 });
 
 test("N17: without a static aria-describedby, a Trigger alone and one co-applied with a Checkbox are described by Content mounted in server HTML; after hydration, unmounting the Content removes the attribute, remounting restores its ID, and unmounting again removes it", async ({

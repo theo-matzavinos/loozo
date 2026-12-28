@@ -116,14 +116,8 @@ export class CalendarDayRows {
       <output data-testid="m-state">{{ m.state.value().join(" ") }} {{ m.state.month() }}</output>
       <output data-testid="m-outputs">{{ mOutputs() }}</output>
       <output data-testid="m-month">{{ mMonth() ?? "null" }}</output>
-      <button type="button" data-testid="m-write" (click)="writeDays()">
-        Write 27/10/2026, 20 October and 25 December
-      </button>
-      <button type="button" data-testid="m-write-unsorted" (click)="writeUnsortedDays()">
-        Write 20 then 6 October
-      </button>
       <button type="button" data-testid="m-write-mixed" (click)="writeMixedDays()">
-        Write 20 October, 27/10/2026, 25 December and 6 October twice
+        Write 27/10/2026, 20 October, 25 December and 6 October twice
       </button>
       <button type="button" data-testid="m-write-spread" (click)="writeSpreadDays()">
         Write 20 October and 25 December
@@ -240,16 +234,8 @@ export class CalendarSelectionCases {
   readonly weekend = weekend;
   readonly rStateText = rangeText;
 
-  writeDays(): void {
-    this.mValue.set(["27/10/2026", "2026-10-20", "2026-12-25"]);
-  }
-
-  writeUnsortedDays(): void {
-    this.mValue.set(["2026-10-20", "2026-10-06"]);
-  }
-
   writeMixedDays(): void {
-    this.mValue.set(["2026-10-20", "27/10/2026", "2026-12-25", "2026-10-06", "2026-10-06"]);
+    this.mValue.set(["27/10/2026", "2026-10-20", "2026-12-25", "2026-10-06", "2026-10-06"]);
   }
 
   writeSpreadDays(): void {

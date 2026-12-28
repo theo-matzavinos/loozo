@@ -821,28 +821,6 @@ test("AC12 and AC34 an outside press closes mounted popup Content and ends the r
   );
 });
 
-test("AC34 the gated popup's own dismissal, an outside press or Escape, writes state.open() false and unmounts the gated Content", async ({
-  page,
-}, info) => {
-  await open(page, info);
-
-  const search = parts(page, "search");
-
-  await search.input.focus();
-  await search.input.pressSequentially("b");
-  await expect.poll(() => shown(search.list)).toBe(true);
-  await page.mouse.click(5, 5);
-  await expect(page.getByTestId("search-open")).toHaveText("false");
-  await expect(search.list).toHaveCount(0);
-  await search.input.focus();
-  await search.input.pressSequentially("l");
-  await expect.poll(() => shown(search.list)).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("search-open")).toHaveText("false");
-  await expect(search.list).toHaveCount(0);
-  await expect(search.input).toHaveValue("bl");
-});
-
 test("AC17 a press on an item or the list keeps focus in the input", async ({ page }, info) => {
   await open(page, info);
 

@@ -153,6 +153,13 @@ export async function fieldWithTooltipCase(
       "aria-describedby",
       fieldValue(order, kind, { tip: false, error: true }),
     );
+    // Content mounted again beside the mounted Error keeps both IDs.
+    await toggle(page, order, "toggle-content");
+    await expect(element).toHaveAttribute(
+      "aria-describedby",
+      fieldValue(order, kind, { tip: true, error: true }),
+    );
+    await toggle(page, order, "toggle-content");
     await toggle(page, order, "toggle-error");
     await expect(element).toHaveAttribute(
       "aria-describedby",
@@ -167,34 +174,11 @@ export async function fieldWithTooltipCase(
 }
 
 /**
- * One owner per element: a Field control and a Tooltip Trigger composed together register with
- * a single shared describer, in template co-application in both orders and through a consumer's
- * `hostDirectives`. Two owners would each write only their own IDs.
+ * A Field control and a Tooltip Trigger composed through a consumer's `hostDirectives` register
+ * with one shared describer. Two owners would each write only their own IDs.
  */
-export async function sharedOwnerCase(page: Page, info: TestInfo): Promise<void> {
+export async function composedOwnerCase(page: Page, info: TestInfo): Promise<void> {
   await fixture(page, "described-by", info);
-
-  for (const order of orders) {
-    const element = control(page, order, "field-checkbox");
-
-    // Only the Field side changes: the Tooltip's ID stays.
-    await toggle(page, order, "toggle-error");
-    await expect(element).toHaveAttribute(
-      "aria-describedby",
-      fieldValue(order, "checkbox", { tip: true, error: true }),
-    );
-    // Only the Tooltip side changes: the Field's IDs stay.
-    await toggle(page, order, "toggle-content");
-    await expect(element).toHaveAttribute(
-      "aria-describedby",
-      fieldValue(order, "checkbox", { tip: false, error: true }),
-    );
-    await toggle(page, order, "toggle-content");
-    await expect(element).toHaveAttribute(
-      "aria-describedby",
-      fieldValue(order, "checkbox", { tip: true, error: true }),
-    );
-  }
 
   // `hostDirectives: [OrigamiTooltipTrigger, OrigamiCheckbox]`: the Trigger registers first.
   const composed = page.getByTestId("composed");
