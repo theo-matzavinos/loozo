@@ -711,10 +711,14 @@ test("SW4: a 110 px move after a 120 ms pause, released at once, springs back: o
 
   expect(distance).toBe(120);
 
-  // The stated times reached the page: the 10 px move is outside the window, the last one inside.
+  // The stated times reached the page: the 10 px move is outside the window, the last one inside,
+  // and counting the 10 px move would close the sheet.
   if (browserName === "chromium") {
-    expect(up.at - samples.at(-3)!.at).toBeGreaterThan(100);
+    const stale = samples.at(-3)!;
+
+    expect(up.at - stale.at).toBeGreaterThan(100);
     expect(up.at - samples.at(-2)!.at).toBeLessThan(100);
+    expect((up.axis - stale.axis) / (up.at - stale.at)).toBeGreaterThanOrEqual(0.5);
   }
 });
 

@@ -2292,7 +2292,7 @@ async function hydratingPageDown(page: Page, area: string, info: TestInfo): Prom
   expect(
     after.top - before.top,
     `${area}: the hydrating PageDown scrolled it`,
-  ).toBeGreaterThanOrEqual(before.clientHeight / 2);
+  ).toBeGreaterThanOrEqual(after.clientHeight / 2);
   expect(documentScrolled, `${area}: the document didn't scroll`).toBe(false);
 
   return after.top - before.top;
