@@ -594,10 +594,14 @@ test("callProcedure hands a mutation's Files, top-level, nested and in arrays, t
     ],
   ]) {
     const seen = [];
-    const call = await callProcedure(procedureRoute(seen), "files", "write", {
-      context: {},
-      input,
-    });
+    const call = await callProcedure(
+      procedureRoute(seen),
+      { namespace: "files", procedure: "write" },
+      {
+        context: {},
+        input,
+      },
+    );
 
     assert.deepEqual(
       { status: call.status, result: call.result },
@@ -617,10 +621,14 @@ test("callProcedure rebuilds a File with an own property as a base File without 
   tagged.owner = "me";
 
   const seen = [];
-  const call = await callProcedure(procedureRoute(seen), "files", "write", {
-    context: {},
-    input: { tagged },
-  });
+  const call = await callProcedure(
+    procedureRoute(seen),
+    { namespace: "files", procedure: "write" },
+    {
+      context: {},
+      input: { tagged },
+    },
+  );
 
   assert.equal(call.status, 200);
   assert.deepEqual(seen[0], [
@@ -642,10 +650,14 @@ test("callProcedure rebuilds a File subclass instance as a base File without its
   }
 
   const seen = [];
-  const call = await callProcedure(procedureRoute(seen), "files", "write", {
-    context: {},
-    input: { upload: new Upload([Uint8Array.from([2])], "upload.txt", { lastModified: 9 }) },
-  });
+  const call = await callProcedure(
+    procedureRoute(seen),
+    { namespace: "files", procedure: "write" },
+    {
+      context: {},
+      input: { upload: new Upload([Uint8Array.from([2])], "upload.txt", { lastModified: 9 }) },
+    },
+  );
 
   assert.equal(call.status, 200);
   assert.deepEqual(seen[0], [
@@ -656,13 +668,17 @@ test("callProcedure rebuilds a File subclass instance as a base File without its
 
 test("callProcedure truncates a fractional lastModified, as a browser's File holds it", async () => {
   const seen = [];
-  const call = await callProcedure(procedureRoute(seen), "files", "write", {
-    context: {},
-    input: {
-      fraction: new File([], "fraction.txt", { lastModified: 1.5 }),
-      negative: new File([], "negative.txt", { lastModified: -1.5 }),
+  const call = await callProcedure(
+    procedureRoute(seen),
+    { namespace: "files", procedure: "write" },
+    {
+      context: {},
+      input: {
+        fraction: new File([], "fraction.txt", { lastModified: 1.5 }),
+        negative: new File([], "negative.txt", { lastModified: -1.5 }),
+      },
     },
-  });
+  );
 
   assert.equal(call.status, 200);
   assert.deepEqual(seen[0], [
@@ -702,10 +718,14 @@ for (const [label, shadow] of shadowCases) {
   test(`callProcedure never runs a File's ${label}, and the schema sees the native metadata, size and bytes`, async () => {
     const { upload, calls } = shadow();
     const seen = [];
-    const call = await callProcedure(sizingRoute(seen), "files", "write", {
-      context: {},
-      input: { upload },
-    });
+    const call = await callProcedure(
+      sizingRoute(seen),
+      { namespace: "files", procedure: "write" },
+      {
+        context: {},
+        input: { upload },
+      },
+    );
 
     assert.equal(calls.count, 0);
     assert.equal(call.status, 200);
@@ -715,10 +735,14 @@ for (const [label, shadow] of shadowCases) {
 
 test("callProcedure refuses a File in a query's input with INVALID_INPUT before its schema", async () => {
   const seen = [];
-  const call = await callProcedure(procedureRoute(seen), "files", "read", {
-    context: {},
-    input: { file: file([1]) },
-  });
+  const call = await callProcedure(
+    procedureRoute(seen),
+    { namespace: "files", procedure: "read" },
+    {
+      context: {},
+      input: { file: file([1]) },
+    },
+  );
 
   assert.deepEqual({ status: call.status, error: call.error }, { status: 400, ...invalidInput });
   assert.deepEqual(seen, []);
@@ -739,10 +763,14 @@ for (const [label, procedure, inputOf, path] of unsafeCases) {
     const upload = new File([Uint8Array.from([1])], "late.txt", {
       lastModified: unsafeTimestamp,
     });
-    const call = await callProcedure(procedureRoute(seen), "files", procedure, {
-      context: {},
-      input: inputOf(upload),
-    });
+    const call = await callProcedure(
+      procedureRoute(seen),
+      { namespace: "files", procedure },
+      {
+        context: {},
+        input: inputOf(upload),
+      },
+    );
 
     assert.deepEqual({ status: call.status, error: call.error }, { status: 400, ...invalidInput });
     assert.deepEqual(seen, []);

@@ -159,28 +159,35 @@ export class RpcError<
   Code extends string = FrameworkCode,
   Data = Code extends FrameworkCode ? FrameworkData<Code> : null,
 > extends Error {
+  /** The framework or declared error code. */
+  readonly code: Code;
+  /** The HTTP status of the response. */
+  readonly status: number;
+  /** The validation issues, declared error data or `null` for failures without data. */
+  readonly data: Data;
+
   /**
-   * Creates an error with the given code, status and data.
+   * Creates an error from an HTTP status and the response's error object.
    *
-   * @param code - The error code.
    * @param status - The HTTP status of the response.
-   * @param data - The error's data. Defaults to `null`.
-   * @param message - The public message. Defaults to the framework message when `code`
-   * is a {@link FrameworkCode}.
-   * @throws TypeError when `message` is omitted and `code` isn't a framework code.
+   * @param failure - The error code, optional data (defaulting to `null`) and public
+   * message (defaulting to the framework message for a {@link FrameworkCode}).
+   * @throws TypeError when a declared error has no public message.
    */
   constructor(
-    /** The framework or declared error code. */
-    readonly code: Code,
-    /** The HTTP status of the response. */
-    readonly status: number,
-    /**
-     * The error's data: {@link InvalidInputData} for `INVALID_INPUT`, `null` for the other
-     * framework failures, validated data for declared errors.
-     */
-    readonly data: Data = null as Data,
-    message?: string,
+    status: number,
+    failure: {
+      /** The framework or declared error code. */
+      readonly code: Code;
+      /** The error payload. Defaults to `null`. */
+      readonly data?: Data | undefined;
+      /** The public message. Required for declared errors. */
+      readonly message?: string | undefined;
+    },
   ) {
+    const { code, data = null as Data } = failure;
+    let { message } = failure;
+
     if (message === undefined) {
       if (!Object.hasOwn(frameworkFailures, code)) {
         throw new TypeError("Declared RPC errors require their public message");
@@ -190,6 +197,9 @@ export class RpcError<
     }
 
     super(message);
+    this.code = code;
+    this.status = status;
+    this.data = data;
     this.name = "RpcError";
   }
 }

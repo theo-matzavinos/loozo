@@ -68,10 +68,14 @@ function app({ rootStage = () => ({ user: "from the real root" }), use = [], pro
 
 test("a result settles to status 200 with the result as the wire carries it, and no cookies or headers", async () => {
   const { todos } = app();
-  const call = await callProcedure(todos, "todos", "complete", {
-    context: { user: "alice" },
-    input: { id: "1" },
-  });
+  const call = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "complete" },
+    {
+      context: { user: "alice" },
+      input: { id: "1" },
+    },
+  );
 
   assert.deepEqual(
     { status: call.status, result: call.result, cookies: call.cookies },
@@ -84,10 +88,14 @@ test("a result settles to status 200 with the result as the wire carries it, and
 
 test("a declared error settles to its frame and status, with its data as its schema produced it", async () => {
   const { todos } = app();
-  const call = await callProcedure(todos, "todos", "complete", {
-    context: { user: "alice" },
-    input: { id: "2" },
-  });
+  const call = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "complete" },
+    {
+      context: { user: "alice" },
+      input: { id: "2" },
+    },
+  );
 
   assert.equal(call.status, 404);
   assert.deepEqual(call.error, {
@@ -120,7 +128,11 @@ test("the root stage never runs: the supplied context reaches the stage below it
     }),
   });
 
-  const call = await callProcedure(todos, "todos", "list", { context: supplied });
+  const call = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "list" },
+    { context: supplied },
+  );
 
   assert.equal(rootRuns, 0);
   assert.deepEqual(call.result, "fake");
@@ -129,7 +141,11 @@ test("the root stage never runs: the supplied context reaches the stage below it
 
 test("redirect() from a stage below the root settles to the 303 frame", async () => {
   const { todos } = app();
-  const call = await callProcedure(todos, "todos", "list", { context: { user: null } });
+  const call = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "list" },
+    { context: { user: null } },
+  );
 
   assert.deepEqual(
     { status: call.status, redirect: call.redirect },
@@ -155,8 +171,16 @@ test("forbidden() and notFound() settle to FORBIDDEN and the 404 not-found frame
     }),
   });
 
-  const hidden = await callProcedure(todos, "todos", "hidden", { context: { user: "alice" } });
-  const gone = await callProcedure(todos, "todos", "gone", { context: { user: "alice" } });
+  const hidden = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "hidden" },
+    { context: { user: "alice" } },
+  );
+  const gone = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "gone" },
+    { context: { user: "alice" } },
+  );
 
   assert.deepEqual(
     { status: hidden.status, error: hidden.error },
@@ -170,14 +194,22 @@ test("forbidden() and notFound() settle to FORBIDDEN and the 404 not-found frame
 
 test("input the schema refuses, or input for a procedure without one, settles to INVALID_INPUT", async () => {
   const { todos } = app();
-  const refused = await callProcedure(todos, "todos", "complete", {
-    context: { user: "alice" },
-    input: { id: 1 },
-  });
-  const unexpected = await callProcedure(todos, "todos", "list", {
-    context: { user: "alice" },
-    input: { id: "1" },
-  });
+  const refused = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "complete" },
+    {
+      context: { user: "alice" },
+      input: { id: 1 },
+    },
+  );
+  const unexpected = await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "list" },
+    {
+      context: { user: "alice" },
+      input: { id: "1" },
+    },
+  );
 
   assert.equal(refused.status, 400);
   assert.deepEqual(refused.error, {
@@ -211,11 +243,19 @@ test("the declaring route's .use() runs, a bare arrow included; a child route's 
     todo: { read: query({ handler: () => "child" }) },
   }));
 
-  await callProcedure(todos, "todos", "list", { context: { user: "alice" } });
+  await callProcedure(
+    todos,
+    { namespace: "todos", procedure: "list" },
+    { context: { user: "alice" } },
+  );
 
   assert.deepEqual(runs, ["bare alice", "middleware()"]);
 
-  const call = await callProcedure(child, "todo", "read", { context: { user: "alice" } });
+  const call = await callProcedure(
+    child,
+    { namespace: "todo", procedure: "read" },
+    { context: { user: "alice" } },
+  );
 
   assert.equal(call.result, "child");
   assert.deepEqual(runs, ["bare alice", "middleware()"]);
@@ -249,7 +289,11 @@ test("cookies and headers set by a stage, middleware and the handler come back w
       },
     }));
 
-  const call = await callProcedure(route, "todos", "add", { context: { user: "alice" } });
+  const call = await callProcedure(
+    route,
+    { namespace: "todos", procedure: "add" },
+    { context: { user: "alice" } },
+  );
 
   assert.deepEqual(call.cookies, [
     "stage=1; Path=/; HttpOnly; Secure; SameSite=Lax",
@@ -282,7 +326,11 @@ test("a header written after the call settled doesn't reach it, as it doesn't re
     },
   }));
 
-  const call = await callProcedure(route, "todos", "list", { context: {} });
+  const call = await callProcedure(
+    route,
+    { namespace: "todos", procedure: "list" },
+    { context: {} },
+  );
 
   late();
 
@@ -304,7 +352,7 @@ test("an unexpected failure settles to INTERNAL, logged as the server logs it", 
   });
 
   const { value: call, entries } = await logged(() =>
-    callProcedure(todos, "todos", "list", { context: { user: "alice" } }),
+    callProcedure(todos, { namespace: "todos", procedure: "list" }, { context: { user: "alice" } }),
   );
 
   assert.deepEqual(
@@ -324,7 +372,7 @@ test("a stage below the root that fails unexpectedly settles to INTERNAL, logged
     .remote(({ query }) => ({ todos: { list: query({ handler: () => [] }) } }));
 
   const { value: call, entries } = await logged(() =>
-    callProcedure(route, "todos", "list", { context: { user: "alice" } }),
+    callProcedure(route, { namespace: "todos", procedure: "list" }, { context: { user: "alice" } }),
   );
 
   assert.equal(call.status, 500);
@@ -343,8 +391,12 @@ test("a root route's own namespace runs with the supplied context, and {} withou
     health: { ok: query({ handler: ({ context }) => seen.push(context) && "ok" }) },
   }));
 
-  const current = await callProcedure(staged, "session", "current", { context: { user: "alice" } });
-  const ok = await callProcedure(bare, "health", "ok", { context: {} });
+  const current = await callProcedure(
+    staged,
+    { namespace: "session", procedure: "current" },
+    { context: { user: "alice" } },
+  );
+  const ok = await callProcedure(bare, { namespace: "health", procedure: "ok" }, { context: {} });
 
   assert.equal(current.result, "alice");
   assert.equal(ok.result, "ok");
@@ -384,7 +436,7 @@ test("a custom request's headers and signal reach the stages, middleware and the
       },
     }));
 
-  await callProcedure(route, "todos", "list", { context: {}, request });
+  await callProcedure(route, { namespace: "todos", procedure: "list" }, { context: {}, request });
 
   assert.deepEqual(seen, [
     ["stage", "session=alice", false],
@@ -416,11 +468,15 @@ test("a supplied body stays unread for the callbacks, apart from the test's own 
       },
     }));
 
-  const call = await callProcedure(route, "todos", "add", {
-    context: {},
-    input: { id: "2" },
-    request,
-  });
+  const call = await callProcedure(
+    route,
+    { namespace: "todos", procedure: "add" },
+    {
+      context: {},
+      input: { id: "2" },
+      request,
+    },
+  );
   const own = await request.text();
 
   assert.deepEqual(call.result, { staged: "payload", handled: "payload", input: { id: "2" } });
@@ -434,7 +490,10 @@ test("a request whose body was already read rejects the call", async () => {
   }));
 
   await request.text();
-  await assert.rejects(callProcedure(route, "todos", "list", { context: {}, request }), TypeError);
+  await assert.rejects(
+    callProcedure(route, { namespace: "todos", procedure: "list" }, { context: {}, request }),
+    TypeError,
+  );
 });
 
 test("the default request is a POST to the procedure's path", async () => {
@@ -442,7 +501,11 @@ test("the default request is a POST to the procedure's path", async () => {
     todos: { list: query({ handler: ({ request }) => `${request.method} ${request.url}` }) },
   }));
 
-  const call = await callProcedure(route, "todos", "list", { context: {} });
+  const call = await callProcedure(
+    route,
+    { namespace: "todos", procedure: "list" },
+    { context: {} },
+  );
 
   assert.equal(call.result, "POST http://localhost/_rpc/todos/list");
 });
@@ -462,12 +525,30 @@ test("streams, channels, an ancestor's namespace, an unknown procedure and a rou
   }));
   const plain = defineRouterRoute("plain", {});
   const cases = [
-    [() => callProcedure(route, "live", "ticks", { context: {} }), /not a stream/],
-    [() => callProcedure(route, "live", "chat", { context: {} }), /not a channel/],
-    [() => callProcedure(route, "session", "current", { context: {} }), /namespace session/],
-    [() => callProcedure(route, "live", "missing", { context: {} }), /no procedure missing/],
-    [() => callProcedure(plain, "live", "ticks", { context: {} }), /Launch's defineRoute/],
-    [() => callProcedure({}, "live", "ticks", { context: {} }), /genuine route/],
+    [
+      () => callProcedure(route, { namespace: "live", procedure: "ticks" }, { context: {} }),
+      /not a stream/,
+    ],
+    [
+      () => callProcedure(route, { namespace: "live", procedure: "chat" }, { context: {} }),
+      /not a channel/,
+    ],
+    [
+      () => callProcedure(route, { namespace: "session", procedure: "current" }, { context: {} }),
+      /namespace session/,
+    ],
+    [
+      () => callProcedure(route, { namespace: "live", procedure: "missing" }, { context: {} }),
+      /no procedure missing/,
+    ],
+    [
+      () => callProcedure(plain, { namespace: "live", procedure: "ticks" }, { context: {} }),
+      /Launch's defineRoute/,
+    ],
+    [
+      () => callProcedure({}, { namespace: "live", procedure: "ticks" }, { context: {} }),
+      /genuine route/,
+    ],
   ];
 
   for (const [call, message] of cases) {
@@ -509,7 +590,12 @@ function files() {
 
 test("a file procedure's result is the Blob the client receives, named and typed as Launch serves it", async () => {
   const { route, seen } = files();
-  const call = (id) => callProcedure(route, "files", "content", { context: {}, input: { id } });
+  const call = (id) =>
+    callProcedure(
+      route,
+      { namespace: "files", procedure: "content" },
+      { context: {}, input: { id } },
+    );
   const named = await call("named");
   const unnamed = await call("unnamed");
   const trailing = await call("trailing");
@@ -560,16 +646,24 @@ test("a file procedure's declared error and redirect settle to their frames, fro
     [true, "app.test", "/sign-in"],
   ]) {
     const request = supplied ? { request: new Request("http://app.test/custom") } : {};
-    const missing = await callProcedure(route, "files", "content", {
-      context: {},
-      input: { id: "x" },
-      ...request,
-    });
-    const away = await callProcedure(route, "files", "content", {
-      context: {},
-      input: { id: "away" },
-      ...request,
-    });
+    const missing = await callProcedure(
+      route,
+      { namespace: "files", procedure: "content" },
+      {
+        context: {},
+        input: { id: "x" },
+        ...request,
+      },
+    );
+    const away = await callProcedure(
+      route,
+      { namespace: "files", procedure: "content" },
+      {
+        context: {},
+        input: { id: "away" },
+        ...request,
+      },
+    );
 
     assert.deepEqual(
       { status: missing.status, error: missing.error },
@@ -587,12 +681,20 @@ test("a file procedure's declared error and redirect settle to their frames, fro
 
 test("a File leaf in a file procedure's input is INVALID_INPUT, any other non-JSON value INTERNAL", async () => {
   const { route, seen } = files();
-  const leaf = await callProcedure(route, "files", "content", {
-    context: {},
-    input: { id: new File(["x"], "x.txt") },
-  });
+  const leaf = await callProcedure(
+    route,
+    { namespace: "files", procedure: "content" },
+    {
+      context: {},
+      input: { id: new File(["x"], "x.txt") },
+    },
+  );
   const { value: dated, entries } = await logged(() =>
-    callProcedure(route, "files", "content", { context: {}, input: { id: new Date() } }),
+    callProcedure(
+      route,
+      { namespace: "files", procedure: "content" },
+      { context: {}, input: { id: new Date() } },
+    ),
   );
 
   assert.deepEqual(
@@ -630,7 +732,7 @@ test("a file the response can't describe settles to INTERNAL, logged, with the c
     },
   }));
   const { value: call, entries } = await logged(() =>
-    callProcedure(route, "files", "odd", { context: {} }),
+    callProcedure(route, { namespace: "files", procedure: "odd" }, { context: {} }),
   );
 
   assert.deepEqual(

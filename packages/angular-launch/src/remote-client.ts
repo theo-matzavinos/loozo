@@ -315,7 +315,7 @@ function stream(
   return {
     [Symbol.asyncIterator]: () => {
       if (server) {
-        return refusedStream(own(new RpcError("FORBIDDEN", 403)));
+        return refusedStream(own(new RpcError(403, { code: "FORBIDDEN" })));
       }
 
       return openStream(
@@ -346,7 +346,7 @@ function channel(
   let refused: Error | undefined;
 
   if (server) {
-    refused = own(new RpcError("FORBIDDEN", 403));
+    refused = own(new RpcError(403, { code: "FORBIDDEN" }));
   } else {
     try {
       path += `?input=${encodeURIComponent(serializeJson(input))}`;

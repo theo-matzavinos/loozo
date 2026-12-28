@@ -195,7 +195,7 @@ test("retry skips RpcErrors and otherwise follows the client default, else three
     const byIdRetry = queries.todos.byId.queryOptions({ id: "1" }).retry;
 
     // No client default: TanStack's three retries.
-    assert.equal(retry(0, new RpcError("INTERNAL", 500)), false);
+    assert.equal(retry(0, new RpcError(500, { code: "INTERNAL" })), false);
     assert.equal(retry(0, network), true);
     assert.equal(retry(2, network), true);
     assert.equal(retry(3, network), false);
@@ -206,7 +206,7 @@ test("retry skips RpcErrors and otherwise follows the client default, else three
 
     client.setDefaultOptions({ queries: { retry: true } });
     assert.equal(retry(10, network), true);
-    assert.equal(retry(0, new RpcError("INTERNAL", 500)), false);
+    assert.equal(retry(0, new RpcError(500, { code: "INTERNAL" })), false);
 
     client.setDefaultOptions({ queries: { retry: 1 } });
     assert.equal(retry(0, network), true);
@@ -233,7 +233,7 @@ test("retry skips RpcErrors and otherwise follows the client default, else three
     assert.equal(byIdRetry(1, network), false);
 
     // A function default isn't asked about an RpcError.
-    assert.equal(retry(0, new RpcError("INTERNAL", 500)), false);
+    assert.equal(retry(0, new RpcError(500, { code: "INTERNAL" })), false);
     assert.equal(seen.length, 2);
 
     assert.equal(queries.todos.list.queryOptions({ retry: false }).retry, false);

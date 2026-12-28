@@ -735,7 +735,7 @@ const bare = defineRoute("bare", {}).remote(({ query }) => ({ bare: { ok: query(
 export async function calls() {
   // The context is the root stage's value, whatever the stages below it make of it.
   const context = { store, user: "alice" as string | null };
-  const call = await callProcedure(todos, "todos", "complete", { context, input: { id: "1" } });
+  const call = await callProcedure(todos, { namespace: "todos", procedure: "complete" }, { context, input: { id: "1" } });
 
   if ("result" in call) {
     expect<Equal<typeof call.result, Todo>>();
@@ -771,32 +771,32 @@ export async function calls() {
 
   const cookies: readonly string[] = call.cookies;
   const headers: Headers = call.headers;
-  const listed = await callProcedure(todos, "todos", "list", { context });
+  const listed = await callProcedure(todos, { namespace: "todos", procedure: "list" }, { context });
 
   if ("result" in listed) {
     expect<Equal<typeof listed.result, Todo[]>>();
   }
 
-  await callProcedure(todos, "todos", "list", { context, request: new Request("http://localhost/") });
-  await callProcedure(root, "session", "current", { context });
-  await callProcedure(bare, "bare", "ok", { context: {} });
+  await callProcedure(todos, { namespace: "todos", procedure: "list" }, { context, request: new Request("http://localhost/") });
+  await callProcedure(root, { namespace: "session", procedure: "current" }, { context });
+  await callProcedure(bare, { namespace: "bare", procedure: "ok" }, { context: {} });
 
   // @ts-expect-error a procedure with input needs it
-  await callProcedure(todos, "todos", "complete", { context });
+  await callProcedure(todos, { namespace: "todos", procedure: "complete" }, { context });
   // @ts-expect-error the input is the schema's input type
-  await callProcedure(todos, "todos", "complete", { context, input: { id: 1 } });
+  await callProcedure(todos, { namespace: "todos", procedure: "complete" }, { context, input: { id: 1 } });
   // @ts-expect-error a procedure without input takes none
-  await callProcedure(todos, "todos", "list", { context, input: { id: "1" } });
+  await callProcedure(todos, { namespace: "todos", procedure: "list" }, { context, input: { id: "1" } });
   // @ts-expect-error an ancestor's namespace is called through the ancestor's route
-  await callProcedure(todos, "session", "current", { context });
+  await callProcedure(todos, { namespace: "session", procedure: "current" }, { context });
   // @ts-expect-error no such procedure
-  await callProcedure(todos, "todos", "missing", { context });
+  await callProcedure(todos, { namespace: "todos", procedure: "missing" }, { context });
   // @ts-expect-error streams can't be called
-  await callProcedure(todos, "todos", "ticks", { context });
+  await callProcedure(todos, { namespace: "todos", procedure: "ticks" }, { context });
   // @ts-expect-error the context is the root stage's value, not the context below it
-  await callProcedure(todos, "todos", "list", { context: { store, user: 1 } });
+  await callProcedure(todos, { namespace: "todos", procedure: "list" }, { context: { store, user: 1 } });
   // @ts-expect-error the context is required
-  await callProcedure(todos, "todos", "list", {});
+  await callProcedure(todos, { namespace: "todos", procedure: "list" }, {});
 
   return [cookies, headers];
 }
@@ -1019,7 +1019,7 @@ type Options = FileOptions<{}, typeof id, [], File, {}>;
 expect<Equal<ReturnType<Options["handler"]>, File | Promise<File>>>();
 
 export async function test() {
-  const call = await callProcedure(files, "files", "named", { context: {}, input: { id: "a" } });
+  const call = await callProcedure(files, { namespace: "files", procedure: "named" }, { context: {}, input: { id: "a" } });
 
   if ("result" in call) {
     expect<Equal<typeof call.result, Blob>>();

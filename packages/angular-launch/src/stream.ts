@@ -68,7 +68,7 @@ export function failureRejection(
   const frame = recognizedError(body, status, declared);
 
   if (frame) {
-    return own(new RpcError(frame.code, status, frame.data, frame.message));
+    return own(new RpcError(status, frame));
   }
 
   return recognizedOutcome(body, status, translate);
