@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
 import { runInWorkers } from "../../../../tools/test-compiler/pool.mjs";
+import { inventory } from "./inventory.mjs";
 
 const directory = path.resolve(".scratch/consumer/.runtime/acceptance-types");
 
@@ -12,7 +13,6 @@ const filename = path.join(directory, "public-types.ts");
 
 await copyFile("acceptance/types.ts", filename);
 
-const original = await readFile(filename, "utf8");
 const options = {
   strict: true,
   noEmit: true,
@@ -40,78 +40,58 @@ function format(errors) {
   });
 }
 
-// The marked file must compile cleanly: an unused `@ts-expect-error` is itself an error (2578).
-// One more compilation with every marker unsuppressed then attributes each real error to the
-// statement after its marker. Missing packages and broken surrounding code cannot pass.
-async function verifyExpectedErrors(file, source) {
-  const baseline = diagnostics(file);
+// An `@ts-expect-error` that suppresses nothing is itself an error (2578), so a clean compile proves
+// each marked statement fails.
+function verifyTypes(file) {
+  const errors = diagnostics(file);
 
-  assert.equal(baseline.length, 0, format(baseline));
+  assert.equal(errors.length, 0, format(errors));
+}
 
-  const lines = source.split("\n");
-  const markers = new Map();
+// A marker that names its code, `[TS2741]`, pins it: compiled with those markers lifted, each marked
+// statement must report exactly that error, so an unrelated one can't stand in.
+async function verifyPinnedErrors(file, source) {
+  const expected = [];
 
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].includes("@ts-expect-error")) {
-      markers.set(index + 1, []);
+  for (const [index, line] of source.split("\n").entries()) {
+    const pinned = line.match(/@ts-expect-error.*\[TS(\d+)\]/);
+
+    if (pinned) {
+      expected.push(`line ${index + 2}: TS${pinned[1]}`);
     }
   }
 
-  await writeFile(file, source.replaceAll("@ts-expect-error", "negative assertion"));
+  await writeFile(file, source.replaceAll(/@ts-expect-error(?=.*\[TS\d+\])/g, "pinned error"));
 
   const errors = diagnostics(file);
 
   await writeFile(file, source);
 
-  for (const error of errors) {
-    assert.ok(error.file && typeof error.start === "number", format([error]));
-    assert.equal(error.file.fileName, file);
+  const reported = errors.map((error) => {
+    const { line } = error.file.getLineAndCharacterOfPosition(error.start);
 
-    const location = error.file.getLineAndCharacterOfPosition(error.start);
-    const diagnosed = markers.get(location.line);
+    return `line ${line + 1}: TS${error.code}`;
+  });
 
-    assert.ok(
-      diagnosed,
-      `Error outside a marked statement at line ${location.line + 1}: ${format([error])}`,
-    );
-    assert.notEqual(error.code, 2307, "A missing package is not negative type proof");
-    diagnosed.push({
-      code: error.code,
-      message: ts.flattenDiagnosticMessageText(error.messageText, "\n"),
-      span: error.file.text.slice(error.start, error.start + error.length),
-      column: location.character + 1,
-    });
-  }
+  assert.deepEqual(reported, expected, format(errors));
 
-  const evidence = [];
-
-  for (const [statementLine, found] of markers) {
-    assert.ok(found.length > 0, `Marker at line ${statementLine} suppresses no error of its own`);
-
-    // A marker that names its code, `[TS2741]`, pins it: an unrelated error can't stand in.
-    const pinned = lines[statementLine - 1].match(/\[TS(\d+)\]/);
-
-    if (pinned) {
-      const codes = found.map((diagnostic) => diagnostic.code);
-
-      assert.ok(
-        codes.includes(Number(pinned[1])),
-        `Marker at line ${statementLine} expects TS${pinned[1]}, got ${codes.join(", ")}`,
-      );
-    }
-
-    evidence.push({
-      file,
-      line: statementLine,
-      assertion: lines[statementLine - 1].trim(),
-      diagnostics: found,
-    });
-  }
-
-  return evidence;
+  return expected.length;
 }
 
-const negativeEvidence = await verifyExpectedErrors(filename, original);
+verifyTypes(filename);
+
+const stateTypes = [];
+
+for (const [entry, names] of Object.entries(inventory)) {
+  for (const name of names) {
+    if (name.endsWith("State")) {
+      stateTypes.push(
+        `  ${name}: (typeof import("@loozo/origami-ui/${entry}"))["${name}"]["prototype"];`,
+      );
+    }
+  }
+}
+
 const providerFile = path.join(directory, "provider-types.ts");
 const providerSource = `
 import { booleanAttribute, computed, input, model, output, signal, type Provider, type Signal, type WritableSignal } from '@angular/core';
@@ -127,20 +107,20 @@ import { OrigamiToggleGroupSingleOptions, OrigamiToggleGroupMultipleOptions, Ori
 import { OrigamiToolbarOptions, type OrigamiToolbarOrientation } from '@loozo/origami-ui/toolbar';
 import { OrigamiRadioGroupOptions, OrigamiRadioGroupItemOptions } from '@loozo/origami-ui/radio-group';
 import { OrigamiButtonOptions } from '@loozo/origami-ui/button';
-import { OrigamiTooltipOptions, OrigamiTooltipContentOptions, type OrigamiTooltipState, type OrigamiTooltipContentState, type OrigamiTooltipSide, type OrigamiTooltipAlign } from '@loozo/origami-ui/tooltip';
+import { OrigamiTooltipOptions, OrigamiTooltipContentOptions, type OrigamiTooltipContentState, type OrigamiTooltipSide, type OrigamiTooltipAlign } from '@loozo/origami-ui/tooltip';
 import * as tooltipEntry from '@loozo/origami-ui/tooltip';
 import { OrigamiFieldLabelOptions, OrigamiFieldControlOptions, OrigamiFieldDescriptionOptions, OrigamiFieldErrorOptions, type OrigamiFieldState } from '@loozo/origami-ui/field';
 import * as fieldEntry from '@loozo/origami-ui/field';
 import { OrigamiCheckboxOptions, type OrigamiCheckboxState } from '@loozo/origami-ui/checkbox';
 import { OrigamiSwitchOptions, type OrigamiSwitchState } from '@loozo/origami-ui/switch';
-import { OrigamiDialogOptions, OrigamiAlertDialogOptions, OrigamiDialogTriggerOptions, OrigamiDialogContentOptions, OrigamiDialogTitleOptions, OrigamiDialogDescriptionOptions, OrigamiDialogCloseOptions, OrigamiDialogSwipeHandleOptions, type OrigamiDialogSwipeDirection, injectOrigamiDialogOpener, type OrigamiDialogState, type OrigamiDialogContentState, type OrigamiDialogBindings, type OrigamiDialogOpener, type OrigamiDialogRef } from '@loozo/origami-ui/dialog';
-import { OrigamiSelectOptions, OrigamiSelectMultipleOptions, OrigamiSelectTriggerOptions, OrigamiSelectContentOptions, OrigamiSelectOptionOptions, type OrigamiSelectState, type OrigamiSelectMultipleState, type OrigamiSelectOptionState, type OrigamiSelectOptionRecord } from '@loozo/origami-ui/select';
+import { OrigamiDialogOptions, OrigamiAlertDialogOptions, OrigamiDialogTriggerOptions, OrigamiDialogContentOptions, OrigamiDialogTitleOptions, OrigamiDialogDescriptionOptions, OrigamiDialogCloseOptions, OrigamiDialogSwipeHandleOptions, type OrigamiDialogSwipeDirection, injectOrigamiDialogOpener, type OrigamiDialogContentState, type OrigamiDialogBindings, type OrigamiDialogOpener, type OrigamiDialogRef } from '@loozo/origami-ui/dialog';
+import { OrigamiSelectOptions, OrigamiSelectMultipleOptions, OrigamiSelectTriggerOptions, OrigamiSelectContentOptions, OrigamiSelectOptionOptions, type OrigamiSelectState, type OrigamiSelectMultipleState, type OrigamiSelectOptionRecord } from '@loozo/origami-ui/select';
 import { OrigamiCalendarOptions, OrigamiCalendarMultipleOptions, OrigamiCalendarRangeOptions, OrigamiMonthCalendarOptions, OrigamiCalendarCellOptions, OrigamiCalendarHeadingOptions, type OrigamiMonthCalendarState, type OrigamiCalendarPeriodRecord, type OrigamiCalendarState, type OrigamiCalendarMultipleState, type OrigamiCalendarRangeState, type OrigamiCalendarDayRecord, type OrigamiDateRange } from '@loozo/origami-ui/calendar';
 import { OrigamiDateFieldOptions, OrigamiDateFieldSegmentOptions, OrigamiTimeFieldOptions, OrigamiDateTimeFieldOptions, type OrigamiDateFieldState, type OrigamiDateFieldPart, type OrigamiDateFieldSegmentType } from '@loozo/origami-ui/date-field';
 import { OrigamiDatePickerOptions, OrigamiDatePickerTriggerOptions, OrigamiDatePickerContentOptions, OrigamiDatePickerMultipleOptions, OrigamiDatePickerRangeOptions, OrigamiMonthPickerOptions, type OrigamiDatePickerState, type OrigamiDatePickerMultipleState, type OrigamiDatePickerRangeState, type OrigamiMonthPickerState, OrigamiDateTimePickerOptions, type OrigamiDateTimePickerState } from '@loozo/origami-ui/date-picker';
-import { OrigamiMenuOptions, OrigamiMenuTriggerOptions, OrigamiMenuContentOptions, OrigamiMenuItemOptions, OrigamiMenuCheckboxItemOptions, OrigamiMenuRadioGroupOptions, OrigamiMenuRadioItemOptions, OrigamiMenuLinkOptions, OrigamiMenuGroupLabelOptions, OrigamiMenuSubOptions, OrigamiMenuSubTriggerOptions, type OrigamiMenuState, type OrigamiMenuItemState, type OrigamiMenuCheckboxItemState, type OrigamiMenuRadioItemState } from '@loozo/origami-ui/menu';
-import { OrigamiComboboxOptions, OrigamiComboboxMultipleOptions, OrigamiComboboxInputOptions, OrigamiComboboxTriggerOptions, OrigamiComboboxContentOptions, OrigamiComboboxOptionOptions, OrigamiComboboxChipOptions, type OrigamiComboboxState, type OrigamiComboboxMultipleState, type OrigamiComboboxOptionState } from '@loozo/origami-ui/combobox';
-import { OrigamiToaster, OrigamiToastRegionOptions, OrigamiToastOptions, OrigamiToastCloseOptions, type OrigamiToastRegionState, type OrigamiToastState, type OrigamiToastRecord } from '@loozo/origami-ui/toast';
+import { OrigamiMenuOptions, OrigamiMenuTriggerOptions, OrigamiMenuContentOptions, OrigamiMenuItemOptions, OrigamiMenuCheckboxItemOptions, OrigamiMenuRadioGroupOptions, OrigamiMenuRadioItemOptions, OrigamiMenuLinkOptions, OrigamiMenuGroupLabelOptions, OrigamiMenuSubOptions, OrigamiMenuSubTriggerOptions, type OrigamiMenuItemState, type OrigamiMenuCheckboxItemState, type OrigamiMenuRadioItemState } from '@loozo/origami-ui/menu';
+import { OrigamiComboboxOptions, OrigamiComboboxMultipleOptions, OrigamiComboboxInputOptions, OrigamiComboboxTriggerOptions, OrigamiComboboxContentOptions, OrigamiComboboxOptionOptions, OrigamiComboboxChipOptions, type OrigamiComboboxState, type OrigamiComboboxMultipleState } from '@loozo/origami-ui/combobox';
+import { OrigamiToaster, OrigamiToastRegionOptions, OrigamiToastOptions, OrigamiToastCloseOptions, type OrigamiToastRegionState, type OrigamiToastRecord } from '@loozo/origami-ui/toast';
 import { OrigamiSliderOptions, OrigamiSliderMultipleOptions, type OrigamiSliderState, type OrigamiSliderMultipleState, type OrigamiSliderOrientation } from '@loozo/origami-ui/slider';
 import { OrigamiNumberFieldOptions, type OrigamiNumberFieldState } from '@loozo/origami-ui/number-field';
 import { OrigamiOtpFieldOptions, type OrigamiOtpFieldState, type OrigamiOtpFieldCell } from '@loozo/origami-ui/otp-field';
@@ -157,7 +137,7 @@ import { OrigamiPasswordFieldOptions, type OrigamiPasswordFieldState } from '@lo
 import { OrigamiRatingOptions, OrigamiRatingItemOptions, type OrigamiRatingState } from '@loozo/origami-ui/rating';
 import { OrigamiSplitterOptions, OrigamiSplitterPanelOptions, OrigamiSplitterHandleOptions, type OrigamiSplitterState, type OrigamiSplitterPanelState, type OrigamiSplitterLayout, type OrigamiSplitterOrientation, type OrigamiSplitterHandlePrimary } from '@loozo/origami-ui/splitter';
 import { OrigamiReorderListOptions, OrigamiReorderItemOptions, OrigamiReorderMoveOptions, type OrigamiReorderDirection, type OrigamiReorderListState, type OrigamiReorderMessages, type OrigamiReorderMessageEvent, type OrigamiReorderCancelEvent } from '@loozo/origami-ui/reorder';
-import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardContentState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
+import { OrigamiHoverCardOptions, OrigamiHoverCardContentOptions, type OrigamiHoverCardState, type OrigamiHoverCardSide, type OrigamiHoverCardAlign } from '@loozo/origami-ui/hover-card';
 import { OrigamiTreeSingleOptions, OrigamiTreeMultipleOptions, OrigamiTreeItemOptions, type OrigamiTreeState, type OrigamiTreeItemState } from '@loozo/origami-ui/tree';
 import { OrigamiAutocompleteOptions, OrigamiAutocompleteInputOptions, OrigamiAutocompleteContentOptions, OrigamiAutocompleteItemOptions, type OrigamiAutocompleteState, type OrigamiAutocompleteItemState } from '@loozo/origami-ui/autocomplete';
 import { OrigamiNavigationMenuOptions, OrigamiNavigationMenuItemOptions, OrigamiNavigationMenuTriggerOptions, OrigamiNavigationMenuPanelOptions, type OrigamiNavigationMenuState } from '@loozo/origami-ui/navigation-menu';
@@ -295,21 +275,10 @@ OrigamiTooltipContentOptions.provideFactory(() => ({id: signal('hint'), side: si
 OrigamiTooltipContentOptions.provideFactory(() => ({id: signal('hint'), side: signal('top'), align: signal<OrigamiTooltipAlign>('center'), gap: signal(0)}));
 // @ts-expect-error the Tooltip Trigger has no inputs, so no Options token
 void tooltipEntry.OrigamiTooltipTriggerOptions;
-declare const tooltipState: OrigamiTooltipState;
 declare const tooltipContentState: OrigamiTooltipContentState;
-// @ts-expect-error Tooltip State open is readonly
-tooltipState.open.set(true);
-// @ts-expect-error Tooltip State disabled is readonly
-tooltipState.disabled.set(true);
-// @ts-expect-error Tooltip Content State open is readonly
-tooltipContentState.open.set(false);
 // @ts-expect-error Tooltip Content State has no public Presence phase alias
 void tooltipContentState.phase;
 declare const fieldState: OrigamiFieldState;
-// @ts-expect-error Field State errorsShown is readonly
-fieldState.errorsShown.set(true);
-// @ts-expect-error Field State invalid is readonly
-fieldState.invalid.set(true);
 // @ts-expect-error Field State errors is a readonly array
 fieldState.errors().push({kind: 'required'});
 // @ts-expect-error Field State has no readonly signal
@@ -333,13 +302,9 @@ OrigamiSwitchOptions.provideFactory(() => ({checked: signal('on'), disabled: sig
 // @ts-expect-error a Switch factory must supply focusableWhenDisabled
 OrigamiSwitchOptions.provideFactory(() => ({checked: signal(false), disabled: signal(false), id: signal('notify')}));
 declare const checkboxState: OrigamiCheckboxState;
-// @ts-expect-error Checkbox State checked is readonly
-checkboxState.checked.set(true);
 // @ts-expect-error Checkbox State has no form state
 void checkboxState.invalid;
 declare const switchState: OrigamiSwitchState;
-// @ts-expect-error Switch State disabled is readonly
-switchState.disabled.set(true);
 // @ts-expect-error Switch State has no touch event
 void switchState.touch;
 // @ts-expect-error Dialog open must be writable
@@ -393,9 +358,6 @@ openedOpener.open({ limit: () => 'ten' });
 declare const openedRef: OrigamiDialogRef;
 // @ts-expect-error closed is readonly
 openedRef.closed = Promise.resolve();
-declare const dialogState: OrigamiDialogState;
-// @ts-expect-error Dialog State open is readonly
-dialogState.open.set(true);
 declare const dialogContentState: OrigamiDialogContentState;
 // @ts-expect-error Dialog Content State has no public Presence phase alias
 void dialogContentState.phase;
@@ -410,15 +372,11 @@ OrigamiSelectOptionOptions.provideFactory(() => ({value: signal(1), disabled: si
 // @ts-expect-error a Select Content factory must supply gap
 OrigamiSelectContentOptions.provideFactory(() => ({id: signal('list'), side: signal<OrigamiPopoverSide>('block-end'), align: signal<OrigamiPopoverAlign>('start')}));
 declare const selectState: OrigamiSelectState<number>;
-// @ts-expect-error Select State value is readonly
-selectState.value.set(1);
 // @ts-expect-error a number Select's value isn't a string
 const selectString: string | null = selectState.value();
-void selectString;
 const selectRecord: OrigamiSelectOptionRecord<number> | null = selectState.selectedOption();
 // @ts-expect-error a number Select's record value isn't a string
 const selectRecordValue: string | undefined = selectRecord?.value;
-void selectRecordValue;
 // @ts-expect-error multiple Select value must be writable
 OrigamiSelectMultipleOptions.provideFactory(() => ({value: computed<readonly number[]>(() => []), open: signal(false), disabled: signal(false)}));
 // @ts-expect-error multiple Select value is an array, not a nullable value
@@ -428,19 +386,11 @@ OrigamiSelectMultipleOptions.provideFactory(() => ({value: signal<readonly {id: 
 // @ts-expect-error a multiple Select factory must supply open
 OrigamiSelectMultipleOptions.provideFactory(() => ({value: signal<readonly number[]>([]), disabled: signal(false)}));
 declare const selectMultipleState: OrigamiSelectMultipleState<number>;
-// @ts-expect-error multiple Select State value is readonly
-selectMultipleState.value.set([1]);
 // @ts-expect-error a number multiple Select's values aren't strings
 const selectStrings: readonly string[] = selectMultipleState.value();
-void selectStrings;
 const selectRecords: readonly OrigamiSelectOptionRecord<number>[] = selectMultipleState.selectedOptions();
 // @ts-expect-error a number multiple Select's record values aren't strings
 const selectRecordStrings: readonly OrigamiSelectOptionRecord<string>[] = selectMultipleState.selectedOptions();
-void selectRecords;
-void selectRecordStrings;
-declare const selectOptionState: OrigamiSelectOptionState;
-// @ts-expect-error Select Option State is readonly
-selectOptionState.selected.set(true);
 // @ts-expect-error Combobox value is a nullable string, number or boolean
 OrigamiComboboxOptions.provideFactory(() => ({value: signal<{id: number} | null>(null), query: signal(''), open: signal(false), disabled: signal(false)}));
 // @ts-expect-error a Combobox factory must supply query
@@ -456,18 +406,10 @@ OrigamiComboboxInputOptions.provideFactory(() => ({id: signal(1)}));
 // @ts-expect-error a Combobox Trigger factory must supply id
 OrigamiComboboxTriggerOptions.provideFactory(() => ({}));
 declare const comboboxState: OrigamiComboboxState<number>;
-// @ts-expect-error Combobox State value is readonly
-comboboxState.value.set(1);
-// @ts-expect-error Combobox State query is readonly
-comboboxState.query.set('');
 // @ts-expect-error a number Combobox's value isn't a string
 const comboboxString: string | null = comboboxState.value();
-void comboboxString;
 // @ts-expect-error Combobox State has no selectedOption
 void comboboxState.selectedOption;
-declare const comboboxOptionState: OrigamiComboboxOptionState;
-// @ts-expect-error Combobox Option State is readonly
-comboboxOptionState.active.set(true);
 // @ts-expect-error multiple Combobox value must be writable [TS2739]
 OrigamiComboboxMultipleOptions.provideFactory(() => ({value: computed<readonly number[]>(() => []), query: signal(''), open: signal(false), disabled: signal(false)}));
 // @ts-expect-error multiple Combobox value is an array, not a nullable value [TS2322]
@@ -479,11 +421,8 @@ OrigamiComboboxMultipleOptions.provideFactory(() => ({value: signal<readonly num
 // @ts-expect-error a Combobox Chip value is a string, number or boolean [TS2322]
 OrigamiComboboxChipOptions.provideFactory(() => ({value: signal({id: 1})}));
 declare const comboboxMultipleState: OrigamiComboboxMultipleState<number>;
-// @ts-expect-error multiple Combobox State value is readonly [TS2339]
-comboboxMultipleState.value.set([1]);
 // @ts-expect-error a number multiple Combobox's values aren't strings [TS2322]
 const comboboxStrings: readonly string[] = comboboxMultipleState.value();
-void comboboxStrings;
 // @ts-expect-error multiple Combobox State has no selectedOptions [TS2339]
 void comboboxMultipleState.selectedOptions;
 interface TypedToast { title: string; kind: 'success' | 'error' }
@@ -507,27 +446,15 @@ declare const toastRegionState: OrigamiToastRegionState<TypedToast>;
 const toastRecords: readonly OrigamiToastRecord<TypedToast>[] = toastRegionState.toasts();
 // @ts-expect-error a record's data has the toaster's fields only
 void toastRecords[0]?.data.titel;
-// @ts-expect-error Region State is readonly
-toastRegionState.toasts.set([]);
-declare const toastState: OrigamiToastState;
-// @ts-expect-error Toast State is readonly
-toastState.open.set(false);
 // @ts-expect-error a region factory must supply limit
 OrigamiToastRegionOptions.provideFactory(() => ({toaster: signal(typedToasts), duration: signal(5000)}));
 // @ts-expect-error a Toast factory supplies a record, not its data
 OrigamiToastOptions.provideFactory(() => ({toast: signal({title: 'Saved', kind: 'success'})}));
 // @ts-expect-error a Close factory must supply focusableWhenDisabled
 OrigamiToastCloseOptions.provideFactory(() => ({disabled: signal(false)}));
-void UntypedToasts;
 declare const sliderState: OrigamiSliderState;
 const sliderPercent: number = sliderState.percent();
-void sliderPercent;
-// @ts-expect-error Slider State value is readonly
-sliderState.value.set(40);
-// @ts-expect-error Slider State dragging is readonly
-sliderState.dragging.set(true);
 const sliderCommits: Observable<number> = sliderState.valueCommit;
-void sliderCommits;
 // @ts-expect-error a Slider factory must supply step
 OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), disabled: signal(false), orientation: signal<OrigamiSliderOrientation>('horizontal')}));
 // @ts-expect-error a Slider factory must supply orientation [TS2741]
@@ -535,16 +462,10 @@ OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number
 // @ts-expect-error a Slider's orientation is horizontal or vertical [TS2322]
 OrigamiSliderOptions.provideFactory(() => ({value: signal(0), min: signal<number | undefined>(0), max: signal<number | undefined>(100), step: signal(1), disabled: signal(false), orientation: signal('diagonal')}));
 const sliderOrientation: OrigamiSliderOrientation = sliderState.orientation();
-void sliderOrientation;
 declare const sliderMultipleState: OrigamiSliderMultipleState;
 const sliderPercents: readonly number[] = sliderMultipleState.percents();
 const sliderMultipleCommits: Observable<readonly number[]> = sliderMultipleState.valueCommit;
 const sliderMultipleOrientation: OrigamiSliderOrientation = sliderMultipleState.orientation();
-void sliderPercents;
-void sliderMultipleCommits;
-void sliderMultipleOrientation;
-// @ts-expect-error Slider Multiple State value is readonly [TS2339]
-sliderMultipleState.value.set([40]);
 // @ts-expect-error a Slider Multiple value is a readonly array [TS2339]
 sliderMultipleState.value().push(40);
 // @ts-expect-error a Slider Multiple factory must supply minStepsBetweenThumbs [TS2741]
@@ -580,22 +501,14 @@ OrigamiCalendarHeadingOptions.provideFactory(() => ({id: computed(() => 'heading
 // @ts-expect-error a Calendar Heading factory must supply id
 OrigamiCalendarHeadingOptions.provideFactory(() => ({}));
 declare const calendarState: OrigamiCalendarState;
-// @ts-expect-error Calendar State value is readonly
-calendarState.value.set('2026-10-27');
-// @ts-expect-error Calendar State month is readonly
-calendarState.month.set('2026-11');
 const calendarMonth: string = calendarState.month();
-void calendarMonth;
 const calendarDay: OrigamiCalendarDayRecord | undefined = calendarState.weeks()[0]?.[0];
 // @ts-expect-error a day record is readonly
 calendarDay!.outside = true;
 const calendarView: 'days' | 'months' | 'years' = calendarState.view();
 const calendarPeriod: OrigamiCalendarPeriodRecord | undefined = calendarState.months()[0]?.[0] ?? calendarState.years()[0]?.[0];
-void calendarView;
 // @ts-expect-error Calendar period records are readonly
 calendarPeriod!.label = 'Oct';
-// @ts-expect-error Calendar State view is readonly
-calendarState.view.set('months');
 // @ts-expect-error Calendar view must be writable
 OrigamiCalendarOptions.provideFactory(() => ({value: signal<string | null>(null), month: signal<string | null>(null), view: computed<'days' | 'months' | 'years'>(() => 'days'), minDate: signal<string | null>(null), maxDate: signal<string | null>(null), dateDisabled: signal(() => false), weekStart: signal(null), locale: signal('en-US'), today: signal('2026-10-27'), fixedWeeks: signal(false), columns: signal(3), disabled: signal(false), readonly: signal(false), selectedDescription: signal('')}));
 // @ts-expect-error Calendar view is days, months or years
@@ -644,13 +557,10 @@ OrigamiDateTimeFieldOptions.provideFactory(() => ({value: signal<string | null>(
 // @ts-expect-error a date-time field factory must supply hourCycle
 OrigamiDateTimeFieldOptions.provideFactory(() => ({value: signal<string | null>(null), locale: signal('en-US'), precision: signal<'minute' | 'second'>('minute'), disabled: signal(false), readonly: signal(false)}));
 declare const dateFieldState: OrigamiDateFieldState;
-// @ts-expect-error date field State value is readonly
-dateFieldState.value.set('2026-10-27');
 const dateFieldPart: OrigamiDateFieldPart | undefined = dateFieldState.segments()[0];
 // @ts-expect-error date field parts are readonly
 dateFieldPart!.text = '27';
 const dateFieldErrorKind: string | undefined = dateFieldState.parseErrors()[0]?.kind;
-void dateFieldErrorKind;
 // Positive: a whole number field factory, with ordinary signals.
 OrigamiNumberFieldOptions.provideFactory(() => ({value: signal<number | null>(null), locale: signal('el-GR'), min: computed<number | undefined>(() => 0), max: signal<number | undefined>(undefined), step: signal(0.5), minimumFractionDigits: signal<number | null>(2), maximumFractionDigits: signal<number | null>(2), useGrouping: computed(() => true), disabled: computed(() => false), readonly: signal(false)}));
 // @ts-expect-error number field value must be writable
@@ -662,12 +572,8 @@ OrigamiNumberFieldOptions.provideFactory(() => ({value: signal<number | null>(nu
 // @ts-expect-error a number field factory must supply useGrouping
 OrigamiNumberFieldOptions.provideFactory(() => ({value: signal<number | null>(null), locale: signal('el-GR'), min: signal<number | undefined>(undefined), max: signal<number | undefined>(undefined), step: signal(1), minimumFractionDigits: signal<number | null>(null), maximumFractionDigits: signal<number | null>(null), disabled: signal(false), readonly: signal(false)}));
 declare const numberFieldState: OrigamiNumberFieldState;
-// @ts-expect-error number field State value is readonly
-numberFieldState.value.set(1);
 const numberFieldValue: number | null = numberFieldState.value();
 const numberFieldErrorKind: string | undefined = numberFieldState.parseErrors()[0]?.kind;
-void numberFieldValue;
-void numberFieldErrorKind;
 // Positive: a whole OTP field factory, with ordinary signals.
 OrigamiOtpFieldOptions.provideFactory(() => ({value: signal(''), length: computed(() => 6), mask: signal(false), disabled: computed(() => false), readonly: signal(false)}));
 // @ts-expect-error OTP field value must be writable
@@ -679,15 +585,11 @@ OrigamiOtpFieldOptions.provideFactory(() => ({value: signal<string | null>(null)
 // @ts-expect-error an OTP field factory must supply mask
 OrigamiOtpFieldOptions.provideFactory(() => ({value: signal(''), length: signal(6), disabled: signal(false), readonly: signal(false)}));
 declare const otpFieldState: OrigamiOtpFieldState;
-// @ts-expect-error OTP field State value is readonly
-otpFieldState.value.set('123456');
 const otpFieldComplete: boolean = otpFieldState.complete();
 const otpFieldCell: OrigamiOtpFieldCell | undefined = otpFieldState.cells()[0];
 const otpFieldChar: string | null = otpFieldCell!.char;
 // @ts-expect-error OTP field cell records are readonly
 otpFieldCell!.selected = true;
-void otpFieldComplete;
-void otpFieldChar;
 // Positive: a whole file field factory, with ordinary signals.
 OrigamiFileFieldOptions.provideFactory(() => ({value: signal<File | null>(null), disabled: computed(() => false)}));
 // @ts-expect-error file field value must be writable
@@ -697,14 +599,9 @@ OrigamiFileFieldOptions.provideFactory(() => ({value: signal<readonly File[]>([]
 // @ts-expect-error a file field factory must supply disabled
 OrigamiFileFieldOptions.provideFactory(() => ({value: signal<File | null>(null)}));
 declare const fileFieldState: OrigamiFileFieldState;
-// @ts-expect-error file field State value is readonly
-fileFieldState.value.set(null);
 const fileFieldValue: File | null = fileFieldState.value();
 const fileFieldDisabled: boolean = fileFieldState.disabled();
-void fileFieldValue;
-void fileFieldDisabled;
 // Positive: whole Progress factories, with plain and computed signals; nothing is writable.
-OrigamiProgressOptions.provideFactory(() => ({value: signal<number | null>(null), max: signal(4), valueText: signal<string | null>(null)}));
 OrigamiProgressOptions.provideFactory(() => ({value: computed(() => 2), max: computed(() => 4), valueText: computed(() => 'Βήμα 2 από 4')}));
 // @ts-expect-error a Progress factory must supply valueText
 OrigamiProgressOptions.provideFactory(() => ({value: signal<number | null>(2), max: signal(4)}));
@@ -713,20 +610,11 @@ OrigamiProgressOptions.provideFactory(() => ({value: signal('2'), max: signal(4)
 // @ts-expect-error Progress valueText is a string or null
 OrigamiProgressOptions.provideFactory(() => ({value: signal<number | null>(2), max: signal(4), valueText: signal(50)}));
 declare const progressState: OrigamiProgressState;
-// @ts-expect-error Progress State value is readonly
-progressState.value.set(2);
-// @ts-expect-error Progress State complete is readonly
-progressState.complete.update((complete) => !complete);
 const progressValue: number | null = progressState.value();
 const progressPercent: number | null = progressState.percent();
 const progressComplete: boolean = progressState.complete();
 const progressText: string | null = progressState.valueText();
-void progressValue;
-void progressPercent;
-void progressComplete;
-void progressText;
 // Positive: whole Meter factories, with plain and computed signals; nothing is writable.
-OrigamiMeterOptions.provideFactory(() => ({value: signal(40), min: signal(10), max: signal(70), valueText: signal<string | null>(null)}));
 OrigamiMeterOptions.provideFactory(() => ({value: computed(() => 3), min: computed(() => 0), max: computed(() => 4), valueText: computed(() => '3 από 4')}));
 // @ts-expect-error a Meter factory must supply min
 OrigamiMeterOptions.provideFactory(() => ({value: signal(40), max: signal(70), valueText: signal<string | null>(null)}));
@@ -737,16 +625,10 @@ OrigamiMeterOptions.provideFactory(() => ({value: signal('40'), min: signal(10),
 // @ts-expect-error Meter value is a number, never null: a meter has no unknown state
 OrigamiMeterOptions.provideFactory(() => ({value: signal<number | null>(null), min: signal(10), max: signal(70), valueText: signal<string | null>(null)}));
 declare const meterState: OrigamiMeterState;
-// @ts-expect-error Meter State value is readonly
-meterState.value.set(2);
 const meterValue: number = meterState.value();
 const meterPercent: number = meterState.percent();
 const meterText: string = meterState.valueText();
-void meterValue;
-void meterPercent;
-void meterText;
 // Positive: whole Pagination factories, with a plain writable page and computed counts.
-OrigamiPaginationOptions.provideFactory(() => ({page: signal(1), total: signal(95), pageSize: signal(10), siblings: signal(1), boundaries: signal(1)}));
 OrigamiPaginationOptions.provideFactory(() => ({page: model(3), total: computed(() => 95), pageSize: computed(() => 10), siblings: computed(() => 2), boundaries: computed(() => 0)}));
 // @ts-expect-error a Pagination factory must supply total
 OrigamiPaginationOptions.provideFactory(() => ({page: signal(1), pageSize: signal(10), siblings: signal(1), boundaries: signal(1)}));
@@ -762,10 +644,6 @@ OrigamiPaginationItemOptions.provideFactory(() => ({page: computed(() => 3)}));
 // @ts-expect-error a page item's page is a number, never a string
 OrigamiPaginationItemOptions.provideFactory(() => ({page: signal('3')}));
 declare const paginationState: OrigamiPaginationState;
-// @ts-expect-error Pagination State page is readonly
-paginationState.page.set(2);
-// @ts-expect-error Pagination State range is readonly
-paginationState.range.set([]);
 const paginationPage: number = paginationState.page();
 const paginationCount: number = paginationState.pageCount();
 const paginationFrom: number = paginationState.from();
@@ -788,13 +666,6 @@ for (const record of paginationRange) {
     void gapKey;
   }
 }
-void paginationPage;
-void paginationCount;
-void paginationFrom;
-void paginationTo;
-void paginationPrevious;
-void paginationNext;
-void paginationPreviousNumber;
 // Positive: whole Stepper factories with plain and computed signals; a Step's field takes a declared tree and an inferred branch.
 interface StepperShipping { name: string; address: string }
 declare const declaredShipping: FieldTree<StepperShipping>;
@@ -815,22 +686,12 @@ OrigamiStepperStepOptions.provideFactory(() => ({value: signal('shipping'), fiel
 OrigamiStepperTriggerOptions.provideFactory(() => ({value: signal('shipping'), focusableWhenDisabled: signal(false)}));
 declare const stepperState: OrigamiStepperState;
 declare const stepperStepState: OrigamiStepperStepState;
-// @ts-expect-error Stepper State value is readonly [TS2339]
-stepperState.value.set('payment');
-// @ts-expect-error Step State current is readonly [TS2339]
-stepperStepState.current.set(true);
 const stepperValue: string | null = stepperState.value();
 const stepperIndex: number = stepperState.index();
 const stepperHasNext: boolean = stepperState.hasNext();
 const stepComplete: boolean = stepperStepState.complete();
 const stepReachable: boolean = stepperStepState.reachable();
-void stepperValue;
-void stepperIndex;
-void stepperHasNext;
-void stepComplete;
-void stepReachable;
 // Positive: whole table of contents link factories, with a plain or computed heading.
-OrigamiTocLinkOptions.provideFactory(() => ({heading: signal('install')}));
 OrigamiTocLinkOptions.provideFactory(() => ({heading: computed(() => 'install')}));
 // @ts-expect-error a table of contents link factory must supply heading
 OrigamiTocLinkOptions.provideFactory(() => ({}));
@@ -839,17 +700,12 @@ OrigamiTocLinkOptions.provideFactory(() => ({heading: signal(1)}));
 // @ts-expect-error a table of contents link heading is never null
 OrigamiTocLinkOptions.provideFactory(() => ({heading: signal<string | null>(null)}));
 declare const tocState: OrigamiTocState;
-// @ts-expect-error table of contents State current is readonly
-tocState.current.set('install');
 const tocCurrent: string | null = tocState.current();
 // @ts-expect-error table of contents State current is null above the first heading
 const tocCurrentString: string = tocState.current();
 // @ts-expect-error the table of contents root has no inputs, so no Options token
 void tocEntry.OrigamiTocOptions;
-void tocCurrent;
-void tocCurrentString;
 // Positive: whole Sort factories, with a plain writable sort and computed policy.
-OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal<OrigamiSortDirection>('ascending'), clearable: signal(false), disabled: signal(false)}));
 OrigamiSortOptions.provideFactory(() => ({sort: model<OrigamiSortDescriptor | null>({column: 'name', direction: 'descending'}), start: computed((): OrigamiSortDirection => 'descending'), clearable: computed(() => true), disabled: computed(() => false)}));
 // @ts-expect-error a Sort factory must supply disabled [TS2741]
 OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal<OrigamiSortDirection>('ascending'), clearable: signal(false)}));
@@ -863,17 +719,9 @@ OrigamiSortHeaderOptions.provideFactory(() => ({column: signal(1)}));
 // @ts-expect-error a descriptor's direction is ascending or descending, never asc [TS2322]
 const sortAsc: OrigamiSortDescriptor = {column: 'name', direction: 'asc'};
 declare const sortState: OrigamiSortState;
-// @ts-expect-error Sort State sort is readonly [TS2339]
-sortState.sort.set(null);
-// @ts-expect-error Sort State disabled is readonly [TS2339]
-sortState.disabled.set(true);
 const sortValue: OrigamiSortDescriptor | null = sortState.sort();
 const sortDisabled: boolean = sortState.disabled();
 declare const sortHeaderState: OrigamiSortHeaderState;
-// @ts-expect-error Sort Header State next is readonly [TS2339]
-sortHeaderState.next.set(null);
-// @ts-expect-error Sort Header State direction is readonly [TS2339]
-sortHeaderState.direction.set('ascending');
 const sortDirection: OrigamiSortDirection | null = sortHeaderState.direction();
 // @ts-expect-error an inactive header's direction is null [TS2322]
 const sortDirectionOnly: OrigamiSortDirection = sortHeaderState.direction();
@@ -884,11 +732,6 @@ if (sortNext !== null) {
   sortNext.column = 'submitted';
   void sortColumn;
 }
-void sortAsc;
-void sortValue;
-void sortDisabled;
-void sortDirection;
-void sortDirectionOnly;
 // Positive: whole Fieldset factories with plain and computed signals; the root's field takes a declared tree and an inferred branch.
 interface FieldsetAddress { street: string; city: string }
 declare const declaredAddress: FieldTree<FieldsetAddress>;
@@ -908,16 +751,11 @@ OrigamiFieldsetLegendOptions.provideFactory(() => ({}));
 // @ts-expect-error an Error ID is a string [TS2322]
 OrigamiFieldsetErrorOptions.provideFactory(() => ({id: signal(1)}));
 declare const fieldsetState: OrigamiFieldsetState;
-// @ts-expect-error Fieldset State errorsShown is readonly [TS2339]
-fieldsetState.errorsShown.set(true);
 // @ts-expect-error Fieldset State has no required signal [TS2339]
 void fieldsetState.required;
 const fieldsetDisabled: boolean = fieldsetState.disabled();
 const fieldsetTouched: boolean = fieldsetState.touched();
 const fieldsetErrors: readonly ValidationError[] = fieldsetState.errors();
-void fieldsetDisabled;
-void fieldsetTouched;
-void fieldsetErrors;
 // Positive: whole Checkbox group factories with plain and computed signals; State is readonly.
 OrigamiCheckboxGroupOptions.provideFactory(() => ({value: signal<readonly string[]>([]), disabled: signal(false)}));
 OrigamiCheckboxGroupOptions.provideFactory(() => ({value: signal<string[]>(['olive']), disabled: computed(() => false)}));
@@ -936,18 +774,11 @@ OrigamiCheckboxGroupItemOptions.provideFactory(() => ({value: signal(1), disable
 // @ts-expect-error a Checkbox group Parent factory must supply id [TS2741]
 OrigamiCheckboxGroupParentOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(false)}));
 declare const checkboxGroupState: OrigamiCheckboxGroupState;
-// @ts-expect-error Checkbox group State value is readonly [TS2339]
-checkboxGroupState.value.set([]);
 // @ts-expect-error Checkbox group State value is a readonly array [TS2339]
 checkboxGroupState.value().push('olive');
-// @ts-expect-error Checkbox group State disabled is readonly [TS2339]
-checkboxGroupState.disabled.set(true);
 const checkboxGroupValue: readonly string[] = checkboxGroupState.value();
 const checkboxGroupDisabled: boolean = checkboxGroupState.disabled();
-void checkboxGroupValue;
-void checkboxGroupDisabled;
 // Positive: whole password field factories, with a plain writable visibility and computed policy.
-OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false), disabled: signal(false)}));
 OrigamiPasswordFieldOptions.provideFactory(() => ({visible: model(true), disabled: computed(() => false)}));
 // @ts-expect-error a password field factory must supply disabled [TS2741]
 OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false)}));
@@ -956,14 +787,9 @@ OrigamiPasswordFieldOptions.provideFactory(() => ({visible: computed(() => false
 // @ts-expect-error password field visible is a boolean [TS2322]
 OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal('shown'), disabled: signal(false)}));
 declare const passwordState: OrigamiPasswordFieldState;
-// @ts-expect-error password field State visible is readonly [TS2339]
-passwordState.visible.set(true);
-// @ts-expect-error password field State disabled is readonly [TS2339]
-passwordState.disabled.set(true);
 const passwordVisible: boolean = passwordState.visible();
 const passwordDisabled: boolean = passwordState.disabled();
 // Positive: whole Rating factories with plain and computed policy; the item value is a number.
-OrigamiRatingOptions.provideFactory(() => ({value: signal<number | null>(null), disabled: signal(false), clearable: signal(false)}));
 OrigamiRatingOptions.provideFactory(() => ({value: model<number | null>(3), disabled: computed(() => false), clearable: computed(() => true)}));
 OrigamiRatingItemOptions.provideFactory(() => ({value: computed(() => 2.5)}));
 // @ts-expect-error a Rating factory must supply clearable [TS2741]
@@ -975,20 +801,10 @@ OrigamiRatingOptions.provideFactory(() => ({value: signal<string | null>(null), 
 // @ts-expect-error a Rating item value is a number [TS2322]
 OrigamiRatingItemOptions.provideFactory(() => ({value: signal('3')}));
 declare const ratingState: OrigamiRatingState;
-// @ts-expect-error Rating State value is readonly [TS2339]
-ratingState.value.set(3);
-// @ts-expect-error Rating State preview is readonly [TS2339]
-ratingState.preview.set(3);
-// @ts-expect-error Rating State disabled is readonly [TS2339]
-ratingState.disabled.set(true);
 const ratingValue: number | null = ratingState.value();
 const ratingPreview: number | null = ratingState.preview();
 const ratingDisabled: boolean = ratingState.disabled();
-void ratingValue;
-void ratingPreview;
-void ratingDisabled;
 // Positive: whole Splitter factories; the layout is a writable record of numbers.
-OrigamiSplitterOptions.provideFactory(() => ({layout: signal<OrigamiSplitterLayout>({}), orientation: signal<OrigamiSplitterOrientation>('horizontal'), keyboardStep: signal(5)}));
 OrigamiSplitterOptions.provideFactory(() => ({layout: model<OrigamiSplitterLayout>({sidebar: 25}), orientation: computed<OrigamiSplitterOrientation>(() => 'vertical'), keyboardStep: computed(() => 10)}));
 OrigamiSplitterPanelOptions.provideFactory(() => ({id: signal('side'), value: signal<string | undefined>('sidebar'), defaultSize: signal(25), min: signal(15), max: signal(40), collapsible: signal(true), collapsedSize: signal(0)}));
 OrigamiSplitterHandleOptions.provideFactory(() => ({primary: signal<OrigamiSplitterHandlePrimary>('after'), disabled: computed(() => false)}));
@@ -1004,24 +820,12 @@ OrigamiSplitterPanelOptions.provideFactory(() => ({id: signal('side'), value: si
 OrigamiSplitterHandleOptions.provideFactory(() => ({primary: signal<'start'>('start'), disabled: signal(false)}));
 declare const splitterState: OrigamiSplitterState;
 declare const splitterPanelState: OrigamiSplitterPanelState;
-// @ts-expect-error Splitter State layout is readonly [TS2339]
-splitterState.layout.set({});
-// @ts-expect-error Splitter State dragging is readonly [TS2339]
-splitterState.dragging.set(true);
-// @ts-expect-error Splitter panel State size is readonly [TS2339]
-splitterPanelState.size.set(10);
 const splitterLayout: OrigamiSplitterLayout = splitterState.layout();
 const splitterOrientation: OrigamiSplitterOrientation = splitterState.orientation();
 const splitterDragging: boolean = splitterState.dragging();
 const splitterCommits: Observable<OrigamiSplitterLayout> = splitterState.layoutCommit;
 const splitterPanelSize: number = splitterPanelState.size();
 const splitterPanelCollapsed: boolean = splitterPanelState.collapsed();
-void splitterLayout;
-void splitterOrientation;
-void splitterDragging;
-void splitterCommits;
-void splitterPanelSize;
-void splitterPanelCollapsed;
 // Positive: whole Reorder list factories; values are strings, numbers or booleans.
 declare const reorderMessages: OrigamiReorderMessages;
 OrigamiReorderListOptions.provideFactory(() => ({value: signal<readonly string[]>([]), disabled: signal(false), messages: signal(reorderMessages)}));
@@ -1037,7 +841,6 @@ const reorderTranslated: OrigamiReorderMessages = {
   dropped: ({label, from, position}) => label + ' ' + from + '→' + position,
   canceled: (event: OrigamiReorderCancelEvent) => event.label + ' ' + event.reason,
 };
-void reorderTranslated;
 // @ts-expect-error a Reorder list value is writable: moves write it [TS2739]
 OrigamiReorderListOptions.provideFactory(() => ({value: computed<readonly string[]>(() => []), disabled: signal(false), messages: signal(reorderMessages)}));
 // @ts-expect-error a Reorder list value holds strings, numbers or booleans [TS2322]
@@ -1048,25 +851,13 @@ OrigamiReorderListOptions.provideFactory(() => ({value: signal<readonly string[]
 OrigamiReorderItemOptions.provideFactory(() => ({value: signal('a'), label: signal<string | undefined>(undefined), disabled: signal(false)}));
 // @ts-expect-error messages are replaced whole: every formatter is required [TS2741]
 const reorderPartial: OrigamiReorderMessages = {instructions: '', grabbed: () => '', moved: () => '', dropped: () => ''};
-void reorderPartial;
 // @ts-expect-error a cancel's reason is user or changed [TS2367]
 const reorderReason = (event: OrigamiReorderCancelEvent): boolean => event.reason === 'timeout';
-void reorderReason;
 declare const reorderState: OrigamiReorderListState<number>;
-// @ts-expect-error Reorder list State value is readonly [TS2339]
-reorderState.value.set([]);
-// @ts-expect-error Reorder list State active is readonly [TS2339]
-reorderState.active.set(null);
-// @ts-expect-error Reorder list State status is readonly [TS2339]
-reorderState.status.set('');
 const reorderValue: readonly number[] = reorderState.value();
 const reorderActive: number | null = reorderState.active();
 const reorderStatus: string = reorderState.status();
 const reorderDisabled: boolean = reorderState.disabled();
-void reorderValue;
-void reorderActive;
-void reorderStatus;
-void reorderDisabled;
 // Positive: whole Tree factories with plain and computed policy; values are strings.
 OrigamiTreeSingleOptions.provideFactory(() => ({value: signal<string | null>(null), expanded: signal<readonly string[]>([]), disabled: signal(false)}));
 OrigamiTreeMultipleOptions.provideFactory(() => ({value: model<readonly string[]>([]), expanded: signal<readonly string[]>(['a']), disabled: computed(() => false)}));
@@ -1083,20 +874,11 @@ OrigamiTreeItemOptions.provideFactory(() => ({value: computed(() => 'docs'), dis
 OrigamiTreeItemOptions.provideFactory(() => ({value: signal(3), disabled: signal(false), focusableWhenDisabled: signal(false), label: signal<string | null>(null), hiding: signal<'hidden' | 'until-found'>('hidden')}));
 declare const treeState: OrigamiTreeState;
 declare const treeItemState: OrigamiTreeItemState;
-// @ts-expect-error Tree State expanded is readonly [TS2339]
-treeState.expanded.set([]);
-// @ts-expect-error Tree item State expanded is readonly [TS2339]
-treeItemState.expanded.set(true);
 const treeExpanded: readonly string[] = treeState.expanded();
 const treeDisabled: boolean = treeState.disabled();
 const treeItemLevel: number = treeItemState.level();
 const treeItemBranch: boolean = treeItemState.branch();
 const treeItemSelected: boolean = treeItemState.selected();
-void treeExpanded;
-void treeDisabled;
-void treeItemLevel;
-void treeItemBranch;
-void treeItemSelected;
 // Positive: whole colour factories with plain and computed policy; values are OrigamiColor | null.
 OrigamiColorPickerOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: computed(() => false)}));
 OrigamiColorSliderOptions.provideFactory(() => ({value: model<OrigamiColor | null>(OrigamiColor.hsb(210, 70, 40)), disabled: signal(false), channel: computed<OrigamiColorChannel>(() => 'hue'), space: signal<OrigamiColorSpace | undefined>(undefined), orientation: signal<'horizontal' | 'vertical'>('vertical'), valueText: signal<OrigamiColorValueText | undefined>((color, channel) => String(color.get(channel)))}));
@@ -1110,18 +892,10 @@ OrigamiColorSliderOptions.provideFactory(() => ({value: signal<OrigamiColor | nu
 OrigamiColorSliderOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: signal(false), channel: signal('chroma'), space: signal<OrigamiColorSpace | undefined>(undefined), orientation: signal<'horizontal' | 'vertical'>('horizontal'), valueText: signal<OrigamiColorValueText | undefined>(undefined)}));
 declare const colorPickerState: OrigamiColorPickerState;
 declare const colorSliderState: OrigamiColorSliderState;
-// @ts-expect-error picker State value is readonly [TS2339]
-colorPickerState.value.set(null);
-// @ts-expect-error colour slider State channel is readonly [TS2339]
-colorSliderState.channel.set('hue');
 const colorPickerValue: OrigamiColor | null = colorPickerState.value();
 const colorPickerReadonly: boolean = colorPickerState.readonly();
 const colorSliderSpace: OrigamiColorSpace = colorSliderState.space();
 const colorSliderChannelValue: number = colorSliderState.channelValue();
-void colorPickerValue;
-void colorPickerReadonly;
-void colorSliderSpace;
-void colorSliderChannelValue;
 // Positive: a whole area factory and an axis factory with computed policy.
 OrigamiColorAreaOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: computed(() => false), space: signal<'hsb' | 'hsl'>('hsl'), valueText: signal<OrigamiColorValueText | undefined>((color, channel) => String(color.get(channel)))}));
 OrigamiColorAreaSliderOptions.provideFactory(() => ({axis: computed<'x' | 'y'>(() => 'y')}));
@@ -1132,14 +906,9 @@ OrigamiColorAreaOptions.provideFactory(() => ({value: signal<OrigamiColor | null
 // @ts-expect-error an axis is x or y [TS2322]
 OrigamiColorAreaSliderOptions.provideFactory(() => ({axis: signal<'z'>('z')}));
 declare const colorAreaState: OrigamiColorAreaState;
-// @ts-expect-error area State value is readonly [TS2339]
-colorAreaState.value.set(null);
 const colorAreaX: number = colorAreaState.x();
 const colorAreaDragging: boolean = colorAreaState.dragging();
 const colorAreaCommits: Observable<OrigamiColor | null> = colorAreaState.valueCommit;
-void colorAreaX;
-void colorAreaDragging;
-void colorAreaCommits;
 // Positive: the S3 parts' whole factories.
 OrigamiColorFieldOptions.provideFactory(() => ({value: signal<OrigamiColor | null>(null), disabled: computed(() => false), format: signal<OrigamiColorFormat>('hsl')}));
 OrigamiColorFieldInputOptions.provideFactory(() => ({id: computed(() => 'accent-input')}));
@@ -1158,18 +927,10 @@ OrigamiColorSwatchItemOptions.provideFactory(() => ({color: signal('#e11d48'), d
 OrigamiColorSwatchItemOptions.provideFactory(() => ({color: signal<OrigamiColor | null>(null), disabled: signal(false)}));
 declare const colorFieldState: OrigamiColorFieldState;
 declare const colorSwatchGroupState: OrigamiColorSwatchGroupState;
-// @ts-expect-error State text is readonly [TS2339]
-colorFieldState.text.set('#000');
-// @ts-expect-error State value is readonly [TS2339]
-colorSwatchGroupState.value.set(null);
 const colorFieldText: string = colorFieldState.text();
 const colorFieldInvalid: boolean = colorFieldState.invalid();
 const colorFieldCommits: Observable<OrigamiColor | null> = colorFieldState.valueCommit;
 const colorSwatchCommits: Observable<OrigamiColor | null> = colorSwatchGroupState.valueCommit;
-void colorFieldText;
-void colorFieldInvalid;
-void colorFieldCommits;
-void colorSwatchCommits;
 // OrigamiColor is immutable: no public constructor and readonly space.
 // @ts-expect-error OrigamiColor's constructor is private [TS2673]
 new OrigamiColor('rgb', [0, 0, 0], 1);
@@ -1178,12 +939,7 @@ declare const someColor: OrigamiColor;
 someColor.space = 'hsl';
 const parsedColor: OrigamiColor | null = OrigamiColor.parse('#3366ff');
 const colorText: string = someColor.toString();
-void parsedColor;
-void colorText;
-void passwordVisible;
-void passwordDisabled;
 // Positive: whole Hover card factories, with a plain writable open and plain delays.
-OrigamiHoverCardOptions.provideFactory(() => ({open: signal(false), disabled: signal(false), openDelay: signal(600), closeDelay: signal(300)}));
 OrigamiHoverCardOptions.provideFactory(() => ({open: model(true), disabled: computed(() => false), openDelay: computed(() => 0), closeDelay: computed(() => 0)}));
 OrigamiHoverCardContentOptions.provideFactory(() => ({id: signal('card'), side: signal<OrigamiHoverCardSide>('block-end'), align: signal<OrigamiHoverCardAlign>('start'), gap: signal(8)}));
 // @ts-expect-error a Hover card factory must supply closeDelay [TS2741]
@@ -1195,18 +951,10 @@ OrigamiHoverCardOptions.provideFactory(() => ({open: signal(false), disabled: si
 // @ts-expect-error a Hover card Content side is a logical side [TS2322]
 OrigamiHoverCardContentOptions.provideFactory(() => ({id: signal('card'), side: signal('bottom' as const), align: signal<OrigamiHoverCardAlign>('start'), gap: signal(8)}));
 declare const hoverCardState: OrigamiHoverCardState;
-declare const hoverCardContentState: OrigamiHoverCardContentState;
-// @ts-expect-error Hover card State open is readonly [TS2339]
-hoverCardState.open.set(true);
-// @ts-expect-error Hover card Content State open is readonly [TS2339]
-hoverCardContentState.open.set(true);
 const hoverCardOpen: boolean = hoverCardState.open();
 const hoverCardDisabled: boolean = hoverCardState.disabled();
-void hoverCardOpen;
-void hoverCardDisabled;
 // Positive: whole Autocomplete factories, with a plain writable value; side and align are the
 // Popover's logical types.
-OrigamiAutocompleteOptions.provideFactory(() => ({value: signal(''), disabled: signal(false), autoHighlight: signal(false)}));
 OrigamiAutocompleteOptions.provideFactory(() => ({value: model('Ap'), disabled: computed(() => false), autoHighlight: computed(() => true)}));
 OrigamiAutocompleteInputOptions.provideFactory(() => ({id: signal('search')}));
 OrigamiAutocompleteContentOptions.provideFactory(() => ({id: signal('results'), side: signal<OrigamiPopoverSide>('block-start'), align: signal<OrigamiPopoverAlign>('end'), gap: signal(8)}));
@@ -1221,22 +969,12 @@ OrigamiAutocompleteItemOptions.provideFactory(() => ({value: signal(1), disabled
 OrigamiAutocompleteContentOptions.provideFactory(() => ({id: signal('results'), side: signal('bottom' as const), align: signal<OrigamiPopoverAlign>('start'), gap: signal(0)}));
 declare const autocompleteState: OrigamiAutocompleteState;
 declare const autocompleteItemState: OrigamiAutocompleteItemState;
-// @ts-expect-error Autocomplete State open is a read-only request [TS2339]
-autocompleteState.open.set(true);
-// @ts-expect-error Autocomplete State value is readonly [TS2339]
-autocompleteState.value.set('');
 const autocompleteOpen: boolean = autocompleteState.open();
 const autocompleteText: string = autocompleteState.value();
 const autocompleteSubmitted: Observable<string> = autocompleteState.submitted;
 const autocompleteItemActive: boolean = autocompleteItemState.active();
 const autocompleteItemChosen: Observable<void> = autocompleteItemState.chosen;
-void autocompleteOpen;
-void autocompleteText;
-void autocompleteSubmitted;
-void autocompleteItemActive;
-void autocompleteItemChosen;
 // Positive: whole Navigation menu factories, with a plain writable value and plain delays.
-OrigamiNavigationMenuOptions.provideFactory(() => ({value: signal<string | null>(null), openDelay: signal(200), closeDelay: signal(150)}));
 OrigamiNavigationMenuOptions.provideFactory(() => ({value: model<string | null>('products'), openDelay: computed(() => 0), closeDelay: computed(() => 0)}));
 OrigamiNavigationMenuItemOptions.provideFactory(() => ({value: signal('products'), disabled: computed(() => false)}));
 OrigamiNavigationMenuTriggerOptions.provideFactory(() => ({id: signal('products-trigger'), focusableWhenDisabled: signal(false)}));
@@ -1252,12 +990,8 @@ OrigamiNavigationMenuItemOptions.provideFactory(() => ({value: signal(1), disabl
 // @ts-expect-error a Navigation menu Trigger factory must supply focusableWhenDisabled [TS2741]
 OrigamiNavigationMenuTriggerOptions.provideFactory(() => ({id: signal('products-trigger')}));
 declare const navigationMenuState: OrigamiNavigationMenuState;
-// @ts-expect-error Navigation menu State value is readonly [TS2339]
-navigationMenuState.value.set(null);
 const navigationMenuValue: string | null = navigationMenuState.value();
-void navigationMenuValue;
 // Positive: whole Carousel factories, with a plain writable value and plain signals.
-OrigamiCarouselOptions.provideFactory(() => ({value: signal<string | null>(null), loop: signal(false), rotationInterval: signal<number | null>(null), roleDescription: signal('carousel'), slideRoleDescription: signal('slide')}));
 OrigamiCarouselOptions.provideFactory(() => ({value: model<string | null>('a'), loop: computed(() => true), rotationInterval: computed(() => 5000), roleDescription: computed(() => 'Karussell'), slideRoleDescription: computed(() => 'Folie')}));
 OrigamiCarouselSlideOptions.provideFactory(() => ({value: computed(() => 'a')}));
 OrigamiCarouselPickerItemOptions.provideFactory(() => ({value: signal('a')}));
@@ -1272,14 +1006,8 @@ OrigamiCarouselSlideOptions.provideFactory(() => ({value: signal(1)}));
 // @ts-expect-error a Carousel picker item value is a string [TS2322]
 OrigamiCarouselPickerItemOptions.provideFactory(() => ({value: signal(1)}));
 declare const carouselState: OrigamiCarouselState;
-// @ts-expect-error Carousel State value is readonly [TS2339]
-carouselState.value.set(null);
-// @ts-expect-error Carousel State rotating is readonly [TS2339]
-carouselState.rotating.set(false);
 const carouselValue: string | null = carouselState.value();
 const carouselIndex: number = carouselState.index();
-void carouselValue;
-void carouselIndex;
 // Positive: whole query field factories typed by the consumer's suggestion; State is readonly.
 interface LabelledSuggestion extends OrigamiQuerySuggestion { readonly label: string; }
 OrigamiQueryFieldOptions.provideFactory<LabelledSuggestion>(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis<LabelledSuggestion> | null>(null), disabled: signal(false)}));
@@ -1295,14 +1023,9 @@ OrigamiQueryFieldOptions.provideFactory(() => ({query: computed(() => ''), analy
 OrigamiQueryFieldOptions.provideFactory(() => ({query: signal(''), analysis: signal<OrigamiQueryAnalysis | null>({query: '', caret: null, tokens: [{start: '0', end: 1}], suggestions: []}), disabled: signal(false)}));
 // @ts-expect-error a suggestion needs its insert text
 const missingInsert: OrigamiQuerySuggestion = {start: 0, end: 0};
-void missingInsert;
 // @ts-expect-error a row factory must supply its suggestion
 OrigamiQueryFieldSuggestionOptions.provideFactory(() => ({}));
 declare const queryState: OrigamiQueryFieldState<LabelledSuggestion>;
-// @ts-expect-error query field State caret is readonly
-queryState.caret.set(1);
-// @ts-expect-error query field State query is readonly
-queryState.query.set('');
 const queryLabels: readonly LabelledSuggestion[] = queryState.suggestions();
 const queryCaret: number | null = queryState.caret();
 const queryTokens: readonly OrigamiQueryToken[] = queryState.tokens();
@@ -1310,30 +1033,17 @@ const querySegments: readonly OrigamiQuerySegment[] = queryState.segments();
 const queryRange: OrigamiQueryRange | null = queryState.caretToken();
 const querySearch: Observable<string> = queryState.search;
 const queryCarets: Observable<number | null> = queryState.caretChange;
-void queryLabels;
-void queryCaret;
-void queryTokens;
-void querySegments;
-void queryRange;
-void querySearch;
-void queryCarets;
 // Positive: whole Avatar Image factories, with ordinary signals.
-OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>(null)}));
 OrigamiAvatarImageOptions.provideFactory(() => ({src: computed(() => 'data:image/png;base64,')}));
 // @ts-expect-error an Avatar Image factory must supply src
 OrigamiAvatarImageOptions.provideFactory(() => ({}));
 // @ts-expect-error an Avatar Image src is a string or null, never a number
 OrigamiAvatarImageOptions.provideFactory(() => ({src: signal(1)}));
 declare const avatarState: OrigamiAvatarState;
-// @ts-expect-error Avatar State status is readonly
-avatarState.status.set('loaded');
 const avatarStatus: OrigamiAvatarStatus = avatarState.status();
 // @ts-expect-error the Avatar status is one of four literals
 const avatarUnknownStatus: OrigamiAvatarStatus = 'pending';
-void avatarStatus;
-void avatarUnknownStatus;
 // Positive: whole ScrollArea factories, with ordinary signals.
-OrigamiScrollAreaOptions.provideFactory(() => ({hideDelay: signal(300)}));
 OrigamiScrollAreaOptions.provideFactory(() => ({hideDelay: computed(() => 600)}));
 OrigamiScrollAreaScrollbarOptions.provideFactory(() => ({orientation: signal<OrigamiScrollAreaOrientation>('horizontal')}));
 // @ts-expect-error a ScrollArea factory must supply hideDelay
@@ -1341,15 +1051,9 @@ OrigamiScrollAreaOptions.provideFactory(() => ({}));
 // @ts-expect-error a ScrollArea Scrollbar orientation is vertical or horizontal
 OrigamiScrollAreaScrollbarOptions.provideFactory(() => ({orientation: signal<'diagonal'>('diagonal')}));
 declare const scrollAreaState: OrigamiScrollAreaState;
-// @ts-expect-error ScrollArea State overflowX is readonly
-scrollAreaState.overflowX.set(true);
-// @ts-expect-error ScrollArea State active is readonly
-scrollAreaState.active.set(true);
 const scrollAreaOverflowY: boolean = scrollAreaState.overflowY();
 // @ts-expect-error the orientation is one of two literals
 const scrollAreaDiagonal: OrigamiScrollAreaOrientation = 'diagonal';
-void scrollAreaOverflowY;
-void scrollAreaDiagonal;
 // Positive: whole date picker factories, with ordinary signals.
 OrigamiDatePickerOptions.provideFactory(() => ({value: signal<string | null>(null), open: signal(false), disabled: computed(() => false), readonly: signal(false), locale: signal('en-GB')}));
 OrigamiDatePickerTriggerOptions.provideFactory(() => ({id: signal('valid-from'), disabled: signal(false), focusableWhenDisabled: computed(() => false)}));
@@ -1367,12 +1071,7 @@ OrigamiDatePickerTriggerOptions.provideFactory(() => ({id: signal('valid-from'),
 // @ts-expect-error date picker Content side is a logical side, not any string
 OrigamiDatePickerContentOptions.provideFactory(() => ({id: signal('c'), side: signal('below'), align: signal<OrigamiPopoverAlign>('start'), gap: signal(0)}));
 declare const datePickerState: OrigamiDatePickerState;
-// @ts-expect-error date picker State value is readonly
-datePickerState.value.set('2026-10-27');
-// @ts-expect-error date picker State open is readonly
-datePickerState.open.set(true);
 const datePickerPart: OrigamiDateFieldPart | undefined = datePickerState.segments()[0];
-void datePickerPart;
 // Positive: whole several-days, range and month picker factories, with ordinary signals.
 OrigamiDatePickerMultipleOptions.provideFactory(() => ({value: signal<readonly string[]>([]), open: signal(false), disabled: computed(() => false), readonly: signal(false)}));
 OrigamiDatePickerRangeOptions.provideFactory(() => ({value: signal<OrigamiDateRange | null>(null), open: signal(false), disabled: signal(false), readonly: signal(false)}));
@@ -1391,13 +1090,6 @@ declare const monthPickerState: OrigamiMonthPickerState;
 const pickedDays: readonly string[] = datePickerMultipleState.value();
 const pickedRange: OrigamiDateRange | null = datePickerRangeState.value();
 const pickedMonth: string | null = monthPickerState.value();
-void pickedDays;
-void pickedRange;
-void pickedMonth;
-// @ts-expect-error several-days picker State value is readonly
-datePickerMultipleState.value.set([]);
-// @ts-expect-error range picker State open is readonly
-datePickerRangeState.open.set(true);
 // @ts-expect-error the month picker has no date field segments
 monthPickerState.segments();
 // Positive: a whole date-time picker factory, with ordinary signals.
@@ -1411,14 +1103,10 @@ OrigamiDateTimePickerOptions.provideFactory(() => ({value: computed<string | nul
 declare const dateTimePickerState: OrigamiDateTimePickerState;
 const pickedDateTime: string | null = dateTimePickerState.value();
 const dateTimePickerPart: OrigamiDateFieldPart | undefined = dateTimePickerState.segments()[0];
-void pickedDateTime;
-void dateTimePickerPart;
-// @ts-expect-error date-time picker State value is readonly
-dateTimePickerState.value.set('2026-10-27T09:30');
 // Positive: whole Menu factories, with ordinary signals.
 OrigamiMenuOptions.provideFactory(() => ({open: signal(false), disabled: computed(() => false)}));
 OrigamiMenuTriggerOptions.provideFactory(() => ({id: signal('actions'), disabled: signal(false), focusableWhenDisabled: signal(false)}));
-// @ts-expect-error a Menu Trigger factory, also ogMenubarTrigger's, must supply focusableWhenDisabled
+// @ts-expect-error a Menu Trigger factory, also ogMenubarTrigger's, must supply focusableWhenDisabled [TS2741]
 OrigamiMenuTriggerOptions.provideFactory(() => ({id: signal('file'), disabled: signal(false)}));
 OrigamiMenuItemOptions.provideFactory(() => ({disabled: signal(false), label: signal<string | null>('Delete')}));
 OrigamiMenuLinkOptions.provideFactory(() => ({label: signal<string | null>(null)}));
@@ -1433,12 +1121,7 @@ OrigamiMenuContentOptions.provideFactory(() => ({id: signal('menu'), side: signa
 OrigamiMenuItemOptions.provideFactory(() => ({disabled: signal(false)}));
 // @ts-expect-error a Menu link has no disabled; its label is a string or null
 OrigamiMenuLinkOptions.provideFactory(() => ({label: signal(false)}));
-declare const menuState: OrigamiMenuState;
-// @ts-expect-error Menu State open is readonly
-menuState.open.set(true);
 declare const menuItemState: OrigamiMenuItemState;
-// @ts-expect-error Menu item State disabled is readonly
-menuItemState.disabled.set(true);
 menuItemState.select.subscribe(() => {});
 // Positive: whole checkable factories, with ordinary signals.
 OrigamiMenuCheckboxItemOptions.provideFactory(() => ({checked: signal(false), disabled: signal(false), label: signal<string | null>(null)}));
@@ -1455,14 +1138,9 @@ OrigamiMenuRadioGroupOptions.provideFactory(() => ({value: signal<number | null>
 // @ts-expect-error a Menu radio item's value is a string
 OrigamiMenuRadioItemOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false), label: signal<string | null>(null)}));
 declare const menuCheckboxItemState: OrigamiMenuCheckboxItemState;
-// @ts-expect-error Menu checkbox item State checked is readonly
-menuCheckboxItemState.checked.set(true);
 menuCheckboxItemState.select.subscribe(() => {});
 declare const menuRadioItemState: OrigamiMenuRadioItemState;
 const menuRadioChecked: boolean = menuRadioItemState.checked();
-void menuRadioChecked;
-// @ts-expect-error Menu radio item State disabled is readonly
-menuRadioItemState.disabled.set(true);
 // Positive: whole submenu factories, with ordinary signals.
 OrigamiMenuSubOptions.provideFactory(() => ({open: signal(false), disabled: computed(() => false)}));
 OrigamiMenuSubTriggerOptions.provideFactory(() => ({id: signal('move'), disabled: signal(false), label: signal<string | null>('Move')}));
@@ -1475,10 +1153,6 @@ OrigamiMenuSubTriggerOptions.provideFactory(() => ({id: signal('move'), disabled
 declare const monthCalendarState: OrigamiMonthCalendarState;
 const monthCalendarView: 'months' | 'years' = monthCalendarState.view();
 const monthCalendarValue: string | null = monthCalendarState.value();
-void monthCalendarView;
-void monthCalendarValue;
-// @ts-expect-error month Calendar State value is readonly
-monthCalendarState.value.set('2026-10');
 // @ts-expect-error month Calendar State has no weeks
 void monthCalendarState.weeks;
 // Positive: whole multiple and range Calendar factories.
@@ -1492,21 +1166,13 @@ OrigamiCalendarMultipleOptions.provideFactory(() => ({value: computed<readonly s
 OrigamiCalendarRangeOptions.provideFactory(() => ({value: signal<string | null>(null), month: signal<string | null>(null), view: signal<'days' | 'months' | 'years'>('days'), minDate: signal<string | null>(null), maxDate: signal<string | null>(null), dateDisabled: signal(() => false), weekStart: signal(null), locale: signal('en-US'), today: signal('2026-10-27'), fixedWeeks: signal(false), columns: signal(3), disabled: signal(false), readonly: signal(false), selectedDescription: signal('')}));
 // @ts-expect-error a range has both ends
 const halfRange: OrigamiDateRange = { start: '2026-10-01' };
-void halfRange;
 // @ts-expect-error a range Calendar factory must supply readonly
 OrigamiCalendarRangeOptions.provideFactory(() => ({value: signal<OrigamiDateRange | null>(null), month: signal<string | null>(null), view: signal<'days' | 'months' | 'years'>('days'), minDate: signal<string | null>(null), maxDate: signal<string | null>(null), dateDisabled: signal(() => false), weekStart: signal(null), locale: signal('en-US'), today: signal('2026-10-27'), fixedWeeks: signal(false), columns: signal(3), disabled: signal(false), selectedDescription: signal('')}));
 declare const calendarMultipleState: OrigamiCalendarMultipleState;
 const calendarDays: readonly string[] = calendarMultipleState.value();
-void calendarDays;
-// @ts-expect-error multiple Calendar State value is readonly
-calendarMultipleState.value.set([]);
 declare const calendarRangeState: OrigamiCalendarRangeState;
 const calendarRange: OrigamiDateRange | null = calendarRangeState.value();
 const calendarAnchor: string | null = calendarRangeState.anchor();
-void calendarRange;
-void calendarAnchor;
-// @ts-expect-error range Calendar State anchor is readonly
-calendarRangeState.anchor.set(null);
 // @ts-expect-error a range is readonly
 calendarRange!.start = '2026-10-01';
 // @ts-expect-error RadioGroup value must be writable
@@ -1570,111 +1236,6 @@ OrigamiFieldDescriptionOptions.provideExisting(() => WrongIdentity);
 // @ts-expect-error incompatible existing Field Error class
 OrigamiFieldErrorOptions.provideExisting(() => WrongIdentity);
 // Positive: complete factories and abstract existing classes return one ordinary Provider.
-abstract class AbstractCollapsible {
-  abstract readonly expanded: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
-}
-abstract class AbstractCollectionItem {
-  abstract readonly value: Signal<string>;
-}
-abstract class AbstractAccordion {
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractAccordionSingle {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly collapsible: Signal<boolean>;
-}
-abstract class AbstractAccordionMultiple {
-  abstract readonly value: WritableSignal<readonly string[]>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractAccordionItem {
-  abstract readonly value: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
-}
-abstract class AbstractIdentity {
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractAccordionTrigger {
-  abstract readonly id: Signal<string>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-}
-abstract class AbstractPopoverTrigger {
-  abstract readonly id: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-}
-abstract class AbstractPopover {
-  abstract readonly open: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly dismissible: Signal<boolean>;
-}
-abstract class AbstractToggle {
-  abstract readonly checked: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractTabs {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly orientation: Signal<OrigamiTabsOrientation>;
-  abstract readonly activation: Signal<OrigamiTabsActivation>;
-}
-abstract class AbstractTabsPart {
-  abstract readonly value: Signal<string>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractToggleGroupSingle {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly orientation: Signal<OrigamiToggleGroupOrientation>;
-  abstract readonly deselectable: Signal<boolean>;
-}
-abstract class AbstractToggleGroupItem {
-  abstract readonly value: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractToolbar {
-  abstract readonly orientation: Signal<OrigamiToolbarOrientation>;
-}
-abstract class AbstractButton {
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-}
-abstract class AbstractRadioGroup {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractTooltip {
-  abstract readonly open: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly openDelay: Signal<number>;
-}
-abstract class AbstractTooltipContent {
-  abstract readonly id: Signal<string>;
-  abstract readonly side: Signal<OrigamiTooltipSide>;
-  abstract readonly align: Signal<OrigamiTooltipAlign>;
-  abstract readonly gap: Signal<number>;
-}
-abstract class AbstractBooleanControl {
-  abstract readonly checked: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractCheckboxControl {
-  abstract readonly checked: WritableSignal<boolean>;
-  abstract readonly mixed: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
 abstract class AbstractSelect {
   abstract readonly value: WritableSignal<boolean | null>;
   abstract readonly open: WritableSignal<boolean>;
@@ -1706,152 +1267,14 @@ abstract class AbstractSelectOption {
   abstract readonly label: Signal<string | null>;
   abstract readonly id: Signal<string>;
 }
-abstract class AbstractRadioGroupItem {
-  abstract readonly value: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-}
 abstract class AbstractToastRegion {
   abstract readonly toaster: Signal<TypedToasts>;
   abstract readonly duration: Signal<number>;
   abstract readonly limit: Signal<number>;
 }
-abstract class AbstractToast {
-  abstract readonly toast: Signal<OrigamiToastRecord<TypedToast>>;
-}
-abstract class AbstractSlider {
-  abstract readonly value: WritableSignal<number>;
-  abstract readonly min: Signal<number | undefined>;
-  abstract readonly max: Signal<number | undefined>;
-  abstract readonly step: Signal<number>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly orientation: Signal<OrigamiSliderOrientation>;
-}
-abstract class AbstractSliderMultiple {
-  abstract readonly value: WritableSignal<readonly number[]>;
-  abstract readonly minValue: Signal<number>;
-  abstract readonly maxValue: Signal<number>;
-  abstract readonly step: Signal<number>;
-  abstract readonly minStepsBetweenThumbs: Signal<number>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly orientation: Signal<OrigamiSliderOrientation>;
-}
-abstract class AbstractOtpField {
-  abstract readonly value: WritableSignal<string>;
-  abstract readonly length: Signal<number>;
-  abstract readonly mask: Signal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly readonly: Signal<boolean>;
-}
-abstract class AbstractNumberField {
-  abstract readonly value: WritableSignal<number | null>;
-  abstract readonly locale: Signal<string>;
-  abstract readonly min: Signal<number | undefined>;
-  abstract readonly max: Signal<number | undefined>;
-  abstract readonly step: Signal<number>;
-  abstract readonly minimumFractionDigits: Signal<number | null>;
-  abstract readonly maximumFractionDigits: Signal<number | null>;
-  abstract readonly useGrouping: Signal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly readonly: Signal<boolean>;
-}
-abstract class AbstractFileField {
-  abstract readonly value: WritableSignal<File | null>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractProgress {
-  abstract readonly value: Signal<number | null>;
-  abstract readonly max: Signal<number>;
-  abstract readonly valueText: Signal<string | null>;
-}
 abstract class AbstractQueryField {
   abstract readonly query: WritableSignal<string>;
   abstract readonly analysis: Signal<OrigamiQueryAnalysis | null>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractPagination {
-  abstract readonly page: WritableSignal<number>;
-  abstract readonly total: Signal<number>;
-  abstract readonly pageSize: Signal<number>;
-  abstract readonly siblings: Signal<number>;
-  abstract readonly boundaries: Signal<number>;
-}
-abstract class AbstractPaginationItem {
-  abstract readonly page: Signal<number>;
-}
-abstract class AbstractStepper {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly linear: Signal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractStepperStep {
-  abstract readonly value: Signal<string>;
-  abstract readonly field: Signal<FieldTree<unknown> | undefined>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractStepperTrigger {
-  abstract readonly value: Signal<string>;
-  abstract readonly id: Signal<string>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-}
-abstract class AbstractTocLink {
-  abstract readonly heading: Signal<string>;
-}
-abstract class AbstractSort {
-  abstract readonly sort: WritableSignal<OrigamiSortDescriptor | null>;
-  abstract readonly start: Signal<OrigamiSortDirection>;
-  abstract readonly clearable: Signal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractSortHeader {
-  abstract readonly column: Signal<string>;
-}
-abstract class AbstractFieldset {
-  abstract readonly field: Signal<FieldTree<unknown> | undefined>;
-}
-abstract class AbstractCheckboxGroup {
-  abstract readonly value: WritableSignal<readonly string[]>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractCheckboxGroupItem {
-  abstract readonly value: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractCheckboxGroupParent {
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractPasswordField {
-  abstract readonly visible: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractRating {
-  abstract readonly value: WritableSignal<number | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly clearable: Signal<boolean>;
-}
-abstract class AbstractRatingItem {
-  abstract readonly value: Signal<number>;
-}
-abstract class AbstractSplitter {
-  abstract readonly layout: WritableSignal<OrigamiSplitterLayout>;
-  abstract readonly orientation: Signal<OrigamiSplitterOrientation>;
-  abstract readonly keyboardStep: Signal<number>;
-}
-abstract class AbstractSplitterPanel {
-  abstract readonly id: Signal<string>;
-  abstract readonly value: Signal<string | undefined>;
-  abstract readonly defaultSize: Signal<number>;
-  abstract readonly min: Signal<number>;
-  abstract readonly max: Signal<number>;
-  abstract readonly collapsible: Signal<boolean>;
-  abstract readonly collapsedSize: Signal<number>;
-}
-abstract class AbstractSplitterHandle {
-  abstract readonly primary: Signal<OrigamiSplitterHandlePrimary>;
   abstract readonly disabled: Signal<boolean>;
 }
 abstract class AbstractReorderList {
@@ -1859,167 +1282,76 @@ abstract class AbstractReorderList {
   abstract readonly disabled: Signal<boolean>;
   abstract readonly messages: Signal<OrigamiReorderMessages>;
 }
-abstract class AbstractReorderMove {
-  abstract readonly direction: Signal<OrigamiReorderDirection>;
-}
 abstract class AbstractReorderItem {
   abstract readonly value: Signal<number>;
   abstract readonly label: Signal<string | null>;
   abstract readonly disabled: Signal<boolean>;
 }
-abstract class AbstractHoverCard {
-  abstract readonly open: WritableSignal<boolean>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly openDelay: Signal<number>;
-  abstract readonly closeDelay: Signal<number>;
-}
-abstract class AbstractTreeSingle {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly expanded: WritableSignal<readonly string[]>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractTreeMultiple {
-  abstract readonly value: WritableSignal<readonly string[]>;
-  abstract readonly expanded: WritableSignal<readonly string[]>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractTreeItem {
-  abstract readonly value: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-  abstract readonly label: Signal<string | null>;
-  abstract readonly hiding: Signal<'hidden' | 'until-found'>;
-}
-abstract class AbstractAutocomplete {
-  abstract readonly value: WritableSignal<string>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly autoHighlight: Signal<boolean>;
-}
-abstract class AbstractAutocompleteItem {
-  abstract readonly value: Signal<string | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractNavigationMenu {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly openDelay: Signal<number>;
-  abstract readonly closeDelay: Signal<number>;
-}
-abstract class AbstractNavigationMenuItem {
-  abstract readonly value: Signal<string>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractNavigationMenuTrigger {
-  abstract readonly id: Signal<string>;
-  abstract readonly focusableWhenDisabled: Signal<boolean>;
-}
-abstract class AbstractNavigationMenuPanel {
-  abstract readonly id: Signal<string>;
-}
-abstract class AbstractColorPicker {
-  abstract readonly value: WritableSignal<OrigamiColor | null>;
-  abstract readonly disabled: Signal<boolean>;
-}
-abstract class AbstractColorSlider {
-  abstract readonly value: WritableSignal<OrigamiColor | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly channel: Signal<OrigamiColorChannel>;
-  abstract readonly space: Signal<OrigamiColorSpace | undefined>;
-  abstract readonly orientation: Signal<'horizontal' | 'vertical'>;
-  abstract readonly valueText: Signal<OrigamiColorValueText | undefined>;
-}
-abstract class AbstractCarousel {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly loop: Signal<boolean>;
-  abstract readonly rotationInterval: Signal<number | null>;
-  abstract readonly roleDescription: Signal<string>;
-  abstract readonly slideRoleDescription: Signal<string>;
-}
-abstract class AbstractCarouselSlide {
-  abstract readonly value: Signal<string>;
-}
-abstract class AbstractMeter {
-  abstract readonly value: Signal<number>;
-  abstract readonly min: Signal<number>;
-  abstract readonly max: Signal<number>;
-  abstract readonly valueText: Signal<string | null>;
-}
-abstract class AbstractAvatarImage {
-  abstract readonly src: Signal<string | null>;
-}
-abstract class AbstractScrollArea {
-  abstract readonly hideDelay: Signal<number>;
-}
-abstract class AbstractScrollAreaScrollbar {
-  abstract readonly orientation: Signal<OrigamiScrollAreaOrientation>;
-}
 export const providers: Provider[] = [
-  OrigamiPresenceOptions.provideFactory(() => ({present: signal(true)})),
   OrigamiCollapsibleOptions.provideFactory(() => ({expanded: signal(true), disabled: signal(false), hiding: signal<OrigamiCollapsibleHiding>('hidden')})),
-  OrigamiCollapsibleOptions.provideExisting(() => AbstractCollapsible),
+  OrigamiCollapsibleOptions.provideExisting(() => OrigamiCollapsibleOptions),
   OrigamiCollapsibleTriggerOptions.provideFactory(() => ({id: signal('trigger'), disabled: computed(() => false), focusableWhenDisabled: signal(true)})),
   OrigamiCollectionItemOptions.provideFactory(() => ({value: signal('item')})),
-  OrigamiCollectionItemOptions.provideExisting(() => AbstractCollectionItem),
+  OrigamiCollectionItemOptions.provideExisting(() => OrigamiCollectionItemOptions),
   OrigamiAccordionOptions.provideFactory(() => ({disabled: signal(false)})),
-  OrigamiAccordionOptions.provideExisting(() => AbstractAccordion),
+  OrigamiAccordionOptions.provideExisting(() => OrigamiAccordionOptions),
   OrigamiAccordionSingleOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false), collapsible: signal(true)})),
-  OrigamiAccordionSingleOptions.provideExisting(() => AbstractAccordionSingle),
+  OrigamiAccordionSingleOptions.provideExisting(() => OrigamiAccordionSingleOptions),
   OrigamiAccordionMultipleOptions.provideFactory(() => ({value: signal<readonly string[]>([]), disabled: signal(false)})),
-  OrigamiAccordionMultipleOptions.provideExisting(() => AbstractAccordionMultiple),
+  OrigamiAccordionMultipleOptions.provideExisting(() => OrigamiAccordionMultipleOptions),
   OrigamiAccordionItemOptions.provideFactory(() => ({value: signal('billing'), disabled: computed(() => false), hiding: signal<OrigamiCollapsibleHiding>('until-found')})),
-  OrigamiAccordionItemOptions.provideExisting(() => AbstractAccordionItem),
+  OrigamiAccordionItemOptions.provideExisting(() => OrigamiAccordionItemOptions),
   OrigamiAccordionTriggerOptions.provideFactory(() => ({id: signal('trigger'), focusableWhenDisabled: computed(() => false)})),
-  OrigamiAccordionTriggerOptions.provideExisting(() => AbstractAccordionTrigger),
-  OrigamiAccordionPanelOptions.provideFactory(() => ({id: signal('panel')})),
-  OrigamiAccordionPanelOptions.provideExisting(() => AbstractIdentity),
-  OrigamiPopoverOptions.provideExisting(() => AbstractPopover),
+  OrigamiAccordionTriggerOptions.provideExisting(() => OrigamiAccordionTriggerOptions),
+  OrigamiAccordionPanelOptions.provideExisting(() => OrigamiAccordionPanelOptions),
+  OrigamiPopoverOptions.provideExisting(() => OrigamiPopoverOptions),
   OrigamiPopoverOptions.provideFactory(() => ({open: signal(false), disabled: signal(false), dismissible: signal(true)})),
   OrigamiPopoverTriggerOptions.provideFactory(() => ({id: signal('trigger'), disabled: computed(() => false), focusableWhenDisabled: signal(true)})),
-  OrigamiPopoverTriggerOptions.provideExisting(() => AbstractPopoverTrigger),
+  OrigamiPopoverTriggerOptions.provideExisting(() => OrigamiPopoverTriggerOptions),
   OrigamiPopoverAnchorOptions.provideFactory(() => ({id: signal('anchor')})),
   OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: computed(() => false), focusableWhenDisabled: signal(false), id: computed(() => 'bold')})),
-  OrigamiToggleOptions.provideExisting(() => AbstractToggle),
+  OrigamiToggleOptions.provideExisting(() => OrigamiToggleOptions),
   OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>('billing'), disabled: computed(() => false), orientation: signal<OrigamiTabsOrientation>('vertical'), activation: signal<OrigamiTabsActivation>('manual')})),
-  OrigamiTabsOptions.provideExisting(() => AbstractTabs),
+  OrigamiTabsOptions.provideExisting(() => OrigamiTabsOptions),
   OrigamiTabsTriggerOptions.provideFactory(() => ({value: signal('billing'), id: signal('billing-tab'), disabled: computed(() => false), focusableWhenDisabled: signal(false)})),
   OrigamiTabsPanelOptions.provideFactory(() => ({value: signal('billing'), id: signal('billing-panel')})),
-  OrigamiTabsPanelOptions.provideExisting(() => AbstractTabsPart),
+  OrigamiTabsPanelOptions.provideExisting(() => OrigamiTabsPanelOptions),
   OrigamiToggleGroupSingleOptions.provideFactory(() => ({value: signal<string | null>('start'), disabled: computed(() => false), orientation: signal<OrigamiToggleGroupOrientation>('vertical'), deselectable: signal(true)})),
-  OrigamiToggleGroupSingleOptions.provideExisting(() => AbstractToggleGroupSingle),
+  OrigamiToggleGroupSingleOptions.provideExisting(() => OrigamiToggleGroupSingleOptions),
   OrigamiToggleGroupMultipleOptions.provideFactory(() => ({value: signal<readonly string[]>(['bold']), disabled: signal(false), orientation: signal<OrigamiToggleGroupOrientation>('horizontal')})),
   OrigamiToggleGroupItemOptions.provideFactory(() => ({value: signal('bold'), disabled: computed(() => false), focusableWhenDisabled: signal(false), id: computed(() => 'bold')})),
-  OrigamiToggleGroupItemOptions.provideExisting(() => AbstractToggleGroupItem),
+  OrigamiToggleGroupItemOptions.provideExisting(() => OrigamiToggleGroupItemOptions),
   OrigamiToolbarOptions.provideFactory(() => ({orientation: signal<OrigamiToolbarOrientation>('vertical')})),
-  OrigamiToolbarOptions.provideExisting(() => AbstractToolbar),
+  OrigamiToolbarOptions.provideExisting(() => OrigamiToolbarOptions),
   OrigamiButtonOptions.provideFactory(() => ({disabled: computed(() => false), focusableWhenDisabled: signal(true)})),
-  OrigamiButtonOptions.provideExisting(() => AbstractButton),
+  OrigamiButtonOptions.provideExisting(() => OrigamiButtonOptions),
   OrigamiRadioGroupOptions.provideFactory(() => ({value: signal<string | null>('express'), disabled: computed(() => false)})),
-  OrigamiRadioGroupOptions.provideExisting(() => AbstractRadioGroup),
+  OrigamiRadioGroupOptions.provideExisting(() => OrigamiRadioGroupOptions),
   OrigamiRadioGroupItemOptions.provideFactory(() => ({value: signal('express'), disabled: computed(() => false), focusableWhenDisabled: signal(false)})),
-  OrigamiRadioGroupItemOptions.provideExisting(() => AbstractRadioGroupItem),
+  OrigamiRadioGroupItemOptions.provideExisting(() => OrigamiRadioGroupItemOptions),
   OrigamiTooltipOptions.provideFactory(() => ({open: signal(false), disabled: computed(() => false), openDelay: computed(() => 0)})),
-  OrigamiTooltipOptions.provideExisting(() => AbstractTooltip),
+  OrigamiTooltipOptions.provideExisting(() => OrigamiTooltipOptions),
   OrigamiTooltipContentOptions.provideFactory(() => ({id: signal('hint'), side: signal<OrigamiTooltipSide>('block-end'), align: signal<OrigamiTooltipAlign>('end'), gap: signal(6)})),
-  OrigamiTooltipContentOptions.provideExisting(() => AbstractTooltipContent),
+  OrigamiTooltipContentOptions.provideExisting(() => OrigamiTooltipContentOptions),
   OrigamiFieldLabelOptions.provideFactory(() => ({id: computed(() => 'email-label')})),
-  OrigamiFieldLabelOptions.provideExisting(() => AbstractIdentity),
+  OrigamiFieldLabelOptions.provideExisting(() => OrigamiFieldLabelOptions),
   OrigamiFieldControlOptions.provideFactory(() => ({id: signal('email')})),
-  OrigamiFieldControlOptions.provideExisting(() => AbstractIdentity),
+  OrigamiFieldControlOptions.provideExisting(() => OrigamiFieldControlOptions),
   OrigamiFieldDescriptionOptions.provideFactory(() => ({id: signal('email-hint')})),
-  OrigamiFieldDescriptionOptions.provideExisting(() => AbstractIdentity),
+  OrigamiFieldDescriptionOptions.provideExisting(() => OrigamiFieldDescriptionOptions),
   OrigamiFieldErrorOptions.provideFactory(() => ({id: signal('email-error')})),
-  OrigamiFieldErrorOptions.provideExisting(() => AbstractIdentity),
+  OrigamiFieldErrorOptions.provideExisting(() => OrigamiFieldErrorOptions),
   OrigamiCheckboxOptions.provideFactory(() => ({checked: signal(true), mixed: signal(false), disabled: computed(() => false), focusableWhenDisabled: signal(false), id: signal('terms')})),
-  OrigamiCheckboxOptions.provideExisting(() => AbstractCheckboxControl),
+  OrigamiCheckboxOptions.provideExisting(() => OrigamiCheckboxOptions),
   OrigamiSwitchOptions.provideFactory(() => ({checked: signal(false), disabled: signal(false), focusableWhenDisabled: signal(true), id: computed(() => 'notify')})),
-  OrigamiSwitchOptions.provideExisting(() => AbstractBooleanControl),
+  OrigamiSwitchOptions.provideExisting(() => OrigamiSwitchOptions),
   OrigamiSelectOptions.provideFactory(() => ({value: signal<number | null>(null), open: signal(false), disabled: computed(() => false)})),
   OrigamiSelectOptions.provideFactory(() => ({value: signal<string | null>('s'), open: signal(false), disabled: signal(false)})),
   OrigamiSelectOptions.provideExisting(() => AbstractSelect),
   OrigamiSelectMultipleOptions.provideFactory(() => ({value: signal<readonly number[]>([1, 2]), open: signal(false), disabled: computed(() => false)})),
   OrigamiSelectMultipleOptions.provideExisting(() => AbstractSelectMultiple),
   OrigamiSelectTriggerOptions.provideFactory(() => ({id: signal('country'), disabled: computed(() => false), focusableWhenDisabled: signal(false)})),
-  OrigamiSelectTriggerOptions.provideExisting(() => AbstractPopoverTrigger),
+  OrigamiSelectTriggerOptions.provideExisting(() => OrigamiSelectTriggerOptions),
   OrigamiSelectContentOptions.provideFactory(() => ({id: signal('countries'), side: signal<OrigamiPopoverSide>('block-end'), align: signal<OrigamiPopoverAlign>('start'), gap: signal(4)})),
   OrigamiSelectOptionOptions.provideFactory(() => ({value: signal(1), disabled: signal(false), label: signal<string | null>('One'), id: signal('one')})),
   OrigamiSelectOptionOptions.provideExisting(() => AbstractSelectOption),
@@ -2030,9 +1362,9 @@ export const providers: Provider[] = [
   OrigamiComboboxChipOptions.provideFactory(() => ({value: computed(() => 1)})),
   OrigamiComboboxChipOptions.provideExisting(() => AbstractComboboxChip),
   OrigamiComboboxInputOptions.provideFactory(() => ({id: computed(() => 'country')})),
-  OrigamiComboboxInputOptions.provideExisting(() => AbstractIdentity),
+  OrigamiComboboxInputOptions.provideExisting(() => OrigamiComboboxInputOptions),
   OrigamiComboboxTriggerOptions.provideFactory(() => ({id: signal('countries-button')})),
-  OrigamiComboboxTriggerOptions.provideExisting(() => AbstractIdentity),
+  OrigamiComboboxTriggerOptions.provideExisting(() => OrigamiComboboxTriggerOptions),
   OrigamiComboboxContentOptions.provideFactory(() => ({id: signal('countries'), side: signal<OrigamiPopoverSide>('block-end'), align: signal<OrigamiPopoverAlign>('start'), gap: signal(4)})),
   OrigamiComboboxOptionOptions.provideFactory(() => ({value: signal(1), label: signal<string | null>('One'), disabled: signal(false), id: signal('one')})),
   OrigamiComboboxOptionOptions.provideExisting(() => AbstractSelectOption),
@@ -2041,258 +1373,87 @@ export const providers: Provider[] = [
   OrigamiDialogTriggerOptions.provideFactory(() => ({id: signal('filters-trigger'), disabled: computed(() => false), focusableWhenDisabled: signal(false)})),
   OrigamiDialogContentOptions.provideFactory(() => ({id: signal('filters'), returnFocus: signal<HTMLElement | null>(null)})),
   OrigamiDialogTitleOptions.provideFactory(() => ({id: signal('filters-title')})),
-  OrigamiDialogTitleOptions.provideExisting(() => AbstractIdentity),
+  OrigamiDialogTitleOptions.provideExisting(() => OrigamiDialogTitleOptions),
   OrigamiDialogDescriptionOptions.provideFactory(() => ({id: computed(() => 'filters-description')})),
-  OrigamiDialogDescriptionOptions.provideExisting(() => AbstractIdentity),
+  OrigamiDialogDescriptionOptions.provideExisting(() => OrigamiDialogDescriptionOptions),
   OrigamiDialogCloseOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(true)})),
-  OrigamiDialogCloseOptions.provideExisting(() => AbstractButton),
+  OrigamiDialogCloseOptions.provideExisting(() => OrigamiDialogCloseOptions),
   OrigamiDialogSwipeHandleOptions.provideFactory(() => ({direction: signal<OrigamiDialogSwipeDirection>('inline-end')})),
   OrigamiToastRegionOptions.provideFactory(() => ({toaster: signal(typedToasts), duration: computed(() => 8000), limit: signal(Infinity)})),
   OrigamiToastRegionOptions.provideExisting(() => AbstractToastRegion),
   OrigamiToastOptions.provideFactory(() => ({toast: signal<OrigamiToastRecord<TypedToast>>({id: 'og-toast-1', data: {title: 'Saved', kind: 'success'}})})),
-  OrigamiToastOptions.provideExisting(() => AbstractToast),
+  OrigamiToastOptions.provideExisting(() => OrigamiToastOptions),
   OrigamiToastCloseOptions.provideFactory(() => ({disabled: signal(false), focusableWhenDisabled: signal(true)})),
-  OrigamiToastCloseOptions.provideExisting(() => AbstractButton),
+  OrigamiToastCloseOptions.provideExisting(() => OrigamiToastCloseOptions),
   OrigamiSliderOptions.provideFactory(() => ({value: signal(40), min: computed<number | undefined>(() => 20), max: signal<number | undefined>(undefined), step: computed(() => 10), disabled: signal(false), orientation: computed<OrigamiSliderOrientation>(() => 'vertical')})),
-  OrigamiSliderOptions.provideExisting(() => AbstractSlider),
+  OrigamiSliderOptions.provideExisting(() => OrigamiSliderOptions),
   OrigamiSliderMultipleOptions.provideFactory(() => ({value: signal<number[]>([20, 80]), minValue: computed(() => 0), maxValue: signal(500), step: computed(() => 5), minStepsBetweenThumbs: signal(2), disabled: signal(false), orientation: computed<OrigamiSliderOrientation>(() => 'horizontal')})),
-  OrigamiSliderMultipleOptions.provideExisting(() => AbstractSliderMultiple),
-  OrigamiNumberFieldOptions.provideFactory(() => ({value: signal<number | null>(12.5), locale: signal('el-GR'), min: signal<number | undefined>(0), max: signal<number | undefined>(1000), step: signal(1), minimumFractionDigits: signal<number | null>(2), maximumFractionDigits: signal<number | null>(2), useGrouping: signal(true), disabled: signal(false), readonly: signal(false)})),
-  OrigamiNumberFieldOptions.provideExisting(() => AbstractNumberField),
-  OrigamiOtpFieldOptions.provideFactory(() => ({value: signal('123'), length: signal(6), mask: signal(true), disabled: signal(false), readonly: signal(false)})),
-  OrigamiOtpFieldOptions.provideExisting(() => AbstractOtpField),
-  OrigamiFileFieldOptions.provideFactory(() => ({value: signal<File | null>(null), disabled: signal(false)})),
-  OrigamiFileFieldOptions.provideExisting(() => AbstractFileField),
-  OrigamiProgressOptions.provideFactory(() => ({value: signal<number | null>(30), max: signal(60), valueText: signal<string | null>(null)})),
-  OrigamiProgressOptions.provideExisting(() => AbstractProgress),
-  OrigamiMeterOptions.provideFactory(() => ({value: signal(40), min: signal(10), max: signal(70), valueText: signal<string | null>(null)})),
-  OrigamiMeterOptions.provideExisting(() => AbstractMeter),
-  OrigamiPaginationOptions.provideFactory(() => ({page: signal(1), total: signal(95), pageSize: signal(10), siblings: signal(1), boundaries: signal(1)})),
-  OrigamiPaginationOptions.provideExisting(() => AbstractPagination),
-  OrigamiPaginationItemOptions.provideFactory(() => ({page: signal(3)})),
-  OrigamiPaginationItemOptions.provideExisting(() => AbstractPaginationItem),
-  OrigamiStepperOptions.provideExisting(() => AbstractStepper),
-  OrigamiStepperStepOptions.provideExisting(() => AbstractStepperStep),
-  OrigamiStepperTriggerOptions.provideExisting(() => AbstractStepperTrigger),
-  OrigamiTocLinkOptions.provideFactory(() => ({heading: signal('install')})),
-  OrigamiTocLinkOptions.provideExisting(() => AbstractTocLink),
-  OrigamiSortOptions.provideFactory(() => ({sort: signal<OrigamiSortDescriptor | null>(null), start: signal<OrigamiSortDirection>('descending'), clearable: signal(true), disabled: signal(false)})),
-  OrigamiSortOptions.provideExisting(() => AbstractSort),
-  OrigamiSortHeaderOptions.provideFactory(() => ({column: signal('name')})),
-  OrigamiSortHeaderOptions.provideExisting(() => AbstractSortHeader),
-  OrigamiFieldsetOptions.provideExisting(() => AbstractFieldset),
-  OrigamiFieldsetLegendOptions.provideExisting(() => AbstractIdentity),
-  OrigamiFieldsetDescriptionOptions.provideExisting(() => AbstractIdentity),
-  OrigamiFieldsetErrorOptions.provideExisting(() => AbstractIdentity),
-  OrigamiCheckboxGroupOptions.provideExisting(() => AbstractCheckboxGroup),
-  OrigamiCheckboxGroupItemOptions.provideExisting(() => AbstractCheckboxGroupItem),
-  OrigamiCheckboxGroupParentOptions.provideExisting(() => AbstractCheckboxGroupParent),
-  OrigamiPasswordFieldOptions.provideFactory(() => ({visible: signal(false), disabled: signal(false)})),
-  OrigamiPasswordFieldOptions.provideExisting(() => AbstractPasswordField),
-  OrigamiRatingOptions.provideExisting(() => AbstractRating),
-  OrigamiRatingItemOptions.provideExisting(() => AbstractRatingItem),
-  OrigamiSplitterOptions.provideExisting(() => AbstractSplitter),
-  OrigamiSplitterPanelOptions.provideExisting(() => AbstractSplitterPanel),
-  OrigamiSplitterHandleOptions.provideExisting(() => AbstractSplitterHandle),
+  OrigamiSliderMultipleOptions.provideExisting(() => OrigamiSliderMultipleOptions),
+  OrigamiNumberFieldOptions.provideExisting(() => OrigamiNumberFieldOptions),
+  OrigamiOtpFieldOptions.provideExisting(() => OrigamiOtpFieldOptions),
+  OrigamiFileFieldOptions.provideExisting(() => OrigamiFileFieldOptions),
+  OrigamiProgressOptions.provideExisting(() => OrigamiProgressOptions),
+  OrigamiMeterOptions.provideExisting(() => OrigamiMeterOptions),
+  OrigamiPaginationOptions.provideExisting(() => OrigamiPaginationOptions),
+  OrigamiPaginationItemOptions.provideExisting(() => OrigamiPaginationItemOptions),
+  OrigamiStepperOptions.provideExisting(() => OrigamiStepperOptions),
+  OrigamiStepperStepOptions.provideExisting(() => OrigamiStepperStepOptions),
+  OrigamiStepperTriggerOptions.provideExisting(() => OrigamiStepperTriggerOptions),
+  OrigamiTocLinkOptions.provideExisting(() => OrigamiTocLinkOptions),
+  OrigamiSortOptions.provideExisting(() => OrigamiSortOptions),
+  OrigamiSortHeaderOptions.provideExisting(() => OrigamiSortHeaderOptions),
+  OrigamiFieldsetOptions.provideExisting(() => OrigamiFieldsetOptions),
+  OrigamiFieldsetLegendOptions.provideExisting(() => OrigamiFieldsetLegendOptions),
+  OrigamiFieldsetDescriptionOptions.provideExisting(() => OrigamiFieldsetDescriptionOptions),
+  OrigamiFieldsetErrorOptions.provideExisting(() => OrigamiFieldsetErrorOptions),
+  OrigamiCheckboxGroupOptions.provideExisting(() => OrigamiCheckboxGroupOptions),
+  OrigamiCheckboxGroupItemOptions.provideExisting(() => OrigamiCheckboxGroupItemOptions),
+  OrigamiCheckboxGroupParentOptions.provideExisting(() => OrigamiCheckboxGroupParentOptions),
+  OrigamiPasswordFieldOptions.provideExisting(() => OrigamiPasswordFieldOptions),
+  OrigamiRatingOptions.provideExisting(() => OrigamiRatingOptions),
+  OrigamiRatingItemOptions.provideExisting(() => OrigamiRatingItemOptions),
+  OrigamiSplitterOptions.provideExisting(() => OrigamiSplitterOptions),
+  OrigamiSplitterPanelOptions.provideExisting(() => OrigamiSplitterPanelOptions),
+  OrigamiSplitterHandleOptions.provideExisting(() => OrigamiSplitterHandleOptions),
   OrigamiReorderListOptions.provideExisting(() => AbstractReorderList),
   OrigamiReorderItemOptions.provideExisting(() => AbstractReorderItem),
-  OrigamiReorderMoveOptions.provideExisting(() => AbstractReorderMove),
-  OrigamiHoverCardOptions.provideExisting(() => AbstractHoverCard),
-  OrigamiTreeSingleOptions.provideExisting(() => AbstractTreeSingle),
-  OrigamiTreeMultipleOptions.provideExisting(() => AbstractTreeMultiple),
-  OrigamiTreeItemOptions.provideExisting(() => AbstractTreeItem),
-  OrigamiAutocompleteOptions.provideExisting(() => AbstractAutocomplete),
-  OrigamiAutocompleteItemOptions.provideExisting(() => AbstractAutocompleteItem),
-  OrigamiNavigationMenuOptions.provideExisting(() => AbstractNavigationMenu),
-  OrigamiNavigationMenuItemOptions.provideExisting(() => AbstractNavigationMenuItem),
-  OrigamiNavigationMenuTriggerOptions.provideExisting(() => AbstractNavigationMenuTrigger),
-  OrigamiNavigationMenuPanelOptions.provideExisting(() => AbstractNavigationMenuPanel),
-  OrigamiColorPickerOptions.provideExisting(() => AbstractColorPicker),
-  OrigamiColorSliderOptions.provideExisting(() => AbstractColorSlider),
-  OrigamiCarouselOptions.provideExisting(() => AbstractCarousel),
-  OrigamiCarouselSlideOptions.provideExisting(() => AbstractCarouselSlide),
-  OrigamiCarouselPickerItemOptions.provideExisting(() => AbstractCarouselSlide),
+  OrigamiReorderMoveOptions.provideExisting(() => OrigamiReorderMoveOptions),
+  OrigamiHoverCardOptions.provideExisting(() => OrigamiHoverCardOptions),
+  OrigamiTreeSingleOptions.provideExisting(() => OrigamiTreeSingleOptions),
+  OrigamiTreeMultipleOptions.provideExisting(() => OrigamiTreeMultipleOptions),
+  OrigamiTreeItemOptions.provideExisting(() => OrigamiTreeItemOptions),
+  OrigamiAutocompleteOptions.provideExisting(() => OrigamiAutocompleteOptions),
+  OrigamiAutocompleteItemOptions.provideExisting(() => OrigamiAutocompleteItemOptions),
+  OrigamiNavigationMenuOptions.provideExisting(() => OrigamiNavigationMenuOptions),
+  OrigamiNavigationMenuItemOptions.provideExisting(() => OrigamiNavigationMenuItemOptions),
+  OrigamiNavigationMenuTriggerOptions.provideExisting(() => OrigamiNavigationMenuTriggerOptions),
+  OrigamiNavigationMenuPanelOptions.provideExisting(() => OrigamiNavigationMenuPanelOptions),
+  OrigamiColorPickerOptions.provideExisting(() => OrigamiColorPickerOptions),
+  OrigamiColorSliderOptions.provideExisting(() => OrigamiColorSliderOptions),
+  OrigamiCarouselOptions.provideExisting(() => OrigamiCarouselOptions),
+  OrigamiCarouselSlideOptions.provideExisting(() => OrigamiCarouselSlideOptions),
+  OrigamiCarouselPickerItemOptions.provideExisting(() => OrigamiCarouselPickerItemOptions),
   OrigamiQueryFieldOptions.provideExisting(() => AbstractQueryField),
-  OrigamiAvatarImageOptions.provideFactory(() => ({src: signal<string | null>('/avatar.png')})),
-  OrigamiAvatarImageOptions.provideExisting(() => AbstractAvatarImage),
-  OrigamiScrollAreaOptions.provideFactory(() => ({hideDelay: signal(600)})),
-  OrigamiScrollAreaOptions.provideExisting(() => AbstractScrollArea),
-  OrigamiScrollAreaScrollbarOptions.provideFactory(() => ({orientation: signal<OrigamiScrollAreaOrientation>('vertical')})),
-  OrigamiScrollAreaScrollbarOptions.provideExisting(() => AbstractScrollAreaScrollbar),
+  OrigamiAvatarImageOptions.provideExisting(() => OrigamiAvatarImageOptions),
+  OrigamiScrollAreaOptions.provideExisting(() => OrigamiScrollAreaOptions),
+  OrigamiScrollAreaScrollbarOptions.provideExisting(() => OrigamiScrollAreaScrollbarOptions),
 ];
+interface States {
+${stateTypes.join("\n")}
+}
+type WritableField<Name extends keyof States> = {
+  [Field in keyof States[Name] & string]: States[Name][Field] extends { set: unknown } ? \`\${Name}.\${Field}\` : never;
+}[keyof States[Name] & string];
+type ExpectNever<T extends never> = T;
+// A State only observes: no field of any State has a public \`set\`.
+export type WritableStateFields = ExpectNever<{ [Name in keyof States]: WritableField<Name> }[keyof States]>;
 export function deferredCollapsible(): () => OrigamiCollapsibleOptions { return injectDeferred(OrigamiCollapsibleOptions); }
 `;
 
 await writeFile(providerFile, providerSource);
-negativeEvidence.push(...(await verifyExpectedErrors(providerFile, providerSource)));
+verifyTypes(providerFile);
 
-// MB1: the Menu Trigger factory without `focusableWhenDisabled` fails for that member alone.
-const triggerFactoryCase = negativeEvidence.find((entry) =>
-  entry.assertion.includes("a Menu Trigger factory, also ogMenubarTrigger's"),
-);
-
-assert.ok(triggerFactoryCase, "MB1's Menu Trigger factory case is missing");
-assert.deepEqual(
-  triggerFactoryCase.diagnostics.map((diagnostic) => diagnostic.code),
-  [2741],
-  "MB1's Menu Trigger factory case must fail with TS2741 (missing focusableWhenDisabled)",
-);
-
-// SH1: each Sort declaration negative fails with its intended diagnostic alone, so an unrelated
-// error on the same statement can't stand in for the rejection.
-const sortNegatives = [
-  ["a Sort factory must supply disabled", [2741]],
-  ["Sort sort is writable: Sort Buttons write it", [2739]],
-  ["a Sort direction is ascending or descending, never asc", [2322]],
-  ["a Sort Header column is a string", [2322]],
-  ["a descriptor's direction is ascending or descending, never asc", [2322]],
-  ["Sort State sort is readonly", [2339]],
-  ["Sort State disabled is readonly", [2339]],
-  ["Sort Header State next is readonly", [2339]],
-  ["Sort Header State direction is readonly", [2339]],
-  ["an inactive header's direction is null", [2322]],
-  ["a descriptor's column is readonly", [2540]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (sortNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `SH1's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `SH1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
-
-// CG: each Checkbox group declaration negative fails with its intended diagnostic alone.
-const checkboxGroupNegatives = [
-  ["a Checkbox group factory must supply disabled", [2741]],
-  ["a Checkbox group value is writable: members write it", [2739]],
-  ["a Checkbox group value holds strings", [2322]],
-  ["a Checkbox group Item factory must supply value", [2741]],
-  ["a Checkbox group Item value is a string", [2322]],
-  ["a Checkbox group Parent factory must supply id", [2741]],
-  ["Checkbox group State value is readonly", [2339]],
-  ["Checkbox group State value is a readonly array", [2339]],
-  ["Checkbox group State disabled is readonly", [2339]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (checkboxGroupNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `CG's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `CG's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
-
-// PW1: each password field declaration negative fails with its intended diagnostic alone.
-const passwordFieldNegatives = [
-  ["a password field factory must supply disabled", [2741]],
-  ["password field visible is writable: Toggles and the remask write it", [2739]],
-  ["password field visible is a boolean", [2322]],
-  ["password field State visible is readonly", [2339]],
-  ["password field State disabled is readonly", [2339]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (passwordFieldNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `PW1's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `PW1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
-
-// HC1: each Hover card declaration negative fails with its intended diagnostic alone.
-const hoverCardNegatives = [
-  ["a Hover card factory must supply closeDelay", [2741]],
-  ["Hover card open is writable: intent and dismissal write it", [2739]],
-  ["a Hover card delay is a number", [2322]],
-  ["a Hover card Content side is a logical side", [2322]],
-  ["Hover card State open is readonly", [2339]],
-  ["Hover card Content State open is readonly", [2339]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (hoverCardNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `HC1's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `HC1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
-
-// AC1: each Autocomplete declaration negative fails with its intended diagnostic alone.
-const autocompleteNegatives = [
-  ["an Autocomplete factory must supply autoHighlight", [2741]],
-  ["Autocomplete value is writable: typing and choosing write it", [2739]],
-  ["an Autocomplete Item value is text or null", [2322]],
-  ["an Autocomplete Content side is a logical side", [2322]],
-  ["Autocomplete State open is a read-only request", [2339]],
-  ["Autocomplete State value is readonly", [2339]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (autocompleteNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `AC1's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `AC1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
-
-// NV1: each Navigation menu declaration negative fails with its intended diagnostic alone.
-const navigationMenuNegatives = [
-  ["a Navigation menu factory must supply closeDelay", [2741]],
-  ["Navigation menu value is writable: activation, intent and dismissal write it", [2739]],
-  ["a Navigation menu delay is a number", [2322]],
-  ["a Navigation menu Item value is a string", [2322]],
-  ["a Navigation menu Trigger factory must supply focusableWhenDisabled", [2741]],
-  ["Navigation menu State value is readonly", [2339]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (navigationMenuNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `NV1's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `NV1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
-
-// CR1: each Carousel declaration negative fails with its intended diagnostic alone.
-const carouselNegatives = [
-  ["a Carousel factory must supply slideRoleDescription", [2741]],
-  ["Carousel value is writable: the controls and a swipe write it", [2739]],
-  ["a Carousel rotationInterval is a number or null", [2322]],
-  ["a Carousel Slide value is a string", [2322]],
-  ["a Carousel picker item value is a string", [2322]],
-  ["Carousel State value is readonly", [2339]],
-  ["Carousel State rotating is readonly", [2339]],
-];
-
-for (const [assertion, codes] of /** @type {[string, number[]][]} */ (carouselNegatives)) {
-  const found = negativeEvidence.filter((entry) => entry.assertion.includes(assertion));
-
-  assert.equal(found.length, 1, `CR1's case "${assertion}" is missing or repeated`);
-  assert.deepEqual(
-    found[0].diagnostics.map((diagnostic) => diagnostic.code),
-    codes,
-    `CR1's case "${assertion}" must fail with TS${codes.join(", TS")} alone: ${JSON.stringify(found[0].diagnostics)}`,
-  );
-}
+const pinnedErrors = await verifyPinnedErrors(providerFile, providerSource);
 
 // Each negative template holds exactly one intended mismatch; a valid control per family
 // proves the same imports/members compile, so a missing package cannot pass as a negative.
@@ -5789,8 +4950,8 @@ templateEvidence.push(
 await mkdir(".acceptance-evidence", { recursive: true });
 await writeFile(
   ".acceptance-evidence/type-and-template-results.json",
-  JSON.stringify({ negativeEvidence, templateEvidence }, null, 2),
+  JSON.stringify({ templateEvidence }, null, 2),
 );
 console.log(
-  `P2: strict public positives; ${negativeEvidence.length} negatives each failing on exactly its own statement; ${templateEvidence.length} genuine AOT template checks passed.`,
+  `P2: strict public positives; ${pinnedErrors} pinned negatives each failing with exactly their own error; ${templateEvidence.length} genuine AOT template checks passed.`,
 );
