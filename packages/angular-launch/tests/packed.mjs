@@ -1,3 +1,8 @@
+import {
+  codecs,
+  search,
+  checkDeclarations,
+} from "../../angular-router/tests/codec-declarations.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve, isAbsolute } from "node:path";
@@ -90,7 +95,8 @@ await writeFile(
 );
 await writeFile(
   join(consumer, "src/routes/route.ts"),
-  `import { defineRoute } from '@loozo/angular-launch';
+  `${codecs}
+import { defineRoute } from '@loozo/angular-launch';
 import { forbidden, middleware } from '@loozo/angular-launch/server';
 import type { Schema } from '@loozo/angular-launch/server';
 import { stage } from '../stage.js';
@@ -101,7 +107,7 @@ const schema: Schema<string, { id: string }> = {
   } },
 };
 const timed = middleware(async ({ next }) => next());
-export default defineRoute('', {}).context(stage).use(timed).remote(({ query, mutation }) => ({ packed: {
+export default defineRoute('', { search: ${search} }).context(stage).use(timed).remote(({ query, mutation }) => ({ packed: {
   read: query({ handler: ({ context }) => context.value }),
   denied: query({ handler: () => { throw forbidden(); } }),
   label: query({ handler: ({ context, signal }) => ({ label: context.label, aborted: signal.aborted }) }),
@@ -145,6 +151,7 @@ await writeFile(
       strict: true,
       skipLibCheck: false,
       experimentalDecorators: true,
+      declaration: true,
       noEmit: true,
     },
     include: ["src/**/*.ts", "generated/**/*.ts"],
@@ -246,6 +253,12 @@ assert.ok(copy.includes('from "@loozo/angular-launch";'));assert.ok(!copy.includ
 console.log('Packed exports, generation, mutation/error payloads and lazy request scope: PASS');`,
 );
 await run("node", ["verify.mjs"], consumer, "exports-and-generation");
+
+await checkDeclarations(
+  consumer,
+  (name) => run("pnpm", ["exec", "tsc", "-p", `tsconfig.${name}.json`], consumer, name),
+  "exact<Equal<ReturnType<typeof handle.remote.packed.read>, Promise<number>>>();",
+);
 
 // Use the same genuine native esbuild resolver as Angular's installed builder.
 // Browser runtime resolution must not fall through to a default JS entry.
