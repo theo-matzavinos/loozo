@@ -1,14 +1,5 @@
-import {
-  DestroyRef,
-  ElementRef,
-  Service,
-  computed,
-  effect,
-  inject,
-  signal,
-  untracked,
-} from "@angular/core";
-import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ElementRef, Service, computed, effect, inject, signal, untracked } from "@angular/core";
+import type { Provider, Signal, WritableSignal, DestroyRef } from "@angular/core";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FieldState } from "@angular/forms/signals";
 import { injectDeferred } from "@loozo/origami-ui/utils";
@@ -121,10 +112,6 @@ export class DatePickerContext {
   readonly touches = this.#touches.asObservable();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#touches.complete();
-    });
-
     // Each open resets the Calendar, as a fresh mount would, and asks for the grid's focus. A
     // Calendar that isn't registered yet is reset when it registers, before it first renders.
     let wasOpen = false;
