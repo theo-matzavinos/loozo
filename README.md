@@ -29,7 +29,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Root commands run the corresponding script across `packages/*`, not the example applications; `pnpm test` also runs the tests of `scripts/` and `tools/`. Run package-specific commands with `pnpm --filter <package-name> run <script>`; see each package’s README for its examples and extended proofs.
+Root commands run the corresponding script across `packages/*`, not the example applications; `pnpm test` also runs the tests of `scripts/`, `tools/bench`, `tools/origami-lint` and `tools/test-compiler`. Run package-specific commands with `pnpm --filter <package-name> run <script>`; see each package’s README for its examples and extended proofs.
 
 Each package’s `build` ends with `scripts/finish-package.mjs`, which makes `packages/<package>/dist/` the complete npm package: its own `package.json`, `README.md`, `LICENSE` and compiled files. The published README inlines its snippet embeds and points its relative links at the package's release tag on GitHub, so they work on npmjs.com.
 
@@ -49,7 +49,7 @@ If only step 4 or 5 fails, use **Re-run failed jobs**.
 
 Check **Dry run** to preview a release from any branch: the workflow bumps, runs step 2 and writes the version and release notes to the job summary, and pushes, publishes and releases nothing. From the command line: `gh workflow run publish.yml --ref <branch> -f package=<package> -f bump=minor -f dry_run=true`.
 
-Pull requests into `main` run the [**CI** workflow](.github/workflows/ci.yml), which skips the work for packages a pull request doesn't reach. The **Release gate** workflow, Origami's `test:full` split across parallel jobs, runs on `main` every night and on demand (see [Gates in CI](packages/origami-ui/tests/acceptance/README.md#gates-in-ci)). Publish refuses an Origami release unless the Release gate passed on the commit it releases. Release commits only move versions, so a pass on any commit from `main`'s head back to its nearest non-release commit counts. When none of them has a pass or a run under way, start the gate with `gh workflow run release-gate.yml --ref main`. Publish once it passes.
+Pull requests into `main` run the [**CI** workflow](.github/workflows/ci.yml), which always builds, checks and tests every package and runs the slower package-specific jobs only for the packages a pull request reaches. The **Release gate** workflow, Origami's `test:full` split across parallel jobs, runs on `main` every night and on demand (see [Gates in CI](packages/origami-ui/tests/acceptance/README.md#gates-in-ci)). Publish refuses an Origami release unless the Release gate passed on the commit it releases. Release commits only move versions, so a pass on any commit from `main`'s head back to its nearest non-release commit counts. When none of them has a pass or a run under way, start the gate with `gh workflow run release-gate.yml --ref main`. Publish once it passes.
 
 Every Friday the **Angular canary** workflow pins the workspace to Angular's `latest` release in one job and its `next` release in another, rebuilds the router's builder schemas and runs the router's and Launch's tests. It isn't a required check; its `latest` run stays red from the day Angular ships a minor the router doesn't cover until the router is released against it.
 
