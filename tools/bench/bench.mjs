@@ -227,7 +227,6 @@ async function run(config, argv) {
 
   const shared = await config.setup?.({
     out,
-    timeoutMs: options.timeoutMs,
     deterministic: options.deterministic,
   });
 
@@ -297,7 +296,6 @@ async function run(config, argv) {
       phase,
       record,
       result,
-      results,
       shared,
     });
   }
