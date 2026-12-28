@@ -43,7 +43,6 @@ import { OrigamiDateField, OrigamiDateFieldInput } from "@loozo/origami-ui/date-
 import { OrigamiNumberField, OrigamiNumberFieldInput } from "@loozo/origami-ui/number-field";
 import {
   OrigamiCombobox,
-  OrigamiComboboxChip,
   OrigamiComboboxChipRemove,
   OrigamiComboboxChips,
   OrigamiComboboxMultiple,
@@ -99,7 +98,6 @@ import {
     OrigamiCombobox,
     OrigamiComboboxMultiple,
     OrigamiComboboxChips,
-    OrigamiComboboxChip,
     OrigamiComboboxChipRemove,
     OrigamiOtpField,
     OrigamiOtpFieldInput,

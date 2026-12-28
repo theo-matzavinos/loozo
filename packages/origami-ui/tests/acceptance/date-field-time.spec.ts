@@ -678,7 +678,7 @@ test("DF32 seed: rendered with el on the server, a time root keeps the Greek 12-
 
   await moveFocus(segment(page, "seed", "dayPeriod"));
   await page.keyboard.type("π");
-  await expect(segment(page, "seed", "dayPeriod")).toHaveText("π.μ.");
+  await expect.poll(() => texts(page, "seed")).toEqual([...server.texts.slice(0, -1), "π.μ."]);
   await expect(page.getByTestId("seed-value")).toHaveText("01:45");
   await expectClean(page, "seed");
 

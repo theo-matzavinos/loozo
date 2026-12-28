@@ -284,7 +284,7 @@ Further rules:
 - `geometry.ts` derives expected placement from measured DOM edges and independent logical-axis arithmetic, never Floating UI.
 - Waits are bounded observable predicates or real animation/frame observations, not fixed sleeps. Trusted input comes from Playwright; synthetic events are labelled as handler checks, never as trusted evidence.
 - A fixture's native event listeners may observe or cancel an opening, never show or hide the element or change its Popover mode themselves.
-- An action outside an open Popover can dismiss it: change placement and bindings from controls inside its Content.
+- An action outside an open Popover can dismiss it: change placement and bindings, and close it by script, from controls inside its Content. Test an outside press apart from moving focus by script.
 - Managed-lifetime cases use genuine `ViewContainerRef`/`ComponentRef` and `ApplicationRef` destruction.
 - `injectUniqueId` SSR identity matching is guaranteed only for an ID rendered as its host element's `id`. Other allocations, and every `injectUniqueValue` allocation, are checked for validity, uniqueness and stability, never for server/client correspondence.
 

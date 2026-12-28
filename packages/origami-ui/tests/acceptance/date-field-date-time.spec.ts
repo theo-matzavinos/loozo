@@ -754,7 +754,9 @@ test("DF47 seed: rendered with el on the server, a date-time root keeps the Gree
   await expect(page.getByTestId("seed-value")).toHaveText("2026-10-15T13:45");
   await moveFocus(segment(page, "seed", "dayPeriod"));
   await page.keyboard.type("π");
-  await expect(segment(page, "seed", "dayPeriod")).toHaveText("π.μ.");
+  await expect
+    .poll(() => texts(page, "seed"))
+    .toEqual(["15", ...server.texts.slice(1, -1), "π.μ."]);
   await expect(page.getByTestId("seed-value")).toHaveText("2026-10-15T01:45");
   await expectClean(page, "seed");
 
