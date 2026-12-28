@@ -98,7 +98,6 @@ export class OrigamiDialogTrigger implements OrigamiDialogTriggerOptions {
   readonly #context = inject(DialogContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #destroyRef = inject(DestroyRef);
-  #destroyed = false;
 
   /** @internal Effective host identity from the resolved Options token. */
   protected readonly effectiveId = computed(() => this.#options().id());
@@ -106,12 +105,6 @@ export class OrigamiDialogTrigger implements OrigamiDialogTriggerOptions {
   protected readonly expanded = this.#context.desired;
   /** @internal Mounted-only Content association. */
   protected readonly contentId = this.#context.contentId;
-
-  constructor() {
-    this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
 
   /** @internal Registers this Trigger once Angular has set its inputs; a second mounted Trigger fails clearly. */
   ngOnInit(): void {
@@ -123,7 +116,7 @@ export class OrigamiDialogTrigger implements OrigamiDialogTriggerOptions {
 
   /** @internal Live native activation; disabled user input cannot write intent. */
   protected activate(): void {
-    if (!this.#destroyed && !this.#options().disabled()) {
+    if (!this.#options().disabled()) {
       this.#context.setOpen(true);
     }
   }

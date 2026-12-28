@@ -17,7 +17,6 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 | Restore memory                          | `SplitterPanelContext.#memory` and `#revision`, private per panel instance: recorded by the panel's `sizeProperty` host binding for each finite expanded size it renders, and by `#write` before the `set` for a pair panel the write collapses | Enter's restore. `#write` takes its own record back with `forget` when the setter keeps the layout and nothing recorded since (same revision)          |
 | The drag                                | `SplitterContext.#drag`, a `signal` holding the Handle, pointer, press sizes and pixels, direction, the last written pair, `wrote` and the native listeners' `AbortController`                                                                  | `dragging`, `draggingHandle` (the root's and Handle's `data-dragging`, State `dragging`); `#move`; the staleness effect                                |
 | Commits                                 | `SplitterContext.#commits`, a `Subject` completed in the root's `DestroyRef`                                                                                                                                                                    | the root's `layoutCommit` output and State `layoutCommit`                                                                                              |
-| Liveness                                | `SplitterContext.#destroyed`, set first in the root's `DestroyRef`                                                                                                                                                                              | the press and `#write`                                                                                                                                 |
 
 ## Read timing
 
@@ -39,6 +38,6 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 
 ## Teardown
 
-- The root's `DestroyRef` marks it destroyed, ends a live drag without committing, then completes `#commits`, also during a delivery.
+- The root's `DestroyRef` ends a live drag without committing, then completes `#commits`, also during a delivery.
 - A Handle's destruction releases its drag without committing (`releaseHandle`). A pair panel's `DestroyRef` unregisters it and ends a drag on its pair without committing.
 - The native `pointermove`, `pointerup`, `pointercancel` and `lostpointercapture` listeners live only during a drag, on the Handle, owned by the drag's `AbortController`, which every end aborts; the capture is released.

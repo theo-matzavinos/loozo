@@ -242,4 +242,4 @@ On 2026-10-11, loozo explicitly chose **“Approve the design; continue acceptan
 
 loozo also explicitly skipped the formal Baseline audit on 2026-10-11; no Baseline eligibility claim is made.
 
-The design shipped in `@loozo/origami-ui` 0.0.1 and is qualified by the browser acceptance suite in Chromium, Firefox and WebKit. How it was implemented is recorded in [PROVENANCE.md](PROVENANCE.md).
+The design shipped in `@loozo/origami-ui` 0.0.1 and is qualified by the browser acceptance suite in Chromium, Firefox and WebKit.

@@ -158,7 +158,6 @@ export class PopoverContext {
   readonly #injector = inject(Injector);
   /** Stops each script-close restore still waiting for its render. */
   readonly #pendingRestores = new Set<() => void>();
-  #destroyed = false;
 
   // Object identity detects invalidated/recomputed effective signal decisions, including
   // net-equal close/reopen before a pointer snapshot's next observation.
@@ -309,8 +308,6 @@ export class PopoverContext {
     popoverByHost.set(this.#host, this);
 
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-
       for (const stop of this.#pendingRestores) {
         stop();
       }
@@ -367,7 +364,7 @@ export class PopoverContext {
   }
 
   activateTrigger(): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 
@@ -422,7 +419,7 @@ export class PopoverContext {
    * nothing from the closing Content, which became inert.
    */
   #restoreScriptClose(expectedFocus: Element | null): void {
-    if (this.#destroyed || this.desired()) {
+    if (this.desired()) {
       return;
     }
 
@@ -444,7 +441,7 @@ export class PopoverContext {
    * `restore` hook reads it.
    */
   #restoreFocus(expectedFocus: Element | null, inside: boolean): void {
-    if (this.#destroyed || this.disabled()) {
+    if (this.disabled()) {
       return;
     }
 

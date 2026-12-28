@@ -157,8 +157,6 @@ Rating is an input. To show a score the user can't change, such as a 4.3-star av
 
 ## Server rendering and hydration
 
-Rating's `role`s, `aria-checked`, `data-checked`, `data-filled` from the value, disabled attributes and single `tabindex="0"`, the first step whose value equals the value else the first step, and in a Field its `aria-labelledby`, `aria-describedby` and form ARIA, are in the server HTML, and hydration doesn't change their settled values. There's no preview on the server.
-
 - A click before hydration is replayed as a live click once the Rating hydrates: it focuses the step and checks it, or clears it when clearable and checked, once per click, in the order they were made; a queued click on a step that is natively disabled by then, such as inside a `<fieldset>` disabled meanwhile, does nothing. Eager hydration replays once the application is stable, so a live click made after the Rating attached but before that can be overwritten by an older replayed click, and focus moves back to its step. RadioGroup and Checkbox group behave the same.
 - A key pressed before hydration does nothing: Rating ignores a replayed keydown. Enter and Space also make a native click, which is replayed as a click.
 - A hover before hydration leaves no preview, and a focus before hydration that the user has since moved elsewhere doesn't take the tab stop.

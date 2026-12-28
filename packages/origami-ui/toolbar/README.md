@@ -85,9 +85,3 @@ Other controls read a control's Options only after Angular has set its inputs, s
 - You supply the Toolbar's accessible name with `aria-label` or `aria-labelledby`, and each control's label. A static `role` you write on the root replaces `toolbar`. Use a Toolbar for three or more controls.
 - Separators are yours: `role="separator"` with an `aria-orientation` perpendicular to the Toolbar's.
 - There's no typeahead, `aria-activedescendant` or multi-row navigation. A Toolbar inside another Toolbar is independent of it.
-
-## Server rendering and hydration
-
-Toolbar's `role="toolbar"`, `aria-orientation`, disabled attributes, Toolbar Toggles' `aria-pressed` and single `tabindex="0"`, chosen in DOM order across Toolbar groups, are in the server HTML, and hydration doesn't change them. A click replayed after incremental hydration runs your handler, or presses a Toolbar Toggle, once.
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).

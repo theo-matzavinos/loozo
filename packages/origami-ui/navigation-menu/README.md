@@ -129,7 +129,7 @@ Animate with Presence's attributes, and gate the motion on `prefers-reduced-moti
 
 ## Server rendering and hydration
 
-The server renders every Trigger with `aria-expanded` and `aria-controls`, every closed panel `hidden` with its links, and an item open from an initial `value` with its panel shown. Give that item an explicit `value`: generated values aren't kept through hydration. A panel open in server HTML shows after hydration without replaying its entrance. A click on a Trigger before hydration is replayed once, and an Escape in an open panel closes it once replayed. Hover before hydration isn't replayed. A panel in its own `@defer` block starts closed; until it hydrates, its Trigger has no `aria-controls`, and a request made meanwhile shows the panel once it hydrates.
+An item open from an initial `value` has its panel shown in the server HTML. Give that item an explicit `value`: generated values aren't kept through hydration. A panel open in server HTML shows after hydration without replaying its entrance. A click on a Trigger before hydration is replayed once, and an Escape in an open panel closes it once replayed. Hover before hydration isn't replayed. A panel in its own `@defer` block starts closed; until it hydrates, its Trigger has no `aria-controls`, and a request made meanwhile shows the panel once it hydrates.
 
 ## Not included
 

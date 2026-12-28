@@ -33,10 +33,6 @@ To wrap the Switch in your own component through `hostDirectives`, expose `check
 - `aria-checked` is always `"true"` (on) or `"false"` (off). Keep the name the same in both states, because the role announces the state. Content inside the button is presentational, so a decorative thumb is fine.
 - It's a button, not an `<input>`: it isn't submitted with a native `<form>`, and `:checked` and `:invalid` don't apply. Style from `data-checked` and the Field's `data-invalid`. Don't add another button primitive to its button.
 
-## Server rendering and hydration
-
-The `id`, `role`, `aria-checked`, `data-checked`, the disabled attributes, the Label's `for` and the Field's ARIA are in the server HTML, and hydration keeps them. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
-
 ## Not included
 
 No mixed state, hidden `<input>` or native form submission.

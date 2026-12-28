@@ -127,9 +127,7 @@ Signal Forms' `[formField]` writes a native `name` on the Input, so a form submi
 
 Text typed into the Input before it hydrates stays, on the same node, without `[formField]`; with it, Signal Forms writes its model's value (`""`) into the input when the page hydrates, as for every native control.
 
-Under incremental hydration, removing the view around a block that hasn't hydrated yet (an `@if` around a `@defer`) leaves Angular's server DOM in place: the dormant Input's server node stays connected where it was (in the layouts tested), never registers and stays `type="password"`. Like any native input, it is part of a submission only when it is a successful control of that form: it has a `name` (Signal Forms' `[formField]` writes one, such as `ng.form0.password`), isn't disabled, and that form is its form owner.
-
-Keep the Input and its Toggles in one template. A Toggle in a parent view of an Input in a child component renders `aria-controls` and its disabled state in server HTML, but on hydration its first pass removes them and puts them back before paint.
+Keep the Input and its Toggles in one template.
 
 ## Platform notes
 

@@ -208,7 +208,7 @@ All of them are always present. Within one render Angular writes them one at a t
 
 ## Server rendering and hydration
 
-The server renders every attribute and the custom property: the meter is complete in the first HTML, with no generated IDs and no second pass. Eager and incremental hydration keep the nodes and the attributes, and a consumer with no data renders no meter on either side. Provide the same `LOCALE_ID` on the server and in the browser; the default value text is then the same on both when their `Intl` formats the percent the same way, and otherwise the browser rewrites it at its first change detection, without a hydration error. A meter in a `@defer` block that hasn't hydrated yet keeps the server's value until it does. An invalid `LOCALE_ID` makes `Intl` throw a `RangeError` the first time the default text is formatted.
+The meter is complete in the server HTML. A consumer with no data renders no meter on either side. Provide the same `LOCALE_ID` on the server and in the browser; the default value text is then the same on both when their `Intl` formats the percent the same way, and otherwise the browser rewrites it at its first change detection, without a hydration error. A meter in a `@defer` block that hasn't hydrated yet keeps the server's value until it does. An invalid `LOCALE_ID` makes `Intl` throw a `RangeError` the first time the default text is formatted.
 
 ## Not included
 

@@ -201,7 +201,6 @@ export class OrigamiContextMenuTrigger {
   readonly #destroyRef = inject(DestroyRef);
   /** The element the latest invocation returns focus to, null before the first. */
   readonly #opener = signal<HTMLElement | null>(null);
-  #destroyed = false;
   /** The touch press in progress, or the opened one until its click or the next press. */
   #press: Press | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -224,7 +223,6 @@ export class OrigamiContextMenuTrigger {
     }
 
     this.#destroyRef.onDestroy(() => {
-      this.#destroyed = true;
       this.#pending = null;
       this.#endPress();
       areas.delete(this);
@@ -385,9 +383,9 @@ export class OrigamiContextMenuTrigger {
     this.#timer = setTimeout(() => this.#held(press), HOLD_DELAY);
   }
 
-  /** The hold's timer: opens unless the press ended, or the area went away or became disabled. */
+  /** The hold's timer: opens unless the press ended or the area became disabled. */
   #held(press: Press): void {
-    if (this.#press !== press || this.#destroyed || untracked(this.#menu.disabled)) {
+    if (this.#press !== press || untracked(this.#menu.disabled)) {
       return;
     }
 
@@ -658,10 +656,6 @@ export class OrigamiContextMenuTrigger {
 
   /** The document listeners: outside gestures, the tracked key and touch press, and the click. */
   #listen(): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     const capture = { capture: true, signal: listeners.signal };

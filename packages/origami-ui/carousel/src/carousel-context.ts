@@ -85,7 +85,6 @@ export class CarouselContext {
   readonly #rejected = signal(0);
   readonly #intent = signal(true);
   #generation = 0;
-  #destroyed = false;
   /** The generation of a removal fallback waiting for its render; ends are ignored until then. */
   #fallbackGeneration: number | null = null;
   /** The generation whose effects parked focus on the viewport. */
@@ -159,7 +158,6 @@ export class CarouselContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#generation++;
       this.#clearTimer();
 
@@ -273,7 +271,7 @@ export class CarouselContext {
   attach(): void {
     const viewport = this.#viewport();
 
-    if (this.#destroyed || viewport === null || this.#attached()) {
+    if (viewport === null || this.#attached()) {
       return;
     }
 
@@ -359,7 +357,7 @@ export class CarouselContext {
   ended(): void {
     const viewport = this.#viewport();
 
-    if (!this.#attached() || viewport === null || this.#destroyed) {
+    if (!this.#attached() || viewport === null) {
       return;
     }
 
@@ -495,7 +493,6 @@ export class CarouselContext {
 
   #live(move: Move): boolean {
     return (
-      !this.#destroyed &&
       this.#move() === move &&
       this.#owned() === move.target &&
       this.slides().includes(move.target) &&
@@ -530,7 +527,7 @@ export class CarouselContext {
    * scroll effects wait for Angular's next render, where an output listener's writes have landed.
    */
   #command(target: CarouselSlideRecord, owner: MoveOwner): void {
-    if (this.#destroyed || this.#viewport()?.isConnected !== true) {
+    if (this.#viewport()?.isConnected !== true) {
       return;
     }
 
@@ -848,7 +845,7 @@ export class CarouselContext {
   #resized(): void {
     const viewport = this.#viewport();
 
-    if (this.#destroyed || viewport === null) {
+    if (viewport === null) {
       return;
     }
 
@@ -894,10 +891,6 @@ export class CarouselContext {
 
   /** Registry and model changes, read after each render in the browser. */
   #reconcile(requested: string | null, slides: readonly CarouselSlideRecord[]): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const target = this.#owned();
     const settled = this.#settled();
     const removed =
@@ -996,11 +989,7 @@ export class CarouselContext {
     afterNextRender(
       {
         mixedReadWrite: () => {
-          if (
-            this.#destroyed ||
-            generation !== this.#generation ||
-            viewport?.isConnected !== true
-          ) {
+          if (generation !== this.#generation || viewport?.isConnected !== true) {
             return;
           }
 
@@ -1068,7 +1057,6 @@ export class CarouselContext {
   #schedule(): void {
     if (
       !this.#attached() ||
-      this.#destroyed ||
       this.#timer !== undefined ||
       !this.rotating() ||
       this.#move() !== null ||
@@ -1089,7 +1077,7 @@ export class CarouselContext {
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
 
-      if (generation === this.#timerGeneration && !this.#destroyed) {
+      if (generation === this.#timerGeneration) {
         this.#tick();
       }
     }, delay);
@@ -1123,9 +1111,7 @@ export class CarouselContext {
     const frame = requestAnimationFrame(() => {
       this.#frames.delete(frame);
 
-      if (!this.#destroyed) {
-        callback();
-      }
+      callback();
     });
 
     this.#frames.add(frame);

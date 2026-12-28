@@ -85,7 +85,6 @@ export class MenuContentContext {
   /** The registered items by element, so keys from a nested menu's items are told apart. */
   readonly #items = new Map<HTMLElement, MenuItemRegistration>();
   #element: HTMLElement | null = null;
-  #destroyed = false;
   /**
    * The Space press that joined a search is still held in the menu: its keyup must not click the
    * item it lands on.
@@ -104,7 +103,6 @@ export class MenuContentContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#stopResting();
     });
 
@@ -227,7 +225,7 @@ export class MenuContentContext {
 
     const target = this.#origin(event);
 
-    if (this.#destroyed || target === null) {
+    if (target === null) {
       return;
     }
 
@@ -368,7 +366,7 @@ export class MenuContentContext {
    * placed, starts that wait over, so the pointer can cross other items on its way.
    */
   hovered(element: HTMLElement, event: PointerEvent): void {
-    if (this.#destroyed || event.pointerType !== "mouse") {
+    if (event.pointerType !== "mouse") {
       return;
     }
 
@@ -419,9 +417,7 @@ export class MenuContentContext {
    * false, only runs `emit`. Callers check their own disabled state first.
    */
   activate(emit: () => void, close: boolean): void {
-    if (!this.#destroyed) {
-      this.#menu.select(emit, close);
-    }
+    this.#menu.select(emit, close);
   }
 
   /**
@@ -459,7 +455,7 @@ export class MenuContentContext {
   departed(element: HTMLElement, event: PointerEvent): void {
     const next = event.relatedTarget;
 
-    if (this.#destroyed || (next instanceof Node && ɵflatTreeContains(element, next))) {
+    if (next instanceof Node && ɵflatTreeContains(element, next)) {
       return;
     }
 
@@ -501,12 +497,7 @@ export class MenuContentContext {
 
     const item = this.#items.get(element);
 
-    if (
-      this.#destroyed ||
-      item === undefined ||
-      this.#menu.keyboard() ||
-      !element.matches(":hover")
-    ) {
+    if (item === undefined || this.#menu.keyboard() || !element.matches(":hover")) {
       return;
     }
 

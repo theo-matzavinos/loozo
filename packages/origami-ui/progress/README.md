@@ -151,7 +151,7 @@ Within one render Angular writes these attributes one at a time, so a `MutationO
 
 ## Server rendering and hydration
 
-The server renders every attribute and the custom property: the bar is complete in the first HTML, with no generated IDs and no second pass. Eager and incremental hydration keep the nodes and the attributes. Provide the same `LOCALE_ID` on the server and in the browser; the default value text is then the same on both when their `Intl` formats the percent the same way, and otherwise the browser rewrites it at its first change detection, without a hydration error. A bar in a `@defer` block that hasn't hydrated yet keeps the server's value until it does. An invalid `LOCALE_ID` makes `Intl` throw a `RangeError` the first time the default text is formatted.
+The bar is complete in the server HTML. Provide the same `LOCALE_ID` on the server and in the browser; the default value text is then the same on both when their `Intl` formats the percent the same way, and otherwise the browser rewrites it at its first change detection, without a hydration error. A bar in a `@defer` block that hasn't hydrated yet keeps the server's value until it does. An invalid `LOCALE_ID` makes `Intl` throw a `RangeError` the first time the default text is formatted.
 
 ## Not included
 

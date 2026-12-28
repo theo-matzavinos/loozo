@@ -114,6 +114,7 @@ export class ToastRegionContext<T> {
   readonly #document = inject(DOCUMENT);
   readonly #browser = !isPlatformServer(inject(PLATFORM_ID));
   readonly #injector = inject(Injector);
+  readonly #destroyRef = inject(DestroyRef);
   readonly #options = injectDeferred<OrigamiToastRegionOptions<T>>(OrigamiToastRegionOptions);
   /** The bound toaster's records, set once at registration. */
   readonly #store = signal<ToastStore<T> | null>(null);
@@ -128,7 +129,6 @@ export class ToastRegionContext<T> {
   #returnTarget: HTMLElement | null = null;
   /** The pending per-frame check of a hold, while records are held. */
   #frame: number | null = null;
-  #destroyed = false;
 
   readonly #region: ToasterRegion = {
     offer: () => this.#release(),
@@ -159,11 +159,7 @@ export class ToastRegionContext<T> {
   });
 
   constructor() {
-    const destroyRef = inject(DestroyRef);
-
-    destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-
+    this.#destroyRef.onDestroy(() => {
       if (this.#frame !== null) {
         cancelAnimationFrame(this.#frame);
         this.#frame = null;
@@ -188,7 +184,7 @@ export class ToastRegionContext<T> {
       this.#document.addEventListener("visibilitychange", visibilityChanged);
       this.#document.addEventListener("toggle", dialogChanged, true);
       this.#document.addEventListener("close", dialogChanged, true);
-      destroyRef.onDestroy(() => {
+      this.#destroyRef.onDestroy(() => {
         this.#document.removeEventListener("visibilitychange", visibilityChanged);
         this.#document.removeEventListener("toggle", dialogChanged, true);
         this.#document.removeEventListener("close", dialogChanged, true);
@@ -234,7 +230,7 @@ export class ToastRegionContext<T> {
   close(id: string): void {
     const store = untracked(this.#store);
 
-    if (this.#destroyed || store === null || store.find(id)?.status !== "shown") {
+    if (store === null || store.find(id)?.status !== "shown") {
       return;
     }
 
@@ -270,7 +266,7 @@ export class ToastRegionContext<T> {
   settled(id: string): void {
     const store = untracked(this.#store);
 
-    if (this.#destroyed || store === null || store.find(id)?.status !== "closing") {
+    if (store === null || store.find(id)?.status !== "closing") {
       return;
     }
 
@@ -350,7 +346,8 @@ export class ToastRegionContext<T> {
    * now, held in full while the region is paused. Throws before any change; runs no limit pass.
    */
   #restart(id: string, duration: number | null): void {
-    if (this.#destroyed) {
+    // As in `#release`: a destroy callback can replace a toast while the region goes.
+    if (this.#destroyRef.destroyed) {
       return;
     }
 
@@ -387,7 +384,8 @@ export class ToastRegionContext<T> {
   #release(): void {
     const store = untracked(this.#store);
 
-    if (!this.#browser || this.#destroyed || store === null) {
+    // A destroy callback can raise a toast while the region goes: it waits for the next region.
+    if (!this.#browser || this.#destroyRef.destroyed || store === null) {
       return;
     }
 
@@ -505,10 +503,6 @@ export class ToastRegionContext<T> {
 
   /** `focusWithin` comes from a `focusin` or `focusout`, which knows it better than a live read. */
   #synchronizePause(focusWithin?: boolean): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     const paused = this.#paused(focusWithin);
 
     for (const [id, timer] of this.#timers) {

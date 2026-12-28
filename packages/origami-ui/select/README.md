@@ -152,12 +152,6 @@ Descendants of the root can inject its State. The Trigger has no `state`: read t
 - Outside a Field you supply the Trigger's accessible name with `aria-label` or `aria-labelledby`; its text is announced as the value. The Trigger's `aria-labelledby` also names the list; without one, an `aria-label` written in the Trigger's template does, unless Content has its own `aria-label` or `aria-labelledby` written in its template, which win. A bound `[attr.aria-label]` on the Trigger isn't copied, so name Content yourself then. Names a directive that composes Content through `hostDirectives` writes in its `host` aren't kept; write them where the element is used instead. Give options readable text and, where the Trigger shows a shorter name, a `label`.
 - For a group of options, wrap them in your own `role="group"` with `aria-labelledby`; for a divider, use `role="separator"`. Both work inside Content as plain markup.
 
-## Server rendering and hydration
-
-Server HTML has the list closed, the Trigger's `role`, `aria-expanded="false"`, `aria-controls`, the list's name, the options' `aria-selected` and your Trigger text, including a label from `selectedOption()` or `selectedOptions()`, and no `aria-activedescendant`; inside a Field, also the Trigger's and the list's `aria-labelledby` and the Trigger's `aria-describedby`, `aria-invalid` and `aria-required`. Hydration keeps the nodes and IDs. A click on the Trigger replayed after incremental hydration opens the list once.
-
-What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
-
 ## Not included
 
 No object values or comparator, clear button, select-all, range selection, chips, option groups or separators as parts, value or indicator parts, item-aligned positioning, scroll buttons or virtualization. No hidden native `<select>`, `name`, form submission or autofill, and no `ControlValueAccessor`.

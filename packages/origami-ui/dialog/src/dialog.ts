@@ -85,7 +85,6 @@ export class DialogContext {
   readonly #titles = signal<readonly IdPart[]>([]);
   // The nearest root above masks an opened component's mount, so only a top-level root sees it.
   readonly #mount = inject(DialogMount, { optional: true, skipSelf: true });
-  #destroyed = false;
 
   /** Effective role; only a variant on the root's own element sets it. */
   readonly role: DialogRole =
@@ -108,17 +107,9 @@ export class DialogContext {
     return ids.join(" ");
   });
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
-  }
-
   /** Writes `open`. Every close but a user dismissal comes here: it ignores `dismissible`. */
   setOpen(open: boolean): void {
-    if (!this.#destroyed) {
-      this.#options().open.set(open);
-    }
+    this.#options().open.set(open);
   }
 
   /**

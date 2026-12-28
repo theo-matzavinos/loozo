@@ -16,69 +16,7 @@ Set `mixed` to show a select-all parent whose children are only partly selected:
 
 `checked` and `mixed` are models the Checkbox writes, also when you bind them one-way. Angular re-applies a binding only when its value changes, so after a click your `[mixed]="some()"` puts mixed back only if `some()` changes.
 
-Derive `all()` and `some()` over the children your handler can change, and say so in the parent's label. If they include a child the handler can't change, such as a disabled one, a click leaves `all()` unchanged and the parent shows checked over a partial selection until the next click. Two-way bindings, `linkedSignal` and writing the directive's models from the handler don't change that.
-
-```ts
-readonly vehicles = [
-  { id: "car", disabled: false },
-  { id: "van", disabled: false },
-  { id: "bus", disabled: true },
-];
-readonly selected = signal<ReadonlySet<string>>(new Set(["car"]));
-/** The children selectAll can change. */
-readonly selectable = computed(() => {
-  const ids: string[] = [];
-
-  for (const vehicle of this.vehicles) {
-    if (!vehicle.disabled) {
-      ids.push(vehicle.id);
-    }
-  }
-
-  return ids;
-});
-readonly count = computed(() => {
-  let count = 0;
-
-  for (const id of this.selectable()) {
-    if (this.selected().has(id)) {
-      count++;
-    }
-  }
-
-  return count;
-});
-readonly all = computed(() => this.selectable().length > 0 && this.count() === this.selectable().length);
-readonly some = computed(() => this.count() > 0 && !this.all());
-
-selectAll(checked: boolean): void {
-  const next = new Set(this.selected());
-
-  for (const id of this.selectable()) {
-    if (checked) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-  }
-
-  this.selected.set(next);
-}
-```
-
-```html
-<div ogField>
-  <button
-    ogCheckbox
-    aria-controls="vehicle-car vehicle-van vehicle-bus"
-    [checked]="all()"
-    [mixed]="some()"
-    [disabled]="selectable().length === 0"
-    (checkedChange)="selectAll($event)"
-  ></button>
-  <label ogFieldLabel>Select all available vehicles</label>
-</div>
-```
+Derive `all()` and `some()` over the children your handler can change, and say so in the parent's label, as the example above does. If they include a child the handler can't change, such as a disabled one, a click leaves `all()` unchanged and the parent shows checked over a partial selection until the next click. Two-way bindings, `linkedSignal` and writing the directive's models from the handler don't change that.
 
 Mixed isn't remembered: the next parent click from unchecked checks all. `aria-controls` is yours to set.
 
@@ -119,10 +57,6 @@ To wrap the Checkbox in your own component through `hostDirectives`, expose `che
 - While disabled, user clicks can't change it, but your own writes to the model, Options or form still apply. A focusable disabled Checkbox stays in the Tab order, and your own `(click)` listeners on it still run.
 - `aria-checked` is `"mixed"` while mixed, else `"true"` or `"false"`. A click, Space or a Label click from mixed checks it. Content inside the button is presentational, so a decorative indicator is fine.
 - It's a button, not an `<input>`: it isn't submitted with a native `<form>`, and `:checked` and `:invalid` don't apply. Style from `data-checked` and the Field's `data-invalid`. Don't add another button primitive to its button.
-
-## Server rendering and hydration
-
-The `id`, `role`, `aria-checked`, `data-checked`, `data-mixed`, the disabled attributes, the Label's `for` and the Field's ARIA are in the server HTML, and hydration keeps them. A click from mixed before hydration is replayed once. What holds for every primitive is in [Server rendering and hydration](../README.md#server-rendering-and-hydration).
 
 ## Not included
 

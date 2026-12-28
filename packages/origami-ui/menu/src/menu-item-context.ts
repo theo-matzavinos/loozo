@@ -15,14 +15,12 @@ export class MenuItemContext {
   readonly #content = inject(MenuContentContext);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #selects = new Subject<void>();
-  #destroyed = false;
 
   /** Emits synchronously when the item is activated, after the menu focused its Trigger and closed. */
   readonly selects: Observable<void> = this.#selects.asObservable();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#selects.complete();
     });
   }
@@ -61,9 +59,7 @@ export class MenuItemContext {
 
   /** Activates the item through its menu's one activation path; the caller checked its disabled state. */
   activate(): void {
-    if (!this.#destroyed) {
-      this.#content.activate(() => this.#selects.next(), true);
-    }
+    this.#content.activate(() => this.#selects.next(), true);
   }
 
   /**
@@ -73,10 +69,6 @@ export class MenuItemContext {
    * the item. The caller checked its disabled state.
    */
   check(write: () => void, close: boolean): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     this.#content.activate(() => {
       write();
       this.#selects.next();
@@ -88,9 +80,7 @@ export class MenuItemContext {
    * element focus left.
    */
   focused(from: EventTarget | null = null): void {
-    if (!this.#destroyed) {
-      this.#content.focused(this.#element, from);
-    }
+    this.#content.focused(this.#element, from);
   }
 
   /** Whether its menu's typeahead search is still running at `time`, a key's `timeStamp`. */
@@ -100,22 +90,16 @@ export class MenuItemContext {
 
   /** The item's `blur`. */
   blurred(): void {
-    if (!this.#destroyed) {
-      this.#content.blurred(this.#element);
-    }
+    this.#content.blurred(this.#element);
   }
 
   /** The item's `pointermove`. */
   hovered(event: PointerEvent): void {
-    if (!this.#destroyed) {
-      this.#content.hovered(this.#element, event);
-    }
+    this.#content.hovered(this.#element, event);
   }
 
   /** The item's `pointerout`. */
   departed(event: PointerEvent): void {
-    if (!this.#destroyed) {
-      this.#content.departed(this.#element, event);
-    }
+    this.#content.departed(this.#element, event);
   }
 }

@@ -193,7 +193,6 @@ export class ScrollAreaContext {
   #hovering = false;
   #drag: Drag | null = null;
   #hide: ReturnType<typeof setTimeout> | null = null;
-  #destroyed = false;
 
   /** Measured horizontal overflow; false without an attached Viewport. */
   readonly overflowX: Signal<boolean> = this.#overflowX.asReadonly();
@@ -222,7 +221,6 @@ export class ScrollAreaContext {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
       this.#endDrag();
 
       if (this.#hide !== null) {
@@ -406,10 +404,6 @@ export class ScrollAreaContext {
   }
 
   #observe(element: HTMLElement, box: ResizeObserverBoxOptions = "content-box"): void {
-    if (this.#destroyed) {
-      return;
-    }
-
     // A callback only requests the next frame's measure: writing thumb sizes inside it would leave
     // the Thumbs' own notifications undeliverable and raise the ResizeObserver loop error.
     this.#observer ??= new ResizeObserver(() => {
@@ -437,10 +431,6 @@ export class ScrollAreaContext {
     if (this.#frame !== 0) {
       cancelAnimationFrame(this.#frame);
       this.#frame = 0;
-    }
-
-    if (this.#destroyed) {
-      return;
     }
 
     const viewport = this.#attached;
@@ -610,7 +600,7 @@ export class ScrollAreaContext {
 
   /** The Viewport scrolled: active, re-measured if its scroll sizes changed, Thumbs moved. */
   scrolled(part: ScrollAreaPart): void {
-    if (this.#attached !== part || this.#destroyed) {
+    if (this.#attached !== part) {
       return;
     }
 
@@ -641,7 +631,7 @@ export class ScrollAreaContext {
   }
 
   #scheduleHide(): void {
-    if (this.#hovering || this.#drag !== null || this.#destroyed) {
+    if (this.#hovering || this.#drag !== null) {
       return;
     }
 
