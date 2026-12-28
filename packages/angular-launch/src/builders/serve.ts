@@ -25,7 +25,7 @@ import {
   type LocaleWords,
 } from "@loozo/angular-router/_generation";
 import { GenerationLockedError } from "../generation/output-lock.js";
-import { createBuilderSession, type BuilderSession } from "../generation/run.js";
+import { createCompilerState, runGeneration, type GenerationOptions } from "../generation/run.js";
 import { forwardChannels, type DevServerMiddleware } from "./channel-forwarding.js";
 import { message, type JsonObject } from "./launch-options.js";
 import { buildTargetOptions } from "./options.js";
@@ -119,8 +119,9 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
       // Whether the latest completed pass, the initial one included, succeeded. An event for a
       // file no pass reads is skipped only after a success: a failed pass may have read it.
       let succeeded = false;
-      // Resolved before the watcher starts.
-      let session: BuilderSession;
+      // The build target's generation options, resolved before the watcher starts.
+      let generation: GenerationOptions;
+      const compiler = createCompilerState();
       // The watched locale catalogs, whose events always regenerate.
       const catalogs: string[] = [];
       // Checks the tsconfig, its extends chain, the manifest and the catalogs wherever they live,
@@ -195,9 +196,14 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         }, settleDelay);
       }
 
-      // A failed or stopped pass leaves the session clean; the next pass starts fresh.
       function regenerate(): Promise<LocaleWords | undefined> {
-        return session.generate(undefined, () => stopped);
+        return runGeneration(
+          context.workspaceRoot,
+          generation,
+          () => stopped,
+          "Launch serve builder",
+          compiler,
+        );
       }
 
       function stop(): Promise<void> {
@@ -254,10 +260,6 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
 
       // Later passes log their failures and keep serving.
       function startPass(): void {
-        if (stopped) {
-          return;
-        }
-
         configWatch.refresh();
         regeneration = "running";
         pass = regenerate().then(
@@ -417,8 +419,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
 
         const configFile = resolve(application, launch.tsconfig);
         const scanRoot = resolve(dirname(configFile), launch.scanDirectories[0]);
-        session = createBuilderSession(context.workspaceRoot, launch, "Launch serve builder");
-        releases.push(() => session.dispose());
+        generation = launch;
 
         // A catalog edit regenerates too: bytes stay the same, so only the per-locale check runs.
         // Angular's dev server applies a catalog at its next rebuild, not at this edit.
@@ -531,10 +532,6 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         // Before a queued pass can compare its table with it.
         started = tableOf(words);
         passEnded();
-
-        if (stopped) {
-          return;
-        }
 
         if (started) {
           for (const warning of localeTableWarnings(started)) {

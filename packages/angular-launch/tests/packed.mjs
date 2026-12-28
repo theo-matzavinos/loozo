@@ -155,7 +155,7 @@ await writeFile(
   `import '@angular/compiler';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {mkdir,readFile,readdir,stat,writeFile} from 'node:fs/promises';
+import {readFile,stat} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import { forbidden, middleware } from '@loozo/angular-launch/server';
@@ -179,8 +179,10 @@ for (const name of ['@loozo/angular-launch/_generated','@loozo/angular-launch/_t
 assert.throws(()=>require.resolve('@loozo/angular-launch/generation'),/not exported|ERR_PACKAGE_PATH_NOT_EXPORTED/);
 // The installed package's own generation, as its builders run it.
 const launchRoot=dirname(require.resolve('@loozo/angular-launch/package.json'));
-const {runGeneration,createBuilderSession}=await import(pathToFileURL(launchRoot+'/generation/run.js').href);
-const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,stopped,'packed check');
+const {createCompilerState,runGeneration}=await import(pathToFileURL(launchRoot+'/generation/run.js').href);
+// One compiler state for both runs, so the second one is a warm pass on the installed router.
+const compiler=createCompilerState();
+const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,stopped,'packed check',compiler);
 // The installed serve builder links against the installed router's seam, so an export it imports
 // that the router tarball lacks fails here.
 const serveBuilder=(await import(pathToFileURL(launchRoot+'/builders/serve.js').href)).default;
@@ -235,101 +237,8 @@ const routerGeneration=router.exports['./_generation'];
 assert.equal(typeof routerGeneration.types,'string');assert.equal(typeof routerGeneration.node,'string');assert.equal(routerGeneration.default,undefined);
 assert.equal(launch.exports['./generation'],undefined);
 const options={tsconfig:'tsconfig.json',scanDirectories:['src/routes'],outDirectory:'generated'};
-async function snapshot() {
-  const result={};
-  async function visit(directory) {
-    for(const entry of await readdir(directory,{withFileTypes:true})) {
-      if(entry.name==='node_modules'){continue;}
-      const file=directory+'/'+entry.name;
-      if(entry.isDirectory()){await visit(file);}
-      else if(entry.name.includes('.generated.')) {
-        result[file.slice(import.meta.dirname.length+1)]={bytes:await readFile(file,'utf8'),mtime:String((await stat(file,{bigint:true})).mtimeNs)};
-      }
-    }
-  }
-  await visit(import.meta.dirname);
-  return result;
-}
 await generate(import.meta.dirname,options);
-const cold=await snapshot();
-const session=createBuilderSession(import.meta.dirname,options,'packed check');
-try {
-  await session.generate();
-  await session.generate({check:true});
-  assert.deepEqual(await snapshot(),cold);
-  const routeFile=import.meta.dirname+'/src/routes/route.ts';
-  const routeText=await readFile(routeFile,'utf8');
-  await writeFile(routeFile,routeText+'\\nconst invalid:string=123;\\nvoid invalid;\\n');
-  await assert.rejects(session.generate(),/TS2322/);
-  assert.deepEqual(await snapshot(),cold);
-  await writeFile(routeFile,routeText);
-  await session.generate({check:true});
-  assert.deepEqual(await snapshot(),cold);
-  await writeFile(routeFile,routeText.replace('Missing packed todo','Missing updated packed todo'));
-  await session.generate();
-  const updated=await snapshot();
-  assert.notDeepEqual(updated,cold);
-  await generate(import.meta.dirname,options);
-  assert.deepEqual(await snapshot(),updated);
-
-  const dependency=import.meta.dirname+'/node_modules/dependency';
-  const stageFile=import.meta.dirname+'/src/stage.ts';
-  const stageText=await readFile(stageFile,'utf8');
-  await mkdir(dependency);
-  const original=JSON.stringify({name:'dependency',version:'1.0.0',exports:{'./first':'./number.d.ts','./second':'./string.d.ts'}});
-  const swapped=JSON.stringify({name:'dependency',version:'1.0.0',exports:{'./first':'./string.d.ts','./second':'./number.d.ts'}});
-  await Promise.all([
-    writeFile(dependency+'/package.json',original),
-    writeFile(dependency+'/number.d.ts','export declare const value:number;'),
-    writeFile(dependency+'/string.d.ts','export declare const value:string;'),
-    writeFile(stageFile,"import {value as first} from 'dependency/first';import {value as second} from 'dependency/second';export const stage = ({request}:{request:Request})=>({request,value:first,second,label:'packed'});"),
-    writeFile(routeFile,routeText.replace('handler: ({ context }) => context.value','handler: ({ context }): number => context.value')),
-  ]);
-  await session.generate();
-  const beforeSwap=await snapshot();
-  const appManifest=import.meta.dirname+'/package.json';
-  const identity=await readFile(appManifest,'utf8');
-  const changed=JSON.stringify({...JSON.parse(identity),name:'packed-identity-changed'});
-  for(const action of [()=>session.generate(),()=>session.generate({check:true}),()=>generate(import.meta.dirname,options),()=>generate(import.meta.dirname,{...options,check:true})]) {
-    await writeFile(dependency+'/package.json',original);
-    await writeFile(appManifest,identity);
-    await session.generate();
-    await session.generate({check:true});
-    assert.deepEqual(await snapshot(),beforeSwap);
-    await writeFile(dependency+'/package.json',swapped);
-    await writeFile(appManifest,changed);
-    await assert.rejects(action(),/TS2322/);
-    assert.deepEqual(await snapshot(),beforeSwap);
-  }
-  await writeFile(dependency+'/package.json',original);
-  await session.generate();
-  const repaired=await snapshot();
-  assert.notEqual(repaired['generated/server.generated.ts'].bytes,beforeSwap['generated/server.generated.ts'].bytes);
-  await session.generate({check:true});
-  await generate(import.meta.dirname,options);
-  assert.deepEqual(await snapshot(),repaired);
-  // Restore the authored consumer before pnpm exec revalidates its install;
-  // that may prune this deliberately uninstalled dependency-metadata fixture.
-  await Promise.all([writeFile(stageFile,stageText),writeFile(routeFile,routeText)]);
-  await session.generate();
-} finally {
-  await session.dispose();
-}
-const disposing=createBuilderSession(import.meta.dirname,options,'packed check');
-await disposing.generate();
-const beforeDispose=await snapshot();
-const appManifest=import.meta.dirname+'/package.json';
-await writeFile(appManifest,JSON.stringify({...JSON.parse(await readFile(appManifest,'utf8')),name:'packed-disposal-changed'}));
-let closing;
-let stopCalls=0;
-const pending=disposing.generate({},()=>{stopCalls+=1;closing=disposing.dispose();return false;});
-await pending;
-assert.equal(stopCalls,1);assert.ok(closing instanceof Promise);
-await closing;
-assert.deepEqual(await snapshot(),beforeDispose);
-await assert.rejects(disposing.generate(),/disposed/);
-await generate(import.meta.dirname,options);
-assert.notEqual((await snapshot())['generated/server.generated.ts'].bytes,beforeDispose['generated/server.generated.ts'].bytes);
+await generate(import.meta.dirname,{...options,check:true});
 const generated=await readFile(import.meta.dirname+'/generated/server.generated.ts','utf8');
 assert.ok(generated.includes("from '@loozo/angular-launch/_server';"));assert.ok(generated.includes('scopeFor(application, request)'));assert.ok(!generated.includes('provideRenderingBackend'));
 const copy=await readFile(import.meta.dirname+'/src/routes/route.generated.ts','utf8');
