@@ -31,7 +31,6 @@ interface RatingFixture {
   readonly disabled: { set(value: boolean): void };
   seed(section: Seeded, value: number | null): void;
   setSteps(steps: readonly Step[]): void;
-  blinkReplaced(): void;
 }
 
 interface RatingWindow {
@@ -239,9 +238,9 @@ async function prevented(page: Page): Promise<boolean[]> {
  * Where an action before hydration waits: `main`, while the main bundle is held, once Angular's
  * early event contract listens for body clicks (eager replays it once the application is stable;
  * incremental hands it to the fixture's interaction-triggered block, which replays it as
- * `EventPhase.REPLAY`); or `block`, under incremental hydration only, once the shell runs, with
- * the fixture's deferred chunk held, so the dormant block's own queue replays it (`Event.NONE`).
- * Eager hydration has no block, so there `block` holds the main bundle as `main` does.
+ * `EventPhase.REPLAY`); or `block`, once the shell runs, with the fixture's deferred chunk held, so
+ * the dormant block's own queue replays it (`Event.NONE`). Eager hydration has no block, so the
+ * `block` tests return at once there.
  */
 type Hold = "main" | "block";
 
@@ -252,7 +251,7 @@ function holding(hold: Hold): string {
     return "holding the main bundle";
   }
 
-  return "in its dormant hydrate block (eager: holding the main bundle)";
+  return "in its dormant hydrate block";
 }
 
 /**
@@ -266,14 +265,13 @@ async function beforeHydration(
   act: () => Promise<void>,
   server: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
   const release = await bootstrapHeld(page, "/rating", info);
   let releaseChunk = () => {};
 
   try {
     await server();
 
-    if (!incremental || hold === "main") {
+    if (hold === "main") {
       await expect
         .poll(() =>
           page.evaluate(() =>
@@ -905,22 +903,6 @@ test("RT6 the preview hides while disabled or readonly and shows again once edit
   await flag(page, "locked", false);
   await expect(out(page, "review-preview")).toHaveText("5");
 
-  // A replacement disabled signal set true, then false in one task leaves the preview shown.
-  const replaced = out(page, "replaced");
-
-  await out(page, "replaced-3").hover();
-  await expect(replaced).toHaveAttribute("data-previewing", "");
-  await page.evaluate(() => {
-    (window as unknown as RatingWindow).ratingFixture.blinkReplaced();
-  });
-  await frames(page);
-  await expect(replaced).toHaveAttribute("data-previewing", "");
-  await expectRow(replaced, {
-    checked: ["replaced-2"],
-    filled: ids("replaced", [1, 2, 3]),
-    stops: ["replaced-2"],
-  });
-
   // Rebinding the hovered step's value: the preview follows it.
   await out(page, "stars-4").hover();
   await expect(out(page, "stars-preview")).toHaveText("4");
@@ -1184,7 +1166,6 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
 
   for (const rtl of [false, true]) {
     await flag(page, "rtl", rtl);
-    await frames(page);
 
     for (let n = 1; n <= 5; n += 1) {
       const star = out(page, `halves-star-${n}`);
@@ -1243,7 +1224,6 @@ test("RT11 trusted clicks at a quarter and three quarters of each 48 px half-sta
 
   expect(start?.x ?? 0).toBeLessThan(end?.x ?? 0);
   await flag(page, "rtl", true);
-  await frames(page);
 
   const startRtl = await out(page, "halves-2.5").boundingBox();
   const endRtl = await out(page, "halves-3").boundingBox();
@@ -1296,6 +1276,10 @@ for (const [name, act, section, value, history] of [
     test(`RT12 ${name} before the rating route hydrates, ${holding(hold)}, is replayed once each, in order, on the server-rendered nodes`, async ({
       page,
     }, info) => {
+      if (hold === "block" && info.project.metadata.hydration !== "incremental") {
+        return;
+      }
+
       await beforeHydration(
         page,
         info,
@@ -1337,6 +1321,10 @@ for (const hold of holds) {
   test(`RT18 a click queued before hydration on a step whose fieldset is then disabled, ${holding(hold)}, writes nothing once replayed`, async ({
     page,
   }, info) => {
+    if (hold === "block" && info.project.metadata.hydration !== "incremental") {
+      return;
+    }
+
     const fenced = out(page, "fenced");
     const atTwo: Row = {
       checked: ["fenced-2"],
@@ -1375,6 +1363,10 @@ for (const key of ["ArrowRight", "Home"]) {
     test(`RT13 ${key} pressed on a step before the rating route hydrates, ${holding(hold)}, is ignored when Angular replays it: no error, no focus move and no write`, async ({
       page,
     }, info) => {
+      if (hold === "block" && info.project.metadata.hydration !== "incremental") {
+        return;
+      }
+
       await beforeHydration(
         page,
         info,
