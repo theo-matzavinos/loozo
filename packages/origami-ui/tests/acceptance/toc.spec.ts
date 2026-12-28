@@ -338,7 +338,7 @@ async function parts(page: Page, testIds: string[]): Promise<Record<string, Serv
 async function observeSubtrees(page: Page, selectors: string[]): Promise<void> {
   await page.evaluate((selectors) => {
     const records: string[] = [];
-    const observers: MutationObserver[] = [];
+    const observed: { selector: string; element: Element; observer: MutationObserver }[] = [];
 
     function consume(list: MutationRecord[]): void {
       for (const record of list) {
@@ -369,13 +369,18 @@ async function observeSubtrees(page: Page, selectors: string[]): Promise<void> {
       const observer = new MutationObserver(consume);
 
       observer.observe(element, { childList: true, subtree: true });
-      observers.push(observer);
+      observed.push({ selector, element, observer });
     }
 
     (window as unknown as { tocMutations: () => string[] }).tocMutations = () => {
-      for (const observer of observers) {
+      for (const { selector, element, observer } of observed) {
         consume(observer.takeRecords());
         observer.disconnect();
+
+        // An observer doesn't see its own root go.
+        if (!element.isConnected) {
+          records.push(`removed ${selector}`);
+        }
       }
 
       return records;

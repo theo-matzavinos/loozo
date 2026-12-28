@@ -26,7 +26,8 @@ assert.ok(tier === "commit" || tier === "release", "ORIGAMI_TIER must be commit 
 
 // Both tiers run reduced motion only on the Presence specs: the cases that need the project's
 // preference to cover Presence and its composers. Other specs either don't react to it, react
-// outside Presence (ScrollArea's hide transition, left uncovered) or set it per case (Toast's TO5).
+// outside Presence (ScrollArea's hide transition, left uncovered) or set it per case (TO5, NV5,
+// AC12, SW16, CM9).
 //
 // The commit tier runs chromium only; the release tier runs all three engines.
 //

@@ -69,11 +69,9 @@ for (const [variant, caseId, message] of [
     expect(issues).toEqual([]);
     await page.getByTestId("mount-error").click();
 
-    // Production strips Angular's own message to its code; custom errors keep theirs.
-    const expected =
-      info.project.metadata.runtime === "production"
-        ? message.replace(/^NG0201:.*/, "NG0201")
-        : message;
+    // Production strips Angular's own message to its bare code; custom errors keep theirs.
+    const isBareCode =
+      info.project.metadata.runtime === "production" && message.startsWith("NG0201:");
 
     // The final drain fails on any other record.
     runtimeErrors.expectExactly([
@@ -85,8 +83,9 @@ for (const [variant, caseId, message] of [
           (record.arguments ?? []).some(
             (argument) =>
               isRecord(argument) &&
+              argument.type === "[object Error]" &&
               typeof argument.message === "string" &&
-              argument.message.includes(expected),
+              (isBareCode ? argument.message === "NG0201" : argument.message.includes(message)),
           ),
       },
     ]);

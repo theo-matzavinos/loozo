@@ -2026,7 +2026,7 @@ test("AC8 AC12 a cancelled native opening leaves mounted Content registered and 
   await expect(popup.input).toHaveAttribute("aria-expanded", "true");
 });
 
-test("AC12 mounted popup Content with a finite exit stays retained and inert while it leaves, and a request during the exit reuses it; with reduced motion it hides at once", async ({
+test("AC12 mounted popup Content with a finite exit stays retained and inert while it leaves, and a request during the exit reuses it", async ({
   page,
 }, info) => {
   await open(page, info);
@@ -2054,12 +2054,22 @@ test("AC12 mounted popup Content with a finite exit stays retained and inert whi
   await resumeAnimations(popup.list);
   await page.keyboard.press("Escape");
   await expect.poll(phase, { timeout: 5000 }).toMatchObject({ native: false, leaving: false });
+});
 
+test("AC12 mounted popup Content with a finite exit hides at once with reduced motion", async ({
+  page,
+}, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.keyboard.type("u");
+  await open(page, info);
+
+  const popup = mounted(page);
+
+  await popup.input.focus();
+  await popup.input.pressSequentially("b");
   await expect.poll(() => shown(popup.list)).toBe(true);
   // An exit would be held at its start and never hide.
   await pauseExitOnStart(popup.list);
   await page.keyboard.press("Escape");
-  await expect.poll(phase).toMatchObject({ native: false, leaving: false });
+  await expect.poll(() => shown(popup.list)).toBe(false);
+  await expect(popup.list).not.toHaveAttribute("data-leaving");
 });

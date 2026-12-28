@@ -1681,7 +1681,17 @@ test("SW17: reopening during a swipe's exit clears the kept offset, and the shee
   await page.mouse.up();
   await expect(content(page, "side")).toHaveAttribute("data-leaving");
   expect(await read(page, "side")).toMatchObject({ x: "180px", modal: true });
-  await page.locator("#reopen-root").evaluate((button: HTMLButtonElement) => button.click());
+
+  // Read with the click, so the reopen certainly lands during the exit.
+  const during = await content(page, "side").evaluate((node) => {
+    const state = { leaving: node.hasAttribute("data-leaving"), modal: node.matches(":modal") };
+
+    document.querySelector<HTMLButtonElement>("#reopen-root")!.click();
+
+    return state;
+  });
+
+  expect(during).toEqual({ leaving: true, modal: true });
   await expectRest(page, "side");
 });
 
