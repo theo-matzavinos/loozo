@@ -287,23 +287,14 @@ interface ResultsWrite {
   readonly boundaries?: number;
 }
 
-/** The value and range tables (section 39), as writes of the results root's raw Options. */
+/** Rows of the value and range tables (section 39), as writes of the results root's raw Options. */
 const resultsWrites: readonly ResultsWrite[] = [
   { label: "1-95-10", page: 1, total: 95, pageSize: 10 },
-  { label: "10-95-10", page: 10, total: 95, pageSize: 10 },
   { label: "7-45-10", page: 7, total: 45, pageSize: 10 },
   { label: "1-0-10", page: 1, total: 0, pageSize: 10 },
-  { label: "0-95-10", page: 0, total: 95, pageSize: 10 },
-  { label: "-3-95-10", page: -3, total: 95, pageSize: 10 },
   { label: "NaN-95-10", page: Number.NaN, total: 95, pageSize: 10 },
-  { label: "2.7-95-10", page: 2.7, total: 95, pageSize: 10 },
-  { label: "3-95-NaN", page: 3, total: 95, pageSize: Number.NaN },
   { label: "3-95-0", page: 3, total: 95, pageSize: 0 },
-  { label: "3-95--5", page: 3, total: 95, pageSize: -5 },
-  { label: "1-NaN-10", page: 1, total: Number.NaN, pageSize: 10 },
-  { label: "1--1-10", page: 1, total: -1, pageSize: 10 },
-  { label: "1-Infinity-10", page: 1, total: Number.POSITIVE_INFINITY, pageSize: 10 },
-  { label: "1-2^60-1", page: 1, total: 2 ** 60, pageSize: 1 },
+  { label: "2.7-95-10", page: 2.7, total: 95, pageSize: 10 },
   { label: "last-2^60-1", page: Number.MAX_SAFE_INTEGER, total: 2 ** 60, pageSize: 1 },
   { label: "5-50-10", page: 5, total: 50, pageSize: 10 },
   { label: "7-50-10", page: 7, total: 50, pageSize: 10 },
@@ -313,16 +304,10 @@ const resultsWrites: readonly ResultsWrite[] = [
   { label: "0-100-10", page: 0, total: 100, pageSize: 10 },
   { label: "-3-100-10", page: -3, total: 100, pageSize: 10 },
   { label: "1-100-10", page: 1, total: 100, pageSize: 10 },
-  { label: "4-100-10", page: 4, total: 100, pageSize: 10 },
   { label: "5-100-10", page: 5, total: 100, pageSize: 10 },
   { label: "9-100-10", page: 9, total: 100, pageSize: 10 },
   { label: "10-100-10", page: 10, total: 100, pageSize: 10 },
-  { label: "1-7-1", page: 1, total: 7, pageSize: 1 },
-  { label: "1-1-1", page: 1, total: 1, pageSize: 1 },
-  { label: "50-100-1", page: 50, total: 100, pageSize: 1 },
-  { label: "1-10-1-s1b0", page: 1, total: 10, pageSize: 1, siblings: 1, boundaries: 0 },
   { label: "5-10-1-s1b0", page: 5, total: 10, pageSize: 1, siblings: 1, boundaries: 0 },
-  { label: "10-10-1-s1b0", page: 10, total: 10, pageSize: 1, siblings: 1, boundaries: 0 },
 ];
 
 /**

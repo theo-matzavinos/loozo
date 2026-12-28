@@ -3009,7 +3009,7 @@ test("effective search gets the generated matching guard; redirect replacements 
 });
 
 // Route extensions arrive as published packages: generation reads only their emitted
-// declarations. These cases run prototype-6's matrix through production discovery and
+// declarations. These cases run a matrix of them through production discovery and
 // validation.
 async function extensionProject() {
   const root = await fixture();

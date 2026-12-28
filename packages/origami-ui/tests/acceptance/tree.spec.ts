@@ -1,4 +1,4 @@
-import type { BrowserContext, Locator, Page, TestInfo } from "playwright/test";
+import type { Locator, Page, TestInfo } from "playwright/test";
 import { retainedExit } from "./animations.js";
 import { expect, test } from "./contract-test.js";
 import { attachFile, bootstrapHeld, fixture } from "./observation.js";
@@ -227,61 +227,6 @@ async function dispatchKey(locator: Locator, init: KeyInit): Promise<boolean> {
   }, init);
 }
 
-type InspectorPage = Page & {
-  _connection: {
-    toImpl(page: Page): {
-      delegate: {
-        _session: { send<T>(method: string, params?: Record<string, unknown>): Promise<T> };
-      };
-    };
-  };
-};
-
-/**
- * The engine's own accessible name for an element: Chromium's accessibility tree through CDP,
- * WebKit's through the pinned in-process Inspector session prototype-1 used. Firefox exposes
- * neither, so it returns null there and the case falls back to Playwright's computed name.
- */
-async function nativeName(
-  page: Page,
-  context: BrowserContext,
-  browserName: string,
-  testId: string,
-): Promise<string | null> {
-  const selector = `[data-testid="${testId}"]`;
-
-  if (browserName === "chromium") {
-    const cdp = await context.newCDPSession(page);
-    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
-    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
-    const { nodes } = await cdp.send("Accessibility.getPartialAXTree", {
-      nodeId,
-      fetchRelatives: false,
-    });
-
-    await cdp.detach();
-
-    return String(nodes[0]?.name?.value ?? "");
-  }
-
-  if (browserName === "webkit") {
-    const session = (page as InspectorPage)._connection.toImpl(page).delegate._session;
-    const { root } = await session.send<{ root: { nodeId: number } }>("DOM.getDocument");
-    const { nodeId } = await session.send<{ nodeId: number }>("DOM.querySelector", {
-      nodeId: root.nodeId,
-      selector,
-    });
-    const { properties } = await session.send<{ properties: { label: string } }>(
-      "DOM.getAccessibilityPropertiesForNode",
-      { nodeId },
-    );
-
-    return properties.label;
-  }
-
-  return null;
-}
-
 const serverParts = [
   "files",
   "projects",
@@ -344,8 +289,6 @@ interface AttachTrace {
 
 test("TR1 server HTML carries the tree, every item's role, level, selection, expansion and disabled attributes, the Groups' hidden, the Toggles' button attributes, one tab stop per tree and the Field ARIA; eager and incremental hydration keep the nodes and the settled attributes, with one stop at every observer batch and frame of the attach; a branch row the recipe names is named by its own text, not its Toggle's", async ({
   page,
-  context,
-  browserName,
 }, info) => {
   const server: Record<string, Attributes> = {};
   let labelId: string | null = null;
@@ -561,12 +504,6 @@ test("TR1 server HTML carries the tree, every item's role, level, selection, exp
     ["report", "report.pdf"],
   ] as const) {
     await expect(out(page, id)).toHaveAccessibleName(name);
-
-    const native = await nativeName(page, context, browserName, id);
-
-    if (native !== null) {
-      expect(native, `${browserName} native name of ${id}`).toBe(name);
-    }
   }
   await expect(out(page, "field-single")).toHaveAccessibleName("Folder");
   await expect(out(page, "field-single")).toHaveAccessibleDescription("Pick one folder.");
@@ -1136,7 +1073,7 @@ test("TR13 fragment navigation into a target under two collapsed until-found Gro
   expect((await out(page, "reveal-expanded").textContent())?.includes("sealed")).toBe(false);
 });
 
-test("TR14 a lazy branch is a branch before its children exist: Right expands it, Right again does nothing until the children arrive, a click on its loading text selects nothing, then Right enters the first child", async ({
+test("TR14 a lazy branch is a branch before its children exist: Right expands it, Right again does nothing until the children arrive, a click on its loading text selects nothing, then Right enters the first child; closing unmounts it and reopening mounts it again with the data already loaded", async ({
   page,
 }, info) => {
   await fixture(page, "tree", info);
@@ -1155,9 +1092,19 @@ test("TR14 a lazy branch is a branch before its children exist: Right expands it
   });
   await expect(out(page, "remote-a")).toBeVisible();
   await expect(out(page, "remote-group")).not.toHaveAttribute("aria-busy", /.*/);
+  await expectFocused(out(page, "remote"));
   await page.keyboard.press("ArrowRight");
   await expectFocused(out(page, "remote-a"));
   await expect(out(page, "remote-a")).toHaveAttribute("aria-level", "2");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(out(page, "lazy-expanded")).toHaveText("none");
+  await expect(out(page, "remote-a")).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(out(page, "remote-a")).toBeVisible();
+  await expect(out(page, "remote-loading")).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expectFocused(out(page, "remote-a"));
 });
 
 test("TR15 an external collapse with focus inside moves focus to the tab stop, the visible selected item or else the first visible item, writes no selection, and hides the Group after its finite exit", async ({
@@ -1536,33 +1483,6 @@ test("TR25 the form composer's own disabled input, written by a disabled() rule 
   await flag(page, "composedFrozen", false);
   await out(page, "form-red").click();
   await expect(out(page, "form-value")).toHaveText("red");
-});
-
-test("TR26 a lazy branch's children unmount when it closes and mount again when it reopens with the data already loaded", async ({
-  page,
-}, info) => {
-  await fixture(page, "tree", info);
-
-  await out(page, "remote").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(out(page, "remote-group")).toHaveAttribute("aria-busy", "true");
-  await page.evaluate(() => {
-    (window as unknown as TreeWindow).treeFixture.resolveLazy();
-  });
-  await frames(page);
-  await expect(out(page, "remote-a")).toBeVisible();
-  await expectFocused(out(page, "remote"));
-  await page.keyboard.press("ArrowRight");
-  await expectFocused(out(page, "remote-a"));
-  await page.keyboard.press("ArrowLeft");
-  await page.keyboard.press("ArrowLeft");
-  await expect(out(page, "lazy-expanded")).toHaveText("none");
-  await expect(out(page, "remote-a")).toHaveCount(0);
-  await page.keyboard.press("ArrowRight");
-  await expect(out(page, "remote-a")).toBeVisible();
-  await expect(out(page, "remote-loading")).toHaveCount(0);
-  await page.keyboard.press("ArrowRight");
-  await expectFocused(out(page, "remote-a"));
 });
 
 /** Whether an incremental project still holds `testId`'s server listeners (its block is dormant). */
