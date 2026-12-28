@@ -294,7 +294,6 @@ export class PasswordChildInput {
       </form>
       <div
         ogPasswordField
-        #owner="ogPasswordField"
         data-testid="owner-root"
         [(visible)]="ownerShown"
       >
@@ -533,7 +532,7 @@ export class PasswordChildInput {
     </section>
 
     <section data-testid="leave">
-      <div ogPasswordField #leaving="ogPasswordField" data-testid="leave-root">
+      <div ogPasswordField data-testid="leave-root">
         @if (leaveShown()) {
           <input
             ogPasswordFieldInput

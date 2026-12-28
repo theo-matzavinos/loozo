@@ -8,7 +8,7 @@ loozo explicitly skipped the formal Baseline audit on 2026-10-11. No Baseline qu
 
 ## Contents
 
-The handwritten consumers the cases name (`CoreConsumer`, `CompositionConsumer`, `PopoverConsumer` and the two hydration ones) live in [`examples/origami-ui/src/fixtures/seeds`](../../../examples/origami-ui/src/fixtures/seeds/), where the gate runs them.
+The handwritten consumers the cases name (`CoreConsumer`, `CompositionConsumer` and the two hydration ones) live in [`examples/origami-ui/src/fixtures/seeds`](../../../examples/origami-ui/src/fixtures/seeds/), where the gate runs them.
 
 | File       | Purpose                                                                                             |
 | ---------- | --------------------------------------------------------------------------------------------------- |
@@ -24,8 +24,8 @@ No source-path imports of the library, private Context calls, guessed IDs, fake 
 1. Work from the product contract and these public sources, not the archived repository/history. Formal Baseline auditing is skipped, not reported passed.
 2. Consume the genuine built package from the smallest ordinary official Angular application with genuine dependencies ([`tests/acceptance`](../tests/acceptance/README.md) stages it into `.scratch/consumer`). Use package imports; do not alias missing imports to declarations or archived source to make compilation pass.
 3. Strictly typecheck `types.ts` against built declarations, including unused `@ts-expect-error` diagnostics. Build the consumer templates with genuine Angular AOT/strict templates. Do not import the compile-only negative checks into a runtime app.
-4. Mount `CoreConsumer`, `CompositionConsumer` and `PopoverConsumer` as separate ordinary fixture routes/pages. No new router framework is required.
-5. Bootstrap `EagerHydrationConsumer` with `eagerHydrationConfig`, or `IncrementalHydrationConsumer` with `incrementalHydrationConfig`. Use the selected hydration configuration in both client and server bootstraps and the normal official SSR setup. The eager component is separate so its references cannot defeat the incremental file's lazy dependency analysis. Run the development deferred proof with HMR disabled (`--no-hmr`): Angular otherwise eagerly fetches deferred chunks. Keep eager route imports from pulling the held dependency into initial code; verify real chunk loading and each block's attachment separately.
+4. Mount `CoreConsumer`, `CompositionConsumer` and the example application's Popover fixture as separate ordinary fixture routes/pages. No new router framework is required.
+5. Bootstrap `EagerHydrationConsumer` with the example application's `app-config.eager.ts`, or `IncrementalHydrationConsumer` with its `app-config.ts`. Use the selected hydration configuration in both client and server bootstraps and the normal official SSR setup. The eager component is separate so its references cannot defeat the incremental file's lazy dependency analysis. Run the development deferred proof with HMR disabled (`--no-hmr`): Angular otherwise eagerly fetches deferred chunks. Keep eager route imports from pulling the held dependency into initial code; verify real chunk loading and each block's attachment separately.
 6. Case-specific consumer variants and the black-box runner live in [`tests/acceptance`](../tests/acceptance/README.md); add only what `CASES.md` needs. Keep assertion ownership independent of product internals; tests can evolve with review, not quietly redefine the product contract.
 
 Current sources target the researched official Angular **22.1.5**, whose source tag resolves to `468b65b74566537456c192ac4281795c5a1e1a5e`. Its hydration and directive-composition guides/declarations establish:

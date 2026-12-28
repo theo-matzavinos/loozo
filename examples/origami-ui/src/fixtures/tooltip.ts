@@ -1001,6 +1001,7 @@ export class FactoryPlacement {}
         <span
           ogTooltip
           [openDelay]="200"
+          [(open)]="groupBOpen"
           (openChange)="record(groupJournal, 'b:' + $event)"
         >
           <button
@@ -1049,6 +1050,9 @@ export class FactoryPlacement {}
       <button type="button" data-testid="group-c-toggle" (click)="groupCOpen.set(!groupCOpen())">
         Open or close C
       </button>
+      <output data-testid="group-a-intent">{{ groupAOpen() }}</output>
+      <output data-testid="group-b-intent">{{ groupBOpen() }}</output>
+      <output data-testid="group-c-intent">{{ groupCOpen() }}</output>
       <output data-testid="group-journal">{{ text(groupJournal) }}</output>
     </section>
 
@@ -1270,6 +1274,7 @@ export class TooltipFixture {
 
   readonly groupAMounted = signal(true);
   readonly groupAOpen = signal(false);
+  readonly groupBOpen = signal(false);
   readonly groupCOpen = signal(false);
   readonly groupJournal = signal<readonly JournalEntry[]>([]);
 

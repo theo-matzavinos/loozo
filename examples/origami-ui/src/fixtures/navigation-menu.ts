@@ -68,10 +68,8 @@ export interface NavigationMenuHooks {
     item?: boolean;
     trigger?: boolean;
     panel?: boolean;
-    value?: string | null;
     openDelay?: number;
   }): void;
-  /** Runs change detection now. */
   /** The errors the fixture's own `ErrorHandler` received, by type and message. */
   readonly errors: { name: string; message: string }[];
 }

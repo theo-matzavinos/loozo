@@ -103,7 +103,7 @@ export class PasswordBlockMarker {
     </section>
 
     <section data-testid="dormant-input">
-      <div ogPasswordField #dormant="ogPasswordField" data-testid="dormant-input-root">
+      <div ogPasswordField data-testid="dormant-input-root">
         @if (dormantMounted()) {
           @defer (hydrate on interaction) {
             <input

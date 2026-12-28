@@ -147,7 +147,6 @@ export class CoarseSplitter implements OrigamiSplitterOptions {
 
     <div
       ogSplitter
-      #workspace="ogSplitter"
       class="splitter workspace"
       data-testid="workspace"
       [attr.dir]="direction()"
