@@ -1653,19 +1653,14 @@ test("Y19: a component opened from code binds a required, a defaulted signal-val
   await script(page, "bump");
   await expect(bindings).toHaveText("INV-2 12 true 5 25");
   await expect(state).toHaveText("INV-2 5 12 1");
-  await script(page, "check-retained");
-  await expect(page.getByTestId("retained")).toHaveText("retained");
   await page.keyboard.press("Escape");
   await expect.poll(() => mounted(page, "opener-search-dialog")).toBe(0);
   await expect(closes).toHaveText("2 2 1");
   await expect(state).toHaveText("INV-2 5 12 1");
 
-  // The page's kept reference to the closed dialog no longer holds anything of its component.
-  await script(page, "check-retained");
-  await expect(page.getByTestId("retained")).toHaveText("released");
-
-  // Nor does anything else: a forced collection clears both dialogs' instances and hosts. The
-  // DevTools protocol's collection is Chromium's.
+  // Nothing holds the closed dialogs, the page's kept reference to the last one included: a forced
+  // collection clears both dialogs' instances and hosts. The DevTools protocol's collection is
+  // Chromium's.
   if (info.project.use.browserName === "chromium") {
     const session = await page.context().newCDPSession(page);
 

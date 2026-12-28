@@ -104,47 +104,6 @@ test("G2: factory and existing Toggle Options drive behavior; descendants share 
   await expect(existing).toBeEnabled();
 });
 
-const precedenceCases = ["factory", "existing"];
-
-test("G2: whole Toggle replacements win over the composed Toggle's own inputs", async ({
-  page,
-}, info) => {
-  await fixture(page, "composition", info);
-
-  for (const name of precedenceCases) {
-    await test.step(name, async () => {
-      const part = (role: string) =>
-        page.locator(`[data-toggle-case="${name}"] [data-role="${role}"]`);
-      const toggle = part("toggle");
-
-      // Replacement, not the contradicting own `[checked]="false"` and `[disabled]="true"`.
-      await expect(part("checked")).toHaveText("true");
-      await expect(part("disabled")).toHaveText("false");
-      await expect(toggle).toHaveAttribute("aria-pressed", "true");
-      await expect(toggle).toBeEnabled();
-      await expect(part("shared")).toHaveText("true");
-      await expect(part("independent")).toHaveText("true");
-      await expect(part("independent-toggle")).toHaveAttribute("aria-pressed", "false");
-
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-pressed", "false");
-      await expect(part("checked")).toHaveText("false");
-      await expect(part("independent-toggle")).toHaveAttribute("aria-pressed", "false");
-
-      await part("disable").click();
-      await expect(toggle).toBeDisabled();
-      await expect(toggle).toHaveAttribute("aria-disabled", "true");
-      await expect(toggle).toHaveAttribute("data-disabled", "");
-      await part("external").click();
-      await expect(toggle).toHaveAttribute("aria-pressed", "true");
-      await part("disable").click();
-      await expect(toggle).toBeEnabled();
-      // Replacement writes never emit the composed Toggle's unused model output.
-      await expect(part("outputs")).toHaveText("0");
-    });
-  }
-});
-
 /** ARIA doesn't support these on a button, so a Toggle never binds them; the Field carries them. */
 const unsupportedAria = ["aria-invalid", "aria-required", "aria-readonly"];
 

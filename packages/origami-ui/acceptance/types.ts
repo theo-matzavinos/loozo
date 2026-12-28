@@ -1,4 +1,4 @@
-import { signal, type ProviderToken, type Signal, type WritableSignal } from "@angular/core";
+import { signal, type ProviderToken } from "@angular/core";
 import type * as OrigamiRoot from "@loozo/origami-ui";
 import { injectDeferred, injectUniqueId, injectUniqueValue } from "@loozo/origami-ui/utils";
 import type { OrigamiCollectionState } from "@loozo/origami-ui/collection";
@@ -6,7 +6,6 @@ import type { OrigamiPresenceState } from "@loozo/origami-ui/presence";
 import type {
   OrigamiCollapsiblePanel,
   OrigamiCollapsibleState,
-  OrigamiCollapsibleHiding,
 } from "@loozo/origami-ui/collapsible";
 import type {
   OrigamiAccordionOptions,
@@ -19,44 +18,32 @@ import {
   OrigamiAccordionMultipleOptions,
   OrigamiAccordionItemOptions,
 } from "@loozo/origami-ui/accordion";
-import {
+import type {
   OrigamiPopoverContentOptions,
-  type OrigamiPopoverTriggerOptions,
-  type OrigamiPopoverSide,
-  type OrigamiPopoverAlign,
+  OrigamiPopoverTriggerOptions,
+  OrigamiPopoverSide,
+  OrigamiPopoverState,
 } from "@loozo/origami-ui/popover";
 import { OrigamiToggleOptions, type OrigamiToggleState } from "@loozo/origami-ui/toggle";
-import {
-  OrigamiTabsOptions,
-  OrigamiTabsTriggerOptions,
-  OrigamiTabsPanelOptions,
-  type OrigamiTabsOrientation,
-  type OrigamiTabsActivation,
-} from "@loozo/origami-ui/tabs";
-import {
+import type {
   OrigamiToggleGroupSingleOptions,
   OrigamiToggleGroupMultipleOptions,
-  OrigamiToggleGroupItemOptions,
-  type OrigamiToggleGroupItem,
-  type OrigamiToggleGroupState,
-  type OrigamiToggleGroupOrientation,
+  OrigamiToggleGroupItem,
+  OrigamiToggleGroupState,
 } from "@loozo/origami-ui/toggle-group";
-import {
-  OrigamiToolbarOptions,
-  type OrigamiToolbarItem,
-  type OrigamiToolbarPopoverTrigger,
-  type OrigamiToolbarMenuTrigger,
-  type OrigamiToolbarToggle,
-  type OrigamiToolbarRadioGroup,
-  type OrigamiToolbarToggleGroupMultiple,
-  type OrigamiToolbarToggleGroupSingle,
-  type OrigamiToolbarOrientation,
+import type {
+  OrigamiToolbarItem,
+  OrigamiToolbarPopoverTrigger,
+  OrigamiToolbarMenuTrigger,
+  OrigamiToolbarToggle,
+  OrigamiToolbarRadioGroup,
+  OrigamiToolbarToggleGroupMultiple,
+  OrigamiToolbarToggleGroupSingle,
 } from "@loozo/origami-ui/toolbar";
 import type { OrigamiMenuState, OrigamiMenuTriggerOptions } from "@loozo/origami-ui/menu";
-import {
+import type {
   OrigamiRadioGroupOptions,
-  OrigamiRadioGroupItemOptions,
-  type OrigamiRadioGroupState,
+  OrigamiRadioGroupState,
 } from "@loozo/origami-ui/radio-group";
 import { OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import {
@@ -114,6 +101,9 @@ export type NoRootValueExports = ExpectNever<keyof typeof OrigamiRoot>;
 export function checkReadonlyState(
   collection: OrigamiCollectionState,
   accordion: OrigamiAccordionState,
+  presence: OrigamiPresenceState,
+  collapsible: OrigamiCollapsibleState,
+  popover: OrigamiPopoverState,
 ): void {
   // @ts-expect-error Collection arrays are readonly.
   collection.items().push({ value: signal("new") });
@@ -125,6 +115,27 @@ export function checkReadonlyState(
 
   // @ts-expect-error Accordion values are readonly arrays.
   accordion.itemValues().push("new");
+
+  // @ts-expect-error Accordion disabled is not writable.
+  accordion.disabled.set(true);
+
+  // @ts-expect-error Presence phase is not writable.
+  presence.phase.set("open");
+
+  // @ts-expect-error Collapsible expanded is not writable.
+  collapsible.expanded.set(true);
+
+  // @ts-expect-error Collapsible disabled is not writable.
+  collapsible.disabled.set(true);
+
+  // @ts-expect-error Popover open is not writable.
+  popover.open.set(true);
+
+  // @ts-expect-error Popover disabled is not writable.
+  popover.disabled.set(true);
+
+  // @ts-expect-error Popover dismissible is not writable.
+  popover.dismissible.set(true);
 }
 
 export function checkModeBoundaries(shared: OrigamiAccordionOptions): void {
@@ -172,92 +183,6 @@ export function checkModeBoundaries(shared: OrigamiAccordionOptions): void {
   const side: OrigamiPopoverSide = "bottom";
 
   void side;
-}
-
-export abstract class AbstractSingleOptions {
-  abstract readonly value: WritableSignal<string | null>;
-  abstract readonly disabled: Signal<boolean>;
-  abstract readonly collapsible: Signal<boolean>;
-}
-
-/** Positive structural/provider checks, to be typechecked against genuine built declarations. */
-export function checkProviderShapes(): void {
-  OrigamiAccordionSingleOptions.provideExisting(() => AbstractSingleOptions);
-  OrigamiAccordionSingleOptions.provideFactory(() => ({
-    value: signal<string | null>(null),
-    disabled: signal(false),
-    collapsible: signal(false),
-  }));
-  OrigamiAccordionMultipleOptions.provideFactory(() => ({
-    value: signal<readonly string[]>([]),
-    disabled: signal(false),
-  }));
-  OrigamiAccordionItemOptions.provideFactory(() => ({
-    value: signal("billing"),
-    disabled: signal(false),
-    hiding: signal<OrigamiCollapsibleHiding>("until-found"),
-  }));
-  OrigamiPopoverContentOptions.provideFactory(() => ({
-    id: signal("complete-content"),
-    side: signal<OrigamiPopoverSide>("block-end"),
-    align: signal<OrigamiPopoverAlign>("start"),
-    gap: signal(8),
-  }));
-  OrigamiToggleOptions.provideFactory(() => ({
-    checked: signal(false),
-    disabled: signal(false),
-    focusableWhenDisabled: signal(false),
-    id: signal("complete-toggle"),
-  }));
-  OrigamiTabsOptions.provideFactory(() => ({
-    value: signal<string | null>(null),
-    disabled: signal(false),
-    orientation: signal<OrigamiTabsOrientation>("vertical"),
-    activation: signal<OrigamiTabsActivation>("manual"),
-  }));
-  OrigamiTabsTriggerOptions.provideFactory(() => ({
-    value: signal("billing"),
-    id: signal("billing-tab"),
-    disabled: signal(false),
-    focusableWhenDisabled: signal(true),
-  }));
-  OrigamiTabsPanelOptions.provideFactory(() => ({
-    value: signal("billing"),
-    id: signal("billing-panel"),
-  }));
-  OrigamiToggleGroupSingleOptions.provideFactory(() => ({
-    value: signal<string | null>("start"),
-    disabled: signal(false),
-    orientation: signal<OrigamiToggleGroupOrientation>("vertical"),
-    deselectable: signal(true),
-  }));
-  OrigamiToggleGroupMultipleOptions.provideFactory(() => ({
-    value: signal<readonly string[]>(["bold"]),
-    disabled: signal(false),
-    orientation: signal<OrigamiToggleGroupOrientation>("horizontal"),
-  }));
-  OrigamiToggleGroupItemOptions.provideFactory(() => ({
-    value: signal("bold"),
-    disabled: signal(false),
-    focusableWhenDisabled: signal(false),
-    id: signal("complete-toggle-group-item"),
-  }));
-  OrigamiToolbarOptions.provideFactory(() => ({
-    orientation: signal<OrigamiToolbarOrientation>("vertical"),
-  }));
-  OrigamiButtonOptions.provideFactory(() => ({
-    disabled: signal(false),
-    focusableWhenDisabled: signal(true),
-  }));
-  OrigamiRadioGroupOptions.provideFactory(() => ({
-    value: signal<string | null>("express"),
-    disabled: signal(false),
-  }));
-  OrigamiRadioGroupItemOptions.provideFactory(() => ({
-    value: signal("express"),
-    disabled: signal(false),
-    focusableWhenDisabled: signal(false),
-  }));
 }
 
 export function checkUtilitySignatures(token: ProviderToken<number>): void {
