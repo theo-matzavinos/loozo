@@ -238,9 +238,9 @@ async function prevented(page: Page): Promise<boolean[]> {
  * Where an action before hydration waits: `main`, while the main bundle is held, once Angular's
  * early event contract listens for body clicks (eager replays it once the application is stable;
  * incremental hands it to the fixture's interaction-triggered block, which replays it as
- * `EventPhase.REPLAY`); or `block`, once the shell runs, with the fixture's deferred chunk held, so
- * the dormant block's own queue replays it (`Event.NONE`). Eager hydration has no block, so the
- * `block` tests return at once there.
+ * `EventPhase.REPLAY`); or `block`, under incremental hydration only, once the shell runs, with
+ * the fixture's deferred chunk held, so the dormant block's own queue replays it (`Event.NONE`).
+ * Eager hydration has no block, so there `block` holds the main bundle as `main` does.
  */
 type Hold = "main" | "block";
 
@@ -251,7 +251,7 @@ function holding(hold: Hold): string {
     return "holding the main bundle";
   }
 
-  return "in its dormant hydrate block";
+  return "in its dormant hydrate block (eager: holding the main bundle)";
 }
 
 /**
@@ -265,13 +265,14 @@ async function beforeHydration(
   act: () => Promise<void>,
   server: () => Promise<void>,
 ): Promise<void> {
+  const incremental = info.project.metadata.hydration === "incremental";
   const release = await bootstrapHeld(page, "/rating", info);
   let releaseChunk = () => {};
 
   try {
     await server();
 
-    if (hold === "main") {
+    if (!incremental || hold === "main") {
       await expect
         .poll(() =>
           page.evaluate(() =>
@@ -1287,10 +1288,6 @@ for (const [name, act, section, value, history] of [
     test(`RT12 ${name} before the rating route hydrates, ${holding(hold)}, is replayed once each, in order, on the server-rendered nodes`, async ({
       page,
     }, info) => {
-      if (hold === "block" && info.project.metadata.hydration !== "incremental") {
-        return;
-      }
-
       await beforeHydration(
         page,
         info,
@@ -1332,10 +1329,6 @@ for (const hold of holds) {
   test(`RT18 a click queued before hydration on a step whose fieldset is then disabled, ${holding(hold)}, writes nothing once replayed`, async ({
     page,
   }, info) => {
-    if (hold === "block" && info.project.metadata.hydration !== "incremental") {
-      return;
-    }
-
     const fenced = out(page, "fenced");
     const atTwo: Row = {
       checked: ["fenced-2"],
@@ -1374,10 +1367,6 @@ for (const key of ["ArrowRight", "Home"]) {
     test(`RT13 ${key} pressed on a step before the rating route hydrates, ${holding(hold)}, is ignored when Angular replays it: no error, no focus move and no write`, async ({
       page,
     }, info) => {
-      if (hold === "block" && info.project.metadata.hydration !== "incremental") {
-        return;
-      }
-
       await beforeHydration(
         page,
         info,
