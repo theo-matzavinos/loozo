@@ -19,4 +19,4 @@ Generated files aren't committed: every build regenerates them, and the `ci` con
 pnpm --dir packages/angular-launch run test:localize /absolute/new-directory
 ```
 
-It copies this app into that directory, links the Launch example's installed dependencies, and records each step there: the build and the `ci` check, the generated word table, per-locale bundles, raw RPC frames and SSR redirects across both locales from one process, redirects into named outlets (`outlets.json`: each canonical frame, SSR 302 and the committed browser URL with what each outlet renders), Chromium redirects (screenshots and videos), the locale table in each bundle (`bundles.json`), the switcher and alternates on prerendered and live pages (`prerender.json`, `http.json`), and `ng serve` with a bad and a valid catalog edit (`serve-links.json`, `serve.log`).
+It copies this app into that directory, links the Launch example's installed dependencies, and records each step's evidence there.
