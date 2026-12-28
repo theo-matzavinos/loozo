@@ -5,8 +5,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 import { mock, test } from "node:test";
+import { put, snapshot } from "./fixtures/generated-files.mjs";
 
 const real = await import("node:fs/promises");
 // Fault injection: a test sets one of these to stand in for the real call.
@@ -23,7 +24,7 @@ mock.module("node:fs/promises", {
   },
 });
 
-const { mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } = real;
+const { mkdir, realpath, rm, symlink, writeFile } = real;
 const { GenerationLockedError, lockHooks, lockOutput, outputLockPath } =
   await import("../dist/generation/output-lock.js");
 const { runGeneration } = await import("../dist/generation/run.js");
@@ -38,13 +39,6 @@ const options = {
 const label = "lock test";
 const insensitive = process.platform === "win32" || process.platform === "darwin";
 let sequence = 0;
-
-async function put(root, name, text) {
-  const path = resolve(root, name);
-
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-}
 
 async function fixture() {
   const root = resolve(scratch, `lock-${process.pid}-${++sequence}`);
@@ -98,32 +92,6 @@ function outputOf(root) {
 
 function generate(root, overrides = {}, stopped = () => false) {
   return runGeneration(root, { ...options, ...overrides }, stopped, label);
-}
-
-// Every generated file under root, with its bytes and mtime.
-async function snapshot(root) {
-  const files = {};
-
-  async function visit(directory) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = resolve(directory, entry.name);
-
-      if (entry.isDirectory()) {
-        await visit(path);
-      } else if (entry.name.includes(".generated.")) {
-        const [bytes, info] = await Promise.all([
-          readFile(path, "utf8"),
-          stat(path, { bigint: true }),
-        ]);
-
-        files[relative(root, path).split(sep).join("/")] = { bytes, mtime: String(info.mtimeNs) };
-      }
-    }
-  }
-
-  await visit(root);
-
-  return files;
 }
 
 // A child process holding root's lock, blocked after validation until released or killed.

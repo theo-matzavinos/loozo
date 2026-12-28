@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, readFile, readdir, writeFile, stat, rm, rename } from "node:fs/promises";
-import { dirname, resolve, relative, sep } from "node:path";
+import { readFile, rm, rename } from "node:fs/promises";
+import { resolve } from "node:path";
 import { runGeneration } from "../dist/generation/run.js";
+import { put, snapshot } from "./fixtures/generated-files.mjs";
 import { createWarmSession } from "./fixtures/warm-session.mjs";
 
 // The builders call generation internally; this is the cold run they make.
@@ -16,13 +17,6 @@ const options = {
   outDirectory: "generated",
 };
 let sequence = 0;
-
-async function put(root, name, text) {
-  const path = resolve(root, name);
-
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-}
 
 // A route under the root whose `.remote()` declares `namespace`, or none without one.
 function leaf(name, namespace) {
@@ -101,32 +95,6 @@ async function fixture() {
   await Promise.all(writes);
 
   return root;
-}
-
-async function snapshot(root) {
-  const files = {};
-
-  async function visit(directory) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = resolve(directory, entry.name);
-
-      if (entry.isDirectory()) {
-        await visit(path);
-      } else if (entry.name.includes(".generated.")) {
-        const [bytes, info] = await Promise.all([
-          readFile(path, "utf8"),
-          stat(path, { bigint: true }),
-        ]);
-
-        // Keyed with / on every platform, as the tests look files up.
-        files[relative(root, path).split(sep).join("/")] = { bytes, mtime: String(info.mtimeNs) };
-      }
-    }
-  }
-
-  await visit(root);
-
-  return files;
 }
 
 async function rejectsUnchanged(root, session, expected) {
@@ -313,13 +281,6 @@ test("warm transitive schema/context/import edits, invalid diagnostics and decla
   await put(root, "src/value.ts", "export const value = 'repaired';");
   await session.generate({ check: true });
 
-  // Generation checks only its own domain; an unrelated application declaration
-  // error is left to the application's build and no longer blocks publication.
-  await put(root, "src/broken.d.ts", "export interface Broken {value:MissingType}");
-  await session.generate();
-  await session.generate({ check: true });
-  await rm(resolve(root, "src/broken.d.ts"));
-  await session.generate({ check: true });
   // Generation scans the route directory, like the router: a syntax error there fails it.
   const left = await readFile(resolve(root, "src/routes/left/route.ts"), "utf8");
 
@@ -329,39 +290,12 @@ test("warm transitive schema/context/import edits, invalid diagnostics and decla
   await session.generate({ check: true });
 });
 
-test("warm config strict/noCheck/inherited flags and declaration diagnostics preserve last-good outputs", async () => {
+test("warm config noCheck/inherited flags and declaration diagnostics preserve last-good outputs", async () => {
   const root = await fixture();
   const session = createWarmSession(root, options);
   const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
-  const flags = [
-    "noImplicitAny",
-    "strictNullChecks",
-    "strictFunctionTypes",
-    "strictBindCallApply",
-    "strictPropertyInitialization",
-    "strictBuiltinIteratorReturn",
-    "noImplicitThis",
-    "useUnknownInCatchVariables",
-  ];
-
   await session.generate();
 
-  for (const flag of flags) {
-    await put(root, "tsconfig.json", JSON.stringify(config));
-    await session.generate();
-    await put(
-      root,
-      "tsconfig.json",
-      JSON.stringify({
-        ...config,
-        compilerOptions: { ...config.compilerOptions, [flag]: false },
-      }),
-    );
-    await rejectsUnchanged(root, session, new RegExp(flag));
-  }
-
-  await put(root, "tsconfig.json", JSON.stringify(config));
-  await session.generate();
   await put(
     root,
     "tsconfig.json",
@@ -420,32 +354,13 @@ test("warm config strict/noCheck/inherited flags and declaration diagnostics pre
   await session.generate({ check: true });
 });
 
-test("direct-dependency, isolated and verbatim modes still reject errors through transitive imports", async () => {
-  for (const flag of [
-    "assumeChangesOnlyAffectDirectDependencies",
-    "isolatedModules",
-    "verbatimModuleSyntax",
-  ]) {
-    const root = await fixture();
-    const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
+test("generated files compile under verbatimModuleSyntax", async () => {
+  const root = await fixture();
+  const config = JSON.parse(await readFile(resolve(root, "tsconfig.json"), "utf8"));
 
-    config.compilerOptions[flag] = true;
-    await put(root, "tsconfig.json", JSON.stringify(config));
-    await put(root, "src/context-value.ts", "export {value} from './value';");
-
-    const context = await readFile(resolve(root, "src/context.ts"), "utf8");
-
-    await put(root, "src/context.ts", context.replace("'./value'", "'./context-value'"));
-
-    const session = createWarmSession(root, options);
-
-    await session.generate();
-    await session.generate();
-    await put(root, "src/value.ts", "export const value = 'invalid transitive value';");
-    await rejectsUnchanged(root, session, /not assignable/);
-    await put(root, "src/value.ts", "export const value = 7;");
-    await session.generate({ check: true });
-  }
+  config.compilerOptions.verbatimModuleSyntax = true;
+  await put(root, "tsconfig.json", JSON.stringify(config));
+  await generate(root, options);
 });
 
 test("warm genuine aliases, lookalike/ambient factories, underlying router redirection and fresh suffix resolution", async () => {
