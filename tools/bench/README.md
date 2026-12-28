@@ -4,19 +4,7 @@ The shared part of every bench in the repository: flags, the output directory, `
 
 These are plain ES modules imported by relative path. There's no `package.json`, and nothing here resolves Angular, TypeScript or a package by itself: a runner passes its directories in (`machine({ packages })`, `bin(require, …)`).
 
-| Module               | What it holds                                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `bench.mjs`          | `bench(config, argv)`: flags, output directory, `results.json`, phases, table, `--check`, exit code    |
-| `gate-lock.mjs`      | `assertGateLock(command, argv)`: refuses a run [the gate lock](#the-gate-lock) didn't start            |
-| `budgets.mjs`        | `readBudgets`, `checkBudgets`, `recordBudgets`, and the `record`/`check` CLI                           |
-| `statistics.mjs`     | `median` (midpoint average for an even count) and `percentile` (nearest rank)                          |
-| `table.mjs`          | `format(metric, value)` and `table(results, { label, layout })`                                        |
-| `machine.mjs`        | `load()` and `machine({ packages })`                                                                   |
-| `process.mjs`        | `node`, `bin`, `exists`, `files`, `outputDirectory`                                                    |
-| `typescript.mjs`     | `parseDiagnostics` for `tsc --extendedDiagnostics` output                                              |
-| `bundle.mjs`         | `measureBundle({ output, entryPoint, index })`: initial and lazy bytes from `browser-stats.json`       |
-| `budgets.test.mjs`   | The check, record, validation and formatting rules: `node --test tools/bench/budgets.test.mjs` (in CI) |
-| `gate-lock.test.mjs` | The gate lock's refusal and retry: `node --test tools/bench/gate-lock.test.mjs` (in CI)                |
+Each module states what it holds at its top.
 
 ## The gate lock
 
@@ -28,15 +16,7 @@ Every bench script runs under the machine-wide gate lock, outermost and exactly 
 
 While another run holds the lock, the script prints `origami gate: waiting for …` and starts once it's released. A runner spawns its tools (`ng`, `ngc`, `tsc`, Node) directly, never a `pnpm run` script or another command that takes the lock, which would wait on itself.
 
-`gate-lock.sh` exports `LOOZO_GATE_LOCK_HELD=1` to the step it starts. A runner opts in with `lockedCommand`, its script's repo-root command ending in pnpm's `--`, such as `"pnpm --dir packages/angular-router run bench --"`. Before anything runs, `bench()` refuses a run without the marker, such as a raw `node bench/run.mjs`, and exits 1 with that command and the run's arguments to paste:
-
-```text
-this run needs the machine-wide gate lock. Run it from the repo root as:
-  pnpm --dir packages/angular-router run bench -- --deterministic --out 'rel out'
-(relative paths resolve from packages/angular-router there; pass absolute paths)
-```
-
-The note appears when `--out` or `--check` names a relative path, which the pasted command resolves from the `--dir` package. Every bench script sets `lockedCommand`; only `budgets.test.mjs`'s synthetic runner leaves it out.
+`gate-lock.sh` exports `LOOZO_GATE_LOCK_HELD=1` to the step it starts. A runner opts in with `lockedCommand`, its script's repo-root command ending in pnpm's `--`. `bench()` then refuses a run without the marker, such as a raw `node bench/run.mjs`, before anything runs: it prints that command and exits 1.
 
 ## Flags
 
@@ -79,7 +59,7 @@ await bench(
     scenarios: { default: ["100", "300"], validate, label, layout: "metric-rows", always: [] },
     samples: { generate: 3, build: 1 }, // the runner's sample names and default counts
     budgets: "/abs/path/budgets.json", // --check's default file
-    options: { workload: "router" }, // extra fields for results.options; not scenarios, samples or timeoutMs
+    options: { workload: "router" }, // extra fields for results.options
     conditions: { build: "…" }, // texts describing each phase's setup
     packages: [packageDirectory], // the measured packages; Angular resolves from the first
     prerequisites: async () => {}, // optional: fail before the output directory exists
@@ -90,7 +70,6 @@ await bench(
 );
 ```
 
-- `options` adds the runner's own settings to `results.options`. It can't set `scenarios`, `samples` or `timeoutMs`, which the harness records from the flags; a runner that tries fails before anything runs.
 - `validate(key)` throws a usage message for a bad scenario key; it also checks the budgets file's scenario keys. `label(key)` names a scenario in the table and progress lines. `layout` is `"metric-rows"` (a metric per row, a scenario per column) or `"scenario-rows"` (the reverse).
 - `measure` gets `run = { directory, logs, samples, timeoutMs, deterministic, phase, record, result, shared }`. `directory` is `<out>/<scenario>`; `logs` is created in it.
 - `run.phase(name, body, { deterministic })` runs `body` and records the load before and after it. Under `--deterministic`, a phase without `deterministic: true` is skipped. `results.json` is saved after every phase, so a failed run keeps its evidence.
@@ -106,7 +85,7 @@ await bench(
   "startedAt": "…", // after the gate lock is acquired
   "finishedAt": "…", // only on a finished run
   "out": "…",
-  "options": { "scenarios": ["100"], "samples": { … }, "timeoutMs": 1200000, … }, // plus the runner's options
+  "options": { "scenarios": ["100"], "samples": { … }, "timeoutMs": 1200000, … }, // and the runner's options
   "metrics": [ { "key": "generate.ms", "label": "…", "unit": "ms", "deterministic": false, "statistic": "median", "budget": [1.3, 1000] }, … ],
   "conditions": { … },
   "machine": {
@@ -177,35 +156,17 @@ node tools/bench/budgets.mjs record <results.json> <budgets.json> [--determinist
 node tools/bench/budgets.mjs check  <results.json> <budgets.json> [--deterministic]
 ```
 
-- Both read the rules from `results.metrics`; a results file without them was written before this harness and fails with a request to re-run the bench.
+- Both read the rules from `results.metrics`.
 - `record` refuses an unfinished run or one with a failed phase, a value it would record that isn't a finite number (leaving the file untouched), and a budgets file whose `bench` isn't the run's. A deterministic run (`results.mode`) is always recorded as if `--deterministic` were passed, so its single-sample timings never replace timing budgets. It writes the run's `bench` into the file, so a new file gets it. For each scenario in the run it writes the maximum of every key with a rule whose statistic was measured (only deterministic keys under `--deterministic` or for a deterministic run), and keeps every other entry, including scenarios not in the run. Scenarios keep the file's order with new ones appended in run order (JavaScript orders integer-like keys, such as route counts, numerically), keys follow the registry's order, and the file is written as 2-space JSON with a trailing newline. It prints one line per changed value: `300: bundle.initial.brotli 66500 → 65000`.
 - `check` runs the same check as `--check` and exits 1 on failure. Use it to re-check a saved run or a downloaded CI artifact without re-running.
 
 ## CI
 
-The `bench` job in `.github/workflows/ci.yml` checks the deterministic budgets (bytes, counts, TypeScript instantiations) on every pull request. Timings never run in CI. Each matrix entry is its own required check and runs only when the pull request reaches its package (the `affected` job); otherwise it skips its steps and passes. A change under `tools/bench/` or `.github/` reaches all three.
+The `bench` job in `.github/workflows/ci.yml` checks the deterministic budgets (bytes, counts, TypeScript instantiations) on every pull request. Timings never run in CI. A change under `tools/bench/` or `.github/` reaches all three workloads.
 
-| Check             | Runs, after installing and building the package                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `bench (router)`  | `pnpm --dir packages/angular-router run bench --deterministic --check --out "$RUNNER_TEMP/bench/router"`                   |
-| `bench (launch)`  | `pnpm --dir packages/angular-router run bench --workload launch --deterministic --check --out "$RUNNER_TEMP/bench/launch"` |
-| `bench (origami)` | `pnpm --dir packages/origami-ui run bench:build --deterministic --check --out "$RUNNER_TEMP/bench/build"`                  |
+A run can't pass incompletely: a budget left unmeasured, a deterministic metric without a budget or a failed phase fails it ([Checking](#checking)). Node comes from `engines.node` through `node-version-file`, pnpm from `devEngines`, and Angular and TypeScript from the lockfile, so CI measures with the toolchain the budgets were recorded with; `results.machine` records the versions, including Node's `zlib` and `brotli`. A toolchain bump that changes bytes or instantiations fails its own pull request, which re-records the budgets.
 
-The commands pass no `--scenarios`, so each runs its runner's default list, which is what its budgets file holds. A run can't pass incompletely: a budget left unmeasured, a deterministic metric without a budget or a failed phase fails it ([Checking](#checking)). Node comes from `engines.node` through `node-version-file`, pnpm from `devEngines`, and Angular and TypeScript from the lockfile, so CI measures with the toolchain the budgets were recorded with; `results.machine` records the versions, including Node's `zlib` and `brotli`. A toolchain bump that changes bytes or instantiations fails its own pull request, which re-records the budgets.
-
-Each entry uploads an artifact, `bench-router`, `bench-launch` or `bench-origami`, also when the check fails. It holds each run's `results.json` and logs, never the scratch `consumer/` directories:
-
-```text
-bench-origami/
-  build/results.json
-  build/<scenario>/logs/…
-bench-router/
-  router/results.json
-  router/<route count>/logs/…
-bench-launch/
-  launch/results.json
-  launch/<route count>/logs/…
-```
+Each workload uploads its runs' `results.json` and logs as the artifact `bench-<workload>`, also when the check fails.
 
 To re-check or re-record from a run's artifact, from the repository root (the results carry their own rules, so no package code is loaded and the recording uses the rules of the commit CI ran):
 
@@ -215,20 +176,13 @@ node tools/bench/budgets.mjs check  /tmp/ci-bench/build/results.json packages/or
 node tools/bench/budgets.mjs record /tmp/ci-bench/build/results.json packages/origami-ui/bench/budgets/build.json --deterministic
 ```
 
-The other results go with their own budgets files: `router/results.json` with `packages/angular-router/bench/budgets.json`, and `launch/results.json` with `packages/angular-router/bench/launch-budgets.json`. A CI run is deterministic, so `record` writes only deterministic budgets from it and keeps the timing budgets.
+The other results go with their own budgets files in `packages/angular-router/bench/`: `router/results.json` with `budgets.json`, `remembered/results.json` with `remembered-budgets.json` and `launch/results.json` with `launch-budgets.json`. A CI run is deterministic, so `record` writes only deterministic budgets from it and keeps the timing budgets.
 
 ## How values read
 
-The table and every budget line format a value by its unit:
+The table and every budget line format a value by its unit, as `format` in [`table.mjs`](table.mjs) says:
 
-- `ms`, by the value rounded to the range's decimals, so nothing prints as `10.000 ms` or `1000.00 ms`:
-  - below 10 ms: ms with 3 decimals (`0.297 ms`, `1.000 ms`);
-  - from 10 ms up to 1 s: ms with 2 decimals (`15.90 ms`, `192.60 ms`);
-  - from 1 s: s with 2 decimals (`1.19 s`, `10.20 s`).
-
-  Chromium timings tick at 0.1 ms and a midpoint median adds 0.05 ms, so 2 decimals are exact from 10 ms; Node-timed values are finer, and 3 decimals show 1 µs below 10 ms. From 1 s, 2 decimals show the finest budget step in use (10 ms).
-
-- `bytes`, `KB` and `count`: rounded, with thousands separators (`66,812 B`, `140,029 KB`, `174,520`).
+- `ms` keeps short durations precise. Chromium timings tick at 0.1 ms and a midpoint median adds 0.05 ms, so 2 decimals are exact from 10 ms; Node-timed values are finer, and 3 decimals show 1 µs below 10 ms. From 1 s, 2 decimals show the finest budget step in use (10 ms).
 - An exceeded line reads `<scenario>: <key> = <value> exceeds <maximum>`. When both print the same, it adds the raw values: `… = 262,144 B exceeds 262,144 B (262144.4 > 262144)`.
 - `results.json` keeps raw values at full precision.
 

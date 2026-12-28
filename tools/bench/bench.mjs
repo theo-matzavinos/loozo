@@ -3,7 +3,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { checkBudgets, readBudgets, report, validateRules } from "./budgets.mjs";
-import { assertGateLock } from "./gate-lock.mjs";
 import { load, machine } from "./machine.mjs";
 import { outputDirectory } from "./process.mjs";
 import { median, percentile } from "./statistics.mjs";
@@ -156,18 +155,7 @@ function snapshot(metrics) {
   return rules;
 }
 
-// results.options fields the harness sets from the flags; a runner's options can't replace them.
-const sharedOptions = ["scenarios", "samples", "timeoutMs"];
-
 async function run(config, argv) {
-  for (const key of sharedOptions) {
-    if (Object.hasOwn(config.options ?? {}, key)) {
-      throw new Error(
-        `${config.name}'s options can't set ${key}; the harness sets it from the flags`,
-      );
-    }
-  }
-
   const options = parseArguments(config, argv);
   const metrics = snapshot(config.metrics);
 
@@ -207,10 +195,10 @@ async function run(config, argv) {
     finishedAt: undefined,
     out,
     options: {
+      ...config.options,
       scenarios: options.scenarios,
       samples: options.samples,
       timeoutMs: options.timeoutMs,
-      ...config.options,
     },
     metrics,
     conditions: config.conditions,
@@ -321,8 +309,12 @@ async function run(config, argv) {
 
 // Runs one bench: config is the runner's (see README.md), argv its remaining flags.
 export async function bench(config, argv) {
-  if (config.lockedCommand) {
-    assertGateLock(config.lockedCommand, argv);
+  // gate-lock.sh sets the marker, so a real bench's timings never compete with another run.
+  if (config.lockedCommand && process.env.LOOZO_GATE_LOCK_HELD !== "1") {
+    console.error(
+      `this run needs the machine-wide gate lock. From the repo root, add your flags to this command; use absolute paths:\n  ${config.lockedCommand}`,
+    );
+    process.exit(1);
   }
 
   try {

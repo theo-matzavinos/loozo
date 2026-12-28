@@ -24,12 +24,6 @@ function isRule(budget) {
 // Fails on a missing or invalid rule list: a registry, or the `metrics` snapshot of a results
 // file named by `source`.
 export function validateRules(metrics, source) {
-  if (!Array.isArray(metrics)) {
-    throw new Error(
-      `${source} has no metric rules (results.metrics); it was written before the shared harness, so re-run the bench`,
-    );
-  }
-
   const problems = [];
   const keys = new Set();
 

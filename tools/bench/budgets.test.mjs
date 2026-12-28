@@ -1,5 +1,6 @@
 // node --test tools/bench/budgets.test.mjs
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { join } from "node:path";
@@ -384,13 +385,6 @@ describe("budget growth and step rounding", () => {
 });
 
 describe("rule and budget validation", () => {
-  it("rejects a results file without metric rules", () => {
-    assert.throws(
-      () => validateRules(undefined, "old.json"),
-      /old\.json has no metric rules \(results\.metrics\); it was written before the shared harness, so re-run the bench/,
-    );
-  });
-
   it("rejects a deterministic key with a null rule", () => {
     assert.throws(
       () =>
@@ -587,18 +581,6 @@ describe("the record/check CLI", () => {
       }
 
       assert.equal(await readFile(budgetsFile, "utf8"), written);
-
-      await writeFile(
-        resultsFile,
-        JSON.stringify({ ...results({ 100: measured }), metrics: undefined }),
-      );
-
-      const old = spawnSync(process.execPath, [cli, "check", resultsFile, budgetsFile], {
-        encoding: "utf8",
-      });
-
-      assert.equal(old.status, 1);
-      assert.match(old.stderr, /has no metric rules/);
     } finally {
       await rm(directory, { recursive: true });
     }
@@ -643,13 +625,24 @@ describe("the record/check CLI", () => {
 // Runs bench() in a child process with a one-metric runner that records `key` once per scenario.
 function runBench(
   argv,
-  { always = ["baseline", "empty"], options = {}, key = "example.count", value = "1" },
+  {
+    always = ["baseline", "empty"],
+    options = {},
+    key = "example.count",
+    value = "1",
+    lockedCommand,
+  } = {},
 ) {
+  const environment = { ...process.env };
+
+  delete environment.LOOZO_GATE_LOCK_HELD;
+
   const script = `
 import { bench } from ${JSON.stringify(benchModule)};
 
 await bench(
   {
+    lockedCommand: ${JSON.stringify(lockedCommand)},
     name: "example",
     metrics: [
       { key: "example.count", label: "Count", unit: "count", deterministic: true, budget: [1, 1] },
@@ -678,6 +671,7 @@ await bench(
 
   return spawnSync(process.execPath, ["--input-type=module", "--eval", script, "--", ...argv], {
     encoding: "utf8",
+    env: environment,
   });
 }
 
@@ -705,24 +699,17 @@ describe("bench()", () => {
     }
   });
 
-  it("refuses runner options that would replace a shared field, before anything runs", async () => {
+  it("refuses a locked bench that the gate lock didn't start, before any output", async () => {
     const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
     const out = join(directory, "out");
 
     try {
-      for (const field of ["scenarios", "samples", "timeoutMs"]) {
-        const run = runBench(["--out", out], { options: { [field]: 1 } });
+      const lockedCommand = "pnpm --dir packages/example run bench --";
+      const run = runBench(["--out", out], { lockedCommand });
 
-        assert.equal(run.status, 1);
-        assert.match(
-          run.stderr,
-          new RegExp(`example's options can't set ${field}; the harness sets it from the flags`),
-        );
-      }
-
-      const created = await readFile(join(out, "results.json"), "utf8").catch(() => undefined);
-
-      assert.equal(created, undefined);
+      assert.equal(run.status, 1);
+      assert.ok(run.stderr.includes(lockedCommand), run.stderr);
+      assert.equal(existsSync(out), false);
     } finally {
       await rm(directory, { recursive: true });
     }
