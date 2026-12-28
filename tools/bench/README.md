@@ -166,7 +166,7 @@ The `bench` job in `.github/workflows/ci.yml` checks the deterministic budgets (
 
 A run can't pass incompletely: a budget left unmeasured, a deterministic metric without a budget or a failed phase fails it ([Checking](#checking)). Node comes from `engines.node` through `node-version-file`, pnpm from `devEngines`, and Angular and TypeScript from the lockfile, so CI measures with the toolchain the budgets were recorded with; `results.machine` records the versions, including Node's `zlib` and `brotli`. A toolchain bump that changes bytes or instantiations fails its own pull request, which re-records the budgets.
 
-Each workload uploads its runs' `results.json` and logs as the artifact `bench-<workload>`, also when the check fails.
+Each matrix entry uploads its runs' `results.json` and logs as an artifact, also when the check fails: `bench-router` holds the `router` and `remembered` runs, `bench-launch` the `launch` run and `bench-origami` the `build` run.
 
 To re-check or re-record from a run's artifact, from the repository root (the results carry their own rules, so no package code is loaded and the recording uses the rules of the commit CI ran):
 
