@@ -80,7 +80,7 @@ const layouts = [
 
 type Layout = (typeof layouts)[number];
 
-type TeardownPart = "item" | "indicator" | "root";
+type TeardownPart = "item" | "indicator";
 
 /** A live change that resizes no frame and no item. */
 type LiveChange = "dir" | "dir-later" | "orientation" | "toolbar" | "reorder";
@@ -727,20 +727,18 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
     </section>
 
     <section>
-      @if (teardownRoot()) {
-        <div ogTabs value="b" data-testid="teardown-tabs">
-          <div ogTabsList aria-label="Teardown" class="si-frame" data-testid="teardown-frame">
-            <button ogTabsTrigger value="a" data-testid="teardown-a">Teardown a</button>
-            <button ogTabsTrigger value="b" data-testid="teardown-b">Teardown b</button>
-            @if (teardownItem()) {
-              <button ogTabsTrigger value="c" data-testid="teardown-c">Teardown c</button>
-            }
-            @if (teardownIndicator()) {
-              <span ogTabsIndicator class="si-mark" data-testid="teardown-mark"></span>
-            }
-          </div>
+      <div ogTabs value="b" data-testid="teardown-tabs">
+        <div ogTabsList aria-label="Teardown" class="si-frame" data-testid="teardown-frame">
+          <button ogTabsTrigger value="a" data-testid="teardown-a">Teardown a</button>
+          <button ogTabsTrigger value="b" data-testid="teardown-b">Teardown b</button>
+          @if (teardownItem()) {
+            <button ogTabsTrigger value="c" data-testid="teardown-c">Teardown c</button>
+          }
+          @if (teardownIndicator()) {
+            <span ogTabsIndicator class="si-mark" data-testid="teardown-mark"></span>
+          }
         </div>
-      }
+      </div>
     </section>
 
     <section>
@@ -857,7 +855,6 @@ export class SelectionIndicatorFixture {
   // Not the first radio, whose place in the group stays put when the Toolbar switches axis.
   readonly toolbarRadio = signal<string | null>("b");
 
-  readonly teardownRoot = signal(true);
   readonly teardownItem = signal(true);
   readonly teardownIndicator = signal(true);
 
@@ -919,10 +916,6 @@ export class SelectionIndicatorFixture {
 
       if (part === "indicator") {
         this.teardownIndicator.set(present);
-      }
-
-      if (part === "root") {
-        this.teardownRoot.set(present);
       }
 
       application.tick();

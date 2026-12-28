@@ -1,4 +1,4 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Page, TestInfo } from "playwright/test";
 import {
   fixture,
@@ -9,6 +9,9 @@ import {
 } from "./observation.js";
 import { geometry, expectPreferred, placedSide, selected, settled, shifted } from "./geometry.js";
 import { pauseExitOnStart, retainedExit } from "./animations.js";
+import { script, settle, box } from "./page.js";
+
+const unsupportedWritingMode = "Unsupported Popover Anchor writing mode: sideways-lr.";
 
 interface PresentationFrame {
   opacity: string;
@@ -48,35 +51,10 @@ declare global {
   }
 }
 
-/** A script close/open or part-lifecycle action is not presented as a trusted pointer gesture. */
-async function scriptControl(page: Page, id: string): Promise<void> {
-  await page.getByTestId(id).evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Expected a public script-action control");
-    }
-
-    node.click();
-  });
-}
-
 async function expectNativeOpen(page: Page, open: boolean, id = "native-content"): Promise<void> {
   await expect
     .poll(() => page.getByTestId(id).evaluate((node) => node.matches(":popover-open")))
     .toBe(open);
-}
-
-/** Waits for the one report the test expects, and no second one so far. */
-async function expectOneReport(
-  runtimeErrors: { readonly records: readonly ErrorRecord[] },
-  drainIssues: () => Promise<void>,
-): Promise<void> {
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
 }
 
 /** How many observers the served scripts keep on the Anchor or Content. */
@@ -94,7 +72,7 @@ async function liveObservers(page: Page): Promise<number> {
 }
 
 async function nativeOpen(page: Page): Promise<void> {
-  await scriptControl(page, "native-open");
+  await script(page, "native-open");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   await expectNativeOpen(page, true);
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
@@ -326,7 +304,7 @@ test("V1: missing parts suppress native presentation but retain actual Options i
 
   for (const part of ["trigger", "anchor", "content"]) {
     await nativeOpen(page);
-    await scriptControl(page, `native-${part}-mount`);
+    await script(page, `native-${part}-mount`);
     await expect(page.getByTestId("native-intent")).toHaveText("true");
 
     if (part === "content") {
@@ -337,13 +315,13 @@ test("V1: missing parts suppress native presentation but retain actual Options i
 
     await expect.poll(() => liveObservers(page)).toBe(0);
 
-    await scriptControl(page, `native-${part}-mount`);
+    await script(page, `native-${part}-mount`);
     await expectNativeOpen(page, true);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await closed(page);
   }
 
-  await scriptControl(page, "native-co-locate");
+  await script(page, "native-co-locate");
   await nativeOpen(page);
   await expect(page.getByTestId("native-trigger")).toHaveAttribute("id", "co-located-trigger");
   await expect(page.getByTestId("native-trigger")).toHaveAttribute(
@@ -398,10 +376,9 @@ test("V2 V13: authored transformed/clipped hosts, independent coordinates, neste
   expect(scrolled.zIndex).toBe("42");
   expect(scrolled.transform).toBe("matrix(1, 0, 0, 1, 0, 0)");
 
-  const clipping = await page.getByTestId("native-scroll-one").boundingBox();
+  const clipping = await box(page.getByTestId("native-scroll-one"));
 
-  expect(clipping).not.toBeNull();
-  expect(scrolled.content.bottom).toBeGreaterThan((clipping?.y ?? 0) + (clipping?.height ?? 0));
+  expect(scrolled.content.bottom).toBeGreaterThan(clipping.y + clipping.height);
 
   const paintsOutside = await page.evaluate(() => {
     const content = document.querySelector('[data-testid="native-content"]');
@@ -456,7 +433,7 @@ for (const writingMode of ["horizontal-tb", "vertical-rl", "vertical-lr"]) {
           await page.getByTestId("native-align").selectOption(align);
           await nativeOpen(page);
           await expectPreferred(page, side, align, 8);
-          await scriptControl(page, "native-close");
+          await script(page, "native-close");
           await closed(page);
         }
       }
@@ -495,7 +472,7 @@ test("V3: an open Popover follows a live Anchor direction change with no Options
   const left = await contentLeft(page);
 
   expect(before.direction).toBe("ltr");
-  await scriptControl(page, "native-anchor-rtl");
+  await script(page, "native-anchor-rtl");
   await expect.poll(() => anchorAxesBox(page)).toEqual({ ...before, direction: "rtl" });
   await expectPreferred(page, "block-end", "start", 8);
   expect(Math.abs((await contentLeft(page)) - left)).toBeGreaterThan(2);
@@ -628,7 +605,7 @@ test("V17: Content exposes the Anchor's width and the height available below it,
         message: `Placed ${placed}: edge, --og-anchor-width and --og-available-height; tolerance 1 CSS px`,
       })
       .toBeLessThanOrEqual(1);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await closed(page);
   }
 });
@@ -773,7 +750,7 @@ for (const [writingMode, direction] of [
         placedSide(result.anchor, result.content, 8, result),
         "beside the Anchor at the gap",
       ).not.toBeNull();
-      await scriptControl(page, "native-close");
+      await script(page, "native-close");
       await closed(page);
     }
   });
@@ -832,7 +809,7 @@ for (const run of ["a", "b"] as const) {
 
     await page.getByTestId("native-side").selectOption(side);
     await page.getByTestId("native-layout").selectOption("beside-near-bottom");
-    await scriptControl(page, "native-capped");
+    await script(page, "native-capped");
 
     const measure = async () => {
       await nativeOpen(page);
@@ -858,21 +835,21 @@ for (const run of ["a", "b"] as const) {
     // Natural short: the cap doesn't stretch it, and it stays inside the viewport.
     const short = await measure();
 
-    await scriptControl(page, "native-capped");
+    await script(page, "native-capped");
     await settled(page, "native-anchor", "native-content");
 
     const uncapped = await besideHeight(page);
 
-    await scriptControl(page, "native-capped");
+    await script(page, "native-capped");
     expect(Math.abs(short.height - uncapped.height)).toBeLessThanOrEqual(1);
     expect(short.height).toBeLessThan(short.viewport);
     expect(short.top).toBeGreaterThanOrEqual(-1);
     expect(short.bottom).toBeLessThanOrEqual(short.viewport + 1);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await closed(page);
 
     // Natural tall: capped at the viewport's height, shifted to its top, scrolling its filler.
-    await scriptControl(page, "native-filler");
+    await script(page, "native-filler");
 
     const tall = await measure();
 
@@ -881,12 +858,12 @@ for (const run of ["a", "b"] as const) {
     expect(Math.abs(tall.bottom - tall.viewport)).toBeLessThanOrEqual(1);
     expect(tall.fillerHeight).toBeGreaterThan(tall.clientHeight);
     expect(tall.scrollHeight).toBeGreaterThan(tall.clientHeight);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await closed(page);
-    await scriptControl(page, "native-filler");
+    await script(page, "native-filler");
 
     // Explicitly oversized: max-height wins over height; nothing to scroll is asserted.
-    await scriptControl(page, "native-oversized-height");
+    await script(page, "native-oversized-height");
 
     const oversized = await measure();
 
@@ -1108,18 +1085,17 @@ async function scrollAnchor(page: Page, scrollTop: number): Promise<void> {
 test("V25: data-side is absent until the first reveal, committed with the coordinates on every reposition including during an exit, kept when closed, and a reversal keeps the last pair until a current result", async ({
   page,
   runtimeErrors,
-  drainIssues,
 }, info) => {
   runtimeErrors.expectExactly([
     {
       description: "one unsupported writing-mode Error reported through ErrorHandler",
-      matches: isUnsupportedWritingMode,
+      matches: (record) => consoleMessage(record, unsupportedWritingMode),
     },
   ]);
   await fixture(page, "popover", info);
   await page.getByTestId("native-motion").selectOption("directional");
   // No focus moves into Content, so closing restores none and never scrolls the Anchor.
-  await scriptControl(page, "native-autofocus-toggle");
+  await script(page, "native-autofocus-toggle");
 
   const content = page.getByTestId("native-content");
   const noPreference = info.project.metadata.motion === "no-preference";
@@ -1144,7 +1120,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
   // 3. Close: kept after native hide.
   let committed = await committedPair(page);
 
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
   await assertRetained(page, committed);
 
@@ -1164,7 +1140,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
 
   // 6. Close: kept.
   committed = await committedPair(page);
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
   await assertRetained(page, committed);
   await page.setViewportSize(viewport);
@@ -1178,7 +1154,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     // 8. A flip during the paused exit commits the new pair while Content is still open; the
     // replaced side-keyed exit counts as finished, so native hide follows.
     await pauseExitOnStart(content);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await expect(content).toHaveAttribute("data-leaving", "");
     from = (await sideBatches(page)).length;
     await scrollAnchor(page, 0);
@@ -1208,7 +1184,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     assertFreshActivation(await sideBatches(page), from, "block-start", "block-end");
     await expect(content).toHaveAttribute("data-phase", "open");
     await pauseExitOnStart(content);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await expect(content).toHaveAttribute("data-leaving", "");
 
     const openings = await page.getByTestId("native-openings").textContent();
@@ -1222,7 +1198,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     });
 
     from = (await sideBatches(page)).length;
-    await scriptControl(page, "native-reverse-other-side");
+    await script(page, "native-reverse-other-side");
     await expect(content).toHaveAttribute("data-side", "block-start");
     await expect(content).toHaveAttribute("data-phase", "open");
     await expect(content).toHaveAttribute("data-present", "");
@@ -1252,7 +1228,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
   } else {
     // 8r. Reduced motion: no exit is retained; native hide follows at once, side kept.
     committed = await committedPair(page);
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await closed(page);
     await expect(content).toHaveAttribute("data-retained", "false");
     await assertRetained(page, committed);
@@ -1261,7 +1237,7 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
     const openings = Number(await page.getByTestId("native-openings").textContent());
 
     from = (await sideBatches(page)).length;
-    await scriptControl(page, "native-reverse-other-side");
+    await script(page, "native-reverse-other-side");
     await expect(page.getByTestId("native-openings")).toHaveText(String(openings + 1));
     await expect(content).toHaveAttribute("data-side", "block-start");
     assertFreshActivation(await sideBatches(page), from, "block-end", "block-start");
@@ -1271,14 +1247,14 @@ test("V25: data-side is absent until the first reveal, committed with the coordi
 
   // 10. A positioning failure writes no new value.
   committed = await committedPair(page);
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
 
   const kept = await assertRetained(page, committed);
 
   await page.getByTestId("writing-mode").selectOption("sideways-lr");
-  await scriptControl(page, "native-open");
-  await expectOneReport(runtimeErrors, drainIssues);
+  await script(page, "native-open");
+  await runtimeErrors.reported(1);
   await afterPointerTasks(page);
   expect(await currentPair(page)).toMatchObject({ ...kept });
 });
@@ -1384,7 +1360,7 @@ for (const writingMode of ["horizontal-tb", "vertical-rl", "vertical-lr"]) {
           }, from);
           assertFreshActivation(await sideBatches(page), from, previous, expected);
 
-          await scriptControl(page, "native-close");
+          await script(page, "native-close");
           await closed(page);
         }
       }
@@ -1434,7 +1410,7 @@ test("V5: unrelated roots coexist, latest successful promotion owns Escape, cons
 }, info) => {
   await fixture(page, "popover", info);
   await nativeOpen(page);
-  await scriptControl(page, "native-other-open");
+  await script(page, "native-other-open");
   await expect(page.getByTestId("native-other-intent")).toHaveText("true");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   await page.keyboard.press("Escape");
@@ -1888,7 +1864,7 @@ test("V29 V8: an outside press made during a Popover's reveal dismisses it once 
   const point = await outsidePoint(page);
 
   await holdNextReveal(page, "native-content");
-  await scriptControl(page, "native-open");
+  await script(page, "native-open");
   await revealHeld(page, "native-content");
 
   // The baseline is taken once the opening write has journaled.
@@ -1939,14 +1915,14 @@ test("V29 V8: an outside press made during a reveal can't dismiss a Popover clos
   const point = await outsidePoint(page);
 
   await holdNextReveal(page, "native-content");
-  await scriptControl(page, "native-open");
+  await script(page, "native-open");
   await revealHeld(page, "native-content");
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await releaseReveal(page);
   await closed(page);
-  await scriptControl(page, "native-open");
+  await script(page, "native-open");
   // The replacement is shown, positioned and requested open before the acquired pointer is released.
   await revealed(page, "native-content");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
@@ -1980,7 +1956,7 @@ test("V9: Escape restores once; outside-pointer/script-outside preserve focus; n
   await nativeOpen(page);
   await page.getByTestId("native-outside").focus();
   await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
   await expect(page.getByTestId("native-outside")).toBeFocused();
   await nativeOpen(page);
@@ -2041,11 +2017,11 @@ test("V9 R2: authored Content destruction ends child ownership and releases its 
 
   // The revealed child tracks its Anchor and Content; destroying it at rest releases them.
   await expect.poll(childObservers).toBeGreaterThan(0);
-  await scriptControl(page, "native-content-mount");
+  await script(page, "native-content-mount");
   await expect(page.getByTestId("native-child-owner")).toHaveCount(0);
   expect(await oldChild?.evaluate((node) => node.isConnected)).toBe(false);
   await expect.poll(childObservers).toBe(0);
-  await scriptControl(page, "native-content-mount");
+  await script(page, "native-content-mount");
   await expect(page.getByTestId("native-child-owner")).toHaveCount(1);
   await expect(page.getByTestId("native-child-intent")).toHaveText("false");
   await expect(page.getByTestId("native-child-action")).toHaveCount(0);
@@ -2071,19 +2047,19 @@ for (const eligibility of [
     // A focusable disabled Trigger has no native `disabled`, so only the disabled policy, the
     // root's or its own, keeps restoration off it.
     if (eligibility.startsWith("focusable-")) {
-      await scriptControl(page, "native-trigger-focusable");
-      await scriptControl(page, `native-${eligibility.slice("focusable-".length)}`);
+      await script(page, "native-trigger-focusable");
+      await script(page, `native-${eligibility.slice("focusable-".length)}`);
       await expect(page.getByTestId("native-trigger")).toHaveJSProperty("disabled", false);
       await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-disabled", "true");
     } else {
-      await scriptControl(page, `native-${eligibility}`);
+      await script(page, `native-${eligibility}`);
     }
 
     if (eligibility !== "trigger-mount") {
       await page.getByTestId("native-first").focus();
     }
 
-    await scriptControl(page, "native-close");
+    await script(page, "native-close");
     await closed(page);
 
     const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-testid"));
@@ -2096,7 +2072,7 @@ test("V21: a script close from inside Content restores focus after the render, s
   page,
 }, info) => {
   await fixture(page, "popover", info);
-  await scriptControl(page, "timing-mount");
+  await script(page, "timing-mount");
 
   const trigger = page.getByTestId("timing-trigger");
   const content = page.getByTestId("timing-content");
@@ -2116,11 +2092,11 @@ test("V21: a script close from inside Content restores focus after the render, s
     ["timing-one", "OneOne"],
     ["timing-two", "TwoTwo"],
   ]) {
-    await scriptControl(page, "timing-trigger");
+    await script(page, "timing-trigger");
     await expect(intent).toHaveText("true");
     await expect.poll(() => content.evaluate((node) => node.matches(":popover-open"))).toBe(true);
     await page.getByTestId(control).focus();
-    await scriptControl(page, control);
+    await script(page, control);
     await expect(intent).toHaveText("false");
     await expect(trigger, control).toBeFocused();
     expect(
@@ -2136,7 +2112,7 @@ test("V22: a script close whose render moves focus outside Content before the de
   page,
 }, info) => {
   await fixture(page, "popover", info);
-  await scriptControl(page, "timing-mount");
+  await script(page, "timing-mount");
 
   const trigger = page.getByTestId("timing-trigger");
   const content = page.getByTestId("timing-content");
@@ -2144,11 +2120,11 @@ test("V22: a script close whose render moves focus outside Content before the de
 
   try {
     for (const control of ["timing-blur", "timing-body"]) {
-      await scriptControl(page, "timing-trigger");
+      await script(page, "timing-trigger");
       await expect(intent).toHaveText("true");
       await expect.poll(() => content.evaluate((node) => node.matches(":popover-open"))).toBe(true);
       await page.getByTestId(control).focus();
-      await scriptControl(page, control);
+      await script(page, control);
       await expect(intent).toHaveText("false");
       await expect
         .poll(() => content.evaluate((node) => node.matches(":popover-open")))
@@ -2221,7 +2197,7 @@ test("V16: a Trigger's own disabled blocks only its activation; the root, writes
 
   const trigger = page.getByTestId("native-trigger");
 
-  await scriptControl(page, "native-trigger-disabled");
+  await script(page, "native-trigger-disabled");
   await expect(trigger).toHaveJSProperty("disabled", true);
   await expect(trigger).toHaveAttribute("aria-disabled", "true");
   await expect(trigger).toHaveAttribute("data-disabled", "");
@@ -2244,9 +2220,7 @@ test("V16: a Trigger's own disabled blocks only its activation; the root, writes
   expect(dispatched).toBe(1);
   // A wrong open would render only after the zoneless scheduler's next turn (an animation frame
   // or a timer), so let both pass.
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
+  await settle(page);
   await expect(page.getByTestId("native-intent")).toHaveText("false");
 
   // Application writes and Escape dismissal are unaffected.
@@ -2255,7 +2229,7 @@ test("V16: a Trigger's own disabled blocks only its activation; the root, writes
   await page.keyboard.press("Escape");
   await closed(page);
 
-  await scriptControl(page, "native-trigger-disabled");
+  await script(page, "native-trigger-disabled");
   await expect(trigger).toHaveJSProperty("disabled", false);
   await expect(trigger).not.toHaveAttribute("aria-disabled", /.*/);
   await expect(trigger).not.toHaveAttribute("data-disabled", /.*/);
@@ -2269,21 +2243,21 @@ test("V10 V14: no invented autofocus; native consumer autofocus once per fresh a
   page,
 }, info) => {
   await fixture(page, "popover", info);
-  await scriptControl(page, "native-autofocus-toggle");
+  await script(page, "native-autofocus-toggle");
   await page.getByTestId("native-outside").focus();
   await nativeOpen(page);
   await expect(page.getByTestId("native-outside")).toBeFocused();
   await expect(page.getByTestId("native-autofocus-count")).toHaveText("0");
   // Natural scroll-host focus is keyboard traversal, not invented activation autofocus.
   await assertNativeAuthoredOrder(page);
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
-  await scriptControl(page, "native-autofocus-toggle");
+  await script(page, "native-autofocus-toggle");
   await nativeOpen(page);
   await expect(page.getByTestId("native-autofocus")).toBeFocused();
   await expect(page.getByTestId("native-openings")).toHaveText("2");
   await expect(page.getByTestId("native-autofocus-count")).toHaveText("1");
-  await scriptControl(page, "native-transform");
+  await script(page, "native-transform");
   await expect(page.getByTestId("native-content")).toHaveCSS(
     "transform",
     "matrix(1, 0, 0, 1, 7, 0)",
@@ -2291,7 +2265,7 @@ test("V10 V14: no invented autofocus; native consumer autofocus once per fresh a
   await expect(page.getByTestId("native-content")).toHaveCSS("width", "180px");
   await expect(page.getByTestId("native-content")).toHaveCSS("overflow", "auto");
   await expect(page.getByTestId("native-content")).toHaveCSS("display", "grid");
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
   await expect(page.getByTestId("native-content")).toHaveCSS("display", "none");
 });
@@ -2301,7 +2275,7 @@ test("V11: canceled show keeps preparatory retention, grants no participation, n
 }, info) => {
   await fixture(page, "popover", info);
   await page.getByTestId("native-action").selectOption("cancel");
-  await scriptControl(page, "native-open");
+  await script(page, "native-open");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
   await expect(page.getByTestId("native-openings")).toHaveText("1");
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "opening");
@@ -2325,31 +2299,12 @@ test("V11: canceled show keeps preparatory retention, grants no participation, n
     .poll(() => page.evaluate(() => window.acceptanceObservation.frames))
     .toBeGreaterThan(frames + 5);
   await expect(page.getByTestId("native-openings")).toHaveText("1");
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "closed");
   await nativeOpen(page);
   await expect(page.getByTestId("native-openings")).toHaveText("2");
   await expect(page.getByTestId("native-unused-outputs")).toHaveText("0");
 });
-
-function isUnsupportedWritingMode(record: ErrorRecord): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message === "Unsupported Popover Anchor writing mode: sideways-lr."
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
 
 async function preparationState(page: Page) {
   return page.getByTestId("native-content").evaluate((node) => {
@@ -2388,15 +2343,15 @@ test("V3 V11: an unsupported Anchor writing mode fails the show once; no reveal,
   runtimeErrors.expectExactly([
     {
       description: "one unsupported writing-mode Error reported through ErrorHandler",
-      matches: isUnsupportedWritingMode,
+      matches: (record) => consoleMessage(record, unsupportedWritingMode),
     },
   ]);
   await fixture(page, "popover", info);
   // Authored consumer CSS outside the three supported writing modes.
   await page.getByTestId("writing-mode").selectOption("sideways-lr");
-  await scriptControl(page, "native-open");
+  await script(page, "native-open");
   await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await expectOneReport(runtimeErrors, drainIssues);
+  await runtimeErrors.reported(1);
   await expect(page.getByTestId("native-openings")).toHaveText("1");
   await expect
     .poll(() => preparationState(page))
@@ -2455,7 +2410,7 @@ test("V3 V11: a positioning failure after reveal and a configuration update hide
   runtimeErrors.expectExactly([
     {
       description: "one unsupported writing-mode Error reported through ErrorHandler",
-      matches: isUnsupportedWritingMode,
+      matches: (record) => consoleMessage(record, unsupportedWritingMode),
     },
   ]);
   await fixture(page, "popover", info);
@@ -2474,7 +2429,7 @@ test("V3 V11: a positioning failure after reveal and a configuration update hide
 
   // Authored consumer CSS outside the three supported writing modes fails the next update.
   await page.getByTestId("writing-mode").selectOption("sideways-lr");
-  await expectOneReport(runtimeErrors, drainIssues);
+  await runtimeErrors.reported(1);
   await expect
     .poll(() => preparationState(page))
     .toEqual({
@@ -2522,26 +2477,6 @@ test("V3 V11: a positioning failure after reveal and a configuration update hide
   await expect(page.getByTestId("native-unused-outputs")).toHaveText("0");
 });
 
-function isMissingObserver(record: ErrorRecord): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      typeof argument === "object" &&
-      argument !== null &&
-      "message" in argument &&
-      argument.message ===
-        "Popover position tracking requires ResizeObserver and IntersectionObserver."
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 test("V11 V13: a missing required observer fails the show before tracking acquisition; no listener or observer is left attached", async ({
   page,
   runtimeErrors,
@@ -2550,7 +2485,11 @@ test("V11 V13: a missing required observer fails the show before tracking acquis
   runtimeErrors.expectExactly([
     {
       description: "one missing-observer Error reported through ErrorHandler",
-      matches: isMissingObserver,
+      matches: (record) =>
+        consoleMessage(
+          record,
+          "Popover position tracking requires ResizeObserver and IntersectionObserver.",
+        ),
     },
   ]);
   await fixture(page, "popover", info);
@@ -2609,9 +2548,9 @@ test("V11 V13: a missing required observer fails the show before tracking acquis
       return { restore: () => Reflect.set(window, "ResizeObserver", constructor) };
     });
 
-    await scriptControl(page, "native-open");
+    await script(page, "native-open");
     await expect(page.getByTestId("native-intent")).toHaveText("true");
-    await expectOneReport(runtimeErrors, drainIssues);
+    await runtimeErrors.reported(1);
     await expect
       .poll(() => preparationState(page))
       .toEqual({
@@ -2761,7 +2700,7 @@ test("V5 V12: a retained exit reopened before hide reuses native promotion witho
 
   if (finite) {
     await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "closing");
-    await scriptControl(page, "native-open");
+    await script(page, "native-open");
     await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
     await expect(page.getByTestId("native-openings")).toHaveText("1");
     await expect(page.getByTestId("native-autofocus-count")).toHaveText("1");
@@ -2792,12 +2731,12 @@ test("V13: burst real scroll/layout/config/resize then remount, current geometry
     throw new Error("Missing the first Content host");
   }
 
-  await scriptControl(page, "native-content-mount");
+  await script(page, "native-content-mount");
   // The unmount must render before the remount request; otherwise the toggles coalesce.
   await expect.poll(() => old.evaluate((node) => node.isConnected)).toBe(false);
   await expect(page.getByTestId("native-content")).toHaveCount(0);
   await expect(page.getByTestId("native-intent")).toHaveText("true");
-  await scriptControl(page, "native-content-mount");
+  await script(page, "native-content-mount");
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-phase", "open");
   await expectPreferred(page, "inline-end", "end", 12);
 });
@@ -2891,7 +2830,7 @@ test("V13: a calculation superseded before it resolves is never committed for th
     initial.anchor.left,
   );
   expect(initial.side, "vertical-rl's left is its block end").toBe("block-end");
-  await scriptControl(page, "native-supersede-position");
+  await script(page, "native-supersede-position");
   await expect(page.getByTestId("native-callbacks")).toContainText("supersede");
   await expect
     .poll(() =>
@@ -2960,7 +2899,7 @@ test("V11 H1: canceled initial SSR-open activation keeps settled retained phase 
   await expect(page.getByTestId("native-trigger")).toHaveAttribute("aria-expanded", "false");
   await assertReferences(page, info);
   await stopRetentionObservation(page);
-  await scriptControl(page, "native-close");
+  await script(page, "native-close");
   await closed(page);
   await expect(page.getByTestId("native-content")).toHaveAttribute("data-retained", "false");
 });
@@ -2969,8 +2908,8 @@ test("V14: adjacent authored co-located Trigger/Content navigation without sourc
   page,
 }, info) => {
   await fixture(page, "popover", info);
-  await scriptControl(page, "native-co-locate");
-  await scriptControl(page, "native-autofocus-toggle");
+  await script(page, "native-co-locate");
+  await script(page, "native-autofocus-toggle");
   await nativeOpen(page);
   await assertNativeAuthoredOrder(page);
 });
@@ -3175,13 +3114,13 @@ async function callbackCapture(page: Page, testId: string) {
 }
 
 async function openPresentation(page: Page): Promise<void> {
-  await scriptControl(page, "presentation-open");
+  await script(page, "presentation-open");
   await expect(page.getByTestId("presentation-content")).toHaveAttribute("data-phase", "open");
   await expect.poll(() => presentationNative(page)).toBe(true);
 }
 
 async function closePresentation(page: Page): Promise<void> {
-  await scriptControl(page, "presentation-close");
+  await script(page, "presentation-close");
   await expect(page.getByTestId("presentation-content")).toHaveAttribute("data-phase", "closed");
   await expect.poll(() => presentationNative(page)).toBe(false);
 }
@@ -3197,19 +3136,19 @@ test("V12: a placement change and a scroll during an entrance move the Popover a
 
   if (finite) {
     await pausePresentation(page, "data-entering", "entrance", () =>
-      scriptControl(page, "presentation-open"),
+      script(page, "presentation-open"),
     );
     await expect(content).toHaveAttribute("data-phase", "opening");
   } else {
     await openPresentation(page);
   }
 
-  const before = await content.boundingBox();
+  const before = await box(content);
 
-  await scriptControl(page, "presentation-place");
-  await expect.poll(async () => (await content.boundingBox())?.x).not.toBe(before?.x);
+  await script(page, "presentation-place");
+  await expect.poll(async () => (await box(content)).x).not.toBe(before.x);
 
-  const placed = await content.boundingBox();
+  const placed = await box(content);
 
   await page.getByTestId("presentation-inner").evaluate((node) => {
     node.scrollTop = 8;
@@ -3218,9 +3157,7 @@ test("V12: a placement change and a scroll during an entrance move the Popover a
     node.scrollTop = 12;
   });
   // The Popover follows its Anchor up by both scrolls.
-  await expect
-    .poll(async () => placed!.y - ((await content.boundingBox())?.y ?? placed!.y))
-    .toBeCloseTo(20, 0);
+  await expect.poll(async () => placed.y - (await box(content)).y).toBeCloseTo(20, 0);
 
   if (finite) {
     await expect(content).toHaveAttribute("data-phase", "opening");
@@ -3290,14 +3227,14 @@ test("V12 V13: a finite entrance or exit that settles after the READ starting a 
   if (!finite) {
     await openPresentation(page);
     await expectPreferred(page, "block-end", "start", 8, hosts);
-    await scriptControl(page, "presentation-place-settle");
+    await script(page, "presentation-place-settle");
     await expectPreferred(page, "block-start", "end", 12, hosts);
     expect(await presentationRecord(page, "data-settle-read")).toMatchObject({
       phase: "open",
       finished: 0,
     });
     await closePresentation(page);
-    await scriptControl(page, "presentation-default-place-settle");
+    await script(page, "presentation-default-place-settle");
     await expect
       .poll(() => presentationRecord(page, "data-settle-read"))
       .toMatchObject({ phase: "closed", finished: 0 });
@@ -3309,7 +3246,7 @@ test("V12 V13: a finite entrance or exit that settles after the READ starting a 
   }
 
   await pausePresentation(page, "data-entering", "entrance", () =>
-    scriptControl(page, "presentation-open"),
+    script(page, "presentation-open"),
   );
   await expect.poll(() => presentationNative(page)).toBe(true);
   await expect(content).toHaveAttribute("data-phase", "opening");
@@ -3319,7 +3256,7 @@ test("V12 V13: a finite entrance or exit that settles after the READ starting a 
   // The placement change starts a position calculation in the next render's READ; a consumer
   // READ hook after it finishes the entrance, so Presence settles before any WRITE can commit
   // that result. Nothing else changes, so no further tracking event can request another one.
-  await scriptControl(page, "presentation-place-settle");
+  await script(page, "presentation-place-settle");
   await expect(content).toHaveAttribute("data-phase", "open");
   await expectPreferred(page, "block-start", "end", 12, hosts);
 
@@ -3347,15 +3284,13 @@ test("V12 V13: a finite entrance or exit that settles after the READ starting a 
   expect(movedBatch).toBeGreaterThanOrEqual(presentBatch);
 
   // A visible exit that settles while that READ's calculation is pending hides without error.
-  await pausePresentation(page, "data-leaving", "exit", () =>
-    scriptControl(page, "presentation-close"),
-  );
+  await pausePresentation(page, "data-leaving", "exit", () => script(page, "presentation-close"));
   await expect(content).toHaveAttribute("data-phase", "closing");
   expect(await presentationNative(page)).toBe(true);
   await page.evaluate(() => {
     window.presentationProof.batches = [];
   });
-  await scriptControl(page, "presentation-default-place-settle");
+  await script(page, "presentation-default-place-settle");
   await expect(content).toHaveAttribute("data-phase", "closed");
   await expect.poll(() => presentationNative(page)).toBe(false);
   await info.attach("exit-settle-interleaving", {
@@ -3378,7 +3313,7 @@ test("V10: authored important opacity survives reveal and exit, and a normal opa
   page,
 }, info) => {
   await mountPresentation(page, info);
-  await scriptControl(page, "presentation-important-opacity");
+  await script(page, "presentation-important-opacity");
   await expectAuthored(page, { opacity: "0.8", opacityPriority: "important", native: false });
   await openPresentation(page);
   await expectAuthored(page, { opacity: "0.8", opacityPriority: "important", native: true });
@@ -3387,7 +3322,7 @@ test("V10: authored important opacity survives reveal and exit, and a normal opa
 
   // A normal-priority binding write while open survives the exit.
   await openPresentation(page);
-  await scriptControl(page, "presentation-normal-opacity");
+  await script(page, "presentation-normal-opacity");
   await expectAuthored(page, { opacity: "0.6", opacityPriority: "", native: true });
   await closePresentation(page);
   await expectAuthored(page, { opacity: "0.6", opacityPriority: "", native: false });
@@ -3398,7 +3333,7 @@ test("V10 V11: preparatory frames stay transparent; the first visible frame is p
   page,
 }, info) => {
   await mountPresentation(page, info);
-  await scriptControl(page, "presentation-collision-baseline");
+  await script(page, "presentation-collision-baseline");
   await expectAuthored(page, { opacity: "0.8", opacityPriority: "important", native: false });
   await page.evaluate(() => {
     const sample = () => {
@@ -3480,7 +3415,7 @@ test("V10 V11: preparatory frames stay transparent; the first visible frame is p
       consumerVisual: "preserved",
       native: true,
     });
-  await scriptControl(page, "presentation-live-change");
+  await script(page, "presentation-live-change");
   await expect(page.getByTestId("presentation-live")).toHaveText("updated");
   await closePresentation(page);
   await expect
@@ -3495,8 +3430,8 @@ test("V10 V11: preparatory frames stay transparent; the first visible frame is p
     });
 
   // A canceled show restores the same authored baseline and unrelated custom property.
-  await scriptControl(page, "presentation-cancel-show");
-  await scriptControl(page, "presentation-open");
+  await script(page, "presentation-cancel-show");
+  await script(page, "presentation-open");
   await expect(page.getByTestId("presentation-intent")).toHaveText("true");
   await expect
     .poll(() => presentationStyles(page))
@@ -3524,7 +3459,7 @@ test("V3 V10: Anchor axes changed before the earlyRead of a ready, unrevealed re
   // A consumer render hook, running before the owner's hooks in each phase, flips the Anchor's
   // direction in earlyRead while the entering Content is still transparent, and records the
   // presentation in READ at the moment opacity suppression is released.
-  await scriptControl(page, "presentation-arm-axes");
+  await script(page, "presentation-arm-axes");
   await openPresentation(page);
   await expect.poll(() => presentationRecord(page, "data-first-visible")).not.toBeNull();
 

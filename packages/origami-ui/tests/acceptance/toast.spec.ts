@@ -1,28 +1,7 @@
-import { test, expect, type ErrorRecord } from "./contract-test.js";
+import { test, expect, consoleMessage } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The `ErrorHandler` report of a second region registering with a toaster. */
-function isSecondRegion(record: ErrorRecord): boolean {
-  if (record.source !== "console") {
-    return false;
-  }
-
-  for (const argument of record.arguments ?? []) {
-    if (
-      isRecord(argument) &&
-      argument.message === "A toaster supports only one mounted toast region."
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
+import { script } from "./page.js";
 
 function toast(page: Page, title: string): Locator {
   return page.getByTestId(`toast-${title}`);
@@ -43,17 +22,6 @@ async function expectRegion(region: Locator): Promise<void> {
   await expect(region).toHaveAttribute("aria-atomic", "false");
   await expect(region).toHaveAttribute("tabindex", "-1");
   await expect(region).toHaveAttribute("aria-label", "Notifications");
-}
-
-/** A script click: never a trusted gesture, and it doesn't move focus or the pointer. */
-async function script(page: Page, id: string): Promise<void> {
-  await page.getByTestId(id).evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Expected a fixture control button");
-    }
-
-    node.click();
-  });
 }
 
 type Exit = {
@@ -824,15 +792,15 @@ test("TO7: the abstract toaster isn't injectable; factory and existing Options r
   // A second region on the main toaster throws when it registers, through ErrorHandler.
   await drainIssues();
   expect(runtimeErrors.records).toEqual([]);
-  runtimeErrors.expectExactly([{ description: "second region", matches: isSecondRegion }]);
+  runtimeErrors.expectExactly([
+    {
+      description: "second region",
+      matches: (record) =>
+        consoleMessage(record, "A toaster supports only one mounted toast region."),
+    },
+  ]);
   await page.getByTestId("mount-second-region").click();
-  await expect
-    .poll(async () => {
-      await drainIssues();
-
-      return runtimeErrors.records.length;
-    })
-    .toBe(1);
+  await runtimeErrors.reported(1);
 
   // The first region keeps working.
   await page.getByTestId("add").click();

@@ -4,12 +4,12 @@ import {
   cell,
   describeAllClosed,
   pressUntilFocused,
-  scriptControl,
   segment,
   segmentTexts,
   shown,
 } from "./date-picker-parts.js";
 import { fixture } from "./observation.js";
+import { script } from "./page.js";
 
 // Date-time picker (section 27, DP28–DP37), against the `date-time-picker` fixture. Every
 // Calendar shows 27 October 2026 as today.
@@ -110,7 +110,7 @@ test("DP29 date-time picker, a complete time: a choice by pointer or keys writes
   await fixture(page, "date-time-picker", info);
 
   // Row A: 27 October 2026, 09:30 committed; choose 28.
-  await scriptControl(page, "t-set");
+  await script(page, "t-set");
   await expect.poll(() => segmentTexts(page, "t")).toBe("10/27/2026, 09:30 AM");
   await openOn(page, "t", "2026-10-27");
   expect(await selectedDay(page, "t")).toBe("2026-10-27");
@@ -144,7 +144,7 @@ test("DP29 date-time picker, a complete time: a choice by pointer or keys writes
   await expect(page.getByTestId("t-value-changes")).toHaveText("2");
 
   // A value of the other precision: the choice commits the root's, minute.
-  await scriptControl(page, "t-set-seconds");
+  await script(page, "t-set-seconds");
   await expect(page.getByTestId("t-value")).toHaveText("2026-10-27T09:30:15");
   await expect.poll(() => segmentTexts(page, "t")).toBe("10/27/2026, 09:30 AM");
   await openOn(page, "t", "2026-10-27");
@@ -208,7 +208,7 @@ test("DP31 date-time picker, rows C and C′: with the minute cleared, choosing 
 }, info) => {
   await fixture(page, "date-time-picker", info);
 
-  await scriptControl(page, "t-set");
+  await script(page, "t-set");
   await segment(page, "t", "minute").click();
   await page.keyboard.press("Delete");
   await expect.poll(() => segmentTexts(page, "t")).toBe("10/27/2026, 09:–– AM");
@@ -290,7 +290,7 @@ test("DP33 date-time picker: a choice of the day shown replaces an impossible or
 }, info) => {
   await fixture(page, "date-time-picker", info);
 
-  await scriptControl(page, "t-set-31");
+  await script(page, "t-set-31");
   await expect.poll(() => segmentTexts(page, "t")).toBe("10/31/2026, 09:30 AM");
 
   // November has no 31st: the draft names no day, so the Calendar selects the committed one.
@@ -370,7 +370,7 @@ test("DP36 date-time picker and Signal Forms: focusBoundControl() focuses the fi
 }, info) => {
   await fixture(page, "date-time-picker", info);
 
-  await scriptControl(page, "t-focus");
+  await script(page, "t-focus");
   await expect(segment(page, "t", "month")).toBeFocused();
   await expect(page.getByTestId("t-touched")).toHaveText("false");
 
@@ -379,14 +379,14 @@ test("DP36 date-time picker and Signal Forms: focusBoundControl() focuses the fi
   await page.keyboard.press("Enter");
   await expect(cell(page, "t", "2026-10-27")).toBeFocused();
   expect(await selectedDay(page, "t")).toBeNull();
-  await scriptControl(page, "t-set-31");
+  await script(page, "t-set-31");
   await expect.poll(() => selectedDay(page, "t")).toBe("2026-10-31");
   await expect.poll(() => segmentTexts(page, "t")).toBe("10/31/2026, 09:30 AM");
   await expect(page.getByTestId("t-open")).toHaveText("true");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("t-trigger")).toBeFocused();
 
-  await scriptControl(page, "t-clear");
+  await script(page, "t-clear");
   await expect(page.getByTestId("t-value")).toHaveText("null");
   await expect.poll(() => segmentTexts(page, "t")).toBe("––/––/––––, ––:–– ––");
   await expect(page.getByTestId("t-parse")).toHaveText("");

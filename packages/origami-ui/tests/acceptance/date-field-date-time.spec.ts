@@ -1,148 +1,19 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
 import { moveFocus } from "./text-editing.js";
+import { script } from "./page.js";
+import {
+  root,
+  segment,
+  texts,
+  order,
+  focused,
+  expectClean,
+  describeDirect,
+  paste,
+} from "./date-field-segments.js";
 
 // Date-time field (section 25, DF from DF37), against the `date-time-field` fixture.
-
-function root(page: Page, name: string): Locator {
-  return page.getByTestId(`${name}-root`);
-}
-
-function segment(page: Page, name: string, unit: string): Locator {
-  return root(page, name).locator(`[data-segment="${unit}"]`);
-}
-
-/** The root's segment and literal texts in DOM order. */
-async function texts(page: Page, name: string): Promise<string[]> {
-  return root(page, name)
-    .locator("[data-segment], [data-literal]")
-    .evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
-}
-
-async function order(page: Page, name: string): Promise<string[]> {
-  return root(page, name)
-    .locator("[data-segment]")
-    .evaluateAll((elements) => elements.map((element) => element.getAttribute("data-segment")!));
-}
-
-/** The code points of the root's literals, so U+202F and U+0020 stay apart. */
-async function literals(page: Page, name: string): Promise<string[]> {
-  return root(page, name)
-    .locator("[data-literal]")
-    .evaluateAll((elements) =>
-      elements.map((element) => {
-        const points: string[] = [];
-
-        for (const character of element.textContent ?? "") {
-          points.push(`U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`);
-        }
-
-        return points.join(" ");
-      }),
-    );
-}
-
-/** The focused element's segment unit, or its test ID, or its tag. */
-async function focused(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const active = document.activeElement;
-
-    if (active === null) {
-      return "none";
-    }
-
-    return (
-      active.getAttribute("data-segment") ?? active.getAttribute("data-testid") ?? active.tagName
-    );
-  });
-}
-
-/** Clicks a button from script, so focus stays where it is. */
-async function press(page: Page, testId: string): Promise<void> {
-  await page.getByTestId(testId).evaluate((button: HTMLElement) => button.click());
-}
-
-/** Every segment of the root holds exactly one text node and no element. */
-async function expectClean(page: Page, name: string): Promise<void> {
-  const shapes = await root(page, name)
-    .locator("[data-segment]")
-    .evaluateAll((elements) =>
-      elements.map((element) => {
-        const kinds: string[] = [];
-
-        for (const node of element.childNodes) {
-          kinds.push(node.nodeName);
-        }
-
-        return kinds.join(",");
-      }),
-    );
-
-  for (const shape of shapes) {
-    expect(shape).toBe("#text");
-  }
-}
-
-/** The `en-US` Field case's naming, layout, literals and segments, as rendered now. */
-async function describeDirect(page: Page): Promise<Record<string, unknown>> {
-  const group = page.getByTestId("direct-group");
-  const layout = JSON.parse((await root(page, "direct").getAttribute("data-layout")) ?? "null");
-
-  return {
-    group: {
-      role: await group.getAttribute("role"),
-      labelledBy: await group.getAttribute("aria-labelledby"),
-      describedBy: await group.getAttribute("aria-describedby"),
-    },
-    layout,
-    literals: await literals(page, "direct"),
-    segments: await root(page, "direct")
-      .locator("[data-segment]")
-      .evaluateAll((elements) =>
-        elements.map((element) => {
-          const read: Record<string, unknown> = { text: element.textContent };
-
-          for (const attribute of [
-            "data-segment",
-            "role",
-            "id",
-            "aria-label",
-            "aria-labelledby",
-            "aria-valuenow",
-            "aria-valuemin",
-            "aria-valuemax",
-            "aria-valuetext",
-            "aria-required",
-            "inputmode",
-            "contenteditable",
-            "tabindex",
-            "data-placeholder",
-          ]) {
-            read[attribute] = element.getAttribute(attribute);
-          }
-
-          return read;
-        }),
-      ),
-  };
-}
-
-/** Pastes `text` on `target` with a plain event: Firefox drops a constructed ClipboardEvent's data. */
-async function paste(target: Locator, text: string): Promise<void> {
-  const prevented = await target.evaluate((element: HTMLElement, data: string) => {
-    const event = new Event("paste", { bubbles: true, cancelable: true });
-
-    Object.defineProperty(event, "clipboardData", {
-      value: { getData: (type: string) => (type === "text/plain" ? data : "") },
-    });
-    element.dispatchEvent(event);
-
-    return event.defaultPrevented;
-  }, text);
-
-  expect(prevented).toBe(true);
-}
 
 /** Node's `en-US` texts for 2026-10-27T09:30, which a hydrated root keeps (U+202F before AM). */
 const directTexts = ["10", "/", "27", "/", "2026", ", ", "09", ":", "30", " ", "AM"];
@@ -596,7 +467,7 @@ for (const name of ["direct", "composed"] as const) {
     await segment(page, name, "minute").focus();
     await page.keyboard.press("Delete");
     await expect(parse).toHaveText("dateTimeIncomplete");
-    await press(page, `${name}-clear`);
+    await script(page, `${name}-clear`);
     await expect(value).toHaveText("");
     await expect(parse).toHaveText("");
     await expect.poll(async () => (await texts(page, name)).join("")).not.toMatch(/\d/);
@@ -644,18 +515,18 @@ test("DF45 a precision or hour-cycle change over a half-typed draft refreshes th
 
   // A date unit emptied, then minute to second precision and back.
   await empty("day");
-  await press(page, "layout-precision");
+  await script(page, "layout-precision");
   await expectShown(["09", ":", "30", ":", "00"]);
   await empty("month");
-  await press(page, "layout-precision");
+  await script(page, "layout-precision");
   await expectShown(["09", ":", "30"]);
 
   // The year emptied, then 24 to 12 hours; the day period emptied, then 12 to 24.
   await empty("year");
-  await press(page, "layout-cycle");
+  await script(page, "layout-cycle");
   await expectShown(["09", ":", "30", expect.any(String), "am"]);
   await empty("dayPeriod");
-  await press(page, "layout-cycle");
+  await script(page, "layout-cycle");
   await expectShown(["09", ":", "30"]);
   await expect
     .poll(() => order(page, "layout"))
@@ -668,7 +539,7 @@ test("DF45 a precision or hour-cycle change over a half-typed draft refreshes th
   await page.keyboard.type("1");
   await expect(day).toHaveText("01");
   await expect(page.getByTestId("gb-parse")).toHaveText("dateTimeIncomplete");
-  await press(page, "gb-precision");
+  await script(page, "gb-precision");
   await expect
     .poll(() => texts(page, "gb"))
     .toEqual(["––", "/", "––", "/", "––––", ", ", "––", ":", "––", ":", "––"]);
@@ -694,7 +565,7 @@ test("DF46 Field naming and touch: segments are named by the Label; focus moving
 
   expect(empty, "separators aren't exposed").not.toContain("- text");
 
-  await press(page, "composed-focus");
+  await script(page, "composed-focus");
   await expect.poll(() => focused(page)).toBe("day");
 
   for (let index = 0; index < 4; index += 1) {
@@ -706,7 +577,7 @@ test("DF46 Field naming and touch: segments are named by the Label; focus moving
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("composed-touched")).toHaveText("true");
 
-  await press(page, "direct-focus");
+  await script(page, "direct-focus");
   await expect(segment(page, "direct", "month")).toBeFocused();
 
   for (let index = 0; index < 5; index += 1) {
@@ -719,7 +590,7 @@ test("DF46 Field naming and touch: segments are named by the Label; focus moving
   await expect(segment(page, "direct", "hour")).toBeFocused();
   await expect(page.getByTestId("direct-touched")).toHaveText("false");
   await page.keyboard.press("Delete");
-  await press(page, "direct-submit");
+  await script(page, "direct-submit");
   await expect(page.getByTestId("direct-touched")).toHaveText("true");
   await expect(page.getByTestId("direct-error")).toHaveText("dateTimeIncomplete");
   await expect(page.getByTestId("direct-group")).toHaveAttribute(

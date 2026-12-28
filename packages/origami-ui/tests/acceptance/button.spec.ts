@@ -1,30 +1,12 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
+import { preventNextMousedownFocus, expectTabStop } from "./roving.js";
+import { settle } from "./page.js";
 
 /** Locates `role` inside the Button cases fixture's element marked `name`. */
 function casePart(page: Page, name: string, role: string): Locator {
   return page.locator(`[data-button-case="${name}"] [data-role="${role}"]`);
-}
-
-/**
- * A wrong write would render only after the zoneless scheduler's next turn (an animation frame
- * or a timer), so let both pass before asserting it never happened.
- */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
-
-/** Safari on macOS doesn't focus a clicked button; preventing mousedown's default reproduces that in every engine. */
-async function preventNextMousedownFocus(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    document.addEventListener("mousedown", (event) => event.preventDefault(), {
-      capture: true,
-      once: true,
-    });
-  });
 }
 
 /** Disabled but focusable: `aria-disabled` and `data-disabled` without native `disabled`. */
@@ -45,20 +27,6 @@ async function expectNativelyDisabled(button: Locator): Promise<void> {
   await expect(button).toHaveJSProperty("disabled", true);
   await expect(button).toHaveAttribute("aria-disabled", "true");
   await expect(button).toHaveAttribute("data-disabled", "");
-}
-
-/** Exactly one button inside `container` is the tab stop, and it is `expected`; null means none is. */
-async function expectTabStop(container: Locator, expected: Locator | null): Promise<void> {
-  const stops = container.locator('button[tabindex="0"]');
-
-  if (expected === null) {
-    await expect(stops).toHaveCount(0);
-
-    return;
-  }
-
-  await expect(stops).toHaveCount(1);
-  await expect(expected).toHaveAttribute("tabindex", "0");
 }
 
 test("F1: a Button binds type=button and its disabled attributes; focusable while disabled it keeps its Tab stop and the consumer's click listener still runs; replaced Options win", async ({

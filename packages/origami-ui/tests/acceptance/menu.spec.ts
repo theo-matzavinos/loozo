@@ -11,6 +11,7 @@ import {
   settled,
   shifted,
 } from "./geometry.js";
+import { frames, script, box } from "./page.js";
 
 // MN means the Menu section. Cases run against the `menu` fixture; MN8's replay runs in
 // hydration.spec.ts.
@@ -40,20 +41,6 @@ async function expectOpen(trigger: Locator, content: Locator): Promise<void> {
 async function expectClosed(trigger: Locator, content: Locator): Promise<void> {
   await expect.poll(shown(content)).toBe(false);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-}
-
-/** Two animation frames, so a stray click or a scheduled reopen would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /**
@@ -343,8 +330,7 @@ test("MN3: arrows wrap, Home and End reach the ends, a disabled item is focused 
 
   expect(point).toBeDefined();
 
-  const x = point?.x ?? 0;
-  const y = point?.y ?? 0;
+  const { x, y } = point!;
 
   // After a key, pointer events at the pointer's last position aren't movement: leaving Share for
   // PDF and moving on it there, as every engine sends when the items move under a still cursor.
@@ -834,11 +820,6 @@ test("MN8: server HTML is closed with the menu's roles, names and tabindex, and 
   await expect(page.getByTestId("waiting-first")).toBeFocused();
   await page.keyboard.press("Escape");
 });
-
-/** A scripted click, which moves no focus. */
-async function script(page: Page, testId: string): Promise<void> {
-  await page.getByTestId(testId).evaluate((node) => (node as HTMLElement).click());
-}
 
 test("MN9: Enter and Space while an opening hasn't reached its item keep the menu opening on the requested item; focus moved anywhere but the Trigger or the menu cancels a pending entry for good, also when it comes back or falls to the body", async ({
   page,
@@ -2125,14 +2106,9 @@ test("MN37: in right to left, ArrowLeft opens a submenu placed on the left and A
     anchor: "format-align",
     content: "align-content",
   });
-  const [alignBox, contentBox] = await Promise.all([
-    align.boundingBox(),
-    alignContent.boundingBox(),
-  ]);
+  const [alignBox, contentBox] = await Promise.all([box(align), box(alignContent)]);
 
-  expect((contentBox?.x ?? 0) + (contentBox?.width ?? 0)).toBeLessThanOrEqual(
-    (alignBox?.x ?? 0) + 1,
-  );
+  expect(contentBox.x + contentBox.width).toBeLessThanOrEqual(alignBox.x + 1);
   // ArrowLeft inside moves nothing; ArrowRight closes the submenu.
   await page.keyboard.press("ArrowLeft");
   await frames(page);

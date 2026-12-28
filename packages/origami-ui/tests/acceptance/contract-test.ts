@@ -15,7 +15,32 @@ type RuntimeErrors = {
   drain: () => Promise<void>;
   /** The final records must be exactly these, in order; anything else fails at teardown. */
   expectExactly: (expected: ErrorExpectation[]) => void;
+  /** Waits until `count` errors are recorded, their arguments captured. */
+  reported: (count: number) => Promise<void>;
 };
+
+/**
+ * An error with this message, logged by the application's `ErrorHandler`. It is read from the
+ * console arguments: Firefox's console text names only the error's type.
+ */
+export function consoleMessage(record: ErrorRecord, message: string): boolean {
+  if (record.source !== "console") {
+    return false;
+  }
+
+  for (const argument of record.arguments ?? []) {
+    if (
+      typeof argument === "object" &&
+      argument !== null &&
+      "message" in argument &&
+      argument.message === message
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export const test = base.extend<{
   runtimeErrors: RuntimeErrors;
@@ -124,6 +149,15 @@ export const test = base.extend<{
         drain,
         expectExactly: (declared) => {
           expected.push(...declared);
+        },
+        reported: async (count) => {
+          await expect
+            .poll(async () => {
+              await drain();
+
+              return records.length;
+            })
+            .toBe(count);
         },
       });
       await drain();

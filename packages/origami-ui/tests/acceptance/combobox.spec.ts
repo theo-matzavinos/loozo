@@ -2,6 +2,7 @@ import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
 import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
+import { frames, box } from "./page.js";
 
 // CB means section 31. Cases run against the `combobox` fixture. "Open" is `:popover-open` on
 // Content with the input's `aria-expanded="true"`; "active" is the input's
@@ -36,20 +37,6 @@ async function expectActive(input: Locator, option: Locator, content: Locator): 
 async function expectNoneActive(input: Locator, content: Locator): Promise<void> {
   await expect(input).not.toHaveAttribute("aria-activedescendant", /.*/);
   await expect(content.locator("[data-active]")).toHaveCount(0);
-}
-
-/** Two animation frames, so a stray write or a scheduled reopen would have rendered. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
 }
 
 /** A script action: a click without the pointer, so no layer sees an outside press. */
@@ -551,45 +538,29 @@ test("CB7: keys reveal the active option in a capped list of 111 by scrolling th
   await page.evaluate(() => window.scrollBy(0, 40));
 
   const scrollY = await page.evaluate(() => window.scrollY);
-  const visible = (item: number) =>
-    page.evaluate(
-      ([list, target]) => {
-        const box = document.querySelector<HTMLElement>(`[data-testid="${list}"]`);
-        const node = document.querySelector<HTMLElement>(`[data-testid="${target}"]`);
-
-        if (box === null || node === null) {
-          return false;
-        }
-
-        const outer = box.getBoundingClientRect();
-        const inner = node.getBoundingClientRect();
-
-        return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
-      },
-      ["long-content", `long-${item}`],
-    );
+  const visible = (item: number) => insideList(content, option(item));
 
   await input.evaluate((node) => node.focus({ preventScroll: true }));
   await page.keyboard.press("ArrowDown");
   await expectOpen(input, content);
   await expectActive(input, option(80), content);
-  await expect.poll(() => visible(80)).toBe(true);
+  await expect.poll(visible(80)).toBe(true);
 
   for (let step = 0; step < 12; step += 1) {
     await page.keyboard.press("ArrowDown");
   }
 
   await expectActive(input, option(92), content);
-  await expect.poll(() => visible(92)).toBe(true);
+  await expect.poll(visible(92)).toBe(true);
   await page.keyboard.press("PageUp");
   await page.keyboard.press("PageUp");
   await page.keyboard.press("PageUp");
   await page.keyboard.press("PageUp");
   await expectActive(input, option(52), content);
-  await expect.poll(() => visible(52)).toBe(true);
+  await expect.poll(visible(52)).toBe(true);
   await page.keyboard.press("PageDown");
   await expectActive(input, option(62), content);
-  await expect.poll(() => visible(62)).toBe(true);
+  await expect.poll(visible(62)).toBe(true);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
   await page.keyboard.press("Escape");
   await expectClosed(input, content);
@@ -1158,41 +1129,57 @@ test("CB15 H2 H3: under incremental hydration, text typed into a dehydrated bloc
 });
 
 /**
- * Dispatches an edit appending " x" to the customer input when Angular attaches its `input`
+ * Dispatches an edit appending `text` to the input `testId` when Angular attaches its `input`
  * listener, in its creation pass, before the update pass sets the root's inputs and runs the
  * input's ngOnInit, then bootstraps the held page and waits for the shell to attach.
  */
-async function draftBeforeInit(page: Page, info: TestInfo): Promise<void> {
-  await page.addInitScript(() => {
-    const add = EventTarget.prototype.addEventListener;
-    const marked = window as unknown as { cb18Dispatched?: boolean };
+async function draftBeforeInit(
+  page: Page,
+  info: TestInfo,
+  { path, testId, text }: { path: string; testId: string; text: string },
+): Promise<void> {
+  await page.addInitScript(
+    ({ testId, text }) => {
+      const add = EventTarget.prototype.addEventListener;
+      const marked = window as unknown as { draftDispatched?: boolean };
 
-    EventTarget.prototype.addEventListener = function (
-      this: EventTarget,
-      ...args: Parameters<EventTarget["addEventListener"]>
-    ): void {
-      add.apply(this, args);
+      EventTarget.prototype.addEventListener = function (
+        this: EventTarget,
+        ...args: Parameters<EventTarget["addEventListener"]>
+      ): void {
+        add.apply(this, args);
 
-      if (
-        args[0] === "input" &&
-        marked.cb18Dispatched === undefined &&
-        this instanceof HTMLInputElement &&
-        this.dataset["testid"] === "customer-input"
-      ) {
-        marked.cb18Dispatched = true;
-        this.value = `${this.value} x`;
-        this.dispatchEvent(
-          new InputEvent("input", { bubbles: true, inputType: "insertText", data: "x" }),
-        );
-      }
-    };
-  });
+        if (
+          args[0] === "input" &&
+          marked.draftDispatched === undefined &&
+          this instanceof HTMLInputElement &&
+          this.dataset["testid"] === testId
+        ) {
+          marked.draftDispatched = true;
+          this.value = `${this.value}${text}`;
+          this.dispatchEvent(
+            new InputEvent("input", { bubbles: true, inputType: "insertText", data: "x" }),
+          );
+        }
+      };
+    },
+    { testId, text },
+  );
 
-  const release = await bootstrapHeld(page, "/combobox", info);
+  const release = await bootstrapHeld(page, path, info);
 
   release();
   await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
 }
+
+/** Waits until `draftBeforeInit`'s edit was dispatched. */
+async function expectDrafted(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => (window as { draftDispatched?: boolean }).draftDispatched))
+    .toBe(true);
+}
+
+const customerDraft = { path: "/combobox", testId: "customer-input", text: " x" };
 
 test("CB18 H3: an input event between the input's creation and its ngOnInit, before Angular set the root's inputs, is adopted as a draft: not committed, nothing opened, the consumer's query binding kept", async ({
   page,
@@ -1203,7 +1190,7 @@ test("CB18 H3: an input event between the input's creation and its ngOnInit, bef
   const value = page.getByTestId("customer-value");
   const content = page.getByTestId("customer-content");
 
-  await draftBeforeInit(page, info);
+  await draftBeforeInit(page, info, customerDraft);
 
   if (incremental) {
     // The block's listeners attach when it hydrates, which a key triggers; ArrowDown replays and opens.
@@ -1219,9 +1206,7 @@ test("CB18 H3: an input event between the input's creation and its ngOnInit, bef
   }
 
   await expectOpen(input, content);
-  await expect
-    .poll(() => page.evaluate(() => (window as { cb18Dispatched?: boolean }).cb18Dispatched))
-    .toBe(true);
+  await expectDrafted(page);
   await expect(input).toHaveValue("Bianca Rossi x");
   await expect(query).toHaveText("Bianca Rossi x");
   await expect(value).toHaveText("number:2");
@@ -1244,7 +1229,7 @@ test("CB19 H3: a close leaving the adopted draft restores the committed text: Ta
   const content = page.getByTestId("customer-content");
 
   const adoptDraft = async (): Promise<void> => {
-    await draftBeforeInit(page, info);
+    await draftBeforeInit(page, info, customerDraft);
 
     if (incremental) {
       // The draft is adopted only when ArrowDown hydrates the block, whose replay opens the list.
@@ -1909,55 +1894,17 @@ test("CB30: with [formField] on an array field a choice writes the array without
   await expect(ui.input).toHaveAttribute("aria-invalid", "true");
 });
 
-/**
- * Dispatches an edit typing "x" into the Countries input when Angular attaches its `input`
- * listener, before the input's ngOnInit, so the input adopts it as a draft with the list closed,
- * as CB18 does; under incremental hydration a click on the block's Outside button hydrates it.
- */
-async function countriesDraftBeforeInit(page: Page, info: TestInfo): Promise<void> {
-  await page.addInitScript(() => {
-    const add = EventTarget.prototype.addEventListener;
-    const marked = window as unknown as { cb31Dispatched?: boolean };
-
-    EventTarget.prototype.addEventListener = function (
-      this: EventTarget,
-      ...args: Parameters<EventTarget["addEventListener"]>
-    ): void {
-      add.apply(this, args);
-
-      if (
-        args[0] === "input" &&
-        marked.cb31Dispatched === undefined &&
-        this instanceof HTMLInputElement &&
-        this.dataset["testid"] === "input"
-      ) {
-        marked.cb31Dispatched = true;
-        this.value = `${this.value}x`;
-        this.dispatchEvent(
-          new InputEvent("input", { bubbles: true, inputType: "insertText", data: "x" }),
-        );
-      }
-    };
-  });
-
-  const release = await bootstrapHeld(page, "/combobox-multiple", info);
-
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-  if (info.project.metadata.hydration === "incremental") {
-    await page.getByTestId("outside").click();
-  }
-
-  await expect
-    .poll(() => page.evaluate(() => (window as { cb31Dispatched?: boolean }).cb31Dispatched))
-    .toBe(true);
-}
-
 test("CB31 H3: focus moving from the input into the chips, Remove buttons included, isn't touch and closes the list without a choice, also while it is closed, so a draft adopted before the input's ngOnInit reverts; focus leaving them for another element or for nothing touches once", async ({
   page,
 }, info) => {
-  await countriesDraftBeforeInit(page, info);
+  await draftBeforeInit(page, info, { path: "/combobox-multiple", testId: "input", text: "x" });
+
+  if (info.project.metadata.hydration === "incremental") {
+    // Hydrates the block, whose input then adopts the draft.
+    await page.getByTestId("outside").click();
+  }
+
+  await expectDrafted(page);
 
   const ui = countriesParts(page);
 
@@ -2346,13 +2293,9 @@ test("CB39 H2 H3: a trusted Remove press whose mousedown hydrates the dormant bl
 
   await ui.remove("c02").scrollIntoViewIfNeeded();
 
-  const bounds = await ui.remove("c02").boundingBox();
+  const bounds = await box(ui.remove("c02"));
 
-  expect(bounds).not.toBeNull();
-  await page.mouse.move(
-    (bounds?.x ?? 0) + (bounds?.width ?? 0) / 2,
-    (bounds?.y ?? 0) + (bounds?.height ?? 0) / 2,
-  );
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await page.mouse.down();
 
   try {
@@ -2575,22 +2518,16 @@ test("CB43 H3: a chip's keys before its ngOnInit, while it isn't registered, sta
 
 /** Whether `option` lies inside `list`'s scrollport, within a pixel. */
 function insideList(list: Locator, option: Locator): () => Promise<boolean> {
-  return async () => {
-    const id = await option.getAttribute("id");
+  return async () =>
+    list.evaluate(
+      (node, row) => {
+        const bounds = node.getBoundingClientRect();
+        const rect = row.getBoundingClientRect();
 
-    return list.evaluate((node, optionId) => {
-      const row = document.getElementById(optionId ?? "");
-
-      if (row === null) {
-        return false;
-      }
-
-      const bounds = node.getBoundingClientRect();
-      const rect = row.getBoundingClientRect();
-
-      return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
-    }, id);
-  };
+        return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+      },
+      await option.elementHandle(),
+    );
 }
 
 test("CB26: a click on the only match of a filtered search reveals it once the cleared query renders the whole list: the active option is inside Content's scrollport and the page doesn't scroll", async ({

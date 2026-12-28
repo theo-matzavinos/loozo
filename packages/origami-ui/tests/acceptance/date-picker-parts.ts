@@ -3,17 +3,6 @@ import { expect } from "./contract-test.js";
 
 // What both date-picker specs share: script actions, the pickers' parts and their closed attributes.
 
-/** A script action: a click from script on a fixture button, not a pointer gesture. */
-export async function scriptControl(page: Page, id: string): Promise<void> {
-  await page.getByTestId(id).evaluate((node) => {
-    if (!(node instanceof HTMLButtonElement)) {
-      throw new Error("Expected a script-action button");
-    }
-
-    node.click();
-  });
-}
-
 /** The cell of `date` in picker `name`'s Calendar. */
 export function cell(page: Page, name: string, date: string): Locator {
   return page.getByTestId(`${name}-content`).locator(`td[data-date="${date}"]`);

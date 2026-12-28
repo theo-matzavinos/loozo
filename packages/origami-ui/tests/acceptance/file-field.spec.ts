@@ -3,6 +3,7 @@ import type { CDPSession, Locator, Page, TestInfo } from "playwright/test";
 import { open, writeFile } from "node:fs/promises";
 import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
 import { focusedTestId, moveFocus } from "./text-editing.js";
+import { out, frames } from "./page.js";
 
 // File field (section 33, FF). FF1 is the package, type and documentation gates, FF8 the `errors`
 // fixture. Chromium drives native external drops of a disk file through CDP
@@ -19,10 +20,6 @@ declare global {
     };
     ffZoneDrops: string[];
   }
-}
-
-function out(page: Page, id: string): Locator {
-  return page.getByTestId(id);
 }
 
 /** The Input's native selection: its file names. */
@@ -300,9 +297,7 @@ test("FF3 picker and keyboard: a zone click picks once and touches, Space and En
   if (browserName === "firefox") {
     await expect(out(page, "billing-writes")).toHaveText("2");
   } else {
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
+    await frames(page);
     await expect(out(page, "billing-writes")).toHaveText("1");
   }
 
@@ -363,9 +358,7 @@ test("FF3 a pick rejected from valueChange through the root's own value empties 
 
     await chooser.setFiles(same);
     await expect(out(page, "rejected-count")).toHaveText(rejected);
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
+    await frames(page);
     await expect(out(page, "rejected-value")).toHaveText("null");
     await expect(out(page, "rejected-root-value")).toHaveText("null");
     // Emptied, so the same file chosen again is a change in every engine and writes again.
@@ -565,9 +558,7 @@ test("FF6 Signal Forms: required after submit() and blur, a bare reset() keeps t
   await expect(zone).not.toHaveAttribute("data-drag-over", /.*/);
   await page.getByTestId("billing-lock").click();
   await expect(input).toBeEnabled();
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await frames(page);
   await expect(zone).not.toHaveAttribute("data-drag-over", /.*/);
 
   // The disabled rule: natively disabled, no drag highlight, focusBoundControl() does nothing.
@@ -630,9 +621,7 @@ async function hydrateAfter(
  */
 async function releaseReplay(page: Page): Promise<void> {
   await page.getByTestId("release-stability").evaluate((button: HTMLElement) => button.click());
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await frames(page);
 }
 
 test("FF7 a file picked through the zone before its block hydrates is adopted once and touches; Angular's replayed change doesn't write it again", async ({
@@ -1183,9 +1172,7 @@ for (const activation of ["pointer", "Enter", "Space"] as const) {
     expect(await input.evaluate((element) => element.matches(":focus-visible"))).toBe(
       activation !== "pointer",
     );
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
+    await frames(page);
     expect(choosers).toBe(0);
 
     await choose();
@@ -1202,9 +1189,7 @@ test("FF15 an empty field's Clear only focuses the Input; replaced Options' Clea
   // Empty: nothing written, no valueChange, no touch; focus moves to the Input.
   await out(page, "image-clear").click();
   await expect(out(page, "image-input")).toBeFocused();
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await frames(page);
   await expect(out(page, "image-value")).toHaveText("null");
   await expect(out(page, "image-writes")).toHaveText("0");
   await expect(out(page, "image-touches")).toHaveText("0");
@@ -1234,9 +1219,7 @@ test("FF15 an empty field's Clear only focuses the Input; replaced Options' Clea
   await expect(clear).toHaveAttribute("data-disabled", "");
   await moveFocus(page.getByTestId("disabled-write"));
   await clear.evaluate((element: HTMLButtonElement) => element.click());
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await frames(page);
   await expect(page.getByTestId("disabled-write")).toBeFocused();
   await expect(out(page, "disabled-value")).toHaveText("model.pdf");
   await expect(out(page, "disabled-writes")).toHaveText("0");

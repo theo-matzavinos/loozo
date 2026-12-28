@@ -6,7 +6,8 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
-import { recordAtNextFocus } from "./roving.js";
+import { recordAtNextFocus, preventNextMousedownFocus, expectTabStop } from "./roving.js";
+import { settle } from "./page.js";
 
 function tool(page: Page, key: string): Locator {
   return page.getByTestId(`toolbar-${key}`);
@@ -15,40 +16,6 @@ function tool(page: Page, key: string): Locator {
 /** Locates `role` inside the cases fixture's Toolbar or element marked `name`. */
 function casePart(page: Page, name: string, role: string): Locator {
   return page.locator(`[data-toolbar-case="${name}"] [data-role="${role}"]`);
-}
-
-/**
- * A wrong write would render only after the zoneless scheduler's next turn (an animation frame
- * or a timer), so let both pass before asserting it never happened.
- */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
-}
-
-/** Safari on macOS doesn't focus a clicked button; preventing mousedown's default reproduces that in every engine. */
-async function preventNextMousedownFocus(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    document.addEventListener("mousedown", (event) => event.preventDefault(), {
-      capture: true,
-      once: true,
-    });
-  });
-}
-
-/** Exactly one control of `toolbar` is the tab stop, and it is `expected`; null means none is. */
-async function expectTabStop(toolbar: Locator, expected: Locator | null): Promise<void> {
-  const stops = toolbar.locator('button[tabindex="0"]');
-
-  if (expected === null) {
-    await expect(stops).toHaveCount(0);
-
-    return;
-  }
-
-  await expect(stops).toHaveCount(1);
-  await expect(expected).toHaveAttribute("tabindex", "0");
 }
 
 test("K1: toolbar semantics, items keep their own activation, disabled items are skipped, a click takes the tab stop, orientation writes never move focus", async ({
@@ -210,9 +177,7 @@ test("K16: an arrow move writes the DOM tab stop in its own task, so an unpaced 
   await expect(part("fourth")).toHaveAttribute("data-focus-tabindex", "-1");
   await expect(keyboard.locator('button[data-focus-tabindex="0"]')).toHaveCount(1);
   await expectTabStop(keyboard, part("first"));
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-  );
+  await settle(page);
   await expectTabStop(keyboard, part("first"));
 });
 

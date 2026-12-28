@@ -6,6 +6,7 @@ import {
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { settle, frames } from "./page.js";
 
 /** Holds the genuine lazy dependency response; never substitutes code, HTML or annotations. */
 async function holdDependency(page: Page, marker: string) {
@@ -1223,9 +1224,7 @@ test("K10 V16 H1 H2: a disabled Toolbar Popover Trigger is skipped in server HTM
     expect(dispatched).toBe(1);
     // A wrong open would render only after the zoneless scheduler's next turn (an animation frame
     // or a timer), so let both pass, and check before any outside click could dismiss it.
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-    );
+    await settle(page);
     expect(await nativeOpen(b)).toBe(false);
 
     // C, enabled: Tab reaches the Trigger, ArrowRight moves to Bold and clicks open and close.
@@ -3566,12 +3565,7 @@ test("QF3 H2 H3: text typed into the query field before it hydrates is adopted o
   await expect(page.getByTestId("report-query")).toHaveText("report staus:open st");
   await expect(input).toBeFocused();
   await expect(page.getByTestId("report-caret")).toHaveText("20");
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
+  await frames(page);
   await expect.poll(() => content.evaluate((node) => node.matches(":popover-open"))).toBe(false);
 
   // One edit: the queryChange log holds the typed text once.

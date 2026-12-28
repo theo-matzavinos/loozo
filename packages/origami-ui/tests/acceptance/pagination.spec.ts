@@ -1,10 +1,9 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
+import { type Attributes, attributes, out, frames, saveNodes, sameNode } from "./page.js";
 
 // Pagination (section 39, PG). PG1 is the package, type, documentation and Node math gates.
-
-type Attributes = Record<string, string | null>;
 
 const names = [
   "type",
@@ -14,19 +13,6 @@ const names = [
   "aria-current",
   "data-current",
 ];
-
-/** Every attribute a Pagination part binds or composes, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
 
 /** A button part's attributes: enabled or focusable-disabled, marked or not. */
 function button({ disabled = false, current = false } = {}): Attributes {
@@ -52,23 +38,9 @@ function link({ current = false } = {}): Attributes {
   };
 }
 
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
-
 /** A probe's State: `page | pageCount | from-to | previous/next | range`. */
 async function state(page: Page, testId: string): Promise<string | null> {
   return out(page, testId).getAttribute("data-state");
-}
-
-/** Waits two frames: a write a click would make, or Angular's replay, has rendered by then. */
-async function frames(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 /** Writes one row of the results root's raw Options and clears the recorded `pageChange`s. */
@@ -83,7 +55,7 @@ async function steps(page: Page): Promise<Attributes[]> {
   const result: Attributes[] = [];
 
   for (const step of ["first", "previous", "next", "last"]) {
-    result.push(await attributes(out(page, `results-${step}`)));
+    result.push(await attributes(out(page, `results-${step}`), names));
   }
 
   return result;
@@ -158,7 +130,7 @@ test("PG2 server HTML carries the current marks and the steps' focusable disable
 
   await fixture(page, "pagination", info, async () => {
     for (const id of serverIds) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     for (const id of ["results-probe", "factory-probe", "existing-probe", "inner-probe"]) {
@@ -180,7 +152,7 @@ test("PG2 server HTML carries the current marks and the steps' focusable disable
 
   // `fixture` already proved the saved nodes were kept; the attributes are unchanged too.
   for (const id of serverIds) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   await expect(out(page, "results-page-1")).toHaveAccessibleName("Page 1");
@@ -244,29 +216,29 @@ test("PG4 items and links mark the effective page with aria-current and data-cur
   await fixture(page, "pagination", info);
 
   await set(page, "5-100-10");
-  expect(await attributes(out(page, "results-page-5"))).toEqual(button({ current: true }));
-  expect(await attributes(out(page, "results-page-4"))).toEqual(button());
+  expect(await attributes(out(page, "results-page-5"), names)).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "results-page-4"), names)).toEqual(button());
 
   // A stale request marks the clamped page.
   await set(page, "7-50-10");
-  expect(await attributes(out(page, "results-page-5"))).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "results-page-5"), names)).toEqual(button({ current: true }));
   await set(page, "2.7-95-10");
-  expect(await attributes(out(page, "results-page-2"))).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "results-page-2"), names)).toEqual(button({ current: true }));
 
   // A static page-1 item and link, across empty, populated and empty again.
   const item = out(page, "static-item");
   const staticLink = out(page, "static-link");
 
-  expect(await attributes(item)).toEqual(button({ disabled: true }));
-  expect(await attributes(staticLink)).toEqual(link());
+  expect(await attributes(item, names)).toEqual(button({ disabled: true }));
+  expect(await attributes(staticLink, names)).toEqual(link());
   await out(page, "static-populate").click();
   await expect(item).toHaveAttribute("aria-current", "page");
-  expect(await attributes(item)).toEqual(button({ current: true }));
-  expect(await attributes(staticLink)).toEqual(link({ current: true }));
+  expect(await attributes(item, names)).toEqual(button({ current: true }));
+  expect(await attributes(staticLink, names)).toEqual(link({ current: true }));
   await out(page, "static-empty").click();
   await expect(item).not.toHaveAttribute("aria-current", /.*/);
-  expect(await attributes(item)).toEqual(button({ disabled: true }));
-  expect(await attributes(staticLink)).toEqual(link());
+  expect(await attributes(item, names)).toEqual(button({ disabled: true }));
+  expect(await attributes(staticLink, names)).toEqual(link());
 });
 
 test("PG5 a page item writes its page once and emits once; the marked item of a settled pager writes nothing, a stale request's marked item writes back, and an invalid item writes nothing", async ({
@@ -288,7 +260,7 @@ test("PG5 a page item writes its page once and emits once; the marked item of a 
 
   // 5 of 5: the marked item stays enabled and writes nothing.
   await set(page, "5-50-10");
-  expect(await attributes(out(page, "results-page-5"))).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "results-page-5"), names)).toEqual(button({ current: true }));
   await out(page, "results-page-5").click();
   await frames(page);
   await expect(changes).toHaveText("");
@@ -315,7 +287,7 @@ test("PG5 a page item writes its page once and emits once; the marked item of a 
 
   const invalid = out(page, "results-invalid");
 
-  expect(await attributes(invalid)).toEqual(button({ disabled: true }));
+  expect(await attributes(invalid, names)).toEqual(button({ disabled: true }));
   // Playwright refuses an `aria-disabled` target unless forced; the click is still trusted.
   await invalid.click({ force: true });
   await expect(invalid).toBeFocused();
@@ -497,7 +469,7 @@ test("PG8 a page link never writes the page: a same-tab RouterLink activation na
     await expect(page, `${target} by ${action}`).toHaveURL(new RegExp(`[?&]page=${target}\\b`));
     await expect(out(page, "links-route-page")).toHaveText(target);
     await expect(control).toHaveAttribute("aria-current", "page");
-    expect(await attributes(control)).toEqual(link({ current: true }));
+    expect(await attributes(control, names)).toEqual(link({ current: true }));
     expect(await focused(page), `${target} by ${action}`).toEqual([true, target]);
     expect(await history(), `${target} by ${action}`).toBe(before + 1);
     // One delivery to the link and one request to the router, counted after a settle.
@@ -535,17 +507,19 @@ test("PG10 composers: the root, items, links and steps through hostDirectives, r
   await out(page, "composer-next").click();
   await expect(out(page, "composer-page")).toHaveText("2");
   await expect(out(page, "composer-state-page")).toHaveText("2");
-  expect(await attributes(out(page, "composer-page-2"))).toEqual(button({ current: true }));
-  expect(await attributes(out(page, "composer-previous"))).toEqual(button());
+  expect(await attributes(out(page, "composer-page-2"), names)).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "composer-previous"), names)).toEqual(button());
   await out(page, "composer-previous").click();
   await expect(out(page, "composer-page")).toHaveText("1");
-  expect(await attributes(out(page, "composer-previous"))).toEqual(button({ disabled: true }));
-  expect(await attributes(out(page, "composer-first"))).toEqual(button({ disabled: true }));
+  expect(await attributes(out(page, "composer-previous"), names)).toEqual(
+    button({ disabled: true }),
+  );
+  expect(await attributes(out(page, "composer-first"), names)).toEqual(button({ disabled: true }));
   await out(page, "composer-last").click();
   await expect(out(page, "composer-page")).toHaveText("3");
-  expect(await attributes(out(page, "composer-next"))).toEqual(button({ disabled: true }));
-  expect(await attributes(out(page, "composer-last"))).toEqual(button({ disabled: true }));
-  expect(await attributes(out(page, "composer-first"))).toEqual(button());
+  expect(await attributes(out(page, "composer-next"), names)).toEqual(button({ disabled: true }));
+  expect(await attributes(out(page, "composer-last"), names)).toEqual(button({ disabled: true }));
+  expect(await attributes(out(page, "composer-first"), names)).toEqual(button());
   await out(page, "composer-first").click();
   await expect(out(page, "composer-page")).toHaveText("1");
   await out(page, "composer-page-2").click();
@@ -556,7 +530,7 @@ test("PG10 composers: the root, items, links and steps through hostDirectives, r
   // the unused directive model emits nothing.
   await out(page, "factory-next").click();
   await expect(out(page, "factory-settings-page")).toHaveText("4");
-  expect(await attributes(out(page, "factory-page-4"))).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "factory-page-4"), names)).toEqual(button({ current: true }));
   await out(page, "factory-page-5").click();
   await expect(out(page, "factory-settings-page")).toHaveText("5");
   await out(page, "factory-last").click();
@@ -567,33 +541,39 @@ test("PG10 composers: the root, items, links and steps through hostDirectives, r
   const sourceItem = out(page, "existing-source-item");
   const sourceLink = out(page, "existing-source-link");
 
-  expect(await attributes(sourceItem)).toEqual(button({ current: true }));
-  expect(await attributes(sourceLink)).toEqual(link({ current: true }));
+  expect(await attributes(sourceItem, names)).toEqual(button({ current: true }));
+  expect(await attributes(sourceLink, names)).toEqual(link({ current: true }));
   await out(page, "existing-page-1").click();
   await expect(out(page, "existing-page")).toHaveText("1");
-  expect(await attributes(out(page, "existing-page-1"))).toEqual(button({ current: true }));
-  expect(await attributes(out(page, "existing-link-2"))).toEqual(link());
+  expect(await attributes(out(page, "existing-page-1"), names)).toEqual(button({ current: true }));
+  expect(await attributes(out(page, "existing-link-2"), names)).toEqual(link());
   // The existing part sources now say 2, not their decoys' 1: unmarked at page 1.
-  expect(await attributes(sourceItem)).toEqual(button());
-  expect(await attributes(sourceLink)).toEqual(link());
+  expect(await attributes(sourceItem, names)).toEqual(button());
+  expect(await attributes(sourceLink, names)).toEqual(link());
   // Their effective page moves to 3: the item writes 3, and both are marked there.
   await out(page, "existing-sources-3").click();
   await expect(sourceItem).toHaveText("3");
   await sourceItem.click();
   await expect(out(page, "existing-page")).toHaveText("3");
-  expect(await attributes(sourceItem)).toEqual(button({ current: true }));
-  expect(await attributes(sourceLink)).toEqual(link({ current: true }));
+  expect(await attributes(sourceItem, names)).toEqual(button({ current: true }));
+  expect(await attributes(sourceLink, names)).toEqual(link({ current: true }));
   await out(page, "existing-page-1").click();
   await expect(out(page, "existing-page")).toHaveText("1");
   await out(page, "existing-write").click();
   await expect(out(page, "existing-page")).toHaveText("3");
-  expect(await attributes(out(page, "existing-factory-item"))).toEqual(button({ disabled: true }));
+  expect(await attributes(out(page, "existing-factory-item"), names)).toEqual(
+    button({ disabled: true }),
+  );
   await out(page, "existing-total-40").click();
   await expect(out(page, "existing-factory-item")).not.toHaveAttribute("aria-disabled", /.*/);
   await out(page, "existing-factory-item").click();
   await expect(out(page, "existing-page")).toHaveText("4");
-  expect(await attributes(out(page, "existing-factory-item"))).toEqual(button({ current: true }));
-  expect(await attributes(out(page, "existing-factory-link"))).toEqual(link({ current: true }));
+  expect(await attributes(out(page, "existing-factory-item"), names)).toEqual(
+    button({ current: true }),
+  );
+  expect(await attributes(out(page, "existing-factory-link"), names)).toEqual(
+    link({ current: true }),
+  );
   // No siblings and no boundaries: three slots, so four pages show a gap.
   expect(await state(page, "existing-probe")).toBe("4 | 4 | 31-40 | 3/null | … 3 4");
 
@@ -607,29 +587,6 @@ test("PG10 composers: the root, items, links and steps through hostDirectives, r
   await expect.poll(() => state(page, "inner-probe")).toBe("6 | 10 | 51-60 | 5/7 | 1 … 5 6 7 … 10");
   expect(await state(page, "outer-probe")).toBe("2 | 3 | 11-20 | 1/3 | 1 2 3");
 });
-
-/** Saves each element under its name on the window, for identity checks after hydration. */
-async function saveNodes(page: Page, nodes: Record<string, Locator>): Promise<void> {
-  for (const [name, locator] of Object.entries(nodes)) {
-    await locator.evaluate((element, name) => {
-      const saved = ((
-        window as unknown as { paginationNodes?: Record<string, Element> }
-      ).paginationNodes ??= {});
-
-      saved[name] = element;
-    }, name);
-  }
-}
-
-/** Whether the element is the node saved under `name`. */
-async function sameNode(locator: Locator, name: string): Promise<boolean> {
-  return locator.evaluate(
-    (element, name) =>
-      (window as unknown as { paginationNodes: Record<string, Element> }).paginationNodes[name] ===
-      element,
-    name,
-  );
-}
 
 /** Waits until the early event contract listens for clicks, as `hydration.spec.ts` H3 does. */
 async function clickCaptured(page: Page): Promise<void> {
@@ -743,7 +700,7 @@ test("PG12 a step whose block is still dehydrated when the root's page changes a
       return;
     }
 
-    server = [await attributes(a), await attributes(b)];
+    server = [await attributes(a, names), await attributes(b, names)];
   });
 
   if (incremental) {
@@ -780,7 +737,7 @@ test("PG12 a step whose block is still dehydrated when the root's page changes a
   if (incremental) {
     // Still dormant, B shows the server's enabled attributes while the root is at 10.
     await expect(b).not.toHaveAttribute("data-block-hydrated", /.*/);
-    expect(await attributes(b)).toEqual(button());
+    expect(await attributes(b, names)).toEqual(button());
   }
 
   await expect(out(page, "block-b-clicks")).toHaveText("0");
@@ -809,7 +766,7 @@ test("PG13 a same-tab RouterLink click on a page link before its block hydrates 
 
   await fixture(page, "pagination-block", info, async () => {
     if (incremental) {
-      server = await attributes(linkLocator);
+      server = await attributes(linkLocator, names);
     }
   });
 

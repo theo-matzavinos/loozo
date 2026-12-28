@@ -1,11 +1,12 @@
 import { test, expect } from "./contract-test.js";
-import type { Locator, Page, TestInfo } from "playwright/test";
+import type { Page, TestInfo } from "playwright/test";
 import {
   assertReferences,
   captureReferences,
   fixture,
   stopRetentionObservation,
 } from "./observation.js";
+import { out } from "./page.js";
 
 // Selection indicator (sections 13, 14 and 16, SI). SI1 is the package, type and documentation
 // gates. Every mark fills its measured box exactly (`.si-mark`), so a case compares the mark's
@@ -21,10 +22,6 @@ const groups = [
   { mark: "single-mark", item: "single", frame: "single-frame" },
   { mark: "radio-mark", item: "radio", frame: "radio-frame" },
 ] as const;
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 /** Waits `count` animation frames. */
 async function frames(page: Page, count: number): Promise<void> {

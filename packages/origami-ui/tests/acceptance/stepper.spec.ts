@@ -1,11 +1,10 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { bootstrapHeld, fixture } from "./observation.js";
+import { type Attributes, attributes, out } from "./page.js";
 
 // Stepper (section 41, SP). SP1 is the package, type and documentation gates; SP2's Node half is
 // in ssr-checks.mjs.
-
-type Attributes = Record<string, string | null>;
 
 /** The fixture as `window.stepperFixture` exposes it; only the members the cases call. */
 interface StepperFixture {
@@ -44,23 +43,6 @@ const names = [
   "data-disabled",
   "data-linear",
 ];
-
-/** Every attribute Stepper binds, null when absent. */
-async function attributes(locator: Locator): Promise<Attributes> {
-  return locator.evaluate((element, names) => {
-    const result: Record<string, string | null> = {};
-
-    for (const name of names) {
-      result[name] = element.getAttribute(name);
-    }
-
-    return result;
-  }, names);
-}
-
-function out(page: Page, testId: string): Locator {
-  return page.getByTestId(testId);
-}
 
 async function flag(page: Page, name: string, value: boolean): Promise<void> {
   await page.evaluate(
@@ -234,7 +216,7 @@ test("SP2 server HTML carries every Trigger's, Step's and root's attributes from
 
   await fixture(page, "stepper", info, async () => {
     for (const id of serverParts) {
-      server[id] = await attributes(out(page, id));
+      server[id] = await attributes(out(page, id), names);
     }
 
     for (const section of ["checkout", "registry", "gate"]) {
@@ -326,7 +308,7 @@ test("SP2 server HTML carries every Trigger's, Step's and root's attributes from
 
   // `fixture` already proved the saved nodes were kept; their attributes are unchanged too.
   for (const id of serverParts) {
-    expect(await attributes(out(page, id)), id).toEqual(server[id]);
+    expect(await attributes(out(page, id), names), id).toEqual(server[id]);
   }
 
   for (const section of ["checkout", "registry", "gate"]) {
@@ -1117,11 +1099,11 @@ test("SP19 a Trigger in its own deferred block isn't registered until it renders
   let serverTriggers = 0;
 
   await fixture(page, "stepper-split", info, async () => {
-    server["two"] = await attributes(two);
+    server["two"] = await attributes(two, names);
     serverTriggers = await trigger.count();
 
     if (serverTriggers > 0) {
-      server["trigger"] = await attributes(trigger);
+      server["trigger"] = await attributes(trigger, names);
       await trigger.evaluate((node) => {
         (window as unknown as { serverTriggerTwo: Element }).serverTriggerTwo = node;
       });
