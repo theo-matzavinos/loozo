@@ -141,16 +141,18 @@ function importPosition(source: ts.SourceFile): number {
 // Point the parent property at a binding, as shorthand when it is named `parent` and nothing
 // but whitespace separates the key from its value.
 function parentValue(
-  property: ts.ObjectLiteralElementLike,
-  value: ts.Expression,
+  property: ts.PropertyAssignment | ts.ShorthandPropertyAssignment,
   name: string,
   source: ts.SourceFile,
 ): Patch {
   if (ts.isShorthandPropertyAssignment(property)) {
+    const value = property.name;
+
     return { start: value.getStart(source), end: value.end, text: `parent: ${name}` };
   }
 
-  const separator = source.text.slice(property.name!.end, value.getStart(source));
+  const value = property.initializer;
+  const separator = source.text.slice(property.name.end, value.getStart(source));
 
   if (name === "parent" && /^\s*:\s*$/.test(separator)) {
     return { start: property.getStart(source), end: property.end, text: name };
@@ -259,12 +261,7 @@ function parentImport(declaration: Declaration, parent: ts.Expression): ts.Impor
   fail(parent, "Filesystem parent must directly reference a default import");
 }
 
-function otherUses(
-  source: ts.SourceFile,
-  imported: ts.ImportDeclaration,
-  parent: ts.Expression,
-  checker: ts.TypeChecker,
-) {
+function otherUses(imported: ts.ImportDeclaration, parent: ts.Expression, checker: ts.TypeChecker) {
   const binding = checker.getSymbolAtLocation(imported.importClause!.name!)!;
   let used = false;
 
@@ -290,43 +287,9 @@ function otherUses(
     ts.forEachChild(node, visit);
   }
 
-  visit(source);
+  visit(imported.getSourceFile());
 
   return used;
-}
-
-// The builder owns the path, so the fix is in the params or the directories, never the path.
-// `opaque` says why the builder can't read the params' keys.
-function ambiguousParams(
-  node: ts.Node,
-  path: string,
-  removed: readonly string[],
-  added: readonly string[],
-  opaque?: string,
-): never {
-  const changes: string[] = [];
-
-  if (removed.length > 0) {
-    changes.push(`removed params: ${removed.join(", ")}`);
-  }
-
-  if (added.length > 0) {
-    changes.push(`added params: ${added.join(", ")}`);
-  }
-
-  let repair = "Edit this file's params to match";
-
-  if (!parsePath(path).some((segment) => segment.kind !== "static")) {
-    repair = "Remove this file's params";
-  } else if (opaque) {
-    repair = `This file's params ${opaque}; write each one as a plain \`name: codec\` property to match`;
-  }
-
-  fail(
-    node,
-    `Ambiguous filesystem params: the directories give path "${path}" (${changes.join("; ")}). ` +
-      `${repair}, or move or rename the directory`,
-  );
 }
 
 // The keys of a direct inline params object, or why the builder can't read them.
@@ -358,13 +321,22 @@ function paramKeys(params: ts.Expression): Set<string> | string {
   return keys;
 }
 
+interface RouteTarget {
+  path: string;
+  segments: readonly Segment[];
+  parentFile: string | undefined;
+}
+
+interface Compiler {
+  options: ts.CompilerOptions;
+  host: ts.ModuleResolutionHost;
+  checker: ts.TypeChecker;
+}
+
 function patchDeclaration(
   declaration: Declaration,
-  path: string,
-  parentFile: string | undefined,
-  options: ts.CompilerOptions,
-  host: ts.ModuleResolutionHost,
-  checker: ts.TypeChecker,
+  { path, segments, parentFile }: RouteTarget,
+  { options, host, checker }: Compiler,
 ): string {
   const source = declaration.source;
   // Patches touch only the path literal and the URL facts, so chained steps keep their bytes.
@@ -390,7 +362,7 @@ function patchDeclaration(
       }
     }
 
-    for (const segment of parsePath(path)) {
+    for (const segment of segments) {
       if (segment.kind !== "static") {
         desiredNames.add(segment.name);
       }
@@ -412,6 +384,34 @@ function patchDeclaration(
     }
 
     if (removed.length > 0 || added.length > 0) {
+      // The builder owns the path, so the fix is in the params or the directories, never the path.
+      // `opaque` says why the builder can't read the params' keys.
+      function ambiguousParams(node: ts.Node, opaque?: string): never {
+        const changes: string[] = [];
+
+        if (removed.length > 0) {
+          changes.push(`removed params: ${removed.join(", ")}`);
+        }
+
+        if (added.length > 0) {
+          changes.push(`added params: ${added.join(", ")}`);
+        }
+
+        let repair = "Edit this file's params to match";
+
+        if (desiredNames.size === 0) {
+          repair = "Remove this file's params";
+        } else if (opaque) {
+          repair = `This file's params ${opaque}; write each one as a plain \`name: codec\` property to match`;
+        }
+
+        fail(
+          node,
+          `Ambiguous filesystem params: the directories give path "${path}" (${changes.join("; ")}). ` +
+            `${repair}, or move or rename the directory`,
+        );
+      }
+
       const params = declaration.config.get("params");
       let keys = new Set<string>();
 
@@ -419,7 +419,7 @@ function patchDeclaration(
         const readable = paramKeys(params);
 
         if (typeof readable === "string") {
-          ambiguousParams(params, path, removed, added, readable);
+          ambiguousParams(params, readable);
         }
 
         keys = readable;
@@ -446,13 +446,13 @@ function patchDeclaration(
           const [newName] = added;
 
           if (entries.size !== names.size || !entries.has(oldName)) {
-            ambiguousParams(params, path, removed, added);
+            ambiguousParams(params);
           }
 
           const property = entries.get(oldName)!.parent;
 
           if (!ts.isPropertyAssignment(property)) {
-            ambiguousParams(property, path, removed, added, "use a shorthand property");
+            ambiguousParams(property, "use a shorthand property");
           }
 
           patches.push({
@@ -464,12 +464,12 @@ function patchDeclaration(
           // Pure additions keep every authored codec and give each new param the seed's codec.
           for (const name of names) {
             if (!keys.has(name)) {
-              ambiguousParams(params, path, removed, added);
+              ambiguousParams(params);
             }
           }
 
           if (keys.size !== names.size) {
-            ambiguousParams(params, path, removed, added);
+            ambiguousParams(params);
           }
 
           const name = stringParamBinding(source, imports);
@@ -482,7 +482,7 @@ function patchDeclaration(
 
           additions.push(`params: { ${entries.join(", ")} }`);
         } else {
-          ambiguousParams(literal, path, removed, added);
+          ambiguousParams(literal);
         }
       }
     }
@@ -497,9 +497,11 @@ function patchDeclaration(
     const imported = parentImport(declaration, parent);
     const module = imported.moduleSpecifier as ts.StringLiteral;
     const resolved = resolveModule(module.text, declaration.file, { options, host });
-    const usedElsewhere = otherUses(source, imported, parent, checker);
 
     if (!parentFile || resolved !== parentFile) {
+      const property = parent.parent as ts.PropertyAssignment | ts.ShorthandPropertyAssignment;
+      const usedElsewhere = otherUses(imported, parent, checker);
+
       if (parentFile && !usedElsewhere && !imported.importClause?.namedBindings) {
         patches.push({
           start: module.getStart(source),
@@ -513,9 +515,7 @@ function patchDeclaration(
 
         if (resolved && binding.text !== "parent" && !identifiers(source).has("parent")) {
           patches.push({ start: binding.getStart(source), end: binding.end, text: "parent" });
-          patches.push(
-            parentValue(parent.parent as ts.PropertyAssignment, parent, "parent", source),
-          );
+          patches.push(parentValue(property, "parent", source));
         }
       } else {
         if (!resolved && (usedElsewhere || imported.importClause?.namedBindings)) {
@@ -529,18 +529,11 @@ function patchDeclaration(
           patches.push(removeSyntax(imported, source));
         }
 
-        const property = object.properties.find(
-          (entry) =>
-            entry.name &&
-            (ts.isIdentifier(entry.name) || ts.isStringLiteral(entry.name)) &&
-            entry.name.text === "parent",
-        )!;
-
         if (!parentFile) {
           patches.push(...removeProperty(property, source));
         } else {
           parentName = parentBinding(source);
-          patches.push(parentValue(property, parent, parentName, source));
+          patches.push(parentValue(property, parentName, source));
         }
       }
     }
@@ -593,14 +586,23 @@ function patchDeclaration(
   return bytes;
 }
 
-export async function synchronize(
-  root: string,
-  declarations: readonly Declaration[],
-  pages: ReadonlyMap<string, string>,
-  options: ts.CompilerOptions,
-  { filename = "route.ts" }: AutoDefineRoutes,
-  checker: ts.TypeChecker,
-): Promise<Map<string, string>> {
+interface Synchronization {
+  root: string;
+  declarations: readonly Declaration[];
+  pages: ReadonlyMap<string, string>;
+  options: ts.CompilerOptions;
+  filename: string | undefined;
+  checker: ts.TypeChecker;
+}
+
+export async function synchronize({
+  root,
+  declarations,
+  pages,
+  options,
+  filename = "route.ts",
+  checker,
+}: Synchronization): Promise<Map<string, string>> {
   const byDirectory = new Map<string, Declaration>();
   // Only directories with a page or a declaration become records. Others contribute their
   // path segment to the records below them.
@@ -668,6 +670,7 @@ export async function synchronize(
     ...ts.sys,
     fileExists: (file) => plannedFiles.has(resolve(file)) || ts.sys.fileExists(file),
   };
+  const compiler = { options, host, checker };
   const authored = new Map<string, string>();
 
   for (const [directory, file] of files) {
@@ -704,7 +707,8 @@ export async function synchronize(
     const declaration = byDirectory.get(directory);
 
     if (declaration) {
-      const bytes = patchDeclaration(declaration, path, parentFile, options, host, checker);
+      const target = { path, segments, parentFile };
+      const bytes = patchDeclaration(declaration, target, compiler);
 
       if (bytes !== declaration.rawText) {
         authored.set(file, bytes);
