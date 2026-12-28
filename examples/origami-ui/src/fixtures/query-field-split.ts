@@ -8,14 +8,12 @@ import {
   OrigamiQueryFieldMessage,
   OrigamiQueryFieldSuggestion,
 } from "@loozo/origami-ui/query-field";
-import { QueryFieldBlock } from "./query-field-block.js";
 import { reportAnalysis } from "./query-field-report.js";
 
-// QF3, QF25. The block: a whole invalid report field in `@defer (hydrate on interaction)`, whose
-// chunk the tests hold, behind a destroy/remount toggle. The split: one root in the fixture's
-// view, inside a Field whose Label is outside every boundary, with its Input, Content and Errors in
-// three sibling `@defer (hydrate when …)` boundaries. Alt+1, Alt+2 and Alt+3 anywhere hydrate the
-// Input, Content and Errors boundaries: a key command, so no blur or outside press is needed.
+// QF25: one root in the fixture's view, inside a Field whose Label is outside every boundary, with
+// its Input, Content and Errors in three sibling `@defer (hydrate when …)` boundaries. Alt+1,
+// Alt+2 and Alt+3 anywhere hydrate the Input, Content and Errors boundaries: a key command, so no
+// blur or outside press is needed.
 // Without incremental hydration the server renders the boundaries' placeholders.
 
 @Component({
@@ -30,28 +28,13 @@ import { reportAnalysis } from "./query-field-report.js";
     OrigamiQueryFieldSuggestion,
     OrigamiQueryFieldMessage,
     OrigamiQueryFieldErrors,
-    QueryFieldBlock,
   ],
   template: `
     <button type="button" data-testid="attach-fixture" (click)="attached.set(true)">
       Attach split query field behavior
     </button>
     <output data-testid="fixture-attached">{{ attached() }}</output>
-    <button type="button" data-testid="block-toggle" (click)="blockMounted.set(!blockMounted())">
-      Destroy or remount the block
-    </button>
     <output data-testid="split-query">{{ query() }}</output>
-
-    <section>
-      <h2>Block</h2>
-      @if (blockMounted()) {
-        @defer (hydrate on interaction) {
-          <acceptance-query-field-block />
-        } @placeholder {
-          <p>Block</p>
-        }
-      }
-    </section>
 
     <section>
       <h2>Split</h2>
@@ -130,7 +113,6 @@ import { reportAnalysis } from "./query-field-report.js";
 })
 export class QueryFieldSplitFixture {
   readonly attached = signal(false);
-  readonly blockMounted = signal(true);
   readonly inputHydrated = signal(false);
   readonly contentHydrated = signal(false);
   readonly errorsHydrated = signal(false);

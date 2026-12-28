@@ -1690,7 +1690,7 @@ function row(seen) {
   };
 }
 
-// The refused-branch rows prototype-3 observed with ownership on, per URL: the root chat branch
+// The refused-branch rows with ownership on, per URL: the root chat branch
 // refuses unless ?aux=allow (its guard) or for chat/nope (its numberParam codec).
 const pierced = {
   "/profile(chat:chat/1)?auth=redirect": {

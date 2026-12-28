@@ -1079,9 +1079,8 @@ test("AV6 from error to a pending replacement, the image isn't hidden and only t
   await expectAvatar(page, "changes", "loading", changesB);
 
   // The whole avatar matches the idle Fallback: no broken-image icon, border or other chrome from
-  // the unhidden, still pending image. Prototype-2 measured exactly the fallback here in every
-  // engine for these fixtures; the tolerance only absorbs anti-aliasing noise, far below an
-  // icon's or a 1px border's pixel count.
+  // the unhidden, still pending image. Every engine paints exactly the fallback here; the
+  // tolerance only absorbs anti-aliasing noise, far below an icon's or a 1px border's pixel count.
   const pending = await crop(page, info, "changes", "error-to-pending");
   const difference = await differingPixels(page, idle.shot, pending.shot, 24);
 
