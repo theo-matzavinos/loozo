@@ -1,4 +1,4 @@
-import { Component, REQUEST, afterNextRender, inject, isDevMode, signal } from "@angular/core";
+import { Component, afterNextRender, isDevMode, signal } from "@angular/core";
 import { RouterOutlet } from "@angular/router";
 
 /** Ordinary SSR routing shell. The marker is not a hydration-completion claim. */
@@ -8,7 +8,6 @@ import { RouterOutlet } from "@angular/router";
   host: {
     "[attr.data-runtime]": "runtime",
     "[attr.data-shell-attached]": "attached()",
-    "[attr.data-request-url]": "requestUrl",
   },
   template: `<router-outlet />`,
   styles: `
@@ -26,8 +25,6 @@ import { RouterOutlet } from "@angular/router";
 export class FixtureApp {
   readonly runtime: "development" | "production" = "production";
   readonly attached = signal(false);
-  /** Read-only diagnostic of the ordinary SSR provider; the client facade defaults to null. */
-  readonly requestUrl = inject(REQUEST)?.url ?? null;
 
   constructor() {
     if (isDevMode()) {

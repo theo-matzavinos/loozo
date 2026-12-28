@@ -56,7 +56,6 @@ export class ɵOrigamiFieldMembership {
   readonly #binding = inject(FORM_FIELD, { self: true, optional: true });
   readonly #formState: () => FieldState<unknown> | null;
   readonly #registration: FieldControlRegistration;
-  readonly #member = computed(() => this.#field?.control() === this.#registration);
   readonly #static = staticAttributes();
   readonly #describedBy = inject(ɵOrigamiDescribedBy, { self: true });
 
@@ -65,14 +64,14 @@ export class ɵOrigamiFieldMembership {
    * ARIA; false outside a Field, before registration and for a second control the Field ignored.
    * A group control reads it to manage the form ARIA of the checkboxes it composes.
    */
-  readonly managed = computed(() => this.#member() && this.#field !== null);
+  readonly managed = computed(() => this.#field?.control() === this.#registration);
 
   /**
    * `aria-labelledby`: the Field's Label IDs, in registration order, absent while there is none;
    * for a group control, which a `<label for>` can't name. It replaces a static value.
    */
   readonly labelledBy = computed(() => {
-    if (!this.#member() || this.#field === null) {
+    if (!this.managed() || this.#field === null) {
       return this.#static.labelledBy;
     }
 
@@ -86,7 +85,7 @@ export class ɵOrigamiFieldMembership {
   });
   /** `aria-invalid`: `"true"` while the Field shows its errors. */
   readonly invalid = computed(() => {
-    if (!this.#member() || this.#field === null) {
+    if (!this.managed() || this.#field === null) {
       return this.#static.invalid;
     }
 
@@ -94,7 +93,7 @@ export class ɵOrigamiFieldMembership {
   });
   /** `aria-required`: `"true"` while the bound field is required; for a control with no native `required`. */
   readonly required = computed(() => {
-    if (!this.#member() || this.#field === null) {
+    if (!this.managed() || this.#field === null) {
       return this.#static.required;
     }
 
@@ -102,7 +101,7 @@ export class ɵOrigamiFieldMembership {
   });
   /** `aria-readonly`: `"true"` while the bound field is readonly; for a control with no native `readonly`. */
   readonly readonly = computed(() => {
-    if (!this.#member()) {
+    if (!this.managed()) {
       return this.#static.readonly;
     }
 
@@ -147,7 +146,7 @@ export class ɵOrigamiFieldMembership {
   register(destroyRef: DestroyRef): void {
     this.#field?.registerControl(this.#registration, destroyRef);
     this.#describedBy.register(() => {
-      if (!this.#member() || this.#field === null) {
+      if (!this.managed() || this.#field === null) {
         return [];
       }
 

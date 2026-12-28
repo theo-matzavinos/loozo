@@ -1,6 +1,5 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectionStrategy,
   Component,
   Directive,
   PLATFORM_ID,
@@ -71,7 +70,6 @@ export class PaginationStateProbe {
 /** The four steps in a consumer component's own view, under the nearest root outside it. */
 @Component({
   selector: "pagination-steps",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     OrigamiPaginationFirst,
     OrigamiPaginationPrevious,
@@ -177,7 +175,6 @@ export class AppExistingPageLink implements PageSource {
 @Component({
   selector: "app-pager",
   exportAs: "appPager",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PaginationStateProbe, AppPageButton, AppFirst, AppPrevious, AppNext, AppLast],
   hostDirectives: [
     {

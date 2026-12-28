@@ -8,7 +8,6 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
-import type { WritableSignal } from "@angular/core";
 import {
   FormField,
   disabled,
@@ -30,7 +29,6 @@ import {
   OrigamiTreeMultiple,
   OrigamiTreeSingle,
 } from "@loozo/origami-ui/tree";
-import type { OrigamiTreeSingle as TreeSingle } from "@loozo/origami-ui/tree";
 import {
   FormTree,
   ReplacedTree,
@@ -68,35 +66,6 @@ import {
 // `disabled()` rules. `replaced` and `formTree` are tree-composer.ts's composers, the latter under
 // `minLength(1)` and a flagged `disabled()` rule; `children` declares Groups in a child component.
 // In the browser, `window.treeFixture` is this fixture.
-
-type Flag =
-  | "rtl"
-  | "filesDisabled"
-  | "fallbackDisabled"
-  | "rewrite"
-  | "hostDisabled"
-  | "locked"
-  | "frozen"
-  | "cancelKeys"
-  | "vegGroup"
-  | "multiMounted"
-  | "collapseOnKey"
-  | "composedFrozen"
-  | "stealFocus"
-  | "earlyShown";
-
-type Section =
-  | "files"
-  | "multi"
-  | "fallback"
-  | "reveal"
-  | "lazy"
-  | "animated"
-  | "nested"
-  | "inner"
-  | "remount"
-  | "order"
-  | "early";
 
 interface Node {
   readonly id: string;
@@ -220,8 +189,8 @@ const files: readonly Node[] = [
         [disabled]="flags.filesDisabled()"
         aria-label="Files"
         data-testid="files"
-        (valueChange)="record('files', $event)"
-        (expandedChange)="recordExpanded('files', $event)"
+        (valueChange)="writes.files.update(increment)"
+        (expandedChange)="filesExpansions.update(increment)"
         (touch)="touches.files.update(increment)"
       >
         <ng-template #nodeTemplate let-node>
@@ -275,7 +244,7 @@ const files: readonly Node[] = [
       <output data-testid="files-value">{{ describe(values.files()) }}</output>
       <output data-testid="files-expanded">{{ describe(expanded.files()) }}</output>
       <output data-testid="files-writes">{{ writes.files() }}</output>
-      <output data-testid="files-expansions">{{ expansions.files() }}</output>
+      <output data-testid="files-expansions">{{ filesExpansions() }}</output>
       <output data-testid="files-touches">{{ touches.files() }}</output>
       <output data-testid="files-state"
         >{{ describe(filesTree.state.expanded()) }}|{{ filesTree.state.disabled() }}</output
@@ -291,7 +260,7 @@ const files: readonly Node[] = [
           [(expanded)]="expanded.multi"
           aria-label="Produce"
           data-testid="multi"
-          (valueChange)="record('multi', $event)"
+          (valueChange)="writes.multi.update(increment)"
         >
           <li ogTreeItem value="fruits" data-testid="fruits">
             <button ogTreeItemToggle aria-label="Toggle fruits" data-testid="fruits-toggle">
@@ -318,9 +287,7 @@ const files: readonly Node[] = [
         </ul>
       }
       <output data-testid="multi-value">{{ describe(multiValue()) }}</output>
-      <output data-testid="multi-expanded">{{ describe(expanded.multi()) }}</output>
       <output data-testid="multi-writes">{{ writes.multi() }}</output>
-      <output data-testid="multi-history">{{ history.multi().join(" | ") }}</output>
       <ul
         ogTreeMultiple
         [(value)]="lockedMultiValue"
@@ -401,7 +368,6 @@ const files: readonly Node[] = [
           [(expanded)]="expanded.remount"
           aria-label="Remount"
           data-testid="remount"
-          (valueChange)="record('remount', $event)"
           (expandedChange)="remountExpansions.update(increment)"
         >
           <li ogTreeItem value="rm-branch" aria-label="Remount branch" data-testid="rm-branch">
@@ -436,7 +402,7 @@ const files: readonly Node[] = [
           [(value)]="values.order"
           aria-label="Order"
           data-testid="order"
-          (valueChange)="record('order', $event)"
+          (valueChange)="recordOrder($event)"
         >
           <acceptance-tree-row value="o-a" />
           <acceptance-tree-row value="o-b" />
@@ -445,7 +411,7 @@ const files: readonly Node[] = [
         <p>Order placeholder</p>
       }
       <output data-testid="order-value">{{ describe(values.order()) }}</output>
-      <output data-testid="order-history">{{ history.order().join(",") }}</output>
+      <output data-testid="order-history">{{ orderHistory().join(",") }}</output>
     </section>
 
     <section>
@@ -457,7 +423,6 @@ const files: readonly Node[] = [
           [(expanded)]="expanded.early"
           aria-label="Early"
           data-testid="early"
-          (valueChange)="record('early', $event)"
         >
           <li ogTreeItem value="e-branch" aria-label="Early branch" data-testid="e-branch">
             <acceptance-early-toggle />
@@ -487,7 +452,7 @@ const files: readonly Node[] = [
         [disabled]="flags.fallbackDisabled()"
         aria-label="Fallback"
         data-testid="fallback"
-        (valueChange)="record('fallback', $event)"
+        (valueChange)="writes.fallback.update(increment)"
       >
         <li ogTreeItem value="locked" disabled data-testid="locked">
           <button ogTreeItemToggle aria-label="Toggle locked" data-testid="locked-toggle">▾</button>
@@ -552,7 +517,6 @@ const files: readonly Node[] = [
         </li>
       </ul>
       <output data-testid="reveal-expanded">{{ describe(expanded.reveal()) }}</output>
-      <output data-testid="reveal-expansions">{{ expansions.reveal() }}</output>
     </section>
 
     <section>
@@ -616,7 +580,6 @@ const files: readonly Node[] = [
         [(value)]="values.nested"
         aria-label="Outer tree"
         data-testid="nested-outer"
-        (valueChange)="record('nested', $event)"
       >
         <li ogTreeItem value="host" [disabled]="flags.hostDisabled()" data-testid="nested-host">
           Host
@@ -625,7 +588,6 @@ const files: readonly Node[] = [
             [(value)]="values.inner"
             aria-label="Inner tree"
             data-testid="nested-inner"
-            (valueChange)="record('inner', $event)"
           >
             <li ogTreeItem value="inner-a" data-testid="inner-a">Inner A</li>
             <li ogTreeItem value="inner-b" data-testid="inner-b">Inner B</li>
@@ -761,7 +723,7 @@ export class TreeFixture implements ReplacementTree {
   protected readonly increment = (count: number): number => count + 1;
   protected readonly files = files;
 
-  readonly flags: Record<Flag, WritableSignal<boolean>> = {
+  readonly flags = {
     rtl: signal(false),
     filesDisabled: signal(false),
     fallbackDisabled: signal(false),
@@ -777,19 +739,16 @@ export class TreeFixture implements ReplacementTree {
     stealFocus: signal(false),
     earlyShown: signal(false),
   };
-  readonly values: Record<
-    "files" | "fallback" | "lazy" | "animated" | "nested" | "inner" | "remount" | "order" | "early",
-    WritableSignal<string | null>
-  > = {
-    files: signal("report"),
-    fallback: signal(null),
-    lazy: signal(null),
-    animated: signal("anim-selected"),
-    nested: signal(null),
-    inner: signal(null),
-    remount: signal(null),
-    order: signal(null),
-    early: signal(null),
+  readonly values = {
+    files: signal<string | null>("report"),
+    fallback: signal<string | null>(null),
+    lazy: signal<string | null>(null),
+    animated: signal<string | null>("anim-selected"),
+    nested: signal<string | null>(null),
+    inner: signal<string | null>(null),
+    remount: signal<string | null>(null),
+    order: signal<string | null>(null),
+    early: signal<string | null>(null),
   };
   readonly multiValue = signal<readonly string[]>([]);
   /** Date's value, which a case renames in place. */
@@ -800,60 +759,23 @@ export class TreeFixture implements ReplacementTree {
   readonly remountExpansions = signal(0);
   readonly toggleFocuses = signal(0);
   /** The Files root, whose models a capturing listener writes synchronously. */
-  readonly filesTree = viewChild.required<TreeSingle>("filesTree");
-  readonly expanded: Record<
-    | "files"
-    | "multi"
-    | "fallback"
-    | "reveal"
-    | "lazy"
-    | "animated"
-    | "field"
-    | "children"
-    | "siblings"
-    | "remount"
-    | "early",
-    WritableSignal<readonly string[]>
-  > = {
-    files: signal(["projects"]),
-    multi: signal(["fruits"]),
-    fallback: signal(["locked"]),
-    reveal: signal([]),
-    lazy: signal([]),
-    animated: signal(["anim-branch"]),
-    field: signal([]),
-    children: signal(["child-open"]),
-    siblings: signal(["unknown"]),
-    remount: signal(["rm-branch"]),
-    early: signal([]),
+  readonly filesTree = viewChild.required<OrigamiTreeSingle>("filesTree");
+  readonly expanded = {
+    files: signal<readonly string[]>(["projects"]),
+    multi: signal<readonly string[]>(["fruits"]),
+    fallback: signal<readonly string[]>(["locked"]),
+    reveal: signal<readonly string[]>([]),
+    lazy: signal<readonly string[]>([]),
+    animated: signal<readonly string[]>(["anim-branch"]),
+    field: signal<readonly string[]>([]),
+    children: signal<readonly string[]>(["child-open"]),
+    siblings: signal<readonly string[]>(["unknown"]),
+    remount: signal<readonly string[]>(["rm-branch"]),
+    early: signal<readonly string[]>([]),
   };
-  readonly writes: Record<Section, WritableSignal<number>> = {
-    files: signal(0),
-    multi: signal(0),
-    fallback: signal(0),
-    reveal: signal(0),
-    lazy: signal(0),
-    animated: signal(0),
-    nested: signal(0),
-    inner: signal(0),
-    remount: signal(0),
-    order: signal(0),
-    early: signal(0),
-  };
-  readonly history: Record<Section, WritableSignal<readonly string[]>> = {
-    files: signal([]),
-    multi: signal([]),
-    fallback: signal([]),
-    reveal: signal([]),
-    lazy: signal([]),
-    animated: signal([]),
-    nested: signal([]),
-    inner: signal([]),
-    remount: signal([]),
-    order: signal([]),
-    early: signal([]),
-  };
-  readonly expansions = { files: signal(0), reveal: signal(0) };
+  readonly writes = { files: signal(0), multi: signal(0), fallback: signal(0) };
+  readonly orderHistory = signal<readonly string[]>([]);
+  readonly filesExpansions = signal(0);
   readonly touches = { files: signal(0) };
 
   readonly lazyLoading = signal(false);
@@ -970,32 +892,14 @@ export class TreeFixture implements ReplacementTree {
     return null;
   }
 
-  protected record(section: Section, value: string | null | readonly string[]): void {
-    this.writes[section].update(this.increment);
-    this.history[section].update((history) => [...history, describeTree(value)]);
-  }
-
-  protected recordExpanded(section: "files", value: readonly string[]): void {
-    void value;
-    this.expansions[section].update(this.increment);
+  protected recordOrder(value: string | null): void {
+    this.orderHistory.update((history) => [...history, describeTree(value)]);
   }
 
   /** With `rewrite` on, the first expansion write gets `extra` added before the next request. */
-  protected rewrite(tree: TreeSingle, value: readonly string[]): void {
-    this.expansions.reveal.update(this.increment);
-
+  protected rewrite(tree: OrigamiTreeSingle, value: readonly string[]): void {
     if (this.flags.rewrite() && !value.includes("extra")) {
       tree.expanded.set([...value, "extra"]);
     }
-  }
-
-  /** An external write, never counted as a user write. */
-  seed(section: keyof TreeFixture["values"], value: string | null): void {
-    this.values[section].set(value);
-  }
-
-  /** An external expansion write. */
-  seedExpanded(section: keyof TreeFixture["expanded"], value: readonly string[]): void {
-    this.expanded[section].set(value);
   }
 }

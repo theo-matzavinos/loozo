@@ -3,7 +3,6 @@ import {
   DestroyRef,
   ElementRef,
   ErrorHandler,
-  PLATFORM_ID,
   Service,
   afterEveryRender,
   effect,
@@ -11,7 +10,6 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import { isPlatformServer } from "@angular/common";
 import { OrigamiPresenceState, ɵOrigamiPresencePresentation } from "@loozo/origami-ui/presence";
 import {
   injectDeferred,
@@ -33,12 +31,10 @@ import type { ModalDialog, ModalReturn } from "./modal-sessions";
 type Session = { readonly order: number };
 
 /**
- * One Swipe handle gesture holding Content's swipe slot, bound to the native session and the
- * root's decision it was claimed under; compared by identity. `cancel` retires the owner's gesture
- * state when the session ends it.
+ * One Swipe handle gesture holding Content's swipe slot, bound to the root's decision it was claimed
+ * under. `cancel` retires the owner's gesture state when the session ends it.
  */
 export type SwipeBinding = {
-  readonly session: Session;
   readonly intent: ɵOrigamiIntent;
   readonly cancel: () => void;
 };
@@ -105,7 +101,6 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
   readonly #presence = inject(OrigamiPresenceState);
   readonly #presentation = inject(ɵOrigamiPresencePresentation);
   readonly #changeDetector = inject(ChangeDetectorRef);
-  readonly #server = isPlatformServer(inject(PLATFORM_ID));
   readonly #sessions = inject(ModalSessions);
   readonly #errorHandler = inject(ErrorHandler);
   // Replaced on every change, never mutated: a close suppresses the children it started with.
@@ -205,41 +200,31 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
    * gesture holds it, or this dialog isn't requested open, natively open and topmost.
    */
   claimSwipe(cancel: () => void): SwipeBinding | null {
-    const session = this.#session;
     const intent = this.#context.intent();
 
     const isHeld = this.#swipe !== null;
-    const isShown = session !== null && intent.open && this.#element.open;
+    const isShown = this.#session !== null && intent.open && this.#element.open;
 
     if (isHeld || !isShown || !this.isTopmost()) {
       return null;
     }
 
-    this.#swipe = { session, intent, cancel };
+    this.#swipe = { intent, cancel };
 
     return this.#swipe;
   }
 
   /**
-   * The gesture still applies: the same native session, still natively open (a direct `close()`
-   * clears `open` before its `close` event reconciles), still topmost, and no decision since.
+   * The gesture still applies: natively open (a direct `close()` clears `open` before its `close`
+   * event reconciles), still topmost, and no decision since. The end of its native session cancels
+   * it, so the session is always the one it was claimed in.
    */
   swipeValid(binding: SwipeBinding): boolean {
-    return (
-      this.#swipe === binding &&
-      this.#session === binding.session &&
-      this.#element.open &&
-      this.isTopmost() &&
-      this.#context.intent() === binding.intent
-    );
+    return this.#element.open && this.isTopmost() && this.#context.intent() === binding.intent;
   }
 
   /** Writes the gesture's offset in px, marking Content `data-swiping` while it drags. */
-  moveSwipe(binding: SwipeBinding, x: number, y: number): void {
-    if (this.#swipe !== binding) {
-      return;
-    }
-
+  moveSwipe(x: number, y: number): void {
     this.#element.setAttribute("data-swiping", "");
     this.#element.style.setProperty("--og-dialog-swipe-x", `${x}px`);
     this.#element.style.setProperty("--og-dialog-swipe-y", `${y}px`);
@@ -253,10 +238,6 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
    * it; otherwise it's cleared and the consumer's transition springs the dialog back.
    */
   endSwipe(binding: SwipeBinding, dismiss: boolean): void {
-    if (this.#swipe !== binding) {
-      return;
-    }
-
     const dismisses = dismiss && this.swipeValid(binding);
 
     this.#swipe = null;
@@ -365,7 +346,7 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
   }
 
   #write(): void {
-    if (this.#destroyed || this.#server) {
+    if (this.#destroyed) {
       return;
     }
 

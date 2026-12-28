@@ -65,15 +65,9 @@ export class OrigamiCollectionState {
    * the next insertion or removal reads the current DOM order again. Nested Collections are
    * independent; the array and each record's value are readonly observations.
    */
-  readonly items: Signal<readonly OrigamiCollectionRecord[]> = computed(() => {
-    const records: OrigamiCollectionRecord[] = [];
-
-    for (const member of this.#context.ordered()) {
-      records.push(member.record);
-    }
-
-    return records;
-  });
+  readonly items: Signal<readonly OrigamiCollectionRecord[]> = computed(() =>
+    this.#context.ordered().map((member) => member.record),
+  );
 }
 
 /**

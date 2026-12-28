@@ -7,15 +7,7 @@ import {
   stopRetentionObservation,
   captureReferences,
 } from "./observation.js";
-import {
-  geometry,
-  expectPreferred,
-  candidates,
-  placedSide,
-  selected,
-  settled,
-  shifted,
-} from "./geometry.js";
+import { geometry, expectPreferred, placedSide, selected, settled, shifted } from "./geometry.js";
 import { pauseExitOnStart, retainedExit } from "./animations.js";
 
 interface PresentationFrame {

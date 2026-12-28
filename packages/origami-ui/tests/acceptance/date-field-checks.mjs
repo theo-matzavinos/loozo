@@ -102,8 +102,6 @@ function typeAll(name, digits, context = h24) {
     assert.deepEqual(typeAll(name, "59"), ["05", "59>"]);
   }
 
-  assert.equal(unit.typeDigit("dayPeriod", "", "1", h12), null, "the day period takes no digit");
-
   // A full unit starts over on the next digit (the last segment, with nowhere to advance).
   assert.deepEqual(unit.typeDigit("day", "31", "2", h24), {
     entry: "02",

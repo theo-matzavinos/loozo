@@ -1,6 +1,5 @@
 import { isPlatformBrowser } from "@angular/common";
 import {
-  ChangeDetectionStrategy,
   PLATFORM_ID,
   Component,
   Directive,
@@ -84,7 +83,6 @@ export class ScrollAreaStateProbe {
 /** A Scrollbar composer exposing `orientation` and owning its Thumb in its own view. */
 @Component({
   selector: "scroll-bar",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrigamiScrollAreaThumb],
   hostDirectives: [{ directive: OrigamiScrollAreaScrollbar, inputs: ["orientation"] }],
   host: { class: "sa-bar" },
@@ -99,7 +97,6 @@ export class ScrollBar {}
  */
 @Component({
   selector: "scroll-panel",
-  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrigamiScrollAreaViewport, OrigamiScrollAreaContent, ScrollAreaStateProbe, ScrollBar],
   hostDirectives: [{ directive: OrigamiScrollArea, inputs: ["hideDelay"] }],
   host: { class: "sa sa-panel" },
@@ -168,7 +165,7 @@ export class FactoryScrollArea {}
 })
 export class FactoryScrollbar {}
 
-/** An abstract Options source the existing root and Scrollbar resolve by `provideExisting`. */
+/** An abstract Options source the existing root resolves by `provideExisting`. */
 export abstract class ScrollAreaSource implements OrigamiScrollAreaOptions {
   abstract readonly hideDelay: OrigamiScrollAreaOptions["hideDelay"];
 }

@@ -22,31 +22,32 @@ export class FloatingPreparation {
       // Owner-private declarations block inherited values. Track them through the
       // same restoration protocol; their names are not application styling hooks.
       // Distinct specified tokens still compute to 0/none, so ordinary authored
-      // 0!important / none!important cannot be mistaken for our own override.
+      // 0!important / none!important cannot be mistaken for our own override. The loop below reads
+      // each current value and priority.
       this.#overrides = [
         {
           property: opacityVariable,
           temporary: "0",
-          value: element.style.getPropertyValue(opacityVariable),
-          priority: element.style.getPropertyPriority(opacityVariable),
+          value: "",
+          priority: "",
         },
         {
           property: pointerVariable,
           temporary: "none",
-          value: element.style.getPropertyValue(pointerVariable),
-          priority: element.style.getPropertyPriority(pointerVariable),
+          value: "",
+          priority: "",
         },
         {
           property: "opacity",
           temporary: `var(${opacityVariable}, 0)`,
-          value: element.style.getPropertyValue("opacity"),
-          priority: element.style.getPropertyPriority("opacity"),
+          value: "",
+          priority: "",
         },
         {
           property: "pointer-events",
           temporary: `var(${pointerVariable}, none)`,
-          value: element.style.getPropertyValue("pointer-events"),
-          priority: element.style.getPropertyPriority("pointer-events"),
+          value: "",
+          priority: "",
         },
       ];
     }

@@ -2,7 +2,6 @@ import { isPlatformBrowser } from "@angular/common";
 import {
   Component,
   PLATFORM_ID,
-  PendingTasks,
   effect,
   inject,
   signal,
@@ -59,8 +58,7 @@ import { describeColor } from "./color-composer.js";
 // colour, with a value text naming channel, value and space) and `existing` an area with an x
 // slider and the existing-Options composer exposed as `axis="x"`, which is always y. `dup` mounts
 // a second x slider on demand, which its area rejects. In the browser `window.colorAreaFixture`
-// is this fixture. With `?hold-stability`, a browser-only pending task holds eager replay until
-// `window.colorAreaReleaseStability()`.
+// is this fixture.
 
 type Flag =
   | "standaloneReadonly"
@@ -748,7 +746,6 @@ const initial = OrigamiColor.hsb(210, 70, 40);
 })
 export class ColorAreaFixture implements ReplacementArea {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
-  readonly #pendingTasks = inject(PendingTasks);
   readonly attached = signal(false);
   protected readonly describe = describeColor;
   protected readonly increment = (count: number): number => count + 1;
@@ -866,15 +863,6 @@ export class ColorAreaFixture implements ReplacementArea {
         });
       });
     });
-
-    const holdsStability = new URLSearchParams(location.search).has("hold-stability");
-
-    if (holdsStability) {
-      const release = this.#pendingTasks.add();
-
-      (window as unknown as { colorAreaReleaseStability: () => void }).colorAreaReleaseStability =
-        release;
-    }
   }
 
   protected toggle(flag: Flag): void {

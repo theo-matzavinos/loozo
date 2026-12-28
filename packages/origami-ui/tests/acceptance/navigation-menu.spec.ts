@@ -32,10 +32,8 @@ type Hooks = {
     item?: boolean;
     trigger?: boolean;
     panel?: boolean;
-    value?: string | null;
     openDelay?: number;
   }): void;
-  tick(): void;
   readonly errors: { name: string; message: string }[];
 };
 

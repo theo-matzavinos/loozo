@@ -339,7 +339,6 @@ export class FactoryRange {}
     OwnRange,
     RangeSettings,
     FactoryRange,
-    SliderStateProbe,
   ],
   template: `
     <section>

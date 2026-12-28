@@ -94,8 +94,6 @@ export class OrigamiFileFieldDropZone {
     }
 
     if (this.#context.disabled()) {
-      this.#depth.set(0);
-
       return;
     }
 
@@ -112,10 +110,6 @@ export class OrigamiFileFieldDropZone {
 
     const disabled = this.#context.disabled();
 
-    if (disabled) {
-      this.#depth.set(0);
-    }
-
     if (event.dataTransfer !== null) {
       event.dataTransfer.dropEffect = disabled ? "none" : "copy";
     }
@@ -124,12 +118,6 @@ export class OrigamiFileFieldDropZone {
   /** @internal A file drag left the zone or one of its descendants. */
   protected leaving(event: DragEvent): void {
     if (!claim(event)) {
-      return;
-    }
-
-    if (this.#context.disabled()) {
-      this.#depth.set(0);
-
       return;
     }
 

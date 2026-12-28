@@ -19,13 +19,6 @@ import {
   OrigamiCollapsiblePanel,
   type OrigamiCollapsibleHiding,
 } from "@loozo/origami-ui/collapsible";
-import {
-  OrigamiAccordionSingle,
-  OrigamiAccordionItem,
-  OrigamiAccordionTrigger,
-  OrigamiAccordionTriggerOptions,
-  OrigamiAccordionPanel,
-} from "@loozo/origami-ui/accordion";
 import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
 import { OrigamiToggle, OrigamiToggleOptions, OrigamiToggleState } from "@loozo/origami-ui/toggle";
 import {
@@ -104,17 +97,6 @@ export class ConsumerCollapsibleTrigger implements OrigamiCollapsibleTriggerOpti
 })
 export class ConsumerCollapsiblePanel {
   readonly state = inject(OrigamiPresenceState);
-}
-
-/** Replaces only the upper Accordion token, never the lower Collapsible token. */
-@Directive({
-  selector: "button[consumerAccordionTrigger]",
-  hostDirectives: [OrigamiAccordionTrigger],
-  providers: [OrigamiAccordionTriggerOptions.provideExisting(() => ConsumerAccordionTrigger)],
-})
-export class ConsumerAccordionTrigger implements OrigamiAccordionTriggerOptions {
-  readonly id = input("consumer-accordion-trigger");
-  readonly focusableWhenDisabled = signal(false);
 }
 
 @Service({ autoProvided: false })
@@ -435,10 +417,6 @@ export class UtilityObservation {
     FactoryCollapsible,
     ConsumerCollapsibleTrigger,
     ConsumerCollapsiblePanel,
-    OrigamiAccordionSingle,
-    OrigamiAccordionItem,
-    ConsumerAccordionTrigger,
-    OrigamiAccordionPanel,
     UtilityObservation,
     NestedDeferredScope,
     FactoryToggle,
@@ -485,26 +463,12 @@ export class UtilityObservation {
     <button type="button" data-testid="factory-expand" (click)="settings.expanded.set(true)">
       Write factory Options
     </button>
-    <button
-      type="button"
-      data-testid="factory-disable"
-      (click)="settings.disabled.set(!settings.disabled())"
-    >
-      Toggle factory disabled
-    </button>
-    <button
-      type="button"
-      data-testid="upper-id-change"
-      (click)="triggerId.set('updated-upper-trigger')"
-    >
-      Change upper ID
-    </button>
     <section
       factoryCollapsible
       #root="factoryCollapsible"
       (lowerExpandedChange)="unusedOutputs.update(increment)"
     >
-      <button consumerCollapsibleTrigger [id]="triggerId()" data-testid="factory-trigger">
+      <button consumerCollapsibleTrigger id="initial-upper-trigger" data-testid="factory-trigger">
         Factory-backed details
       </button>
       <div
@@ -519,23 +483,6 @@ export class UtilityObservation {
       </div>
       <output data-testid="factory-expanded">{{ root.state.expanded() }}</output>
       <output data-testid="unused-lower-outputs">{{ unusedOutputs() }}</output>
-    </section>
-
-    <section ogAccordionSingle [(value)]="selected">
-      <article ogAccordionItem value="consumer-item">
-        <h2>
-          <button
-            consumerAccordionTrigger
-            [id]="accordionTriggerId()"
-            data-testid="upper-accordion-trigger"
-          >
-            Upper-only Options
-          </button>
-        </h2>
-        <div ogAccordionPanel data-testid="upper-accordion-panel">
-          Lower composition must inherit the upper ID
-        </div>
-      </article>
     </section>
 
     <div
@@ -890,9 +837,6 @@ export class UtilityObservation {
 })
 export class CompositionConsumer {
   readonly settings = inject(FactorySettings);
-  readonly triggerId = signal("initial-upper-trigger");
-  readonly accordionTriggerId = signal("initial-upper-accordion-trigger");
-  readonly selected = signal<string | null>(null);
   readonly unusedOutputs = signal(0);
   readonly toggleSettings = inject(ToggleSettings);
   readonly unusedToggleOutputs = signal(0);

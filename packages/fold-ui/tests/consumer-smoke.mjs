@@ -10049,6 +10049,10 @@ try {
       await page.keyboard.press("ArrowRight");
     }
 
+    // ArrowDown must meet the suggestions of the caret's own position: the wait below also accepts
+    // the ones still shown for the position before it.
+    await rendered();
+
     await until(() => {
       const content = document.querySelector("#search-bar-overflow [data-slot=search-bar-content]");
 

@@ -41,7 +41,7 @@ export class DateFieldDraft {
     // F3: Angular 22.2.2 uses only a model's `value()` and `value.set`, which every
     // WritableSignal has. Guarded by the DF parse-error cases with a directive model, a
     // composer's model, a linkedSignal and a plain signal().
-    const draft = transformedValue(root.value as unknown as ModelSignal<string | null>, {
+    const draft = transformedValue(root.value as ModelSignal<string | null>, {
       parse: (raw: Draft) => {
         // Writes no value and no error: `transformedValue` then clears the parse errors.
         if (this.#refreshing) {

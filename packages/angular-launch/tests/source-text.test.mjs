@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ɵ$localize as angular } from "@angular/localize";
+import { ɵ$localize as angular, clearTranslations, loadTranslations } from "@angular/localize";
 import { segmentMessage } from "@loozo/angular-router/_generation";
 
 // Each import is a fresh module instance, so each case installs into the globalThis it sets up.
@@ -69,27 +69,21 @@ test("expressions, escaped colons and plain templates join as Angular's tag join
   assert.throws(() => evaluate(tag, "$localize`:unterminated`"), /Unterminated \$localize/);
 });
 
-test("a translate hook applies first, as loadTranslations attaches it", async () => {
+test("the installed tag returns source text after loadTranslations", async () => {
   const tag = await install(undefined);
-  const hook = (parts, expressions) => {
-    const translated = Object.assign(["Hallo ", ""], { raw: ["Hallo ", ""] });
+  const message = "$localize`:@@route.sign-in:sign-in`";
 
-    return [translated, [expressions[0]]];
-  };
-
-  tag.translate = hook;
-  angular.translate = hook;
+  loadTranslations({ "route.sign-in": "anmelden" });
 
   try {
-    const template = "$localize`:@@greeting:Hello ${name}`";
+    assert.equal(evaluate(tag, message), "sign-in");
 
-    assert.equal(evaluate(tag, template, { name: "Ada" }), "Hallo Ada");
-    assert.equal(
-      evaluate(tag, template, { name: "Ada" }),
-      evaluate(angular, template, { name: "Ada" }),
-    );
+    // The catalog does translate the message for Angular's own tag.
+    angular.translate = tag.translate;
+    assert.equal(evaluate(angular, message), "anmelden");
   } finally {
     delete angular.translate;
+    clearTranslations();
   }
 });
 

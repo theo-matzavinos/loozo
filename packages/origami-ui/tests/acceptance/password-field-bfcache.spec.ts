@@ -4,7 +4,7 @@ import { attachFile, fixture } from "./observation.js";
 
 // Password field (section 46, PW9): a real back/forward cache restore. Playwright's Chromium
 // disables the cache by default; this file's worker launches the bundled full Chromium with the
-// cache kept, as prototype 1 did. Firefox and WebKit load a fresh document on Back here.
+// cache kept. Firefox and WebKit load a fresh document on Back here.
 test.use({
   launchOptions: [
     async ({ browserName, launchOptions }, use) => {

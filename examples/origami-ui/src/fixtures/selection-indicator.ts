@@ -54,28 +54,31 @@ export class AppTogglePill {}
 @Directive({ selector: "[appRadioPill]", hostDirectives: [OrigamiRadioGroupIndicator] })
 export class AppRadioPill {}
 
-type Layout =
-  | "plain"
-  | "scaled-parent"
-  | "scaled-ancestor"
-  | "scroller"
-  | "scaled-scroller"
-  | "gutter"
-  | "gutter-border-box"
-  | "gutter-scaled"
-  | "gutter-both-edges"
-  | "gutter-vertical-rl"
-  | "gutter-vertical-lr"
-  | "gutter-fractional"
-  | "gutter-scaled-fractional"
-  | "gutter-important"
-  | "scroller-1004"
-  | "sideways-scaled"
-  | "writing-scaled"
-  | "writing-scaled-vertical"
-  | "resize-scaled"
-  | "inline"
-  | "zero-height";
+const layouts = [
+  "plain",
+  "scaled-parent",
+  "scaled-ancestor",
+  "scroller",
+  "scaled-scroller",
+  "gutter",
+  "gutter-border-box",
+  "gutter-scaled",
+  "gutter-both-edges",
+  "gutter-vertical-rl",
+  "gutter-vertical-lr",
+  "gutter-fractional",
+  "gutter-scaled-fractional",
+  "gutter-important",
+  "scroller-1004",
+  "sideways-scaled",
+  "writing-scaled",
+  "writing-scaled-vertical",
+  "resize-scaled",
+  "inline",
+  "zero-height",
+] as const;
+
+type Layout = (typeof layouts)[number];
 
 type TeardownPart = "item" | "indicator" | "root";
 
@@ -443,7 +446,6 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
         </button>
       }
       <output data-testid="tabs-value">{{ tab() ?? "null" }}</output>
-      <output data-testid="tabs-outputs">{{ tabOutputs() }}</output>
       <output data-testid="single-value">{{ mark() ?? "null" }}</output>
       <output data-testid="radio-value">{{ radio() ?? "null" }}</output>
       <output data-testid="multiple-value">{{ marks().join(",") }}</output>
@@ -460,7 +462,6 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
           ogTabs
           data-testid="tabs"
           [(value)]="tab"
-          (valueChange)="tabOutputs.set(tabOutputs() + 1)"
           [orientation]="orientation()"
           [activation]="activation()"
         >
@@ -834,29 +835,7 @@ export class SelectionIndicatorFixture {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly attached = signal(false);
   readonly keys = keys;
-  readonly layouts: readonly Layout[] = [
-    "plain",
-    "scaled-parent",
-    "scaled-ancestor",
-    "scroller",
-    "scaled-scroller",
-    "gutter",
-    "gutter-border-box",
-    "gutter-scaled",
-    "gutter-both-edges",
-    "gutter-vertical-rl",
-    "gutter-vertical-lr",
-    "gutter-fractional",
-    "gutter-scaled-fractional",
-    "gutter-important",
-    "scroller-1004",
-    "sideways-scaled",
-    "writing-scaled",
-    "writing-scaled-vertical",
-    "resize-scaled",
-    "inline",
-    "zero-height",
-  ];
+  readonly layouts = layouts;
 
   readonly layout = signal<Layout>("plain");
   readonly dir = signal<"ltr" | "rtl">("ltr");
@@ -869,7 +848,6 @@ export class SelectionIndicatorFixture {
   readonly removed = signal(false);
 
   readonly tab = signal<string | null>("b");
-  readonly tabOutputs = signal(0);
   readonly mark = signal<string | null>("b");
   readonly radio = signal<string | null>("b");
   readonly marks = signal<readonly string[]>([]);

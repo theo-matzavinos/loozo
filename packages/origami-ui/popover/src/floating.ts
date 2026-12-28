@@ -464,7 +464,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   }
 
   #write(): void {
-    if (this.#destroyed || this.#server || this.#hiding) {
+    if (this.#destroyed || this.#hiding) {
       return;
     }
 
@@ -630,7 +630,7 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
   }
 
   #read(): void {
-    if (this.#destroyed || this.#server) {
+    if (this.#destroyed) {
       return;
     }
 

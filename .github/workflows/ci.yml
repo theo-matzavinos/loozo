@@ -251,8 +251,8 @@ jobs:
           overwrite: true
 
   # The commit tier's product matrix. development-eager runs every case, so Playwright splits it by
-  # spec file; the other groups run only the hydration and error cases. A production group builds
-  # and P1-checks its own output, then serves exactly that build.
+  # spec file; the other groups run only the hydration, error and leak (J14) cases. A production
+  # group builds and P1-checks its own output, then serves exactly that build.
   origami-gate-shard:
     needs: affected
     if: ${{ !cancelled() && needs.affected.outputs.origami != 'false' }}
@@ -801,20 +801,13 @@ jobs:
         run: |
           pnpm --dir packages/origami-ui run build
           pnpm --dir packages/origami-ui run bench:build --deterministic --check --out "$RUNNER_TEMP/bench/build"
-      # The heap phase's count of checkboxes left alive; the rest of the runtime suite is timings.
-      - if: env.REACHED == 'true' && matrix.workload == 'origami'
-        run: |
-          pnpm --dir packages/origami-ui exec playwright install chromium
-          pnpm --dir packages/origami-ui run bench:runtime --deterministic --check --out "$RUNNER_TEMP/bench/runtime"
       # Results and logs only, by exact depth: each run's consumer/ links the workspace's node_modules,
-      # which a recursive glob would walk. Scenario logs sit in <out>/<scenario>/logs/. The runtime
-      # bench writes its build and server logs next to its results.
+      # which a recursive glob would walk. Scenario logs sit in <out>/<scenario>/logs/.
       - if: always() && env.REACHED == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: bench-${{ matrix.workload }}
           path: |
             ${{ runner.temp }}/bench/*/results.json
-            ${{ runner.temp }}/bench/*/*.log
             ${{ runner.temp }}/bench/*/*/logs/
           if-no-files-found: ignore

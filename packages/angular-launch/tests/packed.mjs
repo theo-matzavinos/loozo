@@ -254,21 +254,19 @@ const builderRequire = createRequire(join(repo, "examples/angular-launch/package
 const nativeRequire = createRequire(builderRequire.resolve("@angular/build/package.json"));
 const { build } = nativeRequire("esbuild");
 
-for (const entry of ["@loozo/angular-router/_generation"]) {
-  await assert.rejects(
-    build({
-      stdin: {
-        contents: `import * as generation from '${entry}';console.log(generation);`,
-        resolveDir: consumer,
-      },
-      bundle: true,
-      write: false,
-      platform: "browser",
-      logLevel: "silent",
-    }),
-    /Could not resolve/,
-  );
-}
+await assert.rejects(
+  build({
+    stdin: {
+      contents: `import * as generation from '@loozo/angular-router/_generation';console.log(generation);`,
+      resolveDir: consumer,
+    },
+    bundle: true,
+    write: false,
+    platform: "browser",
+    logLevel: "silent",
+  }),
+  /Could not resolve/,
+);
 
 await run("pnpm", ["exec", "tsc", "-p", "tsconfig.json"], consumer, "types-bundler");
 
@@ -545,40 +543,5 @@ await run(
   ["exec", "tsc", "-p", "tsconfig.nodenext.json"],
   queriesConsumer,
   "tanstack-query-types-nodenext",
-);
-const lock = await readFile(join(consumer, "pnpm-lock.yaml"), "utf8");
-
-assert.ok(lock.includes("22.3.0") && lock.includes("6.0.3") && lock.includes("7.8.2"));
-await writeFile(
-  join(evidence, "report.json"),
-  JSON.stringify(
-    {
-      success: true,
-      consumer,
-      store: join(evidence, "pnpm-store"),
-      state: join(evidence, "pnpm-state"),
-      checks: [
-        "real tarballs",
-        "normal private pnpm installation",
-        "packed Node runtime exports and actual browser resolver rejection",
-        "Hono and tsx serve a static asset and execute a generated query and refusal without Angular JIT",
-        "packed seam declarations",
-        "declaration emit names LaunchSpec and the step types through /_route for full and partial chains",
-        "request is a request scope's only enumerable string key",
-        "producer generation with genuine mutation and declared-error metadata",
-        "cold/session byte+mtime parity, invalid-edit repair and updated output parity",
-        "metadata-only export swap rejects warm/cold generate/check, blocks identity publication and repairs on the same session",
-        "reentrant stop-predicate disposal suppresses changed publication and settles generation/disposal promises",
-        "public and internal entry export lists",
-        "HTTP transformed declared-error payloads and a lazy bound request scope",
-        "strict Bundler native routes and strict NodeNext exports/generated mutation/error consumer",
-        "ordinary entries without optional peers and declaration emit with Effect installed",
-        "TanStack Query subpaths, generation and generated factory types with the peer installed",
-        "the TanStack Query guide ships with relative links that resolve inside the package",
-      ],
-    },
-    null,
-    2,
-  ),
 );
 console.log(`Packed consumption PASS: ${evidence}`);

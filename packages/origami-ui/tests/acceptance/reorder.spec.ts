@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { expect, test } from "./contract-test.js";
 import type { ErrorExpectation } from "./contract-test.js";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { bootstrapHeld, fixture, hydrateAfter as hydrateFixtureAfter } from "./observation.js";
 
 // Reorder list (section 55, DN). DN1 is reorder-checks.mjs.
 
@@ -195,29 +195,13 @@ test("DN2 a move to an end of a scrolled list scrolls the moved row into view wi
 }, info) => {
   await fixture(page, "reorder", info);
 
-  const scroller = out(page, "tickets-scroller");
-
-  await scroller.evaluate((element) => {
+  await out(page, "tickets-scroller").evaluate((element) => {
     element.scrollTop = 0;
   });
   await out(page, "billing-last").click();
   await expect(out(page, "billing-last")).toBeFocused();
   await expect(out(page, "row-billing")).toBeInViewport();
-
-  const visible = await scroller.evaluate((element) => {
-    const row = element.querySelector('[data-testid="row-billing"]');
-
-    if (row === null) {
-      return false;
-    }
-
-    const box = element.getBoundingClientRect();
-    const rect = row.getBoundingClientRect();
-
-    return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
-  });
-
-  expect(visible).toBe(true);
+  expect(await insideScroller(page, "tickets-scroller", "row-billing")).toBe(true);
 });
 
 test("DN3 a disabled item, a disabled list and a readonly or disabled field write nothing: their Move buttons read as disabled but stay focusable, and a click changes nothing; other items still move past a disabled one", async ({
@@ -1100,16 +1084,8 @@ test("DN7 a wheel scroll under a still pointer moves the slot before the release
   await expect(out(page, "long-status")).toHaveText("");
   await expect(out(page, "long-history")).toHaveText("");
   // The wheel scrolls smoothly: wait until it settles, then go back to the top.
-  await out(page, "long-scroller").evaluate(async (element) => {
-    let last = -1;
-    let still = 0;
-
-    while (still < 5) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      still = element.scrollTop === last ? still + 1 : 0;
-      last = element.scrollTop;
-    }
-
+  await settledScroll(page, "long-scroller");
+  await out(page, "long-scroller").evaluate((element) => {
     element.scrollTop = 0;
   });
   expect(await insideScroller(page, "long-scroller", "long-01-grip")).toBe(true);
@@ -2116,59 +2092,17 @@ test("DN9 server HTML of a disabled item and a readonly form renders natively di
   await expect(out(page, "form-b-down")).toHaveAttribute("aria-disabled", "true");
 });
 
-/**
- * Loads the fixture with bootstrap held and runs `before` while it is still the server's: under
- * eager hydration before the application bootstraps, under incremental hydration once the shell
- * attached with the fixture's block still dormant and every later script request held, so only
- * `before` can request the block. Then lets hydration finish without the attach click.
- */
+/** Runs `before` on the server-rendered fixture with its chunk held, then lets it hydrate. */
 async function hydrateAfter(
   page: Page,
   info: TestInfo,
   before: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const host = page.locator("acceptance-reorder-fixture");
-  const release = await bootstrapHeld(page, "/reorder", info);
-  let releaseChunks = (): void => {};
-  let chunkHeld = false;
-
-  try {
-    if (incremental) {
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      const gate = new Promise<void>((resolve) => {
-        releaseChunks = resolve;
-      });
-
-      await page.route("**/*", async (route) => {
-        if (route.request().resourceType() !== "script") {
-          await route.fallback();
-
-          return;
-        }
-
-        chunkHeld = true;
-        await gate;
-        await route.continue();
-      });
-    }
-
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    expect(chunkHeld).toBe(false);
-    await before();
-
-    if (incremental) {
-      await expect.poll(() => chunkHeld, "the input requested the block's chunk").toBe(true);
-      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    }
-  } finally {
-    releaseChunks();
-    release();
-  }
-
-  await expect(host).toHaveAttribute("data-client-rendered", "true");
+  await hydrateFixtureAfter(page, info, before, {
+    url: "/reorder",
+    host: "acceptance-reorder-fixture",
+    holdChunks: true,
+  });
 }
 
 test("DN10 Enter on a server-rendered Grip before hydration picks nothing up once it hydrates, eager before bootstrap and incremental where the key requests the block; the Grip keeps focus and a fresh Enter picks up", async ({

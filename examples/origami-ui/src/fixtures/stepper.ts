@@ -1,6 +1,5 @@
 import { isPlatformBrowser } from "@angular/common";
 import { Component, PLATFORM_ID, inject, resource, signal } from "@angular/core";
-import type { WritableSignal } from "@angular/core";
 import {
   FormField,
   debounce,
@@ -32,25 +31,6 @@ import { StepperComposerSection } from "./stepper-composer.js";
 // `skip` drafts still buffered when a move starts (time-debounced, written without focus), and `replay`
 // clicks before hydration. In the browser, `window.stepperFixture` is this fixture, so a case
 // can seed form values and switch flags without extra buttons.
-
-type Flag =
-  | "checkoutDisabled"
-  | "hiddenDuplicate"
-  | "footer"
-  | "steal"
-  | "preventMousedown"
-  | "registryDisabled"
-  | "aDisabled"
-  | "bDisabled"
-  | "cDisabled"
-  | "xMounted"
-  | "oneTrigger"
-  | "threeList"
-  | "threeSheet"
-  | "gateLinear"
-  | "threeIneligible"
-  | "pendingOn"
-  | "branchError";
 
 /** The replay section's Steps, in their own component view. */
 @Component({
@@ -434,7 +414,6 @@ export class StepperReplaySteps {
         <button ogStepperPrevious data-testid="gate-previous">Back</button>
         <button ogStepperNext data-testid="gate-next">Continue</button>
       </div>
-      <output data-testid="gate-value">{{ gateStep() ?? "null" }}</output>
     </section>
 
     <section class="case">
@@ -589,7 +568,7 @@ export class StepperReplaySteps {
 export class StepperFixture {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly attached = signal(false);
-  readonly flags: Record<Flag, WritableSignal<boolean>> = {
+  readonly flags = {
     checkoutDisabled: signal(false),
     hiddenDuplicate: signal(false),
     footer: signal(false),
