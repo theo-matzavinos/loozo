@@ -1,6 +1,6 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { fixture, actBeforeHydration } from "./observation.js";
 import { compose, focusedTestId, moveFocus, select, selection } from "./text-editing.js";
 import { out, frames } from "./page.js";
 
@@ -1203,49 +1203,8 @@ test("OT11 server HTML and hydration: the Input's attributes, its value and auto
 });
 
 /**
- * Holds the response of every lazy script containing `marker` until `release`, which the
- * hydration cases do as well: the genuine deferred dependency, never substituted.
- */
-async function holdDependency(
-  page: Page,
-  marker: string,
-): Promise<{ release: () => void; requests: string[] }> {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const requests: string[] = [];
-
-  await page.route("**/*", async (route) => {
-    if (
-      route.request().resourceType() !== "script" ||
-      /\/main(?:-[\w-]+)?\.(?:m?js|ts)$/.test(new URL(route.request().url()).pathname)
-    ) {
-      await route.fallback();
-
-      return;
-    }
-
-    const response = await route.fetch();
-    const text = await response.text();
-
-    if (text.includes(marker)) {
-      requests.push(route.request().url());
-      await gate;
-    }
-
-    await route.fulfill({ response });
-  });
-
-  return { release, requests };
-}
-
-/**
  * Runs `before`, then `held`, while the fixture is still the server's HTML, then lets it hydrate.
- * Eager projects hold the application's bootstrap. Incremental ones bootstrap and hold the
- * deferred block's own dependency, the fixture's code (the only lazy script with its
- * `data-client-rendered` binding), so the block stays dehydrated after `before`'s events ask
- * Angular to hydrate it. `held` checks what the browser alone left, before the Input adopts it.
+ * `held` checks what the browser alone left, before the Input adopts it.
  */
 async function hydrateAfter(
   page: Page,
@@ -1253,35 +1212,18 @@ async function hydrateAfter(
   before: () => Promise<void>,
   held: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
   const host = page.locator("acceptance-otp-field-fixture");
-  const release = await bootstrapHeld(page, "/otp-field", info);
-  let lazy: { release: () => void; requests: string[] } | null = null;
 
-  try {
-    if (incremental) {
-      lazy = await holdDependency(page, "data-client-rendered");
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-      expect(lazy.requests).toEqual([]);
-    }
-
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-    await before();
-
-    if (lazy !== null) {
-      // The events reached the dehydrated block: Angular asked for its code, which waits.
-      await expect.poll(() => lazy?.requests.length ?? 0).toBeGreaterThan(0);
-    }
-
-    await held();
-    await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
-  } finally {
-    release();
-    lazy?.release();
-  }
-
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
+  await actBeforeHydration(page, info, {
+    url: "/otp-field",
+    // Only the fixture's own code binds it.
+    marker: "data-client-rendered",
+    act: before,
+    dormant: async () => {
+      await held();
+      await expect(host).not.toHaveAttribute("data-client-rendered", /.*/);
+    },
+  });
   await expect(host).toHaveAttribute("data-client-rendered", "true");
 }
 

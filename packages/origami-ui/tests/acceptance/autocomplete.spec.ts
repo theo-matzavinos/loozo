@@ -1,7 +1,16 @@
 import type { Locator, Page, TestInfo } from "playwright/test";
 import { expect, test, consoleMessage } from "./contract-test.js";
 import { pauseExitOnStart, resumeAnimations } from "./animations.js";
-import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import {
+  assertReferences,
+  bootstrapHeld,
+  fixture,
+  actBeforeHydration,
+  stopRetentionObservation,
+  holdDependency,
+  shell,
+  type HeldDependency,
+} from "./observation.js";
 import { incremental } from "./page.js";
 
 // Autocomplete (section 50, AC).
@@ -1284,68 +1293,23 @@ test("AC16 a second mounted list fails, and an item outside its nearest root's l
   }
 });
 
-/** Waits for the application shell after a held bootstrap. */
-async function shell(page: Page, info: TestInfo): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute(
-    "data-runtime",
-    String(info.project.metadata.runtime),
-  );
-}
-
 /**
- * Runs `act` before the fixture hydrates, then attaches it. Under eager hydration `act` runs
- * while the application bundle is held. Under incremental hydration the shell boots first and
- * the fixture's chunk, whose source contains `marker`, is held while `act` interacts with the
- * dehydrated block, so the interaction that starts its hydration is replayed too.
+ * Runs `server` on the server's page of the fixture `name`, whose chunk contains `marker`, and
+ * `act` before it hydrates, then attaches it.
  */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   name: string,
   marker: string,
+  server: () => Promise<void>,
   act: () => Promise<void>,
 ): Promise<void> {
-  if (!incremental(info)) {
-    await fixture(page, name, info, act);
-
-    return;
-  }
-
-  const releaseMain = await bootstrapHeld(page, `/${name}`, info);
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
-  });
-  let held = false;
-
-  try {
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes(marker)) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    releaseMain();
-    await shell(page, info);
-    await act();
-    await expect.poll(() => held).toBe(true);
-  } finally {
-    releaseMain();
-    releaseChunk();
-  }
-
+  await actBeforeHydration(page, info, { url: `/${name}`, marker, server, act });
   await page.getByTestId("attach-fixture").click();
   await expect(page.getByTestId("fixture-attached")).toHaveText("true");
   await assertReferences(page, info);
+  await stopRetentionObservation(page);
 }
 
 const serverMarker = "Attach autocomplete server fixture";
@@ -1587,12 +1551,14 @@ test("AC29 hydration adopts a draft typed before it without requesting a list, i
   const search = page.getByTestId("server-search-input");
   const palette = page.getByTestId("server-palette-input");
 
-  await beforeHydration(page, info, "autocomplete-server", serverMarker, async () => {
-    await search.evaluate((node) => {
+  const keepPage = () =>
+    search.evaluate((node) => {
       node.closest("form")!.addEventListener("submit", (event) => event.preventDefault(), {
         once: true,
       });
     });
+
+  await beforeHydration(page, info, "autocomplete-server", serverMarker, keepPage, async () => {
     await search.focus();
     await page.keyboard.type("ap");
     await page.keyboard.press("Enter");
@@ -1642,41 +1608,24 @@ test("AC29 a press on a row that spans hydration: the live click once the root h
   const palette = page.getByTestId("server-palette-input");
   const row = page.getByTestId("server-palette-settings");
   const releaseMain = await bootstrapHeld(page, "/autocomplete-server", info);
-  let releaseChunk = () => {};
+  let lazy: HeldDependency | undefined;
 
   try {
     if (incremental(info)) {
       // A key starts the block's hydration, whose chunk is held until the press is down.
-      const gate = new Promise<void>((resolve) => {
-        releaseChunk = resolve;
-      });
-      let held = false;
-
-      await page.route(
-        (url) => /\.m?js$/.test(url.pathname),
-        async (route) => {
-          const response = await route.fetch();
-
-          if ((await response.text()).includes(serverMarker)) {
-            held = true;
-            await gate;
-          }
-
-          await route.fulfill({ response });
-        },
-      );
+      lazy = await holdDependency(page, serverMarker);
       releaseMain();
       await shell(page, info);
       await palette.focus();
       await page.keyboard.press("Shift");
-      await expect.poll(() => held).toBe(true);
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
     }
 
     await row.hover();
     await page.mouse.down();
   } finally {
     releaseMain();
-    releaseChunk();
+    lazy?.release();
   }
 
   await expect(page.getByTestId("server-hydrated")).toHaveText("true");

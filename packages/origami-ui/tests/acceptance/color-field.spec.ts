@@ -5,6 +5,9 @@ import {
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  actBeforeHydration,
+  holdDependency,
+  type HeldDependency,
 } from "./observation.js";
 import { type Attributes, out } from "./page.js";
 
@@ -149,61 +152,18 @@ async function onlyChecked(page: Page, all: string[], id: string | null): Promis
 
 const swatchIds = ["swatch-rose", "swatch-red", "swatch-pure", "swatch-blue", "swatch-grey"];
 
-/**
- * Opens a route and acts before it hydrates: under eager hydration while the main bundle is
- * held, so Angular's early event contract replays the input; under incremental hydration once the
- * shell runs, holding the fixture's deferred chunk, so the block's queue replays it.
- */
+/** Acts on a colour field route before it hydrates. */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   act: () => Promise<void>,
   path = "/color-field",
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, path, info);
-
-  if (!incremental) {
-    try {
-      await act();
-    } finally {
-      release();
-    }
-
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-    return;
-  }
-
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
+  await actBeforeHydration(page, info, {
+    url: path,
+    marker: "Attach colour field behavior",
+    act,
   });
-  let held = false;
-
-  await page.route(
-    (url) => /\.m?js$/.test(url.pathname),
-    async (route) => {
-      const response = await route.fetch();
-      const source = await response.text();
-
-      if (source.includes("Attach colour field behavior")) {
-        held = true;
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    },
-  );
-  release();
-
-  try {
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await act();
-    await expect.poll(() => held).toBe(true);
-  } finally {
-    releaseChunk();
-  }
 }
 
 test("CP39: server HTML gives each colour field Input its text in the field's format, its ID, Field naming and no invalid state, and eager and incremental hydration keep them", async ({
@@ -887,27 +847,10 @@ test("CP50 split: a field hydrating after its picker's colour changed shows the 
   page,
 }, info) => {
   const incremental = info.project.metadata.hydration === "incremental";
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
-  });
-  let held = false;
+  let lazy: HeldDependency | undefined;
 
   if (incremental) {
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Split colour field")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
+    lazy = await holdDependency(page, "Split colour field");
   }
 
   await splitFixture(page, info);
@@ -920,13 +863,13 @@ test("CP50 split: a field hydrating after its picker's colour changed shows the 
       // A click is the interaction that hydrates the block; the edit then waits in its queue.
       await input.click();
       await input.fill("#00ff00");
-      await expect.poll(() => held).toBe(true);
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
     }
 
     await out(page, "split-write").dispatchEvent("click");
     await expect(out(page, "split-value")).toHaveText("rgb(51 102 255)");
   } finally {
-    releaseChunk();
+    lazy?.release();
   }
 
   await expect(input).toHaveAttribute("data-attached", "true");

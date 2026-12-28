@@ -1,6 +1,6 @@
 import { test, expect, consoleMessage } from "./contract-test.js";
 import type { CDPSession, Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { fixture, actBeforeHydration } from "./observation.js";
 import { focusedTestId } from "./text-editing.js";
 
 type Point = { x: number; y: number; box: { x: number; y: number; width: number; height: number } };
@@ -889,55 +889,19 @@ test("SL11: a second mounted Thumb or Track fails through ErrorHandler", async (
     .toBe(true);
 });
 
-/**
- * Opens the slider route and acts before it hydrates: under eager hydration while the main bundle
- * is held, so Angular's early event contract replays the input; under incremental hydration once
- * the shell runs, holding the fixture's deferred chunk, so the block's queue replays it.
- */
+/** Acts on the slider route before it hydrates; nothing is written until then. */
 async function beforeHydration(
   page: Page,
   info: TestInfo,
   act: () => Promise<void>,
   writes = "main-writes",
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/slider", info);
-
-  if (!incremental) {
-    await act();
-    await expect(page.getByTestId(writes)).toHaveText("0");
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-    return;
-  }
-
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
+  await actBeforeHydration(page, info, {
+    url: "/slider",
+    marker: "Attach slider behavior",
+    act,
+    dormant: () => expect(page.getByTestId(writes)).toHaveText("0"),
   });
-  let held = false;
-
-  await page.route(
-    (url) => /\.m?js$/.test(url.pathname),
-    async (route) => {
-      const response = await route.fetch();
-      const source = await response.text();
-
-      if (source.includes("Attach slider behavior")) {
-        held = true;
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    },
-  );
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await act();
-  await expect.poll(() => held).toBe(true);
-  await expect(page.getByTestId(writes)).toHaveText("0");
-  releaseChunk();
 }
 
 test("SL12 replay: a key and a Track press before hydration are applied once when the slider hydrates, and a press dragged and released outside the Track before then continues no drag", async ({

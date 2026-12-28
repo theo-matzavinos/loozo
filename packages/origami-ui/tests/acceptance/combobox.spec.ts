@@ -1,6 +1,6 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { bootstrapHeld, fixture, holdDependency, type HeldDependency } from "./observation.js";
 import { expectPreferred, geometry, placedSide, settled } from "./geometry.js";
 import { frames, box } from "./page.js";
 
@@ -1063,31 +1063,10 @@ test("CB15 H2 H3: under incremental hydration, text typed into a dehydrated bloc
   release();
   await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
 
-  let releaseLazy = () => {};
-  const requests: string[] = [];
+  let lazy: HeldDependency | undefined;
 
   if (incremental) {
-    const gate = new Promise<void>((resolve) => {
-      releaseLazy = resolve;
-    });
-
-    await page.route("**/*", async (route) => {
-      if (route.request().resourceType() !== "script") {
-        await route.fallback();
-
-        return;
-      }
-
-      const response = await route.fetch();
-      const text = await response.text();
-
-      if (text.includes("data-combobox-fixture-chunk")) {
-        requests.push(route.request().url());
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    });
+    lazy = await holdDependency(page, "data-combobox-fixture-chunk");
   }
 
   try {
@@ -1096,7 +1075,7 @@ test("CB15 H2 H3: under incremental hydration, text typed into a dehydrated bloc
     await page.keyboard.type(" xyz");
 
     if (incremental) {
-      await expect.poll(() => requests.length).toBeGreaterThan(0);
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
       await page.keyboard.type(" abc");
       await expect(query).toHaveText("Bianca Rossi");
       await expect(input).toHaveValue("Bianca Rossi xyz abc");
@@ -1104,7 +1083,7 @@ test("CB15 H2 H3: under incremental hydration, text typed into a dehydrated bloc
       await page.keyboard.type(" abc");
     }
   } finally {
-    releaseLazy();
+    lazy?.release();
   }
 
   await expect(query).toHaveText("Bianca Rossi xyz abc");

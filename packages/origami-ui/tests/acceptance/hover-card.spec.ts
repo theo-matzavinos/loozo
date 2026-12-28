@@ -1,7 +1,7 @@
 import { test, expect, consoleMessage } from "./contract-test.js";
 import type { ErrorRecord } from "./contract-test.js";
 import type { Page } from "playwright/test";
-import { assertReferences, bootstrapHeld, fixture } from "./observation.js";
+import { assertReferences, bootstrapHeld, fixture, shell } from "./observation.js";
 import {
   type Point,
   native,
@@ -1501,7 +1501,7 @@ test("HC27 server HTML: an initially open card's Content carries data-present, p
     releaseMain();
   }
 
-  await shell(page, info.project.metadata.runtime);
+  await shell(page, info);
   // Enter, not a click: a press outside the open card would dismiss it. Its keydown hydrates the
   // deferred block under incremental hydration.
   await page.getByTestId("attach-fixture").focus();
@@ -1512,12 +1512,6 @@ test("HC27 server HTML: an initially open card's Content carries data-present, p
   await expect(page.getByTestId("start-state")).toHaveText("true");
   await assertReferences(page, info);
 });
-
-/** Waits for the application shell after a held bootstrap. */
-async function shell(page: Page, runtime: unknown): Promise<void> {
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-runtime", String(runtime));
-}
 
 for (const blurred of [false, true]) {
   const name = blurred
@@ -1531,7 +1525,7 @@ for (const blurred of [false, true]) {
     try {
       if (incremental(info)) {
         releaseMain();
-        await shell(page, info.project.metadata.runtime);
+        await shell(page, info);
       }
 
       // The Tab keydown starts the deferred block's hydration under incremental hydration; eager
@@ -1544,7 +1538,7 @@ for (const blurred of [false, true]) {
       }
 
       releaseMain();
-      await shell(page, info.project.metadata.runtime);
+      await shell(page, info);
       await expect(page.getByTestId("server-hydrated")).toHaveText("true");
 
       if (blurred) {

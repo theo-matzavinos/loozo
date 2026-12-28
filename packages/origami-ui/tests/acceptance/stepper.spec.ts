@@ -1,6 +1,6 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page, TestInfo } from "playwright/test";
-import { bootstrapHeld, fixture } from "./observation.js";
+import { fixture, actBeforeHydration } from "./observation.js";
 import { type Attributes, attributes, out } from "./page.js";
 
 // Stepper (section 41, SP). SP1 is the package, type and documentation gates; SP2's Node half is
@@ -993,48 +993,22 @@ test("SP22 a root whose disabled switch turns on during the move's own touch sto
 });
 
 /**
- * Runs `act` before the fixture hydrates: eager holds the application's bootstrap; incremental
- * releases it and holds the fixture's own chunk, which the action's interaction requests.
+ * Runs `server` on the server's stepper page and `act` before it hydrates; the model stays empty
+ * until then.
  */
-async function beforeHydration(page: Page, info: TestInfo, act: () => Promise<void>) {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/stepper", info);
-
-  if (!incremental) {
-    await act();
-    await expect(out(page, "replay-value")).toHaveText("null");
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-    return;
-  }
-
-  let releaseChunk!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
+async function beforeHydration(
+  page: Page,
+  info: TestInfo,
+  server: () => Promise<void>,
+  act: () => Promise<void>,
+): Promise<void> {
+  await actBeforeHydration(page, info, {
+    url: "/stepper",
+    marker: "Attach stepper behavior",
+    server,
+    act,
+    dormant: () => expect(out(page, "replay-value")).toHaveText("null"),
   });
-  let held = false;
-
-  await page.route(
-    (url) => /\.m?js$/.test(url.pathname),
-    async (route) => {
-      const response = await route.fetch();
-      const source = await response.text();
-
-      if (source.includes("Attach stepper behavior")) {
-        held = true;
-        await gate;
-      }
-
-      await route.fulfill({ response });
-    },
-  );
-  release();
-  await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-  await act();
-  await expect.poll(() => held).toBe(true);
-  await expect(out(page, "replay-value")).toHaveText("null");
-  releaseChunk();
 }
 
 for (const [name, target] of [
@@ -1044,7 +1018,7 @@ for (const [name, target] of [
   test(`SP18 ${name} clicked before hydration replays once after it and writes the model once, while the Triggers' locks change as the Steps register`, async ({
     page,
   }, info) => {
-    await beforeHydration(page, info, async () => {
+    const recordLocks = async () => {
       // Trigger two's native `disabled` writes from here on: its Steps register in a child
       // component's view, after its first binding pass, so attaching locks it, then unlocks it.
       await out(page, "replay-trigger-two").evaluate((node) => {
@@ -1062,8 +1036,9 @@ for (const [name, target] of [
           attributeOldValue: true,
         });
       });
-      await out(page, target).click();
-    });
+    };
+
+    await beforeHydration(page, info, recordLocks, () => out(page, target).click());
     await expect(page.locator("acceptance-stepper-fixture")).toHaveAttribute(
       "data-client-rendered",
       "true",

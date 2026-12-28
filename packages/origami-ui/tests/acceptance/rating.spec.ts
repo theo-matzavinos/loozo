@@ -6,6 +6,10 @@ import {
   bootstrapHeld,
   fixture,
   stopRetentionObservation,
+  actBeforeHydration,
+  clickCaptured,
+  holdDependency,
+  type HeldDependency,
 } from "./observation.js";
 import { type Attributes, attributes, out, frames, box } from "./page.js";
 
@@ -222,8 +226,8 @@ function holding(hold: Hold): string {
 }
 
 /**
- * Opens the rating route and acts before it hydrates, at `hold`. `server` runs against the
- * server-rendered HTML before the action and again before release.
+ * Acts on the rating route before it hydrates, at `hold`. `server` runs against the server-rendered
+ * HTML before the action and again before release.
  */
 async function beforeHydration(
   page: Page,
@@ -232,60 +236,15 @@ async function beforeHydration(
   act: () => Promise<void>,
   server: () => Promise<void>,
 ): Promise<void> {
-  const incremental = info.project.metadata.hydration === "incremental";
-  const release = await bootstrapHeld(page, "/rating", info);
-  let releaseChunk = () => {};
-
-  try {
-    await server();
-
-    if (!incremental || hold === "main") {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
-      await act();
-      await server();
-      release();
-      await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-
-      return;
-    }
-
-    const gate = new Promise<void>((resolve) => {
-      releaseChunk = resolve;
-    });
-    let held = false;
-
-    await page.route(
-      (url) => /\.m?js$/.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const source = await response.text();
-
-        if (source.includes("Attach rating behavior")) {
-          held = true;
-          await gate;
-        }
-
-        await route.fulfill({ response });
-      },
-    );
-    release();
-    await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
-    await act();
-    await expect.poll(() => held).toBe(true);
-    await server();
-    releaseChunk();
-  } finally {
-    release();
-    releaseChunk();
-  }
+  await actBeforeHydration(page, info, {
+    url: "/rating",
+    marker: "Attach rating behavior",
+    holdMain: hold === "main",
+    server,
+    clicks: true,
+    act,
+    dormant: server,
+  });
 }
 
 /** Waits until Angular replayed the queued events: it drops `jsaction` from the item after that. */
@@ -1491,15 +1450,7 @@ test("RT16 a focus on a step queued before hydration, without a click, doesn't m
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await out(page, "stars-4").focus();
     }
   } finally {
@@ -1555,15 +1506,7 @@ test("RT17 a hover alone before the rating route hydrates leaves no preview once
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
 
       const point = await center(out(page, "stars-4"));
 
@@ -1668,15 +1611,7 @@ test("RT16 a focus queued before hydration that still holds its unchecked step w
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await out(page, "stars-4").focus();
     }
   } finally {
@@ -1718,19 +1653,11 @@ test("RT12 a click replayed before hydration focuses its step even when focus mo
   }
 
   const release = await bootstrapHeld(page, url, info);
-  let releaseChunk = () => {};
+  let lazy: HeldDependency | undefined;
 
   try {
     if (!incremental) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            window.acceptanceObservation.registrations.some(
-              (registration) => registration.type === "click" && registration.target === "body",
-            ),
-          ),
-        )
-        .toBe(true);
+      await clickCaptured(page);
       await out(page, "stars-3").click();
       release();
       await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
@@ -1744,35 +1671,16 @@ test("RT12 a click replayed before hydration focuses its step even when focus mo
         (window as unknown as { ratingReleaseStability: () => void }).ratingReleaseStability();
       });
     } else {
-      const gate = new Promise<void>((resolve) => {
-        releaseChunk = resolve;
-      });
-      let held = false;
-
-      await page.route(
-        (url) => /\.m?js$/.test(url.pathname),
-        async (route) => {
-          const response = await route.fetch();
-          const source = await response.text();
-
-          if (source.includes("Attach rating behavior")) {
-            held = true;
-            await gate;
-          }
-
-          await route.fulfill({ response });
-        },
-      );
+      lazy = await holdDependency(page, "Attach rating behavior");
       release();
       await expect(page.locator("setup-readiness")).toHaveAttribute("data-shell-attached", "true");
       await out(page, "stars-3").click();
-      await expect.poll(() => held).toBe(true);
+      await expect.poll(() => lazy?.requests.length).toBeGreaterThan(0);
       await out(page, "stars-before").focus();
-      releaseChunk();
     }
   } finally {
     release();
-    releaseChunk();
+    lazy?.release();
   }
 
   await expect(out(page, "stars-3")).not.toHaveAttribute("jsaction", /.*/);
