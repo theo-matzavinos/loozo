@@ -23,7 +23,7 @@ Ownership and read timing. Usage is in the [README](README.md); the contract is 
 - The decision: event and timer time, and in two browser-only effects (reveal loss, transient cleanup), which read it untracked except the cleanup effect, which tracks it.
 - The Trigger slot and its `:disabled` match: event and timer time.
 - Readiness and the reveal epoch: the reveal-loss effect tracks `ready()` and reads `epoch()` untracked, so a reveal lost and regained between two effect runs still counts as lost.
-- `:focus-visible`, the Trigger's root node's `activeElement`, `relatedTarget`: Trigger and Content focus events. The deep active element: after every render while Content claims focus.
+- `:focus-visible`, `document.activeElement`, `relatedTarget`: Trigger and Content focus events. `document.activeElement` also after every render while Content claims focus.
 - Trigger and Content `getBoundingClientRect()` and `presentation.ready()`: at a leave, to arm the corridor.
 - Content's `ngOnInit` registration and the Trigger's: both platforms; nothing else runs on the server (no effects, listeners or after-render hooks).
 
