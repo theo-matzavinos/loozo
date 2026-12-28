@@ -122,6 +122,25 @@ try {
 
   await prerendered.goto(base);
 
+  // Angular keeps an attribute no directive matches as plain HTML, so every element that asks for
+  // a fold part names its slot.
+  assert.deepEqual(
+    await prerendered.evaluate(() => {
+      const unattached = [];
+
+      for (const element of document.querySelectorAll("app-root :not([data-slot])")) {
+        for (const name of element.getAttributeNames()) {
+          if (name.startsWith("zz")) {
+            unattached.push(`${name} #${element.id}`);
+          }
+        }
+      }
+
+      return unattached;
+    }),
+    [],
+  );
+
   const prerenderedDisplay = await prerendered.evaluate(() => {
     const result = {};
 
@@ -2985,7 +3004,7 @@ try {
   await page.click("#planet-input");
   await page.keyboard.type("zzz");
   await shown("planet-content");
-  await page.waitForSelector("#planet-empty");
+  await page.waitForSelector("#planet-empty[data-slot=combobox-empty]");
   await untilText("planet-empty", "No planet matches “zzz”.");
   assert.equal(await hasAttribute("planet-content", "data-present"), true);
   await page.keyboard.press("Escape");
@@ -4199,6 +4218,10 @@ try {
   assert.equal(await activeId(), "filter-owner");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await activeId(), "filters-trigger");
+  // Back inside: on the Trigger, its own Tooltip opens and would take the Escape.
+  await page.keyboard.press("Tab");
+  assert.equal(await activeId(), "filter-owner");
+  await hidden("tip-filters-content");
   await page.keyboard.press("Escape");
   await hidden("filters-content");
 
@@ -6706,6 +6729,7 @@ try {
           .getAttribute("aria-labelledby"),
         headingId: heading.id,
         heading: heading.textContent.trim(),
+        weekday: root("cal-due").querySelector("th").getAttribute("abbr"),
         prompt: root("cal-stay").querySelector("[data-slot=calendar-prompt]").textContent.trim(),
         seed: root("cal-seed").getAttribute("data-today"),
         seedHeading: root("cal-seed")
@@ -6718,6 +6742,7 @@ try {
     assert.equal(calendarServer.slot, "calendar");
     assert.equal(calendarServer.labelledBy, `cal-due-label ${calendarServer.headingId}`);
     assert.equal(calendarServer.heading, "October 2026");
+    assert.equal(calendarServer.weekday, "Monday");
     assert.equal(calendarServer.prompt, "Choose the first day");
     assert.match(calendarServer.seed, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(calendarServer.seedToday, "the server marks its today");
@@ -10373,6 +10398,11 @@ try {
     assert.equal(await valueOf("search-bar-input"), picked);
     await untilRows("search-bar", ["draft Πρόχειρο", "submitted Υποβλήθηκε", "approved Εγκρίθηκε"]);
     await untilOpen("search-bar", true);
+    await until(
+      () =>
+        document.getElementById("search-bar-input").getAttribute("aria-expanded") === "true" &&
+        !document.querySelector("#search-bar [data-slot=search-bar-content]").inert,
+    );
     assert.equal(
       await page.locator(contentOf("search-bar")).ariaSnapshot(),
       [
@@ -10683,11 +10713,11 @@ try {
               .querySelector(":scope > [data-slot=toggle-group-indicator]")
               ?.getAttribute("aria-hidden") === "true",
         ),
-        separator: attributes("tb-sep-1", ["aria-orientation", "data-slot"]),
+        separator: attributes("tb-sep-1", ["role", "aria-orientation", "data-slot"]),
         verticalSeparator: attributes("vert-sep", ["aria-orientation"]),
         align: attributes("tb-align", ["data-orientation", "data-slot"]),
         verticalAlign: attributes("vert-align", ["data-orientation"]),
-        symbol: byId("tb-symbol").dataset.slot,
+        symbol: attributes("tb-symbol", ["aria-haspopup", "data-slot"]),
         more: byId("tb-more").dataset.slot,
       };
     });
@@ -10697,11 +10727,15 @@ try {
       group: "toggle-group",
       indicated: ["tg-status", "tg-disabled", "tg-outer", "tb-view"],
       hiddenDots: true,
-      separator: { "aria-orientation": "vertical", "data-slot": "toolbar-separator" },
+      separator: {
+        role: "separator",
+        "aria-orientation": "vertical",
+        "data-slot": "toolbar-separator",
+      },
       verticalSeparator: { "aria-orientation": "horizontal" },
       align: { "data-orientation": "horizontal", "data-slot": "toolbar-radio-group" },
       verticalAlign: { "data-orientation": "vertical" },
-      symbol: "toolbar-popover-trigger",
+      symbol: { "aria-haspopup": "dialog", "data-slot": "toolbar-popover-trigger" },
       more: "toolbar-menu-trigger",
     });
 
@@ -10935,12 +10969,33 @@ try {
     await rendered();
     assert.equal(await activeId(), "billing-annual");
 
-    // The Toolbar's Buttons ring, and the focusable-disabled Redo is a stop.
+    // The Toolbar's Buttons ring, and the arrows reach every wrapper's control, the
+    // focusable-disabled Redo and the two popup triggers too.
     await focusByKeyboard("#tb-undo");
     assert.deepEqual(await outline("#tb-undo"), ringOutline(dark.ring));
 
-    await page.keyboard.press("ArrowRight");
-    assert.equal(await activeId(), "tb-redo");
+    const stops = [];
+
+    for (let step = 0; step < 13; step += 1) {
+      await page.keyboard.press("ArrowRight");
+      stops.push(await activeId());
+    }
+
+    assert.deepEqual(stops, [
+      "tb-redo",
+      "tb-bold",
+      "tb-italic",
+      "tb-spell",
+      "tb-week",
+      "tb-month",
+      "tb-left",
+      "tb-center",
+      "tb-right",
+      "tb-symbol",
+      "tb-more",
+      "tb-copy",
+      "tb-undo",
+    ]);
 
     // The wrappers forward their bindings: ToolbarToggle's checked, the radio group's value and
     // the Single's deselectable.

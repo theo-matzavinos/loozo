@@ -4548,19 +4548,6 @@ export class ListParts {}
             </div>
           </div>
         </div>
-        <div zzField id="frozen-planet-field">
-          <label zzFieldLabel>Frozen planet</label>
-          <div zzCombobox [formField]="picks.frozenPlanet" query="Mercury" id="frozen-planet">
-            <input zzComboboxInput id="frozen-planet-input" />
-            <button zzComboboxTrigger aria-label="All planets" id="frozen-planet-trigger"></button>
-            <div zzComboboxContent id="frozen-planet-content">
-              <div zzComboboxOption [value]="1" label="Mercury" id="frozen-planet-mercury">
-                Mercury
-              </div>
-              <div zzComboboxOption [value]="4" label="Mars" id="frozen-planet-mars">Mars</div>
-            </div>
-          </div>
-        </div>
 
         <!-- A server search without a Trigger: two-line rows, the email in muted text. -->
         <div class="grid gap-2">
@@ -5492,7 +5479,6 @@ export class App {
       lockedStatus: "active" as string | null,
       frozenStatus: "active" as string | null,
       lockedPlanet: 1 as number | null,
-      frozenPlanet: 1 as number | null,
     }),
     (path) => {
       required(path.status, { message: "Choose a status" });
@@ -5501,7 +5487,6 @@ export class App {
       disabled(path.lockedStatus);
       readonly(path.frozenStatus);
       disabled(path.lockedPlanet);
-      readonly(path.frozenPlanet);
     },
   );
 
