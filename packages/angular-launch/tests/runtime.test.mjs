@@ -23,7 +23,7 @@ import { createRequestScope, handleRpc, runProcedure } from "../dist/server/gene
 import { provideRenderingBackend } from "../dist/server/backend.js";
 import { bound } from "./fixtures/application.mjs";
 import { injectClient, RPC_CALL } from "../dist/remote-client.js";
-import { RpcError, recognizedFailure, frameworkFailures } from "../dist/client.js";
+import { RpcError, recognizedError, frameworkFailures } from "../dist/client.js";
 
 const id = "test";
 const path = `/_rpc/${id}/read`;
@@ -324,29 +324,19 @@ test("only an exact framework frame is recognized, and aborting a call unsubscri
       otherData = null;
     }
 
-    assert.deepEqual(
-      recognizedFailure({ error: { code, message: frame.message, data } }, frame.status),
-      { code, data },
-    );
-    assert.equal(
-      recognizedFailure({ error: { code, message: "spoof", data } }, frame.status),
-      undefined,
-    );
-    assert.equal(
-      recognizedFailure(
-        { error: { code, message: frame.message, data: { secret: true } } },
-        frame.status,
-      ),
-      undefined,
-    );
-    assert.equal(
-      recognizedFailure({ error: { code, message: frame.message, data: otherData } }, frame.status),
-      undefined,
-    );
-    assert.equal(
-      recognizedFailure({ error: { code, message: frame.message, data } }, 0),
-      undefined,
-    );
+    const error = { code, message: frame.message, data };
+    // A declared error can't reuse a framework code, whatever its status and message.
+    const declared = [{ code, status: 0, message: frame.message }];
+
+    assert.deepEqual(recognizedError({ error }, frame.status, declared), error);
+    for (const [spoofed, status] of [
+      [{ ...error, message: "spoof" }, frame.status],
+      [{ ...error, data: { secret: true } }, frame.status],
+      [{ ...error, data: otherData }, frame.status],
+      [error, 0],
+    ]) {
+      assert.equal(recognizedError({ error: spoofed }, status, declared), undefined);
+    }
     assert.equal(client.test.read.isError(new RpcError(code, frame.status)), false);
   }
 

@@ -29,12 +29,6 @@ import type { OrigamiQueryAnalysis, OrigamiQueryRange } from "@loozo/origami-ui/
 import { parseReportQuery, type ReportSuggestion } from "./report-query"; // your parser
 import { lookupUsers } from "./users";
 
-interface UserReply {
-  readonly query: string;
-  readonly caret: number;
-  readonly items: readonly ReportSuggestion[];
-}
-
 @Component({
   selector: "app-report-search",
   imports: [
@@ -118,20 +112,19 @@ export class ReportSearch {
         return undefined;
       }
 
-      return { query: this.query(), caret, range };
+      return { query: this.query(), range };
     },
-    loader: async ({ params, abortSignal }): Promise<UserReply> => {
-      const { query, caret, range } = params;
+    loader: async ({ params, abortSignal }): Promise<readonly ReportSuggestion[]> => {
+      const { query, range } = params;
 
       try {
-        const items = await lookupUsers(query, range, abortSignal); // items carry range.start/end
-        return { query, caret, items };
+        return await lookupUsers(query, range, abortSignal); // rows carry range.start/end
       } catch (error) {
         if (abortSignal.aborted) {
           throw error; // superseded: resource drops it
         }
 
-        return { query, caret, items: [] }; // failed: settles as "no suggestions"; show your own error
+        return []; // failed: settles as "no suggestions"; show your own error
       }
     },
   });
@@ -144,14 +137,10 @@ export class ReportSearch {
     let suggestions: readonly ReportSuggestion[] | null = [];
 
     if (completion === "users") {
-      suggestions = null; // loading until a reply stamped for this query and caret
+      suggestions = null; // loading: new params drop the last lookup's rows
 
       if (this.#users.hasValue()) {
-        const reply = this.#users.value();
-
-        if (reply.query === query && reply.caret === caret) {
-          suggestions = reply.items;
-        }
+        suggestions = this.#users.value();
       }
     } else if (completion !== null) {
       suggestions = completion.rows;

@@ -56,8 +56,7 @@ function eventData(data: string): unknown {
  * or an `RpcNotFound`, or `undefined` when the frame is none of them.
  *
  * @remarks
- * Internal. Streams and channels recognize their failure frames with it; `translate` puts a
- * redirect's listed words in this build's language.
+ * Internal. `translate` puts a redirect's listed words in this build's language.
  */
 export function failureRejection(
   body: unknown,

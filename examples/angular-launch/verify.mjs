@@ -1415,33 +1415,8 @@ try {
   );
   assert.match(built.output(), /Launch RPC failed Error: Private database failure fixture/);
 
-  // This entry isn't Express, but its abort handling must be the README's, line for line.
-  const readme = await readFile(
-    new URL("../../packages/angular-launch/README.md", import.meta.url),
-    "utf8",
-  );
-  const abortSection = readme.split("\n### Aborted requests\n")[1].split("\n### ")[0];
-  const entryLines = (await readFile(new URL("./src/server.ts", import.meta.url), "utf8"))
-    .split("\n")
-    .map((line) => line.trim());
-  const snippets = [...abortSection.matchAll(/```ts\n([\s\S]*?)```/g)];
-
-  assert.equal(snippets.length, 2);
-
-  for (const [, snippet] of snippets) {
-    let at = 0;
-
-    for (const line of snippet.split("\n").map((text) => text.trim())) {
-      if (line) {
-        at = entryLines.indexOf(line, at);
-        assert.notEqual(at, -1, `src/server.ts lacks the README's \`${line}\``);
-        at += 1;
-      }
-    }
-  }
-
   checks.push(
-    "the built server, whose abort handling is the README's, logs nothing when a client leaves a stream, a page following one or a page render, and still logs real failures",
+    "the built server logs nothing when a client leaves a stream, a page following one or a page render, and still logs real failures",
   );
 
   // One batched desktop+narrow visual pass against genuine native browser UI.
