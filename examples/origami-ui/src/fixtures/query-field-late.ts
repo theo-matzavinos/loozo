@@ -20,11 +20,11 @@ import type { OrigamiQueryRange } from "@loozo/origami-ui/query-field";
 import { reportCompletion, reportTokens, valueRows } from "./query-field-report.js";
 import type { ReportAnalysis, ReportSuggestion } from "./query-field-report.js";
 
-// QF7, QF11, QF19, QF23: `by:` users load through the README's `resource()` pattern. Each lookup waits
-// for the test: Deliver resolves the newest pending one, Deliver all resolves every pending one
-// oldest first, Reject fails the newest. Replace delivers Alex and Bob at the current stamp, and
-// Stale binds an analysis stamped for an older query after the current one. Write r shortens the
-// query from outside; the lookup log records each lookup's query and caret.
+// QF7, QF11, QF19, QF23: `by:` users load through a `resource()` whose replies carry the query and
+// caret they answer. Each lookup waits for the test: Deliver resolves the newest pending one, Deliver
+// all resolves every pending one oldest first, Reject fails the newest. Replace delivers Alex and Bob
+// at the current stamp, and Stale binds an analysis stamped for an older query after the current one.
+// Write r shortens the query from outside; the lookup log records each lookup's query and caret.
 
 interface UserReply {
   readonly query: string;

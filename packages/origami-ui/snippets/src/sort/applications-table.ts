@@ -17,11 +17,7 @@ const applications: readonly Application[] = [
 
 const labels: Record<string, string> = { name: "Name", submitted: "Submitted" };
 
-// A table whose rows the component sorts itself: Name and Submitted are sortable with a button in
-// each header, Status isn't. The active header gets `aria-sort`, the buttons show the direction
-// through `data-sort`, and a polite status, kept mounted from the start, announces each applied
-// sort, because most screen readers don't speak an `aria-sort` change while focus stays on the
-// button. The table, the caption's instruction, every name and the status text are the consumer's.
+// A table whose rows the component sorts itself; Status isn't sortable.
 @Component({
   selector: "app-applications-table",
   imports: [OrigamiSort, OrigamiSortHeader, OrigamiSortButton],
