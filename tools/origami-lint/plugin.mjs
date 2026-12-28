@@ -266,7 +266,8 @@ function disabledReport(className, attribute) {
   return { message: indirect.fix };
 }
 
-// `{ directive: ClassName, inputs: [...] }`, with no spread that could hide or replace `directive`.
+// `{ directive: ClassName, inputs: [...] }`, with no spread or computed key that could hide or
+// replace `directive`.
 function readableDirectiveEntry(entry) {
   if (entry.type !== "ObjectExpression") {
     return false;
@@ -278,7 +279,12 @@ function readableDirectiveEntry(entry) {
       return false;
     }
 
-    if (propertyName(property) === "directive") {
+    const name = propertyName(property);
+    if (name === undefined) {
+      return false;
+    }
+
+    if (name === "directive") {
       directive = property;
     }
   }

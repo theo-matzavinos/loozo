@@ -287,10 +287,13 @@ class OrigamiAccordionTrigger {}`,
           class OrigamiSpreadEntryPart {}
           @Directive({ hostDirectives: [{ directive }, { inputs: ["disabled"] }] })
           class OrigamiUnreadableEntryPart {}
+          @Directive({ hostDirectives: [{ directive: OrigamiButton, [\`directive\`]: choose() }] })
+          class OrigamiComputedEntryPart {}
           @Directive({ hostDirectives: [OrigamiButton, { directive: OrigamiButton, inputs: ["disabled"] }] })
           class ReadableEntries {}
         `,
         errors: [
+          hostDirectiveEntryNotLiteralMessage,
           hostDirectiveEntryNotLiteralMessage,
           hostDirectiveEntryNotLiteralMessage,
           hostDirectiveEntryNotLiteralMessage,

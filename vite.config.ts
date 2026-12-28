@@ -138,13 +138,16 @@ export default defineConfig({
         },
       },
       // The preset turns these off in TypeScript as the compiler's job, but the compiler misses a
-      // conditional super call and a getter that returns on only some paths, and reports unreachable
-      // code only as a suggestion.
+      // conditional super call, a getter that returns on only some paths, Object.assign on a module
+      // namespace and a setter that returns a value in Object.defineProperty, and reports
+      // unreachable code only as a suggestion.
       {
         files: ["**/*.{ts,tsx,mts,cts}"],
         rules: {
           "constructor-super": "warn",
           "getter-return": "warn",
+          "no-import-assign": "warn",
+          "no-setter-return": "warn",
           "no-unreachable": "warn",
         },
       },
