@@ -18,7 +18,24 @@ const options = {
 const files = new Map([
   [`${installed}types/lib.d.ts`, "export { S } from './dep';"],
   [`${installed}types/dep.d.ts`, "export type S = string;"],
+  [`${installed}src/lib.ts`, "export type S = string;"],
+  [
+    `${installed}tsconfig.json`,
+    JSON.stringify({
+      compilerOptions: {
+        composite: true,
+        noLib: true,
+        types: [],
+        rootDir: "src",
+        outDir: "types",
+        module: "esnext",
+        moduleResolution: "bundler",
+      },
+      files: ["src/lib.ts"],
+    }),
+  ],
   ["/app/Main.ts", `import type { S } from '${installed}types/lib';\nexport const wrong: S = 42;`],
+  ["/app/Source.ts", `import type { S } from '${installed}src/lib';\nexport const right: S = '';`],
 ]);
 
 function hostOf(ts, canonicalize = (name) => name, sources = files) {
@@ -75,6 +92,19 @@ test("programs share an installed declaration file, and stock ones don't", async
 
 test("a host that canonicalizes names differently doesn't change another program's error", () => {
   const createOther = (ts) => mainProgram(ts, (name) => name.toLowerCase());
+
+  assert.deepEqual(codesAfter(stock, createOther), [2322]);
+  assert.deepEqual(codesAfter(shared, createOther), [2322]);
+});
+
+test("a project reference doesn't change another program's error", () => {
+  const createOther = (ts) =>
+    ts.createProgram({
+      rootNames: ["/app/Source.ts"],
+      options,
+      host: hostOf(ts),
+      projectReferences: [{ path: installed }],
+    });
 
   assert.deepEqual(codesAfter(stock, createOther), [2322]);
   assert.deepEqual(codesAfter(shared, createOther), [2322]);

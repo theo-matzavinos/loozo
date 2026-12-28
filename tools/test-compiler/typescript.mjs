@@ -92,9 +92,10 @@ function createProgram(first, options, host, ...rest) {
   const ownHost = input.host ?? createCompilerHost(input.options);
   const outer = sharing;
 
+  // A referenced project's program writes its source's path onto the declaration it reads instead.
   // An old program's module resolutions are reused for the files it shares with the new one, even
   // after a package's exports changed.
-  if (input.oldProgram !== undefined) {
+  if (input.projectReferences?.length > 0 || input.oldProgram !== undefined) {
     sharing = undefined;
   } else {
     sharing = sharingOf(input.options, ownHost);

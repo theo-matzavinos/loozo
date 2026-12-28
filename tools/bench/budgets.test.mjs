@@ -529,24 +529,30 @@ describe("the record/check CLI", () => {
     const budgetsFile = join(directory, "budgets.json");
 
     try {
-      await writeFile(resultsFile, JSON.stringify(results({ 100: measured })));
-      await writeFile(budgetsFile, JSON.stringify({ bench: "example", 100: before[100] }));
+      const run = results({ 100: { ...measured, "generate.ms": 900 } });
+      let written;
 
-      const recorded = spawnSync(
-        process.execPath,
-        [cli, "record", resultsFile, budgetsFile, "--deterministic"],
-        {
-          encoding: "utf8",
-        },
-      );
+      // A deterministic run keeps the timing budgets, by its own mode or by the flag.
+      for (const [saved, flags] of [
+        [{ ...run, mode: "deterministic" }, []],
+        [run, ["--deterministic"]],
+      ]) {
+        await writeFile(resultsFile, JSON.stringify(saved));
+        await writeFile(budgetsFile, JSON.stringify({ bench: "example", 100: before[100] }));
 
-      assert.equal(recorded.status, 0, recorded.stderr);
-      assert.match(recorded.stdout, /100: bundle\.initial\.brotli 65500 → 65000/);
+        const recorded = spawnSync(
+          process.execPath,
+          [cli, "record", resultsFile, budgetsFile, ...flags],
+          { encoding: "utf8" },
+        );
 
-      const written = await readFile(budgetsFile, "utf8");
-
-      assert.ok(written.endsWith("}\n"));
-      assert.equal(JSON.parse(written)[100]["bundle.initial.brotli"], 65000);
+        assert.equal(recorded.status, 0, recorded.stderr);
+        assert.match(recorded.stdout, /100: bundle\.initial\.brotli 65500 → 65000/);
+        written = await readFile(budgetsFile, "utf8");
+        assert.ok(written.endsWith("}\n"));
+        assert.equal(JSON.parse(written)[100]["bundle.initial.brotli"], 65000);
+        assert.equal(JSON.parse(written)[100]["generate.ms"], 3000);
+      }
 
       const checked = spawnSync(process.execPath, [cli, "check", resultsFile, budgetsFile], {
         encoding: "utf8",
