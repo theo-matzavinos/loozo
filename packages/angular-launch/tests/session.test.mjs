@@ -314,7 +314,7 @@ test("warm transitive schema/context/import edits, invalid diagnostics and decla
   await session.generate({ check: true });
 
   // Generation checks only its own domain; an unrelated application declaration
-  // error is left to the application's build.
+  // error is left to the application's build and no longer blocks publication.
   await put(root, "src/broken.d.ts", "export interface Broken {value:MissingType}");
   await session.generate();
   await session.generate({ check: true });
