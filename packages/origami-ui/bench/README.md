@@ -59,7 +59,7 @@ To add an entry: export it, write `workloads/<entry>.ts` from its README's anato
 
 Two guards fail the run:
 
-1. **Imports**, before anything runs. Besides Angular, a workload must import exactly its entry and the declared companions, and no local file.
+1. **Imports**, before anything runs. Besides Angular, a workload must import exactly its entry and the declared companions, `baseline` none, and no local file.
 2. **Tree-shake guard.** The entry's FESM, and each companion's, must ship bytes in the scenario's initial bundle, and in `all` every entry's must. It catches an import left unused. For a companion it proves only that the companion's code is retained, not that its anatomy is rendered: a Date Picker whose Content is empty still keeps about 500 bytes of Calendar. The full grid in the workload and review hold the anatomy.
 
 ### Metrics

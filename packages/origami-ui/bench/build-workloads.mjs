@@ -32,8 +32,9 @@ export function entries(manifest) {
 
 // A workload imports its entry and declared companions, Angular, and nothing else: another entry or
 // a local file would add bytes that aren't the entry's, and a companion left out would drop them.
+// `baseline` imports only Angular: every entry's added bytes are measured against it.
 export async function checkWorkloads(directory, names) {
-  for (const entry of names) {
+  for (const entry of ["baseline", ...names]) {
     const source = await readFile(join(directory, `${entry}.ts`), "utf8");
     const imported = new Set();
 
@@ -43,8 +44,14 @@ export async function checkWorkloads(directory, names) {
       }
     }
 
-    const expected = [entry, ...(companions[entry] ?? [])].map((name) => origami + name);
+    const expected = new Set();
 
-    assert.deepEqual(imported, new Set(expected));
+    if (entry !== "baseline") {
+      for (const name of [entry, ...(companions[entry] ?? [])]) {
+        expected.add(origami + name);
+      }
+    }
+
+    assert.deepEqual(imported, expected, `workloads/${entry}.ts imports`);
   }
 }

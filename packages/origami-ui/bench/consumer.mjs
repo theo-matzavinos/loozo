@@ -110,7 +110,7 @@ async function writeAll(directory) {
   const names = [];
 
   for (const file of await readdir(workloadsDirectory)) {
-    if (file !== "baseline.ts") {
+    if (file.endsWith(".ts") && file !== "baseline.ts") {
       names.push(file.replace(/\.ts$/, ""));
     }
   }
