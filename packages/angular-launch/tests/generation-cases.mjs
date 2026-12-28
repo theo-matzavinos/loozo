@@ -1984,6 +1984,7 @@ test("generation needs every strict check in effect, however the tsconfig spells
     await configure(accepted);
     await generate(root, options);
     assert.deepEqual(await snapshot(root), generated);
+    await generate(root, { ...options, check: true });
   }
 });
 
