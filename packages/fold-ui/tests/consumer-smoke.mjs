@@ -101,20 +101,23 @@ try {
   }
 
   // Parts that keep their look without their Origami directive still have its role or name.
-  for (const [id, attribute] of Object.entries({
-    content: 'role="alertdialog"',
-    cycle: 'aria-labelledby="cycle-label"',
-    "zoom-thumb": 'aria-labelledby="zoom-label"',
-    "status-trigger": 'aria-labelledby="status-label"',
-    "tabs-list": 'role="tablist"',
-    "panel-all": 'role="tabpanel"',
-    "tip-copy-trigger": 'aria-describedby="tip-copy-content"',
-    "menu-row-separator": 'role="separator"',
-    "menu-view-show": 'aria-labelledby="menu-view-show-label"',
-    "progress-40": 'role="progressbar"',
-    "tg-status": 'role="group"',
-    toolbar: 'role="toolbar"',
-  })) {
+  for (const [id, attribute] of [
+    ["content", 'role="alertdialog"'],
+    ["content", 'aria-labelledby="title"'],
+    ["dialog-content", 'aria-labelledby="dialog-title"'],
+    ["sheet-content", 'aria-labelledby="sheet-title"'],
+    ["cycle", 'aria-labelledby="cycle-label"'],
+    ["zoom-thumb", 'aria-labelledby="zoom-label"'],
+    ["status-trigger", 'aria-labelledby="status-label"'],
+    ["tabs-list", 'role="tablist"'],
+    ["panel-all", 'role="tabpanel"'],
+    ["tip-copy-trigger", 'aria-describedby="tip-copy-content"'],
+    ["menu-row-separator", 'role="separator"'],
+    ["menu-view-show", 'aria-labelledby="menu-view-show-label"'],
+    ["progress-40", 'role="progressbar"'],
+    ["tg-status", 'role="group"'],
+    ["toolbar", 'role="toolbar"'],
+  ]) {
     assert.ok(openingTag(html, id).includes(` ${attribute}`), `${id} has ${attribute}`);
   }
 
