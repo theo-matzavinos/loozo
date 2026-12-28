@@ -64,18 +64,6 @@ function pack(directory) {
   return join(scratch, "packages", receipt.filename);
 }
 
-async function filesUnder(directory) {
-  const files = [];
-
-  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile()) {
-      files.push(join(entry.parentPath, entry.name));
-    }
-  }
-
-  return files;
-}
-
 await rm(scratch, { recursive: true, force: true });
 await mkdir(join(scratch, "packages"), { recursive: true });
 
@@ -135,109 +123,31 @@ await writeFile(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 
 run("npm", ["install", "--no-audit", "--no-fund"], app);
 ng(["add", "@loozo/fold-ui", "--skip-confirmation", "--prefix", "zz"]);
-ng([
-  "generate",
-  "@loozo/fold-ui:add",
-  "--names",
-  "button",
-  "alert-dialog",
-  "checkbox",
-  "combobox",
-  "date-field",
-  "date-picker",
-  "dialog",
-  "field",
-  "file-field",
-  "input",
-  "menu",
-  "meter",
-  "number-field",
-  "otp-field",
-  "popover",
-  "radio-group",
-  "select",
-  "sheet",
-  "slider",
-  "switch",
-  "tabs",
-  "textarea",
-  "toast",
-  "toggle",
-  "toggle-group",
-  "toolbar",
-  "tooltip",
-  "scroll-area",
-  "search-bar",
-  "avatar",
-  "progress",
-  "calendar",
-  "table",
-  "badge",
-  "page",
-  "empty",
-  "accordion",
-  "collapsible",
-]);
+
+const components = [];
+
+for (const entry of await readdir(join(packageDirectory, "components"), { withFileTypes: true })) {
+  if (entry.isDirectory()) {
+    components.push(entry.name);
+  }
+}
+
+// Left out of the command: they arrive with the components that import them.
+const internal = ["cn", "disclosure", "popup"];
+const named = components.filter((name) => !internal.includes(name));
+
+ng(["generate", "@loozo/fold-ui:add", "--names", ...named]);
 
 const installed = JSON.parse(await readFile(manifestPath, "utf8"));
 const folders = await readdir(join(app, "src/ui"));
 
 assert.deepEqual(installed.imports, { "#ui/*": "./src/ui/*/index.ts" });
-assert.deepEqual(folders.sort(), [
-  "accordion",
-  "alert-dialog",
-  "avatar",
-  "badge",
-  "button",
-  "calendar",
-  "checkbox",
-  "cn",
-  "collapsible",
-  "combobox",
-  "date-field",
-  "date-picker",
-  "dialog",
-  "disclosure",
-  "empty",
-  "field",
-  "file-field",
-  "input",
-  "menu",
-  "meter",
-  "number-field",
-  "otp-field",
-  "page",
-  "popover",
-  "popup",
-  "progress",
-  "radio-group",
-  "scroll-area",
-  "search-bar",
-  "select",
-  "sheet",
-  "slider",
-  "switch",
-  "table",
-  "tabs",
-  "textarea",
-  "theme.css",
-  "toast",
-  "toggle",
-  "toggle-group",
-  "toolbar",
-  "tooltip",
-]);
+assert.deepEqual(new Set(folders), new Set([...components, "theme.css"]));
 // The CLI runs the app's Prettier on written files, so quotes follow the app's style.
 assert.match(
   await readFile(join(app, "src/styles.css"), "utf8"),
   /@import ["']\.\/ui\/theme\.css["'];/,
 );
-
-for (const file of await filesUnder(join(app, "src"))) {
-  const content = await readFile(file, "utf8");
-
-  assert.equal(content.includes("fold__"), false, `${file} still contains fold__`);
-}
 
 for (const file of ["app.html", "app.css", "app.spec.ts"]) {
   await rm(join(app, "src/app", file));

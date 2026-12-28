@@ -8,8 +8,6 @@
 //
 // Usage: node tests/consumer-scrolling.mjs <app directory> <chromium|firefox|webkit>
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
 import { webkitLaunchOptions } from "../../origami-ui/tests/acceptance/webkit-launch.ts";
 import { startServer } from "./consumer-server.mjs";
@@ -474,7 +472,7 @@ export async function revealAfter(page, call) {
   }
 }
 
-async function launch(engine) {
+export async function launch(engine) {
   if (engine === "chromium") {
     return chromium.launch();
   }
@@ -496,11 +494,11 @@ export async function openPage(
   browser,
   base,
   errors,
-  { width, height, reducedMotion = "reduce", init = null },
+  { width, height, deviceScaleFactor = 1, reducedMotion = "reduce", init = null },
 ) {
   const page = await browser.newPage({
     viewport: { width, height },
-    deviceScaleFactor: 1,
+    deviceScaleFactor,
     reducedMotion,
   });
 
@@ -807,8 +805,8 @@ async function run(browser, base, engine) {
     await close(page, "long-sheet");
   });
 
-  // 2. Tab out of an open list or menu lands where it does on main: a scrolling list isn't a Tab
-  // stop, so focus reaches the next control and the list closes.
+  // 2. Tab out of an open list or menu reaches the next control and closes it: a scrolling
+  // list isn't a Tab stop.
   await scenario("Tab out of lists and menus", { width: 1280, height: 600 }, async (page) => {
     await intoView(page, "country-trigger", "center");
     await page.focus("#country-trigger");
@@ -1100,8 +1098,8 @@ async function run(browser, base, engine) {
     await close(page, "menu-long-content");
   });
 
-  // 7. Caps at 844×390: the outer list and Popover heights are main's, and the list's scroller is
-  // exactly its padding box.
+  // 7. Caps at 844×390: a Popover, and a list up to 320px, fills its available height less 8px,
+  // and the list's scroller is exactly its padding box.
   await scenario("caps", { width: 844, height: 390 }, async (page) => {
     const listLook = (id) =>
       page.evaluate(
@@ -1510,7 +1508,7 @@ async function run(browser, base, engine) {
     await prerendered("table scroller, prerendered", phone, (page) => tableScrollers(page, false));
     await scenario("table scroller, hydrated", phone, (page) => tableScrollers(page, true));
 
-    // The scroller stays a Tab stop once the table fits: D8's documented tradeoff.
+    // The scroller stays a Tab stop once the table fits: a tradeoff the README documents.
     await scenario("table scroller, resize", phone, async (page) => {
       const scroller = page.locator(`#wide-report ${frameViewport}`);
       const widths = () =>
@@ -1630,14 +1628,11 @@ async function run(browser, base, engine) {
   // position, and typing a glyph scrolls by at most its advance), and undo restores the text and
   // the replaced selection; a range selection that scrolls the input keeps the translate; the mark
   // row's mirror text inks like the input's own glyphs at Home and End, at DPR 1, DPR 2 and CSS
-  // zoom 2, within a whole-pixel shift of 1 CSS px per axis and a 3% interior residual after it,
-  // with both captures kept in the app's search-bar-evidence folder; and the keyboard reveals the
-  // highlighted row in the list.
+  // zoom 2, within a whole-pixel shift of 1 CSS px per axis and a 3% interior residual after it;
+  // and the keyboard reveals the highlighted row in the list.
   {
     const id = "search-bar-overflow";
     const input = `#${id}-input`;
-    // The app directory's evidence folder, as the smoke's: the ink captures are kept there.
-    const inkEvidence = join(process.argv[2], "search-bar-evidence");
     const surface = `#${id} [data-slot=search-bar-content]`;
     const listViewport = `${surface} > ${VIEWPORT}`;
     const rowAt = (index) =>
@@ -1920,15 +1915,6 @@ async function run(browser, base, engine) {
 
       await paint("restore");
 
-      // Kept per engine, scale and endpoint, such as search-bar-ink-webkit-zoom-2-end-native.png.
-      const name = `search-bar-ink-${engine}-${label.toLowerCase().replaceAll(" ", "-")}`;
-
-      await mkdir(inkEvidence, { recursive: true });
-      await Promise.all([
-        writeFile(join(inkEvidence, `${name}-native.png`), native),
-        writeFile(join(inkEvidence, `${name}-mirror.png`), mirror),
-      ]);
-
       const scale = await page.evaluate(() => window.devicePixelRatio);
       const result = await page.evaluate(
         async ({ native, mirror, reach }) => {
@@ -2029,34 +2015,11 @@ async function run(browser, base, engine) {
       await inkBothEnds(page, "zoom 2");
     });
 
-    // DPR 2 needs a page of its own: openPage's pages are DPR 1.
-    const dense = await browser.newPage({
-      viewport: { width: 1280, height: 720 },
-      deviceScaleFactor: 2,
-      reducedMotion: "reduce",
-    });
-
-    dense.on("console", (message) => {
-      const text = message.text();
-
-      if (message.type() === "error" || /\bNG0\d+/.test(text)) {
-        errors.push(text);
-      }
-    });
-    dense.on("pageerror", (error) => errors.push(String(error)));
-
-    try {
-      await dense.goto(base, { waitUntil: "networkidle" });
-      await dense.waitForFunction(
-        () => document.querySelector("app-root") && !document.querySelector("[ngh]"),
-      );
-      await inkBothEnds(dense, "DPR 2");
-    } catch (error) {
-      error.message = `${engine} · search bar ink at DPR 2: ${error.message}`;
-      throw error;
-    } finally {
-      await dense.close();
-    }
+    await scenario(
+      "search bar ink at DPR 2",
+      { width: 1280, height: 720, deviceScaleFactor: 2 },
+      (page) => inkBothEnds(page, "DPR 2"),
+    );
 
     // List reveal: after `city:`, 19 rows; each key's row is the list's only active row and inside
     // its viewport, within 100ms in the open list and once placed for the key that opens it.
