@@ -163,6 +163,7 @@ test("I3: hosted ID and value allocations, no-host application identities and re
 });
 
 const collapsibleCases = ["collapsible-factory", "collapsible-existing"];
+const popoverCases = ["popover-factory", "popover-existing"];
 
 test("O1 O2 O3: whole Collapsible/Presence replacements win over the composed primitives' own inputs", async ({
   page,
@@ -387,7 +388,34 @@ for (const name of ["item-factory", "item-existing"]) {
   });
 }
 
-const popoverCases = ["popover-factory", "popover-existing"];
+test("O2: State signals keep no writable methods at runtime", async ({ page }, info) => {
+  await fixture(page, "composition", info);
+
+  const part = (name: string, role: string) => page.locator(`[data-case="${name}"] ${role}`);
+
+  for (const name of collapsibleCases) {
+    await expect(part(name, '[data-role="panel"]')).toHaveAttribute(
+      "data-signals",
+      "presence.phase presence.open collapsible.expanded collapsible.disabled",
+    );
+  }
+
+  await expect(part("accordion", '[data-co="collection"]')).toHaveAttribute(
+    "data-signals",
+    "collection.items collection.value",
+  );
+  await expect(part("accordion", '[data-co="single"]')).toHaveAttribute(
+    "data-signals",
+    "collection.items collection.value accordion.itemValues accordion.disabled",
+  );
+
+  for (const name of popoverCases) {
+    await expect(part(name, '[data-co="content"]')).toHaveAttribute(
+      "data-signals",
+      "presence.phase presence.open popover.open popover.disabled popover.dismissible content.open",
+    );
+  }
+});
 
 test("O1 O3 V3 V5: whole Popover replacements win over the composed root/role own inputs", async ({
   page,

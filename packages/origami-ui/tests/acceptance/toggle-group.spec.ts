@@ -502,7 +502,8 @@ test("U5: replaced root and item Options drive behavior, roving order and the co
   await page.getByTestId("factory-alignment-disable").click();
   await item("start").click();
   await expect(value).toHaveText("start");
-  // External writes to the factory signals apply and fabricate no output.
+  // External writes to the factory signals apply, while disabled too, and fabricate no output.
+  await page.getByTestId("factory-alignment-disable").click();
   await page.getByTestId("factory-alignment-select").click();
   await expect(item("end")).toHaveAttribute("aria-pressed", "true");
   await expect(observer("end")).toHaveAttribute("data-observed-checked", "true");

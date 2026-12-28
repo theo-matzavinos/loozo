@@ -191,6 +191,9 @@ export class CalendarViewRows {
       <button type="button" data-testid="v-first-month" (click)="vMonth.set('0001-01')">
         Show January 0001
       </button>
+      <button type="button" data-testid="v-last-month" (click)="vMonth.set('9999-12')">
+        Show December 9999
+      </button>
     </section>
 
     <section>

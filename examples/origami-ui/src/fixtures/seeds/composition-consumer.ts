@@ -754,7 +754,7 @@ export class UtilityObservation {
         @for (command of commands(); track command.id) {
           <button
             [editorCommand]="command"
-            lowerDisabled
+            [lowerDisabled]="command.id !== 'paste'"
             [attr.data-testid]="'editor-' + command.id"
           >
             {{ command.id }}

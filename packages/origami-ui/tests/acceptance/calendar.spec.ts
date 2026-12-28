@@ -1374,7 +1374,9 @@ test("CA30: several days: whatever order an external value has, a choice writes 
   // first canonical day. It holds a day no cell shows, an entry that isn't a day and a repeated day.
   await page.getByTestId("m-write-mixed").click();
   await expect(value).toHaveText("27/10/2026 2026-10-20 2026-12-25 2026-10-06 2026-10-06");
-  await expect(page.getByTestId("m-state")).toHaveText(/ 2026-10$/);
+  await expect(page.getByTestId("m-state")).toHaveText(
+    "27/10/2026 2026-10-20 2026-12-25 2026-10-06 2026-10-06 2026-10",
+  );
   await expect(page.getByTestId("m-grid").locator('td[aria-selected="true"]')).toHaveCount(2);
   await expectTabStop(page, "m", "2026-10-20");
   await cell(page, "m", "2026-10-20").click();
@@ -2108,7 +2110,7 @@ test("CA41: Signal Forms and Field for a month: Labels then the Heading name the
   await expectTabStop(page, "start", "2026-08");
 });
 
-test("CA43: the first page of years starts at 0012, and Enter on January of the year 1 lands on 1 February, the first day shown", async ({
+test("CA43: the first page of years starts at 0012, the last page and the months of 9999 have no Next, and Enter on January of the year 1 lands on 1 February, the first day shown", async ({
   page,
 }, info) => {
   await fixture(page, "calendar", info);
@@ -2128,6 +2130,17 @@ test("CA43: the first page of years starts at 0012, and Enter on January of the 
   await page.keyboard.press("Enter");
   await expect(heading).toHaveText("February 1");
   await expect(cell(page, "v", "0001-02-01")).toBeFocused();
+
+  const next = page.getByTestId("v-next");
+
+  await page.getByTestId("v-last-month").click();
+  await page.getByTestId("v-years").click();
+  await expect(heading).toHaveText(yearsHeading("9984", "9995"));
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await page.getByTestId("v-last-month").click();
+  await page.getByTestId("v-months").click();
+  await expect(heading).toHaveText("9999");
+  await expect(next).toHaveAttribute("aria-disabled", "true");
 });
 
 test("CA44: the years view and a month Calendar in server HTML and after hydration: the years, the selection's and today's markers, aria-selected only in the value's view, tab stops; choices once hydrated", async ({

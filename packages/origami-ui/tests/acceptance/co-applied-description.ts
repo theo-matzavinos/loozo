@@ -153,6 +153,13 @@ export async function fieldWithTooltipCase(
       "aria-describedby",
       fieldValue(order, kind, { tip: false, error: true }),
     );
+    // Content mounted again beside the mounted Error keeps both IDs.
+    await toggle(page, order, "toggle-content");
+    await expect(element).toHaveAttribute(
+      "aria-describedby",
+      fieldValue(order, kind, { tip: true, error: true }),
+    );
+    await toggle(page, order, "toggle-content");
     await toggle(page, order, "toggle-error");
     await expect(element).toHaveAttribute(
       "aria-describedby",

@@ -469,6 +469,7 @@ test("CP6: the picker round-trips its bound field: an external write and a reset
   await expect(out(page, "picker-touched")).toHaveText("false");
   await expect(out(page, "picker-error")).toHaveCount(0);
   await expect(out(page, "picker")).toHaveAttribute("aria-describedby", "picker-description");
+  await expect(thumb(page, "picker-hue")).not.toHaveAttribute("aria-describedby");
   await expect(thumb(page, "picker-hue")).not.toHaveAttribute("aria-invalid");
   await expect(thumb(page, "picker-hue")).toHaveAttribute("aria-valuenow", "210");
   await commits(page, "picker", []);

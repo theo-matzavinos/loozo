@@ -1,8 +1,18 @@
-import { Component, Directive, InjectionToken, Service, inject, signal } from "@angular/core";
+import {
+  Component,
+  Directive,
+  InjectionToken,
+  Service,
+  computed,
+  inject,
+  signal,
+} from "@angular/core";
+import type { Signal } from "@angular/core";
 import {
   OrigamiCollection,
   OrigamiCollectionItem,
   OrigamiCollectionItemOptions,
+  OrigamiCollectionState,
 } from "@loozo/origami-ui/collection";
 import {
   OrigamiPresence,
@@ -51,6 +61,48 @@ import {
 // O1-O3 precedence: whole replacement Options win over the composed primitives' own inputs, bound
 // through the consumers' exposed host-directive inputs. Each case shares one template; only the
 // replacement provider differs.
+
+/** Names each signal the nearest States expose, marking one that kept its writable methods. */
+@Directive({ selector: "[stateSignals]", host: { "[attr.data-signals]": "signals()" } })
+export class StateSignals {
+  readonly #collection = inject(OrigamiCollectionState, { optional: true });
+  readonly #presence = inject(OrigamiPresenceState, { optional: true });
+  readonly #collapsible = inject(OrigamiCollapsibleState, { optional: true });
+  readonly #accordion = inject(OrigamiAccordionState, { optional: true });
+  readonly #popover = inject(OrigamiPopoverState, { optional: true });
+  readonly #content = inject(OrigamiPopoverContentState, { optional: true });
+  readonly signals = computed(() => {
+    const exposed: [string, Signal<unknown> | undefined][] = [
+      ["collection.items", this.#collection?.items],
+      ["collection.value", this.#collection?.items()[0]?.value],
+      ["presence.phase", this.#presence?.phase],
+      ["presence.open", this.#presence?.open],
+      ["collapsible.expanded", this.#collapsible?.expanded],
+      ["collapsible.disabled", this.#collapsible?.disabled],
+      ["accordion.itemValues", this.#accordion?.itemValues],
+      ["accordion.disabled", this.#accordion?.disabled],
+      ["popover.open", this.#popover?.open],
+      ["popover.disabled", this.#popover?.disabled],
+      ["popover.dismissible", this.#popover?.dismissible],
+      ["content.open", this.#content?.open],
+    ];
+    const names: string[] = [];
+
+    for (const [name, state] of exposed) {
+      if (state === undefined) {
+        continue;
+      }
+
+      if (Reflect.has(state, "set") || Reflect.has(state, "update")) {
+        names.push(`${name}:writable`);
+      } else {
+        names.push(name);
+      }
+    }
+
+    return names.join(" ");
+  });
+}
 
 // ---- Collapsible and Presence ----
 
@@ -195,12 +247,14 @@ const factory = [
   PrecedenceFactoryTrigger,
   PrecedenceFactoryPanel,
   PrecedenceFactoryPresence,
+  StateSignals,
 ];
 const existing = [
   PrecedenceExistingRoot,
   PrecedenceExistingTrigger,
   PrecedenceExistingPanel,
   PrecedenceExistingPresence,
+  StateSignals,
 ];
 // The composed primitives' own inputs deliberately contradict the replacements. One return
 // statement keeps the template statically evaluable by the Angular compiler.
@@ -211,7 +265,7 @@ function collapsibleTemplate(prefix: "precedenceFactory" | "precedenceExisting")
     (expandedChange)="outputs.update(increment)">
     <button ${prefix}Trigger id="unused-trigger" [disabled]="true" [focusableWhenDisabled]="true"
       data-role="trigger">Toggle</button>
-    <div ${prefix}Panel id="unused-panel" phaseProbe data-role="panel">Retained Panel</div>
+    <div ${prefix}Panel id="unused-panel" phaseProbe stateSignals data-role="panel">Retained Panel</div>
     <output data-role="shared">{{ consumer.state === probe.state }}</output>
     <output data-role="expanded">{{ consumer.state.expanded() }}</output>
     <output data-role="disabled">{{ consumer.state.disabled() }}</output>
@@ -531,6 +585,7 @@ const accordionImports = [
   CoFactoryItem,
   CoExistingItem,
   CoParentReplacement,
+  StateSignals,
 ];
 
 const accordionTemplate = `
@@ -538,7 +593,7 @@ const accordionTemplate = `
     <span coFactoryItem>Factory item</span>
     <span coExistingItem>Existing item</span>
     <div coParentReplacement><span ogCollectionItem value="child-default">Child default</span></div>
-    <output data-co="collection">{{ collection.state.items()[0]?.value() }},{{ collection.state.items()[1]?.value() }},{{ collection.state.items()[2]?.value() }}</output>
+    <output stateSignals data-co="collection">{{ collection.state.items()[0]?.value() }},{{ collection.state.items()[1]?.value() }},{{ collection.state.items()[2]?.value() }}</output>
   </div>
   <section coFactorySingle #single="coFactorySingle"
     (unusedSingleChange)="settings.unusedOutputs.update(increment)">
@@ -554,7 +609,7 @@ const accordionTemplate = `
       <button coMixedTrigger data-co="mixed-trigger">Replaced Trigger</button>
       <div ogAccordionPanel data-co="mixed-panel">Default Panel</div>
     </article>
-    <output data-co="single">{{ settings.single() }}</output>
+    <output stateSignals data-co="single">{{ settings.single() }}</output>
     <output data-co="shared-disabled">{{ single.state.disabled() }}</output>
   </section>
   <button type="button" data-co="enable" (click)="settings.sharedDisabled.set(false)">Enable shared factory</button>
@@ -878,7 +933,7 @@ function popoverTemplate(prefix: "coFactoryPopover" | "coExistingPopover"): stri
     <span ${prefix}Anchor id="unused-direct-anchor" class="anchor" data-co="anchor"
       [attr.data-testid]="root.settings.label + '-anchor'">Anchor</span>
     <section ${prefix}Content #content="coPopoverContent" id="unused-direct-content"
-      side="block-start" align="end" [gap]="99" class="surface" role="group" [attr.aria-label]="root.settings.label"
+      side="block-start" align="end" [gap]="99" stateSignals class="surface" role="group" [attr.aria-label]="root.settings.label"
       data-co="content" [attr.data-testid]="root.settings.label + '-content'">
       @if (content.state.open()) {
         <button type="button" data-co="placement" (click)="root.settings.side.set('block-end'); root.settings.align.set('start'); root.settings.gap.set(7)">Placement</button>
@@ -902,12 +957,14 @@ const popoverFactory = [
   CoFactoryPopoverTrigger,
   CoFactoryPopoverAnchor,
   CoFactoryPopoverContent,
+  StateSignals,
 ];
 const popoverExisting = [
   CoExistingPopover,
   CoExistingPopoverTrigger,
   CoExistingPopoverAnchor,
   CoExistingPopoverContent,
+  StateSignals,
 ];
 
 @Component({
