@@ -345,8 +345,6 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
 
     if (intent !== previous) {
       this.#seenIntent = intent;
-      // A positioning failure may have latched this intent before synchronization observed it.
-      this.#lastAttempt = null;
       this.#invalidatePosition();
 
       if (!intent.open) {
@@ -368,8 +366,6 @@ export class ɵOrigamiFloating implements ɵOrigamiPresentation, ɵOrigamiPresen
 
     if (configuration !== this.#seenConfiguration) {
       this.#seenConfiguration = configuration;
-      // A positioning failure may have latched this configuration before synchronization observed it.
-      this.#lastAttempt = null;
       this.#requestPosition();
     }
 
